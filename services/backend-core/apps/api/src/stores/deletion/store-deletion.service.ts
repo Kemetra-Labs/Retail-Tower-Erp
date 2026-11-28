@@ -15,6 +15,7 @@
  * concurrent deletions cannot both use it. Role, `Origin`, support-session and per-user console
  * limits are the guards' (controller); idempotency is the interceptor's.
  */
+import { lockStoreAuthorization } from "../../pos-cashier-admissions";
 import { Inject, Injectable } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
@@ -175,6 +176,8 @@ export class StoreDeletionService {
     return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
       // RT-1484 (spec 042 §8): a Store deletion is a lifecycle write; the pricing publish lock first.
       await this.pricingLifecycle.lockForStoreWrite(client, input.tenantId);
+      // RT-1619: the cashier-admission store lock BEFORE the store row lock (an admit's INSERT takes FOR KEY SHARE on the row).
+      await lockStoreAuthorization(client, input.tenantId, input.storeId);
       const store = await this.stores.findByIdForUpdate(client, input.storeId);
       if (!store) throw storeNotFound();
       if (!(await this.grants.peek(input.reauthToken, binding))) throw reauthRequired();

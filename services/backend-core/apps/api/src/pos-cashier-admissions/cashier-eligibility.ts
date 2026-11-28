@@ -51,7 +51,7 @@ export type RefusalReason =
   | "profile_incomplete";
 
 /** A refusal of the admission flow: the eligibility causes, plus a suspension (RT-1138). */
-export type AdmissionRefusalReason = RefusalReason | "suspended";
+export type AdmissionRefusalReason = RefusalReason | "suspended" | "admission_ended";
 
 export type Eligibility =
   | { readonly eligible: true; readonly displayName: string; readonly operatorId: string }
@@ -74,6 +74,14 @@ const RULES: ReadonlyArray<readonly [RefusalReason, (row: EligibilityRow) => boo
   ["store_not_accessible", (row) => row.store_accessible],
   ["profile_incomplete", (row) => row.operator_id !== null && row.display_name !== null],
 ];
+
+/**
+ * RT-1619: the predicates a MEMBERSHIP change can cost the cashier: the user, the role and the store access (and an
+ * inactive membership, no row). A profile gap is not a loss of authorization, and a store that is already inactive is
+ * not one either: a no-loss update (the same role again) at an inactive store must end nothing. A store's own end
+ * (deletion) is the separate `endAdmissionsForStore` path.
+ */
+const AUTHORIZATION_RULES = RULES.filter(([reason]) => reason !== "profile_incomplete" && reason !== "store_inactive");
 
 /** Classify an eligibility row; the first failing rule names the cause. */
 export function classifyEligibility(row: EligibilityRow | undefined): Eligibility {
@@ -136,6 +144,41 @@ export interface CashierRoster {
   readonly suspended: SuspendedRosterEntry[];
 }
 
+type MembershipFacts = Omit<EligibilityRow, "operator_id">;
+
+/**
+ * RT-1619: why a cashier no longer holds authorization at a store, or null while they do. Reads the same
+ * predicates as `check` (membership active, user live, `store_staff`, store access) on the
+ * caller's tenant-scoped client, without the identity-link and profile reads and without the store's own state: a
+ * missing profile or an already inactive store never ends an admission through a membership change. Run AFTER the change that may have removed the authorization, in its transaction.
+ */
+export async function authorizationLoss(
+  client: PoolClient,
+  tenantId: string,
+  storeId: string,
+  userId: string,
+): Promise<RefusalReason | null> {
+  const r = await client.query<MembershipFacts>(ELIGIBILITY_SQL, [tenantId, storeId, userId]);
+  const facts = r.rows[0];
+  if (!facts) return "membership_inactive";
+  const row: EligibilityRow = { ...facts, operator_id: null };
+  const failed = AUTHORIZATION_RULES.find(([, passes]) => !passes(row));
+  return failed ? failed[0] : null;
+}
+
+/**
+ * RT-1619 R2: the store's own state, the one eligibility predicate still evaluated for a sale covered by an
+ * admission that ended with `authorization_revoked` (the predicates that caused the end are not).
+ */
+export async function storeInactiveCause(
+  client: PoolClient,
+  tenantId: string,
+  storeId: string,
+): Promise<"store_inactive" | null> {
+  const r = await client.query<{ active: boolean }>(`SELECT ${STORE_ACTIVE_SQL} AS active`, [tenantId, storeId]);
+  return r.rows[0]?.active === true ? null : "store_inactive";
+}
+
 export interface CashierEligibilityReader {
   check(client: PoolClient, scope: DeviceScope, userId: string): Promise<Eligibility>;
   /** RT-1138: the user is suspended at the device's store. Read by the admission flow only. */
@@ -146,8 +189,6 @@ export interface CashierEligibilityReader {
 const IS_SUSPENDED_SQL = `
   SELECT 1 FROM cashier_suspensions
    WHERE tenant_id = $1 AND store_id = $2 AND user_id = $3 AND status = 'suspended'`;
-
-type MembershipFacts = Omit<EligibilityRow, "operator_id">;
 
 export class CashierEligibilityRepository implements CashierEligibilityReader {
   constructor(

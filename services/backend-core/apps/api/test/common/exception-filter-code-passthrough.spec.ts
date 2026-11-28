@@ -24,6 +24,7 @@ import "reflect-metadata";
 
 import {
   ConflictException,
+  ForbiddenException,
   HttpStatus,
   NotFoundException,
   type ArgumentsHost,
@@ -178,5 +179,25 @@ describe("GlobalExceptionFilter — code passthrough (Constitution §IV)", () =>
     const notAString = makeMockHost();
     filter.catch(new ConflictException({ code: "x", message: "m", openBatchId: 7 }), notAString.host);
     expect((notAString.captured.body as { error: object }).error).not.toHaveProperty("openBatchId");
+  });
+
+  // CP8 - RT-1619 (D5): the cashier-admissions `refused` 403 names the closed-set `authorization_revoked` inside `error`.
+  it("CP8: admission_ended surfaces inside the error envelope only for code `refused` and only the closed-set value", () => {
+    const named = makeMockHost();
+    filter.catch(new ForbiddenException({ code: "refused", message: "Forbidden", admission_ended: "authorization_revoked" }), named.host);
+    expect(named.captured.statusCode).toBe(HttpStatus.FORBIDDEN);
+    expect(named.captured.body).toEqual({
+      error: { code: "refused", message: "Forbidden", request_id: "test-req-id-passthrough", admission_ended: "authorization_revoked" },
+    });
+    const generic = makeMockHost();
+    filter.catch(new ForbiddenException({ code: "refused", message: "Forbidden" }), generic.host);
+    expect((generic.captured.body as { error: object }).error).not.toHaveProperty("admission_ended");
+    // Any other value is dropped, and no other code carries it through.
+    const otherValue = makeMockHost();
+    filter.catch(new ForbiddenException({ code: "refused", message: "Forbidden", admission_ended: "membership_revoked" }), otherValue.host);
+    expect((otherValue.captured.body as { error: object }).error).not.toHaveProperty("admission_ended");
+    const otherCode = makeMockHost();
+    filter.catch(new ForbiddenException({ code: "forbidden", message: "Forbidden", admission_ended: "authorization_revoked" }), otherCode.host);
+    expect((otherCode.captured.body as { error: object }).error).not.toHaveProperty("admission_ended");
   });
 });

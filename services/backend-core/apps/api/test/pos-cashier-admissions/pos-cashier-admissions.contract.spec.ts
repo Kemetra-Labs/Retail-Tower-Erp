@@ -202,9 +202,9 @@ const KEY = "pos-pulse:4f6f1c1e-8a52-4c1b-9a0e-6d1f2b3c4d5e";
 // 1. Document + operations
 // ===========================================================================
 describe("pos-cashier-admissions — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.2.0-draft", () => {
+  it("is an OpenAPI 3.1 document at version 1.3.0-draft", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.2.0-draft");
+    expect(doc.info?.version).toBe("1.3.0-draft");
   });
 
   it("declares exactly the three 10763 §3 operations at their paths", () => {
@@ -370,10 +370,13 @@ describe("pos-cashier-admissions — responses", () => {
     expect(s.additionalProperties).toBe(false);
   });
 
-  it("403 is the canonical envelope with the single code `refused` and no details", () => {
+  it("403 is the canonical envelope with the single code `refused`, no details and an optional closed-set `admission_ended` (RT-1619)", () => {
     const err = schema("RefusedError").properties?.["error"] as SchemaObject;
-    expect(Object.keys(err.properties ?? {}).sort()).toEqual(["code", "message", "request_id"]);
+    expect(Object.keys(err.properties ?? {}).sort()).toEqual(["admission_ended", "code", "message", "request_id"]);
     expect((err.properties?.["code"] as { enum?: string[] }).enum).toEqual(["refused"]);
+    expect((err.properties?.["admission_ended"] as { enum?: string[] }).enum).toEqual(["authorization_revoked"]);
+    // Additive: the field is NOT required, so a consumer of 1.2.0-draft is unaffected.
+    expect(err.required).toEqual(["code", "message", "request_id"]);
     expect(err.additionalProperties).toBe(false);
   });
 
@@ -518,6 +521,18 @@ describe("pos-cashier-admissions — AJV fixtures", () => {
     expect(v({ error: { code: "role_ineligible", message: "Forbidden", request_id: "r-1" } })).toBe(false);
     expect(v({ error: { code: "refused", message: "Forbidden", request_id: "r-1", details: {} } })).toBe(false);
     expect(v({ error: { code: "refused", message: "Forbidden" } })).toBe(false);
+  });
+
+  it("RT-1619: the 403 may name `authorization_revoked` as `admission_ended`, and no other value", () => {
+    const v = validator("RefusedError");
+    const body = (admission_ended: unknown) => ({
+      error: { code: "refused", message: "Forbidden", request_id: "r-1", admission_ended },
+    });
+    expect(v(body("authorization_revoked"))).toBe(true);
+    expect(v(body("membership_revoked"))).toBe(false);
+    expect(v(body("device_end"))).toBe(false);
+    expect(v(body(null))).toBe(false);
+    expect(v(body(true))).toBe(false);
   });
 
   it("ended and roster bodies validate; a roster entry with extra data is rejected", () => {

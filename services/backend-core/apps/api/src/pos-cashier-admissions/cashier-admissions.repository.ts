@@ -36,7 +36,7 @@ import type { DeviceScope } from "./device-scope";
 import type { AdmittedBody } from "./dto";
 
 export type AdmissionMode = "online" | "reconcile_offline";
-export type EndReason = "device_end" | "takeover" | "expired";
+export type EndReason = "device_end" | "takeover" | "expired" | "authorization_revoked";
 
 export interface AdmissionRecord {
   readonly id: string;
@@ -125,6 +125,18 @@ export type EndResult = "ended" | "stale_generation" | "not_live";
 export interface AdmissionStore {
   lockRequestKey(client: PoolClient, scope: DeviceScope, keyHash: Buffer): Promise<void>;
   lockCashier(client: PoolClient, scope: DeviceScope, userId: string): Promise<void>;
+  /**
+   * RT-1619: take the authorization locks SHARED (tenant, user, then store), before the cashier lock. A change
+   * that ends admissions on authorization loss takes them EXCLUSIVE, so it waits for every admit in
+   * flight and every later admit waits for it and then reads the changed state.
+   */
+  lockAuthorizationShared(client: PoolClient, scope: DeviceScope, userId: string): Promise<void>;
+  /**
+   * RT-1619: this device's latest admission of the cashier ended because their authorization was lost
+   * (end_reason `authorization_revoked`). The definitive `admission_ended` signal reads it; it is the
+   * device's OWN admission, so nothing about another device or tenant is disclosed.
+   */
+  endedByAuthorizationLoss(client: PoolClient, scope: DeviceScope, userId: string): Promise<boolean>;
   /** The database wall clock; read once per request, after the locks. */
   clock(client: PoolClient): Promise<Date>;
   findRequest(client: PoolClient, scope: DeviceScope, key: KeyAt): Promise<StoredRequest | null>;
@@ -133,7 +145,8 @@ export interface AdmissionStore {
   isLiveOnDevice(client: PoolClient, scope: DeviceScope, admissionId: string): Promise<boolean>;
   findLive(client: PoolClient, scope: DeviceScope, userId: string): Promise<LiveAdmission | null>;
   create(client: PoolClient, input: NewAdmission): Promise<AdmissionRecord>;
-  renew(client: PoolClient, scope: DeviceScope, admission: AdmissionAt, ttlSeconds: number): Promise<AdmissionRecord>;
+  /** null: the row is no longer live on this device (ended since it was read); the caller refuses. */
+  renew(client: PoolClient, scope: DeviceScope, admission: AdmissionAt, ttlSeconds: number): Promise<AdmissionRecord | null>;
   end(client: PoolClient, scope: DeviceScope, admission: AdmissionAt, reason: EndReason): Promise<void>;
   saveRequest(client: PoolClient, scope: DeviceScope, input: SavedRequest): Promise<void>;
   /** This device's live admission `admissionId`, if any. */
@@ -144,6 +157,34 @@ export interface AdmissionStore {
 
 async function advisoryLock(client: PoolClient, key: string): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+}
+
+/** The cashier lock key: one transaction at a time decides for a (tenant, store, user). */
+export function cashierLockKey(tenantId: string, storeId: string, userId: string): string {
+  return `cashier_admission:${tenantId}:${storeId}:${userId}`;
+}
+
+type AuthorizationLockMode = "shared" | "exclusive";
+
+/** RT-1619: the tenant-wide authorization lock key (tenant deletion). */
+export function tenantAuthorizationLockKey(tenantId: string): string {
+  return `cashier_authz:tenant:${tenantId}`;
+}
+
+/** RT-1619: the user-wide authorization lock key (revoke, role change, store-access change). */
+export function userAuthorizationLockKey(tenantId: string, userId: string): string {
+  return `cashier_authz:user:${tenantId}:${userId}`;
+}
+
+/** RT-1619: the store-wide authorization lock key (store and tenant deletion). */
+export function storeAuthorizationLockKey(tenantId: string, storeId: string): string {
+  return `cashier_authz:store:${tenantId}:${storeId}`;
+}
+
+/** Transaction-scoped; `shared` locks coexist, `exclusive` waits for them and blocks new ones. */
+export async function authorizationLock(client: PoolClient, key: string, mode: AuthorizationLockMode): Promise<void> {
+  const fn = mode === "shared" ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock";
+  await client.query(`SELECT ${fn}(hashtextextended($1, 0))`, [key]);
 }
 
 /**
@@ -188,7 +229,24 @@ export class CashierAdmissionsRepository implements AdmissionStore {
   }
 
   async lockCashier(client: PoolClient, scope: DeviceScope, userId: string): Promise<void> {
-    await advisoryLock(client, `cashier_admission:${scope.tenantId}:${scope.storeId}:${userId}`);
+    await advisoryLock(client, cashierLockKey(scope.tenantId, scope.storeId, userId));
+  }
+
+  async lockAuthorizationShared(client: PoolClient, scope: DeviceScope, userId: string): Promise<void> {
+    await authorizationLock(client, tenantAuthorizationLockKey(scope.tenantId), "shared");
+    await authorizationLock(client, userAuthorizationLockKey(scope.tenantId, userId), "shared");
+    await authorizationLock(client, storeAuthorizationLockKey(scope.tenantId, scope.storeId), "shared");
+  }
+
+  async endedByAuthorizationLoss(client: PoolClient, scope: DeviceScope, userId: string): Promise<boolean> {
+    const r = await client.query<{ end_reason: string | null }>(
+      `SELECT end_reason FROM cashier_admissions
+        WHERE tenant_id = $1 AND store_id = $2 AND device_id = $3 AND user_id = $4
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1`,
+      [scope.tenantId, scope.storeId, scope.deviceId, userId],
+    );
+    return r.rows[0]?.end_reason === "authorization_revoked";
   }
 
   async expireStale(client: PoolClient, scope: DeviceScope, cashier: CashierAt): Promise<ExpiredAdmission[]> {
@@ -251,7 +309,7 @@ export class CashierAdmissionsRepository implements AdmissionStore {
     scope: DeviceScope,
     admission: AdmissionAt,
     ttlSeconds: number,
-  ): Promise<AdmissionRecord> {
+  ): Promise<AdmissionRecord | null> {
     const r = await client.query<RecordRow>(
       // STRICTLY monotonic: a renewal always moves renewed_at forward, by at
       // least 1 µs, so `renewed_at >= created_at` holds even for a stale
@@ -265,7 +323,7 @@ export class CashierAdmissionsRepository implements AdmissionStore {
         RETURNING id, renewed_at, ${GENERATION_OF} AS generation`,
       [admission.admissionId, scope.tenantId, scope.deviceId, ttlSeconds, admission.at],
     );
-    return toRecord(r.rows[0]);
+    return r.rows[0] ? toRecord(r.rows[0]) : null;
   }
 
   async end(client: PoolClient, scope: DeviceScope, admission: AdmissionAt, reason: EndReason): Promise<void> {

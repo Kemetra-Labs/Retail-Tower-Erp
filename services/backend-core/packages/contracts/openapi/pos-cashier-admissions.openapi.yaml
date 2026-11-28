@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Cashier Admissions API
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     RT-113 BC1 (planning record: Jira RT-113 comment 10763, decisions D2 and
     D11; `[GATED]` contract approval: RT-113 comment 10823). The
@@ -103,6 +103,21 @@ info:
     listed there, and `posCreateCashierAdmission` refuses it with the same
     generic `refused`. No status code, security or path changed; a consumer
     that reads only `cashiers` is unaffected.
+
+
+    1.3.0-draft (RT-1619, decision D5 of RT-1618; `[GATED: contract]`; the
+    owner approved "as scoped" on RT-1619, comment 19264): additive. The
+    `refused` 403 of `posCreateCashierAdmission` (a heartbeat is an admit)
+    gains the OPTIONAL `error.admission_ended`, the closed-set reason
+    `authorization_revoked`. It is present only when this authenticated
+    device's own latest admission of the claimed cashier ended because the
+    cashier lost their authorization (membership revoked, role changed away
+    from `store_staff`, store access removed, store or tenant deleted); every
+    other refusal, and every response to an unauthenticated or unknown
+    caller, stays the uniform `refused` without it. A suspension never sets
+    it. The terminal reads it as the definitive "this admission is over"
+    signal; a consumer that ignores it behaves as before. No status code,
+    security or path changed.
 
 
     Cross-cutting conventions live in
@@ -511,7 +526,11 @@ components:
         it reveals neither existence nor cause. The cause is logged
         server-side keyed by `request_id`. The terminal invalidates that
         user's offline grant (D4) and, on a heartbeat or a reconcile, ends the
-        session `account_disabled_mid_session` (D8).
+        session `account_disabled_mid_session` (D8). Since 1.3.0-draft the
+        body MAY carry `error.admission_ended` (`authorization_revoked`) when
+        this device's own admission of the claimed cashier ended because the
+        cashier lost their authorization (RT-1619, D5); it names no other
+        cause and never appears for another device's admission.
       content:
         application/json:
           schema:
@@ -833,3 +852,11 @@ components:
             request_id:
               type: string
               description: Server-side correlation id for the logged cause.
+            admission_ended:
+              type: string
+              enum: [authorization_revoked]
+              description: >
+                RT-1619 (1.3.0-draft). Optional, closed set. Present only when
+                this authenticated device's own latest admission of the
+                claimed cashier ended because the cashier lost their
+                authorization. Absent on every other refusal.

@@ -31,6 +31,7 @@ import type { PoolClient } from "pg";
 
 import { isPostgresInputError } from "../../common/postgres-input-error";
 import { wasTenantMemberAt } from "../../memberships";
+import { claimedTimeAfterAuthorizationBoundary } from "../../pos-cashier-admissions";
 import { captureSchema } from "../sales/dto/capture-sale-request.pipe";
 import { splitSaleAttribution } from "../sales/sale-attribution";
 import { SaleNotFoundError } from "../sales/sale-errors";
@@ -94,7 +95,14 @@ async function attemptCapture(client: PoolClient, input: RepairInput, item: Item
   try {
     if (operatorUserId !== undefined) {
       const member = { tenantId: input.tenantId, userId: operatorUserId };
-      if (!(await wasTenantMemberAt(client, member, new Date(saleBody.occurredAt)))) {
+      const claimedAt = new Date(saleBody.occurredAt);
+      // RT-1619 (R4): beside the membership's lifetime, the claimed time must not lie past the instant the
+      // cashier's admission at this store ended with `authorization_revoked` (a role or store-access change
+      // leaves the membership live): client time alone never attributes a sale past that boundary.
+      if (
+        !(await wasTenantMemberAt(client, member, claimedAt)) ||
+        (await claimedTimeAfterAuthorizationBoundary(client, { ...member, storeId: item.store_id }, claimedAt))
+      ) {
         await client.query(`RELEASE SAVEPOINT ${SAVEPOINT}`);
         return { kind: "refused", httpStatus: null, errorCode: "repair_operator_unproven" };
       }

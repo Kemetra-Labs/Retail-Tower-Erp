@@ -18,6 +18,13 @@
  * deferred branch (covered only via integration tests with a real pool).
  */
 
+// RT-1619: the services end cashier admissions through this port; its SQL is proven in the integration specs.
+jest.mock("../../src/pos-cashier-admissions", () => ({
+  endAdmissionsForUser: jest.fn(async () => []),
+  endAdmissionsForStore: jest.fn(async () => []),
+  endAdmissionsForTenant: jest.fn(async () => []),
+}));
+
 import "reflect-metadata";
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
@@ -796,5 +803,66 @@ describe("MembershipsService — role hierarchy (RT-1028)", () => {
     await expect(service.revoke(makeCtx(), MEMBERSHIP_ID)).rejects.toBeInstanceOf(NotFoundException);
     expect(repo.revoke).not.toHaveBeenCalled();
     expect(hierarchy.recordRefusal).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// RT-1619: ending cashier admissions on authorization loss (D1, D2)
+// ---------------------------------------------------------------------------
+describe("MembershipsService - RT-1619 ends cashier admissions in the same transaction", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const ports = require("../../src/pos-cashier-admissions") as {
+    endAdmissionsForUser: jest.Mock;
+  };
+
+  beforeEach(() => ports.endAdmissionsForUser.mockClear());
+
+  it("E1: a revoke ends the target user's admissions after the revoke, on the same client", async () => {
+    const { service, repo } = buildService();
+    const existing = makeExistingMembership({ storeAccessKind: "all" });
+    repo.findActive.mockResolvedValue(existing);
+    repo.revoke.mockResolvedValue(true);
+    await service.revoke(makeCtx(), MEMBERSHIP_ID);
+    expect(ports.endAdmissionsForUser).toHaveBeenCalledTimes(1);
+    expect(ports.endAdmissionsForUser).toHaveBeenCalledWith(fakeClient, {
+      tenantId: TENANT_ID,
+      userId: existing.userId,
+      trigger: "membership_revoked",
+      actorUserId: makeCtx().userId,
+      requestId: null,
+    });
+    expect(repo.revoke.mock.invocationCallOrder[0]).toBeLessThan(ports.endAdmissionsForUser.mock.invocationCallOrder[0]!);
+  });
+
+  it("E2: a revoke that finds no live membership (404) ends nothing", async () => {
+    const { service, repo } = buildService();
+    repo.findActive.mockResolvedValue(null);
+    await expect(service.revoke(makeCtx(), MEMBERSHIP_ID)).rejects.toThrow();
+    expect(ports.endAdmissionsForUser).not.toHaveBeenCalled();
+  });
+
+  it("E3: a failure of the end propagates, so the transaction rolls the revoke back", async () => {
+    const { service, repo } = buildService();
+    repo.findActive.mockResolvedValue(makeExistingMembership({ storeAccessKind: "all" }));
+    repo.revoke.mockResolvedValue(true);
+    ports.endAdmissionsForUser.mockRejectedValueOnce(new Error("end failed"));
+    await expect(service.revoke(makeCtx(), MEMBERSHIP_ID)).rejects.toThrow("end failed");
+  });
+
+  it("E4: an update ends the user's admissions after the update (the helper keeps the stores still held)", async () => {
+    const { service, repo } = buildService();
+    const existing = makeExistingMembership({ storeAccessKind: "all" });
+    repo.findActive.mockResolvedValue(existing);
+    repo.findRoleId.mockResolvedValue("role-1");
+    repo.update.mockResolvedValue({ id: MEMBERSHIP_ID } as never);
+    await service.update(makeCtx(), MEMBERSHIP_ID, { role_code: "store_manager" } as never);
+    expect(ports.endAdmissionsForUser).toHaveBeenCalledWith(fakeClient, {
+      tenantId: TENANT_ID,
+      userId: existing.userId,
+      trigger: "membership_updated",
+      actorUserId: makeCtx().userId,
+      requestId: null,
+    });
+    expect(repo.update.mock.invocationCallOrder[0]).toBeLessThan(ports.endAdmissionsForUser.mock.invocationCallOrder[0]!);
   });
 });

@@ -19,6 +19,7 @@ import { newId } from "@data-pulse-2/shared";
 
 import { auditFieldsOf, type ForceActionAuditActor } from "../../common/force-action-actor";
 import { rebuildOfferPackForStoreChange } from "../../offers";
+import { endAdmissionsForStore } from "../../pos-cashier-admissions";
 import { storeNotFound } from "./store-deletion.errors";
 import type { StoreDeletionFacts } from "./store-deletion.facts";
 import type { StoresRepository } from "../stores.repository";
@@ -49,6 +50,8 @@ export async function deleteStoreWithAudit(
   if (deletedAt === null) throw storeNotFound();
   // RT-1337: a deleted store leaves every offer's Pack.
   await rebuildOfferPackForStoreChange(client, tenantId);
+  // RT-1619 (D1, D2): every live cashier admission at the deleted store ends in this same transaction.
+  await endAdmissionsForStore(client, { tenantId, storeId, actorUserId: audit.actorUserId, requestId: audit.requestId });
   const metadata = {
     store_id: storeId,
     channel: audit.channel,

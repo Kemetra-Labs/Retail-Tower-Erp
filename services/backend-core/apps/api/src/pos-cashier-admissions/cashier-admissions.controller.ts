@@ -52,8 +52,7 @@ import {
   type RosterBody,
 } from "./dto";
 
-const ERRORS: Record<Exclude<AdmitOutcome["kind"], "admitted" | "active_elsewhere">, () => HttpException> = {
-  refused: () => new ForbiddenException({ code: "refused", message: "Forbidden" }),
+const ERRORS: Record<Exclude<AdmitOutcome["kind"], "admitted" | "active_elsewhere" | "refused">, () => HttpException> = {
   idempotency_conflict: () =>
     new ConflictException({
       code: "idempotency_key_conflict",
@@ -66,9 +65,23 @@ const ERRORS: Record<Exclude<AdmitOutcome["kind"], "admitted" | "active_elsewher
     ),
 };
 
+/**
+ * RT-1619 (D5): the generic `refused` 403, plus the closed-set `admission_ended` reason when this device's
+ * own admission of the cashier was ended by authorization loss. `GlobalExceptionFilter` carries it into
+ * `error.admission_ended` for the `refused` code only.
+ */
+function refusal(outcome: Extract<AdmitOutcome, { kind: "refused" }>): HttpException {
+  return new ForbiddenException({
+    code: "refused",
+    message: "Forbidden",
+    ...(outcome.admissionEnded === undefined ? {} : { admission_ended: outcome.admissionEnded }),
+  });
+}
+
 function toResponse(outcome: AdmitOutcome): AdmissionResponseBody {
   if (outcome.kind === "admitted") return outcome.body;
   if (outcome.kind === "active_elsewhere") return { kind: "active_elsewhere" };
+  if (outcome.kind === "refused") throw refusal(outcome);
   throw ERRORS[outcome.kind]();
 }
 

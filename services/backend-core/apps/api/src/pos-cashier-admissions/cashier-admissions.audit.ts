@@ -24,6 +24,13 @@ export const ADMISSION_AUDIT_ACTIONS = {
   expired: "pos.cashier_admission.expired",
   ended: "pos.cashier_admission.ended",
   refused: "pos.cashier_admission.refused",
+  /** RT-1619: the cashier lost their authorization and the admission ended in the same transaction. */
+  endedAuthorizationRevoked: "pos.cashier_admission.ended_authorization_revoked",
+  /**
+   * RT-1619 (R5): a sale of a cashier whose admission ended by authorization loss was VERIFIED on arrival after the
+   * boundary. Written by the verifier before capture: it may repeat on a retry and stands if the capture fails.
+   */
+  lateSaleVerified: "pos.cashier_admission.late_sale_verified",
 } as const;
 
 export type AdmissionAuditAction = (typeof ADMISSION_AUDIT_ACTIONS)[keyof typeof ADMISSION_AUDIT_ACTIONS];

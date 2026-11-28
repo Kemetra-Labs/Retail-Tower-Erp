@@ -83,7 +83,7 @@ export const cashierAdmissions = pgTable(
     ),
     check(
       "cashier_admissions_end_reason_valid",
-      sql`${t.endReason} IS NULL OR ${t.endReason} IN ('device_end', 'takeover', 'expired')`,
+      sql`${t.endReason} IS NULL OR ${t.endReason} IN ('device_end', 'takeover', 'expired', 'authorization_revoked')`,
     ),
     check(
       "cashier_admissions_ended_has_reason",
