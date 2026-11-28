@@ -40,7 +40,8 @@
  *      `end_reason = 'authorization_revoked'` is a hard boundary, and the rules are:
  *        R1  no tolerance on either edge: created_at <= checkAt < ended_at, exactly (a sale 119 s past the
  *            boundary is refused, and so is one claiming a time before the admission was created). A row
- *            that had already expired when it was ended keeps today's tolerance at its earlier `expires_at`;
+ *            that had already expired when it was ended keeps today's tolerance at its earlier `expires_at`,
+ *            capped at `ended_at`: the tolerance never reaches past the boundary;
  *        R2  when every covering admission ended that way, the predicates that caused the end (membership,
  *            role, store access, user) are NOT re-evaluated live; the store's own state still is. Any
  *            other covering admission keeps today's full live recheck;
@@ -194,9 +195,10 @@ export const COVERING_ADMISSION_SQL = `
      AND device_id = $3
      AND user_id   = $4
      AND created_at - (CASE WHEN end_reason = 'authorization_revoked' THEN 0 ELSE $6::int END) * interval '1 second' <= $8::timestamptz
-     AND $8::timestamptz < LEAST(ended_at, expires_at)
-                           + (CASE WHEN end_reason = 'authorization_revoked' AND ended_at <= expires_at THEN 0 ELSE $6::int END)
-                             * interval '1 second'`;
+     AND $8::timestamptz < CASE WHEN end_reason = 'authorization_revoked'
+                                -- the expiry tolerance never reaches past the authorization-loss boundary
+                                THEN LEAST(ended_at, expires_at + $6::int * interval '1 second')
+                                ELSE LEAST(ended_at, expires_at) + $6::int * interval '1 second' END`;
 
 interface CoveringRow {
   future_dated: boolean;

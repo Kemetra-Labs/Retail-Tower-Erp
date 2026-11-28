@@ -34,6 +34,7 @@ import {
   DEV_A2,
   DEV_B1,
   MANAGER,
+  MANAGER_ROLE_A,
   MUTABLE,
   STORE_A1,
   STORE_A2,
@@ -334,6 +335,8 @@ interface Row {
   /** null: live. */
   readonly endedAgoS: number | null;
   readonly reason: string | null;
+  /** Default: 12 h after creation. */
+  readonly expiresAgoS?: number;
 }
 
 async function insertAdmission(row: Row, storeId: string = STORE_A1, deviceId: string = DEV_A1.id): Promise<string> {
@@ -343,9 +346,9 @@ async function insertAdmission(row: Row, storeId: string = STORE_A1, deviceId: s
        (id, tenant_id, store_id, user_id, device_id, mode, created_at, renewed_at, expires_at, ended_at, end_reason)
      VALUES ($1, $2, $3, $4, $5, 'online',
              now() - $6::int * interval '1 second', now() - $6::int * interval '1 second',
-             now() - $6::int * interval '1 second' + interval '12 hours',
+             COALESCE(now() - $9::int * interval '1 second', now() - $6::int * interval '1 second' + interval '12 hours'),
              CASE WHEN $7::int IS NULL THEN NULL ELSE now() - $7::int * interval '1 second' END, $8)`,
-    [id, TENANT_A, storeId, MUTABLE.id, deviceId, row.createdAgoS, row.endedAgoS, row.reason],
+    [id, TENANT_A, storeId, MUTABLE.id, deviceId, row.createdAgoS, row.endedAgoS, row.reason, row.expiresAgoS ?? null],
   );
   return id;
 }
@@ -482,6 +485,45 @@ describe("operator attribution after an `authorization_revoked` end (R1 to R5)",
         client,
         { tenantId: TENANT_A, storeId: STORE_A1, userId: MUTABLE.id },
         new Date(Date.now() - 300 * 1000),
+      ),
+    );
+    expect(past).toBe(false);
+  });
+
+  it("R1: a row that expired less than 120 s before the loss keeps its expiry tolerance only UP TO the boundary", async () => {
+    if (skipped()) return;
+    // Expired 1860 s ago, ended by the loss 1800 s ago: the tolerance would reach 1740 s ago without the cap.
+    await insertAdmission({ createdAgoS: 7200, expiresAgoS: 1860, endedAgoS: 1800, reason: "authorization_revoked" });
+    expect(await verify(occurredAgo(1850))).toEqual({ ok: true }); // after expiry, inside tolerance, before the boundary
+    expect(await verify(occurredAgo(1790))).toEqual({ ok: false, cause: "no_covering_admission" }); // past the boundary
+  });
+
+  it("the repair: a role lost while the cashier held NO live admission leaves no recorded time, so only a covering admission counts", async () => {
+    if (skipped()) return;
+    // Membership live, role moved away from store_staff; the cashier's admission had ended normally before that.
+    await h().admin.query("UPDATE memberships SET revoked_at = NULL, role_id = $2 WHERE id = $1", [MUTABLE.membership, MANAGER_ROLE_A]);
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    const past = (secondsAgo: number): Promise<boolean> =>
+      runWithTenantContext(h().env.app, ctxA, (client) =>
+        claimedTimeAfterAuthorizationBoundary(
+          client,
+          { tenantId: TENANT_A, storeId: STORE_A1, userId: MUTABLE.id },
+          new Date(Date.now() - secondsAgo * 1000),
+        ),
+      );
+    expect(await past(600)).toBe(true); // no admission covers it and the role is gone now: refused
+    expect(await past(2400)).toBe(false); // inside the ended admission's window: server evidence
+    expect(await past(7200)).toBe(false); // before any admission here: no evidence either way, membership rule as before
+  });
+
+  it("the repair: a user never admitted at the store (an owner named on a sale) keeps the membership-only rule", async () => {
+    if (skipped()) return;
+    await h().admin.query("UPDATE memberships SET revoked_at = NULL, role_id = $2 WHERE id = $1", [MUTABLE.membership, MANAGER_ROLE_A]);
+    const past = await runWithTenantContext(h().env.app, ctxA, (client) =>
+      claimedTimeAfterAuthorizationBoundary(
+        client,
+        { tenantId: TENANT_A, storeId: STORE_A1, userId: MUTABLE.id },
+        new Date(Date.now() - 600 * 1000),
       ),
     );
     expect(past).toBe(false);

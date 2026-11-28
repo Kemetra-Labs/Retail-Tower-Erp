@@ -24,9 +24,43 @@
  * "last server-confirmed renewal" bound of R4 holds by construction for it. Insufficient evidence is a refusal,
  * as for the verifier (R4), and the item stays in quarantine.
  *
- * Runs on the caller's tenant-scoped client (RLS), reads only `cashier_admissions`.
+ * A loss with NO recorded time: the cashier held no live admission when their role or store access was removed (an
+ * admission that ended normally before the change is not touched by the ender). Then, while the cashier is still
+ * without that role or access, a claimed time counts only if an admission of the cashier at the store covers it
+ * exactly; when the cashier's admissions there had all ended before the claim, it is past an unrecorded boundary and
+ * refused (fail closed, R4). A user never admitted at the store keeps the membership-only rule.
+ *
+ * Runs on the caller's tenant-scoped client (RLS); reads `cashier_admissions` and the eligibility facts.
  */
 import type { PoolClient } from "pg";
+
+import { authorizationLoss, type RefusalReason } from "./cashier-eligibility";
+
+/**
+ * A loss a membership change leaves on a LIVE membership row, so `wasTenantMemberAt` cannot see it (a revoked
+ * membership is bounded by its own `revoked_at` there). No time of the loss is recorded when the cashier held no live
+ * admission at that moment, so the repair needs server evidence for the claimed time instead (RT-1619 review).
+ */
+const LOSS_WITHOUT_TIME: ReadonlySet<RefusalReason> = new Set(["role_ineligible", "store_not_accessible", "user_deleted"]);
+
+/**
+ * The cashier's POS evidence at the store around the instant: whether an admission covers it exactly (no tolerance),
+ * and whether one had already ended at or before it (the cashier worked this store, and their last evidence stops
+ * before the claim). A user never admitted at the store (an owner named on a sale, say) has neither: the repair then
+ * keeps today's membership-only rule.
+ */
+const EVIDENCE_SQL = `
+  SELECT EXISTS (
+           SELECT 1 FROM cashier_admissions
+            WHERE tenant_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
+              AND created_at <= $4::timestamptz
+              AND $4::timestamptz < LEAST(ended_at, expires_at)
+         ) AS covered,
+         EXISTS (
+           SELECT 1 FROM cashier_admissions
+            WHERE tenant_id = $1::uuid AND store_id = $2::uuid AND user_id = $3::uuid
+              AND LEAST(ended_at, expires_at) <= $4::timestamptz
+         ) AS ended_before`;
 
 const PAST_BOUNDARY_SQL = `
   SELECT EXISTS (
@@ -49,11 +83,14 @@ export async function claimedTimeAfterAuthorizationBoundary(
   cashier: { readonly tenantId: string; readonly storeId: string; readonly userId: string },
   claimedAt: Date,
 ): Promise<boolean> {
-  const r = await client.query<{ past_boundary: boolean }>(PAST_BOUNDARY_SQL, [
-    cashier.tenantId,
-    cashier.storeId,
-    cashier.userId,
-    claimedAt,
-  ]);
-  return r.rows[0]?.past_boundary === true;
+  const params = [cashier.tenantId, cashier.storeId, cashier.userId, claimedAt];
+  const r = await client.query<{ past_boundary: boolean }>(PAST_BOUNDARY_SQL, params);
+  if (r.rows[0]?.past_boundary === true) return true;
+  // No recorded boundary. If the cashier has NOW lost their role or store access on a live membership, the loss left
+  // no time (no live admission was there to end): only an admission covering the claimed time proves the cashier
+  // held authorization then. Otherwise the claim rests on client time alone, which never attributes (R4).
+  const loss = await authorizationLoss(client, cashier.tenantId, cashier.storeId, cashier.userId);
+  if (loss === null || !LOSS_WITHOUT_TIME.has(loss)) return false;
+  const evidence = (await client.query<{ covered: boolean; ended_before: boolean }>(EVIDENCE_SQL, params)).rows[0];
+  return evidence?.covered !== true && evidence?.ended_before === true;
 }
