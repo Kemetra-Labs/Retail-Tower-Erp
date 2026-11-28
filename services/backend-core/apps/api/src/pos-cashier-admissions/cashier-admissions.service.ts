@@ -67,7 +67,7 @@ export interface EndTarget {
  * RT-1619 (D5): the closed-set reason of the definitive `admission_ended` signal. Only this device's OWN
  * admission of the claimed cashier can produce it; every other refusal stays the generic `refused`.
  */
-export type AdmissionEndedReason = "authorization_revoked";
+type AdmissionEndedReason = "authorization_revoked";
 
 export type AdmitOutcome =
   | { readonly kind: "admitted"; readonly body: AdmittedBody }

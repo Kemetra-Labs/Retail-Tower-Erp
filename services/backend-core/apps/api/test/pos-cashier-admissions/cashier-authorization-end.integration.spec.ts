@@ -61,13 +61,20 @@ afterAll(async () => {
   await stopHarness();
 }, 60_000);
 
+/** audit_events is append-only: tests read only the rows written since their own start. */
+let testStart = new Date(0);
+beforeEach(async () => {
+  if (skipped()) return;
+  testStart = (await h().admin.query<{ at: Date }>("SELECT clock_timestamp() AS at")).rows[0]!.at;
+});
+
 afterEach(async () => {
   await resetState();
+  if (skipped()) return;
   const { admin } = h();
   // Mutated by this spec beyond what resetState restores.
   await admin.query("UPDATE memberships SET store_access_kind = 'all' WHERE id = $1", [MUTABLE.membership]);
   await admin.query("DELETE FROM store_access WHERE membership_id = $1 AND store_id <> $2", [MUTABLE.membership, STORE_A1]);
-  await admin.query("DELETE FROM audit_events WHERE action IN ('pos.cashier_admission.ended_authorization_revoked', 'pos.cashier_admission.late_sale_verified')");
 });
 
 const ctxA = { tenantId: TENANT_A, isPlatformAdmin: false };
@@ -91,7 +98,9 @@ function revokeMutable(after?: (client: PoolClient) => Promise<void>): Promise<u
 
 async function endedAudits(): Promise<Array<{ target_id: string; metadata: Record<string, unknown> }>> {
   const r = await h().admin.query(
-    `SELECT target_id, metadata FROM audit_events WHERE action = 'pos.cashier_admission.ended_authorization_revoked' ORDER BY occurred_at, id`,
+    `SELECT target_id, metadata FROM audit_events
+      WHERE action = 'pos.cashier_admission.ended_authorization_revoked' AND occurred_at >= $1 ORDER BY occurred_at, id`,
+    [testStart],
   );
   return r.rows;
 }
@@ -334,7 +343,9 @@ describe("operator attribution after an `authorization_revoked` end (R1 to R5)",
     const admissionId = await insertAdmission(REVOKED_AT_30MIN);
     expect(await verify(occurredAgo(2400))).toEqual({ ok: true });
     const r = await h().admin.query(
-      `SELECT target_id, actor_user_id, metadata FROM audit_events WHERE action = 'pos.cashier_admission.late_sale_verified'`,
+      `SELECT target_id, actor_user_id, metadata FROM audit_events
+        WHERE action = 'pos.cashier_admission.late_sale_verified' AND occurred_at >= $1`,
+      [testStart],
     );
     expect(r.rows).toHaveLength(1);
     expect(r.rows[0].target_id).toBe(admissionId);

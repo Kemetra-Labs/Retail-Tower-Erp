@@ -39,20 +39,20 @@ import {
 import { authorizationLoss, type RefusalReason } from "./cashier-eligibility";
 
 /** The change that cost the cashier their authorization. A closed set, written into the audit row. */
-export type AuthorizationLossTrigger =
+type AuthorizationLossTrigger =
   | "membership_revoked"
   | "membership_updated"
   | "store_deleted"
   | "tenant_deleted";
 
 /** Who made the change; both are optional (a platform or system change has no tenant user). */
-export interface AuthorizationLossActor {
+interface AuthorizationLossActor {
   readonly actorUserId: string | null;
   readonly requestId: string | null;
 }
 
 /** An admission this call ended with `authorization_revoked`. */
-export interface EndedAdmission {
+interface EndedAdmission {
   readonly admissionId: string;
   readonly storeId: string;
   readonly userId: string;

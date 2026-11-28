@@ -12,9 +12,6 @@ export {
   endAdmissionsForTenant,
   endAdmissionsForUser,
   lockStoreAuthorization,
-  type AuthorizationLossActor,
-  type AuthorizationLossTrigger,
-  type EndedAdmission,
 } from "./cashier-authorization-end";
 export {
   ATTRIBUTION_REFUSAL_EVENTS,

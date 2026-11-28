@@ -164,7 +164,7 @@ export function cashierLockKey(tenantId: string, storeId: string, userId: string
   return `cashier_admission:${tenantId}:${storeId}:${userId}`;
 }
 
-export type AuthorizationLockMode = "shared" | "exclusive";
+type AuthorizationLockMode = "shared" | "exclusive";
 
 /** RT-1619: the tenant-wide authorization lock key (tenant deletion). */
 export function tenantAuthorizationLockKey(tenantId: string): string {
