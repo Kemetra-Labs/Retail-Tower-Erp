@@ -39,8 +39,8 @@
  *      RT-1619 (decisions D1 to D5 of RT-1618; migration 0142): an admission ended with
  *      `end_reason = 'authorization_revoked'` is a hard boundary, and the rules are:
  *        R1  no tolerance on either edge: created_at <= checkAt < ended_at, exactly (a sale 119 s past the
- *            boundary is refused, and so is one claiming a time before the admission was created). The
- *            row ended before its expiry (the ender stamps a later one `expired`), so ended_at is the bound;
+ *            boundary is refused, and so is one claiming a time before the admission was created). A row
+ *            that had already expired when it was ended keeps today's tolerance at its earlier `expires_at`;
  *        R2  when every covering admission ended that way, the predicates that caused the end (membership,
  *            role, store access, user) are NOT re-evaluated live; the store's own state still is. Any
  *            other covering admission keeps today's full live recheck;
@@ -182,7 +182,8 @@ export const ATTRIBUTION_REFUSAL_EVENTS: Readonly<Record<AttributionRefusal, str
 export const COVERING_ADMISSION_SQL = `
   SELECT GREATEST($5::timestamptz, $8::timestamptz) > now() + $6::int * interval '1 second' AS future_dated,
          bool_or(LEAST(ended_at, expires_at) >= now() - $7::int * interval '1 second') AS fresh,
-         COALESCE(bool_or(end_reason = 'authorization_revoked'), false) AS has_revoked,
+         COALESCE(bool_or(end_reason = 'authorization_revoked'
+                          AND LEAST(ended_at, expires_at) >= now() - $7::int * interval '1 second'), false) AS has_revoked,
          COALESCE(bool_or(end_reason IS DISTINCT FROM 'authorization_revoked'
                           AND created_at <= $8::timestamptz
                           AND $8::timestamptz < LEAST(ended_at, expires_at)), false) AS has_exact_normal,
@@ -194,12 +195,13 @@ export const COVERING_ADMISSION_SQL = `
      AND user_id   = $4
      AND created_at - (CASE WHEN end_reason = 'authorization_revoked' THEN 0 ELSE $6::int END) * interval '1 second' <= $8::timestamptz
      AND $8::timestamptz < LEAST(ended_at, expires_at)
-                           + (CASE WHEN end_reason = 'authorization_revoked' THEN 0 ELSE $6::int END) * interval '1 second'`;
+                           + (CASE WHEN end_reason = 'authorization_revoked' AND ended_at <= expires_at THEN 0 ELSE $6::int END)
+                             * interval '1 second'`;
 
 interface CoveringRow {
   future_dated: boolean;
   fresh: boolean | null;
-  /** A covering admission ended with `authorization_revoked` (those cover with zero tolerance only). */
+  /** A covering admission ended with `authorization_revoked`, itself within the age limit (those cover with zero tolerance). */
   has_revoked: boolean;
   /** A NORMAL admission covers the instant exactly (no tolerance). Tolerance-only cover never counts. */
   has_exact_normal: boolean;

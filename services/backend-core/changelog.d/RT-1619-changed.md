@@ -3,7 +3,8 @@
   RT-1618): a cashier's live admissions now end, in the same transaction as the change, when the cashier loses their
   authorization: membership revoked, role changed away from `store_staff`, store access removed (only the stores
   lost), store deleted, tenant deleted. The end reason is the new `authorization_revoked` (migration
-  `0142_cashier_admissions_end_reason_authorization_revoked`, which widens one CHECK; its down refuses while a row
+  `0142_cashier_admissions_end_reason_authorization_revoked`, which widens one CHECK, added NOT VALID and validated in its own
+  transaction; its down refuses while a row
   carries it). Admit and renew take the user and store authorization locks SHARED and the change takes them
   EXCLUSIVE, so an admit or heartbeat racing a revoke waits and is then refused, never admitted past the end. The
   `refused` 403 of `posCreateCashierAdmission` gains the optional closed-set `error.admission_ended`

@@ -74,7 +74,7 @@ afterEach(async () => {
   const { admin } = h();
   // Mutated by this spec beyond what resetState restores.
   await admin.query("UPDATE memberships SET store_access_kind = 'all' WHERE id = $1", [MUTABLE.membership]);
-  await admin.query("DELETE FROM store_access WHERE membership_id = $1 AND store_id <> $2", [MUTABLE.membership, STORE_A1]);
+  await admin.query("DELETE FROM store_access WHERE membership_id = $1", [MUTABLE.membership]);
 });
 
 const ctxA = { tenantId: TENANT_A, isPlatformAdmin: false };
@@ -94,6 +94,38 @@ function revokeMutable(after?: (client: PoolClient) => Promise<void>): Promise<u
     if (after) await after(client);
     return ended;
   });
+}
+
+/**
+ * A revoke that ends the admissions and then HOLDS its transaction (and its locks) open: `ready` resolves once the end
+ * has run, `release` lets it commit, `done` settles when it has. An explicit signal, not a sleep.
+ */
+function holdRevoke(): { ready: Promise<void>; release: () => void; done: Promise<unknown> } {
+  let signalReady!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    signalReady = resolve;
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const done = revokeMutable(async () => {
+    signalReady();
+    await gate;
+  });
+  // A revoke that fails before `ready` must not leave the test waiting forever.
+  done.catch(() => signalReady());
+  return { ready, release, done };
+}
+
+/** Start an admit NOW (supertest is lazy until `.then`) and expose whether it has settled. */
+function startRequest(device: typeof DEV_A1) {
+  let isSettled = false;
+  const promise = admitAs(device, online(MUTABLE.id)).then((res) => {
+    isSettled = true;
+    return res;
+  });
+  return { promise, settled: (): boolean => isSettled };
 }
 
 async function endedAudits(): Promise<Array<{ target_id: string; metadata: Record<string, unknown> }>> {
@@ -154,8 +186,12 @@ describe("the end is atomic with the change", () => {
     const atA1 = admitted(await admitAs(DEV_A1, online(MUTABLE.id)));
     const atA2 = admitted(await admitAs(DEV_A2, online(MUTABLE.id)));
     await runWithTenantContext(h().env.app, ctxA, async (client) => {
+      // MUTABLE starts with `all` and no grant rows: grant A1, then narrow to `specific`, so only A2 is lost.
+      await client.query(
+        "INSERT INTO store_access (membership_id, store_id, tenant_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        [MUTABLE.membership, STORE_A1, TENANT_A],
+      );
       await client.query("UPDATE memberships SET store_access_kind = 'specific' WHERE id = $1", [MUTABLE.membership]);
-      await client.query("DELETE FROM store_access WHERE membership_id = $1 AND store_id <> $2", [MUTABLE.membership, STORE_A1]);
       await endAdmissionsForUser(client, { tenantId: TENANT_A, userId: MUTABLE.id, trigger: "membership_updated", ...actor });
     });
     const rows = await admissionsFor(MUTABLE.id);
@@ -225,39 +261,36 @@ describe("the end is atomic with the change", () => {
 describe("concurrent revoke versus admit, renew and replay", () => {
   it("an admit that arrives while the revoke holds its locks waits, then is refused (never admitted past the end)", async () => {
     if (skipped()) return;
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const revoke = revokeMutable(() => gate);
-    await sleep(300); // the revoke has its locks and has not committed
-    let settled = false;
-    const admit = admitAs(DEV_A1, online(MUTABLE.id)).then((res) => {
-      settled = true;
-      return res;
-    });
-    await sleep(500);
-    expect(settled).toBe(false); // blocked on the authorization lock
-    release();
-    await revoke;
-    expectRefused(await admit);
+    const held = holdRevoke();
+    let admit: ReturnType<typeof startRequest> | null = null;
+    try {
+      await held.ready; // the revoke has ended the admissions and holds its locks, uncommitted
+      admit = startRequest(DEV_A1);
+      await sleep(500);
+      expect(admit.settled()).toBe(false); // blocked on the authorization lock
+    } finally {
+      held.release();
+      await held.done;
+    }
+    expectRefused(await admit!.promise);
     expect(await admissionsFor(MUTABLE.id)).toEqual([]);
   });
 
   it("a heartbeat (renew) racing the revoke waits, then is refused with the definitive `admission_ended` signal", async () => {
     if (skipped()) return;
     admitted(await admitAs(DEV_A1, online(MUTABLE.id)));
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const revoke = revokeMutable(() => gate);
-    await sleep(300);
-    const heartbeat = admitAs(DEV_A1, online(MUTABLE.id));
-    await sleep(300);
-    release();
-    await revoke;
-    const res = await heartbeat;
+    const held = holdRevoke();
+    let heartbeat: ReturnType<typeof startRequest> | null = null;
+    try {
+      await held.ready;
+      heartbeat = startRequest(DEV_A1); // started now, not when first awaited
+      await sleep(500);
+      expect(heartbeat.settled()).toBe(false); // the renewal waits on the revoke's locks
+    } finally {
+      held.release();
+      await held.done;
+    }
+    const res = await heartbeat!.promise;
     expect(res.status).toBe(403);
     expectSchema("RefusedError", res.body);
     expect((res.body as { error: { admission_ended?: string } }).error.admission_ended).toBe("authorization_revoked");
@@ -391,11 +424,23 @@ describe("operator attribution after an `authorization_revoked` end (R1 to R5)",
 
   it("a normal row that covers only through its 120 s tolerance does not turn a revoked cover into a full recheck", async () => {
     if (skipped()) return;
-    // A device end 3550 s ago: its tolerance reaches 3430 s ago. The revoked admission began 3400 s ago and covers 3300 s ago exactly.
-    await insertAdmission({ createdAgoS: 7200, endedAgoS: 3550, reason: "device_end" });
+    // A device end 3450 s ago: its tolerance reaches 3330 s ago. The revoked admission began 3400 s ago.
+    await insertAdmission({ createdAgoS: 7200, endedAgoS: 3450, reason: "device_end" });
     await insertAdmission({ createdAgoS: 3400, endedAgoS: 1800, reason: "authorization_revoked" });
-    expect(await verify(occurredAgo(3425))).toEqual({ ok: false, cause: "membership_inactive" }); // only the normal row's tolerance covers it
-    expect(await verify(occurredAgo(3300))).toEqual({ ok: true }); // the revoked row covers exactly, no normal row does
+    // 3425 s ago: before the revoked admission began, so ONLY the normal row's tolerance covers it -> full recheck.
+    expect(await verify(occurredAgo(3425))).toEqual({ ok: false, cause: "membership_inactive" });
+    // 3350 s ago: the revoked row covers it exactly AND the normal row's tolerance overlaps it -> the revoked cover decides.
+    expect(await verify(occurredAgo(3350))).toEqual({ ok: true });
+  });
+
+  it("the bypass needs the revoked admission itself within the age limit: a stale one does not skip the live recheck", async () => {
+    if (skipped()) return;
+    const age = 7 * 24 * 3600;
+    // Revoked admission that ended just past the age limit and covers the claim exactly.
+    await insertAdmission({ createdAgoS: age + 600, endedAgoS: age + 30, reason: "authorization_revoked" });
+    // A fresh normal admission whose start tolerance (120 s) reaches back over the claim.
+    await insertAdmission({ createdAgoS: age - 29, endedAgoS: null, reason: null });
+    expect(await verify(occurredAgo(age + 31))).toEqual({ ok: false, cause: "membership_inactive" });
   });
 
   it("R2: the store's own state is still evaluated: a deleted store refuses the pre-boundary sale", async () => {

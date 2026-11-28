@@ -185,6 +185,13 @@ describe("0142 - up", () => {
     expect(noReason).toBe("cashier_admissions_ended_has_reason");
   });
 
+  it("adds the CHECK NOT VALID and validates it in its own transaction: it ends up validated", async () => {
+    if (skip()) return;
+    expect(sql(UP)).toMatch(/NOT VALID;[\s\S]*COMMIT;[\s\S]*BEGIN;[\s\S]*VALIDATE CONSTRAINT cashier_admissions_end_reason_valid/);
+    const r = await pg().admin.query<{ v: boolean }>(`SELECT convalidated AS v FROM pg_constraint WHERE conname = $1`, [CHECK]);
+    expect(r.rows[0]!.v).toBe(true);
+  });
+
   it("is re-runnable: a second up is a no-op", async () => {
     if (skip()) return;
     await pg().admin.query(sql(UP));

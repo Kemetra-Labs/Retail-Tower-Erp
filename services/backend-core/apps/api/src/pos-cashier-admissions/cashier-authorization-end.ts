@@ -69,7 +69,6 @@ interface EndedRow {
   readonly store_id: string;
   readonly user_id: string;
   readonly device_id: string;
-  readonly end_reason: string;
 }
 
 const audit = new AdmissionAuditRepository();
@@ -169,11 +168,12 @@ async function clock(client: PoolClient): Promise<Date> {
 }
 
 /**
- * End the cashier's live row(s) at one store, under the held cashier lock. A row already past its
- * `expires_at` is ended as `expired`, as lazy expiry would: it is not an authorization end, so it is
- * neither audited as one nor returned. One audit row per admission ended by authorization loss: the
- * acting user, the cashier, the store, the device, the closed-set trigger and cause. Identifiers and
- * categories only (Constitution §XIII, §XIV).
+ * End the cashier's live row(s) at one store, under the held cashier lock, with `authorization_revoked` whatever the
+ * row's expiry: a row that expired before the change but was not yet ended lazily still records the boundary, so the
+ * quarantine repair and the verifier can tell that the cashier lost authorization at this instant (RT-1619 review).
+ * The verifier keeps today's tolerance at such a row's earlier expiry (`ended_at > expires_at`). One audit row per
+ * admission ended: the acting user, the cashier, the store, the device, the closed-set trigger and cause. Identifiers
+ * and categories only (Constitution §XIII, §XIV).
  */
 async function endCashier(
   client: PoolClient,
@@ -185,15 +185,13 @@ async function endCashier(
 ): Promise<EndedAdmission[]> {
   const r = await client.query<EndedRow>(
     `UPDATE cashier_admissions
-        SET ended_at = $4::timestamptz,
-            end_reason = CASE WHEN expires_at <= $4::timestamptz THEN 'expired' ELSE 'authorization_revoked' END
+        SET ended_at = $4::timestamptz, end_reason = 'authorization_revoked'
       WHERE tenant_id = $1 AND store_id = $2 AND user_id = $3 AND ended_at IS NULL
-      RETURNING id, store_id, user_id, device_id, end_reason`,
+      RETURNING id, store_id, user_id, device_id`,
     [input.tenantId, storeId, userId, at],
   );
   const ended: EndedAdmission[] = [];
   for (const row of r.rows) {
-    if (row.end_reason !== "authorization_revoked") continue;
     await audit.record(client, {
       scope: { tenantId: input.tenantId, storeId: row.store_id, deviceId: row.device_id },
       action: ADMISSION_AUDIT_ACTIONS.endedAuthorizationRevoked,

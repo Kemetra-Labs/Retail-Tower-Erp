@@ -75,8 +75,13 @@ const RULES: ReadonlyArray<readonly [RefusalReason, (row: EligibilityRow) => boo
   ["profile_incomplete", (row) => row.operator_id !== null && row.display_name !== null],
 ];
 
-/** RT-1619: the predicates whose loss ends a live admission. A profile gap is not a loss of authorization. */
-const AUTHORIZATION_RULES = RULES.filter(([reason]) => reason !== "profile_incomplete");
+/**
+ * RT-1619: the predicates a MEMBERSHIP change can cost the cashier: the user, the role and the store access (and an
+ * inactive membership, no row). A profile gap is not a loss of authorization, and a store that is already inactive is
+ * not one either: a no-loss update (the same role again) at an inactive store must end nothing. A store's own end
+ * (deletion) is the separate `endAdmissionsForStore` path.
+ */
+const AUTHORIZATION_RULES = RULES.filter(([reason]) => reason !== "profile_incomplete" && reason !== "store_inactive");
 
 /** Classify an eligibility row; the first failing rule names the cause. */
 export function classifyEligibility(row: EligibilityRow | undefined): Eligibility {
@@ -143,9 +148,9 @@ type MembershipFacts = Omit<EligibilityRow, "operator_id">;
 
 /**
  * RT-1619: why a cashier no longer holds authorization at a store, or null while they do. Reads the same
- * predicates as `check` (membership active, user live, `store_staff`, store active, store access) on the
- * caller's tenant-scoped client, without the identity-link and profile reads: a missing profile never
- * ends an admission. Run AFTER the change that may have removed the authorization, in its transaction.
+ * predicates as `check` (membership active, user live, `store_staff`, store access) on the
+ * caller's tenant-scoped client, without the identity-link and profile reads and without the store's own state: a
+ * missing profile or an already inactive store never ends an admission through a membership change. Run AFTER the change that may have removed the authorization, in its transaction.
  */
 export async function authorizationLoss(
   client: PoolClient,

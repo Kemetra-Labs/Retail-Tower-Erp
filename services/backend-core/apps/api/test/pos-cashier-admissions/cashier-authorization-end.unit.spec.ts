@@ -3,9 +3,10 @@
  *
  * Drives the three entry points over a scripted fake `PoolClient` and pins what no database is needed for:
  * the ORDER of the locks (authorization lock first, then the cashier locks in ascending store id, then the clock),
- * which stores a change ends (only the ones the cashier no longer holds; a change that loses nothing ends nothing),
- * that a row already past its expiry is ended as `expired` and is neither audited nor returned as an authorization
- * end, and that every authorization end writes one audit row with identifiers and categories only. The concurrency
+ * which stores a change ends (only the ones the cashier no longer holds; a change that loses nothing ends nothing; an
+ * already inactive store is not a membership loss), that a row past its expiry is still ended `authorization_revoked`
+ * (the boundary is recorded), and that every authorization end writes one audit row with identifiers and categories
+ * only. The concurrency
  * itself (revoke versus admit, renew, takeover, lazy expiry) is proven against real PostgreSQL in
  * `cashier-authorization-end.integration.spec.ts`.
  */
@@ -30,9 +31,7 @@ interface Script {
   /** Live (store, user) pairs, as the first and later reads return them. */
   live: Array<{ store_id: string; user_id: string }>;
   /** `authorizationLoss` facts per store: the eligibility row, or null for "no active membership". */
-  eligibility: Record<string, { role_eligible: boolean; store_accessible: boolean } | null>;
-  /** The end_reason each UPDATE returns per (store:user); default `authorization_revoked`. */
-  endReason?: Record<string, string>;
+  eligibility: Record<string, { role_eligible: boolean; store_accessible: boolean; store_active?: boolean } | null>;
 }
 
 function fakeClient(script: Script) {
@@ -75,7 +74,6 @@ function fakeClient(script: Script) {
             store_id: params[1],
             user_id: params[2],
             device_id: "dev-1",
-            end_reason: script.endReason?.[key] ?? "authorization_revoked",
           },
         ],
         rowCount: 1,
@@ -224,11 +222,11 @@ describe("endAdmissionsForUser", () => {
     expect(log.filter((e) => e.kind === "end").every((e) => e.params[2] === USER)).toBe(true);
   });
 
-  it("a row already past its expiry is ended as `expired`: not audited, not returned as an authorization end", async () => {
+  it("a row past its expiry but not yet ended still records the boundary: `authorization_revoked`, audited and returned", async () => {
+    // RT-1619 review: stamping such a row `expired` left no boundary for the quarantine repair to read.
     const { client, log } = fakeClient({
       live: [{ store_id: STORE_A, user_id: USER }],
       eligibility: { [STORE_A]: null },
-      endReason: { [`${STORE_A}:${USER}`]: "expired" },
     });
     const ended = await endAdmissionsForUser(client, {
       tenantId: TENANT,
@@ -237,13 +235,30 @@ describe("endAdmissionsForUser", () => {
       actorUserId: ACTOR,
       requestId: null,
     });
+    expect(ended.map((e) => e.storeId)).toEqual([STORE_A]);
+    expect(kinds(log)).toContain("audit");
+    // One statement, the single clock reading, the one reason whatever the row's expiry.
+    const end = log.find((e) => e.kind === "end")!;
+    expect(end.sql).toContain("SET ended_at = $4::timestamptz, end_reason = 'authorization_revoked'");
+    expect(end.sql).not.toContain("'expired'");
+    expect(end.params[3]).toBe(AT);
+  });
+
+  it("an already inactive store is not a loss through a membership change: a no-loss update there ends nothing", async () => {
+    // RT-1619 review: the store's own state belongs to the store-deletion path, not to a membership trigger.
+    const { client, log } = fakeClient({
+      live: [{ store_id: STORE_A, user_id: USER }],
+      eligibility: { [STORE_A]: { role_eligible: true, store_accessible: true, store_active: false } },
+    });
+    const ended = await endAdmissionsForUser(client, {
+      tenantId: TENANT,
+      userId: USER,
+      trigger: "membership_updated",
+      actorUserId: ACTOR,
+      requestId: null,
+    });
     expect(ended).toEqual([]);
-    expect(kinds(log)).toContain("end");
-    expect(kinds(log)).not.toContain("audit");
-    // The one statement decides on the single clock reading: `expired` when expires_at <= at, else the new reason.
-    const endSql = log.find((e) => e.kind === "end")!.sql;
-    expect(endSql).toContain("CASE WHEN expires_at <= $4::timestamptz THEN 'expired' ELSE 'authorization_revoked' END");
-    expect(log.find((e) => e.kind === "end")!.params[3]).toBe(AT);
+    expect(kinds(log)).not.toContain("end");
   });
 
   it("the audit row names the actor, the cashier, the store, the device, the trigger and the cause, and nothing else", async () => {
