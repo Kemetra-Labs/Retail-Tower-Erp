@@ -64,6 +64,7 @@ function extractEnvelopeFields(
   conflicts?: unknown[];
   blockingRevisionNos?: unknown[];
   openBatchId?: string;
+  admissionEnded?: string;
 } {
   const response = exception.getResponse();
   if (typeof response === "string") {
@@ -87,8 +88,14 @@ function extractEnvelopeFields(
     // `error.openBatchId`, and only on that code). Only that code carries it through, whatever else a payload holds.
     const openBatch =
       code === "import_batch_open" && typeof r["openBatchId"] === "string" ? { openBatchId: r["openBatchId"] } : {};
+    // RT-1619 (D5): the `refused` 403 of the cashier-admissions contract names the closed-set reason
+    // `authorization_revoked` in `error.admission_ended`, and only on that code. Any other value is dropped.
+    const admissionEnded =
+      code === "refused" && r["admission_ended"] === "authorization_revoked"
+        ? { admissionEnded: "authorization_revoked" }
+        : {};
     if (typeof msg === "string") {
-      return { code, message: msg, details: r["details"], ...conflicts, ...blocking, ...openBatch };
+      return { code, message: msg, details: r["details"], ...conflicts, ...blocking, ...openBatch, ...admissionEnded };
     }
     if (Array.isArray(msg)) {
       return {
@@ -157,6 +164,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         conflicts,
         blockingRevisionNos,
         openBatchId,
+        admissionEnded,
       } = extractEnvelopeFields(exception, statusDefaultMessage(status));
       // Honor user-supplied fine-grained code (e.g., "alias_conflict") when
       // present; fall back to the canonical status-derived code otherwise.
@@ -178,6 +186,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       });
       if (conflicts !== undefined) (envelope.error as unknown as Record<string, unknown>)["conflicts"] = conflicts;
       if (openBatchId !== undefined) (envelope.error as unknown as Record<string, unknown>)["openBatchId"] = openBatchId;
+      if (admissionEnded !== undefined) (envelope.error as unknown as Record<string, unknown>)["admission_ended"] = admissionEnded;
       response.status(status).json(blockingRevisionNos === undefined ? envelope : { ...envelope, blockingRevisionNos });
       return;
     }

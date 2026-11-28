@@ -63,10 +63,16 @@ export interface EndTarget {
   readonly generation: string | null;
 }
 
+/**
+ * RT-1619 (D5): the closed-set reason of the definitive `admission_ended` signal. Only this device's OWN
+ * admission of the claimed cashier can produce it; every other refusal stays the generic `refused`.
+ */
+export type AdmissionEndedReason = "authorization_revoked";
+
 export type AdmitOutcome =
   | { readonly kind: "admitted"; readonly body: AdmittedBody }
   | { readonly kind: "active_elsewhere" }
-  | { readonly kind: "refused" }
+  | { readonly kind: "refused"; readonly admissionEnded?: AdmissionEndedReason }
   | { readonly kind: "idempotency_conflict" }
   | { readonly kind: "rate_limited" };
 
@@ -151,6 +157,8 @@ export class CashierAdmissionsService {
   private async lockAndReadClock(client: PoolClient, request: AdmitRequest): Promise<Date> {
     const { admissions } = this.ports;
     await admissions.lockRequestKey(client, request.scope, request.keyHash);
+    // RT-1619: a change that ends admissions on authorization loss holds these EXCLUSIVE until it commits.
+    await admissions.lockAuthorizationShared(client, request.scope, request.userId);
     await admissions.lockCashier(client, request.scope, request.userId);
     return admissions.clock(client);
   }
@@ -210,6 +218,11 @@ export class CashierAdmissionsService {
       requestId: ctx.requestId,
       metadata: { device_id: ctx.scope.deviceId, user_id: ctx.userId, category: reason },
     });
+    // RT-1619 (D5): a cause other than a suspension, on a cashier whose admission on THIS device was ended by
+    // authorization loss, is answered with the definitive signal; every other refusal stays generic.
+    if (reason !== "suspended" && (await this.ports.admissions.endedByAuthorizationLoss(ctx.client, ctx.scope, ctx.userId))) {
+      return { kind: "refused", admissionEnded: "authorization_revoked" };
+    }
     return { kind: "refused" };
   }
 
@@ -219,6 +232,8 @@ export class CashierAdmissionsService {
     if (action === "active_elsewhere") return { kind: "active_elsewhere" };
 
     const record = await this.apply(ctx, action, live);
+    // RT-1619: a renewal whose row is no longer live on this device (ended since it was read) is a clean refusal.
+    if (record === null) return this.refuse(ctx, "admission_ended");
     const body = admittedBody(record, cashier, ctx.policy);
     await this.ports.admissions.saveRequest(ctx.client, ctx.scope, {
       at: ctx.at,
@@ -235,15 +250,16 @@ export class CashierAdmissionsService {
     ctx: AdmitContext,
     action: "create" | "renew" | "takeover",
     live: LiveAdmission | null,
-  ): Promise<AdmissionRecord> {
+  ): Promise<AdmissionRecord | null> {
     if (action === "renew") return await this.renew(ctx, live!.id);
     if (action === "takeover") return await this.takeOver(ctx, live!.id);
     return await this.create(ctx, null);
   }
 
-  private async renew(ctx: AdmitContext, admissionId: string): Promise<AdmissionRecord> {
+  private async renew(ctx: AdmitContext, admissionId: string): Promise<AdmissionRecord | null> {
     const ttl = ctx.policy.admissionTtlSeconds;
     const record = await this.ports.admissions.renew(ctx.client, ctx.scope, { admissionId, at: ctx.at }, ttl);
+    if (record === null) return null;
     await this.record(ctx, ADMISSION_AUDIT_ACTIONS.renewed, record.id, admissionMetadata(ctx));
     return record;
   }

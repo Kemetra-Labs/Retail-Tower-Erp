@@ -23,6 +23,7 @@
  * Style: hand-rolled `*Like` fakes, mirroring the established repo
  * idiom from `tenants.service.spec.ts`.
  */
+import { lockStoreAuthorization } from "../../src/pos-cashier-admissions";
 import {
   ConflictException,
   NotFoundException,
@@ -43,6 +44,8 @@ import { deleteStoreWithAudit } from "../../src/stores/deletion/store-deletion.w
 
 // RT-1439: the deletion evaluator and writer have their own real-database specs
 // (stores.deletion.http.integration.spec.ts); here only the orchestration of softDelete is pinned.
+// RT-1619: the store deletion takes the cashier-admission store lock before the store row lock.
+jest.mock("../../src/pos-cashier-admissions", () => ({ lockStoreAuthorization: jest.fn(async () => undefined) }));
 jest.mock("../../src/stores/deletion/store-deletion.facts", () => ({
   ...jest.requireActual("../../src/stores/deletion/store-deletion.facts"),
   readStoreDeletionFacts: jest.fn(async (_client: unknown, s: { storeId: string; code: string; name: string; isActive: boolean }) => ({
@@ -485,6 +488,8 @@ describe("StoresService.softDelete", () => {
       service.softDelete(SESSION_CTX, STORE_ID),
     ).resolves.toBeUndefined();
     expect(repo.findByIdForUpdateCalls).toEqual([{ storeId: STORE_ID }]);
+    // RT-1619: the cashier-admission store lock is taken for this store (before the row lock, see store-deletion.service).
+    expect(lockStoreAuthorization).toHaveBeenCalledWith(expect.anything(), TENANT_ID, STORE_ID);
     expect(deleteStoreWithAudit).toHaveBeenCalledTimes(1);
     expect(deleteStoreWithAudit).toHaveBeenCalledWith(
       expect.anything(),

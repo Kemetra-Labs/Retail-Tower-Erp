@@ -21,6 +21,13 @@
  *   - happy path: store_access_kind update only                    → MembershipDetail
  *   - happy path: store_ids only (existing kind = 'specific')      → MembershipDetail
  */
+// RT-1619: the services end cashier admissions through this port; its SQL is proven in the integration specs.
+jest.mock("../../src/pos-cashier-admissions", () => ({
+  endAdmissionsForUser: jest.fn(async () => []),
+  endAdmissionsForStore: jest.fn(async () => []),
+  endAdmissionsForTenant: jest.fn(async () => []),
+}));
+
 import "reflect-metadata";
 
 import { BadRequestException, NotFoundException } from "@nestjs/common";

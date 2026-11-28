@@ -78,6 +78,7 @@ import {
   type TenantContext,
 } from "@data-pulse-2/db";
 import { PG_POOL } from "../database";
+import { lockStoreAuthorization } from "../pos-cashier-admissions";
 import { MembershipRepository } from "../context/membership.repository";
 import type { ResolvedContext } from "../context/types";
 import {
@@ -511,6 +512,8 @@ export class StoresService {
     await this.tx(this.pool, txCtx(ctx), async (client) => {
       // RT-1484 (spec 042 §8): the pricing publish lock first, before the store row lock.
       await this.pricingLifecycle.lockForStoreWrite(client, ctx.tenantId as string);
+      // RT-1619: the cashier-admission store lock BEFORE the store row lock (an admit's INSERT takes FOR KEY SHARE on the row).
+      await lockStoreAuthorization(client, ctx.tenantId as string, storeId);
       const store = await this.stores.findByIdForUpdate(client, storeId);
       if (!store) throw notFound();
       const facts = await readStoreDeletionFacts(client, factsStoreOf(store), store.tenantId, { withEligibility: false });

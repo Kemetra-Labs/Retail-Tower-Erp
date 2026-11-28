@@ -37,6 +37,13 @@
  * Style: hand-written `*Like` fakes for the repository + membership
  * repository, mirroring the prior context specs.
  */
+// RT-1619: the services end cashier admissions through this port; its SQL is proven in the integration specs.
+jest.mock("../../src/pos-cashier-admissions", () => ({
+  endAdmissionsForUser: jest.fn(async () => []),
+  endAdmissionsForStore: jest.fn(async () => []),
+  endAdmissionsForTenant: jest.fn(async () => []),
+}));
+
 import { NotFoundException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 import type { TenantContext } from "@data-pulse-2/db";
@@ -419,5 +426,20 @@ describe("TenantsService.softDelete", () => {
       service.softDelete(SESSION_PRINCIPAL, TENANT_ID),
     ).resolves.toBeUndefined();
     expect(repo.softDeleteCalls).toEqual([{ tenantId: TENANT_ID }]);
+  });
+
+  // RT-1619 (D1, D2): the deleted tenant's live cashier admissions end in the same transaction.
+  it("RT-1619: ends the tenant's cashier admissions only when this call deleted it", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const ports = require("../../src/pos-cashier-admissions") as { endAdmissionsForTenant: jest.Mock };
+    ports.endAdmissionsForTenant.mockClear();
+    await service.softDelete(SESSION_PRINCIPAL, TENANT_ID);
+    expect(ports.endAdmissionsForTenant).toHaveBeenCalledTimes(1);
+    expect(ports.endAdmissionsForTenant.mock.calls[0]![1]).toEqual({ tenantId: TENANT_ID, actorUserId: null, requestId: null });
+    ports.endAdmissionsForTenant.mockClear();
+    repo.softDeleteResult = false; // a repeat delete is a no-op and ends nothing
+    await service.softDelete(SESSION_PRINCIPAL, TENANT_ID);
+    expect(ports.endAdmissionsForTenant).not.toHaveBeenCalled();
+    repo.softDeleteResult = true;
   });
 });

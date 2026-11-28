@@ -13,6 +13,7 @@ import { ForbiddenException, InternalServerErrorException } from "@nestjs/common
 import { SaleQuarantineRepairService } from "../../../src/catalog/sale-sync-ops/sale-quarantine-repair.service";
 import { RepairConflictError } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
 import { captureSaleInTransaction } from "../../../src/catalog/sales/sales.service";
+import { claimedTimeAfterAuthorizationBoundary } from "../../../src/pos-cashier-admissions";
 
 // Only the capture step is replaced; the error classes the controller's mapper tests with `instanceof` stay real.
 jest.mock("../../../src/catalog/sales/sales.service", () => ({
@@ -20,6 +21,8 @@ jest.mock("../../../src/catalog/sales/sales.service", () => ({
   captureSaleInTransaction: jest.fn(),
 }));
 jest.mock("../../../src/memberships", () => ({ wasTenantMemberAt: jest.fn().mockResolvedValue(true) }));
+// RT-1619 (R4): the claimed-time boundary port; its SQL is proven in the integration spec.
+jest.mock("../../../src/pos-cashier-admissions", () => ({ claimedTimeAfterAuthorizationBoundary: jest.fn().mockResolvedValue(false) }));
 
 const capture = captureSaleInTransaction as jest.MockedFunction<typeof captureSaleInTransaction>;
 
@@ -144,5 +147,29 @@ describe("SaleQuarantineRepairService", () => {
       expect(update[1]).toEqual(expect.arrayContaining(["refused", 400, "validation_error"]));
     }
     expect(capture).not.toHaveBeenCalled();
+  });
+
+  // RT-1619 (R4): a sale naming a cashier whose claimed time lies past the boundary of their `authorization_revoked`
+  // admission is not attributed on client time alone: refused `repair_operator_unproven`, never captured, item stays open.
+  it("RT-1619: a cashier named past their authorization boundary is refused and never captured", async () => {
+    const boundary = claimedTimeAfterAuthorizationBoundary as jest.MockedFunction<typeof claimedTimeAfterAuthorizationBoundary>;
+    boundary.mockResolvedValueOnce(true);
+    const { client } = scripted({ ...BODY, operatorUserId: "0a000000-0000-7000-8000-0000000000e1" });
+    await serviceOver(item(), client).repair(input, REF);
+    expect(boundary).toHaveBeenCalledWith(
+      client,
+      { tenantId: TENANT, userId: "0a000000-0000-7000-8000-0000000000e1", storeId: STORE },
+      new Date(BODY.occurredAt),
+    );
+    expect(capture).not.toHaveBeenCalled();
+    const update = client.query.mock.calls.find(([sql]) => String(sql).includes("UPDATE sale_quarantine_items"))!;
+    expect(update[1]).toEqual(expect.arrayContaining(["open", "refused", "repair_operator_unproven"]));
+  });
+
+  it("RT-1619: a cashier inside their window (the boundary port says no) is captured as before", async () => {
+    capture.mockResolvedValue({ created: true, saleId: SALE } as never);
+    const { client } = scripted({ ...BODY, operatorUserId: "0a000000-0000-7000-8000-0000000000e1" });
+    await serviceOver(item(), client).repair(input, REF);
+    expect(capture).toHaveBeenCalledTimes(1);
   });
 });

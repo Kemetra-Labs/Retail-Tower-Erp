@@ -6,6 +6,16 @@
  * only this module's `cashier_admissions` table.
  */
 export { selectsDevicePath } from "./device-path";
+export { claimedTimeAfterAuthorizationBoundary } from "./claimed-time-boundary";
+export {
+  endAdmissionsForStore,
+  endAdmissionsForTenant,
+  endAdmissionsForUser,
+  lockStoreAuthorization,
+  type AuthorizationLossActor,
+  type AuthorizationLossTrigger,
+  type EndedAdmission,
+} from "./cashier-authorization-end";
 export {
   ATTRIBUTION_REFUSAL_EVENTS,
   CLOCK_SKEW_TOLERANCE_SECONDS,

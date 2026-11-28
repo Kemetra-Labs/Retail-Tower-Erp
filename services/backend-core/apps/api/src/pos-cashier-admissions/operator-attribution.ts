@@ -36,6 +36,25 @@
  *        more than MAX_WINDOW_AGE ago (`now() - LEAST(ended_at, expires_at)
  *        <= 7 days`), so an old admission cannot authorize sales forever.
  *
+ *      RT-1619 (decisions D1 to D5 of RT-1618; migration 0142): an admission ended with
+ *      `end_reason = 'authorization_revoked'` is a hard boundary, and the rules are:
+ *        R1  no tolerance on either edge: created_at <= checkAt < ended_at, exactly (a sale 119 s past the
+ *            boundary is refused, and so is one claiming a time before the admission was created). The
+ *            row ended before its expiry (the ender stamps a later one `expired`), so ended_at is the bound;
+ *        R2  when every covering admission ended that way, the predicates that caused the end (membership,
+ *            role, store access, user) are NOT re-evaluated live; the store's own state still is. Any
+ *            other covering admission keeps today's full live recheck;
+ *        R3  such a row exists only after the boundary, so a sale arriving later and claiming an earlier
+ *            time is attributed only because the SERVER recorded a covering admission for that instant;
+ *            client time alone never covers it (the window is built from server-written created_at,
+ *            ended_at and expires_at; the offline grant itself is POS-local, 12 h TTL inside the 24 h grace);
+ *        R4  anything else is refused exactly as today (generic 403), so the POS dead-letters and uploads
+ *            it to quarantine: preserved, not posted, identity not reassigned;
+ *        R5  an attributed sale keeps `created_by` and its financial record, and an audit row
+ *            (`pos.cashier_admission.late_sale_verified`) records the late arrival. It is written in the verifier's own
+ *            transaction, before capture: it records that the sale was VERIFIED against the revoked admission,
+ *            may repeat when the till retries, and stands even if the capture then fails.
+ *
  *      Offline coverage (a sale after the admission TTL, before a
  *      `reconcile_offline` row, or after a takeover on an offline till) is
  *      NOT covered here: deferred to RT-113 P3/P4 (offline-grant provenance).
@@ -76,10 +95,12 @@
  * device itself authenticated; SaleCaptureAuthGuard).
  */
 import { runWithTenantContext } from "@data-pulse-2/db";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
+import { ADMISSION_AUDIT_ACTIONS, AdmissionAuditRepository } from "./cashier-admissions.audit";
 import {
   CashierEligibilityRepository,
+  storeInactiveCause,
   type CashierEligibilityReader,
   type RefusalReason,
 } from "./cashier-eligibility";
@@ -160,18 +181,56 @@ export const ATTRIBUTION_REFUSAL_EVENTS: Readonly<Record<AttributionRefusal, str
  */
 export const COVERING_ADMISSION_SQL = `
   SELECT GREATEST($5::timestamptz, $8::timestamptz) > now() + $6::int * interval '1 second' AS future_dated,
-         bool_or(LEAST(ended_at, expires_at) >= now() - $7::int * interval '1 second') AS fresh
+         bool_or(LEAST(ended_at, expires_at) >= now() - $7::int * interval '1 second') AS fresh,
+         COALESCE(bool_or(end_reason = 'authorization_revoked'), false) AS has_revoked,
+         COALESCE(bool_or(end_reason IS DISTINCT FROM 'authorization_revoked'
+                          AND created_at <= $8::timestamptz
+                          AND $8::timestamptz < LEAST(ended_at, expires_at)), false) AS has_exact_normal,
+         (array_agg(id ORDER BY ended_at DESC) FILTER (WHERE end_reason = 'authorization_revoked'))[1] AS revoked_admission_id
     FROM cashier_admissions
    WHERE tenant_id = $1
      AND store_id  = $2
      AND device_id = $3
      AND user_id   = $4
-     AND created_at - $6::int * interval '1 second' <= $8::timestamptz
-     AND $8::timestamptz < LEAST(ended_at, expires_at) + $6::int * interval '1 second'`;
+     AND created_at - (CASE WHEN end_reason = 'authorization_revoked' THEN 0 ELSE $6::int END) * interval '1 second' <= $8::timestamptz
+     AND $8::timestamptz < LEAST(ended_at, expires_at)
+                           + (CASE WHEN end_reason = 'authorization_revoked' THEN 0 ELSE $6::int END) * interval '1 second'`;
 
 interface CoveringRow {
   future_dated: boolean;
   fresh: boolean | null;
+  /** A covering admission ended with `authorization_revoked` (those cover with zero tolerance only). */
+  has_revoked: boolean;
+  /** A NORMAL admission covers the instant exactly (no tolerance). Tolerance-only cover never counts. */
+  has_exact_normal: boolean;
+  /** RT-1619: the covering admission that ended with `authorization_revoked` (R5), when there is one. */
+  revoked_admission_id: string | null;
+}
+
+/**
+ * RT-1619 R5: a sale attributed to a cashier whose admission ended by authorization loss keeps its
+ * `created_by` and its financial record, and the late arrival gets an audit row in this same transaction.
+ * Identifiers and instants only; the admission is the one that covered the sale.
+ */
+async function recordLateSale(
+  client: PoolClient,
+  scope: { readonly tenantId: string; readonly storeId: string; readonly deviceId: string },
+  input: OperatorAttributionInput,
+  admissionId: string | null,
+): Promise<void> {
+  await new AdmissionAuditRepository().record(client, {
+    scope,
+    action: ADMISSION_AUDIT_ACTIONS.lateSaleVerified,
+    actorUserId: input.userId,
+    targetId: admissionId,
+    requestId: null,
+    metadata: {
+      device_id: scope.deviceId,
+      user_id: input.userId,
+      occurred_at: input.occurredAt,
+      check_at: input.admissionCheckAt ?? input.occurredAt,
+    },
+  });
 }
 
 export class PgOperatorAttributionVerifier implements OperatorAttributionVerifier {
@@ -204,11 +263,19 @@ export class PgOperatorAttributionVerifier implements OperatorAttributionVerifie
         if (row.fresh === null) return { ok: false, cause: "no_covering_admission" };
         if (!row.fresh) return { ok: false, cause: "admission_too_old" };
 
-        const eligibility = await this.eligibility.check(
-          client,
-          { tenantId: input.tenantId, storeId: input.storeId, deviceId: input.deviceId },
-          input.userId,
-        );
+        const scope = { tenantId: input.tenantId, storeId: input.storeId, deviceId: input.deviceId };
+        // RT-1619 R2: when a covering admission ended with `authorization_revoked` and no normal admission covers
+        // the instant exactly (a normal row that covers only through its 120 s tolerance does not count), the predicates that
+        // caused that end (membership, role, store access, user) are not re-evaluated live: the cashier was
+        // authorized at the check instant and a legitimate pre-revocation sale keeps its attribution. The
+        // store's own state is still evaluated (the device and tenant already are, by the device guard).
+        if (row.has_revoked && !row.has_exact_normal) {
+          const cause = await storeInactiveCause(client, scope.tenantId, scope.storeId);
+          if (cause !== null) return { ok: false, cause };
+          await recordLateSale(client, scope, input, row.revoked_admission_id);
+          return { ok: true };
+        }
+        const eligibility = await this.eligibility.check(client, scope, input.userId);
         if (!eligibility.eligible) return { ok: false, cause: eligibility.reason };
         return { ok: true };
       },

@@ -86,6 +86,10 @@ interface World {
   /** RT-1138: the cashier is suspended at the device's store. */
   suspended: boolean;
   live: { id: string; deviceId: string } | null;
+  /** RT-1619: this device's latest admission of the cashier ended by authorization loss. */
+  endedByAuthorization: boolean;
+  /** RT-1619: what `renew` returns (null: the row is no longer live on this device). */
+  renewed: { id: string; renewedAt: Date; generation: string } | null;
 }
 
 function world(overrides: Partial<World> = {}): World {
@@ -96,6 +100,8 @@ function world(overrides: Partial<World> = {}): World {
     eligibility: ELIGIBLE,
     suspended: false,
     live: null,
+    endedByAuthorization: false,
+    renewed: { id: LIVE_ID, renewedAt: NOW, generation: GEN_RENEWED },
     ...overrides,
   };
 }
@@ -111,12 +117,14 @@ function build(w: World) {
     lockRequestKey: track("lockRequestKey", undefined),
     findRequest: track("findRequest", w.prior),
     lockCashier: track("lockCashier", undefined),
+    lockAuthorizationShared: track("lockAuthorizationShared", undefined),
+    endedByAuthorizationLoss: track("endedByAuthorizationLoss", w.endedByAuthorization),
     clock: track("clock", NOW),
     expireStale: track("expireStale", [] as Array<{ id: string; deviceId: string }>),
     isLiveOnDevice: track("isLiveOnDevice", w.priorLiveOnDevice),
     findLive: track("findLive", w.live),
     create: track("create", { id: NEW_ID, renewedAt: NOW, generation: GEN_CREATED }),
-    renew: track("renew", { id: LIVE_ID, renewedAt: NOW, generation: GEN_RENEWED }),
+    renew: track("renew", w.renewed),
     end: track("end", undefined),
     saveRequest: track("saveRequest", undefined),
     findOwned: track("findOwned", null),
@@ -326,11 +334,12 @@ describe("CashierAdmissionsService.admit — admitted", () => {
     );
   });
 
-  it("serialises: both locks, then ONE clock reading, then lazy expiry, before any decision", async () => {
+  it("serialises: the locks (key, authorization shared, cashier), then ONE clock reading, then lazy expiry, before any decision", async () => {
     const { service, calls } = build(world());
     await service.admit(SCOPE, onlineBody(), "req-1");
     const order = [
       "lockRequestKey",
+      "lockAuthorizationShared",
       "lockCashier",
       "clock",
       "findRequest",
@@ -535,5 +544,48 @@ describe("CashierAdmissionsService.admit — replay generation (RT-219)", () => 
     const out = await service.admit(SCOPE, body, "req-1");
     expect(out).toEqual({ kind: "admitted", body: { ...legacy, admission_generation: PRE_GENERATION_REPLAY } });
     expect(PRE_GENERATION_REPLAY).toMatch(/^[\x21-\x7E]{1,64}$/);
+  });
+});
+
+// ===========================================================================
+// RT-1619: authorization loss (D1 to D5)
+// ===========================================================================
+describe("CashierAdmissionsService.admit - RT-1619 authorization loss", () => {
+  it("an eligibility refusal on a cashier this device lost to authorization loss carries `admission_ended`", async () => {
+    const { service, store } = build(world({ eligibility: INELIGIBLE, endedByAuthorization: true }));
+    expect(await service.admit(SCOPE, onlineBody(), "req-20")).toEqual({
+      kind: "refused",
+      admissionEnded: "authorization_revoked",
+    });
+    expect(store.endedByAuthorizationLoss).toHaveBeenCalledWith(CLIENT, SCOPE, USER);
+  });
+
+  it("an eligibility refusal with no such ended admission stays the generic `refused`", async () => {
+    const { service } = build(world({ eligibility: INELIGIBLE, endedByAuthorization: false }));
+    expect(await service.admit(SCOPE, onlineBody(), "req-21")).toEqual({ kind: "refused" });
+  });
+
+  it("a suspension never carries `admission_ended`, whatever the ended history", async () => {
+    const { service, store } = build(world({ suspended: true, endedByAuthorization: true }));
+    expect(await service.admit(SCOPE, onlineBody(), "req-22")).toEqual({ kind: "refused" });
+    expect(store.endedByAuthorizationLoss).not.toHaveBeenCalled();
+  });
+
+  it("a renewal whose row was ended since it was read is a clean refusal, not an exception", async () => {
+    const { service, store, ports } = build(
+      world({ live: { id: LIVE_ID, deviceId: SCOPE.deviceId }, renewed: null, endedByAuthorization: true }),
+    );
+    const out = await service.admit(SCOPE, onlineBody(), "req-23");
+    expect(out).toEqual({ kind: "refused", admissionEnded: "authorization_revoked" });
+    expect(store.saveRequest).not.toHaveBeenCalled();
+    expect(ports.audit.record).toHaveBeenCalledWith(
+      CLIENT,
+      expect.objectContaining({ metadata: expect.objectContaining({ category: "admission_ended" }) }),
+    );
+  });
+
+  it("a refused renewal with no authorization history is still the generic refusal", async () => {
+    const { service } = build(world({ live: { id: LIVE_ID, deviceId: SCOPE.deviceId }, renewed: null }));
+    expect(await service.admit(SCOPE, onlineBody(), "req-24")).toEqual({ kind: "refused" });
   });
 });

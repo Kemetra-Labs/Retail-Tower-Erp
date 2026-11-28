@@ -37,6 +37,7 @@ import {
   type TenantContext,
 } from "@data-pulse-2/db";
 import { PG_POOL } from "../database";
+import { endAdmissionsForUser } from "../pos-cashier-admissions";
 import type { ResolvedContext } from "../context/types";
 import type { MembershipDetail } from "../context/membership.repository";
 import type { MembershipUpdateDto } from "./dto";
@@ -108,6 +109,14 @@ export class MembershipsService {
 
       const updated = await this.memberships.revoke(client, membershipId, tenantId);
       if (!updated) throw new NotFoundException("Not Found");
+      // RT-1619 (D1, D2): the cashier's live admissions end in this same transaction, so a rollback keeps both.
+      await endAdmissionsForUser(client, {
+        tenantId,
+        userId: existing.userId,
+        trigger: "membership_revoked",
+        actorUserId: ctx.userId,
+        requestId: null,
+      });
     });
   }
 
@@ -166,11 +175,22 @@ export class MembershipsService {
       }
 
       // Step 6/7: apply and return
-      return this.memberships.update(client, existing, {
+      const detail = await this.memberships.update(client, existing, {
         roleId,
         storeAccessKind: dto.store_access_kind,
         storeIds: storeIds && storeIds.length > 0 ? [...new Set(storeIds)] : storeIds,
       });
+      // RT-1619 (D1, D2): a role change away from `store_staff` or a store-access change ends the live
+      // admissions at the stores the cashier no longer holds, in this same transaction. A change that
+      // loses nothing ends nothing (the helper re-reads the predicates after the update).
+      await endAdmissionsForUser(client, {
+        tenantId,
+        userId: existing.userId,
+        trigger: "membership_updated",
+        actorUserId: ctx.userId,
+        requestId: null,
+      });
+      return detail;
     });
   }
 

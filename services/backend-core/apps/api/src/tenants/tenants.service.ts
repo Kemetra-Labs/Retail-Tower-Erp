@@ -64,6 +64,7 @@ import {
 } from "@data-pulse-2/db";
 import type { Principal } from "../auth/auth.guard";
 import { PG_POOL } from "../database";
+import { endAdmissionsForTenant } from "../pos-cashier-admissions";
 import {
   MembershipRepository,
   type MembershipDetail,
@@ -285,7 +286,10 @@ export class TenantsService {
       this.pool,
       { tenantId, isPlatformAdmin: true },
       async (client) => {
-        await this.tenants.softDelete(client, tenantId);
+        const deleted = await this.tenants.softDelete(client, tenantId);
+        // RT-1619 (D1, D2): a deleted tenant's live cashier admissions end in this same transaction.
+        // Only when this call deleted it: a repeat delete is a no-op and ends nothing.
+        if (deleted) await endAdmissionsForTenant(client, { tenantId, actorUserId: null, requestId: null });
       },
     );
   }
