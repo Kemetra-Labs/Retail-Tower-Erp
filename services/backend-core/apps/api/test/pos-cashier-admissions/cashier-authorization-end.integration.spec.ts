@@ -658,6 +658,26 @@ describe("RT-1621: authorization-loss markers (RT-1620 option 4)", () => {
     expect(await markers()).toHaveLength(1);
   });
 
+  it("a backward clock step cannot hide a loss: a marker LATER than the new loss does not suppress it (CodeRabbit, PR #945)", async () => {
+    if (skipped()) return;
+    const staff = await staffRole();
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    // An earlier loss whose marker the clock placed AFTER the instant of the next loss (the clock then stepped back),
+    // already restored, with no admission since.
+    await h().admin.query(
+      `INSERT INTO cashier_authorization_losses (tenant_id, store_id, user_id, lost_at, cause)
+       VALUES ($1, $2, $3, clock_timestamp() + interval '1 hour', 'role_ineligible')`,
+      [TENANT_A, STORE_A1, MUTABLE.id],
+    );
+    await updateMutable(toManager);
+    const all = await markers();
+    expect(all).toHaveLength(2); // the new loss is written although a later marker exists
+    const [newLoss] = all;
+    await h().admin.query("UPDATE memberships SET role_id = $2 WHERE id = $1", [MUTABLE.membership, staff]);
+    // Between the new loss and the later marker: only the new marker bounds it.
+    expect(await pastBoundary(plus(newLoss!.lost_at, 1_000))).toBe(true);
+  });
+
   it("matrix 7: tenant B can neither read nor write tenant A's markers (FORCE RLS on the domain pool)", async () => {
     if (skipped()) return;
     await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
