@@ -55,6 +55,19 @@ export const SESSION_LOCK_IPC_CHANNELS = {
 } as const;
 
 /**
+ * RT-1622 (owner decision 2) — the "access ended" notice main holds after a
+ * cashier's admission ended for lost authorization. Registered by the cashier
+ * admission keeper bootstrap (`ipc/access-ended-notice.ts`), so kept apart from
+ * `OPERATOR_IPC_CHANNELS`. Both take no renderer argument.
+ */
+export const ACCESS_ENDED_NOTICE_IPC_CHANNELS = {
+  /** The pending notice (`{ kind: 'access_ended' }`) or null. */
+  GET: 'operator:get-access-ended-notice',
+  /** The operator dismissed it on the selection screen. */
+  DISMISS: 'operator:dismiss-access-ended-notice',
+} as const;
+
+/**
  * RT-352 (RT-116 §7.2) — held-cart resume. Its own registrar
  * (`ipc/resume-state.ts`), so it is kept apart from `OPERATOR_IPC_CHANNELS`.
  */

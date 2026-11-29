@@ -22,6 +22,14 @@ import { STUCK_SHIFTS_COPY } from '../../v5/manager/stuck-shifts/stuck-shifts-co
  * attacker learns nothing from which string is shown.
  */
 
+/**
+ * RT-1622 (owner decisions 2 and 3) — the one approved sentence for a cashier whose
+ * access at this store ended (Backend-Core `authorization_revoked`). Shown as the
+ * operator-selection notice after main ended the session, and as the sign-in refusal
+ * for `access_ended`. Names only the cashier's own access: no cause, no name.
+ */
+export const ACCESS_ENDED_MESSAGE = 'انتهت صلاحية دخولك على هذا الفرع. راجع المدير.';
+
 export const SIGN_IN_REFUSAL_COPY: Readonly<Record<RefusalCategory, string>> = Object.freeze({
   invalid_input: 'بيانات الدخول غير صحيحة. حاول مرة أخرى.',
   no_connection: 'تعذّر الوصول إلى الخادم. حاول مرة أخرى.',
@@ -58,6 +66,9 @@ export const SIGN_IN_REFUSAL_COPY: Readonly<Record<RefusalCategory, string>> = O
     'عنوان الخادم غير مضبوط أو غير صحيح على هذا الجهاز، فلا يمكن تسجيل الدخول، ولم يُرسل أي شيء. اطلب من مسؤول المتجر أو دعم Kemetra ضبطه.',
   identity_unconfigured:
     'إعداد تسجيل الدخول (معرّف مشروع الهوية) غير مضبوط أو غير صحيح على هذا الجهاز، ولم يُرسل أي شيء. اطلب من مسؤول المتجر أو دعم Kemetra ضبطه.',
+  // RT-1622 (owner decision 3) — the owner-approved carve-out from P11: shown only after the
+  // PIN matched, when Backend-Core said this cashier's own access here ended.
+  access_ended: ACCESS_ENDED_MESSAGE,
 });
 
 export const EMPTY_INPUT_MESSAGE = 'أدخل بيانات الدخول للمتابعة.';

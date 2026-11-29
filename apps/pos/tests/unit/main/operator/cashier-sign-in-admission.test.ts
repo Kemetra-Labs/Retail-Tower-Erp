@@ -275,6 +275,17 @@ describe('cashier sign-in — refusal outcome table', () => {
     expect(fake.admitted).toEqual([]);
   });
 
+  it('RT-1622: a 403 naming authorization_revoked → refused/access_ended, no session, grant invalidated', async () => {
+    const { handler, sessions, fake } = build({
+      kind: 'refused',
+      admissionEnded: 'authorization_revoked',
+    });
+    const res = await handler.signIn(request());
+    expect(res).toEqual({ kind: 'refused', category: 'access_ended' });
+    expect(sessions.getCurrent()).toBeNull();
+    expect(fake.invalidated).toEqual([{ reason: 'refused', user_id: FAKE_USER_ID }]);
+  });
+
   it('403 refused invalidates that user’s offline grant (P1 seam) and nothing else', async () => {
     const { handler, fake } = build({ kind: 'refused' });
     await handler.signIn(request());

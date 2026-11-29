@@ -226,6 +226,9 @@ const EXPECTED_STARTUP_CHANNELS: readonly string[] = [
   'operator:list-cashier-pin-status',
   'operator:reauthenticate',
   'operator:get-resume-state',
+  // RT-1622 — the access-ended notice, registered by the cashier admission keeper bootstrap.
+  'operator:get-access-ended-notice',
+  'operator:dismiss-access-ended-notice',
   // RT-309 D9 — registered by the cashier admission keeper bootstrap.
   'operator:resolve-conflict',
   'operator:sign-in',

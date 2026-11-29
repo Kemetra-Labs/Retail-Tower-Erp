@@ -925,3 +925,69 @@ describe('SignInRoute — RT-1092 B-lite composition', () => {
     expect(screen.getByTestId('sign-in-manager-entry')).toHaveFocus();
   });
 });
+
+/** RT-1622 (owner decisions 2 and 3) — the approved «access ended» message, byte for byte. */
+const ACCESS_ENDED = 'انتهت صلاحية دخولك على هذا الفرع. راجع المدير.';
+
+describe('SignInRoute — RT-1622 access ended', () => {
+  it('a sign-in refused access_ended shows the approved message, not the generic refusal', async () => {
+    const user = await renderWithCashier(() =>
+      Promise.resolve({ kind: 'refused' as const, category: 'access_ended' as const }),
+    );
+    await pickCashierAndSubmitPin(user);
+    const error = await screen.findByTestId('cashier-sign-in-error');
+    expect(error).toHaveTextContent(ACCESS_ENDED);
+    expect(error).not.toHaveTextContent('بيانات الدخول غير صحيحة');
+  });
+
+  it('a pending notice shows on operator selection and leaves on «إخفاء», telling main', async () => {
+    const user = userEvent.setup();
+    const dismiss = vi.fn(() => Promise.resolve());
+    renderSignInRoute({
+      ...operatorBridge({ listBranchRoster: rosterWithCashier }),
+      getAccessEndedNotice: vi.fn(() => Promise.resolve({ kind: 'access_ended' as const })),
+      dismissAccessEndedNotice: dismiss,
+    });
+    const banner = await screen.findByTestId('access-ended-banner');
+    expect(banner).toHaveTextContent(ACCESS_ENDED);
+    expect(banner).not.toHaveTextContent('Alice');
+    await user.click(screen.getByTestId('access-ended-banner-dismiss'));
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
+
+  it('no notice pending: nothing is shown', async () => {
+    const get = vi.fn(() => Promise.resolve(null));
+    renderSignInRoute({
+      ...operatorBridge({ listBranchRoster: rosterWithCashier }),
+      getAccessEndedNotice: get,
+      dismissAccessEndedNotice: vi.fn(() => Promise.resolve()),
+    });
+    await waitFor(() => expect(screen.getByTestId('roster-item-0')).toBeInTheDocument());
+    expect(get).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+  });
+
+  it('a failing read or a bridge without the call shows nothing', async () => {
+    renderSignInRoute({
+      ...operatorBridge({ listBranchRoster: rosterWithCashier }),
+      getAccessEndedNotice: vi.fn(() => Promise.reject(new Error('ipc'))),
+    });
+    await waitFor(() => expect(screen.getByTestId('roster-item-0')).toBeInTheDocument());
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+    cleanup();
+    await renderWithCashier();
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+  });
+
+  it('a dismiss that fails still hides the notice', async () => {
+    const user = userEvent.setup();
+    renderSignInRoute({
+      ...operatorBridge({ listBranchRoster: rosterWithCashier }),
+      getAccessEndedNotice: vi.fn(() => Promise.resolve({ kind: 'access_ended' as const })),
+      dismissAccessEndedNotice: vi.fn(() => Promise.reject(new Error('ipc'))),
+    });
+    await user.click(await screen.findByTestId('access-ended-banner-dismiss'));
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+  });
+});

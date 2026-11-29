@@ -47,6 +47,7 @@ import type {
   LockStateView,
   ResolveConflictRequest,
   ResolveConflictResponse,
+  AccessEndedNoticeView,
   ResumeStateView,
 } from '../shared/bridge-api';
 import { subscribeSessionState } from './session-state.js';
@@ -63,6 +64,7 @@ import {
   type PairingSubmitResult,
 } from '../shared/pairing-types';
 import {
+  ACCESS_ENDED_NOTICE_IPC_CHANNELS,
   OPERATOR_IPC_CHANNELS,
   RESUME_STATE_IPC_CHANNELS,
   REAUTH_IPC_CHANNELS,
@@ -185,6 +187,13 @@ const operator: OperatorBridgeAPI = {
     ipcRenderer.invoke(OPERATOR_IPC_CHANNELS.LIST_STUCK_SHIFTS) as Promise<ListStuckShiftsResponse>,
   dismissShiftClosedNotice: () =>
     ipcRenderer.invoke(OPERATOR_IPC_CHANNELS.DISMISS_SHIFT_CLOSED_NOTICE) as Promise<void>,
+  // RT-1622 — the access-ended notice on operator selection (zero args both ways in).
+  getAccessEndedNotice: () =>
+    ipcRenderer.invoke(
+      ACCESS_ENDED_NOTICE_IPC_CHANNELS.GET,
+    ) as Promise<AccessEndedNoticeView | null>,
+  dismissAccessEndedNotice: () =>
+    ipcRenderer.invoke(ACCESS_ENDED_NOTICE_IPC_CHANNELS.DISMISS) as Promise<void>,
 };
 
 const api: PreloadBridgeAPI = {

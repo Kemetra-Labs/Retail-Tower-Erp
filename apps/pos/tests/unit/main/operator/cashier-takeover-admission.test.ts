@@ -175,6 +175,8 @@ describe('cashier takeover via takeover:true', () => {
 
   it.each([
     [{ kind: 'refused' }, 'invalid_input'],
+    // RT-1622: a takeover confirm is an admit; the same approved message.
+    [{ kind: 'refused', admissionEnded: 'authorization_revoked' }, 'access_ended'],
     [{ kind: 'device_unauthorized' }, 'invalid_input'],
     [{ kind: 'no_token' }, 'invalid_input'],
     [{ kind: 'active_elsewhere' }, 'invalid_input'],

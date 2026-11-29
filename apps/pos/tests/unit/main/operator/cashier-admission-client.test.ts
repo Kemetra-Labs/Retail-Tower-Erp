@@ -53,6 +53,16 @@ function errorBody(code: string): unknown {
   return { error: { code, message: 'generic', request_id: 'req-1' } };
 }
 
+/** RT-1622 — the 1.3.0-draft `refused` 403 that names the end of this device's own admission. */
+const REVOKED_403 = {
+  error: {
+    code: 'refused',
+    message: 'generic',
+    request_id: 'req-1',
+    admission_ended: 'authorization_revoked',
+  },
+};
+
 function makeClient(
   respond: (url: string) => Response | Promise<Response>,
   opts: { token?: string | null; tokenThrows?: boolean } = {},
@@ -98,8 +108,8 @@ const PINNED_YAML = path.resolve(
 );
 
 describe('contract fixtures', () => {
-  it('validates against the vendored Backend-Core contract of record (1.2.0-draft, RT-1138)', () => {
-    expect(cashierAdmissionsContract.info.version).toBe('1.2.0-draft');
+  it('validates against the vendored Backend-Core contract of record (1.3.0-draft, RT-1619)', () => {
+    expect(cashierAdmissionsContract.info.version).toBe('1.3.0-draft');
     expect(Object.keys(cashierAdmissionsContract.paths).sort()).toEqual([
       '/api/pos/v1/cashier-admissions',
       '/api/pos/v1/cashier-admissions/roster',
@@ -111,6 +121,7 @@ describe('contract fixtures', () => {
     expect(contractErrors('PosCashierAdmissionResponse', ADMITTED)).toEqual([]);
     expect(contractErrors('PosCashierAdmissionResponse', { kind: 'active_elsewhere' })).toEqual([]);
     expect(contractErrors('RefusedError', errorBody('refused'))).toEqual([]);
+    expect(contractErrors('RefusedError', REVOKED_403)).toEqual([]);
     expect(contractErrors('PosCashierAdmissionEnded', { kind: 'ended' })).toEqual([]);
     expect(contractErrors('PosCashierAdmissionOnlineRequest', ONLINE_REQ)).toEqual([]);
     expect(
@@ -247,6 +258,60 @@ const RECONCILE_REQ = {
   offline_admitted_at: OFFLINE_AT,
   idempotency_key: KEY,
 };
+
+describe('RT-1622: the 403 admission_ended reason (contract 1.3.0-draft)', () => {
+  it('the pinned contract rejects an admission_ended outside the closed set', () => {
+    const other = { error: { ...REVOKED_403.error, admission_ended: 'suspended' } };
+    expect(contractErrors('RefusedError', other)).not.toEqual([]);
+  });
+
+  it.each([
+    ['admit', (c: CashierAdmissionClient) => c.admit(ONLINE_REQ)],
+    ['reconcile', (c: CashierAdmissionClient) => c.reconcile(RECONCILE_REQ)],
+  ] as const)(
+    '%s: a 403 with authorization_revoked → refused with the reason',
+    async (_n, call) => {
+      const { client } = makeClient(() => jsonResponse(403, REVOKED_403));
+      await expect(call(client)).resolves.toEqual({
+        kind: 'refused',
+        admissionEnded: 'authorization_revoked',
+      });
+    },
+  );
+
+  it('a 403 without the reason → plain refused (no admissionEnded key)', async () => {
+    const { client } = makeClient(() => jsonResponse(403, errorBody('refused')));
+    const result = await client.admit(ONLINE_REQ);
+    expect(result).toEqual({ kind: 'refused' });
+    expect(Object.keys(result)).toEqual(['kind']);
+  });
+
+  it.each([
+    ['an unknown reason', { error: { ...REVOKED_403.error, admission_ended: 'suspended' } }],
+    ['a non-string reason', { error: { ...REVOKED_403.error, admission_ended: true } }],
+    [
+      'a reason outside error',
+      { ...(errorBody('refused') as object), admission_ended: 'authorization_revoked' },
+    ],
+    ['another error code', { error: { ...REVOKED_403.error, code: 'forbidden' } }],
+    ['error that is not an object', { error: 'authorization_revoked' }],
+    ['an array body', [REVOKED_403]],
+    ['a null body', null],
+  ])('fails closed on %s → plain refused', async (_n, body) => {
+    const { client } = makeClient(() => jsonResponse(403, body));
+    await expect(client.admit(ONLINE_REQ)).resolves.toEqual({ kind: 'refused' });
+  });
+
+  it('a 403 whose body is not JSON → plain refused', async () => {
+    const { client } = makeClient(() => new Response('<html>forbidden</html>', { status: 403 }));
+    await expect(client.admit(ONLINE_REQ)).resolves.toEqual({ kind: 'refused' });
+  });
+
+  it('the reason is read only on a 403: a 409 carrying it stays idempotency_conflict', async () => {
+    const { client } = makeClient(() => jsonResponse(409, REVOKED_403));
+    await expect(client.admit(ONLINE_REQ)).resolves.toEqual({ kind: 'idempotency_conflict' });
+  });
+});
 
 describe('reconcile (RT-1312 F17, RT-113 P4)', () => {
   it('POSTs the strict reconcile_offline body (no takeover) to the admissions path with the device bearer only', async () => {

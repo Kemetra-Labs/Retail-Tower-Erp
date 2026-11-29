@@ -4,7 +4,10 @@ import type { Logger } from 'pino';
 
 import type { AuditEvent } from '../../../shared/audit/event-shape.js';
 import type { DatabaseHandle } from '../../db/client.js';
-import { SESSION_LOCK_IPC_CHANNELS } from '../../../shared/operator/channels.js';
+import {
+  ACCESS_ENDED_NOTICE_IPC_CHANNELS,
+  SESSION_LOCK_IPC_CHANNELS,
+} from '../../../shared/operator/channels.js';
 import { registerCashierAdmissionKeeper } from '../cashier-admission-keeper.js';
 import { CashierAdmissionKeeper } from '../../operator/cashier-admission-keeper.js';
 import { SessionManager } from '../../operator/session-manager.js';
@@ -158,6 +161,36 @@ describe('registerCashierAdmissionKeeper', () => {
       });
     },
   );
+
+  it('RT-1622: a heartbeat 403 naming authorization_revoked raises the notice the renderer reads', async () => {
+    const w = wire();
+    const get = w.handlers.get(ACCESS_ENDED_NOTICE_IPC_CHANNELS.GET);
+    const dismiss = w.handlers.get(ACCESS_ENDED_NOTICE_IPC_CHANNELS.DISMISS);
+    expect(get?.({})).toBeNull();
+    w.fake.setAdmit({ kind: 'refused', admissionEnded: 'authorization_revoked' });
+    w.sessions.create({
+      operator_id: 'user_clerk_1',
+      display_name: 'Mona',
+      role: 'cashier',
+      tenant_id: 't1',
+      branch_id: 'b1',
+      backend_session_id: '',
+      cashier_admission: {
+        user_id: FAKE_USER_ID,
+        admission_id: ADMITTED.admission_id,
+        admission_ttl_seconds: 600,
+        offline_grace_seconds: 86_400,
+        admission_generation: ADMITTED.admission_generation,
+      },
+    });
+    await vi.advanceTimersByTimeAsync(300_000);
+    // Latched as for any 403 (this fake db is never at a safe point, so it is not ended here).
+    expect(w.sessions.getCurrent()?.authority_latch).toBe('account_disabled_mid_session');
+    expect(get?.({})).toEqual({ kind: 'access_ended' });
+    dismiss?.({});
+    expect(get?.({})).toBeNull();
+    w.keeper.stop();
+  });
 
   it('returns the keeper, binds the sale-boundary re-check to it and registers its stop', () => {
     const w = wire();

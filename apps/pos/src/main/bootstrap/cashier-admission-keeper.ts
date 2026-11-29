@@ -4,6 +4,8 @@ import type { Logger } from 'pino';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { AuditEvent, OperatorRefusal } from '../../shared/audit/event-shape.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { registerAccessEndedNoticeHandlers } from '../ipc/access-ended-notice.js';
+import { createAccessEndedNotice } from '../operator/access-ended-notice.js';
 import { CashierAdmissionKeeper } from '../operator/cashier-admission-keeper.js';
 import type { CashierAdmissionDeps } from '../operator/cashier-admission.js';
 import { createSafePointProbe } from '../operator/lock-state-reader.js';
@@ -42,6 +44,10 @@ export interface CashierAdmissionKeeperBootstrapDeps {
  * reconcile runs inside it; RT-309 (D8): its decisions are audited, durably and
  * before any upgrade (`offline-reconcile-audit.ts`).
  *
+ * RT-1622: a heartbeat or reconcile 403 naming `authorization_revoked` also
+ * raises the "access ended" notice the operator-selection screen reads and
+ * dismisses (`operator:get-access-ended-notice` / `…:dismiss-…`).
+ *
  * Returns the keeper: the device-revocation flow latches through it and the
  * sale drain asks it whether a cashier's sales wait for the reconcile.
  */
@@ -49,6 +55,7 @@ export function registerCashierAdmissionKeeper(
   deps: CashierAdmissionKeeperBootstrapDeps,
 ): CashierAdmissionKeeper {
   const resolveTerminalId = (): string | null => deps.pairingStore.getCurrentTerminalId();
+  const accessEnded = createAccessEndedNotice(deps.sessionManager);
   const keeper = new CashierAdmissionKeeper({
     sessionManager: deps.sessionManager,
     admission: deps.admission,
@@ -62,8 +69,12 @@ export function registerCashierAdmissionKeeper(
       resolveTerminalId,
       logger: deps.mainLogger,
     }),
+    onAccessEnded: (operator_id) => {
+      accessEnded.raise(operator_id);
+    },
     logger: deps.mainLogger,
   });
+  registerAccessEndedNoticeHandlers(deps.ipcMain, { notice: accessEnded });
   deps.saleBoundaryProbe.recheck = () => {
     keeper.recheckSafePoint();
   };
