@@ -544,6 +544,193 @@ describe("operator attribution after an `authorization_revoked` end (R1 to R5)",
 });
 
 // ===========================================================================
+// RT-1621: a loss at a store with no live admission is recorded as a marker
+// ===========================================================================
+describe("RT-1621: authorization-loss markers (RT-1620 option 4)", () => {
+  /** Change MUTABLE's membership in ONE tenant transaction and run the ender, as `MembershipsService.update` does. */
+  function updateMutable(change: (client: PoolClient) => Promise<unknown>, after?: (client: PoolClient) => Promise<void>) {
+    return runWithTenantContext(h().env.app, ctxA, async (client) => {
+      await change(client);
+      const ended = await endAdmissionsForUser(client, {
+        tenantId: TENANT_A,
+        userId: MUTABLE.id,
+        trigger: "membership_updated",
+        ...actor,
+      });
+      if (after) await after(client);
+      return ended;
+    });
+  }
+  const toManager = (client: PoolClient) =>
+    client.query("UPDATE memberships SET role_id = $2 WHERE id = $1", [MUTABLE.membership, MANAGER_ROLE_A]);
+
+  async function staffRole(): Promise<string> {
+    const r = await h().admin.query<{ role_id: string }>("SELECT role_id FROM memberships WHERE id = $1", [MUTABLE.membership]);
+    return r.rows[0]!.role_id;
+  }
+
+  async function markers(): Promise<Array<{ store_id: string; lost_at: Date; cause: string }>> {
+    const r = await h().admin.query(
+      "SELECT store_id, lost_at, cause FROM cashier_authorization_losses WHERE user_id = $1 ORDER BY store_id, lost_at",
+      [MUTABLE.id],
+    );
+    return r.rows;
+  }
+
+  /** A live admission of MUTABLE created at an absolute instant (database clock), for exact boundary timing. */
+  async function admissionAt(createdAt: Date): Promise<void> {
+    await h().admin.query(
+      `INSERT INTO cashier_admissions
+         (id, tenant_id, store_id, user_id, device_id, mode, created_at, renewed_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'online', $6, $6, $6::timestamptz + interval '12 hours')`,
+      [randomUUID(), TENANT_A, STORE_A1, MUTABLE.id, DEV_A1.id, createdAt],
+    );
+  }
+
+  const pastBoundary = (claimedAt: Date): Promise<boolean> =>
+    runWithTenantContext(h().env.app, ctxA, (client) =>
+      claimedTimeAfterAuthorizationBoundary(client, { tenantId: TENANT_A, storeId: STORE_A1, userId: MUTABLE.id }, claimedAt),
+    );
+  const plus = (at: Date, ms: number): Date => new Date(at.getTime() + ms);
+
+  it("matrix 1 and 3: a role lost with no live admission, then restored with no new admission: the gap and the time after the restore are refused; before the loss is not", async () => {
+    if (skipped()) return;
+    const staff = await staffRole();
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    expect(await updateMutable(toManager)).toEqual([]); // nothing live to end
+    const [marker, ...rest] = await markers();
+    expect(rest).toEqual([]);
+    expect(marker).toMatchObject({ store_id: STORE_A1, cause: "role_ineligible" });
+    // Restore the role: the live check no longer sees any loss, the marker still does.
+    await h().admin.query("UPDATE memberships SET role_id = $2 WHERE id = $1", [MUTABLE.membership, staff]);
+    expect(await pastBoundary(plus(marker!.lost_at, 1))).toBe(true); // inside the gap
+    expect(await pastBoundary(plus(marker!.lost_at, 60_000))).toBe(true); // after the restore, no new admission
+    expect(await pastBoundary(plus(marker!.lost_at, -60_000))).toBe(false); // before the loss
+  });
+
+  it("matrix 2: a new admission after the restore lifts the boundary after it, and the gap before it stays refused", async () => {
+    if (skipped()) return;
+    const staff = await staffRole();
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    await updateMutable(toManager);
+    const [marker] = await markers();
+    await h().admin.query("UPDATE memberships SET role_id = $2 WHERE id = $1", [MUTABLE.membership, staff]);
+    await admissionAt(plus(marker!.lost_at, 2_000));
+    expect(await pastBoundary(plus(marker!.lost_at, 1_000))).toBe(true); // the gap
+    expect(await pastBoundary(plus(marker!.lost_at, 3_000))).toBe(false); // after the new admission
+  });
+
+  it("a store-access loss is recorded only at the store lost, as `store_not_accessible`", async () => {
+    if (skipped()) return;
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" }, STORE_A1, DEV_A1.id);
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" }, STORE_A2, DEV_A2.id);
+    await updateMutable(async (client) => {
+      await client.query(
+        "INSERT INTO store_access (membership_id, store_id, tenant_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        [MUTABLE.membership, STORE_A1, TENANT_A],
+      );
+      await client.query("UPDATE memberships SET store_access_kind = 'specific' WHERE id = $1", [MUTABLE.membership]);
+    });
+    expect((await markers()).map((m) => [m.store_id, m.cause])).toEqual([[STORE_A2, "store_not_accessible"]]);
+  });
+
+  it("matrix 4: a loss with a live admission ends it and writes no marker (the ended admission is the boundary)", async () => {
+    if (skipped()) return;
+    admitted(await admitAs(DEV_A1, online(MUTABLE.id)));
+    const ended = await updateMutable(toManager);
+    expect(ended).toHaveLength(1);
+    expect(await markers()).toEqual([]);
+  });
+
+  it("matrix 5: a user never admitted at the store gets no marker and keeps the membership-only rule", async () => {
+    if (skipped()) return;
+    await updateMutable(toManager);
+    expect(await markers()).toEqual([]);
+  });
+
+  it("matrix 6: a change that loses nothing writes nothing, and a repeated change while the loss lasts writes one marker", async () => {
+    if (skipped()) return;
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    await updateMutable(async () => undefined); // the same role: no loss
+    expect(await markers()).toEqual([]);
+    await updateMutable(toManager);
+    await updateMutable(toManager); // still lost, not superseded: no second marker
+    expect(await markers()).toHaveLength(1);
+  });
+
+  it("a backward clock step cannot hide a loss: a marker LATER than the new loss does not suppress it (CodeRabbit, PR #945)", async () => {
+    if (skipped()) return;
+    const staff = await staffRole();
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    // An earlier loss whose marker the clock placed AFTER the instant of the next loss (the clock then stepped back),
+    // already restored, with no admission since.
+    await h().admin.query(
+      `INSERT INTO cashier_authorization_losses (tenant_id, store_id, user_id, lost_at, cause)
+       VALUES ($1, $2, $3, clock_timestamp() + interval '1 hour', 'role_ineligible')`,
+      [TENANT_A, STORE_A1, MUTABLE.id],
+    );
+    await updateMutable(toManager);
+    const all = await markers();
+    expect(all).toHaveLength(2); // the new loss is written although a later marker exists
+    const [newLoss] = all;
+    await h().admin.query("UPDATE memberships SET role_id = $2 WHERE id = $1", [MUTABLE.membership, staff]);
+    // Between the new loss and the later marker: only the new marker bounds it.
+    expect(await pastBoundary(plus(newLoss!.lost_at, 1_000))).toBe(true);
+  });
+
+  it("matrix 7: tenant B can neither read nor write tenant A's markers (FORCE RLS on the domain pool)", async () => {
+    if (skipped()) return;
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    await updateMutable(toManager);
+    expect(await markers()).toHaveLength(1);
+    const ctxB = { tenantId: TENANT_B, isPlatformAdmin: false };
+    const seen = await runWithTenantContext(h().env.app, ctxB, (client) =>
+      client.query("SELECT 1 FROM cashier_authorization_losses"),
+    );
+    expect(seen.rows).toEqual([]);
+    await expect(
+      runWithTenantContext(h().env.app, ctxB, (client) =>
+        client.query(
+          "INSERT INTO cashier_authorization_losses (tenant_id, store_id, user_id, lost_at, cause) VALUES ($1, $2, $3, now(), 'role_ineligible')",
+          [TENANT_A, STORE_A1, MUTABLE.id],
+        ),
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("matrix 8: an admit racing the change waits for the user lock, then is refused, and the marker stays", async () => {
+    if (skipped()) return;
+    await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
+    let signalReady!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      signalReady = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const done = updateMutable(toManager, async () => {
+      signalReady();
+      await gate;
+    });
+    done.catch(() => signalReady());
+    await ready;
+    let admit: ReturnType<typeof startRequest> | undefined;
+    try {
+      admit = startRequest(DEV_A1);
+      await sleep(300);
+      expect(admit.settled()).toBe(false); // held by the change's user lock
+    } finally {
+      // Never leave the change's transaction (and its membership row lock) open for afterEach's reset.
+      release();
+      await done;
+    }
+    expectRefused(await admit.promise);
+    expect(await markers()).toHaveLength(1); // the refused admit added no admission that would supersede it
+  });
+});
+
+// ===========================================================================
 // STORE_A3 stays untouched by this spec (the harness resets it)
 // ===========================================================================
 describe("fixtures", () => {
