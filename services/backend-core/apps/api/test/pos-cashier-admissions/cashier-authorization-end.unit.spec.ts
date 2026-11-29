@@ -32,6 +32,8 @@ interface Script {
   live: Array<{ store_id: string; user_id: string }>;
   /** `authorizationLoss` facts per store: the eligibility row, or null for "no active membership". */
   eligibility: Record<string, { role_eligible: boolean; store_accessible: boolean; store_active?: boolean } | null>;
+  /** RT-1621: stores where the user was admitted before but holds no live admission now. */
+  past?: string[];
 }
 
 function fakeClient(script: Script) {
@@ -54,6 +56,15 @@ function fakeClient(script: Script) {
         return true;
       };
       return { rows: script.live.filter(wanted), rowCount: 0 };
+    }
+    if (text.startsWith("SELECT DISTINCT store_id FROM cashier_admissions")) {
+      log.push({ kind: "past", sql: text, params });
+      const live = new Set(params[2] as string[]);
+      return { rows: (script.past ?? []).filter((s) => !live.has(s)).map((store_id) => ({ store_id })), rowCount: 0 };
+    }
+    if (text.startsWith("INSERT INTO cashier_authorization_losses")) {
+      log.push({ kind: "marker", sql: text, params });
+      return { rows: [], rowCount: 1 };
     }
     if (text.includes("FROM memberships m")) {
       log.push({ kind: "eligibility", sql: text, params });
@@ -120,6 +131,7 @@ describe("endAdmissionsForUser", () => {
       "eligibility",
       "end",
       "audit",
+      "past", // RT-1621: stores with no live admission, read under the same user lock
     ]);
     const locks = log.filter((e) => e.kind === "lock").map((e) => e.params[0]);
     expect(locks).toEqual([
@@ -200,7 +212,7 @@ describe("endAdmissionsForUser", () => {
         requestId: null,
       }),
     ).toEqual([]);
-    expect(kinds(log)).toEqual(["lock", "live", "clock"]);
+    expect(kinds(log)).toEqual(["lock", "live", "clock", "past"]);
   });
 
   it("only the named user's admissions are read: another cashier of the tenant is untouched", async () => {
@@ -370,5 +382,71 @@ describe("lockStoreAuthorization", () => {
     const { client, log } = fakeClient({ live: [], eligibility: {} });
     await lockStoreAuthorization(client, TENANT, STORE_A);
     expect(log.map((e) => e.params[0])).toEqual([`cashier_authz:store:${TENANT}:${STORE_A}`]);
+  });
+});
+
+describe("RT-1621: a loss at a store with no live admission is recorded as a marker", () => {
+  const update = (client: PoolClient) =>
+    endAdmissionsForUser(client, {
+      tenantId: TENANT,
+      userId: USER,
+      trigger: "membership_updated",
+      actorUserId: ACTOR,
+      requestId: null,
+    });
+  const markers = (log: Array<{ kind: string; params: unknown[] }>) => log.filter((e) => e.kind === "marker");
+
+  it("writes one marker per lost store, at the same clock reading as the ends, with the loss cause", async () => {
+    const { client, log } = fakeClient({
+      live: [{ store_id: STORE_A, user_id: USER }],
+      past: [STORE_A, STORE_B],
+      eligibility: {
+        [STORE_A]: { role_eligible: false, store_accessible: true },
+        [STORE_B]: { role_eligible: true, store_accessible: false },
+      },
+    });
+    const ended = await update(client);
+    // Store A had a live admission: it is ended (the ended row is the boundary), no marker.
+    expect(ended.map((e) => e.storeId)).toEqual([STORE_A]);
+    // Store B had none: one marker, at the end's clock reading.
+    expect(markers(log).map((e) => e.params)).toEqual([[TENANT, STORE_B, USER, AT, "store_not_accessible"]]);
+    const past = log.find((e) => e.kind === "past")!;
+    expect(past.params).toEqual([TENANT, USER, [STORE_A]]);
+  });
+
+  it("writes a role loss as `role_ineligible`", async () => {
+    const { client, log } = fakeClient({
+      live: [],
+      past: [STORE_A],
+      eligibility: { [STORE_A]: { role_eligible: false, store_accessible: true } },
+    });
+    await update(client);
+    expect(markers(log).map((e) => e.params[4])).toEqual(["role_ineligible"]);
+  });
+
+  it("writes nothing for a change that loses nothing", async () => {
+    const { client, log } = fakeClient({
+      live: [],
+      past: [STORE_A],
+      eligibility: { [STORE_A]: { role_eligible: true, store_accessible: true } },
+    });
+    await update(client);
+    expect(markers(log)).toEqual([]);
+  });
+
+  it("writes nothing for a loss the membership itself records (revoked: `revoked_at`) or an inactive store", async () => {
+    const { client, log } = fakeClient({
+      live: [],
+      past: [STORE_A, STORE_B],
+      eligibility: { [STORE_A]: null, [STORE_B]: { role_eligible: true, store_accessible: true, store_active: false } },
+    });
+    await update(client);
+    expect(markers(log)).toEqual([]);
+  });
+
+  it("reads no past store and writes nothing for a user never admitted anywhere", async () => {
+    const { client, log } = fakeClient({ live: [], past: [], eligibility: {} });
+    await update(client);
+    expect(kinds(log)).toEqual(["lock", "live", "clock", "past"]);
   });
 });

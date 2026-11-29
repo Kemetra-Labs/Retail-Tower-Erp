@@ -1110,6 +1110,22 @@ A script without the marker, such as the owner-gated
   `UPDATE` or `DELETE`). The API refuses to boot without them, so the release
   that ships this runs step 2 before the API, as every release does.
 
+- **Migration `0143_cashier_authorization_losses` (RT-1621).** Run
+  [`sql/cashier-authorization-losses-domain-grants.sql`](sql/cashier-authorization-losses-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `cashier_authorization_losses`: a membership role or store-access change
+  inserts a marker when the cashier loses authorization at a store where they
+  hold no live admission, and the quarantine repair selects the markers as
+  boundaries. Never grant `UPDATE`, `DELETE` or `TRUNCATE`. Without the grants
+  the API refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must
+  hold no privilege on the table (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0143 creates
+  one new, empty table (no backfill: losses before it are unknowable) and needs
+  no maintenance window; its foreign keys run under `lock_timeout` 2s. Its down
+  migration refuses while any marker exists, because dropping them would let
+  the repair attribute sales inside a restored gap again.
+
 - **Console device revoke (RT-365, on migration `0040_device_lifecycle`).** Run
   [`sql/device-lifecycle-domain-grants.sql`](sql/device-lifecycle-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

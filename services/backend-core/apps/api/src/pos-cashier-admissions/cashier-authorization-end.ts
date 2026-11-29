@@ -104,7 +104,50 @@ export async function endAdmissionsForUser(
     if (cause === null) continue;
     ended.push(...(await endCashier(client, input, storeId, input.userId, at, cause)));
   }
+  await recordLossesWithoutAdmission(client, input, stores, at);
   return ended;
+}
+
+/**
+ * RT-1621 (RT-1620 option 4): the losses a live membership row keeps and no ended admission can record. A role moved
+ * away from `store_staff`, or a store removed from the cashier's access, at a store where the cashier was admitted
+ * before but holds NO live admission now, leaves no recorded time: once the authorization is restored, the quarantine
+ * repair could no longer tell that a claimed time fell inside the gap. One marker per such store records it, at the
+ * same clock reading as the ends. A revoked membership needs none (`revoked_at` bounds it), nor does an inactive store
+ * (the store's own state is read live). A user never admitted at the store gets none: the repair keeps the
+ * membership-only rule for them. The user lock (held EXCLUSIVE) keeps any admit of this user out until commit, so no
+ * admission can appear at these stores meanwhile and they need no cashier lock. A loss already recorded and not yet
+ * superseded by a later admission is not written again (a repeated change while the loss lasts).
+ */
+const MARKED_LOSSES: ReadonlySet<RefusalReason> = new Set(["role_ineligible", "store_not_accessible"]);
+
+const PAST_STORES_SQL = `
+  SELECT DISTINCT store_id FROM cashier_admissions
+   WHERE tenant_id = $1 AND user_id = $2 AND store_id <> ALL($3::uuid[])
+   ORDER BY store_id`;
+
+const INSERT_LOSS_SQL = `
+  INSERT INTO cashier_authorization_losses (tenant_id, store_id, user_id, lost_at, cause)
+  SELECT $1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5
+   WHERE NOT EXISTS (
+     SELECT 1 FROM cashier_authorization_losses l
+      WHERE l.tenant_id = $1::uuid AND l.store_id = $2::uuid AND l.user_id = $3::uuid
+        AND l.lost_at > (SELECT max(a.created_at) FROM cashier_admissions a
+                          WHERE a.tenant_id = $1::uuid AND a.store_id = $2::uuid AND a.user_id = $3::uuid)
+   )`;
+
+async function recordLossesWithoutAdmission(
+  client: PoolClient,
+  input: { readonly tenantId: string; readonly userId: string },
+  liveStores: readonly string[],
+  at: Date,
+): Promise<void> {
+  const past = await client.query<{ store_id: string }>(PAST_STORES_SQL, [input.tenantId, input.userId, [...liveStores]]);
+  for (const { store_id: storeId } of past.rows) {
+    const cause = await authorizationLoss(client, input.tenantId, storeId, input.userId);
+    if (cause === null || !MARKED_LOSSES.has(cause)) continue;
+    await client.query(INSERT_LOSS_SQL, [input.tenantId, storeId, input.userId, at, cause]);
+  }
 }
 
 /**

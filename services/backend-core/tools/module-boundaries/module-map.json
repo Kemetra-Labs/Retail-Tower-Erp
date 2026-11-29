@@ -203,7 +203,8 @@
     "pos-cashier-admissions": {
       "tables": [
         "cashier_admission_requests",
-        "cashier_admissions"
+        "cashier_admissions",
+        "cashier_authorization_losses"
       ]
     },
     "pos-pilot-releases": {

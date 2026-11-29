@@ -30,6 +30,12 @@
  * exactly; when the cashier's admissions there had all ended before the claim, it is past an unrecorded boundary and
  * refused (fail closed, R4). A user never admitted at the store keeps the membership-only rule.
  *
+ * RT-1621 (RT-1620 option 4): since migration 0143 such a loss IS recorded, as a marker in
+ * `cashier_authorization_losses` written by `endAdmissionsForUser` at stores where the cashier was admitted before. The
+ * marker is a boundary like the revoked admission, so a claimed time inside the gap stays refused after the role or
+ * access is restored. A loss from before 0143 has no marker: the fallback above still covers it while the loss lasts,
+ * and a loss already restored before 0143 is the accepted residual (owner decision, fail-open, RT-1620 c19304).
+ *
  * Runs on the caller's tenant-scoped client (RLS); reads `cashier_admissions` and the eligibility facts.
  */
 import type { PoolClient } from "pg";
@@ -62,20 +68,32 @@ const EVIDENCE_SQL = `
               AND LEAST(ended_at, expires_at) <= $4::timestamptz
          ) AS ended_before`;
 
+/**
+ * The recorded boundaries: an admission ended `authorization_revoked`, and (RT-1621) a loss marker written when the
+ * cashier held no live admission at the store (`cashier_authorization_losses`). The same supersession rule holds for
+ * both: an admission that began after the boundary and at or before the claimed time lifts it.
+ */
 const PAST_BOUNDARY_SQL = `
   SELECT EXISTS (
     SELECT 1
-      FROM cashier_admissions r
-     WHERE r.tenant_id = $1::uuid AND r.store_id = $2::uuid AND r.user_id = $3::uuid
-       AND r.end_reason = 'authorization_revoked'
-       AND r.ended_at <= $4::timestamptz
-       AND NOT EXISTS (
-         SELECT 1 FROM cashier_admissions n
-          WHERE n.tenant_id = $1::uuid AND n.store_id = $2::uuid AND n.user_id = $3::uuid
-            AND n.id <> r.id
-            AND n.created_at > r.ended_at
-            AND n.created_at <= $4::timestamptz
-       )
+      FROM (
+        SELECT r.ended_at AS at
+          FROM cashier_admissions r
+         WHERE r.tenant_id = $1::uuid AND r.store_id = $2::uuid AND r.user_id = $3::uuid
+           AND r.end_reason = 'authorization_revoked'
+           AND r.ended_at <= $4::timestamptz
+        UNION ALL
+        SELECT l.lost_at AS at
+          FROM cashier_authorization_losses l
+         WHERE l.tenant_id = $1::uuid AND l.store_id = $2::uuid AND l.user_id = $3::uuid
+           AND l.lost_at <= $4::timestamptz
+      ) b
+     WHERE NOT EXISTS (
+       SELECT 1 FROM cashier_admissions n
+        WHERE n.tenant_id = $1::uuid AND n.store_id = $2::uuid AND n.user_id = $3::uuid
+          AND n.created_at > b.at
+          AND n.created_at <= $4::timestamptz
+     )
   ) AS past_boundary`;
 
 export async function claimedTimeAfterAuthorizationBoundary(

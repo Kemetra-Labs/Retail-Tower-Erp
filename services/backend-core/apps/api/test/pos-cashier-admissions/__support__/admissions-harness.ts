@@ -231,6 +231,8 @@ export async function resetState(): Promise<void> {
   const { admin } = harness;
   await admin.query("DELETE FROM cashier_admission_requests");
   await admin.query("DELETE FROM cashier_admissions");
+  // RT-1621: the loss markers are append-only for the app role; the superuser clears them between tests.
+  await admin.query("DELETE FROM cashier_authorization_losses");
   await admin.query("UPDATE users SET deleted_at = NULL WHERE id = $1", [MUTABLE.id]);
   await admin.query(
     "UPDATE memberships SET revoked_at = NULL, role_id = $2 WHERE id = $1",
