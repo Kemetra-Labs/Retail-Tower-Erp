@@ -5,13 +5,16 @@ import { Banner } from '../../v5/foundation/Banner';
 import { SHIFT_CLOSED_COPY } from './ShiftClosedBanner';
 import { ACCESS_ENDED_MESSAGE } from './messages';
 
-type NoticeBridge = Pick<OperatorBridgeAPI, 'getAccessEndedNotice' | 'dismissAccessEndedNotice'>;
+type NoticeBridge = Pick<OperatorBridgeAPI, 'getAccessEndedNotice' | 'dismissAccessEndedNotice'> &
+  Partial<Pick<OperatorBridgeAPI, 'onSessionStateChanged'>>;
 
 /**
  * RT-1622 (owner decision 2) — on operator selection, the notice that main
  * ended a cashier's session because that cashier's access at this store ended:
  * «انتهت صلاحية دخولك على هذا الفرع. راجع المدير.», with the same «إخفاء»
- * dismiss as the shift-closed notice. Read once on mount; nothing when none is
+ * dismiss as the shift-closed notice. Read on mount and again whenever a
+ * session ends (the notice can be raised while operator selection is already
+ * mounted, e.g. a locked session ended behind it); nothing when none is
  * pending, the read fails, or the bridge lacks the call. Dismissing hides it at
  * once and tells main (a failed dismiss still hides it here).
  */
@@ -22,14 +25,21 @@ export function AccessEndedBanner({
 
   useEffect(() => {
     let cancelled = false;
-    operator
-      .getAccessEndedNotice?.()
-      .then((notice) => {
-        if (!cancelled) setShown(notice?.kind === 'access_ended');
-      })
-      .catch(() => undefined);
+    const read = (): void => {
+      operator
+        .getAccessEndedNotice?.()
+        .then((notice) => {
+          if (!cancelled) setShown(notice?.kind === 'access_ended');
+        })
+        .catch(() => undefined);
+    };
+    read();
+    const unsubscribe = operator.onSessionStateChanged?.((event) => {
+      if (event.state === 'ended') read();
+    });
     return () => {
       cancelled = true;
+      unsubscribe?.();
     };
   }, [operator]);
 

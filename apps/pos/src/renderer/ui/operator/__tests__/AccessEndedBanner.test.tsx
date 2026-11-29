@@ -20,6 +20,40 @@ describe('AccessEndedBanner', () => {
     expect(screen.getByTestId('access-ended-banner-dismiss').textContent).toBe('إخفاء');
   });
 
+  it('reads again when a session ends, so a notice raised while it was mounted still shows (review)', async () => {
+    let notice: AccessEndedNoticeView | null = null;
+    let emit: (event: { state: 'active' | 'locked' | 'ended' }) => void = () => undefined;
+    const unsubscribe = vi.fn();
+    const { unmount } = render(
+      <AccessEndedBanner
+        operator={{
+          getAccessEndedNotice: () => Promise.resolve(notice),
+          onSessionStateChanged: (cb) => {
+            emit = cb;
+            return unsubscribe;
+          },
+        }}
+      />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+    notice = { kind: 'access_ended' };
+    await act(async () => {
+      emit({ state: 'locked' }); // only an end re-reads
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+    await act(async () => {
+      emit({ state: 'ended' });
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId('access-ended-banner')).toBeTruthy();
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('a bridge without a dismiss call still hides it here', async () => {
     render(
       <AccessEndedBanner
