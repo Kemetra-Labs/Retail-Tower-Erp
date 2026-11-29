@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 
 import type { OperatorBridgeAPI } from '../../../shared/bridge-api.js';
 import { Banner } from '../../v5/foundation/Banner';
@@ -22,18 +22,18 @@ export function AccessEndedBanner({
   operator,
 }: Readonly<{ operator: NoticeBridge }>): JSX.Element | null {
   const [shown, setShown] = useState(false);
+  // Reads can overlap (mount, then an `ended` event) and a dismiss can land while one is in flight: only the answer
+  // to the newest read applies, and a dismiss advances the counter so an older answer never brings the banner back.
+  const latest = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
-    // Reads can overlap (mount, then an `ended` event): only the newest answer applies, so a late answer to an
-    // older read never overwrites a newer one.
-    let latest = 0;
     const read = (): void => {
-      const mine = ++latest;
+      const mine = ++latest.current;
       operator
         .getAccessEndedNotice?.()
         .then((notice) => {
-          if (!cancelled && mine === latest) setShown(notice?.kind === 'access_ended');
+          if (!cancelled && mine === latest.current) setShown(notice?.kind === 'access_ended');
         })
         .catch(() => undefined);
     };
@@ -49,6 +49,7 @@ export function AccessEndedBanner({
 
   if (!shown) return null;
   const dismiss = (): void => {
+    latest.current += 1;
     setShown(false);
     void operator.dismissAccessEndedNotice?.().catch(() => undefined);
   };

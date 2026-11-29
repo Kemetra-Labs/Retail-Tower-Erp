@@ -87,6 +87,39 @@ describe('AccessEndedBanner', () => {
     expect(screen.getByTestId('access-ended-banner')).toBeTruthy();
   });
 
+  it('a read still in flight when the cashier dismisses never brings the banner back (review)', async () => {
+    const pending: Array<(v: AccessEndedNoticeView | null) => void> = [];
+    let emit: (event: { state: 'active' | 'locked' | 'ended' }) => void = () => undefined;
+    render(
+      <AccessEndedBanner
+        operator={{
+          getAccessEndedNotice: () =>
+            new Promise<AccessEndedNoticeView | null>((resolve) => {
+              pending.push(resolve);
+            }),
+          onSessionStateChanged: (cb) => {
+            emit = cb;
+            return () => undefined;
+          },
+        }}
+      />,
+    );
+    await act(async () => {
+      pending[0]?.({ kind: 'access_ended' });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      emit({ state: 'ended' }); // a second read starts
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByTestId('access-ended-banner-dismiss'));
+    await act(async () => {
+      pending[1]?.({ kind: 'access_ended' }); // computed before main saw the dismiss
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('access-ended-banner')).toBeNull();
+  });
+
   it('a bridge without a dismiss call still hides it here', async () => {
     render(
       <AccessEndedBanner
