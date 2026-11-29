@@ -536,6 +536,53 @@ class TestStockLedgerCheck:
 		glue._existing_representation_mismatch = lambda *_: None
 		return _post(glue, self._plain_sale(), store=_Store(existing=existing))
 
+	def _replay_reading_the_real_snapshot(self, load_glue, fake, *, update_stock, is_return):
+		"""As :meth:`_replay`, but ``_invoice_snapshot`` runs for real on the persisted invoice ``get_doc`` returns,
+		so a flag it drops changes the outcome (CodeRabbit #943)."""
+		persisted = {"docstatus": 1, "items": [], "update_stock": update_stock, "is_return": is_return}
+		new_invoice = fake.get_doc
+
+		def get_doc(payload, name=None):
+			if name is None:
+				return new_invoice(payload)
+			assert (payload, name) == ("Sales Invoice", _NEW)
+			return types.SimpleNamespace(get=persisted.get)
+
+		fake.get_doc = get_doc
+		existing = c.ErpnextDocumentRef(doctype="Sales Invoice", name=_NEW)
+		glue = load_glue(fake)
+		glue._existing_representation_mismatch = lambda *_: None
+		return glue, _post(glue, self._plain_sale(), store=_Store(existing=existing))
+
+	@pytest.mark.parametrize(("update_stock", "is_return"), [(1, 0), (1, 1), (0, 0)])
+	def test_the_snapshot_reads_the_stock_flags_of_the_persisted_invoice(
+		self, load_glue, update_stock, is_return
+	):
+		glue, _ = self._replay_reading_the_real_snapshot(
+			load_glue, _Frappe(flags=_PLAIN_STOCK), update_stock=update_stock, is_return=is_return
+		)
+		snapshot = glue._invoice_snapshot(c.ErpnextDocumentRef(doctype="Sales Invoice", name=_NEW))
+		assert (snapshot.update_stock, snapshot.is_return) == (bool(update_stock), bool(is_return))
+
+	def test_a_replayed_sale_with_an_inward_entry_is_caught_through_the_real_snapshot(self, load_glue):
+		# update_stock read as False would skip the check and ack posted.
+		fake = _Frappe(flags=_PLAIN_STOCK, sle={"actual_qty": 2.0})
+		_glue, (outcome, client, _store) = self._replay_reading_the_real_snapshot(
+			load_glue, fake, update_stock=1, is_return=0
+		)
+		assert outcome == "reconciliation_required"
+		assert client.acks[0]["reason"]["message"].startswith(
+			"stock_ledger: row 1: the Stock Ledger Entry moved 2"
+		)
+
+	def test_a_replayed_return_is_verified_inward_through_the_real_snapshot(self, load_glue):
+		# is_return read as False would expect -2 and ack reconciliation_required.
+		fake = _Frappe(flags=_PLAIN_STOCK, sle={"actual_qty": 2.0})
+		_glue, (outcome, _client, _store) = self._replay_reading_the_real_snapshot(
+			load_glue, fake, update_stock=1, is_return=1
+		)
+		assert outcome == "posted"
+
 	def test_a_replay_of_a_persisted_mismatching_invoice_acks_reconciliation_without_mutating_it(
 		self, load_glue
 	):
