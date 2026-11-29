@@ -99,12 +99,18 @@ export async function endAdmissionsForUser(
   }
   const at = await clock(client);
   const ended: EndedAdmission[] = [];
+  const endedStores: string[] = [];
   for (const storeId of stores) {
     const cause = await authorizationLoss(client, input.tenantId, storeId, input.userId);
     if (cause === null) continue;
-    ended.push(...(await endCashier(client, input, storeId, input.userId, at, cause)));
+    const rows = await endCashier(client, input, storeId, input.userId, at, cause);
+    if (rows.length > 0) endedStores.push(storeId);
+    ended.push(...rows);
   }
-  await recordLossesWithoutAdmission(client, input, stores, at);
+  // Only a store whose row THIS call ended is recorded by that end. A row read as live may have been closed by a
+  // device end (which takes the cashier lock, not this user lock) while we waited for its cashier lock: that store
+  // then needs a marker like any store with no live admission (RT-1621 review).
+  await recordLossesWithoutAdmission(client, input, endedStores, at);
   return ended;
 }
 

@@ -678,7 +678,7 @@ describe("RT-1621: authorization-loss markers (RT-1620 option 4)", () => {
     ).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("matrix 8: an admit racing the change waits for the user lock, then is refused; the marker is written once", async () => {
+  it("matrix 8: an admit racing the change waits for the user lock, then is refused, and the marker stays", async () => {
     if (skipped()) return;
     await insertAdmission({ createdAgoS: 3600, endedAgoS: 1800, reason: "device_end" });
     let signalReady!: () => void;
@@ -701,7 +701,7 @@ describe("RT-1621: authorization-loss markers (RT-1620 option 4)", () => {
     release();
     await done;
     expectRefused(await admit.promise);
-    expect(await markers()).toHaveLength(1);
+    expect(await markers()).toHaveLength(1); // the refused admit added no admission that would supersede it
   });
 });
 

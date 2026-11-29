@@ -34,6 +34,8 @@ interface Script {
   eligibility: Record<string, { role_eligible: boolean; store_accessible: boolean; store_active?: boolean } | null>;
   /** RT-1621: stores where the user was admitted before but holds no live admission now. */
   past?: string[];
+  /** RT-1621 review: stores whose live row a concurrent device end closed before the cashier lock was granted. */
+  endedMeanwhile?: string[];
 }
 
 function fakeClient(script: Script) {
@@ -77,6 +79,7 @@ function fakeClient(script: Script) {
     }
     if (text.startsWith("UPDATE cashier_admissions")) {
       log.push({ kind: "end", sql: text, params });
+      if ((script.endedMeanwhile ?? []).includes(String(params[1]))) return { rows: [], rowCount: 0 };
       const key = `${String(params[1])}:${String(params[2])}`;
       return {
         rows: [
@@ -442,6 +445,20 @@ describe("RT-1621: a loss at a store with no live admission is recorded as a mar
     });
     await update(client);
     expect(markers(log)).toEqual([]);
+  });
+
+  it("a live row a device end closed while the change waited for the cashier lock still gets a marker (review race)", async () => {
+    // The live read saw store A; a concurrent device end (cashier lock only) committed first, so the end matched no
+    // row. Without a marker, store A would have neither an `authorization_revoked` end nor a marker.
+    const { client, log } = fakeClient({
+      live: [{ store_id: STORE_A, user_id: USER }],
+      past: [STORE_A],
+      endedMeanwhile: [STORE_A],
+      eligibility: { [STORE_A]: { role_eligible: false, store_accessible: true } },
+    });
+    expect(await update(client)).toEqual([]);
+    expect(markers(log).map((e) => [e.params[1], e.params[4]])).toEqual([[STORE_A, "role_ineligible"]]);
+    expect(log.find((e) => e.kind === "past")!.params).toEqual([TENANT, USER, []]);
   });
 
   it("reads no past store and writes nothing for a user never admitted anywhere", async () => {
