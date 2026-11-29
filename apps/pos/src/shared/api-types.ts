@@ -3005,6 +3005,11 @@ export namespace PosCashierAdmissions {
             /** @description The canonical error envelope with the single fixed code `refused` (10763 D2's generic `refused`). It never carries `details`. */
             RefusedError: {
                 error: {
+                    /**
+                     * @description RT-1619 (1.3.0-draft). Optional, closed set. Present only when this authenticated device's own latest admission of the claimed cashier ended because the cashier lost their authorization. Absent on every other refusal.
+                     * @enum {string}
+                     */
+                    admission_ended?: "authorization_revoked";
                     /** @enum {string} */
                     code: "refused";
                     /** @description Generic human-readable string. Never names the cause. */
@@ -3024,7 +3029,7 @@ export namespace PosCashierAdmissions {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Generic 403 (10763 D2 `refused`): the device is valid but the user may not be admitted. The body does not distinguish an unknown user, a user outside the device's tenant, a deleted user, an inactive or revoked membership, an ineligible role, or a store the user cannot access, so it reveals neither existence nor cause. The cause is logged server-side keyed by `request_id`. The terminal invalidates that user's offline grant (D4) and, on a heartbeat or a reconcile, ends the session `account_disabled_mid_session` (D8). */
+            /** @description Generic 403 (10763 D2 `refused`): the device is valid but the user may not be admitted. The body does not distinguish an unknown user, a user outside the device's tenant, a deleted user, an inactive or revoked membership, an ineligible role, or a store the user cannot access, so it reveals neither existence nor cause. The cause is logged server-side keyed by `request_id`. The terminal invalidates that user's offline grant (D4) and, on a heartbeat or a reconcile, ends the session `account_disabled_mid_session` (D8). Since 1.3.0-draft the body MAY carry `error.admission_ended` (`authorization_revoked`) when this device's own admission of the claimed cashier ended because the cashier lost their authorization (RT-1619, D5); it names no other cause and never appears for another device's admission. */
             Refused: {
                 headers: {
                     [name: string]: unknown;
@@ -4934,6 +4939,20 @@ export namespace PosSalesSaleHistory {
             };
             SaleHistoryLine: {
                 currencyCode: components["schemas"]["CurrencyCode"];
+                /** @description RT-1571 (RT-285 F-7, RT-740 lineage): the line's manual discount as captured (`CaptureSaleLineDiscount` of `pos-sales/sales.yaml`), echoed as stored, WITHOUT the approver's user id (least disclosure, like `VoidSummary`, which names the approver's role only; `readSale` returns the id). Present only when recorded: absent on a line without a manual discount and on every line captured before `pos-sales/sales.yaml` 1.30.0-draft, even a discounted one ("not recorded"). Optional, never in `required`; `lineAmount` stays the net. */
+                discount?: {
+                    amount: components["schemas"]["DecimalAmount"];
+                    /** @enum {string} */
+                    approverRole: "manager" | "admin";
+                    /** @enum {string} */
+                    authoritySource: "cashier_approval" | "manager_session";
+                    /** @enum {string} */
+                    kind: "percent" | "amount";
+                    /** @enum {string} */
+                    reasonCode: "promotion" | "loyal_or_contract_customer" | "near_expiry_or_damaged" | "price_correction";
+                    /** @description For `percent`, the whole percent (`1` to `100`); for `amount`, the money taken off at the stored scale, equal to `amount`. */
+                    value: string;
+                };
                 lineAmount: components["schemas"]["DecimalAmount"];
                 lineName: string;
                 /** Format: uuid */
@@ -5979,7 +5998,7 @@ export namespace PosSalesSales {
              *
              *     Zero total (owner decision, RT-699 comment 12975): a sale whose every line is discounted 100% has `posTotal` `0` and is accepted. Without `tenders` it is a tender-unknown sale, as before (RT-10 D8). With `tenders`, the list holds one `cash` entry of amount `0`, so the tenders still sum to `posTotal`. A free line is returned like any other line: its `returnTotal` is `0`, and the return sends one `cash` refund tender of amount `0`, because an empty `refundTenders` list is 400 (`recordReturn` is unchanged).
              *
-             *     Storage (this version): the object is validated and hashed into the sale's payload hash and the `Idempotency-Key` fingerprint, but it is not stored, so it does not round-trip: `SaleLine` (`readSale`, `captureSale`), the sale history and detail and the reprint do not return it. Only the net `lineAmount` is stored. The discount amount can be derived as `unitPrice × quantity − lineAmount`, but its kind, reason and approver are not kept on the sale. The till's `cart.discount.manager_authorized` audit event records the kind and reason, but Backend-Core cannot join it to the sale line today (`lineRef` is server-generated and the event names the till's cart line), and the ingest does not persist the event's approver.
+             *     Storage (from 1.30.0-draft, RT-1571): the object is validated and hashed into the sale's payload hash and the `Idempotency-Key` fingerprint, as before, and it is now also stored on the line as sent (every field, `approverUserId` included when present; money at the stored scale, so `9.00` reads as `9.0000`), so it round-trips: `SaleLine.discount` (`readSale`, `captureSale`) returns it, and the sale history and the console detail return it without `approverUserId`. The reprint does not. A replay never rewrites it: the first capture's facts stand. Lines captured before 1.30.0-draft kept only the net `lineAmount` (the discount can be derived as `unitPrice × quantity − lineAmount`) and read with no `discount` ("not recorded"). The till's `cart.discount.manager_authorized` audit event records the kind and reason, but Backend-Core cannot join it to the sale line (`lineRef` is server-generated and the event names the till's cart line), and the ingest does not persist the event's approver.
              *
              *     Returns: `readSale`, the sale history and returns use the net `lineAmount`, so a full return of a discounted line refunds exactly its net. A partial return is priced on the net by the cumulative-difference rule (`recordReturn`). When the net does not divide evenly by `quantity`, a partial return can price to more fractional digits than the currency's minor unit: a net of 2.99 over 3 units returns one unit as 0.9967. The RT-105 promise that every return prices to exactly `unitPrice × q` holds only for a line without `discount`.
              *
@@ -5989,17 +6008,17 @@ export namespace PosSalesSales {
                 /** @description The money taken off the line, in the line currency, as an exact-decimal string like every other money field here (not an integer of minor units). It fits the currency's minor unit. `lineAmount = unitPrice × quantity − amount`. */
                 amount: components["schemas"]["NonNegativeDecimalAmount"];
                 /**
-                 * @description The approver's POS operator role (the `PosOperatorSummary.role` vocabulary). On the till every manual discount is authorized by a manager or an admin (RT-608). A client claim: the server does not verify or store it.
+                 * @description The approver's POS operator role (the `PosOperatorSummary.role` vocabulary). On the till every manual discount is authorized by a manager or an admin (RT-608). A client claim: the server does not verify it; from 1.30.0-draft it is stored as sent (RT-1571).
                  * @enum {string}
                  */
                 approverRole: "manager" | "admin";
                 /**
                  * Format: uuid
-                 * @description Optional. The approver's `users.id`, the provider-neutral user identity that RT-224 uses for `operatorUserId`. It is never a Clerk subject, a PIN or a credential. This is a provenance claim only: it is hashed with the sale, but it is not verified, not stored and never used for authorization or attribution. The sale's attribution stays the authenticated operator (or, on the `device` path, the RT-224 cashier).
+                 * @description Optional. The approver's `users.id`, the provider-neutral user identity that RT-224 uses for `operatorUserId`. It is never a Clerk subject, a PIN or a credential. This is a provenance claim only: it is hashed with the sale and, from 1.30.0-draft (RT-1571), stored as sent and returned by `readSale`, but it is not verified (an unknown id is not refused) and never used for authorization or attribution. The sale's attribution stays the authenticated operator (or, on the `device` path, the RT-224 cashier), recorded separately as the sale's Transaction Operator.
                  */
                 approverUserId?: string;
                 /**
-                 * @description How the discount was authorized on the till (RT-608 / RT-114): `cashier_approval` means a cashier's add consumed a manager approval, and `manager_session` means a manager or admin session applied it directly (D2). A client claim: the server does not check it against the operator envelope or the device path, and does not store it.
+                 * @description How the discount was authorized on the till (RT-608 / RT-114): `cashier_approval` means a cashier's add consumed a manager approval, and `manager_session` means a manager or admin session applied it directly (D2). A client claim: the server does not check it against the operator envelope or the device path; from 1.30.0-draft it is stored as sent (RT-1571).
                  * @enum {string}
                  */
                 authoritySource: "cashier_approval" | "manager_session";
@@ -6658,6 +6677,7 @@ export namespace PosSalesSales {
             /** @description Wire projection of a frozen sale-line snapshot, with the line's return state (RT-72 / RT-73). */
             SaleLine: {
                 currencyCode: components["schemas"]["CurrencyCode"];
+                discount?: components["schemas"]["SaleLineDiscount"];
                 lineAmount: components["schemas"]["DecimalAmount"];
                 lineName: string;
                 /**
@@ -6679,6 +6699,35 @@ export namespace PosSalesSales {
                 tracking?: components["schemas"]["SaleLineTracking"];
                 unit: string;
                 unitPrice: components["schemas"]["DecimalAmount"];
+            };
+            /** @description RT-1571 (1.30.0-draft; RT-285 F-7, RT-740 lineage): the line's manual discount as captured (`CaptureSaleLineDiscount`), stored on the line and echoed as recorded. Present only when recorded: absent on a line without a manual discount and on every line captured before 1.30.0-draft, even a discounted one ("not recorded"; its net `lineAmount` is below `unitPrice × quantity`). Optional, never in `SaleLine.required`. Immutable: a later change of the approver's role or membership never changes it, and a replay never rewrites it. `lineAmount` stays the net (`unitPrice × quantity − amount`). */
+            SaleLineDiscount: {
+                /** @description The money taken off the line, in the line currency, at the stored scale (`9.00` reads as `9.0000`). */
+                amount: components["schemas"]["NonNegativeDecimalAmount"];
+                /**
+                 * @description The approver's POS operator role as the till sent it; a client claim, recorded as sent.
+                 * @enum {string}
+                 */
+                approverRole: "manager" | "admin";
+                /**
+                 * Format: uuid
+                 * @description The approver's Backend-Core user id, present only when the till sent one. A recorded claim: never verified, never used for authorization. Separate from the sale's Transaction Operator, who requested the discount.
+                 */
+                approverUserId?: string;
+                /**
+                 * @description How the till says the discount was authorized; a client claim, recorded as sent.
+                 * @enum {string}
+                 */
+                authoritySource: "cashier_approval" | "manager_session";
+                /** @enum {string} */
+                kind: "percent" | "amount";
+                /**
+                 * @description The RT-740 closed reason code (OD-28-9), never free text.
+                 * @enum {string}
+                 */
+                reasonCode: "promotion" | "loyal_or_contract_customer" | "near_expiry_or_damaged" | "price_correction";
+                /** @description For `percent`: the whole percent as sent, `1` to `100`. For `amount`: the money taken off, an exact decimal at the stored scale (`5.00` reads as `5.0000`), equal to `amount`. */
+                value: string;
             };
             /** @description RT-1335 (spec 048 §8, §20): the automatic offer fact a line was captured with (`CaptureSaleLinePromotion`), echoed as stored. Absent on a line captured without one and from a Backend-Core that predates RT-1337; optional, never in `SaleLine.required`. Returns use it with the frozen offer version, never the current offers (§9). */
             SaleLinePromotion: {
