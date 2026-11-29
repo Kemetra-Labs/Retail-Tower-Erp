@@ -19,6 +19,9 @@ DECLARE
   recorded bigint := 0;
 BEGIN
   IF to_regclass('cashier_authorization_losses') IS NOT NULL THEN
+    -- Block new markers and wait for in-flight ones before counting, so no marker can commit between the count and
+    -- the DROP; the lock is held until COMMIT.
+    EXECUTE 'LOCK TABLE cashier_authorization_losses IN ACCESS EXCLUSIVE MODE';
     PERFORM set_config('app.is_platform_admin', 'true', true);
     PERFORM set_config('app.current_tenant', '00000000-0000-0000-0000-000000000000', true);
     FOR t IN SELECT id FROM tenants LOOP

@@ -140,6 +140,9 @@ const INSERT_LOSS_SQL = `
       WHERE l.tenant_id = $1::uuid AND l.store_id = $2::uuid AND l.user_id = $3::uuid
         AND l.lost_at > (SELECT max(a.created_at) FROM cashier_admissions a
                           WHERE a.tenant_id = $1::uuid AND a.store_id = $2::uuid AND a.user_id = $3::uuid)
+        -- Only an earlier marker already bounds this loss: if the clock stepped back, a marker later than the new
+        -- instant would not cover a claim between the two, so the new loss is written (CodeRabbit, PR #945).
+        AND l.lost_at <= $4::timestamptz
    )`;
 
 async function recordLossesWithoutAdmission(

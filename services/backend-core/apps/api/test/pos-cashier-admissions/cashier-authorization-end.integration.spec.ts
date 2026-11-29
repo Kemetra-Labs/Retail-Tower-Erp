@@ -695,11 +695,16 @@ describe("RT-1621: authorization-loss markers (RT-1620 option 4)", () => {
     });
     done.catch(() => signalReady());
     await ready;
-    const admit = startRequest(DEV_A1);
-    await sleep(300);
-    expect(admit.settled()).toBe(false); // held by the change's user lock
-    release();
-    await done;
+    let admit: ReturnType<typeof startRequest> | undefined;
+    try {
+      admit = startRequest(DEV_A1);
+      await sleep(300);
+      expect(admit.settled()).toBe(false); // held by the change's user lock
+    } finally {
+      // Never leave the change's transaction (and its membership row lock) open for afterEach's reset.
+      release();
+      await done;
+    }
     expectRefused(await admit.promise);
     expect(await markers()).toHaveLength(1); // the refused admit added no admission that would supersede it
   });
