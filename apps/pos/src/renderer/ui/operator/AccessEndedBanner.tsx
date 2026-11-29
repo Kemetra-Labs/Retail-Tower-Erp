@@ -25,11 +25,15 @@ export function AccessEndedBanner({
 
   useEffect(() => {
     let cancelled = false;
+    // Reads can overlap (mount, then an `ended` event): only the newest answer applies, so a late answer to an
+    // older read never overwrites a newer one.
+    let latest = 0;
     const read = (): void => {
+      const mine = ++latest;
       operator
         .getAccessEndedNotice?.()
         .then((notice) => {
-          if (!cancelled) setShown(notice?.kind === 'access_ended');
+          if (!cancelled && mine === latest) setShown(notice?.kind === 'access_ended');
         })
         .catch(() => undefined);
     };

@@ -54,6 +54,39 @@ describe('AccessEndedBanner', () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it('applies only the newest read: a late empty answer from an older read never hides a pending notice (review)', async () => {
+    const pending: Array<(v: AccessEndedNoticeView | null) => void> = [];
+    let emit: (event: { state: 'active' | 'locked' | 'ended' }) => void = () => undefined;
+    render(
+      <AccessEndedBanner
+        operator={{
+          getAccessEndedNotice: () =>
+            new Promise<AccessEndedNoticeView | null>((resolve) => {
+              pending.push(resolve);
+            }),
+          onSessionStateChanged: (cb) => {
+            emit = cb;
+            return () => undefined;
+          },
+        }}
+      />,
+    );
+    await act(async () => {
+      emit({ state: 'ended' });
+      await Promise.resolve();
+    });
+    expect(pending).toHaveLength(2);
+    await act(async () => {
+      pending[1]?.({ kind: 'access_ended' }); // the newer read answers first
+      await Promise.resolve();
+    });
+    await act(async () => {
+      pending[0]?.(null); // the mount read answers late, with nothing
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('access-ended-banner')).toBeTruthy();
+  });
+
   it('a bridge without a dismiss call still hides it here', async () => {
     render(
       <AccessEndedBanner
