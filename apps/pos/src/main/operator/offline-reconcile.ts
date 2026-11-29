@@ -119,6 +119,12 @@ export interface OfflineReconcilerDeps {
    */
   onLiveAdmissionRenewed: (admission_id: string) => void;
   /**
+   * RT-1622 — the reconcile 403 named `authorization_revoked`: raise the
+   * "access ended" notice for the session's cashier. Called just before
+   * {@link onConflict}, which latches and ends the session as for any 403.
+   */
+  onAccessEnded?: ((session_id: string) => void) | undefined;
+  /**
    * RT-309 (10763 D8) — the durable, main-owned audit of a reconcile decision.
    * Absent only in tests that do not exercise it.
    */
@@ -359,6 +365,7 @@ export class OfflineReconciler {
         this.authorityConflict(entry, result, who);
         return;
       case 'refused':
+        if (result.admissionEnded !== undefined) this.deps.onAccessEnded?.(entry.session_id);
         this.conflict(entry, result, who, 'account_disabled_mid_session');
         return;
       case 'device_unauthorized':

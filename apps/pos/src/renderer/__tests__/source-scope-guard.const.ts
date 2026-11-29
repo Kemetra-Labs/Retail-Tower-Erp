@@ -962,3 +962,24 @@ export function isRt388VariancePolicyRepinExemptFile(branch: string, file: strin
     (RT_388_VARIANCE_POLICY_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RT-1622 (RT-1619 decision D5, POS slice): the repin of the POS contract PIN to the `main` commit ecf050d59, which
+ * carries `pos-cashier-admissions` 1.3.0-draft (`error.admission_ended`), regenerates `src/shared/api-types.ts`.
+ *
+ * Authority: the owner approved this exemption on a decision card in the Claude Code chat on 2026-11-29 (RT-1622,
+ * decision 3). Exactly ONE file on exactly ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rt1622-repin.test.ts`.
+ */
+export const RT_1622_ADMISSION_ENDED_REPIN_BRANCH = 'rt-1622-pos-admission-ended' as const;
+export const RT_1622_ADMISSION_ENDED_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RT-1622 repin exemption allows on `branch`. */
+export function isRt1622AdmissionEndedRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RT_1622_ADMISSION_ENDED_REPIN_BRANCH &&
+    (RT_1622_ADMISSION_ENDED_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}

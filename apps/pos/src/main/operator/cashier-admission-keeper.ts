@@ -151,6 +151,13 @@ export interface CashierAdmissionKeeperDeps {
   safePointRecheckMs?: number;
   /** RT-309 (D8): the offline reconcile's durable audit (`offline-reconcile-audit.ts`). */
   offlineReconcileAudit?: OfflineReconcileAuditHooks;
+  /**
+   * RT-1622 — a heartbeat or reconcile 403 named `authorization_revoked`: the
+   * cashier's own access at this store ended. Raises the "access ended"
+   * notice for `operator_id`; the latch and end are unchanged. Never throws
+   * into the keeper (a throw is swallowed).
+   */
+  onAccessEnded?: (operator_id: string) => void;
   logger?: Pick<Logger, 'info' | 'warn'>;
 }
 
@@ -317,6 +324,10 @@ export class CashierAdmissionKeeper {
       onAuthorityConflict: (session_id) => {
         if (this.stopped) return;
         deps.sessionManager.lockForAuthorityConflict(session_id, new Date().toISOString());
+      },
+      onAccessEnded: (session_id) => {
+        const current = deps.sessionManager.getCurrent();
+        if (current?.id === session_id) this.raiseAccessEnded(current.operator_id);
       },
       onLiveAdmissionRenewed: (admission_id) => {
         if (this.armed?.admission_id === admission_id) this.reverifySoon(this.armed);
@@ -597,6 +608,7 @@ export class CashierAdmissionKeeper {
         return;
       case 'refused':
         notifyGrantSeam(this.deps.admission, result, armed);
+        if (result.admissionEnded !== undefined) this.raiseAccessEnded(armed.operator_id);
         this.latch(armed, 'account_disabled_mid_session');
         return;
       case 'device_unauthorized':
@@ -695,6 +707,16 @@ export class CashierAdmissionKeeper {
     const invalidated =
       armed.invalidation_seq !== undefined && now.invalidation_seq !== armed.invalidation_seq;
     return pairingMoved || invalidated;
+  }
+
+  /** RT-1622: the "access ended" notice for `operator_id`; a failing hook never stops the latch. */
+  private raiseAccessEnded(operator_id: string): void {
+    if (this.stopped) return;
+    try {
+      this.deps.onAccessEnded?.(operator_id);
+    } catch {
+      // The latch that follows is what protects the store; the notice is informational.
+    }
   }
 
   /** Lose authority: no new sale, no more heartbeats; end at the first safe point. */

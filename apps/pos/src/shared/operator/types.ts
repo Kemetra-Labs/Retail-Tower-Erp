@@ -152,6 +152,16 @@ export interface SessionStateEvent {
 }
 
 /**
+ * RT-1622 (owner decision 2) — main ended a cashier's session because the
+ * cashier's access at this store ended (Backend-Core `authorization_revoked`).
+ * Shown once on operator selection until dismissed. Carries nothing else: no
+ * operator, no name, no cause.
+ */
+export interface AccessEndedNoticeView {
+  kind: 'access_ended';
+}
+
+/**
  * RT-352 (RT-116 §7.2) — what the signed-in operator resumes. Ids and a count
  * only: no line items, names or amounts.
  */
@@ -535,6 +545,16 @@ export interface OperatorBridgeAPI {
    * production preload always provides it.
    */
   resolveConflict?(req: ResolveConflictRequest): Promise<ResolveConflictResponse>;
+
+  /**
+   * RT-1622 (owner decision 2) — the pending "access ended" notice, or null.
+   * Zero renderer args. Optional like `resolveConflict` so existing renderer
+   * test doubles stay valid; the production preload always provides it.
+   */
+  getAccessEndedNotice?(): Promise<AccessEndedNoticeView | null>;
+
+  /** RT-1622 — the operator dismissed the "access ended" notice. Zero renderer args. */
+  dismissAccessEndedNotice?(): Promise<void>;
 
   /**
    * RT-352 (RT-116 §7.2) — read once after an admitted sign-in: the draft cart

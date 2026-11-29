@@ -5,7 +5,7 @@
  * The contract is vendored verbatim (YAML → JSON, no edits) as
  * `../__fixtures__/pos-cashier-admissions.openapi.json` from Kemetra/Backend-Core
  * `main`, `packages/contracts/openapi/pos-cashier-admissions.openapi.yaml`
- * (1.2.0-draft since RT-1138, regenerated at the RT-1343 repin; first vendored at
+ * (1.3.0-draft since RT-1619, regenerated at the RT-1622 repin; 1.2.0-draft since RT-1138; first vendored at
  * 1.1.0-draft, git blob aec995a; BC1 #696, BC2 #697, RT-219 #708), the same
  * file the RT-217 snapshot pins in `contracts/backend-core/`. The client test
  * checks the two carry the same version. It is a test fixture only: the

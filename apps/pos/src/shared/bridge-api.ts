@@ -144,6 +144,7 @@ export type {
   ResetCashierPinResponse,
   ResolveConflictRequest,
   ResolveConflictResponse,
+  AccessEndedNoticeView,
   ResumeStateView,
   SessionLockCause,
   SessionStateEvent,

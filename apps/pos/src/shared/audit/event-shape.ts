@@ -336,6 +336,13 @@ export type Fr025MandatoryAttribute = (typeof FR025_MANDATORY_ATTRIBUTES)[number
  * the Descope project id. Not a credential problem, so it must not read as one: the
  * renderer names the missing setting and says the store administrator or Kemetra
  * support fixes it. Carries no configuration value.
+ *
+ * `access_ended` (RT-1622, owner decision 3) — cashier sign-in or takeover confirm refused
+ * after the PIN matched, with Backend-Core's 403 naming `error.admission_ended:
+ * "authorization_revoked"` (contract pos-cashier-admissions 1.3.0-draft): this device's own
+ * latest admission of that cashier ended because the cashier lost authorization. The owner
+ * approved naming it (a carve-out from the generic refusal): the renderer shows the approved
+ * "access ended" sentence. It names no other cause and nothing about another cashier.
  */
 export const REFUSAL_CATEGORIES = [
   'invalid_input',
@@ -354,6 +361,7 @@ export const REFUSAL_CATEGORIES = [
   'clock_skew',
   'server_address_unconfigured',
   'identity_unconfigured',
+  'access_ended',
 ] as const;
 export type RefusalCategory = (typeof REFUSAL_CATEGORIES)[number];
 

@@ -32,6 +32,7 @@ import type {
   ResolveConflictRequest,
   ResolveConflictResponse,
   SessionStateEvent,
+  AccessEndedNoticeView,
 } from '../bridge-api.js';
 import type { OperatorRefusal } from '../audit/event-shape.js';
 
@@ -77,7 +78,20 @@ describe('operator bridge typed surface (T008)', () => {
       | 'listCashierPinStatus'
       // RT-309 D9 (10763 D9) — the authority-conflict lock's two actions
       | 'resolveConflict'
+      // RT-1622 (owner decision 2) — the access-ended notice on operator selection
+      | 'getAccessEndedNotice'
+      | 'dismissAccessEndedNotice'
     >();
+  });
+
+  it('RT-1622: the access-ended notice read and dismiss take no arguments; the view names nothing', () => {
+    type Get = NonNullable<OperatorBridgeAPI['getAccessEndedNotice']>;
+    type Dismiss = NonNullable<OperatorBridgeAPI['dismissAccessEndedNotice']>;
+    expectTypeOf<Parameters<Get>>().toEqualTypeOf<[]>();
+    expectTypeOf<Awaited<ReturnType<Get>>>().toEqualTypeOf<AccessEndedNoticeView | null>();
+    expectTypeOf<AccessEndedNoticeView>().toEqualTypeOf<{ kind: 'access_ended' }>();
+    expectTypeOf<Parameters<Dismiss>>().toEqualTypeOf<[]>();
+    expectTypeOf<Awaited<ReturnType<Dismiss>>>().toBeVoid();
   });
 
   it('RT-309 D9: resolveConflict takes {action, pin} and answers resolved, the takeover 429 or a refusal', () => {

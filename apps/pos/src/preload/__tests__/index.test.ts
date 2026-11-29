@@ -6,6 +6,7 @@ import {
   type PairingSubmitResult,
 } from '../../shared/pairing-types';
 import {
+  ACCESS_ENDED_NOTICE_IPC_CHANNELS,
   OPERATOR_IPC_CHANNELS,
   REAUTH_IPC_CHANNELS,
   CASHIER_PIN_STATUS_IPC_CHANNELS,
@@ -189,6 +190,9 @@ describe('preload bridge', () => {
         'reauthenticate',
         // RT-424 — manager-only cashier PIN status
         'listCashierPinStatus',
+        // RT-1622 — the access-ended notice on operator selection
+        'getAccessEndedNotice',
+        'dismissAccessEndedNotice',
       ].sort(),
     );
   });
@@ -237,6 +241,24 @@ describe('preload bridge', () => {
     expect(ipcRendererInvoke).toHaveBeenCalledWith(OPERATOR_IPC_CHANNELS.LIST_STUCK_SHIFTS);
     expect(ipcRendererInvoke).toHaveBeenCalledWith(
       OPERATOR_IPC_CHANNELS.DISMISS_SHIFT_CLOSED_NOTICE,
+    );
+  });
+
+  it('RT-1622: the access-ended notice methods invoke their channels with no arguments', async () => {
+    ipcRendererInvoke.mockResolvedValue({ kind: 'access_ended' });
+    await import('../index');
+
+    const call = exposeInMainWorld.mock.calls[0];
+    expect(call).toBeDefined();
+    const [, api] = call as [string, PreloadBridgeAPI];
+
+    await expect(api.operator.getAccessEndedNotice?.()).resolves.toEqual({ kind: 'access_ended' });
+    await api.operator.dismissAccessEndedNotice?.();
+    expect(ipcRendererInvoke.mock.calls).toEqual(
+      expect.arrayContaining([
+        [ACCESS_ENDED_NOTICE_IPC_CHANNELS.GET],
+        [ACCESS_ENDED_NOTICE_IPC_CHANNELS.DISMISS],
+      ]),
     );
   });
 

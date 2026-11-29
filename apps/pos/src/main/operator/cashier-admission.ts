@@ -373,6 +373,7 @@ export async function admitCashierOnline(
 const REFUSE_INVALID: OperatorRefusal = { kind: 'refused', category: 'invalid_input' };
 const REFUSE_NO_CONN: OperatorRefusal = { kind: 'refused', category: 'no_connection' };
 const REFUSE_RATE_LIMITED: OperatorRefusal = { kind: 'refused', category: 'rate_limited' };
+const REFUSE_ACCESS_ENDED: OperatorRefusal = { kind: 'refused', category: 'access_ended' };
 
 /**
  * Sign-in / takeover refusal for a non-`admitted` outcome. Generic by design
@@ -381,6 +382,9 @@ const REFUSE_RATE_LIMITED: OperatorRefusal = { kind: 'refused', category: 'rate_
  * terminal is.
  * An unreachable or failing Backend-Core (transport, 5xx) is `no_connection`,
  * never a credential refusal.
+ *
+ * RT-1622 (owner decision 3): a 403 that names `authorization_revoked` is
+ * `access_ended`, the one approved exception, shown as «انتهت صلاحية دخولك…».
  */
 export function refusalForAdmission(
   result: Exclude<CashierAdmissionResult, { kind: 'admitted' }>,
@@ -391,6 +395,8 @@ export function refusalForAdmission(
       return REFUSE_NO_CONN;
     case 'rate_limited':
       return REFUSE_RATE_LIMITED;
+    case 'refused':
+      return result.admissionEnded === undefined ? REFUSE_INVALID : REFUSE_ACCESS_ENDED;
     default:
       return REFUSE_INVALID;
   }

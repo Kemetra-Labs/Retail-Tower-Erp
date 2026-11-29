@@ -122,6 +122,9 @@ describe('audit/event-shape — OperatorRefusal envelope (NFR-003 / PR-2)', () =
       // RT-1346 (RT-1345 D4) — manager sign-in refused: the terminal has no usable server address or sign-in identity setting.
       'server_address_unconfigured',
       'identity_unconfigured',
+      // RT-1622 (owner decision 3) — cashier sign-in or takeover refused: Backend-Core said this
+      // device's own admission of the cashier ended because the cashier lost authorization.
+      'access_ended',
     ]);
   });
 

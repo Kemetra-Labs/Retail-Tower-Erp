@@ -107,10 +107,23 @@ export interface CashierAdmissionEndRequest {
   admission_generation: string;
 }
 
+/** RT-1622: the closed set of `error.admission_ended` reasons (contract 1.3.0-draft). */
+type AdmissionEndedReason = 'authorization_revoked';
+
+/** The 403 `refused`, with the RT-1622 reason only when the body names it. */
+interface CashierAdmissionRefused {
+  kind: 'refused';
+  admissionEnded?: AdmissionEndedReason;
+}
+
 /**
  * Outcome of `posCreateCashierAdmission`, in the contract's terms:
  *  - `admitted` / `active_elsewhere`: the two 200 variants;
- *  - `refused`: the generic 403 (cause never returned);
+ *  - `refused`: the generic 403 (cause never returned). RT-1622 (contract
+ *    1.3.0-draft, RT-1619): `admissionEnded` is set only when the 403 body
+ *    carries `error.admission_ended: "authorization_revoked"` (this device's
+ *    own latest admission of the claimed cashier ended because the cashier
+ *    lost authorization). Any other value or body is the plain `refused`;
  *  - `device_unauthorized`: 401 (the device credential was refused);
  *  - `no_token`: no device token could be read locally, so nothing was sent
  *    (review F8: never treated as a device revocation);
@@ -121,7 +134,7 @@ export interface CashierAdmissionEndRequest {
 export type CashierAdmissionResult =
   | CashierAdmissionAdmitted
   | { kind: 'active_elsewhere' }
-  | { kind: 'refused' }
+  | CashierAdmissionRefused
   | { kind: 'device_unauthorized' }
   | { kind: 'no_token' }
   | { kind: 'idempotency_conflict' }
@@ -294,7 +307,26 @@ export function createCashierAdmissionClient(
 /** posCreateCashierAdmission: a 200 by its body, any other status by the table. */
 function admissionOutcome(answer: AdmissionAnswer): CashierAdmissionResult {
   if (answer.status === 200) return interpretAdmission(answer.json);
+  if (answer.status === 403) return interpretRefused(answer.json);
   return { kind: statusOutcome(answer.status, ADMISSION_STATUS) };
+}
+
+/**
+ * RT-1622 — a 403 is `refused`; it carries `admissionEnded` only for a
+ * `RefusedError` body whose `error.code` is `refused` and whose
+ * `error.admission_ended` is exactly `authorization_revoked`. Anything else,
+ * an unread or malformed body included, is the plain `refused` (fail closed:
+ * the terminal then behaves exactly as before 1.3.0-draft).
+ */
+function interpretRefused(parsed: unknown): CashierAdmissionRefused {
+  const error = isRecord(parsed) ? parsed['error'] : undefined;
+  const revoked =
+    isRecord(error) &&
+    error['code'] === 'refused' &&
+    error['admission_ended'] === 'authorization_revoked';
+  return revoked
+    ? { kind: 'refused', admissionEnded: 'authorization_revoked' }
+    : { kind: 'refused' };
 }
 
 /** Outcome when no response arrived: no device token, or a transport failure. */

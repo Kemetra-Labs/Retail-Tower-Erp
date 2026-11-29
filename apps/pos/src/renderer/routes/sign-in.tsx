@@ -12,6 +12,7 @@ import { RosterList, type RosterEntry } from '../ui/operator/RosterList.js';
 import { ManagerAdminSignInForm } from '../ui/operator/ManagerAdminSignInForm.js';
 import { PinPad, PinPadPreview } from '../ui/operator/PinPad.js';
 import { TakeoverPrompt } from '../ui/operator/TakeoverPrompt.js';
+import { AccessEndedBanner } from '../ui/operator/AccessEndedBanner.js';
 import { SIGN_IN_REFUSAL_COPY } from '../ui/operator/messages.js';
 import { useTerminalLabel } from '../v5/entry/EntryStrip.js';
 import { SignInBand } from '../v5/entry/SignInBand.js';
@@ -331,6 +332,9 @@ export function SignInRoute(props: Readonly<SignInRouteProps>): JSX.Element {
       />
       <div className="v5-signin__split">
         <div className="v5-signin__room">
+          {/* RT-1622: why main ended the last cashier session, until dismissed. The room
+              holds it, so the PIN dock never moves. */}
+          <AccessEndedBanner operator={operator} />
           <div className="v5-entry__head">
             <h1 className="v5-entry__title">{SIGN_IN_COPY.title}</h1>
             <p className="v5-entry__subtitle">{SIGN_IN_COPY.subtitle}</p>
