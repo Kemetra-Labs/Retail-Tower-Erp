@@ -169,7 +169,7 @@ export async function registerCatalogue(deps: CatalogueDeps): Promise<CatalogueW
     // RT-914: the baked pilot lane uses full snapshots, including after a cursor exists.
     const client =
       getBakedLaneConfig()?.lane === 'pilot'
-        ? { fetchSnapshot: readDownClient.fetchSnapshot }
+        ? { fetchSnapshot: readDownClient.fetchSnapshot.bind(readDownClient) }
         : readDownClient;
     const driver = createReadDownDriver({
       client,

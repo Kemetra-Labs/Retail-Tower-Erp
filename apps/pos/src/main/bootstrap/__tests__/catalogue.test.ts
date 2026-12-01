@@ -358,8 +358,12 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       setBakedLaneConfig({ lane: 'pilot' });
       await runStarter(makeHarness(UNPAIRED));
 
-      const { client } = callArg(m.createReadDownDriver, 0) as { client: unknown };
-      expect(client).toEqual({ fetchSnapshot: m.client.fetchSnapshot });
+      const { client } = callArg(m.createReadDownDriver, 0) as {
+        client: { fetchSnapshot: () => unknown };
+      };
+      expect(client).not.toHaveProperty('fetchDeltas');
+      client.fetchSnapshot();
+      expect(m.client.fetchSnapshot).toHaveBeenCalledTimes(1);
     });
 
     it('builds the driver with the device-principal scope, an hourly cadence and an ISO clock', async () => {
