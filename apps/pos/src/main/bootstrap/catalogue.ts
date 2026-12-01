@@ -10,6 +10,7 @@ import { createReadDownDriver } from '../catalogue/read-down/read-down-driver.js
 import { createReadDownWriter } from '../catalogue/read-down/read-down-writer.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { PairedWorkers } from '../app/paired-workers.js';
+import { getBakedLaneConfig } from '../config/lane-config.js';
 import type { DatabaseHandle } from '../db/client.js';
 import { registerCatalogueHandlers } from '../ipc/catalogue.js';
 import type { JwtHolder } from '../operator/jwt-holder.js';
@@ -165,8 +166,13 @@ export async function registerCatalogue(deps: CatalogueDeps): Promise<CatalogueW
       // RT-215: null once the device is revoked, so it is never sent again.
       getDeviceToken: readSendableDeviceToken,
     });
+    // RT-914: the baked pilot lane uses full snapshots, including after a cursor exists.
+    const client =
+      getBakedLaneConfig()?.lane === 'pilot'
+        ? { fetchSnapshot: readDownClient.fetchSnapshot.bind(readDownClient) }
+        : readDownClient;
     const driver = createReadDownDriver({
-      client: readDownClient,
+      client,
       writer: createReadDownWriter({ db: db, syncStateRepo: catalogueSyncStateRepo }),
       tenantId: terminal.tenant_id,
       branchId: terminal.branch_id,

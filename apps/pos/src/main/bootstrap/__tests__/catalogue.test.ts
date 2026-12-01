@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => {
   const calls: string[] = [];
@@ -14,7 +14,7 @@ const m = vi.hoisted(() => {
       read: vi.fn((tenantId: string) => `sync:${tenantId}`),
     },
     bridge: { marker: 'bridge' },
-    client: { marker: 'client' },
+    client: { fetchSnapshot: vi.fn(), fetchDeltas: vi.fn() },
     writer: { marker: 'writer' },
     driver: { marker: 'driver', start: vi.fn(), stop: vi.fn() },
     observedFetch: { marker: 'observed-fetch' },
@@ -62,6 +62,7 @@ const reportUnknown = vi.hoisted(() => vi.fn());
 const registerUnknownItemCapture = vi.hoisted(() => vi.fn());
 vi.mock('../unknown-item-capture.js', () => ({ registerUnknownItemCapture }));
 
+import { setBakedLaneConfig } from '../../config/lane-config.js';
 import { registerCatalogue } from '../catalogue.js';
 import type { CatalogueDeps } from '../catalogue.js';
 
@@ -170,6 +171,10 @@ function starterOf(h: Harness): Starter {
   if (starter === undefined) throw new Error('read-down starter was not registered');
   return starter;
 }
+
+afterEach(() => {
+  setBakedLaneConfig(null);
+});
 
 beforeEach(() => {
   m.calls.length = 0;
@@ -347,6 +352,18 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       const h = makeHarness(UNPAIRED);
       await runStarter(h);
       expect(m.resolveApiBaseUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives pilot builds a snapshot-only client even when the HTTP client supports deltas', async () => {
+      setBakedLaneConfig({ lane: 'pilot' });
+      await runStarter(makeHarness(UNPAIRED));
+
+      const { client } = callArg(m.createReadDownDriver, 0) as {
+        client: { fetchSnapshot: () => unknown };
+      };
+      expect(client).not.toHaveProperty('fetchDeltas');
+      client.fetchSnapshot();
+      expect(m.client.fetchSnapshot).toHaveBeenCalledTimes(1);
     });
 
     it('builds the driver with the device-principal scope, an hourly cadence and an ISO clock', async () => {
