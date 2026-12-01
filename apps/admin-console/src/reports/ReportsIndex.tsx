@@ -133,10 +133,7 @@ function ReportCard({ item }: Readonly<{ item: ReportItem }>): React.JSX.Element
   if (item.kind === "proposed" || !item.to) {
     // Not available: a card, never a link, a button or a tab stop.
     return (
-      <div
-        className="section-panel reports-card reports-card--proposed"
-        data-report={item.id}
-      >
+      <div className="section-panel reports-card reports-card--proposed" data-report={item.id}>
         <CardBody item={item} {...ids} />
       </div>
     );

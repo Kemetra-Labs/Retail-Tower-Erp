@@ -91,9 +91,7 @@ describe("placeholders and plurals", () => {
     // two while English counts it, so it is compared separately below.
     for (const [key, m] of [...arEntries, ...Object.entries(enCatalog)]) {
       if (typeof m === "string") continue;
-      const sets = branches(m).map((b) =>
-        placeholders(b).filter((p) => p !== "count"),
-      );
+      const sets = branches(m).map((b) => placeholders(b).filter((p) => p !== "count"));
       for (const s of sets.slice(1)) expect(s, key).toEqual(sets[0]);
     }
   });
@@ -103,9 +101,7 @@ describe("placeholders and plurals", () => {
       if (typeof m === "string") continue;
       for (const b of ["few", "many", "other"] as const) {
         if (m[b] === undefined) continue;
-        expect(placeholders(m[b]), `${key} (${b})`).toEqual(
-          placeholders(m.other),
-        );
+        expect(placeholders(m[b]), `${key} (${b})`).toEqual(placeholders(m.other));
       }
     }
   });
@@ -126,7 +122,7 @@ describe("placeholders and plurals", () => {
       const m = arByKey.get(key);
       expect(m, key).toBeDefined();
       expect(typeof m, key).not.toBe("string");
-      if (typeof m !== "string") {
+      if (m !== undefined && typeof m !== "string") {
         expect(m.zero, key).toBeDefined();
         if (m.zero !== undefined) {
           expect(placeholders(m.zero), key).not.toContain("count");

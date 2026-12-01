@@ -43,8 +43,7 @@ export function SettingsPage(): React.JSX.Element {
   // leaning on the `:empty` rule in settings.css (kept as a belt-and-braces).
   // `enabled` is passed through so the gate and the section cannot drift.
   const aiPlanEnabled = import.meta.env.DEV;
-  const showAiPlan =
-    aiPlanEnabled && aiPlanViewFor(roleCodeOf(context)) !== undefined;
+  const showAiPlan = aiPlanEnabled && aiPlanViewFor(roleCodeOf(context)) !== undefined;
 
   return (
     <div className="surface settings-surface">
@@ -80,10 +79,7 @@ export function SettingsPage(): React.JSX.Element {
           </div>
           {showAiPlan ? (
             <div className="section-panel settings-card">
-              <TenantAiPlanSection
-                tenantId={tenantId}
-                enabled={aiPlanEnabled}
-              />
+              <TenantAiPlanSection tenantId={tenantId} enabled={aiPlanEnabled} />
             </div>
           ) : null}
           <div className="section-panel settings-card">
