@@ -61,7 +61,7 @@ function SwitchBody({
           </>
         ) : null}
       </p>
-      {!setting.enabled && unmet.length === 0 ? (
+      {!setting.enabled && setting.readinessMet === true ? (
         <p className="inventory__note">{t("transfers.activation.ready")}</p>
       ) : null}
       {!setting.enabled && unmet.length > 0 ? (
