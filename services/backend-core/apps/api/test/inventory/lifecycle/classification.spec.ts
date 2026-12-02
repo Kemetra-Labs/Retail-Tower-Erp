@@ -113,6 +113,10 @@ const BUSINESS_CLASS_COLUMNS: ReadonlyArray<{
       'tracking_identity',
       // RT-448 (0045): the opaque id of the effect's tracking identity.
       'tracking_identity_id',
+      // RT-1634 (0146) §XIV review: the top-level transaction id of the
+      // movement's writer (a Count Cut snapshot-visibility key). No PII or
+      // payment data.
+      'writer_xid',
     ],
   },
   {

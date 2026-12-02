@@ -154,10 +154,12 @@ export async function loadEvidence(
     `SELECT m.id, m.store_id, m.tenant_product_ref, m.quantity::text AS quantity, m.stocking_unit,
             m.stock_location_id, m.inventory_status, m.movement_type, m.origin, m.event_type,
             m.event_ref_id::text AS event_ref_id, m.source_system, m.external_id, m.received_at,
+            (SELECT NOT pg_visible_in_snapshot(m.writer_xid, s.cut_snapshot)
+               FROM count_sessions s WHERE s.id = $2) AS not_in_cut_snapshot,
             i.state AS integration_state, i.erp_document_ref, i.erp_confirmed_at
        FROM stock_movements m LEFT JOIN inventory_effect_integration i ON i.effect_id = m.id
       WHERE m.id = $1`,
-    [finding.effect_id],
+    [finding.effect_id, session.id],
   );
   const l = lateQ.rows[0];
   const late: CompensationEvidence['late'] = l
@@ -176,6 +178,7 @@ export async function loadEvidence(
         sourceSystem: l.source_system,
         externalId: l.external_id,
         receivedAt: l.received_at,
+        notInCutSnapshot: l.not_in_cut_snapshot ?? null,
         integrationState: l.integration_state,
         erpDocumentRef: l.erp_document_ref,
         erpConfirmedAt: l.erp_confirmed_at,
