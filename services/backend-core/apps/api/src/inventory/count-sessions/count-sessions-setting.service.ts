@@ -26,6 +26,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { PG_POOL } from '../../database';
 import { MembershipRepository } from '../../context/membership.repository';
+import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { writeAudit } from '../position-events/position-event.writer';
 import { readBarrierInputs } from './count-barrier';
 import {
@@ -105,17 +106,17 @@ function onOffBody(row: SwitchRow | undefined): CountSessionsSettingBody {
 async function gatherReadinessEvidence(
   client: PoolClient,
   tenantId: string,
+  directory: InventoryStoreDirectory,
   now: Date = new Date(),
 ): Promise<ReadinessEvidence> {
-  const stores = await client.query<{ id: string }>(
-    `SELECT id FROM stores WHERE tenant_id = $1 AND deleted_at IS NULL AND is_active ORDER BY id`,
-    [tenantId],
-  );
+  // RT-1446 (option C): readiness covers every stock-holding store, suspended ones included, because a Count Session
+  // can open on a suspended store (count-sessions.service.ts) and it still holds stock and can drain offline sales.
+  const storeIds = await directory.stockHoldingStoreIds(client, tenantId);
   const evidence: StoreEvidence[] = [];
-  for (const s of stores.rows) {
-    const inputs = await readBarrierInputs(client, s.id);
+  for (const storeId of storeIds) {
+    const inputs = await readBarrierInputs(client, storeId);
     evidence.push({
-      storeId: s.id,
+      storeId,
       hasStockWarehouse: inputs.warehouses.length > 0,
       devices: inputs.devices,
       warehouses: inputs.warehouses,
@@ -151,6 +152,7 @@ export class CountSessionsSettingService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Inject(INVENTORY_STORE_DIRECTORY) private readonly directory: InventoryStoreDirectory,
   ) {}
 
   getSetting(caller: CountSessionsCaller): Promise<CountSessionsSettingBody> {
@@ -160,7 +162,7 @@ export class CountSessionsSettingService {
         const role = await this.memberships.findRoleCodeForUserInTenant(caller.userId, caller.tenantId, client);
         if (role !== 'owner' && role !== 'tenant_admin') return onOffBody(row);
       }
-      return fullBody(row, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId)));
+      return fullBody(row, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId, this.directory)));
     });
   }
 
@@ -173,7 +175,7 @@ export class CountSessionsSettingService {
       const existing = await readSwitch(client, caller.tenantId, true);
       const before = existing?.count_sessions_enabled ?? false;
       if (before === enabled) {
-        return fullBody(existing, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId)));
+        return fullBody(existing, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId, this.directory)));
       }
       if (enabled) await this.assertReady(client, caller.tenantId);
       else await this.assertNoOpenSession(client, caller.tenantId);
@@ -199,12 +201,12 @@ export class CountSessionsSettingService {
         targetId: caller.tenantId,
         metadata: { old: before, new: row.count_sessions_enabled },
       });
-      return fullBody(row, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId)));
+      return fullBody(row, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId, this.directory)));
     });
   }
 
   private async assertReady(client: PoolClient, tenantId: string): Promise<void> {
-    const unmet = evaluateReadiness(await gatherReadinessEvidence(client, tenantId));
+    const unmet = evaluateReadiness(await gatherReadinessEvidence(client, tenantId, this.directory));
     if (unmet.length === 0) return;
     const first = unmet[0]!;
     throw new ConflictException({
