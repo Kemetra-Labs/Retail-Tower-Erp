@@ -67,8 +67,9 @@ beforeAll(async () => {
   // DEVICE_NEVER_SEEN has no health row. DEVICE_UNKNOWN_QUEUE reported a beat with no queue (all NULL = unknown).
   await pg.query(`INSERT INTO device_health (device_id, tenant_id, last_seen_at) VALUES ($1, $2, now())`, [DEVICE_UNKNOWN_QUEUE, TENANT]);
   await pg.query(
-    `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held)
-     VALUES ($1, $2, now(), 0, 0, 0)`,
+    `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
+     VALUES ($1, $2, now(), 0, 0, 0, 0, 0, 0, 0)`,
     [DEVICE_FINE, TENANT],
   );
   setting = new CountSessionsSettingService(env.app as unknown as Pool, {} as unknown as MembershipRepository, {

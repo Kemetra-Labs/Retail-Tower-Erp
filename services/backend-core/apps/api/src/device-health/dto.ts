@@ -62,6 +62,14 @@ const InstantSchema = z
     return minutes <= 59 && Number(m[2]) * 60 + minutes <= 15 * 60 + 59;
   }, "must be an RFC 3339 date-time with an offset between -15:59 and +15:59");
 
+/** RT-1635 `UnsettledQueueReport`: one void or return queue, both counts or none. */
+const UnsettledQueueSchema = z
+  .object({
+    pending: SaleQueueCountSchema,
+    held_previous_pairing: SaleQueueCountSchema,
+  })
+  .strict();
+
 export const HeartbeatReportSchema = z
   .object({
     app_version: AppVersionSchema.nullish(),
@@ -81,6 +89,10 @@ export const HeartbeatReportSchema = z
       })
       .strict()
       .nullish(),
+    // RT-1635 (`UnsettledQueueReport`): the till's voids and returns journaled
+    // and not yet settled by Backend-Core. Counts only (§XIV).
+    void_queue: UnsettledQueueSchema.nullish(),
+    return_queue: UnsettledQueueSchema.nullish(),
   })
   .strict();
 

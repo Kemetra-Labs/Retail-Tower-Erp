@@ -24,5 +24,8 @@
  *      being counted in its heartbeat `sale_queue`. That contract leaves the
  *      number to the runtime ("Rollout order"), so this bump lands on its own,
  *      after the runtime (#508, #723) and the Console queue (#731).
+ *   4  RT-1635: the heartbeat accepts `void_queue` and `return_queue`. A POS
+ *      sends them only once a reply carried revision 4 or more: an older
+ *      Backend-Core refuses the unknown keys with a 400.
  */
-export const POS_CONTRACT_REVISION = 3;
+export const POS_CONTRACT_REVISION = 4;

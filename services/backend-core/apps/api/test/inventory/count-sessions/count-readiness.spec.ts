@@ -11,13 +11,16 @@ import {
 } from '../../../src/inventory/count-sessions/count-readiness';
 
 const NOW = new Date('2026-11-16T12:00:00Z');
+/** RT-1635: the void and return queues, reported empty (VR0) or not reported (VRN). */
+const VR0 = { voidPending: 0, voidHeld: 0, returnPending: 0, returnHeld: 0 } as const;
+const VRN = { voidPending: null, voidHeld: null, returnPending: null, returnHeld: null } as const;
 const STORE = '00000000-0000-7000-8000-00000000570e';
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
 
 const goodStore = (over: Partial<StoreEvidence> = {}): StoreEvidence => ({
   storeId: STORE,
   hasStockWarehouse: true,
-  devices: [{ deviceId: 'd1', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0 }],
+  devices: [{ deviceId: 'd1', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0 }],
   warehouses: [{ warehouseMapId: 'w1', erpnextWarehouseRef: 'Stores - RT', lastCompletedEndedAt: NOW }],
   ...over,
 });
@@ -56,8 +59,8 @@ describe('evaluateReadiness', () => {
   });
 
   it.each([
-    ['a device never seen', { devices: [{ deviceId: 'd', hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null }] }],
-    ['a device with unknown queue counters', { devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: null, deadLetter: 0, held: 0 }] }],
+    ['a device never seen', { devices: [{ deviceId: 'd', hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null, ...VRN }] }],
+    ['a device with unknown queue counters', { devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: null, deadLetter: 0, held: 0, ...VR0 }] }],
     ['a mapped warehouse with no completed import', { warehouses: [{ warehouseMapId: 'w', erpnextWarehouseRef: 'X', lastCompletedEndedAt: null }] }],
   ])('the barrier is unprovable for %s', (_name, over) => {
     const [u] = evaluateReadiness(ready({ stores: [goodStore(over as Partial<StoreEvidence>)] }));
@@ -67,9 +70,9 @@ describe('evaluateReadiness', () => {
   it('names EVERY offending device and warehouse, one boundary each, with a structured subject (RT-1439)', () => {
     const many = goodStore({
       devices: [
-        { deviceId: 'd1', hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null },
-        { deviceId: 'd2', hasHealthRow: true, lastSeenAt: NOW, pending: null, deadLetter: null, held: null },
-        { deviceId: 'd3', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0 },
+        { deviceId: 'd1', hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null, ...VRN },
+        { deviceId: 'd2', hasHealthRow: true, lastSeenAt: NOW, pending: null, deadLetter: null, held: null, ...VRN },
+        { deviceId: 'd3', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0 },
       ],
       warehouses: [
         { warehouseMapId: 'w1', erpnextWarehouseRef: 'A', lastCompletedEndedAt: null },
@@ -95,9 +98,30 @@ describe('evaluateReadiness', () => {
     for (const u of none) expect(Object.keys(u)).not.toContain('subject');
   });
 
+  it.each([
+    ['void', { ...VR0, voidPending: null, voidHeld: null }],
+    ['return', { ...VR0, returnPending: null, returnHeld: null }],
+    ['void', VRN],
+  ])('names a device that reports its sale queue but not its %s queue (RT-1635)', (queue, vr) => {
+    const old = goodStore({
+      devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...vr }],
+    });
+    const [u, ...rest] = evaluateReadiness(ready({ stores: [old] }));
+    expect(rest).toEqual([]);
+    expect(u).toMatchObject({ code: 'store_barrier_unprovable', storeId: STORE, subject: { deviceId: 'd' } });
+    expect(u?.message).toContain(`does not report its ${queue} queue`);
+  });
+
+  it('a device with a pending void or return is NOT an evidence gap (the cut itself waits for it)', () => {
+    const busy = goodStore({
+      devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0, voidPending: 1, returnHeld: 2 }],
+    });
+    expect(evaluateReadiness(ready({ stores: [busy] }))).toEqual([]);
+  });
+
   it('a device with a pending queue is NOT an evidence gap (the cut itself waits for it)', () => {
     const busy = goodStore({
-      devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: 7, deadLetter: 0, held: 0 }],
+      devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: 7, deadLetter: 0, held: 0, ...VR0 }],
     });
     expect(evaluateReadiness(ready({ stores: [busy] }))).toEqual([]);
   });

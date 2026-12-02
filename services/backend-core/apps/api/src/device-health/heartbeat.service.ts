@@ -20,7 +20,8 @@
  *
  * A stored beat replaces every self-reported field: an omitted field is
  * stored as NULL (unknown), never kept from an earlier beat. That includes the
- * RT-1312 sale queue: a beat without it stores all four columns NULL, never 0. There is no
+ * RT-1312 sale queue: a beat without it stores all four columns NULL, never 0, and the
+ * RT-1635 void and return queues: a beat without one stores its two columns NULL. There is no
  * history, no audit row per beat and no per-device rate limit; the one signal
  * is `pos_device_heartbeat_total{outcome}`.
  */
@@ -60,15 +61,18 @@ const POLICY_SQL = `
 
 /**
  * $1 device, $2 tenant, $3..$8 the beat's fields, $9 the throttle window in
- * seconds, $10..$13 the RT-1312 sale queue (all NULL when the beat carried none).
+ * seconds, $10..$13 the RT-1312 sale queue (all NULL when the beat carried none),
+ * $14..$17 the RT-1635 void and return queues (a pair NULL when the beat carried none).
  */
 const STORE_SQL = `
   INSERT INTO device_health
     (device_id, tenant_id, last_seen_at, app_version, update_channel, update_state,
      pending_version, schema_head, source_clock_at,
-     sale_queue_pending, sale_queue_dead_letter, sale_queue_held, sale_queue_oldest_pending_at)
+     sale_queue_pending, sale_queue_dead_letter, sale_queue_held, sale_queue_oldest_pending_at,
+     void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
   SELECT d.id, d.tenant_id, now(), $3::text, $4::text, $5::text, $6::text, $7::text, $8::timestamptz,
-         $10::int, $11::int, $12::int, $13::timestamptz
+         $10::int, $11::int, $12::int, $13::timestamptz,
+         $14::int, $15::int, $16::int, $17::int
     FROM devices d
    WHERE d.id = $1::uuid AND d.tenant_id = $2::uuid AND d.revoked_at IS NULL
   ON CONFLICT (device_id) DO UPDATE SET
@@ -83,9 +87,30 @@ const STORE_SQL = `
     sale_queue_dead_letter       = EXCLUDED.sale_queue_dead_letter,
     sale_queue_held              = EXCLUDED.sale_queue_held,
     sale_queue_oldest_pending_at = EXCLUDED.sale_queue_oldest_pending_at,
+    void_queue_pending           = EXCLUDED.void_queue_pending,
+    void_queue_held              = EXCLUDED.void_queue_held,
+    return_queue_pending         = EXCLUDED.return_queue_pending,
+    return_queue_held            = EXCLUDED.return_queue_held,
     updated_at      = now()
   WHERE device_health.last_seen_at <= now() - make_interval(secs => $9::int)
   RETURNING device_id`;
+
+/** $10..$17: the RT-1312 sale queue, then the RT-1635 void and return queues; null = not reported. */
+function queueParams(report: HeartbeatReport): Array<number | string | null> {
+  const sale = report.sale_queue ?? null;
+  const voids = report.void_queue ?? null;
+  const returns = report.return_queue ?? null;
+  return [
+    sale?.pending ?? null,
+    sale?.dead_letter ?? null,
+    sale?.held_previous_pairing ?? null,
+    sale?.oldest_pending_at ?? null,
+    voids?.pending ?? null,
+    voids?.held_previous_pairing ?? null,
+    returns?.pending ?? null,
+    returns?.held_previous_pairing ?? null,
+  ];
+}
 
 function toPolicy(row: PolicyDbRow): ChannelPolicy {
   return {
@@ -145,10 +170,7 @@ export class DeviceHeartbeatService {
         report.schema_head ?? null,
         report.source_clock_at ?? null,
         HEARTBEAT_STORE_INTERVAL_SECONDS,
-        report.sale_queue?.pending ?? null,
-        report.sale_queue?.dead_letter ?? null,
-        report.sale_queue?.held_previous_pairing ?? null,
-        report.sale_queue?.oldest_pending_at ?? null,
+        ...queueParams(report),
       ]);
       await client.query("RELEASE SAVEPOINT heartbeat_store");
       return res.rowCount === 1 ? "stored" : "throttled";

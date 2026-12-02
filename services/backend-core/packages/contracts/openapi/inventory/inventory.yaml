@@ -5340,7 +5340,8 @@ components:
       additionalProperties: false
       description: >
         RT-1444. Exactly one of `deviceId` and `warehouseRef`. `deviceId` is the
-        device whose heartbeat or sale queue cannot be trusted. `warehouseRef`
+        device whose heartbeat or sale, void or return queue (RT-1635) cannot be
+        trusted. `warehouseRef`
         is the ERP warehouse of the store stock mapping that has no completed
         ERP stock import.
       properties:
@@ -5434,8 +5435,10 @@ components:
           description: >
             `no_heartbeat`: no health report from the till. `stale_heartbeat`:
             its last report is before the cut request. `queue_unknown`: it did
-            not report its sale queue. `queue_pending`: its sale queue holds a
-            pending, dead-letter or held sale.
+            not report its sale queue, or (RT-1635) its void or return queue.
+            `queue_pending`: its sale queue holds a pending, dead-letter or held
+            sale, or (RT-1635) its void or return queue holds an unsettled void
+            or return.
     CountCutBarrierWarehouse:
       type: object
       additionalProperties: false

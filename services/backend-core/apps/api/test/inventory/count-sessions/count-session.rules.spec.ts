@@ -184,6 +184,10 @@ describe('Count Cut barrier', () => {
     pending: 0,
     deadLetter: 0,
     held: 0,
+    voidPending: 0,
+    voidHeld: 0,
+    returnPending: 0,
+    returnHeld: 0,
     ...over,
   });
   const wh = (ref: string, endedAt: string | null) => ({
@@ -204,7 +208,7 @@ describe('Count Cut barrier', () => {
       cutAt,
       [
         healthy('ok'),
-        healthy('no-health', { hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null }),
+        healthy('no-health', { hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null, voidPending: null, voidHeld: null, returnPending: null, returnHeld: null }),
         healthy('stale', { lastSeenAt: new Date('2026-11-16T09:59:59Z') }),
         healthy('pending', { pending: 1 }),
         healthy('dead', { deadLetter: 2 }),
@@ -221,6 +225,32 @@ describe('Count Cut barrier', () => {
       { deviceId: 'dead', reason: 'queue_pending' },
       { deviceId: 'held', reason: 'queue_pending' },
       { deviceId: 'null-counts', reason: 'queue_unknown' },
+    ]);
+  });
+  it('blocks a device with an unsettled void or return, or one that does not report those queues (RT-1635)', () => {
+    const verdict = evaluateBarrier(
+      cutAt,
+      [
+        healthy('ok'),
+        healthy('void-pending', { voidPending: 1 }),
+        healthy('void-held', { voidHeld: 3 }),
+        healthy('return-pending', { returnPending: 1 }),
+        healthy('return-held', { returnHeld: 1 }),
+        healthy('old-pos', { voidPending: null, voidHeld: null, returnPending: null, returnHeld: null }),
+        healthy('no-returns', { returnPending: null, returnHeld: null }),
+        healthy('unknown-wins', { pending: 4, voidPending: null, voidHeld: null }),
+      ],
+      [],
+    );
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.devices).toEqual([
+      { deviceId: 'void-pending', reason: 'queue_pending' },
+      { deviceId: 'void-held', reason: 'queue_pending' },
+      { deviceId: 'return-pending', reason: 'queue_pending' },
+      { deviceId: 'return-held', reason: 'queue_pending' },
+      { deviceId: 'old-pos', reason: 'queue_unknown' },
+      { deviceId: 'no-returns', reason: 'queue_unknown' },
+      { deviceId: 'unknown-wins', reason: 'queue_unknown' },
     ]);
   });
   it('blocks a warehouse with no completed run or one that ended before the cut request', () => {

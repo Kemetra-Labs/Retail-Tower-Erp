@@ -131,7 +131,7 @@ describe("pos device health contract — operations", () => {
 
   it("is OpenAPI 3.1.0 at 1.0.0-draft with exactly the five operations", () => {
     expect(contract.document["openapi"]).toBe("3.1.0");
-    expect((contract.document["info"] as JsonObject)["version"]).toBe("1.1.0-draft");
+    expect((contract.document["info"] as JsonObject)["version"]).toBe("1.2.0-draft");
     const declared = Object.entries(contract.document["paths"] as Record<string, JsonObject>).flatMap(([path, item]) =>
       Object.entries(item).map(([method, op]) => [method, path, (op as JsonObject)["operationId"]]),
     );
@@ -223,13 +223,38 @@ describe("pos device health contract — auth and refusals", () => {
 // 3. The heartbeat body
 // ===========================================================================
 describe("pos device health contract — heartbeat body (D-1)", () => {
-  it("is closed and holds exactly the six D-1 fields plus the RT-1312 sale queue, all optional", () => {
+  it("is closed and holds exactly the six D-1 fields plus the RT-1312 sale queue and the RT-1635 void and return queues, all optional", () => {
     const s = contract.schema("DeviceHeartbeatReport");
     expect(s["additionalProperties"]).toBe(false);
     expect(s["required"]).toBeUndefined();
     expect(keysOf("DeviceHeartbeatReport")).toEqual(
-      ["app_version", "pending_version", "sale_queue", "schema_head", "source_clock_at", "update_channel", "update_state"].sort(),
+      [
+        "app_version",
+        "pending_version",
+        "return_queue",
+        "sale_queue",
+        "schema_head",
+        "source_clock_at",
+        "update_channel",
+        "update_state",
+        "void_queue",
+      ].sort(),
     );
+  });
+
+  it("RT-1635: the void and return queues are closed counts, never ids, and both counts are required", () => {
+    const s = contract.schema("UnsettledQueueReport");
+    expect(s["additionalProperties"]).toBe(false);
+    expect([...((s["required"] ?? []) as string[])].sort()).toEqual(keysOf("UnsettledQueueReport"));
+    expect(keysOf("UnsettledQueueReport")).toEqual(["held_previous_pairing", "pending"]);
+    const queue = { pending: 2, held_previous_pairing: 0 };
+    for (const key of ["void_queue", "return_queue"]) {
+      expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: queue })).toBe(true);
+      expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: null })).toBe(true);
+      expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: { pending: 2 } })).toBe(false);
+      expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: { ...queue, pending: -1 } })).toBe(false);
+      expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: { ...queue, void_ids: [] } })).toBe(false);
+    }
   });
 
   it("RT-1312 F1: the sale queue is closed counts and one instant, never sale ids", () => {

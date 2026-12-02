@@ -9,14 +9,18 @@
  *   - `last_seen_at` (server clock) at or after the cut request time;
  *   - `sale_queue_pending`, `sale_queue_dead_letter` and `sale_queue_held` all
  *     non-NULL and all 0 (migration 0090, RT-1312; not in the Drizzle schema);
+ *   - `void_queue_pending`, `void_queue_held`, `return_queue_pending` and
+ *     `return_queue_held` all non-NULL and all 0 (migration 0146, RT-1635): a
+ *     void or a return the till has not settled with Backend-Core moves stock
+ *     when it lands, exactly like an unsent sale;
  * and EVERY mapped warehouse of the store (an active `stock` mapping, the ones the
  * import runs on) has a latest completed
  * `erp_stock_import_runs` run whose `ended_at` is at or after the cut request
  * time. No other signal is used.
  *
  * RESIDUAL GAP (recorded in the PR and the report): the queue counts are
- * self-reported by the till and cover sales only; there is no device-monotonic
- * sequence, so a sale made offline and not yet queued is not provable.
+ * self-reported by the till; there is no device-monotonic sequence, so an event
+ * made offline and not yet queued is not provable (RT-1636, slice C).
  */
 import type { PoolClient } from 'pg';
 
@@ -27,6 +31,16 @@ export interface BarrierDevice {
   readonly pending: number | null;
   readonly deadLetter: number | null;
   readonly held: number | null;
+  /** RT-1635: the till's unsettled voids and returns; null = not reported (unknown). */
+  readonly voidPending: number | null;
+  readonly voidHeld: number | null;
+  readonly returnPending: number | null;
+  readonly returnHeld: number | null;
+}
+
+/** The till's queue counters the barrier needs, in one list: sales, voids, returns. */
+function queueCounts(d: BarrierDevice): ReadonlyArray<number | null> {
+  return [d.pending, d.deadLetter, d.held, d.voidPending, d.voidHeld, d.returnPending, d.returnHeld];
 }
 
 export interface BarrierWarehouse {
@@ -56,8 +70,9 @@ export interface BarrierVerdict {
 function deviceReason(cutRequestedAt: Date, d: BarrierDevice): DeviceBlockReason | null {
   if (!d.hasHealthRow || d.lastSeenAt === null) return 'no_heartbeat';
   if (d.lastSeenAt.getTime() < cutRequestedAt.getTime()) return 'stale_heartbeat';
-  if (d.pending === null || d.deadLetter === null || d.held === null) return 'queue_unknown';
-  if (d.pending !== 0 || d.deadLetter !== 0 || d.held !== 0) return 'queue_pending';
+  const counts = queueCounts(d);
+  if (counts.some((n) => n === null)) return 'queue_unknown';
+  if (counts.some((n) => n !== 0)) return 'queue_pending';
   return null;
 }
 
@@ -92,6 +107,10 @@ interface DeviceRow {
   pending: number | null;
   dead_letter: number | null;
   held: number | null;
+  void_pending: number | null;
+  void_held: number | null;
+  return_pending: number | null;
+  return_held: number | null;
 }
 
 export interface BarrierInputs {
@@ -117,7 +136,11 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
             h.last_seen_at,
             h.sale_queue_pending     AS pending,
             h.sale_queue_dead_letter AS dead_letter,
-            h.sale_queue_held        AS held
+            h.sale_queue_held        AS held,
+            h.void_queue_pending     AS void_pending,
+            h.void_queue_held        AS void_held,
+            h.return_queue_pending   AS return_pending,
+            h.return_queue_held      AS return_held
        FROM devices d
        LEFT JOIN device_health h ON h.device_id = d.id
       WHERE d.store_id = $1
@@ -146,6 +169,10 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
       pending: r.pending,
       deadLetter: r.dead_letter,
       held: r.held,
+      voidPending: r.void_pending,
+      voidHeld: r.void_held,
+      returnPending: r.return_pending,
+      returnHeld: r.return_held,
     })),
     warehouses: warehouses.rows.map((r) => ({
       warehouseMapId: r.id,

@@ -83,6 +83,28 @@ describe("HeartbeatReportSchema", () => {
     });
   });
 
+  describe("RT-1635: void_queue and return_queue", () => {
+    const Q = { pending: 2, held_previous_pairing: 1 };
+
+    it.each(["void_queue", "return_queue"])("accepts a %s with both counts, an empty one, and null as omitted", (key) => {
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, [key]: Q }).success).toBe(true);
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, [key]: { pending: 0, held_previous_pairing: 0 } }).success).toBe(true);
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, [key]: null }).success).toBe(true);
+    });
+
+    it.each([
+      ["a missing count", { pending: 1 }],
+      ["a negative count", { ...Q, pending: -1 }],
+      ["a fractional count", { ...Q, held_previous_pairing: 0.5 }],
+      ["a count over 1000000", { ...Q, pending: 1_000_001 }],
+      ["a dead-letter count (not in the contract)", { ...Q, dead_letter: 0 }],
+      ["an unknown key (no void ids)", { ...Q, void_ids: ["v-1"] }],
+    ])("refuses %s", (_why, queue) => {
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, void_queue: queue }).success).toBe(false);
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, return_queue: queue }).success).toBe(false);
+    });
+  });
+
   it("refuses a body that is not an object", () => {
     expect(HeartbeatReportSchema.safeParse([]).success).toBe(false);
     expect(HeartbeatReportSchema.safeParse("beat").success).toBe(false);
