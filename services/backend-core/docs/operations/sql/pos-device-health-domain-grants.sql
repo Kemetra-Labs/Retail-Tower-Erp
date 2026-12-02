@@ -1,6 +1,6 @@
 -- Domain-role grants for the POS device heartbeat, the Console device health
 -- reads and the platform POS version policy (RT-327, migration 0068), and the
--- per-device event sequence ledger (RT-1636, migration 0147).
+-- per-device event sequence ledger (RT-1636, migration 0148).
 -- See docs/operations/database-roles.md.
 --
 -- Run ONCE per environment, AFTER `migrate up` has applied 0068 and BEFORE the

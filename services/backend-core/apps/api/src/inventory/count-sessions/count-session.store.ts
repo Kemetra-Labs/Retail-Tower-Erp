@@ -40,6 +40,8 @@ export interface SessionRow {
   opened_by: string;
   opened_at: Date;
   cut_at: Date | null;
+  /** RT-1634: the cut's `pg_current_snapshot()` as text; null for a session cut before 0146. */
+  cut_snapshot: string | null;
   cut_watermark: string | null;
   cut_taken_by: string | null;
   submitted_by: string | null;
@@ -188,7 +190,7 @@ export async function assertCountSessionsEnabled(client: PoolClient, tenantId: s
 }
 
 const SESSION_COLUMNS = `id, tenant_id, store_id, state, scope_product_ids, note, opened_by, opened_at, cut_at,
-  cut_watermark, cut_taken_by, submitted_by, submitted_at, approved_by, approved_at, approval_policy, self_approved,
+  cut_snapshot::text AS cut_snapshot, cut_watermark, cut_taken_by, submitted_by, submitted_at, approved_by, approved_at, approval_policy, self_approved,
   cancelled_by, cancelled_at, cancel_reason, updated_at`;
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
@@ -474,8 +476,12 @@ export interface ScanOutcome {
 }
 
 /**
- * Find effects the session's frozen expected quantity cannot contain: received
- * after the cut, but stamped at or before it. A POS effect is stamped by its
+ * Find effects the session's frozen expected quantity cannot contain: not
+ * visible in the cut snapshot (RT-1634: the writer had not committed when the
+ * cut was taken, including a writer that STARTED before the cut, whose
+ * `received_at` is earlier than `cut_at`), but stamped at or before it. A
+ * session cut before 0146 has no snapshot and keeps the `received_at > cut_at`
+ * rule. A POS effect is stamped by its
  * `occurred_at`; an ERP-origin effect by the ERP stamp Backend-Core recorded
  * (`erp_confirmed_at` = the ledger row's `creation`, 0042 / RT-1288). Each is
  * recorded once per (session, effect). Before approval the affected lines are
@@ -511,11 +517,13 @@ export async function scanLateEvents(
        FROM stock_movements m
        LEFT JOIN inventory_effect_integration ei ON ei.effect_id = m.id
       WHERE m.store_id = $1 AND m.tenant_product_ref = ANY($2::uuid[])
-        AND m.received_at > $3::timestamptz AND m.movement_type <> 'count_correction'
+        AND (CASE WHEN $5::pg_snapshot IS NULL THEN m.received_at > $3::timestamptz
+                  ELSE NOT pg_visible_in_snapshot(m.writer_xid, $5::pg_snapshot) END)
+        AND m.movement_type <> 'count_correction'
         AND (CASE WHEN m.origin = 'erp_external' THEN COALESCE(ei.erp_confirmed_at, m.occurred_at) ELSE m.occurred_at END) <= $3::timestamptz
         AND NOT EXISTS (SELECT 1 FROM count_late_event_findings f WHERE f.session_id = $4 AND f.effect_id = m.id)
       ORDER BY m.received_at, m.id`,
-    [session.store_id, session.scope_product_ids, session.cut_at, session.id],
+    [session.store_id, session.scope_product_ids, session.cut_at, session.id, session.cut_snapshot],
   );
   if (found.rows.length === 0) return { inserted: 0, session };
 

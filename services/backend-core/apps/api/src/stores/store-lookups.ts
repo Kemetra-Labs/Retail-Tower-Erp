@@ -8,6 +8,29 @@ import type { PoolClient } from "pg";
 
 type Queryable = Pick<PoolClient, "query">;
 
+/**
+ * RT-1446 (option C, owner-delegated 2026-12-02): the two named "live store" rules.
+ *
+ * - Stock-holding: not deleted. A suspended (`is_active = false`) store still holds stock and can still drain
+ *   offline sales admitted before it was suspended, so every stock-integrity surface must see it: sale-effects
+ *   activation (RT-427), tracked-selling preconditions, Count Session start and Count readiness.
+ * - Operating: not deleted AND active. Surfaces about operating now (Pricing, cashier admission, availability,
+ *   provisioning, vouchers) skip a suspended store.
+ *
+ * A leftover store is removed by guarded deletion (RT-1439), not by suspension.
+ */
+const STOCK_HOLDING_STORE_SQL = "deleted_at IS NULL";
+const OPERATING_STORE_SQL = "deleted_at IS NULL AND is_active";
+
+/** RT-1446: every stock-holding store of `tenantId` (not deleted, suspended included), ascending by id. */
+export async function stockHoldingStoreIds(client: Queryable, tenantId: string): Promise<string[]> {
+  const r = await client.query<{ id: string }>(
+    `SELECT id::text AS id FROM stores WHERE tenant_id = $1::uuid AND ${STOCK_HOLDING_STORE_SQL} ORDER BY id`,
+    [tenantId],
+  );
+  return r.rows.map((row) => row.id);
+}
+
 /** Whether `storeId` is a live store of `tenantId`. */
 export async function isLiveStore(client: Queryable, tenantId: string, storeId: string): Promise<boolean> {
   const r = await client.query(
@@ -62,9 +85,9 @@ export async function liveAndNamedStores(
   named: readonly string[],
 ): Promise<StoreForPricing[]> {
   const r = await client.query<StoreForPricing>(
-    `SELECT id::text AS id, timezone, (deleted_at IS NULL AND is_active) AS live
+    `SELECT id::text AS id, timezone, (${OPERATING_STORE_SQL}) AS live
        FROM stores
-      WHERE tenant_id = $1::uuid AND ((deleted_at IS NULL AND is_active) OR id = ANY($2::uuid[]))
+      WHERE tenant_id = $1::uuid AND ((${OPERATING_STORE_SQL}) OR id = ANY($2::uuid[]))
       ORDER BY id`,
     [tenantId, named],
   );

@@ -624,7 +624,7 @@ A script without the marker, such as the owner-gated
   migration drops only these two tables and so discards the stored heartbeat
   telemetry and the version policy.
 
-- **Migration `0147_device_event_seq` (RT-1636).** The same
+- **Migration `0148_device_event_seq` (RT-1636).** The same
   [`sql/pos-device-health-domain-grants.sql`](sql/pos-device-health-domain-grants.sql)
   (it runs on every release) also grants the domain role `SELECT` and `INSERT`
   on `device_event_seqs`: the POS sale, void and return routes record each

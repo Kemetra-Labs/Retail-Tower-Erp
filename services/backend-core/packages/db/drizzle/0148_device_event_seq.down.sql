@@ -1,6 +1,6 @@
--- 0147_device_event_seq.down.sql
+-- 0148_device_event_seq.down.sql
 --
--- Reverses 0147 (RT-1636): drops `device_event_seqs` and ONLY the two
+-- Reverses 0148 (RT-1636): drops `device_event_seqs` and ONLY the two
 -- device_health sequence columns and their constraints. Rerunnable.
 --
 -- SAFETY: the Count Cut barrier fails closed without these (every device then

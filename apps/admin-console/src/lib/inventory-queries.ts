@@ -64,6 +64,8 @@ export type DispatchShipmentTransferCommand = Schemas["DispatchShipmentTransferC
 export type RecordShipmentTransferReceiptCommand = Schemas["RecordShipmentTransferReceiptCommand"];
 export type ShipmentTransferReceiptLineInput = Schemas["ShipmentTransferReceiptLineInput"];
 export type CloseShipmentTransferCommand = Schemas["CloseShipmentTransferCommand"];
+export type ShipmentTransfersSetting = Schemas["ShipmentTransfersSetting"];
+export type ShipmentTransfersReadinessBoundary = Schemas["ShipmentTransfersReadinessBoundary"];
 
 export interface PageQuery {
   cursor?: string;
@@ -171,6 +173,18 @@ export async function listShipmentTransfers(
       },
     }),
   );
+}
+
+const TRANSFERS_SETTING = "/api/inventory/v1/settings/shipment-transfers" as const;
+
+/** GET .../settings/shipment-transfers (RT-1517): the tenant's switch and its readiness. Owner or tenant_admin. */
+export async function getShipmentTransfersSetting() {
+  return resultOf(await apiClient.GET(TRANSFERS_SETTING));
+}
+
+/** PUT .../settings/shipment-transfers (RT-1517): whole-value on or off; the server refuses with a typed 409. */
+export async function setShipmentTransfersSetting(enabled: boolean) {
+  return resultOf(await apiClient.PUT(TRANSFERS_SETTING, { body: { enabled } }));
 }
 
 /** GET /api/inventory/v1/shipment-transfers/{transferId} */

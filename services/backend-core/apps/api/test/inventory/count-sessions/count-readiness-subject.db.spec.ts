@@ -5,15 +5,21 @@
  * boundary that is not about one device or warehouse has no `subject` key at all
  * (`additionalProperties: false` allows no null). The 409 `count_sessions_readiness_unmet` carries
  * the same rows in `details.unmet`.
+ *
+ * RT-1446 (option C): readiness covers every stock-holding store, so a suspended store (`is_active = false`) is
+ * checked too, as sale-effects activation (`STORE_FACTS_SQL`, unchanged) already counts it; a deleted store is not.
  */
 import type { Pool } from 'pg';
 
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
+import { liveAndNamedStores, stockHoldingStoreIds } from '../../../src/stores';
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 
 const TENANT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const STORE = '10000000-aaaa-4aaa-8aaa-000000000001';
+const STORE_SUSPENDED = '10000000-aaaa-4aaa-8aaa-000000000002';
+const STORE_DELETED = '10000000-aaaa-4aaa-8aaa-000000000003';
 const USER = '11111111-1111-4111-8111-111111111111';
 const DEVICE_NEVER_SEEN = '30000000-aaaa-4aaa-8aaa-000000000001';
 const DEVICE_UNKNOWN_QUEUE = '30000000-aaaa-4aaa-8aaa-000000000002';
@@ -38,6 +44,15 @@ beforeAll(async () => {
   await pg.query(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'acme', 'Acme')`, [TENANT]);
   await pg.query(`INSERT INTO users (id, email, is_platform_admin) VALUES ($1, 'u@example.com', false)`, [USER]);
   await pg.query(`INSERT INTO stores (id, tenant_id, code, name) VALUES ($1, $2, 'S-1', 'S 1')`, [STORE, TENANT]);
+  // RT-1446: a suspended store and a deleted store, neither with a stock warehouse mapping.
+  await pg.query(`INSERT INTO stores (id, tenant_id, code, name, is_active) VALUES ($1, $2, 'S-2', 'S 2', false)`, [
+    STORE_SUSPENDED,
+    TENANT,
+  ]);
+  await pg.query(`INSERT INTO stores (id, tenant_id, code, name, deleted_at) VALUES ($1, $2, 'S-3', 'S 3', now())`, [
+    STORE_DELETED,
+    TENANT,
+  ]);
   await pg.query(
     `INSERT INTO erpnext_warehouse_map (id, tenant_id, store_id, purpose, erpnext_warehouse_ref, set_by, version)
      VALUES (gen_random_uuid(), $1, $2, 'stock', 'Stores - RT', $3, 1)`,
@@ -58,7 +73,10 @@ beforeAll(async () => {
      VALUES ($1, $2, now(), 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
     [DEVICE_FINE, TENANT],
   );
-  setting = new CountSessionsSettingService(env.app as unknown as Pool, {} as unknown as MembershipRepository);
+  setting = new CountSessionsSettingService(env.app as unknown as Pool, {} as unknown as MembershipRepository, {
+    liveAndNamedStores,
+    stockHoldingStoreIds,
+  });
 }, 180_000);
 
 afterAll(async () => {
@@ -104,5 +122,15 @@ describe('the readiness subject (RT-1439)', () => {
       { deviceId: DEVICE_UNKNOWN_QUEUE },
       { warehouseRef: 'Stores - RT' },
     ]);
+  });
+});
+
+describe('which stores readiness covers (RT-1446 option C)', () => {
+  it('checks a suspended store like an active one, and skips a deleted store', async () => {
+    if (skipped) return;
+    const read = await setting.getSetting(caller);
+    const unmapped = (read.unmetReadiness ?? []).filter((u) => u.code === 'store_warehouse_unmapped').map((u) => u.storeId);
+    expect(unmapped).toEqual([STORE_SUSPENDED]);
+    expect((read.unmetReadiness ?? []).map((u) => u.storeId)).not.toContain(STORE_DELETED);
   });
 });

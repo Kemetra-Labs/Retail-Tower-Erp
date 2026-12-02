@@ -74,6 +74,16 @@ describe('RT-1231 createAuditSyncClient', () => {
     expect(Object.keys(body.events[0] ?? {}).sort()).toEqual(Object.keys(EVENT).sort());
   });
 
+  it('RT-1629: sends session_id as null, never the local session id', async () => {
+    const fetch = respond(200, { accepted: [], duplicates: [], rejected: [] });
+    const local = { ...EVENT, session_id: '55555555-5555-4555-8555-555555555555' };
+    await clientOf(fetch).sendBatch([local]);
+    const body = JSON.parse((fetch.mock.calls[0]?.[1] as RequestInit).body as string) as {
+      events: Array<Record<string, unknown>>;
+    };
+    expect(body.events[0]).toEqual({ ...local, session_id: null });
+  });
+
   it.each([
     ['no token (unpaired or revoked)', () => Promise.resolve(null)],
     ['an empty token', () => Promise.resolve('')],

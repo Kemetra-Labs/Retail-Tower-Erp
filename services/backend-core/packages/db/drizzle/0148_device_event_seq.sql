@@ -1,4 +1,4 @@
--- 0147_device_event_seq.sql
+-- 0148_device_event_seq.sql
 --
 -- RT-1636 (RT-1491 slice C, Gaps 1 and 3): a per-device monotonic sequence on
 -- every stock-affecting POS event (sale, void, return), so the Count Cut
@@ -13,7 +13,7 @@
 --     void, cashier void and return)
 --   - packages/contracts/openapi/pos-device-health.openapi.yaml (`device_seq`
 --     on the heartbeat, 1.3.0-draft)
---   - packages/db/__tests__/migration/0147-device-event-seq.spec.ts
+--   - packages/db/__tests__/migration/0148-device-event-seq.spec.ts
 --
 -- 1. `device_event_seqs`: one row per sequence number a device's event carried
 --    once Backend-Core settled that event (stored, replayed, or refused with a
@@ -40,7 +40,7 @@
 -- gate reads it.
 -- ---------------------------------------------------------------------------
 --
--- Reversal: 0147_device_event_seq.down.sql drops the table and the two
+-- Reversal: 0148_device_event_seq.down.sql drops the table and the two
 -- columns. Dropping the table only weakens a gate that fails closed (every
 -- device then shows a gap or an unknown sequence), so the down does not refuse.
 --

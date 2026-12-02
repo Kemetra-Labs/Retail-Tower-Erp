@@ -20,7 +20,7 @@
 import 'reflect-metadata';
 
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import {
@@ -66,10 +66,17 @@ async function code(p: Promise<unknown>): Promise<string> {
 async function seedEffect(
   productId: string,
   quantity: string,
-  opts: { receivedAt?: string; occurredAt?: string; confirmed?: boolean; erpOrigin?: boolean } = {},
+  opts: {
+    receivedAt?: string;
+    occurredAt?: string;
+    confirmed?: boolean;
+    erpOrigin?: boolean;
+    /** RT-1634: write through this client (an open transaction) instead of committing at once. */
+    via?: Pick<PoolClient, 'query'>;
+  } = {},
 ): Promise<string> {
   const id = `0a000000-0000-7000-8000-${Math.floor(Math.random() * 1e12).toString().padStart(12, '0')}`;
-  await admin.query(
+  await (opts.via ?? admin).query(
     `INSERT INTO stock_movements
        (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, received_at,
         created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status)
@@ -375,6 +382,69 @@ describe('variance at the cut (AC3)', () => {
     expect(line.expectedQuantity).toBe('10.0000');
     expect(line.varianceQuantity).toBe('-3.0000');
     expect((await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50)).items).toHaveLength(0);
+  });
+});
+
+describe('a writer that straddles the cut (RT-1634)', () => {
+  it('is not counted at the cut and is found as a late event once it commits', async () => {
+    if (skipped()) return;
+    await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
+    const id = await openSession();
+    await observe(id, PRODUCT_A_ACTIVE, '7');
+    // A sale of 2 whose transaction starts BEFORE the cut (received_at and occurred_at = its start)...
+    const writer = await admin.connect();
+    try {
+      await writer.query('BEGIN');
+      await seedEffect(PRODUCT_A_ACTIVE, '-2', { via: writer });
+      await service.takeCut(as(COUNTER), STORE_A_X, id);
+      // ...and commits AFTER it.
+      await writer.query('COMMIT');
+    } catch (err) {
+      await writer.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      writer.release();
+    }
+    const received = await admin.query<{ before: boolean }>(
+      `SELECT bool_and(m.received_at < s.cut_at) AS before FROM stock_movements m, count_sessions s
+        WHERE s.id = $1 AND m.store_id = $2 AND m.tenant_product_ref = $3 AND m.quantity < 0`,
+      [id, STORE_A_X, PRODUCT_A_ACTIVE],
+    );
+    expect(received.rows[0]!.before).toBe(true); // the case the received_at rule missed
+    const session = await service.getSession(as(COUNTER), STORE_A_X, id);
+    expect(session.lateEventFindingCount).toBe(1);
+    const findings = await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50);
+    expect(findings.items[0]).toMatchObject({ productId: PRODUCT_A_ACTIVE, assessment: 'understated', quantity: '2.0000' });
+    await observe(id, PRODUCT_A_ACTIVE, '7'); // the finding set the line's observation aside (G6-4)
+    await service.submit(as(COUNTER), STORE_A_X, id);
+    const line = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
+    expect(line.expectedQuantity).toBe('10.0000'); // frozen at the cut: the straddling sale is not in it
+  });
+
+  it('counts a writer that committed before the cut and raises no finding for it', async () => {
+    if (skipped()) return;
+    await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
+    await seedEffect(PRODUCT_A_ACTIVE, '-2');
+    const id = await openSession();
+    await observe(id, PRODUCT_A_ACTIVE, '8');
+    await service.takeCut(as(COUNTER), STORE_A_X, id);
+    const session = await service.getSession(as(COUNTER), STORE_A_X, id);
+    expect(session.lateEventFindingCount).toBe(0);
+    await service.submit(as(COUNTER), STORE_A_X, id);
+    const line = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
+    expect(line.expectedQuantity).toBe('8.0000');
+  });
+
+  it('keeps the received_at rule for a session cut before 0146 (no snapshot)', async () => {
+    if (skipped()) return;
+    await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
+    const id = await openSession();
+    await observe(id, PRODUCT_A_ACTIVE, '7');
+    await service.takeCut(as(COUNTER), STORE_A_X, id);
+    await admin.query(`UPDATE count_sessions SET cut_snapshot = NULL WHERE id = $1`, [id]);
+    await seedEffect(PRODUCT_A_ACTIVE, '-2', { occurredAt: '2020-01-02T00:00:00Z' });
+    const findings = await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50);
+    expect(findings.items).toHaveLength(1);
   });
 });
 

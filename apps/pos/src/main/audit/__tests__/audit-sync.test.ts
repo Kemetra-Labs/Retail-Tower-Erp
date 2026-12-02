@@ -296,8 +296,11 @@ describe('AuditSync — flush() (T047)', () => {
       },
     );
 
-    it('parks the event after maxEventAttempts and stops sending it', async () => {
-      const { store, settledIds, unsynced } = makeFakeStore([makeEvent(evt(1)), makeEvent(evt(2))]);
+    it('RT-1629: dead-letters an event refused invalid_input on every send, and the rest upload', async () => {
+      const { store, syncedIds, settledIds, unsynced } = makeFakeStore([
+        makeEvent(evt(1), { action_category: 'operator.session.takeover' }),
+        makeEvent(evt(2), { action_category: 'cart.discount.manager_authorized' }),
+      ]);
       const sendBatch = vi.fn<AuditSyncClient['sendBatch']>((events) =>
         Promise.resolve({
           accepted: events.filter((e) => e.event_id === evt(2)).map((e) => e.event_id),
@@ -317,19 +320,98 @@ describe('AuditSync — flush() (T047)', () => {
 
       for (let i = 0; i < 6; i += 1) await sync.flush();
 
-      // Sent on 3 flushes (attempts 1, 2, 3 → parked), never again.
+      // Sent on 3 flushes (attempts 1, 2, 3 → dead-lettered), never again.
       const sendsOfEvt1 = sendBatch.mock.calls.filter(([events]) =>
         events.some((e) => e.event_id === evt(1)),
       );
       expect(sendsOfEvt1).toHaveLength(3);
+      expect(syncedIds.map((k) => k.event_id)).toEqual([evt(2)]);
+      // Settled, not parked: a restart (new AuditSync) does not send it again.
+      expect(settledIds).toEqual([{ tenant_id: TENANT_A, event_id: evt(1) }]);
+      expect(unsynced).toHaveLength(0);
+      expect(sync.status().parked).toBe(0);
+      expect(sync.status().totals.final).toBe(1);
+      expect(onEventSettled).toHaveBeenCalledWith(expect.objectContaining({ event_id: evt(1) }), {
+        kind: 'dead_lettered',
+        attempts: 3,
+        category: 'invalid_input',
+      });
+      const afterRestart = vi.fn<AuditSyncClient['sendBatch']>();
+      await new AuditSync({ store, client: { sendBatch: afterRestart } }).flush();
+      expect(afterRestart).not.toHaveBeenCalled();
+    });
+
+    it('RT-1629: dead-letters a tenant_mismatch event at the bound', async () => {
+      const { store, settledIds } = makeFakeStore([makeEvent(evt(1))]);
+      const { client } = makeFakeClient({
+        accepted: [],
+        duplicates: [],
+        rejected: [{ event_id: evt(1), category: 'tenant_mismatch' }],
+      });
+      const sync = new AuditSync({ store, client, maxEventAttempts: 2 });
+      await sync.flush();
+      const outcome = await sync.flush();
+      expect(settledIds).toEqual([{ tenant_id: TENANT_A, event_id: evt(1) }]);
+      expect(outcome).toMatchObject({ kind: 'progress', counts: { final: 1, retryable: 0 } });
+    });
+
+    it('parks (does not dead-letter) an event the answer never accounts for', async () => {
+      const { store, settledIds, unsynced } = makeFakeStore([makeEvent(evt(1))]);
+      const sendBatch = vi.fn<AuditSyncClient['sendBatch']>(() => Promise.resolve(OK_EMPTY));
+      const onEventSettled = vi.fn();
+      const sync = new AuditSync({
+        store,
+        client: { sendBatch },
+        maxEventAttempts: 3,
+        observer: { onEventSettled },
+      });
+
+      for (let i = 0; i < 6; i += 1) await sync.flush();
+
+      expect(sendBatch).toHaveBeenCalledTimes(3);
       expect(settledIds).toHaveLength(0);
       expect(unsynced.map((e) => e.event_id)).toEqual([evt(1)]);
       expect(sync.status().parked).toBe(1);
       expect(onEventSettled).toHaveBeenCalledWith(expect.objectContaining({ event_id: evt(1) }), {
         kind: 'parked',
         attempts: 3,
-        category: 'invalid_input',
+        category: 'unaccounted',
       });
+    });
+
+    it('parks (does not dead-letter) an event whose refusals were split by a network error', async () => {
+      const { store, settledIds } = makeFakeStore([makeEvent(evt(1))]);
+      const refused: AuditSyncBatchResponse = {
+        accepted: [],
+        duplicates: [],
+        rejected: [{ event_id: evt(1), category: 'invalid_input' }],
+      };
+      const sendBatch = vi
+        .fn<AuditSyncClient['sendBatch']>()
+        .mockResolvedValueOnce(refused)
+        .mockResolvedValueOnce('network_error')
+        .mockResolvedValue(refused);
+      const sync = new AuditSync({ store, client: { sendBatch }, maxEventAttempts: 2 });
+      for (let i = 0; i < 3; i += 1) await sync.flush();
+      expect(settledIds).toHaveLength(0);
+      expect(sync.status().parked).toBe(1);
+    });
+
+    it('parks (does not dead-letter) an event whose refusals were not all explicit', async () => {
+      const { store, settledIds } = makeFakeStore([makeEvent(evt(1))]);
+      const sendBatch = vi
+        .fn<AuditSyncClient['sendBatch']>()
+        .mockResolvedValueOnce(OK_EMPTY)
+        .mockResolvedValue({
+          accepted: [],
+          duplicates: [],
+          rejected: [{ event_id: evt(1), category: 'invalid_input' }],
+        });
+      const sync = new AuditSync({ store, client: { sendBatch }, maxEventAttempts: 2 });
+      await sync.flush();
+      await sync.flush();
+      expect(settledIds).toHaveLength(0);
+      expect(sync.status().parked).toBe(1);
     });
 
     it('counts an event the answer does not account for as a retryable attempt', async () => {
@@ -458,7 +540,7 @@ describe('AuditSync — flush() (T047)', () => {
   });
 
   it('settles a central event that is off-contract locally instead of sending it', async () => {
-    const bad = makeEvent(evt(1), { session_id: 'not-a-uuid' });
+    const bad = makeEvent(evt(1), { shift_id: 'not-a-uuid' });
     const good = makeEvent(evt(2));
     const { store, settledIds } = makeFakeStore([bad, good]);
     const { client, calls } = makeFakeClient({ accepted: [evt(2)], duplicates: [], rejected: [] });
@@ -469,6 +551,13 @@ describe('AuditSync — flush() (T047)', () => {
     expect(onEventSettled).toHaveBeenCalledWith(expect.objectContaining({ event_id: evt(1) }), {
       kind: 'invalid_local',
     });
+  });
+
+  it('RT-1629: sends an event whose local session id is not a uuid (session_id is not sent)', async () => {
+    const { store } = makeFakeStore([makeEvent(evt(1), { session_id: 'local-session' })]);
+    const { client, calls } = makeFakeClient({ accepted: [evt(1)], duplicates: [], rejected: [] });
+    await new AuditSync({ store, client }).flush();
+    expect(calls).toHaveLength(1);
   });
 
   // ── Network failure / offline ───────────────────────────────────────────

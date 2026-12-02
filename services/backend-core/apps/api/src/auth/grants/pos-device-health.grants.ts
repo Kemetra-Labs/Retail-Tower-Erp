@@ -5,7 +5,7 @@
  * policy on either; never DELETE or TRUNCATE. The auth lookup role has
  * BYPASSRLS, so any grant would expose every tenant's rows.
  *
- * RT-1636 (0147): `device_event_seqs` is insert-once (a replay is ON CONFLICT
+ * RT-1636 (0148): `device_event_seqs` is insert-once (a replay is ON CONFLICT
  * DO NOTHING) and read by the Count Cut barrier: SELECT and INSERT only.
  */
 import { ALL_TABLE_PRIVILEGES, type GrantFragment } from "../grant-fragment";

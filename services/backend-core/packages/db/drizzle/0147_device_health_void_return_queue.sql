@@ -1,4 +1,4 @@
--- 0146_device_health_void_return_queue.sql
+-- 0147_device_health_void_return_queue.sql
 --
 -- RT-1635 (RT-1491 slice B, Gap 2): the till's unresolved void and return
 -- counts on its stored heartbeat, so the Count Cut barrier can wait for them.
@@ -8,7 +8,7 @@
 -- Source-of-truth artifacts:
 --   - packages/contracts/openapi/pos-device-health.openapi.yaml
 --       (`void_queue` and `return_queue` on the heartbeat, 1.2.0-draft)
---   - packages/db/__tests__/migration/0146-device-health-void-return-queue.spec.ts
+--   - packages/db/__tests__/migration/0147-device-health-void-return-queue.spec.ts
 --
 -- `device_health` (0068, 0090) gains, as the last stored beat reported them:
 --   void_queue_pending      voids journaled on this pairing and not yet

@@ -497,10 +497,15 @@ describe('every one of A to I refuses and writes nothing (AC1)', () => {
     await expectRefused(s, 'compensation_link_invalid');
   });
 
-  it('A: a late event learned before the cut', async () => {
+  it('A: a late event already counted at the cut (in the cut snapshot)', async () => {
     if (skipped()) return;
     const s = await scenario();
-    await admin.query(`UPDATE stock_movements SET received_at = $2 WHERE id = $1`, [s.lateId, new Date(s.cut.getTime() - 3_600_000)]);
+    // RT-1634: "learned after the cut" is judged by the cut snapshot, not by received_at. writer_xid 0 is
+    // visible in every snapshot: the event committed before the cut.
+    await admin.query(`UPDATE stock_movements SET received_at = $2, writer_xid = '0' WHERE id = $1`, [
+      s.lateId,
+      new Date(s.cut.getTime() - 3_600_000),
+    ]);
     await expectRefused(s, 'compensation_link_invalid');
   });
 

@@ -1,7 +1,7 @@
 /**
- * RT-1636 (RT-1491 slice C, Gaps 1 and 3): `0147_device_event_seq` migration test.
+ * RT-1636 (RT-1491 slice C, Gaps 1 and 3): `0148_device_event_seq` migration test.
  *
- * Validates `packages/db/drizzle/0147_device_event_seq.sql` (+ `.down.sql`):
+ * Validates `packages/db/drizzle/0148_device_event_seq.sql` (+ `.down.sql`):
  *   - `device_event_seqs`: one row per (device, seq); a duplicate is refused by the
  *     primary key (23505) and `ON CONFLICT DO NOTHING` leaves the first row;
  *   - the seq is bounded 1..2^53-1 and the kind is sale, void or return (23514);
@@ -20,15 +20,15 @@ import { basename, resolve } from "node:path";
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_PATH = resolve(DRIZZLE_DIR, "0147_device_event_seq.sql");
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0147_device_event_seq.down.sql");
+const UP_PATH = resolve(DRIZZLE_DIR, "0148_device_event_seq.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0148_device_event_seq.down.sql");
 
-const TENANT_A = "01470000-0000-7000-8000-00000000a001";
-const TENANT_B = "01470000-0000-7000-8000-00000000b001";
-const STORE_A = "01470000-0000-7000-8000-00000000a002";
-const STORE_B = "01470000-0000-7000-8000-00000000b002";
-const DEV_A = "01470000-0000-7000-8000-00000000a0d1";
-const DEV_B = "01470000-0000-7000-8000-00000000b0d1";
+const TENANT_A = "01480000-0000-7000-8000-00000000a001";
+const TENANT_B = "01480000-0000-7000-8000-00000000b001";
+const STORE_A = "01480000-0000-7000-8000-00000000a002";
+const STORE_B = "01480000-0000-7000-8000-00000000b002";
+const DEV_A = "01480000-0000-7000-8000-00000000a0d1";
+const DEV_B = "01480000-0000-7000-8000-00000000b0d1";
 
 let env: PgTestEnv | null = null;
 let dockerSkipReason: string | null = null;
@@ -42,7 +42,7 @@ function guard(): PgTestEnv {
   return env;
 }
 
-/** Apply every migration with a basename lexically < 0147. */
+/** Apply every migration with a basename lexically < 0148. */
 async function applyPreMigrations(pgEnv: PgTestEnv): Promise<void> {
   const guardBasename = basename(UP_PATH);
   const upFiles = readdirSync(DRIZZLE_DIR)
@@ -63,7 +63,7 @@ beforeAll(async () => {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
       // eslint-disable-next-line no-console
-      console.warn(`\n[0147-device-event-seq.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
+      console.warn(`\n[0148-device-event-seq.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
       return;
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
@@ -91,14 +91,14 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-describe("0147: files exist", () => {
+describe("0148: files exist", () => {
   it("up + down migration files are present", () => {
     expect(existsSync(UP_PATH)).toBe(true);
     expect(existsSync(DOWN_PATH)).toBe(true);
   });
 });
 
-describe("0147: device_event_seqs", () => {
+describe("0148: device_event_seqs", () => {
   it("records a seq once; a duplicate is refused by the key and ON CONFLICT DO NOTHING keeps the first row", async () => {
     if (skip()) return;
     const a = guard().admin;
@@ -144,7 +144,7 @@ describe("0147: device_event_seqs", () => {
   });
 });
 
-describe("0147: the device_health sequence window", () => {
+describe("0148: the device_health sequence window", () => {
   const setWindow = (floor: number | null, last: number | null): Promise<unknown> =>
     guard().admin.query(`UPDATE device_health SET device_seq_floor = $2, device_seq_last_issued = $3 WHERE device_id = $1`, [DEV_A, floor, last]);
 
@@ -168,7 +168,7 @@ describe("0147: the device_health sequence window", () => {
   });
 });
 
-describe("0147: UP -> DOWN -> UP", () => {
+describe("0148: UP -> DOWN -> UP", () => {
   it("drops the table and only the two columns and their constraints, keeps every health row, and comes back", async () => {
     if (skip()) return;
     const e = guard();

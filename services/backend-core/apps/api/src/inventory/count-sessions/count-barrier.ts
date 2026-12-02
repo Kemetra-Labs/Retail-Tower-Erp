@@ -13,7 +13,7 @@
  *     `return_queue_held` all non-NULL and all 0 (migration 0146, RT-1635): a
  *     void or a return the till has not settled with Backend-Core moves stock
  *     when it lands, exactly like an unsent sale;
- *   - (RT-1636, migration 0147) a reported device sequence window
+ *   - (RT-1636, migration 0148) a reported device sequence window
  *     (`device_seq_floor`, `device_seq_last_issued`, from the same beat), and
  *     every seq in (floor, last_issued] recorded in `device_event_seqs`: a
  *     missing seq is an event Backend-Core never settled. No window reported is

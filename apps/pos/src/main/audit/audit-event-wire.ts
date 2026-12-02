@@ -13,6 +13,16 @@
  * `date-time` with `Z` that is a real calendar instant, non-empty operator ids,
  * an object payload. A request-level 400 that still gets through is isolated
  * and bounded by `audit-sync.ts`.
+ *
+ * RT-1629 — `session_id` is always sent as `null`. The contract defines it as
+ * the BACKEND operator session id (`auth_tokens.id`), and Backend-Core pins
+ * the actor lookup to it when it is present. The terminal stores its own LOCAL
+ * session id there (`SessionManager.create`, `randomUUID()`), which never
+ * matches a backend session, so every central event that carried it was
+ * refused `invalid_input` for good. With `null` Backend-Core resolves the actor
+ * from the operator sessions live on this device at `created_at` and still
+ * fails closed on ambiguity. The local row keeps its local session id; central
+ * audit does not store `session_id`.
  */
 import type { AuditEvent } from '../../shared/audit/event-shape.js';
 
@@ -75,7 +85,6 @@ export function isWireReady(event: AuditEvent): boolean {
     isUuid(event.branch_id) &&
     isUuid(event.originating_terminal_id) &&
     isNonEmpty(event.acting_operator_id) &&
-    isNullableUuid(event.session_id) &&
     isNullableUuid(event.shift_id) &&
     isNonEmpty(event.action_category) &&
     isUtcDateTime(event.created_at) &&
@@ -92,7 +101,8 @@ export function toWireEvent(event: AuditEvent): Record<string, unknown> {
     branch_id: event.branch_id,
     originating_terminal_id: event.originating_terminal_id,
     acting_operator_id: event.acting_operator_id,
-    session_id: event.session_id,
+    // RT-1629: the local session id is not the backend session id (see above).
+    session_id: null,
     shift_id: event.shift_id,
     action_category: event.action_category,
     created_at: event.created_at,

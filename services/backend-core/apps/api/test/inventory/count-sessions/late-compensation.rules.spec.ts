@@ -65,6 +65,7 @@ function base(over: Partial<CompensationEvidence> = {}): CompensationEvidence {
       sourceSystem: 'pos',
       externalId: 'ext-1',
       receivedAt: new Date('2026-11-16T10:10:00Z'),
+      notInCutSnapshot: null,
       integrationState: 'confirmed',
       erpDocumentRef: JSON.stringify({ doctype: 'Sales Invoice', name: 'SINV-1' }),
       erpConfirmedAt: new Date('2026-11-16T10:12:00Z'),
@@ -107,6 +108,11 @@ describe('late-compensation rules (RT-1424)', () => {
   });
 
   describe('A: causal link', () => {
+    it('accepts a writer that straddled the cut: received before it but not in the cut snapshot (RT-1634)', () => {
+      const late = { ...base().late!, receivedAt: new Date('2026-11-16T09:59:59Z'), notInCutSnapshot: true };
+      expect(evaluateCompensation(base({ late })).ok).toBe(true);
+    });
+
     it.each([
       ['a late event found before approval', { finding: { ...base().finding, detectedInState: 'submitted' } }],
       ['a session that has not been approved', { session: { state: 'submitted', cutAt: CUT } }],
@@ -116,6 +122,10 @@ describe('late-compensation rules (RT-1424)', () => {
       ['another product', { late: { ...base().late!, productId: 'other' } }],
       ['another store', { late: { ...base().late!, storeId: 'other' } }],
       ['an event learned before the cut', { late: { ...base().late!, receivedAt: new Date('2026-11-16T09:00:00Z') } }],
+      [
+        'an event already in the cut snapshot (RT-1634)',
+        { late: { ...base().late!, notInCutSnapshot: false } },
+      ],
       ['an ERP stamp after the cut', { finding: { ...base().finding, erpStamp: new Date('2026-11-16T10:00:01Z') } }],
       ['a finding quantity that is not the event quantity', { finding: { ...base().finding, quantity: '1.0000' } }],
       ['a count with no correction at the position', { countEffects: [] }],

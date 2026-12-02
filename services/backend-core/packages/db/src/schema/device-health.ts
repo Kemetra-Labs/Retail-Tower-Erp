@@ -23,7 +23,7 @@
  * would fail on a database without 0090. The heartbeat store and the console
  * reads use raw SQL (`heartbeat.service.ts`, `device-health.service.ts`).
  *
- * Void and return queues (RT-1635, migration `0146_device_health_void_return_queue`):
+ * Void and return queues (RT-1635, migration `0147_device_health_void_return_queue`):
  * `void_queue_pending`, `void_queue_held`, `return_queue_pending` and
  * `return_queue_held` are likewise not declared here; the heartbeat store and
  * the Count Cut barrier (`count-barrier.ts`) use raw SQL.

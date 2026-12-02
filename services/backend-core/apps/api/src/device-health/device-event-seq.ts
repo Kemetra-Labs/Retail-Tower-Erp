@@ -1,6 +1,6 @@
 /**
  * RT-1636 (RT-1491 slice C, Gaps 1 and 3): the per-device event sequence ledger
- * (`device_event_seqs`, migration 0147), a public port of `device-health`.
+ * (`device_event_seqs`, migration 0148), a public port of `device-health`.
  *
  * The POS stamps every stock-affecting event (sale, void, return) with a strictly
  * increasing `deviceSeq`. Once Backend-Core has SETTLED that event (stored it,

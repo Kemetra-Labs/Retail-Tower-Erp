@@ -22,6 +22,11 @@ export interface InventoryStoreDirectory {
    * A named id the tenant does not have is absent. Runs on the caller's client (RLS).
    */
   liveAndNamedStores(client: PoolClient, tenantId: string, named: readonly string[]): Promise<readonly DirectoryStore[]>;
+  /**
+   * RT-1446: every stock-holding store of `tenantId`, ascending by id: not deleted, suspended (`is_active = false`)
+   * included, because a suspended store still holds stock and can drain offline sales. Runs on the caller's client (RLS).
+   */
+  stockHoldingStoreIds(client: PoolClient, tenantId: string): Promise<readonly string[]>;
 }
 
 export const INVENTORY_STORE_DIRECTORY = Symbol('INVENTORY_STORE_DIRECTORY');

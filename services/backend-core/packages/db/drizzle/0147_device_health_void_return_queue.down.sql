@@ -1,6 +1,6 @@
--- 0146_device_health_void_return_queue.down.sql
+-- 0147_device_health_void_return_queue.down.sql
 --
--- Reverses 0146: drops ONLY the RT-1635 void and return queue columns and
+-- Reverses 0147: drops ONLY the RT-1635 void and return queue columns and
 -- their constraints from device_health. Rerunnable.
 
 BEGIN;

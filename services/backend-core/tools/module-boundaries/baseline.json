@@ -1086,7 +1086,6 @@
     "apps/api/src/inventory/count-sessions/count-session.store.ts :: erpnext_reconciliation_result": 1,
     "apps/api/src/inventory/count-sessions/count-session.store.ts :: erpnext_reconciliation_run": 1,
     "apps/api/src/inventory/count-sessions/count-sessions-setting.service.ts :: connector_health": 1,
-    "apps/api/src/inventory/count-sessions/count-sessions-setting.service.ts :: stores": 1,
     "apps/api/src/inventory/count-sessions/count-sessions.service.ts :: stores": 1,
     "apps/api/src/inventory/count-sessions/count-sessions.service.ts :: tenant_products": 1,
     "apps/api/src/inventory/count-sessions/late-compensation.store.ts :: erp_stock_import_rows": 2,

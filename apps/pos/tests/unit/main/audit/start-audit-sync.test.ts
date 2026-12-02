@@ -230,7 +230,7 @@ describe('RT-1231 startAuditSync', () => {
     stop();
   });
 
-  it('logs the retry flushes, then parks an event refused retryably every time', async () => {
+  it('RT-1629: logs the retry flushes, then dead-letters an event refused invalid_input every time', async () => {
     const db = new SQL.Database();
     db.run(MIGRATION_SQL);
     seed(db, APPROVAL, 'manager_approval.granted', '2026-11-06T10:00:02.000Z');
@@ -242,7 +242,8 @@ describe('RT-1231 startAuditSync', () => {
     await vi.advanceTimersByTimeAsync(600_000);
 
     expect(backend.bodies).toHaveLength(5);
-    expect(syncState(db)).toEqual({});
+    // Settled without upload (NULL synced_at): never sent again, also after a restart.
+    expect(syncState(db)).toEqual({ [APPROVAL]: null });
     expect(logger.info).toHaveBeenCalledWith(
       { synced: 0, localOnly: 0, final: 0, retryable: 1, parked: 0, outcome: 'retry' },
       'audit_sync:flushed',
@@ -251,11 +252,11 @@ describe('RT-1231 startAuditSync', () => {
       {
         event_id: APPROVAL,
         action_category: 'manager_approval.granted',
-        kind: 'parked',
+        kind: 'dead_lettered',
         attempts: 5,
         category: 'invalid_input',
       },
-      'audit_sync:event_parked',
+      'audit_sync:event_dead_lettered',
     );
     stop();
   });

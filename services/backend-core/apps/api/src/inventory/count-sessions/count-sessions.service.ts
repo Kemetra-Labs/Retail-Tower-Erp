@@ -457,9 +457,18 @@ export class CountSessionsService {
     return this.tx(caller, async (client) => {
       const session = await this.lockedSession(client, storeId, sessionId);
       nextState(session.state, 'cut');
-      // One timestamp is both the request time the barrier is judged against and the cut.
-      const requested = (await client.query<{ t: Date }>(`SELECT clock_timestamp() AS t`)).rows[0]!
-        .t;
+      // One timestamp is both the request time the barrier is judged against and the cut. The snapshot taken
+      // in the same statement decides what the cut counts (RT-1634): a movement is expected-at-cut only when
+      // its writer had committed by then. `received_at` is the writer's transaction START, so a writer that
+      // straddles the cut is neither counted here nor (by `received_at`) seen as late; by the snapshot it is
+      // not counted here and the late-event scan finds it.
+      const cutRow = (
+        await client.query<{ t: Date; snap: string }>(
+          `SELECT clock_timestamp() AS t, pg_current_snapshot()::text AS snap`,
+        )
+      ).rows[0]!;
+      const requested = cutRow.t;
+      const snapshot = cutRow.snap;
       const verdict = await readBarrier(client, storeId, requested);
       if (!verdict.allowed) {
         throw new ConflictException({
@@ -470,11 +479,12 @@ export class CountSessionsService {
         });
       }
       const effects = await client.query<{ n: string; last_id: string | null }>(
-        `SELECT count(*)::text AS n, max(id::text) AS last_id FROM stock_movements WHERE store_id = $1 AND received_at <= $2::timestamptz`,
-        [storeId, requested],
+        `SELECT count(*)::text AS n, max(id::text) AS last_id FROM stock_movements
+          WHERE store_id = $1 AND pg_visible_in_snapshot(writer_xid, $2::pg_snapshot)`,
+        [storeId, snapshot],
       );
       const watermark = `${requested.toISOString()}#${effects.rows[0]!.n}#${effects.rows[0]!.last_id ?? '-'}`;
-      // Expected-at-cut: effects recorded at or before the cut only (later ones never change it).
+      // Expected-at-cut: effects whose writer committed by the cut snapshot only (later ones never change it).
       await client.query(
         `INSERT INTO count_session_expected
            (session_id, tenant_id, store_id, tenant_product_ref, location_id, inventory_status, expected_quantity)
@@ -482,10 +492,11 @@ export class CountSessionsService {
                 COALESCE(m.stock_location_id, (SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary')),
                 COALESCE(m.inventory_status, 'sellable'), SUM(m.quantity)
            FROM stock_movements m
-          WHERE m.store_id = $3::uuid AND m.tenant_product_ref = ANY($4::uuid[]) AND m.received_at <= $5::timestamptz
+          WHERE m.store_id = $3::uuid AND m.tenant_product_ref = ANY($4::uuid[])
+            AND pg_visible_in_snapshot(m.writer_xid, $5::pg_snapshot)
           GROUP BY m.tenant_product_ref, 5, 6
          HAVING SUM(m.quantity) <> 0`,
-        [sessionId, caller.tenantId, storeId, session.scope_product_ids, requested],
+        [sessionId, caller.tenantId, storeId, session.scope_product_ids, snapshot],
       );
       await client.query(
         `UPDATE count_session_lines l
@@ -499,9 +510,9 @@ export class CountSessionsService {
         [sessionId],
       );
       await client.query(
-        `UPDATE count_sessions SET state = 'cut_taken', cut_at = $2::timestamptz, cut_watermark = $3, cut_taken_by = $4,
-                updated_at = now() WHERE id = $1`,
-        [sessionId, requested, watermark, caller.userId],
+        `UPDATE count_sessions SET state = 'cut_taken', cut_at = $2::timestamptz, cut_snapshot = $5::pg_snapshot,
+                cut_watermark = $3, cut_taken_by = $4, updated_at = now() WHERE id = $1`,
+        [sessionId, requested, watermark, caller.userId, snapshot],
       );
       await audit(client, caller, 'cut', sessionId, { storeId, watermark });
       return await this.bodyOf(client, storeId, sessionId);
