@@ -75,6 +75,13 @@ export function auditSyncDepsOf(source: AuditSyncSourceDeps): AuditSyncDeps {
   };
 }
 
+const SETTLED_LOG_MESSAGE: Record<AuditSettleReason['kind'], string> = {
+  parked: 'audit_sync:event_parked',
+  dead_lettered: 'audit_sync:event_dead_lettered',
+  rejected_final: 'audit_sync:event_refused_final',
+  invalid_local: 'audit_sync:event_refused_final',
+};
+
 function logSettled(
   logger: AuditSyncDeps['mainLogger'],
   event: { event_id: string; action_category: string },
@@ -82,7 +89,7 @@ function logSettled(
 ): void {
   logger.warn(
     { event_id: event.event_id, action_category: event.action_category, ...reason },
-    reason.kind === 'parked' ? 'audit_sync:event_parked' : 'audit_sync:event_refused_final',
+    SETTLED_LOG_MESSAGE[reason.kind],
   );
 }
 
