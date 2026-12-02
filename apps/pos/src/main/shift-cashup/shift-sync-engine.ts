@@ -318,8 +318,6 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
 
   /** Persist one outcome; false when the transition did not apply. */
   function record(fact: QueuedShiftFact, result: SentResult): boolean {
-    // RT-1623: a close that was answered for good no longer needs its hold window.
-    if (result.kind === 'ok' || result.kind === 'rejected') closeHolds.delete(fact.seq);
     const now = deps.now();
     if (result.kind === 'ok') return repo.markSynced({ seq: fact.seq, now });
     if (closedByManager(fact, result)) return managerClosure({ fact, now });
@@ -360,6 +358,8 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
     input.progress.sent += 1;
     noteAnswer(result);
     if (!record(fact, result)) throw new Error('shift sync: transition not applied');
+    // RT-1623: only an applied final transition ends the hold window (a failed one keeps it).
+    if (result.kind === 'ok' || result.kind === 'rejected') closeHolds.delete(fact.seq);
     return null;
   }
 

@@ -19,7 +19,7 @@
  *   • 422 `refund_ref_unsettled` / `cash_refunds_total_mismatch` dead-letter the
  *     close by code (a blocking dead letter, not a manager closure).
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   confirmedReturn,
@@ -307,6 +307,29 @@ describe('the hold is bounded (CLOSE_HOLD_BOUND_MS of online held time)', () => 
     await expect(tick(engine)).resolves.toMatchObject({ sent: 1 });
     expect(client.sent.filter((sent) => sent === `close:${S1}`)).toHaveLength(2);
     expect(world.expired).toHaveLength(1);
+  });
+
+  it('keeps the expired window when the local transition after the send fails', async () => {
+    const world = newWorld();
+    const client = scriptedClient();
+    const engine = worldEngine(client, world);
+    await expect(tick(engine)).resolves.toMatchObject({ stop: { kind: 'close_held' } });
+    await heldTicks({ engine, world, stepMs: 60_000, count: 14 });
+
+    // Released and accepted by the server, but the local markSynced throws once.
+    const markSynced = vi.spyOn(shifts, 'markSynced').mockImplementationOnce(() => {
+      throw new Error('disk I/O error');
+    });
+    world.at += 60_000;
+    await tick(engine).catch(() => undefined);
+    expect(client.sent.filter((sent) => sent === `close:${S1}`)).toHaveLength(1);
+
+    // The next tick resends at once: the window is not restarted and expiry is not reported twice.
+    world.at += 60_000;
+    await tick(engine).catch(() => undefined);
+    expect(client.sent.filter((sent) => sent === `close:${S1}`)).toHaveLength(2);
+    expect(world.expired).toHaveLength(1);
+    markSynced.mockRestore();
   });
 
   it('offline for over 15 minutes, then reconnected: still held until the executions are recorded', async () => {
