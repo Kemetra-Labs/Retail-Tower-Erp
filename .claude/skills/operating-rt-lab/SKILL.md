@@ -56,6 +56,12 @@ Report three sources separately; only the third proves the hosts:
    that release's `version.json` (`sha`, `backendContractPin`) on lab-01.
 If they disagree, report it; do not resolve it yourself.
 
+For a verification session, `node services/backend-core/scripts/lab/lab-readback.cjs` (RT-1474) takes
+reads 2 and 3 plus the lab-02 migration ledger and the API's boolean `*_ENABLED` switches in one
+read-only pass and prints one Markdown evidence block. It refuses root. Show the owner
+`--dry-run` (every host script, nothing sent) and get their yes before the real run, since it
+sends SSM Run Commands.
+
 ## `/rt/lab/live-state`
 
 Written only by live lab deploys (begin `inflight`, finish with the ledger outcome). Agents never
