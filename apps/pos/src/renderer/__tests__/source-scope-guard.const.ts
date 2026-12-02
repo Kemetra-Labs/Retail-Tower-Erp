@@ -1004,3 +1004,25 @@ export function isRt1635UnsettledQueuesRepinExemptFile(branch: string, file: str
     (RT_1635_UNSETTLED_QUEUES_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RT-1636 (RT-1491 slice C, POS part): the repin of the POS contract PIN to the `main` commit af6076348 (#963), which
+ * carries `pos-device-health` 1.3.0-draft (`device_seq`) and `sales` 1.31.0-draft (`deviceSeq`), regenerates
+ * `src/shared/api-types.ts`.
+ *
+ * Authority: the owner approved this exemption on a decision card in the Claude Code chat on 2026-12-02 (RT-1636).
+ * Exactly ONE file on exactly ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rt1636-repin.test.ts`.
+ */
+export const RT_1636_DEVICE_SEQ_REPIN_BRANCH = 'claude/project-thread-fm6n5m' as const;
+export const RT_1636_DEVICE_SEQ_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RT-1636 repin exemption allows on `branch`. */
+export function isRt1636DeviceSeqRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RT_1636_DEVICE_SEQ_REPIN_BRANCH &&
+    (RT_1636_DEVICE_SEQ_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}
