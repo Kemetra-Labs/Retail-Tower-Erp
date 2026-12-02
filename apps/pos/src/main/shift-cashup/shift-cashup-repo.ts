@@ -146,8 +146,6 @@ export interface QueuedShiftFact {
   /** The stored JSON body, sent byte for byte. */
   requestBody: string;
   attemptCount: number;
-  /** RT-1623: when the fact was recorded locally (`shift_sync_outbox.enqueued_at`). */
-  enqueuedAt: string;
 }
 
 export type NextShiftFact =
@@ -312,7 +310,6 @@ interface HeadRow {
   auth_path: ShiftAuthPath;
   idempotency_key: string;
   request_body: string;
-  enqueued_at: string;
   sync_status: 'pending' | 'dead_letter';
   attempt_count: number;
   next_retry_at: string | null;
@@ -463,7 +460,7 @@ const INSERT_MANAGER_CLOSURE_SQL = `
  */
 export const SHIFT_SYNC_HEAD_SQL = `
   SELECT o.seq, o.fact_kind, o.shift_id, o.auth_path, o.idempotency_key, o.request_body,
-         o.enqueued_at, s.sync_status, s.attempt_count, s.next_retry_at, s.dead_letter_reason
+         s.sync_status, s.attempt_count, s.next_retry_at, s.dead_letter_reason
   FROM shift_sync_state s CROSS JOIN shift_sync_outbox o ON o.seq = s.seq
   WHERE s.sync_status IN ('pending', 'dead_letter')
     AND o.tenant_id = ? AND o.branch_id = ? AND o.terminal_id = ?
@@ -561,7 +558,6 @@ function queued(head: HeadRow): QueuedShiftFact {
     idempotencyKey: head.idempotency_key,
     requestBody: head.request_body,
     attemptCount: head.attempt_count,
-    enqueuedAt: head.enqueued_at,
   };
 }
 

@@ -565,7 +565,6 @@ describe('the drain read: one fact at a time, in causal order', () => {
         idempotencyKey: `pos-pulse-shift-open:${S1}`,
         requestBody: String(outboxRow({ seq: 1 })['request_body']),
         attemptCount: 0,
-        enqueuedAt: NOW,
       },
     });
   });
@@ -777,7 +776,6 @@ describe('envelope repair of a dead-lettered fact', () => {
         idempotencyKey: `pos-pulse-shift-movement:${M1}:repair-2`,
         requestBody: JSON.stringify(deviceBody),
         attemptCount: 0,
-        enqueuedAt: T_REPAIR,
       },
     });
     expect(drainAll()).toEqual([5, 3, 4]);

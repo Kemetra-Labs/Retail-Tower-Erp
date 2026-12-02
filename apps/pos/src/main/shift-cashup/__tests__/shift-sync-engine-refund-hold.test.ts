@@ -10,9 +10,12 @@
  *     retry, no dead letter), tick after tick;
  *   • once the returns resolver records them, the next tick sends the close;
  *   • a `refused` execution (final) and an execution of another shift never hold it;
- *   • the hold is bounded (`CLOSE_HOLD_BOUND_MS` from the close's local
- *     `enqueuedAt`): past it the close is sent anyway and the expiry is
- *     reported once; a manager's forced (envelope) close follows the same rule;
+ *   • the hold is bounded by `CLOSE_HOLD_BOUND_MS` of ONLINE held time, counted
+ *     per close in memory from the first held tick while Backend-Core is
+ *     reachable; time offline never uses it up, and a gap between two ticks
+ *     adds at most `CLOSE_HOLD_MAX_STEP_MS`. Past the bound the close is sent
+ *     anyway and the expiry is reported once in the process; a manager's
+ *     forced (envelope) close follows the same rule;
  *   • 422 `refund_ref_unsettled` / `cash_refunds_total_mismatch` dead-letter the
  *     close by code (a blocking dead letter, not a manager closure).
  */
@@ -37,6 +40,7 @@ import { createShiftCashupRepo, type ShiftCashupRepo } from '../shift-cashup-rep
 import type { ShiftSyncClient, ShiftSyncResult } from '../shift-sync-client.js';
 import {
   CLOSE_HOLD_BOUND_MS,
+  CLOSE_HOLD_MAX_STEP_MS,
   createShiftSyncEngine,
   type CloseHoldExpiredInfo,
   type ShiftSyncEngine,
@@ -115,6 +119,7 @@ function engineWith(
   extra: {
     unacknowledged?: (shiftId: string) => number;
     now?: () => string;
+    online?: () => boolean;
     onCloseHoldExpired?: (info: CloseHoldExpiredInfo) => void;
   } = {},
 ): ShiftSyncEngine {
@@ -127,6 +132,7 @@ function engineWith(
     now: extra.now ?? (() => NOW),
     unacknowledgedRefundExecutions:
       extra.unacknowledged ?? ((shiftId) => executions.countUnacknowledgedForShift(shiftId)),
+    ...(extra.online === undefined ? {} : { isBackendOnline: extra.online }),
     ...(extra.onCloseHoldExpired === undefined
       ? {}
       : { onCloseHoldExpired: extra.onCloseHoldExpired }),
@@ -242,43 +248,131 @@ describe('the close waits for its shift’s refund executions', () => {
   });
 });
 
-describe('the hold is bounded (CLOSE_HOLD_BOUND_MS)', () => {
-  it('is 15 minutes', () => {
+/** A test clock and connection: ticks at `at` ms after `NOW`, reachable when `online`. */
+interface World {
+  at: number;
+  online: boolean;
+  expired: CloseHoldExpiredInfo[];
+}
+
+function worldEngine(client: ShiftSyncClient, world: World): ShiftSyncEngine {
+  return engineWith(client, {
+    now: () => nowPlus(world.at),
+    online: () => world.online,
+    onCloseHoldExpired: (info) => world.expired.push(info),
+  });
+}
+
+/** `count` ticks, `stepMs` apart (the first after one step), each expected to hold the close. */
+async function heldTicks(input: {
+  engine: ShiftSyncEngine;
+  world: World;
+  stepMs: number;
+  count: number;
+}): Promise<void> {
+  for (let n = 0; n < input.count; n += 1) {
+    input.world.at += input.stepMs;
+    await expect(tick(input.engine)).resolves.toMatchObject({ stop: { kind: 'close_held' } });
+  }
+}
+
+const newWorld = (): World => ({ at: 0, online: true, expired: [] });
+
+describe('the hold is bounded (CLOSE_HOLD_BOUND_MS of online held time)', () => {
+  it('is 15 minutes, and one tick-to-tick step adds at most 1 minute', () => {
     expect(CLOSE_HOLD_BOUND_MS).toBe(15 * 60_000);
+    expect(CLOSE_HOLD_MAX_STEP_MS).toBe(60_000);
   });
 
-  it('still holds 1 ms before the bound, and reports nothing', async () => {
-    const expired: CloseHoldExpiredInfo[] = [];
-    const client = scriptedClient();
-    const engine = engineWith(client, {
-      now: () => nowPlus(CLOSE_HOLD_BOUND_MS - 1),
-      onCloseHoldExpired: (info) => expired.push(info),
-    });
-
-    await expect(tick(engine)).resolves.toEqual({ sent: 2, stop: { kind: 'close_held', seq: 3 } });
-    expect(client.sent).not.toContain(`close:${S1}`);
-    expect(expired).toEqual([]);
-  });
-
-  it('sends the close at the bound and reports the expiry once', async () => {
-    let now = nowPlus(CLOSE_HOLD_BOUND_MS);
-    const expired: CloseHoldExpiredInfo[] = [];
+  it('holds until 15 minutes of online holding, then sends and reports once', async () => {
+    const world = newWorld();
     const client = scriptedClient({ close: { kind: 'transient' } });
-    const engine = engineWith(client, {
-      now: () => now,
-      onCloseHoldExpired: (info) => expired.push(info),
-    });
+    const engine = worldEngine(client, world);
 
-    await expect(tick(engine)).resolves.toMatchObject({ sent: 3, stop: { kind: 'waiting' } });
+    // The first online held tick starts the window; 14 min 59.999 s later it still holds.
+    await expect(tick(engine)).resolves.toEqual({ sent: 2, stop: { kind: 'close_held', seq: 3 } });
+    await heldTicks({ engine, world, stepMs: 60_000, count: 14 });
+    await heldTicks({ engine, world, stepMs: 59_999, count: 1 });
+    expect(client.sent).not.toContain(`close:${S1}`);
+    expect(world.expired).toEqual([]);
+
+    world.at += 1;
+    await expect(tick(engine)).resolves.toMatchObject({ sent: 1, stop: { kind: 'waiting' } });
     expect(client.sent).toEqual([`open:${S1}`, `movement:${S1}`, `close:${S1}`]);
-    expect(expired).toEqual([{ seq: 3, shiftId: S1, unacknowledged: 1 }]);
+    expect(world.expired).toEqual([{ seq: 3, shiftId: S1, unacknowledged: 1 }]);
     expect(executions.read(first.executionId)).toMatchObject({ state: 'unknown' });
 
-    // The close is retried as usual (a transient answer); its expiry is not reported again.
-    now = nowPlus(CLOSE_HOLD_BOUND_MS + 60 * 60_000);
+    // Released for good in this process: the retried close is sent, and not reported again.
+    world.at += 60 * 60_000;
     await expect(tick(engine)).resolves.toMatchObject({ sent: 1 });
-    expect(client.sent.filter((s) => s === `close:${S1}`)).toHaveLength(2);
-    expect(expired).toHaveLength(1);
+    expect(client.sent.filter((sent) => sent === `close:${S1}`)).toHaveLength(2);
+    expect(world.expired).toHaveLength(1);
+  });
+
+  it('offline for over 15 minutes, then reconnected: still held until the executions are recorded', async () => {
+    const world = { ...newWorld(), online: false };
+    const client = scriptedClient();
+    const engine = worldEngine(client, world);
+
+    await expect(tick(engine)).resolves.toMatchObject({ stop: { kind: 'close_held' } });
+    await heldTicks({ engine, world, stepMs: 5_000, count: 12 * 30 }); // 30 min offline
+    world.online = true;
+    await heldTicks({ engine, world, stepMs: 5_000, count: 12 }); // 1 min online
+    expect(client.sent).not.toContain(`close:${S1}`);
+    expect(world.expired).toEqual([]);
+
+    // The resolver records the execution: the next tick sends the close, nothing expired.
+    h.backend.onExecution = (call, backend) => backend.recordExecutionIdempotently(call);
+    await h.service.resolve();
+    world.at += 5_000;
+    await expect(tick(engine)).resolves.toEqual({ sent: 1, stop: { kind: 'idle' } });
+    expect(client.sent).toContain(`close:${S1}`);
+    expect(world.expired).toEqual([]);
+  });
+
+  it('offline for over 15 minutes, then reconnected: released only after 15 minutes online', async () => {
+    const world = { ...newWorld(), online: false };
+    const client = scriptedClient();
+    const engine = worldEngine(client, world);
+
+    await heldTicks({ engine, world, stepMs: 60_000, count: 20 }); // 20 min offline
+    world.online = true;
+    await heldTicks({ engine, world, stepMs: 60_000, count: 15 }); // starts, then 14 min online
+    // A drop mid-way neither advances the window nor restarts it.
+    world.online = false;
+    await heldTicks({ engine, world, stepMs: 60_000, count: 10 });
+    world.online = true;
+    await heldTicks({ engine, world, stepMs: 60_000, count: 1 }); // a new online run starts
+    await heldTicks({ engine, world, stepMs: 59_999, count: 1 }); // 14 min 59.999 s online
+    expect(world.expired).toEqual([]);
+
+    world.at += 1;
+    await expect(tick(engine)).resolves.toEqual({ sent: 1, stop: { kind: 'idle' } });
+    expect(world.expired).toEqual([{ seq: 3, shiftId: S1, unacknowledged: 1 }]);
+  });
+
+  it('does not count a sleep between two online ticks as online holding', async () => {
+    const world = newWorld();
+    const client = scriptedClient();
+    const engine = worldEngine(client, world);
+
+    await expect(tick(engine)).resolves.toMatchObject({ stop: { kind: 'close_held' } });
+    await heldTicks({ engine, world, stepMs: 2 * 60 * 60_000, count: 3 }); // 3 × 1 min counted
+    expect(world.expired).toEqual([]);
+  });
+
+  it('a restart starts the window again (the count is per process)', async () => {
+    const world = newWorld();
+    const client = scriptedClient();
+    const before = worldEngine(client, world);
+    await expect(tick(before)).resolves.toMatchObject({ stop: { kind: 'close_held' } });
+    await heldTicks({ engine: before, world, stepMs: 60_000, count: 14 }); // 14 min online
+
+    // A fresh engine (a restart): 3 more online minutes still hold (the window restarted).
+    const after = worldEngine(client, world);
+    await heldTicks({ engine: after, world, stepMs: 60_000, count: 4 });
+    expect(client.sent).not.toContain(`close:${S1}`);
+    expect(world.expired).toEqual([]);
   });
 
   it('applies the same rule to a manager’s forced (envelope) close', async () => {
@@ -304,21 +398,18 @@ describe('the hold is bounded (CLOSE_HOLD_BOUND_MS)', () => {
       forcedReason: 'cashier_no_show',
       now: NOW,
     });
-    let now = NOW;
-    const expired: CloseHoldExpiredInfo[] = [];
+    const world = newWorld();
     const client = scriptedClient();
-    const engine = engineWith(client, {
-      now: () => now,
-      onCloseHoldExpired: (info) => expired.push(info),
-    });
+    const engine = worldEngine(client, world);
 
     await expect(tick(engine)).resolves.toEqual({ sent: 4, stop: { kind: 'close_held', seq: 5 } });
+    await heldTicks({ engine, world, stepMs: 60_000, count: 14 });
     expect(client.sent).not.toContain(`envelope-close:${S2}`);
 
-    now = nowPlus(CLOSE_HOLD_BOUND_MS);
+    world.at += 60_000;
     await expect(tick(engine)).resolves.toEqual({ sent: 1, stop: { kind: 'idle' } });
     expect(client.sent).toContain(`envelope-close:${S2}`);
-    expect(expired).toEqual([{ seq: 5, shiftId: S2, unacknowledged: 1 }]);
+    expect(world.expired).toEqual([{ seq: 5, shiftId: S2, unacknowledged: 1 }]);
   });
 });
 
