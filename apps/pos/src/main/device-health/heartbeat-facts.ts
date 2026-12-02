@@ -7,7 +7,7 @@ import { compareCodeUnits } from '../../shared/compare-code-units.js';
 import type { DatabaseHandle } from '../db/client.js';
 import type { SaleSyncStateRepo } from '../sales-sync/sale-sync-state-repo.js';
 import type { UpdateState, UpdateStatus } from '../update/update-types.js';
-import type { SaleQueueCounts } from './heartbeat-wire.js';
+import type { SaleQueueCounts, UnsettledQueueCounts } from './heartbeat-wire.js';
 
 interface AllStatement {
   all(): unknown[];
@@ -98,6 +98,58 @@ export function createSaleQueueReader(deps: SaleQueueReaderDeps): () => SaleQueu
           deps.discountCaptureSupported,
         ),
       };
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
+ * RT-1635: the local journals whose unsettled rows move stock once Backend-Core records them. A row
+ * is unsettled while `pending` (not sent yet) or `unknown` (sent, no answer): both are re-sent. A
+ * `refused` row is final and moves neither stock nor cash, so it is not counted.
+ */
+export type UnsettledJournal = 'sale_void_journal' | 'return_journal';
+
+export interface UnsettledQueueReaderDeps {
+  readonly db: Pick<DatabaseHandle, 'prepare'>;
+  readonly journal: UnsettledJournal;
+  readonly tenantId: string;
+  readonly branchId: string;
+  /** The CURRENT pairing's terminal id, read live (RT-221 scope); null when unpaired. */
+  readonly currentTerminalId: () => string | null;
+}
+
+interface GetStatement {
+  get(...params: unknown[]): unknown;
+}
+
+/**
+ * The till's unsettled voids or returns of this tenant and branch, split as the sale queue is
+ * (RT-221): `pending` = the current terminal's, `heldPreviousPairing` = every other terminal's (all
+ * of them when unpaired; `IS` / `IS NOT` treat a NULL binding as a value). A read that never throws:
+ * an unreadable journal (a missing table, a closed database) is unknown (`null`).
+ */
+export function createUnsettledQueueReader(
+  deps: UnsettledQueueReaderDeps,
+): () => UnsettledQueueCounts | null {
+  const sql = `SELECT COALESCE(SUM(CASE WHEN terminal_id IS ? THEN 1 ELSE 0 END), 0) AS pending,
+                      COALESCE(SUM(CASE WHEN terminal_id IS NOT ? THEN 1 ELSE 0 END), 0) AS held
+                 FROM ${deps.journal}
+                WHERE tenant_id = ? AND branch_id = ? AND state IN ('pending', 'unknown')`;
+  return () => {
+    try {
+      const terminalId = deps.currentTerminalId();
+      const row = (deps.db.prepare(sql) as GetStatement).get(
+        terminalId,
+        terminalId,
+        deps.tenantId,
+        deps.branchId,
+      ) as { pending?: unknown; held?: unknown } | undefined;
+      const pending = Number(row?.pending);
+      const held = Number(row?.held);
+      if (!Number.isSafeInteger(pending) || !Number.isSafeInteger(held)) return null;
+      return { pending, heldPreviousPairing: held };
     } catch {
       return null;
     }

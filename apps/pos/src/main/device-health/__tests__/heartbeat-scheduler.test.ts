@@ -8,7 +8,11 @@ import {
   createHeartbeatScheduler,
   type HeartbeatSchedulerDeps,
 } from '../heartbeat-scheduler.js';
-import type { DeviceHeartbeatReport, SaleQueueCounts } from '../heartbeat-wire.js';
+import type {
+  DeviceHeartbeatReport,
+  SaleQueueCounts,
+  UnsettledQueueCounts,
+} from '../heartbeat-wire.js';
 
 /**
  * RT-1312 Phase 1 — when the till beats: at start, every 15 minutes, soon after
@@ -20,6 +24,7 @@ import type { DeviceHeartbeatReport, SaleQueueCounts } from '../heartbeat-wire.j
 
 const ACK2: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 2 };
 const ACK1: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 1 };
+const ACK4: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 4 };
 const TOKEN = 'secret-device-token';
 
 interface Beat {
@@ -38,8 +43,12 @@ function harness(opts: { outcomes?: HeartbeatOutcome[]; token?: string | null } 
     heldPreviousPairing: 0,
     oldestPendingAt: null,
   };
+  let voids: UnsettledQueueCounts | null = { pending: 0, heldPreviousPairing: 0 };
+  let returns: UnsettledQueueCounts | null = { pending: 0, heldPreviousPairing: 0 };
   const logger = { info: vi.fn(), warn: vi.fn() };
   const readSaleQueue = vi.fn(() => queue);
+  const readVoidQueue = vi.fn(() => voids);
+  const readReturnQueue = vi.fn(() => returns);
   const report = vi.fn((_token: string, body: DeviceHeartbeatReport) => {
     beats.push({ at: Date.now() - t0, body });
     return Promise.resolve(outcomes.shift() ?? fallback);
@@ -55,6 +64,8 @@ function harness(opts: { outcomes?: HeartbeatOutcome[]; token?: string | null } 
       sourceClockAt: new Date(),
     }),
     readSaleQueue,
+    readVoidQueue,
+    readReturnQueue,
     client: { report },
     logger,
   };
@@ -68,6 +79,13 @@ function harness(opts: { outcomes?: HeartbeatOutcome[]; token?: string | null } 
     setQueue: (next: Partial<SaleQueueCounts>) => {
       queue = { ...queue, ...next };
     },
+    setVoids: (next: UnsettledQueueCounts | null) => {
+      voids = next;
+    },
+    setReturns: (next: UnsettledQueueCounts | null) => {
+      returns = next;
+    },
+    readVoidQueue,
     setFallback: (o: HeartbeatOutcome) => {
       fallback = o;
     },
@@ -121,6 +139,49 @@ describe('createHeartbeatScheduler', () => {
       held_previous_pairing: 0,
       oldest_pending_at: null,
     });
+    h.scheduler.stop();
+  });
+
+  it('RT-1635: never sends void_queue or return_queue to a revision 2 Backend-Core, nor reads them', async () => {
+    const h = harness();
+    h.setVoids({ pending: 1, heldPreviousPairing: 0 });
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.beats[1]?.body).toHaveProperty('sale_queue');
+    expect(h.beats.every((b) => !('void_queue' in b.body) && !('return_queue' in b.body))).toBe(
+      true,
+    );
+    expect(h.readVoidQueue).not.toHaveBeenCalled();
+    h.scheduler.stop();
+  });
+
+  it('RT-1635: sends both queues right after a revision 4 reply, and a void count change beats', async () => {
+    const h = harness();
+    h.setFallback(ACK4);
+    h.setVoids({ pending: 1, heldPreviousPairing: 0 });
+    h.setReturns(null);
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.times()).toEqual([0, HEARTBEAT_MIN_GAP_MS]);
+    expect(h.beats[1]?.body.void_queue).toEqual({ pending: 1, held_previous_pairing: 0 });
+    expect(h.beats[1]?.body).toHaveProperty('return_queue', null);
+    // The void settles: the next poll after the cool-down reports it.
+    h.setVoids({ pending: 0, heldPreviousPairing: 0 });
+    await advance(HEARTBEAT_MIN_GAP_MS + HEARTBEAT_POLL_MS);
+    expect(h.beats).toHaveLength(3);
+    expect(h.beats[2]?.body.void_queue).toEqual({ pending: 0, held_previous_pairing: 0 });
+    h.scheduler.stop();
+  });
+
+  it('RT-1635: a revision going from 2 to 4 asks for the next beat at once (after the cool-down)', async () => {
+    const h = harness({ outcomes: [ACK2, ACK4] });
+    h.setFallback(ACK4);
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.beats[1]?.body).not.toHaveProperty('void_queue');
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.times()).toEqual([0, HEARTBEAT_MIN_GAP_MS, 2 * HEARTBEAT_MIN_GAP_MS]);
+    expect(h.beats[2]?.body.void_queue).toEqual({ pending: 0, held_previous_pairing: 0 });
     h.scheduler.stop();
   });
 
