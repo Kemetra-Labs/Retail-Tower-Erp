@@ -47,6 +47,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  customType,
   index,
   numeric,
   pgTable,
@@ -162,6 +163,14 @@ export type NewStockCountRow = typeof stockCounts.$inferInsert;
  * On-hand for a (tenant, store, product) is the compute-on-read signed SUM of
  * its movements (FR-003); there is no materialized balance in v1.
  */
+/**
+ * PostgreSQL `xid8` (a 64-bit transaction id), carried as its decimal text so it
+ * never passes through a JS number (the RT-1625 catalog_change_log pattern).
+ */
+const stockMovementXid8 = customType<{ data: string; driverData: string }>({
+  dataType: () => "xid8",
+});
+
 export const stockMovements = pgTable(
   "stock_movements",
   {
@@ -189,6 +198,14 @@ export const stockMovements = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // RT-1634 (0146): the top-level transaction id of the movement's writer;
+    // defaults to pg_current_xact_id() (0 for rows written before 0146). A
+    // Count Cut counts a movement only when it is visible in the cut snapshot
+    // (`count_sessions.cut_snapshot`): received_at is the writer's transaction
+    // START, so a writer that straddles the cut would otherwise be missed.
+    writerXid: stockMovementXid8("writer_xid")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
     // LINEAGE ONLY — the Idempotency-Key value echoed onto the row. Manual
     // dedup lives in the 001/005 interceptor, NOT a movement index (R4/FR-030).
     idempotencyKey: text("idempotency_key"),
