@@ -9,11 +9,20 @@
  *      causal order (`nextFact`) and stops on `idle`, `waiting` (the head is
  *      in backoff) or `blocked` (the head is dead-lettered; nothing behind it
  *      is sent until it is repaired);
- *   3. an `envelope` head (a manager's forced close, RT-554, or a repair) is
+ *   3. RT-1623 (RT-1545 F-5, `closeShift` ORDERING): a `close` head whose
+ *      shift still has refund executions Backend-Core has not acknowledged
+ *      (`pending` / `unknown` rows of 0068 bound to that shift) is not sent:
+ *      the tick stops (`close_held`) with no state change, so the close is
+ *      neither an attempt nor a dead letter and nothing behind it overtakes
+ *      it. A `refused` execution is final and does not hold it; rows of
+ *      other shifts never do. The local close is not blocked. Every tick
+ *      re-reads the outbox, so once the returns resolver records the
+ *      executions the next interval tick sends the close;
+ *   4. an `envelope` head (a manager's forced close, RT-554, or a repair) is
  *      never sent with the device bearer: it goes through the client's
  *      `sendEnvelope` (the current manager / admin's envelope), and without
  *      that method it stops (`envelope_pending`) and waits;
- *   4. sends the head through the client method of its kind and records the
+ *   5. sends the head through the client method of its kind and records the
  *      outcome, then reads the next head:
  *        ok → `markSynced` (a first record or an idempotent replay);
  *        transient / no_connection / device_unauthorized / envelope_unauthorized
@@ -94,6 +103,11 @@ export interface ShiftSyncEngineDeps {
   onDeviceUnauthorized?: () => void;
   /** A dependency threw, once per episode (re-armed by a tick without a failure). */
   onDependencyFailure?: () => void;
+  /**
+   * RT-1623 (RT-1545 F-5): how many refund executions recorded with this shift's id are not
+   * acknowledged yet; the shift's close waits while it is above 0. Absent: closes are never held.
+   */
+  unacknowledgedRefundExecutions?: (shiftId: string) => number;
   /** RT-198: true once the worker is stopping (app shutdown); default never. */
   isStopped?: () => boolean;
 }
@@ -102,6 +116,8 @@ export interface ShiftSyncEngineDeps {
 export type ShiftDrainStop =
   | Exclude<NextShiftFact, { kind: 'due' }>
   | { kind: 'envelope_pending'; seq: number }
+  /** RT-1623: a close waiting for its shift's refund executions to be acknowledged. */
+  | { kind: 'close_held'; seq: number }
   | { kind: 'held'; reason: ShiftSyncNotSentReason }
   | { kind: 'unpaired' }
   | { kind: 'stopped' }
@@ -284,6 +300,14 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
     return null;
   }
 
+  /** RT-1623: `fact` is a close whose shift still has unacknowledged refund executions. */
+  function closeHeld(fact: QueuedShiftFact): boolean {
+    if (fact.factKind !== 'close' || deps.unacknowledgedRefundExecutions === undefined) {
+      return false;
+    }
+    return deps.unacknowledgedRefundExecutions(fact.shiftId) > 0;
+  }
+
   /** Drain the current terminal's facts until a stop. */
   async function drainFacts(progress: { sent: number }): Promise<ShiftDrainStop> {
     if (isStopped()) return STOPPED;
@@ -294,6 +318,7 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
     for (;;) {
       const next = repo.nextFact({ scope, now: deps.now() });
       if (next.kind !== 'due') return next;
+      if (closeHeld(next.fact)) return { kind: 'close_held', seq: next.fact.seq };
       const stop = await sendOne({ terminalId, fact: next.fact, progress });
       if (stop !== null) return stop;
     }

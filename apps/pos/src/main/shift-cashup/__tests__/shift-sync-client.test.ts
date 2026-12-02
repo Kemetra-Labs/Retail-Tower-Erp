@@ -244,6 +244,10 @@ describe('createShiftSyncClient — outcome mapping', () => {
     [422, 'shift_cashup_inconsistent', 'shift_cashup_inconsistent'],
     [422, 'currency_mismatch', 'currency_mismatch'],
     [422, 'refund_ref_invalid', 'refund_ref_invalid'],
+    // RT-1623 (RT-490 R-9): contract refusals, dead-lettered by code, never an unknown 422.
+    [422, 'refund_ref_unsettled', 'refund_ref_unsettled'],
+    [422, 'cash_refunds_total_mismatch', 'cash_refunds_total_mismatch'],
+    [409, 'refund_ref_unsettled', 'rejected'],
     [409, 'something_new', 'rejected'],
     [404, 'shift_closed', 'rejected'],
     [422, 'shift_not_found', 'rejected'],

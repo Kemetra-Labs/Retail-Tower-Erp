@@ -160,7 +160,18 @@ const CONTRACT_CODES: ReadonlyMap<number, ReadonlySet<string>> = new Map([
       'shift_force_closed',
     ]),
   ],
-  [422, new Set(['shift_cashup_inconsistent', 'currency_mismatch', 'refund_ref_invalid'])],
+  [
+    422,
+    new Set([
+      'shift_cashup_inconsistent',
+      'currency_mismatch',
+      'refund_ref_invalid',
+      // RT-1623 (RT-490 R-9, from the F-3 runtime): the close and its refund executions disagree.
+      // Deterministic: dead-lettered for repair, never retried (contract, closeShift ORDERING).
+      'refund_ref_unsettled',
+      'cash_refunds_total_mismatch',
+    ]),
+  ],
 ]);
 
 const OK_STATUSES: ReadonlySet<number> = new Set([200, 201]);

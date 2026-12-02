@@ -124,6 +124,41 @@ describe('countRefused (RT-1606)', () => {
   });
 });
 
+describe('countUnacknowledgedForShift (RT-1623)', () => {
+  const OTHER_SHIFT = '0190f5a2-7b3c-7d4e-8f90-0000000000c4';
+  const execId = (n: number) => `0190f5a2-7b3c-7d4e-8f90-0000000000d${String(n)}`;
+  /** A pending row of the same return, its frozen body bound to `shiftRef`. */
+  const entry = (n: number, shiftRef = SHIFT_REF): NewExecution => ({
+    ...first,
+    executionId: execId(n),
+    allocationRef: `0190f5a2-7b3c-7d4e-8f90-0000000000e${String(n)}`,
+    externalId: `pos-pulse-refund-exec:${execId(n)}`,
+    requestBodyJson: first.requestBodyJson.replace(SHIFT_REF, shiftRef),
+    now: secondsAfterNow(5),
+  });
+
+  it('counts an unknown row of the shift, matched case-insensitively', () => {
+    expect(first.requestBodyJson).toContain(SHIFT_REF);
+    expect(repo.countUnacknowledgedForShift(SHIFT_REF)).toBe(1);
+    expect(repo.countUnacknowledgedForShift(SHIFT_REF.toUpperCase())).toBe(1);
+  });
+
+  it('counts pending rows too, and only the shift’s own rows', () => {
+    repo.enqueue([entry(1), entry(2, OTHER_SHIFT)]);
+    expect(repo.countUnacknowledgedForShift(SHIFT_REF)).toBe(2);
+    expect(repo.countUnacknowledgedForShift(OTHER_SHIFT)).toBe(1);
+    expect(repo.countUnacknowledgedForShift('0190f5a2-7b3c-7d4e-8f90-0000000000c5')).toBe(0);
+  });
+
+  it('never counts a recorded or a refused row (both final)', () => {
+    repo.enqueue([entry(1)]);
+    repo.markRecorded({ executionId: first.executionId, now: secondsAfterNow(6) });
+    expect(repo.countUnacknowledgedForShift(SHIFT_REF)).toBe(1);
+    repo.markRefused({ executionId: execId(1), reason: 'conflict', now: secondsAfterNow(6) });
+    expect(repo.countUnacknowledgedForShift(SHIFT_REF)).toBe(0);
+  });
+});
+
 describe('guarded transitions', () => {
   const stamp = (n: number) => ({ executionId: first.executionId, now: secondsAfterNow(n) });
 

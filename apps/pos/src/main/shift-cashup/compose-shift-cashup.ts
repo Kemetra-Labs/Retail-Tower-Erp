@@ -30,13 +30,16 @@
  *     the tick in flight has settled, bounded by the client's request
  *     timeout. The worker registry does not await it (its stops are
  *     synchronous); the latch is what makes closing the DB right after safe.
- *     Engine hooks become closed-set log lines (P7).
+ *     Engine hooks become closed-set log lines (P7). RT-1623 (RT-1545 F-5):
+ *     the engine reads the refund-execution outbox (0068) on the same DB and
+ *     holds a shift's close until that shift's executions are acknowledged.
  */
 import type { PairedTerminal, PairedWorkers } from '../app/paired-workers.js';
 import { fallbackPolicy } from '../cash-variance-policy/policy-core.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { PairingStatus } from '../../shared/pairing-types.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { createReturnExecutionsRepository } from '../returns/returns-execution-repository.js';
 import { uuidv7 } from '../returns/uuidv7.js';
 import { DEFAULT_CURRENCY_CODE } from '../sales-sync/create-sale-sync-client.js';
 import { DRAIN_MARGIN_MS } from '../sales-sync/settled-within.js';
@@ -232,6 +235,7 @@ export interface StartShiftSyncDeps {
 export function startShiftSync(deps: StartShiftSyncDeps): ShiftSyncStop {
   const { logger } = deps;
   let stopped = false;
+  const executions = createReturnExecutionsRepository(deps.db);
   const engine = createShiftSyncEngine({
     client: createShiftSyncClient(deps.client),
     repo: createShiftCashupRepo(deps.db),
@@ -239,6 +243,7 @@ export function startShiftSync(deps: StartShiftSyncDeps): ShiftSyncStop {
     branchId: deps.terminal.branch_id,
     resolveTerminalId: deps.resolveTerminalId,
     now: () => new Date().toISOString(),
+    unacknowledgedRefundExecutions: (shiftId) => executions.countUnacknowledgedForShift(shiftId),
     onDeadLetter: ({ seq, factKind, reason }) => {
       logger.warn({ seq, fact_kind: factKind, reason }, SHIFT_SYNC_DEAD_LETTER_LOG);
     },
