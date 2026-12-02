@@ -71,7 +71,7 @@ const UnsettledQueueSchema = z
   .strict();
 
 /** RT-1636: a per-device event sequence number, bounded to the JSON safe-integer range (DB CHECK). */
-export const DeviceSeqSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const DeviceSeqSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
 /**
  * RT-1636 `DeviceSeqReport`: the till's counter when this pairing began (`pairing_floor`) and the

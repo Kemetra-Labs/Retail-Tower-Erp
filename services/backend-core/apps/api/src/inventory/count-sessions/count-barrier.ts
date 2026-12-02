@@ -56,7 +56,7 @@ export function seqUnknown(d: BarrierDevice): boolean {
 }
 
 /** RT-1636: how many issued seqs Backend-Core has not recorded (0 = no gap). Call only when known. */
-export function seqMissing(d: BarrierDevice): number {
+function seqMissing(d: BarrierDevice): number {
   return (d.seqLastIssued ?? 0) - (d.seqFloor ?? 0) - (d.seqRecorded ?? 0);
 }
 

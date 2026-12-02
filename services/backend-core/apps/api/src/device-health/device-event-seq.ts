@@ -41,7 +41,7 @@ export async function recordDeviceEventSeq(
   return res.rowCount === 1 ? "recorded" : "duplicate";
 }
 
-export interface DeviceSeqWindow {
+interface DeviceSeqWindow {
   readonly deviceId: string;
   /** Exclusive lower bound: the till's counter when the window began. */
   readonly floor: number;

@@ -8,5 +8,4 @@ export {
   countRecordedDeviceSeqs,
   recordDeviceEventSeq,
   type DeviceEventKind,
-  type DeviceSeqWindow,
 } from "./device-event-seq";
