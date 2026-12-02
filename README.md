@@ -28,7 +28,7 @@ Retail Tower OS is the command tower for modern retail. One core runs every bran
 `Kemetra-Labs/Retail-Tower-Erp` is that core's source, canonical since the RT-715 cutover (2026-10-25). Product code and repository code land here, by pull request to `main`.
 
 > [!NOTE]
-> Every pull request gets one check named `required`. Policy approval is `observe`: the approval is printed, and a missing approval does not fail the check. `required` is not yet a required status check on `main` (RT-866). [How a pull request is proved](#how-a-pull-request-is-proved).
+> Every pull request gets one check named `required`. Policy approval is `observe`: the approval is printed, and a missing approval does not fail the check. `required` is a required status check on `main`: the active ruleset `main-pr-protection` requires the status context `required` from GitHub Actions, with the up-to-date rule (`strict`) off by owner decision (RT-1238), and the repository admin role can bypass it (read back 2026-12-02; RT-866, RT-914). [How a pull request is proved](#how-a-pull-request-is-proved).
 
 ## The platform
 
@@ -100,7 +100,7 @@ A change under a policy path also asks for an APPROVED review on the exact head 
 
 Policy paths are the `shared_classes` of [`tools/project-graph/graph.yaml`](tools/project-graph/graph.yaml) with `policy_change: true`, which is the source of truth. Today that is the `policy` class (`.github/**`, `apps/*/.github/**`, `services/*/.github/**`, `integrations/*/.github/**`, `tools/project-graph/**`, `tools/ci-gate/**`, `tools/agent-broker/**`, `CODEOWNERS`, `.gitleaks.toml`, `.gitleaksignore`, `.python-version`, `renovate.json5`), which selects every job, plus three classes that select only `contracts/check`: `circleci` (`.circleci/**`), `release_tooling` (`.github/release/**`) and `depot` (`.depot/**`). See [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Current gate mode.** `policy_approval` is `observe` (owner decision 2026-10-27, while the owner is the only maintainer). The approval is still evaluated and printed. A missing approval does not fail `required`. `required` is red for a real problem: a failed job, or an invalid graph or plan. The aggregator reads the mode from the trusted base graph, so a pull request cannot relax its own approval. Making `required` a required status check on `main` is RT-866 and is still open. Detail: [tools/project-graph/README.md](tools/project-graph/README.md).
+**Current gate mode.** `policy_approval` is `observe` (owner decision 2026-10-27, while the owner is the only maintainer). The approval is still evaluated and printed. A missing approval does not fail `required`. `required` is red for a real problem: a failed job, or an invalid graph or plan. The aggregator reads the mode from the trusted base graph, so a pull request cannot relax its own approval. `required` is a required status check on `main` through the active ruleset `main-pr-protection` (strict off by owner decision RT-1238; the owner accepted these residuals for the pilot, RT-914; read back 2026-12-02). Detail: [tools/project-graph/README.md](tools/project-graph/README.md).
 
 Workflows outside the graph: `project-graph-selftest.yml` (when `tools/project-graph/**`, `.github/**`, `.circleci/**` or `.depot/**` change), and the five release workflows, `release-<product>.yml` for each product plus `release-pos-pilot.yml` (a product tag, or a manual dry-run).
 
