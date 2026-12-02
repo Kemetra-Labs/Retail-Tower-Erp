@@ -264,6 +264,7 @@ export class AuditSync {
     if (this.isStopped()) return this.finish(counts);
     if (result === 'batch_refused') return this.refused(events, counts);
     if (result === 'network_error' || !isWellFormed(result)) {
+      this.markNotExplicit(events);
       this.add(counts);
       return { kind: 'undelivered' };
     }
@@ -281,6 +282,7 @@ export class AuditSync {
     const [only] = events;
     if (events.length > 1 || only === undefined) {
       this.sendLimit = Math.max(1, Math.floor(events.length / 2));
+      this.markNotExplicit(events);
       this.add(counts);
       return { kind: 'undelivered' };
     }
@@ -343,6 +345,15 @@ export class AuditSync {
     this.parked.add(event.event_id);
     counts.parked += 1;
     this.observer.onEventSettled?.(event, { kind: 'parked', attempts, category });
+  }
+
+  /**
+   * RT-1629 (CodeRabbit #957): a send with no per-event answer breaks the
+   * "refused explicitly every time" run, so these events are parked, never
+   * dead-lettered, at the bound.
+   */
+  private markNotExplicit(events: readonly AuditEvent[]): void {
+    for (const event of events) this.explicitOnly.set(event.event_id, false);
   }
 
   private forget(eventId: string): void {

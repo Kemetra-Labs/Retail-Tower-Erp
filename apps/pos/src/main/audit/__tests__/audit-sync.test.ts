@@ -379,6 +379,24 @@ describe('AuditSync — flush() (T047)', () => {
       });
     });
 
+    it('parks (does not dead-letter) an event whose refusals were split by a network error', async () => {
+      const { store, settledIds } = makeFakeStore([makeEvent(evt(1))]);
+      const refused: AuditSyncBatchResponse = {
+        accepted: [],
+        duplicates: [],
+        rejected: [{ event_id: evt(1), category: 'invalid_input' }],
+      };
+      const sendBatch = vi
+        .fn<AuditSyncClient['sendBatch']>()
+        .mockResolvedValueOnce(refused)
+        .mockResolvedValueOnce('network_error')
+        .mockResolvedValue(refused);
+      const sync = new AuditSync({ store, client: { sendBatch }, maxEventAttempts: 2 });
+      for (let i = 0; i < 3; i += 1) await sync.flush();
+      expect(settledIds).toHaveLength(0);
+      expect(sync.status().parked).toBe(1);
+    });
+
     it('parks (does not dead-letter) an event whose refusals were not all explicit', async () => {
       const { store, settledIds } = makeFakeStore([makeEvent(evt(1))]);
       const sendBatch = vi
