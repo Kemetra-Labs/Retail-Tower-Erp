@@ -281,8 +281,13 @@ async function readHost(host, opts, aws, wait) {
           result.instanceId,
         ]),
       );
-    } catch {
-      inv = { Status: 'Pending' }; // InvocationDoesNotExist right after send
+    } catch (err) {
+      // Right after send-command the invocation may not exist yet; retry only that.
+      // Anything else (AccessDenied, throttling, expired credentials) is rethrown so
+      // the report shows the real cause instead of a timeout.
+      const text = `${err && err.message} ${err && err.stderr}`;
+      if (!/InvocationDoesNotExist/.test(text)) throw err;
+      inv = { Status: 'Pending' };
     }
     if (TERMINAL.has(inv.Status)) {
       result.status = inv.Status;
@@ -326,7 +331,11 @@ async function collect(opts, deps = {}) {
     } catch (error) {
       report.hosts.push({
         host,
-        status: `error: ${String(error.message).split('\n')[0]}`,
+        status: `error: ${
+          String(error.stderr || error.message)
+            .trim()
+            .split('\n')[0]
+        }`,
         sections: {},
       });
     }

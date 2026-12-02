@@ -164,6 +164,35 @@ describe('lab-readback', () => {
     expect(() => helper.parseArgs(['--instance', 'lab-01=$(id)'])).toThrow(/--instance/);
   });
 
+  it('retries only a not-yet-existing invocation and reports any other failure', async () => {
+    const awsError = (stderr: string) =>
+      Object.assign(new Error('Command failed: aws ssm get-command-invocation'), { stderr });
+    const { aws: base } = fakeAws();
+    let first = true;
+    const aws = (args: string[]): string => {
+      if (args[1] !== 'get-command-invocation') return base(args);
+      if (args.includes('mi-00000000000000001') && first) {
+        first = false;
+        throw awsError(
+          'An error occurred (InvocationDoesNotExist) when calling GetCommandInvocation',
+        );
+      }
+      if (args.includes('mi-00000000000000003'))
+        throw awsError(
+          'An error occurred (AccessDeniedException) when calling GetCommandInvocation',
+        );
+      return base(args);
+    };
+    const report = await helper.collect(
+      { hosts: ['lab-01', 'lab-03'], expectMigrations: [], timeoutSeconds: 60, instances: {} },
+      deps(aws),
+    );
+    expect(report.hosts[0]?.status).toBe('Success');
+    expect(report.hosts[1]?.status).toBe(
+      'error: An error occurred (AccessDeniedException) when calling GetCommandInvocation',
+    );
+  });
+
   it('parses sections and ignores blank lines', () => {
     expect(helper.parseSections('noise\n### a\nx\n\n### b\ny\nz\n')).toEqual({
       a: ['x'],
