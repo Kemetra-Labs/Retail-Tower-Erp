@@ -540,8 +540,9 @@ describe('Count Cut barrier (AC7)', () => {
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held)
-       VALUES ($1, $2, now() + interval '1 hour', 2, 0, 0)
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                  void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
+       VALUES ($1, $2, now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET sale_queue_pending = 2, last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -554,6 +555,47 @@ describe('Count Cut barrier (AC7)', () => {
     });
     expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
     await admin.query(`UPDATE device_health SET sale_queue_pending = 0 WHERE device_id = $1`, [device]);
+    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
+    await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
+  });
+
+  it('RT-1635: refuses the cut while a till has an unsettled void or return, and while it does not report those queues', async () => {
+    if (skipped()) return;
+    const device = '0a000000-0000-7000-8000-00000000de02';
+    await admin.query(
+      `INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('ac', 32), 'hex'))
+       ON CONFLICT (id) DO NOTHING`,
+      [device, TENANT_A, STORE_A_X],
+    );
+    // An older POS: it reports its sale queue (empty) but no void or return queue.
+    await admin.query(
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held)
+       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0)
+       ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
+      [device, TENANT_A],
+    );
+    const id = await openSession();
+    const blockedWith = async (): Promise<unknown> => {
+      const refused = await service.takeCut(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
+      expect(refused).toBeInstanceOf(ConflictException);
+      const body = (refused as ConflictException).getResponse() as { code: string; details: { devices: unknown[] } };
+      expect(body.code).toBe('count_cut_barrier_not_met');
+      return body.details.devices;
+    };
+    expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_unknown' }]);
+    const setQueues = (v: number, vh: number, r: number, rh: number): Promise<unknown> =>
+      admin.query(
+        `UPDATE device_health SET void_queue_pending = $2, void_queue_held = $3, return_queue_pending = $4, return_queue_held = $5
+          WHERE device_id = $1`,
+        [device, v, vh, r, rh],
+      );
+    await setQueues(1, 0, 0, 0);
+    expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    await setQueues(0, 0, 0, 1);
+    expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+    await setQueues(0, 0, 0, 0);
     expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);

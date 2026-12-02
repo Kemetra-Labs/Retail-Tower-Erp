@@ -7,7 +7,8 @@
  *   - `no_live_store`                   the tenant has no live store to count;
  *   - `store_warehouse_unmapped`        a live store has no active `stock` ERP warehouse mapping;
  *   - `store_barrier_unprovable`        a live store's Count Cut barrier cannot be trusted: a device with no
- *                                       heartbeat, a device whose queue counters are unknown, or a mapped
+ *                                       heartbeat, a device whose sale, void or return queue counters are
+ *                                       unknown (RT-1312, RT-1635), or a mapped
  *                                       warehouse with no completed ERP stock import (RT-1420 barrier inputs);
  *   - `connector_not_seen`              no Connector heartbeat at all, or a stale one;
  *   - `connector_version_unlisted`      the Connector has not reported that it accepts the `inventory_count`
@@ -82,6 +83,18 @@ interface BarrierProblem {
 }
 
 /**
+ * The first queue the device does not report (RT-1312 sales, RT-1635 voids and returns), or null
+ * when it reports all three. An older till reports the sale queue only: it is named here, so the
+ * operator knows to update it before a count.
+ */
+function unreportedQueue(d: BarrierDevice): 'sale' | 'void' | 'return' | null {
+  if (d.pending === null || d.deadLetter === null || d.held === null) return 'sale';
+  if (d.voidPending === null || d.voidHeld === null) return 'void';
+  if (d.returnPending === null || d.returnHeld === null) return 'return';
+  return null;
+}
+
+/**
  * EVERY problem of the store's barrier, one per offending device or warehouse (RT-1439), in the
  * order devices (no heartbeat, then unknown queue, for each device by its first problem), then
  * warehouses with no completed ERP stock import. A device with two problems is one entry (its
@@ -92,8 +105,11 @@ function barrierProblems(s: StoreEvidence): BarrierProblem[] {
   for (const d of s.devices) {
     if (!d.hasHealthRow || d.lastSeenAt === null) {
       out.push({ message: `device ${d.deviceId} has never reported a heartbeat`, subject: { deviceId: d.deviceId } });
-    } else if (d.pending === null || d.deadLetter === null || d.held === null) {
-      out.push({ message: `device ${d.deviceId} does not report its sale queue`, subject: { deviceId: d.deviceId } });
+    } else {
+      const missing = unreportedQueue(d);
+      if (missing !== null) {
+        out.push({ message: `device ${d.deviceId} does not report its ${missing} queue`, subject: { deviceId: d.deviceId } });
+      }
     }
   }
   for (const w of s.warehouses) {

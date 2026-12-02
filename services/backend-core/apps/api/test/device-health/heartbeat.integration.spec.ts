@@ -254,6 +254,29 @@ describe("RT-327 heartbeat: storage, throttle and last-write-wins", () => {
     expect(after).toEqual({ sale_queue_pending: null, sale_queue_dead_letter: null, sale_queue_held: null, sale_queue_oldest_pending_at: null });
   });
 
+  it("RT-1635: stores the void and return queue counts, and a later beat without them stores NULL (unknown), never 0", async () => {
+    if (h.skipped()) return;
+    const COLS = `SELECT void_queue_pending, void_queue_held, return_queue_pending, return_queue_held FROM device_health WHERE device_id = $1`;
+    await beat(DEV_A1A, {
+      ...FULL,
+      void_queue: { pending: 3, held_previous_pairing: 1 },
+      return_queue: { pending: 0, held_previous_pairing: 2 },
+    }).expect(200);
+    const [stored] = await h.env().admin.query<Record<string, unknown>>(COLS, [DEV_A1A.id]).then((r) => r.rows);
+    expect(stored).toEqual({ void_queue_pending: 3, void_queue_held: 1, return_queue_pending: 0, return_queue_held: 2 });
+    // An older POS that omits both fields is still accepted (200); the queues become unknown.
+    await age(h.env().admin, DEV_A1A.id, 61);
+    await beat(DEV_A1A, FULL).expect(200);
+    const [after] = await h.env().admin.query<Record<string, unknown>>(COLS, [DEV_A1A.id]).then((r) => r.rows);
+    expect(after).toEqual({ void_queue_pending: null, void_queue_held: null, return_queue_pending: null, return_queue_held: null });
+  });
+
+  it("RT-1635: refuses a void queue carrying void ids (400) and stores nothing", async () => {
+    if (h.skipped()) return;
+    await beat(DEV_A1A, { ...FULL, void_queue: { pending: 1, held_previous_pairing: 0, void_ids: ["v-1"] } }).expect(400);
+    expect(await rows(h.env().admin, DEV_A1A.id)).toEqual([]);
+  });
+
   it("RT-1312 F1: refuses a sale queue carrying sale ids (400) and stores nothing", async () => {
     if (h.skipped()) return;
     const queue = { pending: 1, dead_letter: 0, held_previous_pairing: 0, oldest_pending_at: null, sale_ids: ["s-1"] };
