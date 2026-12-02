@@ -13,6 +13,7 @@ import type {
   SaleQueueCounts,
   UnsettledQueueCounts,
 } from '../heartbeat-wire.js';
+import type { DeviceSeqWindow } from '../device-seq.js';
 
 /**
  * RT-1312 Phase 1 — when the till beats: at start, every 15 minutes, soon after
@@ -25,6 +26,8 @@ import type {
 const ACK2: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 2 };
 const ACK1: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 1 };
 const ACK4: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 4 };
+const ACK5: HeartbeatOutcome = { kind: 'acked', status: 200, posContractRevision: 5 };
+const REJECTED: HeartbeatOutcome = { kind: 'rejected', status: 400 };
 const TOKEN = 'secret-device-token';
 
 interface Beat {
@@ -49,6 +52,9 @@ function harness(opts: { outcomes?: HeartbeatOutcome[]; token?: string | null } 
   const readSaleQueue = vi.fn(() => queue);
   const readVoidQueue = vi.fn(() => voids);
   const readReturnQueue = vi.fn(() => returns);
+  let seqWindow: DeviceSeqWindow | null = { pairingFloor: 3, lastIssued: 7 };
+  const readDeviceSeq = vi.fn(() => seqWindow);
+  const deviceSeqGate = { open: vi.fn(), close: vi.fn() };
   const report = vi.fn((_token: string, body: DeviceHeartbeatReport) => {
     beats.push({ at: Date.now() - t0, body });
     return Promise.resolve(outcomes.shift() ?? fallback);
@@ -66,6 +72,8 @@ function harness(opts: { outcomes?: HeartbeatOutcome[]; token?: string | null } 
     readSaleQueue,
     readVoidQueue,
     readReturnQueue,
+    readDeviceSeq,
+    deviceSeqGate,
     client: { report },
     logger,
   };
@@ -86,6 +94,11 @@ function harness(opts: { outcomes?: HeartbeatOutcome[]; token?: string | null } 
       returns = next;
     },
     readVoidQueue,
+    readDeviceSeq,
+    deviceSeqGate,
+    setSeqWindow: (next: DeviceSeqWindow | null) => {
+      seqWindow = next;
+    },
     setFallback: (o: HeartbeatOutcome) => {
       fallback = o;
     },
@@ -182,6 +195,58 @@ describe('createHeartbeatScheduler', () => {
     await advance(HEARTBEAT_MIN_GAP_MS);
     expect(h.times()).toEqual([0, HEARTBEAT_MIN_GAP_MS, 2 * HEARTBEAT_MIN_GAP_MS]);
     expect(h.beats[2]?.body.void_queue).toEqual({ pending: 0, held_previous_pairing: 0 });
+    h.scheduler.stop();
+  });
+
+  it('RT-1636: never sends device_seq to a revision 4 Backend-Core, and closes a persisted gate', async () => {
+    const h = harness();
+    h.setFallback(ACK4);
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.beats[1]?.body).toHaveProperty('void_queue');
+    expect(h.beats.every((b) => !('device_seq' in b.body))).toBe(true);
+    expect(h.readDeviceSeq).not.toHaveBeenCalled();
+    expect(h.deviceSeqGate.open).not.toHaveBeenCalled();
+    // A gate a previous run persisted is closed by the first reply below revision 5 (restart
+    // against a downgraded Backend-Core), so no sale, void or return sends deviceSeq to it.
+    expect(h.deviceSeqGate.close).toHaveBeenCalled();
+    h.scheduler.stop();
+  });
+
+  it('RT-1636: a revision 5 reply opens the gate and the next beat reports the window', async () => {
+    const h = harness();
+    h.setFallback(ACK5);
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.deviceSeqGate.open).toHaveBeenCalled();
+    expect(h.times()).toEqual([0, HEARTBEAT_MIN_GAP_MS]);
+    expect(h.beats[1]?.body.device_seq).toEqual({ pairing_floor: 3, last_issued: 7 });
+    // A new event moves last_issued: the next poll after the cool-down reports it.
+    h.setSeqWindow({ pairingFloor: 3, lastIssued: 8 });
+    await advance(HEARTBEAT_MIN_GAP_MS + HEARTBEAT_POLL_MS);
+    expect(h.beats[2]?.body.device_seq).toEqual({ pairing_floor: 3, last_issued: 8 });
+    h.scheduler.stop();
+  });
+
+  it('RT-1636: a closed gate (no window) is reported as unknown (null)', async () => {
+    const h = harness();
+    h.setFallback(ACK5);
+    h.setSeqWindow(null);
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.beats[1]?.body).toHaveProperty('device_seq', null);
+    h.scheduler.stop();
+  });
+
+  it('RT-1636: a 400 closes the persisted gate; a throwing gate hook never stops the beat', async () => {
+    const h = harness({ outcomes: [ACK5, REJECTED] });
+    h.deviceSeqGate.open.mockImplementation(() => {
+      throw new Error('db busy');
+    });
+    h.scheduler.start();
+    await advance(HEARTBEAT_MIN_GAP_MS);
+    expect(h.deviceSeqGate.close).toHaveBeenCalledTimes(1);
+    expect(h.beats).toHaveLength(2);
     h.scheduler.stop();
   });
 

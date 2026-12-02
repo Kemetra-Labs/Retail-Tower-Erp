@@ -89,6 +89,12 @@ export interface SaleVoidSyncDeps {
   /** True once the domain is stopping (app shutdown). */
   readonly isStopped: () => boolean;
   readonly backoff?: BackoffPolicy;
+  /**
+   * RT-1636: the void's `deviceSeq` to send (`deviceSeqToSend`, decided once per void), or
+   * undefined when it is sent without one. Not wired = never sent. A throw holds the send (no attempt
+   * is recorded), so a due seq is never dropped by a failed read.
+   */
+  readonly deviceSeqFor?: (voidId: string) => number | undefined;
 }
 
 export interface SaleVoidSyncSummary {
@@ -181,6 +187,15 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
     tally.unresolved += 1;
   }
 
+  /** RT-1636: the void's decided `deviceSeq` (`seq` undefined when sent without one); null holds the row. */
+  function deviceSeqOf(voidId: string): { readonly seq: number | undefined } | null {
+    try {
+      return { seq: deps.deviceSeqFor?.(voidId) };
+    } catch {
+      return null;
+    }
+  }
+
   /** The sender must still be the row's requester, in the row's own scope, right before its POST. */
   function senderFor(entry: VoidEntry): VoidSender | null {
     const sender = deps.currentSender();
@@ -193,17 +208,18 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
     sender: VoidSender,
     entry: VoidEntry,
     saleRef: string,
+    deviceSeq: number | undefined,
   ): Promise<RecordVoidOutcome> {
     const request = { saleRef, idempotencyKey: entry.externalId };
     if (sender.via === 'device') {
       const token = deps.deviceToken === undefined ? null : await deps.deviceToken();
       return deps.client.recordVoidAsCashier(
-        { ...request, bodyJson: buildVoidBodyJson(entry, saleRef, 'device') },
+        { ...request, bodyJson: buildVoidBodyJson(entry, saleRef, 'device', deviceSeq) },
         token,
       );
     }
     return deps.client.recordVoid(
-      { ...request, bodyJson: buildVoidBodyJson(entry, saleRef) },
+      { ...request, bodyJson: buildVoidBodyJson(entry, saleRef, 'envelope', deviceSeq) },
       sender.envelope,
     );
   }
@@ -217,8 +233,13 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
       tally.unresolved += 1;
       return true;
     }
+    const numbered = deviceSeqOf(entry.voidId);
+    if (numbered === null) {
+      tally.unresolved += 1;
+      return true;
+    }
     deps.repo.recordAttempt({ voidId: entry.voidId, now: deps.now() });
-    const outcome = await sendUnder(sender, entry, saleRef);
+    const outcome = await sendUnder(sender, entry, saleRef, numbered.seq);
     // Stopped while the POST was in flight: touch nothing local (the DB may be
     // closed). The row stays as it was; the next start re-sends it.
     if (deps.isStopped()) return false;

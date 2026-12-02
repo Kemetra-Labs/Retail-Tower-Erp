@@ -3379,6 +3379,8 @@ export namespace PosDeviceHealth {
             DeviceHeartbeatReport: {
                 /** @description The installed POS version. Absent or `null` while the build has no release version (compliance is then `unknown`). The same value and bound as `X-POS-App-Version`. */
                 app_version?: components["schemas"]["AppVersion"] | null;
+                /** @description RT-1636: the till's per-device event sequence window at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 5. */
+                device_seq?: components["schemas"]["DeviceSeqReport"] | null;
                 /** @description A version downloaded and waiting for a safe point; `null` when none. */
                 pending_version?: components["schemas"]["AppVersion"] | null;
                 /** @description RT-1635: the till's unsettled return counts at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 4. */
@@ -3395,6 +3397,13 @@ export namespace PosDeviceHealth {
                 update_state?: components["schemas"]["UpdateState"] | null;
                 /** @description RT-1635: the till's unsettled void counts at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 4. */
                 void_queue?: components["schemas"]["UnsettledQueueReport"] | null;
+            };
+            /** @description RT-1636: a per-device event sequence value, bounded to the JSON safe-integer range like the DB CHECK. */
+            DeviceSeq: number;
+            /** @description RT-1636: every event of the current window carries a seq in (`pairing_floor`, `last_issued`]. `last_issued` is never below `pairing_floor`; equal means the till has issued nothing in this window. Numbers only; no sale, void or return id. */
+            DeviceSeqReport: {
+                last_issued: components["schemas"]["DeviceSeq"];
+                pairing_floor: components["schemas"]["DeviceSeq"];
             };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
             Error: {
@@ -6141,6 +6150,8 @@ export namespace PosSalesSales {
                  */
                 admissionCheckAt?: string;
                 currencyCode: components["schemas"]["CurrencyCode"];
+                /** @description OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event sequence number: strictly increasing, never reused. Recorded for the authenticated device once the event is settled; not part of the `payload_hash`; part of the idempotency fingerprint. Send it only once a heartbeat reply carried `pos_contract_revision` 5 or more. */
+                deviceSeq?: number;
                 /** @description POS-side sale identifier. Part of the `(tenant, sourceSystem, externalId)` dedup key (FR-050). Cross-tenant collisions isolated. */
                 externalId: string;
                 lines: components["schemas"]["CaptureSaleLine"][];
@@ -6349,6 +6360,8 @@ export namespace PosSalesSales {
                  * @description The device-side business day of the void (store-timezone calendar date); it must equal the sale businessDate, as on `recordVoid`. Optional in shape; a void without it is refused 422 `void_outside_business_day`.
                  */
                 businessDate?: string;
+                /** @description OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event sequence number: strictly increasing, never reused. Recorded for the authenticated device once the event is settled; not part of the `payload_hash`; part of the idempotency fingerprint. Send it only once a heartbeat reply carried `pos_contract_revision` 5 or more. */
+                deviceSeq?: number;
                 externalId: string;
                 /**
                  * Format: uuid
@@ -6408,6 +6421,8 @@ export namespace PosSalesSales {
             };
             /** @description A line-aware return (RT-14 D1). Names lines by `lineRef` and quantity only — no amounts: the server prices each line from the frozen sale line (see `recordReturn`). `returnedAt` / business date / tenant / store / actor resolve server-side and are rejected if body-supplied (FR-061). Auth: the operator-authorization envelope in `Authorization: Bearer <envelope>` (`operatorAuthorization`), re-verified live per request (G-4). */
             RecordReturnRequest: {
+                /** @description OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event sequence number: strictly increasing, never reused. Recorded for the authenticated device once the event is settled; not part of the `payload_hash`; part of the idempotency fingerprint. Send it only once a heartbeat reply carried `pos_contract_revision` 5 or more. */
+                deviceSeq?: number;
                 /** @description POS-side return identifier; with `sourceSystem`, the return's dedup key. */
                 externalId: string;
                 /** @description The lines returned. Each `lineRef` at most once per request. From the RP-3 runtime a line may carry a `reasonCode` and `reasonNote` (RT-1544). */
@@ -6427,6 +6442,8 @@ export namespace PosSalesSales {
                  * @description RT-530. The device-side business day of the void (store-timezone calendar date). It must equal the sale businessDate; a queued void carries the day it was captured, not the day it is sent. The server recording day stays `sale_voids.business_date`. Optional in shape; a void without it is refused 422 `void_outside_business_day`.
                  */
                 businessDate?: string;
+                /** @description OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event sequence number: strictly increasing, never reused. Recorded for the authenticated device once the event is settled; not part of the `payload_hash`; part of the idempotency fingerprint. Send it only once a heartbeat reply carried `pos_contract_revision` 5 or more. */
+                deviceSeq?: number;
                 externalId: string;
                 sourceSystem: string;
             };

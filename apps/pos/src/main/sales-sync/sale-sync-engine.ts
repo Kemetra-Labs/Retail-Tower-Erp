@@ -214,6 +214,12 @@ export interface SaleSyncEngineDeps {
    */
   onDependencyFailure?: () => void;
   /**
+   * RT-1636: the sale's `deviceSeq` to send (`deviceSeqToSend`, decided once per sale), or
+   * undefined when it is sent without one. Not wired = never sent. A throw holds the sale: it stays
+   * queued and is not sent this tick, so a due seq is never dropped by a failed read.
+   */
+  deviceSeqFor?: (saleId: string) => number | undefined;
+  /**
    * RT-1312 F17 (D2): true while the cashier's offline admission has not yet
    * been reconciled with Backend-Core (`offline-reconcile.ts`). Asked per
    * device-path sale; a held sale is skipped untouched (no POST, no state, no
@@ -429,6 +435,9 @@ export function createSaleSyncEngine(deps: SaleSyncEngineDeps): SaleSyncEngine {
       notify(() => deps.onDeadLetter?.(saleId, err.message));
       return null;
     }
+    const numbered = withDeviceSeq(payload, saleId);
+    if (numbered === null) return null;
+    payload = numbered;
     const result =
       credential.kind === 'device'
         ? await client.postSaleAsCashier(payload, credential.operatorUserId)
@@ -440,6 +449,17 @@ export function createSaleSyncEngine(deps: SaleSyncEngineDeps): SaleSyncEngine {
     if (leavesQueue(result)) deps.sellingUsers?.forget(saleId);
     if (credential.kind === 'device') noteDeviceAnswer(result);
     return result;
+  }
+
+  /** RT-1636: the payload with its decided `deviceSeq`; null holds the sale (the reader threw). */
+  function withDeviceSeq(payload: CaptureSalePayload, saleId: string): CaptureSalePayload | null {
+    let deviceSeq: number | undefined;
+    try {
+      deviceSeq = deps.deviceSeqFor?.(saleId);
+    } catch {
+      return null;
+    }
+    return deviceSeq === undefined ? payload : { ...payload, deviceSeq };
   }
 
   /** The sale is synced or dead-lettered (it will not be drained again). */

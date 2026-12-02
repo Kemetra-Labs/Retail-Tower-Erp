@@ -203,8 +203,23 @@ describe('the POS heartbeat body satisfies the pinned DeviceHeartbeatReport', ()
     expect(violations(REPORT, body, 'body')).toEqual([]);
   });
 
+  // RT-1636: the event-sequence window, gated on revision 5.
+  it.each([
+    ['a window', { pairingFloor: 3, lastIssued: 9 }],
+    ['an empty window', { pairingFloor: 4, lastIssued: 4 }],
+    ['no window (gate closed)', null],
+    ['an off-contract window', { pairingFloor: 9, lastIssued: 3 }],
+  ])('device_seq open: %s', (_name, deviceSeq) => {
+    const body = buildHeartbeatBody(
+      { ...FULL, deviceSeq },
+      { includeSaleQueue: true, includeVoidReturnQueues: true, includeDeviceSeq: true },
+    );
+    expect(Object.keys(body)).toContain('device_seq');
+    expect(violations(REPORT, body, 'body')).toEqual([]);
+  });
+
   it('names every self-reported property of the schema except the gated queues in every beat', () => {
-    const gated = ['sale_queue', 'void_queue', 'return_queue'];
+    const gated = ['sale_queue', 'void_queue', 'return_queue', 'device_seq'];
     const declared = Object.keys(REPORT['properties'] as object).filter((k) => !gated.includes(k));
     expect(Object.keys(buildHeartbeatBody(UNKNOWN, { includeSaleQueue: false })).sort()).toEqual(
       declared.sort(),

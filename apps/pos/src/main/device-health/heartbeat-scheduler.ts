@@ -22,6 +22,12 @@
  * later: sent only after a reply carried revision >= 4, a change in either
  * asks for a beat, and the gate opening asks for the next beat at once.
  *
+ * RT-1636: `device_seq` follows them at revision >= 5. A reply that opens that
+ * gate also opens the till's persisted sequence gate (`openDeviceSeqGate`, the
+ * floor is the high-water mark then, and every later such reply confirms it for
+ * this app run); a 400 or a reply below revision 5 closes it, so a later re-open
+ * starts a new floor.
+ *
  * Failures (decided rules):
  *   - 400: the body was refused and nothing stored. The cached revision is
  *     dropped (a Backend-Core that went back to an older build refuses the
@@ -35,10 +41,12 @@
  * The log line carries the outcome and the HTTP status only.
  */
 import type { HeartbeatClient, HeartbeatOutcome } from './heartbeat-client.js';
+import { DEVICE_SEQ_MIN_REVISION, type DeviceSeqWindow } from './device-seq.js';
 import {
   SALE_QUEUE_MIN_REVISION,
   VOID_RETURN_QUEUE_MIN_REVISION,
   buildHeartbeatBody,
+  deviceSeqKey,
   saleQueueKey,
   unsettledQueuesKey,
   type HeartbeatFacts,
@@ -60,12 +68,22 @@ export interface HeartbeatSchedulerDeps {
   /** `readSendableDeviceToken`: null unless paired and not revoked (then nothing is sent). */
   readonly readToken: () => Promise<string | null>;
   /** Everything but the queue, read at beat time. */
-  readonly readFacts: () => Omit<HeartbeatFacts, 'saleQueue' | 'voidQueue' | 'returnQueue'>;
+  readonly readFacts: () => Omit<
+    HeartbeatFacts,
+    'saleQueue' | 'voidQueue' | 'returnQueue' | 'deviceSeq'
+  >;
   /** The till's sale-queue counts (a local read); null or a throw = unknown. */
   readonly readSaleQueue: () => SaleQueueCounts | null;
   /** RT-1635: the till's unsettled void and return counts; null, a throw or not wired = unknown. */
   readonly readVoidQueue?: () => UnsettledQueueCounts | null;
   readonly readReturnQueue?: () => UnsettledQueueCounts | null;
+  /** RT-1636: the current pairing's sequence window; null, a throw or not wired = unknown. */
+  readonly readDeviceSeq?: () => DeviceSeqWindow | null;
+  /**
+   * RT-1636: the till's persisted sequence gate. `open` on a reply with revision >= 5,
+   * `close` on a 400. Not wired = no gate (nothing is persisted).
+   */
+  readonly deviceSeqGate?: { readonly open: () => void; readonly close: () => void };
   readonly client: Pick<HeartbeatClient, 'report'>;
   readonly logger: HeartbeatLogger;
   readonly now?: () => number;
@@ -97,6 +115,9 @@ interface Queues {
   readonly returns: UnsettledQueueCounts | null;
   /** True when the void and return gate (revision >= 4) was open at read time. */
   readonly withVoidReturn: boolean;
+  readonly deviceSeq: DeviceSeqWindow | null;
+  /** True when the device-sequence gate (revision >= 5) was open at read time (RT-1636). */
+  readonly withDeviceSeq: boolean;
 }
 
 /** A local read that never throws: a throw or a missing reader is unknown (null). */
@@ -112,7 +133,8 @@ function safely<T>(read: (() => T | null) | undefined): T | null {
 function keyOf(q: Queues): string | null {
   if (q.sale === null) return null;
   const vr = q.withVoidReturn ? unsettledQueuesKey(q.voids, q.returns) : '';
-  return `${saleQueueKey(q.sale)}|${vr}`;
+  const seq = q.withDeviceSeq ? deviceSeqKey(q.deviceSeq) : '';
+  return `${saleQueueKey(q.sale)}|${vr}|${seq}`;
 }
 
 function unref(timer: Timer): Timer {
@@ -121,6 +143,49 @@ function unref(timer: Timer): Timer {
 }
 
 const OUTCOME_LOG = 'device_heartbeat:reported';
+
+/** True when the last readable ack carries at least `min` (a gate is closed without an ack). */
+function revisionAtLeast(ack: LastHeartbeatAck | null, min: number): boolean {
+  return ack !== null && ack.posContractRevision >= min;
+}
+
+/** True when this reply opened a gate the previous one kept closed (the next beat goes at once). */
+function anyGateOpened(before: LastHeartbeatAck | null, after: LastHeartbeatAck): boolean {
+  return [SALE_QUEUE_MIN_REVISION, VOID_RETURN_QUEUE_MIN_REVISION, DEVICE_SEQ_MIN_REVISION].some(
+    (min) => !revisionAtLeast(before, min) && revisionAtLeast(after, min),
+  );
+}
+
+/** A gate hook is a local write; a throw must never abort the beat. */
+function gateHook(call: (() => void) | undefined): void {
+  try {
+    call?.();
+  } catch {
+    // The persisted gate stays as it was; the next reply tries again.
+  }
+}
+
+/** The beat body: the queues (and the RT-1636 window) only for the gates open at read time. */
+function heartbeatBodyFor(
+  facts: ReturnType<HeartbeatSchedulerDeps['readFacts']>,
+  includeSaleQueue: boolean,
+  queues: Queues | null,
+): ReturnType<typeof buildHeartbeatBody> {
+  return buildHeartbeatBody(
+    {
+      ...facts,
+      saleQueue: queues?.sale ?? null,
+      voidQueue: queues?.voids ?? null,
+      returnQueue: queues?.returns ?? null,
+      deviceSeq: queues?.deviceSeq ?? null,
+    },
+    {
+      includeSaleQueue,
+      includeVoidReturnQueues: queues?.withVoidReturn === true,
+      includeDeviceSeq: queues?.withDeviceSeq === true,
+    },
+  );
+}
 
 export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): HeartbeatScheduler {
   const now = deps.now ?? Date.now;
@@ -139,31 +204,35 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
   // Read through functions: an await can change them, which flow narrowing cannot see.
   const isStopped = (): boolean => stopped;
   const hasPending = (): boolean => pending;
-  const gateOpen = (): boolean =>
-    ack !== null && ack.posContractRevision >= SALE_QUEUE_MIN_REVISION;
-  const voidReturnGateOpen = (): boolean =>
-    ack !== null && ack.posContractRevision >= VOID_RETURN_QUEUE_MIN_REVISION;
+  const gateOpen = (): boolean => revisionAtLeast(ack, SALE_QUEUE_MIN_REVISION);
+  const voidReturnGateOpen = (): boolean => revisionAtLeast(ack, VOID_RETURN_QUEUE_MIN_REVISION);
+  const deviceSeqGateOpen = (): boolean => revisionAtLeast(ack, DEVICE_SEQ_MIN_REVISION);
 
   function readQueues(): Queues {
     const withVoidReturn = voidReturnGateOpen();
+    const withDeviceSeq = deviceSeqGateOpen();
     return {
       sale: safely(deps.readSaleQueue),
       voids: withVoidReturn ? safely(deps.readVoidQueue) : null,
       returns: withVoidReturn ? safely(deps.readReturnQueue) : null,
       withVoidReturn,
+      deviceSeq: withDeviceSeq ? safely(deps.readDeviceSeq) : null,
+      withDeviceSeq,
     };
   }
 
   function apply(outcome: HeartbeatOutcome, sent: Queues | null) {
     if (outcome.kind === 'acked') {
-      const wasOpen = gateOpen();
-      const vrWasOpen = voidReturnGateOpen();
+      const before = ack;
       ack = { posContractRevision: outcome.posContractRevision, receivedAt: now() };
       authRefused = false;
       const sentKey = sent === null ? null : keyOf(sent);
       if (sentKey !== null) reportedQueueKey = sentKey;
-      if ((!wasOpen && gateOpen()) || (!vrWasOpen && voidReturnGateOpen())) pending = true;
+      // A reply below revision 5 closes a gate a previous run persisted (a downgraded server).
+      gateHook(deviceSeqGateOpen() ? deps.deviceSeqGate?.open : deps.deviceSeqGate?.close);
+      if (anyGateOpened(before, ack)) pending = true;
     } else if (outcome.kind === 'rejected') {
+      gateHook(deps.deviceSeqGate?.close);
       ack = null;
       reportedQueueKey = null;
       authRefused = false;
@@ -193,15 +262,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
     }
     const includeSaleQueue = gateOpen();
     const queues = includeSaleQueue ? readQueues() : null;
-    const body = buildHeartbeatBody(
-      {
-        ...deps.readFacts(),
-        saleQueue: queues?.sale ?? null,
-        voidQueue: queues?.voids ?? null,
-        returnQueue: queues?.returns ?? null,
-      },
-      { includeSaleQueue, includeVoidReturnQueues: queues?.withVoidReturn === true },
-    );
+    const body = heartbeatBodyFor(deps.readFacts(), includeSaleQueue, queues);
     lastAttemptAt = now();
     let outcome: HeartbeatOutcome;
     try {

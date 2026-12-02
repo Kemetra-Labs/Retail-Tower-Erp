@@ -203,3 +203,35 @@ describe('isSending', () => {
     expect(dispatcher.isSending(returnId)).toBe(false);
   });
 });
+
+describe('RT-1636: deviceSeq on the return', () => {
+  it('a throwing seq reader holds the send: no attempt is recorded and nothing is posted', async () => {
+    const returnId = await lostReturn();
+    const before = entryOf(returnId);
+    const sentBefore = h.backend.returnCalls().length;
+    h.state.now = secondsAfterNow(30);
+    const dispatcher = standalone({
+      deviceSeqFor: () => {
+        throw new Error('db busy');
+      },
+    });
+
+    const out = await dispatcher.send(entryOf(returnId), 'resend', MANAGER_ACTOR);
+
+    expect(out).toMatchObject({ kind: 'deferred' });
+    expect(h.backend.returnCalls()).toHaveLength(sentBefore);
+    expect(entryOf(returnId).attemptCount).toBe(before.attemptCount);
+  });
+
+  it('a decided seq is appended to the frozen body on the resend', async () => {
+    const returnId = await lostReturn();
+    h.backend.onReturn = (call, backend) => backend.recordIdempotently(call);
+    h.state.now = secondsAfterNow(30);
+    const dispatcher = standalone({ deviceSeqFor: () => 4 });
+
+    await dispatcher.send(entryOf(returnId), 'resend', MANAGER_ACTOR);
+
+    const last = h.backend.returnCalls().at(-1);
+    expect(JSON.parse(String(last?.body))).toMatchObject({ deviceSeq: 4 });
+  });
+});

@@ -38,6 +38,11 @@ export interface RecordVoidWireBody {
    * credential on Backend-Core, so an envelope body never carries it.
    */
   operatorUserId?: string;
+  /**
+   * RT-1636: the till's event sequence number for this void, appended last. Whether it is sent is
+   * decided once, on the first send (`deviceSeqToSend`), so every retry carries the same bytes.
+   */
+  deviceSeq?: number;
 }
 
 /** Which credential carries the void: the requester's envelope, or the device bearer (cashier). */
@@ -48,6 +53,7 @@ export function buildVoidBody(
   entry: VoidEntry,
   saleRef: string,
   path: VoidCredentialPath = 'envelope',
+  deviceSeq?: number,
 ): RecordVoidWireBody {
   const body: RecordVoidWireBody = {
     sourceSystem: SOURCE_SYSTEM,
@@ -66,6 +72,7 @@ export function buildVoidBody(
   };
   // Appended last: the envelope bytes are unchanged and the device bytes differ only by this key.
   if (path === 'device') body.operatorUserId = entry.requesterUserId;
+  if (deviceSeq !== undefined) body.deviceSeq = deviceSeq;
   return body;
 }
 
@@ -74,6 +81,7 @@ export function buildVoidBodyJson(
   entry: VoidEntry,
   saleRef: string,
   path: VoidCredentialPath = 'envelope',
+  deviceSeq?: number,
 ): string {
-  return JSON.stringify(buildVoidBody(entry, saleRef, path));
+  return JSON.stringify(buildVoidBody(entry, saleRef, path, deviceSeq));
 }

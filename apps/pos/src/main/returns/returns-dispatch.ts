@@ -144,6 +144,29 @@ export interface ReturnsDispatchDeps {
   readonly transaction: <T>(fn: () => T) => T;
   readonly now: () => string;
   readonly logger: ReturnsDispatchLogger;
+  /**
+   * RT-1636: the return's `deviceSeq` to send (`deviceSeqToSend`, decided once per return), or
+   * undefined when it is sent without one. Not wired = never sent. A throw holds the send (no attempt
+   * is recorded), so a due seq is never dropped by a failed read.
+   */
+  readonly deviceSeqFor?: (entry: JournalEntry) => number | undefined;
+}
+
+/**
+ * RT-1636: the frozen request body with `deviceSeq` appended as its last key, or the body unchanged
+ * when none is due or the body is not a JSON object. The append is deterministic, so every resend of
+ * one return carries the same bytes (the idempotency fingerprint covers the raw body).
+ */
+export function withDeviceSeqJson(bodyJson: string, deviceSeq: number | undefined): string {
+  if (deviceSeq === undefined) return bodyJson;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyJson);
+  } catch {
+    return bodyJson;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return bodyJson;
+  return JSON.stringify({ ...(parsed as Record<string, unknown>), deviceSeq });
 }
 
 /** What the current journal row says, for a send that changed nothing. */
@@ -228,6 +251,15 @@ class JournaledReturnsDispatcher implements JournaledDispatcher {
     return promise;
   }
 
+  /** RT-1636: the return's decided `deviceSeq` (`seq` undefined when sent without one); null holds it. */
+  private deviceSeqOf(entry: JournalEntry): { readonly seq: number | undefined } | null {
+    try {
+      return { seq: this.deps.deviceSeqFor?.(entry) };
+    } catch {
+      return null;
+    }
+  }
+
   private async sendOnce(send: SendRequest): Promise<DispatchOutcome> {
     const { entry, op } = send;
     if (this.deps.isStopped()) return { kind: 'deferred', entry };
@@ -244,6 +276,12 @@ class JournaledReturnsDispatcher implements JournaledDispatcher {
       this.deps.logger.warn({ return_id: entry.returnId }, 'returns:send_deferred_unauthorized');
       return { kind: 'deferred', entry: current };
     }
+    // RT-1636: a send whose seq cannot be decided safely is held, never sent unnumbered.
+    const numbered = this.deviceSeqOf(entry);
+    if (numbered === null) {
+      this.deps.logger.warn({ return_id: entry.returnId }, 'returns:send_deferred_device_seq');
+      return { kind: 'deferred', entry: current };
+    }
     const attempted = current.attemptCount > 0;
     const attemptAt = this.deps.now();
     this.deps.repo.recordAttempt({ returnId: entry.returnId, now: attemptAt });
@@ -255,7 +293,7 @@ class JournaledReturnsDispatcher implements JournaledDispatcher {
     const outcome = await this.deps.client.recordReturn(
       {
         saleRef: entry.serverSaleRef,
-        bodyJson: entry.requestBodyJson,
+        bodyJson: withDeviceSeqJson(entry.requestBodyJson, numbered.seq),
         idempotencyKey: entry.externalId,
         // P1: a send that may follow an earlier one never turns a pre-replay
         // 401/403/404 into a terminal refusal (the return may be recorded).
