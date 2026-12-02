@@ -18,13 +18,18 @@
  *     return another shift has already claimed;
  *   - refund refs resolve only within the tenant and store, with the
  *     currency, the cash-refund flag and the claiming shift;
- *   - the open's business date is the store-local day of `openedAt`.
+ *   - the open's business date is the store-local day of `openedAt`;
+ *   - RT-1624 (RT-1545 F-3): catalog's `SHIFT_REFUND_SETTLEMENTS` adapter
+ *     (`readShiftRefundSettlements`) counts only `settled` executions bound
+ *     to THIS shift, within the tenant and store (RLS), with credit-sale and
+ *     zero-total returns marked.
  */
 import { createHash, randomUUID } from "node:crypto";
 
 import { runWithTenantContext } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
+import { readShiftRefundSettlements } from "../../src/catalog/sales/shift-refund-settlements";
 import type { DeviceScope } from "../../src/pos-cashier-admissions/device-scope";
 import {
   RefundRefAlreadyClaimedError,
@@ -545,6 +550,151 @@ describe("readRefundRefs", () => {
       repo.readRefundRefs(c, { tenantId: TENANT_B, storeId: STORE_A1 }, [RET_CASH]),
     );
     expect(rows).toEqual([]);
+  });
+});
+
+describe("readShiftRefundSettlements, the SHIFT_REFUND_SETTLEMENTS adapter (RT-1624)", () => {
+  const SHIFT_X = "0a000000-0000-7000-8000-0000017a1624";
+  const SHIFT_Y = "0a000000-0000-7000-8000-0000017a1625";
+  const RET_SETTLED = "0a000000-0000-7000-8000-0000017aef01";
+  const RET_PARTIAL = "0a000000-0000-7000-8000-0000017aef02";
+  const RET_ON_OTHER_SHIFT = "0a000000-0000-7000-8000-0000017aef03";
+  const RET_ZERO = "0a000000-0000-7000-8000-0000017aef04";
+  const RET_CREDIT = "0a000000-0000-7000-8000-0000017aef05";
+  const RET_NOT_SETTLED_OUTCOME = "0a000000-0000-7000-8000-0000017aef06";
+  const RET_NO_EXECUTION = "0a000000-0000-7000-8000-0000017aef07";
+  const PAYER_A = "0a000000-0000-7000-8000-0000017a9a01";
+  const inA1 = { tenantId: TENANT_A, storeId: STORE_A1 };
+
+  /** An EGP return of SALE_A1 with `total` and one allocated cash tender per amount. */
+  async function seedAllocatedReturn(spec: { returnId: string; seq: number; total: string; tenders: string[] }): Promise<void> {
+    await pg().admin.query(
+      `INSERT INTO sale_returns
+         (id, sale_id, tenant_id, store_id, return_seq, business_date, currency_code, return_total,
+          source_system, external_id, payload_hash, created_by)
+       VALUES ($1, $2, $3, $4, $5, '2026-10-05', 'EGP', $6::numeric, 'pos', $7, $8, $9)`,
+      [spec.returnId, SALE_A1, TENANT_A, STORE_A1, spec.seq, spec.total, `return-${spec.returnId}`, "c".repeat(64), USER_A],
+    );
+    for (const [ordinal, amount] of spec.tenders.entries()) {
+      await pg().admin.query(
+        `INSERT INTO sale_return_tenders (return_id, tenant_id, store_id, ordinal, method, amount, allocation_ref)
+         VALUES ($1, $2, $3, $4, 'cash', $5::numeric, gen_random_uuid())`,
+        [spec.returnId, TENANT_A, STORE_A1, ordinal, amount],
+      );
+    }
+  }
+
+  /** One execution of `returnId`'s first allocation, bound to `shiftRef`. */
+  async function seedExecution(e: { returnId: string; shiftRef: string; amount: string; outcome?: string }): Promise<void> {
+    await pg().admin.query(
+      `INSERT INTO refund_executions
+         (execution_ref, return_id, allocation_id, sale_id, tenant_id, store_id, allocation_ref, amount,
+          outcome, evidence_method, paid_at, shift_ref, source_system, external_id, payload_hash, created_by)
+       SELECT gen_random_uuid(), r.id, a.id, r.sale_id, r.tenant_id, r.store_id, a.allocation_ref, $3::numeric,
+              $4, 'drawer', '2026-10-05T12:00:00Z', $2, 'pos', gen_random_uuid()::text, $5, r.created_by
+         FROM sale_returns r
+         JOIN sale_return_tenders a ON a.return_id = r.id AND a.ordinal = 0
+        WHERE r.id = $1`,
+      [e.returnId, e.shiftRef, e.amount, e.outcome ?? "settled", "d".repeat(64)],
+    );
+  }
+
+  beforeAll(async () => {
+    if (skip()) return;
+    await seedAllocatedReturn({ returnId: RET_SETTLED, seq: 11, total: "25", tenders: ["25"] });
+    await seedExecution({ returnId: RET_SETTLED, shiftRef: SHIFT_X, amount: "10.1234" });
+    await seedExecution({ returnId: RET_SETTLED, shiftRef: SHIFT_X, amount: "14.8766" });
+    await seedAllocatedReturn({ returnId: RET_PARTIAL, seq: 12, total: "25", tenders: ["25"] });
+    await seedExecution({ returnId: RET_PARTIAL, shiftRef: SHIFT_X, amount: "10" });
+    await seedAllocatedReturn({ returnId: RET_ON_OTHER_SHIFT, seq: 13, total: "25", tenders: ["25"] });
+    await seedExecution({ returnId: RET_ON_OTHER_SHIFT, shiftRef: SHIFT_Y, amount: "25" });
+    await seedAllocatedReturn({ returnId: RET_ZERO, seq: 14, total: "0", tenders: [] });
+    await seedAllocatedReturn({ returnId: RET_CREDIT, seq: 15, total: "40", tenders: ["30.5", "9.5"] });
+    await seedAllocatedReturn({ returnId: RET_NO_EXECUTION, seq: 17, total: "25", tenders: ["25"] });
+    await pg().admin.query(
+      `INSERT INTO payer_account (id, tenant_id, store_id, category, display_name, external_ref, status)
+       VALUES ($1, $2, $3, 'corporate', 'RT-1624 corp', 'CUST-1624', 'active')`,
+      [PAYER_A, TENANT_A, STORE_A1],
+    );
+    await pg().admin.query(
+      `INSERT INTO sale_credit_reversals
+         (tenant_id, store_id, sale_id, kind, return_id, source_system, external_id, payload_hash,
+          business_date, currency_code, reversal_total, refundable_amount, adjustment_amount, payer_id,
+          actor_user_id, actor_role, reason)
+       VALUES ($1, $2, $3, 'return', $4, 'pos', 'credit-1624', $5, '2026-10-05', 'EGP', 40, 40, 0, $6,
+               $7, 'store_manager', 'RT-1624 credit return')`,
+      [TENANT_A, STORE_A1, SALE_A1, RET_CREDIT, "e".repeat(64), PAYER_A, MANAGER_A],
+    );
+    // A post-pilot outcome the 0067 CHECK does not admit yet: the CHECK is dropped
+    // and re-added NOT VALID only to prove the read counts `settled` executions alone.
+    await seedAllocatedReturn({ returnId: RET_NOT_SETTLED_OUTCOME, seq: 16, total: "25", tenders: ["25"] });
+    await pg().admin.query(`ALTER TABLE refund_executions DROP CONSTRAINT refund_executions_outcome_valid`);
+    await seedExecution({ returnId: RET_NOT_SETTLED_OUTCOME, shiftRef: SHIFT_X, amount: "25", outcome: "requested" });
+    await pg().admin.query(
+      `ALTER TABLE refund_executions ADD CONSTRAINT refund_executions_outcome_valid CHECK (outcome IN ('settled')) NOT VALID`,
+    );
+  });
+
+  it("counts only settled executions bound to this shift, in exact numeric text", async () => {
+    if (skip()) return;
+    const refs = [
+      RET_SETTLED,
+      RET_PARTIAL,
+      RET_ON_OTHER_SHIFT,
+      RET_ZERO,
+      RET_CREDIT,
+      RET_NOT_SETTLED_OUTCOME,
+      RET_NO_EXECUTION,
+      RET_OTHER_STORE,
+      RET_OTHER_TENANT,
+      randomUUID(),
+    ];
+    const rows = await inTenant(IN_A, (c) => readShiftRefundSettlements(c, { ...inA1, shiftId: SHIFT_X }, refs));
+    const byId = new Map(rows.map((r) => [r.returnId, r]));
+    expect([...byId.keys()].sort()).toEqual(
+      [RET_SETTLED, RET_PARTIAL, RET_ON_OTHER_SHIFT, RET_ZERO, RET_CREDIT, RET_NOT_SETTLED_OUTCOME, RET_NO_EXECUTION].sort(),
+    );
+    expect(byId.get(RET_SETTLED)).toEqual({
+      returnId: RET_SETTLED,
+      creditSale: false,
+      zeroTotal: false,
+      settledInShift: true,
+      settledAmount: "25.0000",
+      cashTenderAmount: "25.0000",
+    });
+    expect(byId.get(RET_PARTIAL)).toMatchObject({ settledInShift: false, settledAmount: "10.0000" });
+    expect(byId.get(RET_ON_OTHER_SHIFT)).toMatchObject({ settledInShift: false, settledAmount: "0.0000" });
+    expect(byId.get(RET_NOT_SETTLED_OUTCOME)).toMatchObject({ settledInShift: false, settledAmount: "0.0000" });
+    expect(byId.get(RET_NO_EXECUTION)).toMatchObject({ creditSale: false, settledInShift: false, settledAmount: "0.0000" });
+    expect(byId.get(RET_ZERO)).toMatchObject({ zeroTotal: true, creditSale: false, cashTenderAmount: "0.0000" });
+    expect(byId.get(RET_CREDIT)).toMatchObject({ creditSale: true, settledInShift: false, cashTenderAmount: "40.0000" });
+  });
+
+  it("another shift sees its own execution and not this shift's", async () => {
+    if (skip()) return;
+    const rows = await inTenant(IN_A, (c) =>
+      readShiftRefundSettlements(c, { ...inA1, shiftId: SHIFT_Y }, [RET_SETTLED, RET_ON_OTHER_SHIFT]),
+    );
+    const byId = new Map(rows.map((r) => [r.returnId, r]));
+    expect(byId.get(RET_ON_OTHER_SHIFT)).toMatchObject({ settledInShift: true, settledAmount: "25.0000" });
+    expect(byId.get(RET_SETTLED)).toMatchObject({ settledInShift: false, settledAmount: "0.0000" });
+  });
+
+  it("returns nothing for an empty list", async () => {
+    if (skip()) return;
+    expect(await inTenant(IN_A, (c) => readShiftRefundSettlements(c, { ...inA1, shiftId: SHIFT_X }, []))).toEqual([]);
+  });
+
+  it("sees no return of another store, nor of another tenant even with its ids (RLS)", async () => {
+    if (skip()) return;
+    const otherStore = await inTenant(IN_A, (c) =>
+      readShiftRefundSettlements(c, { tenantId: TENANT_A, storeId: STORE_A2, shiftId: SHIFT_X }, [RET_SETTLED, RET_CREDIT]),
+    );
+    expect(otherStore).toEqual([]);
+    const otherTenant = await inTenant(IN_B, (c) =>
+      readShiftRefundSettlements(c, { tenantId: TENANT_B, storeId: STORE_A1, shiftId: SHIFT_X }, [RET_SETTLED, RET_CREDIT]),
+    );
+    expect(otherTenant).toEqual([]);
   });
 });
 

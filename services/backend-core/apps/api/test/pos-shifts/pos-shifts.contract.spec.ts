@@ -63,7 +63,12 @@
  * terminal makes the drawer live for both `GET /shifts/stuck` and the
  * `forceCloseShift` Eligibility; the refusal reuses 409 `shift_not_stuck` in
  * the same order, replay first. No operation, status, code or schema
- * changes; the last describe block.
+ * changes.
+ *
+ * RT-1624 (1.7.0-draft, `[GATED: contract]`, RT-1545 Option B, owner decision
+ * RT-1545 comment 19193): description text only. The RT-490 "OPEN for F-3"
+ * cutover is decided (no legacy or pre-allocation exemption) and the F-3
+ * runtime flag is named; the last describe block.
  */
 import "reflect-metadata";
 
@@ -406,9 +411,9 @@ const VALID_CLOSE = {
 // 1. Document, version, and the unchanged stuck-shift surface
 // ===========================================================================
 describe("pos-shifts — document and version", () => {
-  it("is an OpenAPI 3.1 document at version 1.6.0-draft (RT-592; RT-811 was 1.5.0-draft)", () => {
+  it("is an OpenAPI 3.1 document at version 1.7.0-draft (RT-1624; RT-592 was 1.6.0-draft)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.6.0-draft");
+    expect(doc.info?.version).toBe("1.7.0-draft");
   });
 
   it("carries an RT-384 version note: additive, [GATED], AD-CASH-001", () => {
@@ -1380,7 +1385,9 @@ describe("pos-shifts — RT-490 refund cross-check on close (1.3.0-draft)", () =
   it("carries an RT-490 note citing the [GATED] owner authorization and R-9, enforced from F-3", () => {
     expect(info()).toContain("RT-490 (1.3.0-draft; [GATED] owner authorization Jira RT-490 comment 13211, 2026-10-21; RT-271 R-9");
     expect(info()).toContain("F-3 enforces the rule only after that. Until F-3 the close behaves as in 1.2.0-draft.");
-    expect(info()).toContain("OPEN for F-3");
+    // RT-1624: the F-3 cutover is decided; the RT-490 note no longer leaves it open.
+    expect(info()).not.toContain("This version does not decide it");
+    expect(info()).toContain("CUTOVER (RT-1545 Option B \"Clean-Slate Strict Cutover\"");
   });
 
   it("states the R-9 rule normatively: a settled cash execution in this shift per ref, and the total equal to their sum", () => {
@@ -1802,5 +1809,50 @@ describe("pos-shifts — RT-592 policy_revision_stale_at_receipt (1.6.0-draft)",
     };
     expect(validator("RecordedFrozenPolicy")(recorded)).toBe(true);
     expect(validator("RecordedFrozenPolicy")({ ...recorded, policyFlags: ["policy_revision_stale"] })).toBe(false);
+  });
+});
+
+// ===========================================================================
+// RT-1624 — RT-1545 F-3 cutover: Option B, behind a deployment flag (1.7.0-draft)
+// ===========================================================================
+describe("pos-shifts — RT-1624 F-3 cutover, Option B strict, behind a flag (1.7.0-draft)", () => {
+  const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
+  const expectAll = (text: string, parts: readonly string[]): void => {
+    expect(parts.filter((part) => !text.includes(part))).toEqual([]);
+  };
+
+  it("carries an RT-1624 note: owner decision, description text only, the flag and the F-5 precondition", () => {
+    expectAll(flat(doc.info?.description), [
+      "RT-1624 (1.7.0-draft; [GATED: contract] owner decision 2026-11-28, Jira RT-1545 comment 19193; RT-1545 F-3): description text only",
+      "no legacy or pre-allocation exemption",
+      "`POS_SHIFT_REFUND_CROSSCHECK_ENABLED`, off by default and read per request",
+      "never answers `refund_ref_unsettled` or `cash_refunds_total_mismatch`",
+      "Turn it on only after the POS F-5 close ordering (RT-1623) is on every till",
+      "No operation, status, `error.code`, request field, schema or required property changes",
+    ]);
+  });
+
+  it("closeShift states the cutover rule and the flag, credit-sale and zero-total treatment unchanged", () => {
+    const text = flat(op(CLOSE).description);
+    expectAll(text, [
+      "CUTOVER (RT-1545 Option B, RT-1624): no legacy or pre-allocation exemption",
+      "sent without `allocationRef`) is 422 `refund_ref_unsettled`",
+      "only while the deployment flag `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` is on (off by default)",
+      "after the POS F-5 close ordering (RT-1623) is on every till",
+      "A zero-total return owes nothing, has no execution and is exempt",
+      "plus the recorded cash refund tenders of the claimed credit-sale returns",
+    ]);
+  });
+
+  it("adds no error code: the close 422 still names exactly the five codes", () => {
+    const text = flat(response(CLOSE, "422").description);
+    const codes = [...text.matchAll(/`([a-z_]+)`/g)].map((m) => m[1] ?? "").filter((c) => c.includes("_"));
+    expect([...new Set(codes)].sort()).toEqual([
+      "cash_refunds_total_mismatch",
+      "currency_mismatch",
+      "refund_ref_invalid",
+      "refund_ref_unsettled",
+      "shift_cashup_inconsistent",
+    ]);
   });
 });

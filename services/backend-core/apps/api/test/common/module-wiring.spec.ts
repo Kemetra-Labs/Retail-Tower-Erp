@@ -21,6 +21,7 @@ import { Test } from "@nestjs/testing";
 
 import { PG_POOL } from "../../src/database";
 import { PosShiftsModule } from "../../src/pos-shifts/pos-shifts.module";
+import { ShiftRefundSettlementsModule } from "../../src/catalog/sales/shift-refund-settlements.module";
 import { PosAuditEventsModule } from "../../src/pos-audit-events/pos-audit-events.module";
 import { PosOperatorsModule } from "../../src/pos-operators/pos-operators.module";
 
@@ -48,7 +49,7 @@ describe("module wiring — LOG_LEVEL unset (covers ?? right branch)", () => {
 
   it("PosShiftsModule compiles with mocked PG_POOL (covers factory fns)", async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [PosShiftsModule],
+      imports: [PosShiftsModule, ShiftRefundSettlementsModule],
     })
       .overrideProvider(PG_POOL)
       .useValue(fakePool)
@@ -105,7 +106,7 @@ describe("module wiring — LOG_LEVEL set (covers ?? left branch)", () => {
 
   it("PosShiftsModule logger uses LOG_LEVEL when set", async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [PosShiftsModule],
+      imports: [PosShiftsModule, ShiftRefundSettlementsModule],
     })
       .overrideProvider(PG_POOL)
       .useValue(fakePool)
@@ -167,7 +168,7 @@ describe("module wiring — IDENTITY_PROVIDER=descope (RT-791)", () => {
     ["PosAuditEventsModule", PosAuditEventsModule],
     ["PosOperatorsModule", PosOperatorsModule],
   ])("%s compiles with the Descope provider selected", async (_name, mod) => {
-    const moduleRef = await Test.createTestingModule({ imports: [mod] })
+    const moduleRef = await Test.createTestingModule({ imports: [mod, ShiftRefundSettlementsModule] })
       .overrideProvider(PG_POOL)
       .useValue(fakePool)
       .compile();

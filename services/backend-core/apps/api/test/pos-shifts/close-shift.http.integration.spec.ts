@@ -362,6 +362,103 @@ describe("closeShift — refund refs (RT-17 10929 P3-6)", () => {
   });
 });
 
+describe("closeShift — RT-1624 refund cross-check (RT-1545 F-3, Option B, behind the flag)", () => {
+  const FLAG = "POS_SHIFT_REFUND_CROSSCHECK_ENABLED";
+  afterEach(() => {
+    delete process.env[FLAG];
+  });
+
+  /** A close claiming `refs` with `cashRefundsTotal` = `total` (whole EGP), its arithmetic kept consistent. */
+  function refundClose(refs: string[], total: number): Record<string, unknown> {
+    const expected = 500 + 2450 - total - 120;
+    return closeBody({
+      cashRefundReturnRefs: refs,
+      cashRefundsTotal: `${total}.00`,
+      expectedCash: `${expected}.00`,
+      variance: `${2750 - expected}.00`,
+    });
+  }
+
+  /** Allocates `returnId`'s cash tender and records one settled execution of `amount` bound to `shiftRef`. */
+  async function settle(returnId: string, shiftRef: string, amount: string): Promise<void> {
+    await admin().query(
+      `UPDATE sale_return_tenders SET allocation_ref = gen_random_uuid()
+        WHERE return_id = $1 AND allocation_ref IS NULL`,
+      [returnId],
+    );
+    await admin().query(
+      `INSERT INTO refund_executions
+         (execution_ref, return_id, allocation_id, sale_id, tenant_id, store_id, allocation_ref, amount,
+          outcome, evidence_method, paid_at, shift_ref, source_system, external_id, payload_hash, created_by)
+       SELECT gen_random_uuid(), r.id, a.id, r.sale_id, r.tenant_id, r.store_id, a.allocation_ref, $3::numeric,
+              'settled', 'drawer', now(), $2, 'pos', gen_random_uuid()::text, $4, r.created_by
+         FROM sale_returns r JOIN sale_return_tenders a ON a.return_id = r.id
+        WHERE r.id = $1`,
+      [returnId, shiftRef, amount, "d".repeat(64)],
+    );
+  }
+
+  it("flag on: a return fully settled in this shift and the matching total → 201", async () => {
+    if (skipped()) return;
+    process.env[FLAG] = "true";
+    const ref = await seedReturn({ at: DEV_A1 });
+    const shiftId = await openOn(DEV_A1);
+    await settle(ref, shiftId, "25");
+    const res = await closeFrom(DEV_A1, shiftId, refundClose([ref], 25));
+    expect([res.status, res.body.close?.cashRefundsTotal]).toEqual([201, "25.00"]);
+  });
+
+  it.each([
+    ["no execution", async (_shiftId: string, _ref: string) => undefined],
+    ["its execution bound to another shift", async (_shiftId: string, ref: string) => settle(ref, randomUUID(), "25")],
+    ["a partial execution in this shift", async (shiftId: string, ref: string) => settle(ref, shiftId, "10")],
+  ])("flag on: a return with %s is 422 refund_ref_unsettled, recording nothing", async (_label, arrange) => {
+    if (skipped()) return;
+    process.env[FLAG] = "true";
+    const ref = await seedReturn({ at: DEV_A1 });
+    const shiftId = await openOn(DEV_A1);
+    await arrange(shiftId, ref);
+    expectError(await closeFrom(DEV_A1, shiftId, refundClose([ref], 25)), { status: 422, code: "refund_ref_unsettled" });
+    expect(await stateOf(shiftId)).toEqual(STILL_OPEN);
+  });
+
+  it("flag on: a total other than the settled executions is 422 cash_refunds_total_mismatch, recording nothing", async () => {
+    if (skipped()) return;
+    process.env[FLAG] = "true";
+    const ref = await seedReturn({ at: DEV_A1 });
+    const shiftId = await openOn(DEV_A1);
+    await settle(ref, shiftId, "25");
+    expectError(await closeFrom(DEV_A1, shiftId, refundClose([ref], 20)), { status: 422, code: "cash_refunds_total_mismatch" });
+    expectError(await closeFrom(DEV_A1, shiftId, refundClose([], 25)), { status: 422, code: "cash_refunds_total_mismatch" });
+    expect(await stateOf(shiftId)).toEqual(STILL_OPEN);
+  });
+
+  it("flag on: an invalid ref outranks an unsettled one (422 refund_ref_invalid)", async () => {
+    if (skipped()) return;
+    process.env[FLAG] = "true";
+    const shiftId = await openOn(DEV_A1);
+    const refs = [await seedReturn({ at: DEV_A1 }), await seedReturn({ at: DEV_A2 })];
+    expectError(await closeFrom(DEV_A1, shiftId, refundClose(refs, 50)), { status: 422, code: "refund_ref_invalid" });
+  });
+
+  it("flag off (the default): an unsettled return and any total close as before (201)", async () => {
+    if (skipped()) return;
+    const ref = await seedReturn({ at: DEV_A1 });
+    const shiftId = await openOn(DEV_A1);
+    expect((await closeFrom(DEV_A1, shiftId, refundClose([ref], 25))).status).toBe(201);
+  });
+
+  it("a close recorded with the flag off replays (200) with the flag on: never re-checked", async () => {
+    if (skipped()) return;
+    const ref = await seedReturn({ at: DEV_A1 });
+    const shiftId = await openOn(DEV_A1);
+    const body = refundClose([ref], 25);
+    expect((await closeFrom(DEV_A1, shiftId, body)).status).toBe(201);
+    process.env[FLAG] = "true";
+    expectReplay(await closeFrom(DEV_A1, shiftId, body));
+  });
+});
+
 describe("closeShift — variance approval (recorded; the role never blocks)", () => {
   it.each([
     ["a manager", MANAGER.id],

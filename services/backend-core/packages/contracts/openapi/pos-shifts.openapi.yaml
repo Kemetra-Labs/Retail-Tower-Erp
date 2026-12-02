@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Shifts API
-  version: "1.6.0-draft"
+  version: "1.7.0-draft"
   description: >
     POS-Pulse 004 Backend shift-lifecycle surface. Wave 4.1b (stuck-shift
     discovery).
@@ -156,11 +156,16 @@ info:
     values to the existing 422 and is NOT additive in behaviour once F-3
     enforces it. ROLLOUT ORDER: the F-2 runtime records executions; the POS
     reports them (F-5) and holds a shift's close until that shift's
-    executions are acknowledged; F-3 enforces the rule only after that. Until F-3 the close behaves as in 1.2.0-draft. OPEN for F-3:
-    a return paid out before the POS reported executions has none, and so
-    has a non-zero return sent without `allocationRef` (a till that
-    predates F-5), so a close that claims either could never pass; F-3
-    defines that cutover. This version does not decide it.
+    executions are acknowledged; F-3 enforces the rule only after that. Until F-3 the close behaves as in 1.2.0-draft. CUTOVER
+    (RT-1545 Option B "Clean-Slate Strict Cutover", owner decision
+    2026-11-28, RT-1545 comment 19193; see RT-1624, 1.7.0-draft): there is
+    no legacy or pre-allocation exemption. A claimed non-zero `recordReturn`
+    return with no settled execution in this shift, including one paid out
+    before the POS reported executions or sent without `allocationRef`, is
+    422 `refund_ref_unsettled`. A credit-sale return counts at its cash
+    refund tenders and a zero-total return at 0, as in the rule above. The
+    first pilot store opens on a fresh Day-0 shift (RT-1128), so no such
+    return is claimed there.
 
 
     RT-742 (1.4.0-draft; [GATED] owner authorization 2026-10-21; RT-554
@@ -219,6 +224,20 @@ info:
     No operation, status, `error.code`, request field or required property
     changes. A client that validates `policyFlags` against a closed list must
     add the value.
+
+
+    RT-1624 (1.7.0-draft; [GATED: contract] owner decision 2026-11-28, Jira
+    RT-1545 comment 19193; RT-1545 F-3): description text only. It closes
+    the RT-490 "OPEN for F-3" question with Option B, the clean-slate strict
+    cutover: no legacy or pre-allocation exemption (see the RT-490 note,
+    CUTOVER, and `closeShift`, Refund cross-check). **Runtime status:** the
+    F-3 cross-check ships with RT-1624 behind the deployment flag
+    `POS_SHIFT_REFUND_CROSSCHECK_ENABLED`, off by default and read per
+    request. While it is off, `closeShift` behaves as in 1.2.0-draft and
+    never answers `refund_ref_unsettled` or `cash_refunds_total_mismatch`.
+    Turn it on only after the POS F-5 close ordering (RT-1623) is on every
+    till. No operation, status, `error.code`, request field, schema or
+    required property changes.
 servers:
   - url: https://api.example.com
 tags:
@@ -647,6 +666,14 @@ paths:
         the executions disagree, and the POS dead-letters the close for
         repair instead of retrying it. A replay of a close recorded before
         F-3 is never re-checked.
+        CUTOVER (RT-1545 Option B, RT-1624): no legacy or pre-allocation
+        exemption. A claimed non-zero `recordReturn` return with no settled
+        execution in this shift (paid out before the POS reported
+        executions, or sent without `allocationRef`) is 422
+        `refund_ref_unsettled`. The server enforces this rule only while the
+        deployment flag `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` is on (off by
+        default); it is turned on only after the POS F-5 close ordering
+        (RT-1623) is on every till. While it is off, neither 422 is answered.
 
 
         **Forced close.** `closeKind: forced` closes a shift the cashier could
