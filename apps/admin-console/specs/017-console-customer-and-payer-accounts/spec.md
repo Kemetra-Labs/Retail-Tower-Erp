@@ -338,7 +338,8 @@ follows the opaque cursor with no client-invented filters hitting the server.
 
 - **Payer Account** — who is responsible for settling a sale balance; `category`
   (credit_customer / corporate / insurer), `displayName`, optional `externalRef`,
-  opaque `creditTerms` placeholder, optional `storeId`, `status`, `version`. Owned
+  optional `storeId`, `status`, `version` (`creditTerms` removed in settlement.yaml
+  2.0.0, RT-417). Owned
   and authorized by DP-2; consumed read/create-through by 017.
 - **Payer Category** — the v1 enum (`credit_customer | corporate | insurer`).
 - **Payer Account Page** — a newest-first, opaque-keyset-paginated page of payer
