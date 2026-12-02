@@ -141,6 +141,25 @@ function readDecision(db: Db, kind: DeviceEventKind, eventId: string): number | 
   throw new DeviceSeqHeldError('decision invalid');
 }
 
+/** The pairing's gate row (undefined when closed); throws when unreadable. */
+function readGate(db: Db, terminalId: string | null): GateRow | undefined {
+  if (terminalId === null || terminalId === '') return undefined;
+  return heldRead('gate unreadable', () =>
+    (
+      db.prepare(
+        'SELECT pairing_floor, confirmed_boot FROM device_seq_gates WHERE terminal_id = ?',
+      ) as GetStatement<GateRow>
+    ).get(terminalId),
+  );
+}
+
+/** The confirmed floor of an open gate; throws while this run has not confirmed it. */
+function confirmedFloor(gate: GateRow, bootId: string): number {
+  if (!isSeq(gate.pairing_floor)) throw new DeviceSeqHeldError('gate invalid');
+  if (gate.confirmed_boot !== bootId) throw new DeviceSeqHeldError('gate not confirmed this run');
+  return gate.pairing_floor;
+}
+
 /** The seq due now (null when none); throws {@link DeviceSeqHeldError} when it cannot be known. */
 function dueSeq(
   db: Db,
@@ -149,18 +168,9 @@ function dueSeq(
   eventId: string,
   bootId: string,
 ): number | null {
-  if (terminalId === null || terminalId === '') return null;
-  const gate = heldRead('gate unreadable', () =>
-    (
-      db.prepare(
-        'SELECT pairing_floor, confirmed_boot FROM device_seq_gates WHERE terminal_id = ?',
-      ) as GetStatement<GateRow>
-    ).get(terminalId),
-  );
+  const gate = readGate(db, terminalId);
   if (gate === undefined) return null;
-  if (!isSeq(gate.pairing_floor)) throw new DeviceSeqHeldError('gate invalid');
-  if (gate.confirmed_boot !== bootId) throw new DeviceSeqHeldError('gate not confirmed this run');
-  const floor = gate.pairing_floor;
+  const floor = confirmedFloor(gate, bootId);
   const row = heldRead('seq unreadable', () =>
     (
       db.prepare(
@@ -181,6 +191,10 @@ function dueSeq(
  * opened (seq > floor). The decision, a seq or none, is recorded before the send. Later sends read
  * the record, so a retry keeps its bytes even after the gate closes.
  *
+ * A retry whose recorded decision carries a seq is sent only while the current pairing's gate is
+ * open and confirmed by this app run (an older Backend-Core refuses the key); otherwise it is held,
+ * never re-sent without its seq, which would break its idempotency match.
+ *
  * Throws {@link DeviceSeqHeldError} when the decision cannot be made or read safely: the sender
  * keeps the event and tries again later, so a due seq is never dropped by a failed read.
  */
@@ -191,9 +205,16 @@ export function deviceSeqToSend(
   eventId: string,
   options: SendOptions = {},
 ): number | undefined {
+  const bootId = options.bootId ?? DEVICE_SEQ_BOOT_ID;
   const decided = readDecision(db, kind, eventId);
-  if (decided !== undefined) return decided ?? undefined;
-  const due = dueSeq(db, terminalId, kind, eventId, options.bootId ?? DEVICE_SEQ_BOOT_ID);
+  if (decided === null) return undefined;
+  if (decided !== undefined) {
+    const gate = readGate(db, terminalId);
+    if (gate === undefined) throw new DeviceSeqHeldError('gate closed for a numbered retry');
+    confirmedFloor(gate, bootId);
+    return decided;
+  }
+  const due = dueSeq(db, terminalId, kind, eventId, bootId);
   heldRead('decision not recorded', () =>
     (
       db.prepare(

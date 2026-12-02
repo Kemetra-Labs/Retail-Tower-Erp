@@ -78,12 +78,16 @@ describe('device-seq', () => {
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBeUndefined();
   });
 
-  it('a retry keeps its seq after the gate closes (the idempotency fingerprint covers the body)', () => {
+  it('a numbered retry is held while the gate is closed, and keeps its seq (never dropped)', () => {
     openDeviceSeqGate(db, 'term-1', NOW);
     enqueueSale('sale-1');
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBe(1);
+    // A revision-4 reply (or a 400) closed the gate: the retry waits rather than lose its seq.
     closeDeviceSeqGate(db, 'term-1');
+    expect(() => deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toThrow(DeviceSeqHeldError);
+    openDeviceSeqGate(db, 'term-1', NOW);
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBe(1);
+    closeDeviceSeqGate(db, 'term-1');
     enqueueSale('sale-2'); // undecided while closed: sent without one
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-2')).toBeUndefined();
     expect(() => sql.run('UPDATE device_seq_sends SET device_seq = NULL')).toThrow(/immutable/);
@@ -99,6 +103,18 @@ describe('device-seq', () => {
     // Nothing was decided: the confirming reply lets it go out numbered.
     openDeviceSeqGate(db, 'term-1', NOW, 'this-run');
     expect(readGateFloor(db, 'term-1')).toBe(0); // the floor is kept
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1', { bootId: 'this-run' })).toBe(1);
+  });
+
+  it('after a restart, a numbered retry waits for this run to confirm the gate', () => {
+    openDeviceSeqGate(db, 'term-1', NOW, 'previous-run');
+    enqueueSale('sale-1');
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1', { bootId: 'previous-run' })).toBe(1);
+    // Restart: before the first heartbeat reply, the retry is held.
+    expect(() => deviceSeqToSend(db, 'term-1', 'sale', 'sale-1', { bootId: 'this-run' })).toThrow(
+      DeviceSeqHeldError,
+    );
+    openDeviceSeqGate(db, 'term-1', NOW, 'this-run');
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1', { bootId: 'this-run' })).toBe(1);
   });
 
