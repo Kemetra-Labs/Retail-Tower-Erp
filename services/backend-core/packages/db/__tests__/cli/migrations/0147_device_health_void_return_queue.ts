@@ -1,8 +1,8 @@
-/** 0146_device_health_void_return_queue (RT-1635): [its four nullable device_health columns, their three CHECKs]. */
+/** 0147_device_health_void_return_queue (RT-1635): [its four nullable device_health columns, their three CHECKs]. */
 import { countColumns, countConstraints, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0146_device_health_void_return_queue",
+  id: "0147_device_health_void_return_queue",
   probe: {
     measure: async (db) => [
       await countColumns(db, "device_health", [

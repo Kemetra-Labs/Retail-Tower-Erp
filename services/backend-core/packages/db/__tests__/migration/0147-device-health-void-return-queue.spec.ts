@@ -1,7 +1,7 @@
 /**
- * RT-1635 (RT-1491 slice B, Gap 2): `0146_device_health_void_return_queue` migration test.
+ * RT-1635 (RT-1491 slice B, Gap 2): `0147_device_health_void_return_queue` migration test.
  *
- * Validates `packages/db/drizzle/0146_device_health_void_return_queue.sql` (+ `.down.sql`):
+ * Validates `packages/db/drizzle/0147_device_health_void_return_queue.sql` (+ `.down.sql`):
  *   - four NULLABLE columns on `device_health`, no default (unknown is never
  *     0), and an existing health row reads NULL in all four;
  *   - each count is bounded 0..1000000 (23514 otherwise);
@@ -20,16 +20,16 @@ import { basename, resolve } from "node:path";
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_PATH = resolve(DRIZZLE_DIR, "0146_device_health_void_return_queue.sql");
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0146_device_health_void_return_queue.down.sql");
+const UP_PATH = resolve(DRIZZLE_DIR, "0147_device_health_void_return_queue.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0147_device_health_void_return_queue.down.sql");
 
-const TENANT_A = "01460000-0000-7000-8000-00000000a001";
-const TENANT_B = "01460000-0000-7000-8000-00000000b001";
-const STORE_A = "01460000-0000-7000-8000-00000000a002";
-const STORE_B = "01460000-0000-7000-8000-00000000b002";
-const DEV_OLD = "01460000-0000-7000-8000-00000000a0d0";
-const DEV_A = "01460000-0000-7000-8000-00000000a0d1";
-const DEV_B = "01460000-0000-7000-8000-00000000b0d1";
+const TENANT_A = "01470000-0000-7000-8000-00000000a001";
+const TENANT_B = "01470000-0000-7000-8000-00000000b001";
+const STORE_A = "01470000-0000-7000-8000-00000000a002";
+const STORE_B = "01470000-0000-7000-8000-00000000b002";
+const DEV_OLD = "01470000-0000-7000-8000-00000000a0d0";
+const DEV_A = "01470000-0000-7000-8000-00000000a0d1";
+const DEV_B = "01470000-0000-7000-8000-00000000b0d1";
 
 const COLUMNS = ["return_queue_held", "return_queue_pending", "void_queue_held", "void_queue_pending"];
 const CONSTRAINTS = [
@@ -50,7 +50,7 @@ function guard(): PgTestEnv {
   return env;
 }
 
-/** Apply every migration with a basename lexically < 0146. */
+/** Apply every migration with a basename lexically < 0147. */
 async function applyPreMigrations(pgEnv: PgTestEnv): Promise<void> {
   const guardBasename = basename(UP_PATH);
   const upFiles = readdirSync(DRIZZLE_DIR)
@@ -79,7 +79,7 @@ beforeAll(async () => {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
       // eslint-disable-next-line no-console
-      console.warn(`\n[0146-device-health-void-return-queue.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
+      console.warn(`\n[0147-device-health-void-return-queue.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
       return;
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
@@ -92,7 +92,7 @@ beforeAll(async () => {
     TENANT_B,
   ]);
   await a.query(`INSERT INTO stores (id, tenant_id, code, name) VALUES ($1, $3, 'A', 'A'), ($2, $4, 'B', 'B')`, [STORE_A, STORE_B, TENANT_A, TENANT_B]);
-  // A health row that exists BEFORE 0146: it must read NULL in every new column.
+  // A health row that exists BEFORE 0147: it must read NULL in every new column.
   await seed(env, [[DEV_OLD, TENANT_A, STORE_A]]);
   await a.query(upSql);
   await ensureAppRole(env);
@@ -121,14 +121,14 @@ async function setQueues(id: string, q: Queues): Promise<unknown> {
   );
 }
 
-describe("0146: files exist", () => {
+describe("0147: files exist", () => {
   it("up + down migration files are present", () => {
     expect(existsSync(UP_PATH)).toBe(true);
     expect(existsSync(DOWN_PATH)).toBe(true);
   });
 });
 
-describe("0146: the columns", () => {
+describe("0147: the columns", () => {
   it("adds four nullable columns with no default, and a pre-existing health row reads NULL in all of them", async () => {
     if (skip()) return;
     const cols = await guard().admin.query<{ column_name: string; is_nullable: string; column_default: string | null }>(
@@ -151,7 +151,7 @@ describe("0146: the columns", () => {
   });
 });
 
-describe("0146: bounded values and consistency", () => {
+describe("0147: bounded values and consistency", () => {
   beforeEach(async () => {
     if (skip()) return;
     await setQueues(DEV_A, {});
@@ -181,7 +181,7 @@ describe("0146: bounded values and consistency", () => {
   });
 });
 
-describe("0146: tenant isolation (the existing RLS on device_health)", () => {
+describe("0147: tenant isolation (the existing RLS on device_health)", () => {
   it("shows a tenant its own queues only, and refuses a write to another tenant's row", async () => {
     if (skip()) return;
     await setQueues(DEV_A, { voidPending: 2, voidHeld: 0, returnPending: 1, returnHeld: 0 });
@@ -202,7 +202,7 @@ describe("0146: tenant isolation (the existing RLS on device_health)", () => {
   });
 });
 
-describe("0146: UP -> DOWN -> UP", () => {
+describe("0147: UP -> DOWN -> UP", () => {
   it("drops ONLY the four columns and their constraints, keeps every health row, and comes back", async () => {
     if (skip()) return;
     const e = guard();
