@@ -9,6 +9,7 @@
  * TypeError that escaped as HTTP 500.
  */
 import {
+  comparePositions,
   decodeCursor,
   encodeCursor,
   ReadDownCursorError,
@@ -22,19 +23,31 @@ const OTHER = "0a000000-0000-7000-8000-0000000000ff";
 const token = (json: string): string => Buffer.from(json, "utf8").toString("base64url");
 
 describe("read-down cursor codec (RT-386)", () => {
-  it("round-trips a cursor in its own scope", () => {
-    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, sequence: "42" });
+  it("round-trips a cursor position in its own scope", () => {
+    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid: "731", sequence: "42" });
     expect(decodeCursor(encoded, TENANT, STORE)).toEqual({
       tenantId: TENANT,
       storeId: STORE,
+      xid: "731",
       sequence: "42",
     });
   });
 
-  it("keeps a 64-bit sequence as the exact decimal string", () => {
+  it("keeps a 64-bit sequence and an unsigned 64-bit xid as the exact decimal strings", () => {
     const sequence = "9223372036854775807";
-    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, sequence });
-    expect(decodeCursor(encoded, TENANT, STORE).sequence).toBe(sequence);
+    const xid = "18446744073709551615";
+    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid, sequence });
+    expect(decodeCursor(encoded, TENANT, STORE)).toMatchObject({ xid, sequence });
+  });
+
+  it("RT-1625: decodes a legacy sequence-only cursor with xid null (never trusted as a position)", () => {
+    const legacy = token(JSON.stringify({ t: TENANT, s: STORE, q: "42" }));
+    expect(decodeCursor(legacy, TENANT, STORE)).toEqual({
+      tenantId: TENANT,
+      storeId: STORE,
+      xid: null,
+      sequence: "42",
+    });
   });
 
   it("encodes JSON null as bnVsbA (the RT-386 repro token)", () => {
@@ -68,8 +81,36 @@ describe("read-down cursor codec (RT-386)", () => {
     ["a non-digit sequence", "1e3"],
     ["a negative sequence", "-1"],
     ["a missing sequence", undefined],
+    ["a sequence above bigint max", "9223372036854775808"],
   ])("rejects %s", (_label, q) => {
     const body = token(JSON.stringify({ t: TENANT, s: STORE, q }));
     expect(() => decodeCursor(body, TENANT, STORE)).toThrow(ReadDownCursorError);
+  });
+
+  it.each([
+    ["a numeric xid", 7],
+    ["a non-digit xid", "7a"],
+    ["a negative xid", "-7"],
+    ["an xid above xid8 max", "18446744073709551616"],
+    ["a null xid", null],
+  ])("RT-1625: rejects %s", (_label, x) => {
+    const body = token(JSON.stringify({ t: TENANT, s: STORE, x, q: "1" }));
+    expect(() => decodeCursor(body, TENANT, STORE)).toThrow(ReadDownCursorError);
+  });
+});
+
+describe("read-down cursor positions (RT-1625)", () => {
+  it("orders by writer xid first, then by sequence", () => {
+    // A lower sequence written by a LATER transaction sorts after a higher one written earlier.
+    expect(comparePositions({ xid: "10", sequence: "99" }, { xid: "11", sequence: "1" })).toBeLessThan(0);
+    expect(comparePositions({ xid: "11", sequence: "1" }, { xid: "11", sequence: "2" })).toBeLessThan(0);
+    expect(comparePositions({ xid: "11", sequence: "2" }, { xid: "11", sequence: "2" })).toBe(0);
+    expect(comparePositions({ xid: "12", sequence: "0" }, { xid: "11", sequence: "9" })).toBeGreaterThan(0);
+  });
+
+  it("compares 64-bit values exactly (never as JS numbers)", () => {
+    expect(
+      comparePositions({ xid: "18446744073709551615", sequence: "0" }, { xid: "18446744073709551614", sequence: "0" }),
+    ).toBeGreaterThan(0);
   });
 });

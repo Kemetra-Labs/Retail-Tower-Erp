@@ -458,12 +458,25 @@ describe("negative-on-hand cursors (golden)", () => {
 });
 
 describe("read-down snapshot cursor (golden)", () => {
-  const TEXT = `{"t":"${T}","s":"${S}","q":"12345678901234567890"}`;
+  // RT-1625: a cursor is a change-log position (writer_xid, sequence).
+  const TEXT = `{"t":"${T}","s":"${S}","x":"1844674407370955161","q":"1234567890123456789"}`;
+  // A token issued before RT-1625: sequence only.
+  const LEGACY = `{"t":"${T}","s":"${S}","q":"1234567890123456789"}`;
   it("encodes the exact token, ids as given", () => {
-    expect(encodeCursor({ tenantId: T, storeId: S, sequence: "12345678901234567890" })).toBe(tok(TEXT));
+    expect(
+      encodeCursor({ tenantId: T, storeId: S, xid: "1844674407370955161", sequence: "1234567890123456789" }),
+    ).toBe(tok(TEXT));
   });
   it("decodes an existing token", () => {
-    expect(decodeCursor(tok(TEXT), T, S)).toEqual({ tenantId: T, storeId: S, sequence: "12345678901234567890" });
+    expect(decodeCursor(tok(TEXT), T, S)).toEqual({
+      tenantId: T,
+      storeId: S,
+      xid: "1844674407370955161",
+      sequence: "1234567890123456789",
+    });
+  });
+  it("decodes a legacy (pre-RT-1625) token with xid null", () => {
+    expect(decodeCursor(tok(LEGACY), T, S)).toEqual({ tenantId: T, storeId: S, xid: null, sequence: "1234567890123456789" });
   });
   it.each([
     ["not base64 JSON", "***", "malformed cursor"],
