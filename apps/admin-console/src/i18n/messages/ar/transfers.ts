@@ -256,4 +256,34 @@ export const transfers = {
   "transfers.recorded.receive": "سُجّل استلام التحويل.",
   "transfers.recorded.close": "سُجّل إغلاق التحويل.",
   "transfers.recorded.shortClose": "سُجّل إغلاق الكمية الناقصة.",
+
+  // RT-1550 follow-up: the shipment-Transfer switch (owner and tenant_admin).
+  "transfers.activation.title": "تشغيل تحويلات المخزون",
+  "transfers.activation.sub":
+    "التشغيل يفتح تحويلات المخزون بين الفروع ويوقف التحويل الفوري القديم. يُفحص قبلها أن كل شيء جاهز، ويُسجَّل في سجل التدقيق.",
+  "transfers.activation.on": "تحويلات المخزون شغّالة.",
+  "transfers.activation.off": "تحويلات المخزون متوقفة.",
+  "transfers.activation.changed": "آخر تغيير: {when}.",
+  "transfers.activation.ready": "كل ما تحتاجه تحويلات المخزون جاهز.",
+  "transfers.activation.notReady": "غير جاهز للتشغيل. هذه البنود غير مُثبتة:",
+  "transfers.activation.unmet.connector_not_seen": "موصل ERPNext لم يُبلغ عن حالته مؤخراً.",
+  "transfers.activation.unmet.connector_version_unlisted":
+    "موصل ERPNext لم يُبلغ أنه يقبل إرسال التحويل واستلامه.",
+  "transfers.activation.unmet.erp_back_dated_role_unverified":
+    "صلاحية المخزون بتاريخ سابق في ERPNext بدون تحقق حديث من الموصل.",
+  "transfers.activation.unmet.transit_warehouse_unmapped":
+    "لا يوجد مخزن «بضاعة في الطريق» مربوط في ERPNext. اربطه من ربط مخازن ERPNext.",
+  "transfers.activation.unmet.unknown": "بند جاهزية غير مُثبت.",
+  "transfers.activation.turnOn": "تشغيل تحويلات المخزون",
+  "transfers.activation.turnOff": "إيقاف تحويلات المخزون",
+  "transfers.activation.saved": "تم حفظ الإعداد.",
+  "transfers.activation.failed": "لم يتغير الإعداد",
+  "transfers.activation.noAnswer": "لا رد من الخادم. الحالة أدناه مقروءة من الخادم من جديد.",
+  "transfers.activation.refused.notReady": "غير جاهز بعد. أصلح البنود أدناه ثم حاول مرة أخرى.",
+  "transfers.activation.refused.inFlight": "يوجد تحويل لم ينتهِ. أكمله أو ألغِه قبل الإيقاف.",
+  "transfers.activation.refused.forbidden": "التغيير للمالك أو المسؤول فقط.",
+  "transfers.activation.refused.generic": "رفض الخادم التغيير. حاول مرة أخرى.",
+  "transfers.activation.loadingNoun": "إعداد تحويلات المخزون",
+  "transfers.activation.loadFailed": "تعذّر تحميل إعداد تحويلات المخزون.",
+  "transfers.activation.notAvailable": "هذا الإعداد غير متاح.",
 };

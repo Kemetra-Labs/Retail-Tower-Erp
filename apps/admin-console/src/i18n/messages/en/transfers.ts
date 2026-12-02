@@ -251,4 +251,37 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.recorded.receive": "The receipt was recorded.",
   "transfers.recorded.close": "The close was recorded.",
   "transfers.recorded.shortClose": "The short-close was recorded.",
+
+  // RT-1550 follow-up: the shipment-Transfer switch (owner and tenant_admin).
+  "transfers.activation.title": "Stock transfers switch",
+  "transfers.activation.sub":
+    "Switching on opens stock transfers between stores and closes the old instant transfer. It is checked against readiness and recorded in the audit log.",
+  "transfers.activation.on": "Stock transfers are on.",
+  "transfers.activation.off": "Stock transfers are off.",
+  "transfers.activation.changed": "Last changed at {when}.",
+  "transfers.activation.ready": "Everything stock transfers depend on is ready.",
+  "transfers.activation.notReady": "Not ready to switch on. These items are not proven:",
+  "transfers.activation.unmet.connector_not_seen": "The ERP Connector has not reported recently.",
+  "transfers.activation.unmet.connector_version_unlisted":
+    "The ERP Connector has not reported that it accepts transfer dispatch and receipt.",
+  "transfers.activation.unmet.erp_back_dated_role_unverified":
+    "The ERP back-dated stock role has no fresh verification from the Connector.",
+  "transfers.activation.unmet.transit_warehouse_unmapped":
+    "No in-transit ERP warehouse is mapped. Map one in the ERP warehouse mappings.",
+  "transfers.activation.unmet.unknown": "A readiness item is not proven.",
+  "transfers.activation.turnOn": "Switch on stock transfers",
+  "transfers.activation.turnOff": "Switch off stock transfers",
+  "transfers.activation.saved": "Setting saved.",
+  "transfers.activation.failed": "The setting was not changed",
+  "transfers.activation.noAnswer":
+    "No answer from the server. The state below is re-read from the server.",
+  "transfers.activation.refused.notReady":
+    "Not ready yet. Fix the items listed below, then try again.",
+  "transfers.activation.refused.inFlight":
+    "A transfer is still in progress. Finish or cancel it before switching off.",
+  "transfers.activation.refused.forbidden": "Only an owner or administrator can change this.",
+  "transfers.activation.refused.generic": "The server refused the change. Try again.",
+  "transfers.activation.loadingNoun": "the stock transfers switch",
+  "transfers.activation.loadFailed": "The stock transfers switch could not be loaded.",
+  "transfers.activation.notAvailable": "This setting is not available.",
 };

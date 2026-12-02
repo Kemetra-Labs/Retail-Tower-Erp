@@ -12,6 +12,8 @@ const api = {
   listShipmentTransfers: vi.fn(),
   getShipmentTransfer: vi.fn(),
   listShipmentTransferReceipts: vi.fn(),
+  getShipmentTransfersSetting: vi.fn(),
+  setShipmentTransfersSetting: vi.fn(),
   createShipmentTransfer: vi.fn(),
   approveShipmentTransfer: vi.fn(),
   cancelShipmentTransfer: vi.fn(),
@@ -27,6 +29,8 @@ vi.mock("@/lib/inventory-queries", () => ({
   listShipmentTransfers: (...a: unknown[]) => api.listShipmentTransfers(...a),
   getShipmentTransfer: (...a: unknown[]) => api.getShipmentTransfer(...a),
   listShipmentTransferReceipts: (...a: unknown[]) => api.listShipmentTransferReceipts(...a),
+  getShipmentTransfersSetting: (...a: unknown[]) => api.getShipmentTransfersSetting(...a),
+  setShipmentTransfersSetting: (...a: unknown[]) => api.setShipmentTransfersSetting(...a),
   createShipmentTransfer: (...a: unknown[]) => api.createShipmentTransfer(...a),
   approveShipmentTransfer: (...a: unknown[]) => api.approveShipmentTransfer(...a),
   cancelShipmentTransfer: (...a: unknown[]) => api.cancelShipmentTransfer(...a),
@@ -177,6 +181,17 @@ function renderPage(): void {
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  api.getShipmentTransfersSetting.mockResolvedValue({
+    status: 200,
+    data: {
+      enabled: true,
+      changedAt: "2026-11-20T08:00:00Z",
+      changedBy: null,
+      delayedTransferThresholdDays: 3,
+      readinessMet: true,
+      unmetReadiness: [],
+    },
+  });
   consoleListCatalogProducts.mockReset();
   listStores.mockReset();
   activeContext.mockReset();

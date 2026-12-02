@@ -11,6 +11,8 @@ const api = {
   listShipmentTransfers: vi.fn(),
   getShipmentTransfer: vi.fn(),
   listShipmentTransferReceipts: vi.fn(),
+  getShipmentTransfersSetting: vi.fn(),
+  setShipmentTransfersSetting: vi.fn(),
 };
 vi.mock("@/lib/inventory-queries", () => ({
   listStoreMovements: (...a: unknown[]) => api.listStoreMovements(...a),
@@ -20,6 +22,8 @@ vi.mock("@/lib/inventory-queries", () => ({
   listShipmentTransfers: (...a: unknown[]) => api.listShipmentTransfers(...a),
   getShipmentTransfer: (...a: unknown[]) => api.getShipmentTransfer(...a),
   listShipmentTransferReceipts: (...a: unknown[]) => api.listShipmentTransferReceipts(...a),
+  getShipmentTransfersSetting: (...a: unknown[]) => api.getShipmentTransfersSetting(...a),
+  setShipmentTransfersSetting: (...a: unknown[]) => api.setShipmentTransfersSetting(...a),
 }));
 const listStores = vi.fn();
 vi.mock("@/lib/rf2-queries", async (importOriginal) => {
@@ -150,6 +154,17 @@ function renderAt(entry = "/inventory/transfers"): void {
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  api.getShipmentTransfersSetting.mockResolvedValue({
+    status: 200,
+    data: {
+      enabled: true,
+      changedAt: "2026-11-20T08:00:00Z",
+      changedBy: null,
+      delayedTransferThresholdDays: 3,
+      readinessMet: true,
+      unmetReadiness: [],
+    },
+  });
   listStores.mockReset();
   activeContext.mockReset();
   resetRateLimit();
@@ -468,5 +483,66 @@ describe("transfer drawer (RT-1515)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(table()).toBeDefined();
     expect(screen.getByTestId("where").textContent).toBe("/inventory/transfers?state=in_transit");
+  });
+});
+
+describe("shipment transfers switch (RT-1550 follow-up)", () => {
+  const off = (unmet: { code: string; message: string }[] = []) => ({
+    status: 200,
+    data: {
+      enabled: false,
+      changedAt: null,
+      changedBy: null,
+      delayedTransferThresholdDays: 3,
+      readinessMet: unmet.length === 0,
+      unmetReadiness: unmet,
+    },
+  });
+  const transitUnmet = { code: "transit_warehouse_unmapped", message: "server words" };
+
+  test("a store manager gets no switch and the setting is never requested", async () => {
+    activeContext.mockReturnValue(ctx("store_manager"));
+    renderAt();
+    await loaded();
+    expect(screen.queryByTestId("transfers-activation-state")).toBeNull();
+    expect(api.getShipmentTransfersSetting).not.toHaveBeenCalled();
+  });
+
+  test("while off, every unmet readiness item is worded by its code", async () => {
+    api.getShipmentTransfersSetting.mockResolvedValue(off([transitUnmet]));
+    renderAt();
+    expect((await screen.findByTestId("transfers-activation-state")).textContent).toContain(
+      "Stock transfers are off.",
+    );
+    const unmet = screen.getByTestId("transfers-activation-unmet");
+    expect(unmet.textContent).toContain("No in-transit ERP warehouse is mapped.");
+    expect(unmet.textContent).toContain("transit_warehouse_unmapped");
+  });
+
+  test("switching on sends enabled true and shows what the server says next", async () => {
+    api.getShipmentTransfersSetting.mockResolvedValueOnce(off());
+    api.setShipmentTransfersSetting.mockResolvedValue({ status: 200, data: {} });
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Switch on stock transfers" }));
+    await waitFor(() => expect(api.setShipmentTransfersSetting).toHaveBeenCalledWith(true));
+    // The re-read (the default mock) says on: the panel follows the server, not the click.
+    await waitFor(() =>
+      expect(screen.getByTestId("transfers-activation-state").textContent).toContain(
+        "Stock transfers are on.",
+      ),
+    );
+  });
+
+  test("a readiness refusal is a warning and the switch stays off", async () => {
+    api.getShipmentTransfersSetting.mockResolvedValue(off([transitUnmet]));
+    api.setShipmentTransfersSetting.mockResolvedValue(
+      failure(409, "shipment_transfers_readiness_unmet"),
+    );
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Switch on stock transfers" }));
+    expect(await screen.findByText(/Not ready yet\. Fix the items listed below/)).toBeDefined();
+    expect(screen.getByTestId("transfers-activation-state").textContent).toContain(
+      "Stock transfers are off.",
+    );
   });
 });

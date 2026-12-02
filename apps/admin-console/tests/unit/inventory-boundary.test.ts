@@ -9,7 +9,9 @@ import { readSource, sourcesUnder } from "./source-scan";
  * `createStatusMove` (RT-435) and, from RT-1515 PR 3, exactly six
  * shipment-Transfer writes (create a Draft, approve, cancel, dispatch, record a
  * receipt, close), through their wrappers, each with the Idempotency-Key
- * header. The Transfers setting is not a Console write, the legacy instant
+ * header. RT-1631 follow-up (RT-1550): the tenant's shipment-Transfer switch is
+ * read and written through its two wrappers (GET and a whole-value PUT, no
+ * Idempotency-Key per the contract), only from the switch panel; the legacy instant
  * transfer stays forbidden, and an over-receipt excess has no adjustment flow
  * here (no createStockMovement). No other write (createStockMovement /
  * createStockTransfer / recordStockCount / relocation / holds / recalls /
@@ -32,6 +34,8 @@ const WRITE_FILES = [
   "TransferNoteField.tsx",
   "TransferReceive.tsx",
   "TransferClose.tsx",
+  // RT-1550 follow-up: the tenant's shipment-Transfer switch panel.
+  "TransfersActivation.tsx",
 ];
 const isWriteFile = (file: string) => WRITE_FILES.some((name) => file.endsWith(`/${name}`));
 
@@ -50,12 +54,14 @@ describe("inventory boundary (RT-728, RT-436, RT-1515)", () => {
       "dispatchShipmentTransfer",
       "getOnHand",
       "getShipmentTransfer",
+      "getShipmentTransfersSetting",
       "listShipmentTransferReceipts",
       "listShipmentTransfers",
       "listStockLocations",
       "listStoreMovements",
       "listTrackingIdentities",
       "recordShipmentTransferReceipt",
+      "setShipmentTransfersSetting",
     ]);
   });
 
@@ -79,11 +85,22 @@ describe("inventory boundary (RT-728, RT-436, RT-1515)", () => {
       "POST /api/inventory/v1/shipment-transfers/{transferId}/receipts",
       "POST /api/inventory/v1/stores/{storeId}/status-moves",
     ]);
+    // RT-1550 follow-up: the switch goes through one path constant, GET and PUT only.
+    expect(wrapperSrc).toContain('"/api/inventory/v1/settings/shipment-transfers" as const');
+    expect(
+      [...wrapperSrc.matchAll(/apiClient\.(\w+)\(TRANSFERS_SETTING/g)].map(([, m]) => m).sort(),
+    ).toEqual(["GET", "PUT"]);
   });
 
-  test("no setting write, no legacy instant transfer and no adjustment flow (an over-receipt excess is not recorded here)", () => {
+  test("only the shipment-Transfer switch, no legacy instant transfer and no adjustment flow (an over-receipt excess is not recorded here)", () => {
+    for (const { file, src } of feature) {
+      // RT-1550 follow-up: only the switch panel touches the setting.
+      if (!file.endsWith("/TransfersActivation.tsx")) {
+        expect(src, file).not.toMatch(/setShipmentTransfersSetting/);
+      }
+    }
     for (const src of all) {
-      expect(src).not.toMatch(/ShipmentTransfersSetting/);
+      expect(src).not.toMatch(/\/settings\/(?!shipment-transfers")/);
       expect(src).not.toMatch(/createStockTransfer|createStockMovement/);
       expect(src).not.toMatch(/apiClient\.\w+\("\/api\/inventory\/v1\/transfers"/);
       expect(src).not.toMatch(/\/api\/inventory\/v1\/transfers(?![\w-])/);
@@ -92,6 +109,7 @@ describe("inventory boundary (RT-728, RT-436, RT-1515)", () => {
     expect(wrapperSrc).not.toMatch(
       /apiClient\.(PUT|PATCH|DELETE)\("\/api\/inventory\/v1\/(shipment-transfers|transfers|settings)/,
     );
+    expect(wrapperSrc).not.toMatch(/apiClient\.(POST|PATCH|DELETE)\(TRANSFERS_SETTING/);
     expect(wrapperSrc).not.toMatch(/apiClient\.POST\("\/api\/inventory\/v1\/(transfers|settings)/);
   });
 
