@@ -28,6 +28,8 @@ function mapped(overrides: Partial<MappedRecord['product']> = {}): MappedRecord 
       active: 1,
       controlled_substance: 0,
       prescription_required: 0,
+      tracking_mode: 'none',
+      expiry_required: 0,
       row_version: 'cur-1',
       created_at: 'cur-1',
       updated_at: 'cur-1',
