@@ -119,7 +119,7 @@ payer-account create/list pair — via the **generated DP-2 client only**:
 - `PayerCategory` — enum `credit_customer | corporate | insurer` (DP-2 035 FR-002;
   v1 set, extensible upstream).
 - `PayerAccountCreate` — `{ category (required), displayName (required, 1..200),
-  externalRef?, creditTerms? (opaque object/null placeholder, FR-004), storeId?
+  externalRef?, storeId? (`creditTerms` removed in 2.0.0, RT-417)
   (uuid/null; null = tenant-wide) }`. `tenant_id` + actor are **server-resolved**
   and MUST NOT be sent by Console.
 - `PayerAccount` (wire projection) — `{ payerRef (uuid), category, displayName,
@@ -278,7 +278,7 @@ follows the opaque cursor with no client-invented filters hitting the server.
   `Idempotency-Key` (OQ-CON-IDEMPOTENCY; G5).
 - **Empty list** — a tenant with zero payer accounts renders an empty-state, not an
   error.
-- **`creditTerms` placeholder** — carried as an opaque object/null (FR-004); 017
+- **`creditTerms` placeholder** (retired, RT-417/RT-421; no longer sent) — carried as an opaque object/null (FR-004); 017
   invents **no** credit-terms field shapes or tax rules (tax-pending; DP-2 035 §6).
 
 ## 5. Requirements *(mandatory)*
@@ -292,9 +292,9 @@ follows the opaque cursor with no client-invented filters hitting the server.
   `credit_customer`, `corporate`, `insurer` — without hard-coding a single vertical,
   exactly as the contract enum defines them. (DP-2 035 FR-002.)
 - **FR-003**: The Console MUST send only `PayerAccountCreate` fields (`category`,
-  `displayName`, optional `externalRef` / `creditTerms` / `storeId`) and MUST NOT send
+  `displayName`, optional `externalRef` / `storeId`; `creditTerms` was removed in 2.0.0, RT-417) and MUST NOT send
   `tenant_id` or actor — both are server-resolved. (DP-2 035 §XII.)
-- **FR-004**: The Console MUST treat `creditTerms` as an **opaque placeholder**
+- **FR-004** (retired by RT-421; kept for history): *(2026-12-02, RT-1626: superseded; `creditTerms` was removed in settlement.yaml 2.0.0 (RT-417) and is not sent. See the amendment note at the top.)* The Console MUST treat `creditTerms` as an **opaque placeholder**
   (object/null) and MUST NOT invent credit-terms or tax/VAT field shapes (tax-pending;
   DP-2 035 FR-023/NG-4). (DP-2 035 FR-004.)
 - **FR-005**: The Console MUST satisfy create **idempotency** by sending a stable

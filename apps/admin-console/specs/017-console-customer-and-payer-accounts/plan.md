@@ -105,7 +105,7 @@ scheduled in `tasks.md`, NOT done here.
   write-through. Document the projection fields exactly as the contract defines them.
 - **Surfaces**: (a) payer-account **list** (newest-first, keyset paginated, category
   filter, empty-state), (b) payer-account **create** form (category + displayName
-  required; optional externalRef / storeId; `creditTerms` opaque placeholder).
+  required; optional externalRef / storeId; `creditTerms` was removed by the contract in 2.0.0 (RT-417), noted 2026-12-02, RT-1626).
 - **Identity/access design note**: `cookieAuth` human session + `Management`-family
   RBAC; payer = record not principal (OQ-1); cross-tenant → backend safe-404.
 
