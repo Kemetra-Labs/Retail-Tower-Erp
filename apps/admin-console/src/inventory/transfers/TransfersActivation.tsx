@@ -26,10 +26,18 @@ const settingKey = (tenantId: string | null) => ["transfers", tenantId, "activat
 function SwitchBody({
   setting,
   tenantId,
-}: Readonly<{ setting: ShipmentTransfersSetting; tenantId: string | null }>) {
+  outcome,
+  setOutcome,
+}: Readonly<{
+  setting: ShipmentTransfersSetting;
+  tenantId: string | null;
+  // Held by the parent: a successful switch changes this body's key, and the
+  // confirmation must survive that remount.
+  outcome: SwitchOutcome | null;
+  setOutcome: (next: SwitchOutcome) => void;
+}>) {
   const t = useT();
   const qc = useQueryClient();
-  const [outcome, setOutcome] = useState<SwitchOutcome | null>(null);
   const mutation = useMutation({
     mutationFn: async (enabled: boolean) =>
       classifySwitch(await setShipmentTransfersSetting(enabled)),
@@ -44,7 +52,11 @@ function SwitchBody({
     setOutcome(next);
     // Whatever the answer, the server decides what is shown next.
     void qc.invalidateQueries({ queryKey: settingKey(tenantId) });
-    if (next.kind === "ok") void qc.invalidateQueries({ queryKey: ["inventory"] });
+    if (next.kind === "ok") {
+      void qc.invalidateQueries({ queryKey: ["inventory"] });
+      // The Transfers list caches under the "transfers" prefix; refresh it too.
+      void qc.invalidateQueries({ queryKey: ["transfers"] });
+    }
   };
   const unmet = setting.unmetReadiness ?? [];
 
@@ -82,7 +94,7 @@ function SwitchBody({
       {outcome?.kind === "failed" ? (
         <Banner
           variant="danger"
-          title={t("transfers.activation.failed")}
+          title={t("transfers.activation.unconfirmed")}
           message={t("transfers.activation.noAnswer")}
         />
       ) : null}
@@ -110,6 +122,7 @@ export function TransfersActivation({
   index,
 }: Readonly<{ scope: InventoryScope; index: number }>): React.JSX.Element {
   const t = useT();
+  const [outcome, setOutcome] = useState<SwitchOutcome | null>(null);
   const setting = useInventoryRead({
     queryKey: settingKey(scope.tenantId),
     scope,
@@ -133,6 +146,8 @@ export function TransfersActivation({
         key={`${setting.data.enabled}-${setting.data.changedAt ?? "never"}`}
         setting={setting.data}
         tenantId={scope.tenantId}
+        outcome={outcome}
+        setOutcome={setOutcome}
       />
     );
   }

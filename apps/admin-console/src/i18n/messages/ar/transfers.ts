@@ -278,6 +278,7 @@ export const transfers = {
   "transfers.activation.turnOff": "إيقاف تحويلات المخزون",
   "transfers.activation.saved": "تم حفظ الإعداد.",
   "transfers.activation.failed": "لم يتغير الإعداد",
+  "transfers.activation.unconfirmed": "تعذّر تأكيد الإعداد",
   "transfers.activation.noAnswer": "لا رد من الخادم. الحالة أدناه مقروءة من الخادم من جديد.",
   "transfers.activation.refused.notReady": "غير جاهز بعد. أصلح البنود أدناه ثم حاول مرة أخرى.",
   "transfers.activation.refused.inFlight": "يوجد تحويل لم ينتهِ. أكمله أو ألغِه قبل الإيقاف.",

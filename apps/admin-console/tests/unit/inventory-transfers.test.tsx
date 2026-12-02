@@ -531,6 +531,17 @@ describe("shipment transfers switch (RT-1550 follow-up)", () => {
         "Stock transfers are on.",
       ),
     );
+    // The confirmation survives the re-read that remounts the switch body.
+    expect(screen.getByText("Setting saved.")).toBeDefined();
+  });
+
+  test("a write with no answer says the setting could not be confirmed", async () => {
+    api.getShipmentTransfersSetting.mockResolvedValue(off());
+    api.setShipmentTransfersSetting.mockRejectedValue(new Error("network"));
+    renderAt();
+    fireEvent.click(await screen.findByRole("button", { name: "Switch on stock transfers" }));
+    expect(await screen.findByText("Could not confirm the setting")).toBeDefined();
+    expect(screen.queryByText("The setting was not changed")).toBeNull();
   });
 
   test("a readiness refusal is a warning and the switch stays off", async () => {

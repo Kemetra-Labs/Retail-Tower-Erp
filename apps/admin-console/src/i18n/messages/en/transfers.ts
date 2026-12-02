@@ -273,6 +273,7 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.activation.turnOff": "Switch off stock transfers",
   "transfers.activation.saved": "Setting saved.",
   "transfers.activation.failed": "The setting was not changed",
+  "transfers.activation.unconfirmed": "Could not confirm the setting",
   "transfers.activation.noAnswer":
     "No answer from the server. The state below is re-read from the server.",
   "transfers.activation.refused.notReady":
