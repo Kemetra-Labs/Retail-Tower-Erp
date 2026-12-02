@@ -32,18 +32,20 @@ describe("saleFactsDigest (the RT-1206 same-facts rule)", () => {
       receipt: { x: 1 },
       safetyRevision: 3,
       safetySyncedAt: "2026-11-11T08:00:00Z",
+      deviceSeq: 42,
     };
     // The controller hashes exactly this destructured body (SalesController.captureSale).
     expect(saleFactsDigest(withExcluded)).toBe(sha256CanonicalHex(BODY));
   });
 
-  it("names the five fields the capture controller leaves out", () => {
+  it("names the six fields the capture controller leaves out (RT-1636 adds deviceSeq)", () => {
     expect([...CAPTURE_HASH_EXCLUDED_FIELDS]).toEqual([
       "operatorUserId",
       "admissionCheckAt",
       "receipt",
       "safetyRevision",
       "safetySyncedAt",
+      "deviceSeq",
     ]);
   });
 
@@ -53,7 +55,11 @@ describe("saleFactsDigest (the RT-1206 same-facts rule)", () => {
     // real, so a field capture starts dropping (or stops dropping) breaks this.
     const keys = Object.keys(CaptureSaleRequestWithTendersSchema.innerType().shape);
     const raw = Object.fromEntries(keys.map((k) => [k, `v-${k}`]));
-    const service = { captureSale: jest.fn().mockResolvedValue({ created: true, projection: {} }) };
+    const service = {
+      captureSale: jest.fn().mockResolvedValue({ created: true, projection: {} }),
+      // RT-1636: the marker `deviceSeq` is recorded once the sale is settled.
+      recordDeviceEventSeq: jest.fn().mockResolvedValue("recorded"),
+    };
     const controller = new SalesController(service as never, undefined as never);
     const request = {
       context: { tenantId: "t", storeId: "s", userId: "u" },

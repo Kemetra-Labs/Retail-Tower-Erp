@@ -20,6 +20,8 @@ export const CAPTURE_HASH_EXCLUDED_FIELDS = [
   "receipt",
   "safetyRevision",
   "safetySyncedAt",
+  // RT-1636: the per-device event sequence is provenance, never hashed.
+  "deviceSeq",
 ] as const;
 
 /**
