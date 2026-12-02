@@ -46,9 +46,15 @@ const ENABLED_FILTER =
   'awk -F= \'/^[A-Z0-9_]+_ENABLED=/ { v=substr($0, index($0, "=") + 1); ' +
   'if (v ~ /^(true|false|0|1)$/) print $1 "=" v; else print $1 "=<redacted: not a boolean>" }\'';
 
+// A Docker daemon failure must fail the host read, not look like an empty or
+// absent result (the loops and sorts below would otherwise exit 0).
+const DOCKER_GUARD =
+  'docker info >/dev/null 2>&1 || { echo "docker unavailable on this host" >&2; exit 3; }';
+
 function lab01Script() {
   return [
     'set -u',
+    DOCKER_GUARD,
     'echo "### containers"',
     "docker ps --format '{{.Names}}\\t{{.Status}}\\t{{.Image}}' | head -40",
     'echo "### revisions"',
@@ -57,7 +63,7 @@ function lab01Script() {
     '  printf "%s\\t%s\\n" "$c" "$r"',
     'done',
     'echo "### console"',
-    'cur=$(readlink /opt/dp2-console/current 2>/dev/null) || cur=absent',
+    'cur=$(readlink -e /opt/dp2-console/current 2>/dev/null) || cur=absent',
     'echo "current=$cur"',
     'if [ -f "$cur/version.json" ]; then head -c 2000 "$cur/version.json"; echo; fi',
     'echo "### switches"',
@@ -82,6 +88,7 @@ function lab02Script(migrations) {
 function lab03Script() {
   return [
     'set -u',
+    DOCKER_GUARD,
     'echo "### containers"',
     "docker ps --format '{{.Names}}\\t{{.Status}}\\t{{.Image}}' | grep rt-erp | head -20",
     'echo "### revisions"',
@@ -155,6 +162,7 @@ function parseArgs(argv) {
           .filter(Boolean);
         for (const m of list)
           if (!/^\d{4}$/.test(m)) throw new UsageError(`migration must be 4 digits: ${m}`);
+        if (list.length === 0) throw new UsageError('--expect-migrations needs at least one id');
         opts.migrations = list;
         break;
       }

@@ -141,6 +141,10 @@ describe('lab-readback', () => {
     );
     expect(helper.hostScript('lab-02', ['0142'])).toContain('default_transaction_read_only=on');
     expect(helper.hostScript('lab-01', [])).toContain('<redacted: not a boolean>');
+    // a Docker daemon failure fails the host instead of reading as an empty result
+    for (const h of ['lab-01', 'lab-03'])
+      expect(helper.hostScript(h, [])).toContain('docker info >/dev/null 2>&1 || {');
+    expect(helper.hostScript('lab-01', [])).toContain('readlink -e /opt/dp2-console/current');
   });
 
   it('the switch filter redacts any value that is not a boolean', () => {
@@ -160,6 +164,7 @@ describe('lab-readback', () => {
 
   it('rejects unsafe arguments', () => {
     expect(() => helper.parseArgs(['--expect-migrations', "0142'; DROP"])).toThrow(/4 digits/);
+    expect(() => helper.parseArgs(['--expect-migrations', ','])).toThrow(/at least one/);
     expect(() => helper.parseArgs(['--hosts', 'lab-09'])).toThrow(/unknown host/);
     expect(() => helper.parseArgs(['--instance', 'lab-01=$(id)'])).toThrow(/--instance/);
   });
