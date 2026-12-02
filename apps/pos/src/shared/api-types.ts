@@ -3381,6 +3381,8 @@ export namespace PosDeviceHealth {
                 app_version?: components["schemas"]["AppVersion"] | null;
                 /** @description A version downloaded and waiting for a safe point; `null` when none. */
                 pending_version?: components["schemas"]["AppVersion"] | null;
+                /** @description RT-1635: the till's unsettled return counts at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 4. */
+                return_queue?: components["schemas"]["UnsettledQueueReport"] | null;
                 /** @description RT-1312: the till's unsent sale counts at beat time. Absent or `null` is stored as unknown. Send it only when the last reply's `pos_contract_revision` is at least 2. */
                 sale_queue?: components["schemas"]["SaleQueueReport"] | null;
                 /** @description The newest applied local migration; `null` when unknown. */
@@ -3391,6 +3393,8 @@ export namespace PosDeviceHealth {
                 update_channel?: components["schemas"]["UpdateChannel"] | null;
                 /** @description The POS updater state at the time of the beat. */
                 update_state?: components["schemas"]["UpdateState"] | null;
+                /** @description RT-1635: the till's unsettled void counts at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 4. */
+                void_queue?: components["schemas"]["UnsettledQueueReport"] | null;
             };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
             Error: {
@@ -3478,7 +3482,7 @@ export namespace PosDeviceHealth {
             PosVersionPolicySet: {
                 items: components["schemas"]["PosVersionPolicyEntry"][];
             };
-            /** @description A count of sales on the till (RT-1312), bounded like the DB CHECK. */
+            /** @description A count of sales (RT-1312), or of voids or returns (RT-1635), on the till, bounded like the DB CHECK. */
             SaleQueueCount: number;
             /** @description RT-1312 F1: the till's unsent sales, by state. Counts and one instant; no sale id, number, amount or cashier. */
             SaleQueueReport: {
@@ -3506,6 +3510,11 @@ export namespace PosDeviceHealth {
              * @enum {string}
              */
             TrustState: "active" | "revoked" | "retired";
+            /** @description RT-1635: the till's voids (or returns) journaled and not yet settled by Backend-Core: `pending` on the current pairing (not sent yet, or sent with no answer), `held_previous_pairing` from an earlier pairing. Counts only; no id, number, amount or cashier. */
+            UnsettledQueueReport: {
+                held_previous_pairing: components["schemas"]["SaleQueueCount"];
+                pending: components["schemas"]["SaleQueueCount"];
+            };
             /**
              * @description The terminal's update channel (ADR-0006 §10). A new value is a contract change.
              * @enum {string}
@@ -7705,7 +7714,7 @@ export namespace PosShifts {
              *        `recordReturn` returns whose `evidence.shiftRef` is this shift,
              *        plus the recorded cash refund tenders of the claimed credit-sale
              *        returns, else 422 `cash_refunds_total_mismatch`.
-             *     A settled execution recorded with this shift's `shiftRef` for a return the close does not claim is not counted and does not block the close (a read-side flag, RT-18). Every execution of one return carries the same `shiftRef` (`recordRefundExecution`), so a return is never split across two closes. ORDERING (normative for the POS, F-5): executions and closes travel on different POS outboxes, so the POS MUST NOT send a shift's close until every refund execution it recorded with that shift's `shiftId` has been acknowledged (201 or a replay). With that rule, both 422s are deterministic, like every other 422 here: they mean the close and the executions disagree, and the POS dead-letters the close for repair instead of retrying it. A replay of a close recorded before F-3 is never re-checked.
+             *     A settled execution recorded with this shift's `shiftRef` for a return the close does not claim is not counted and does not block the close (a read-side flag, RT-18). Every execution of one return carries the same `shiftRef` (`recordRefundExecution`), so a return is never split across two closes. ORDERING (normative for the POS, F-5): executions and closes travel on different POS outboxes, so the POS MUST NOT send a shift's close until every refund execution it recorded with that shift's `shiftId` has been acknowledged (201 or a replay). With that rule, both 422s are deterministic, like every other 422 here: they mean the close and the executions disagree, and the POS dead-letters the close for repair instead of retrying it. A replay of a close recorded before F-3 is never re-checked. CUTOVER (RT-1545 Option B, RT-1624): no legacy or pre-allocation exemption. A claimed non-zero `recordReturn` return with no settled execution in this shift (paid out before the POS reported executions, or sent without `allocationRef`) is 422 `refund_ref_unsettled`. The server enforces this rule only while the deployment flag `POS_SHIFT_REFUND_CROSSCHECK_ENABLED` is on (off by default); it is turned on only after the POS F-5 close ordering (RT-1623) is on every till. While it is off, neither 422 is answered.
              *
              *     **Forced close.** `closeKind: forced` closes a shift the cashier could not close (a stuck shift) and requires `forcedReason`. Forced close is manager-envelope only: it is accepted on the `operatorAuthorization` path only, and a forced close sent with the `device` scheme is the generic 403 `refused`. This close is for the terminal that holds the drawer's cash-up. A stuck shift opened on ANOTHER terminal is 404 `shift_not_found` here, as for any shift outside this device; a manager clears it with `forceCloseShift` (RT-742), which records no cash-up.
              *

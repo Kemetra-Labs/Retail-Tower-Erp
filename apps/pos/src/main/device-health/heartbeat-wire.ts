@@ -14,6 +14,9 @@
  *     once a reply carried `pos_contract_revision` >= {@link SALE_QUEUE_MIN_REVISION}
  *     (an older one refuses the unknown key with a 400). Counts and one instant:
  *     never a sale id, number, amount or cashier.
+ *   - `void_queue` and `return_queue` (RT-1635, contract 1.2.0-draft) are sent
+ *     only once a reply carried `pos_contract_revision` >=
+ *     {@link VOID_RETURN_QUEUE_MIN_REVISION}, for the same reason. Counts only.
  */
 import type { PosDeviceHealth } from '../../shared/api-types.js';
 
@@ -24,6 +27,8 @@ type UpdateState = Schemas['UpdateState'];
 
 /** The first `pos_contract_revision` that accepts `sale_queue` (RT-1312). */
 export const SALE_QUEUE_MIN_REVISION = 2;
+/** The first `pos_contract_revision` that accepts `void_queue` and `return_queue` (RT-1635). */
+export const VOID_RETURN_QUEUE_MIN_REVISION = 4;
 /** `SaleQueueCount.maximum`, bounded like the Backend-Core DB CHECK. */
 export const SALE_QUEUE_COUNT_MAX = 1_000_000;
 
@@ -55,6 +60,15 @@ export interface SaleQueueCounts {
   readonly oldestPendingAt: string | null;
 }
 
+/**
+ * RT-1635: the till's voids (or returns) journaled and not yet settled by Backend-Core: `pending` on
+ * the current pairing, `heldPreviousPairing` from an earlier one. Counts only.
+ */
+export interface UnsettledQueueCounts {
+  readonly pending: number;
+  readonly heldPreviousPairing: number;
+}
+
 /** What the terminal knows at beat time; null = unknown. */
 export interface HeartbeatFacts {
   readonly appVersion: string | null;
@@ -64,11 +78,16 @@ export interface HeartbeatFacts {
   readonly schemaHead: string | null;
   readonly sourceClockAt: Date;
   readonly saleQueue: SaleQueueCounts | null;
+  /** RT-1635; null = unknown (sent as `null`, which Backend-Core stores as unknown). */
+  readonly voidQueue?: UnsettledQueueCounts | null;
+  readonly returnQueue?: UnsettledQueueCounts | null;
 }
 
 export interface HeartbeatBodyOptions {
   /** True only after a reply carried `pos_contract_revision` >= 2. */
   readonly includeSaleQueue: boolean;
+  /** True only after a reply carried `pos_contract_revision` >= 4 (RT-1635). */
+  readonly includeVoidReturnQueues?: boolean;
 }
 
 function versionOrNull(value: string | null): string | null {
@@ -102,9 +121,27 @@ function saleQueueOf(counts: SaleQueueCounts | null): Schemas['SaleQueueReport']
   };
 }
 
+function unsettledOf(
+  counts: UnsettledQueueCounts | null | undefined,
+): Schemas['UnsettledQueueReport'] | null {
+  if (counts === null || counts === undefined) return null;
+  return {
+    pending: clampSaleQueueCount(counts.pending),
+    held_previous_pairing: clampSaleQueueCount(counts.heldPreviousPairing),
+  };
+}
+
 /** Identifies what a beat reports about the queue, to tell when it changed. */
 export function saleQueueKey(counts: SaleQueueCounts): string {
   return JSON.stringify(saleQueueOf(counts));
+}
+
+/** Identifies what a beat reports about the void and return queues (RT-1635), to tell when they changed. */
+export function unsettledQueuesKey(
+  voids: UnsettledQueueCounts | null,
+  returns: UnsettledQueueCounts | null,
+): string {
+  return JSON.stringify([unsettledOf(voids), unsettledOf(returns)]);
 }
 
 export function buildHeartbeatBody(
@@ -121,7 +158,16 @@ export function buildHeartbeatBody(
     schema_head: schemaHead,
     source_clock_at: facts.sourceClockAt.toISOString(),
   };
-  return options.includeSaleQueue ? { ...body, sale_queue: saleQueueOf(facts.saleQueue) } : body;
+  const withSale = options.includeSaleQueue
+    ? { ...body, sale_queue: saleQueueOf(facts.saleQueue) }
+    : body;
+  return options.includeVoidReturnQueues === true
+    ? {
+        ...withSale,
+        void_queue: unsettledOf(facts.voidQueue),
+        return_queue: unsettledOf(facts.returnQueue),
+      }
+    : withSale;
 }
 
 /** The part of a `HeartbeatAck` the POS acts on. */

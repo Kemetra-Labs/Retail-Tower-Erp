@@ -18,6 +18,10 @@
  * has none, and the gate opening asks for the next beat at once, so the counts
  * reach the Console one cool-down after start rather than 15 minutes later.
  *
+ * RT-1635: `void_queue` and `return_queue` follow the same rules one revision
+ * later: sent only after a reply carried revision >= 4, a change in either
+ * asks for a beat, and the gate opening asks for the next beat at once.
+ *
  * Failures (decided rules):
  *   - 400: the body was refused and nothing stored. The cached revision is
  *     dropped (a Backend-Core that went back to an older build refuses the
@@ -33,10 +37,13 @@
 import type { HeartbeatClient, HeartbeatOutcome } from './heartbeat-client.js';
 import {
   SALE_QUEUE_MIN_REVISION,
+  VOID_RETURN_QUEUE_MIN_REVISION,
   buildHeartbeatBody,
   saleQueueKey,
+  unsettledQueuesKey,
   type HeartbeatFacts,
   type SaleQueueCounts,
+  type UnsettledQueueCounts,
 } from './heartbeat-wire.js';
 
 export const HEARTBEAT_INTERVAL_MS = 15 * 60_000;
@@ -53,9 +60,12 @@ export interface HeartbeatSchedulerDeps {
   /** `readSendableDeviceToken`: null unless paired and not revoked (then nothing is sent). */
   readonly readToken: () => Promise<string | null>;
   /** Everything but the queue, read at beat time. */
-  readonly readFacts: () => Omit<HeartbeatFacts, 'saleQueue'>;
+  readonly readFacts: () => Omit<HeartbeatFacts, 'saleQueue' | 'voidQueue' | 'returnQueue'>;
   /** The till's sale-queue counts (a local read); null or a throw = unknown. */
   readonly readSaleQueue: () => SaleQueueCounts | null;
+  /** RT-1635: the till's unsettled void and return counts; null, a throw or not wired = unknown. */
+  readonly readVoidQueue?: () => UnsettledQueueCounts | null;
+  readonly readReturnQueue?: () => UnsettledQueueCounts | null;
   readonly client: Pick<HeartbeatClient, 'report'>;
   readonly logger: HeartbeatLogger;
   readonly now?: () => number;
@@ -79,6 +89,31 @@ interface LastHeartbeatAck {
 }
 
 type Timer = ReturnType<typeof setTimeout>;
+
+/** What a beat reads about the till's queues (sent only while the sale gate is open). */
+interface Queues {
+  readonly sale: SaleQueueCounts | null;
+  readonly voids: UnsettledQueueCounts | null;
+  readonly returns: UnsettledQueueCounts | null;
+  /** True when the void and return gate (revision >= 4) was open at read time. */
+  readonly withVoidReturn: boolean;
+}
+
+/** A local read that never throws: a throw or a missing reader is unknown (null). */
+function safely<T>(read: (() => T | null) | undefined): T | null {
+  try {
+    return read?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The change key of a read; null when the sale queue is unknown (nothing to compare). */
+function keyOf(q: Queues): string | null {
+  if (q.sale === null) return null;
+  const vr = q.withVoidReturn ? unsettledQueuesKey(q.voids, q.returns) : '';
+  return `${saleQueueKey(q.sale)}|${vr}`;
+}
 
 function unref(timer: Timer): Timer {
   (timer as { unref?: () => void }).unref?.();
@@ -106,22 +141,28 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
   const hasPending = (): boolean => pending;
   const gateOpen = (): boolean =>
     ack !== null && ack.posContractRevision >= SALE_QUEUE_MIN_REVISION;
+  const voidReturnGateOpen = (): boolean =>
+    ack !== null && ack.posContractRevision >= VOID_RETURN_QUEUE_MIN_REVISION;
 
-  function readQueue(): SaleQueueCounts | null {
-    try {
-      return deps.readSaleQueue();
-    } catch {
-      return null;
-    }
+  function readQueues(): Queues {
+    const withVoidReturn = voidReturnGateOpen();
+    return {
+      sale: safely(deps.readSaleQueue),
+      voids: withVoidReturn ? safely(deps.readVoidQueue) : null,
+      returns: withVoidReturn ? safely(deps.readReturnQueue) : null,
+      withVoidReturn,
+    };
   }
 
-  function apply(outcome: HeartbeatOutcome, sentQueue: boolean, queue: SaleQueueCounts | null) {
+  function apply(outcome: HeartbeatOutcome, sent: Queues | null) {
     if (outcome.kind === 'acked') {
       const wasOpen = gateOpen();
+      const vrWasOpen = voidReturnGateOpen();
       ack = { posContractRevision: outcome.posContractRevision, receivedAt: now() };
       authRefused = false;
-      if (sentQueue && queue !== null) reportedQueueKey = saleQueueKey(queue);
-      if (!wasOpen && gateOpen()) pending = true;
+      const sentKey = sent === null ? null : keyOf(sent);
+      if (sentKey !== null) reportedQueueKey = sentKey;
+      if ((!wasOpen && gateOpen()) || (!vrWasOpen && voidReturnGateOpen())) pending = true;
     } else if (outcome.kind === 'rejected') {
       ack = null;
       reportedQueueKey = null;
@@ -151,10 +192,15 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
       return;
     }
     const includeSaleQueue = gateOpen();
-    const queue = includeSaleQueue ? readQueue() : null;
+    const queues = includeSaleQueue ? readQueues() : null;
     const body = buildHeartbeatBody(
-      { ...deps.readFacts(), saleQueue: queue },
-      { includeSaleQueue },
+      {
+        ...deps.readFacts(),
+        saleQueue: queues?.sale ?? null,
+        voidQueue: queues?.voids ?? null,
+        returnQueue: queues?.returns ?? null,
+      },
+      { includeSaleQueue, includeVoidReturnQueues: queues?.withVoidReturn === true },
     );
     lastAttemptAt = now();
     let outcome: HeartbeatOutcome;
@@ -166,7 +212,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
       lastAttemptAt = now();
     }
     if (isStopped()) return;
-    apply(outcome, includeSaleQueue, queue);
+    apply(outcome, queues);
     log(outcome);
   }
 
@@ -215,8 +261,8 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
 
   function poll(): void {
     if (stopped || inFlight || !gateOpen()) return;
-    const queue = readQueue();
-    if (queue !== null && saleQueueKey(queue) !== reportedQueueKey) requestBeat();
+    const key = keyOf(readQueues());
+    if (key !== null && key !== reportedQueueKey) requestBeat();
   }
 
   return {

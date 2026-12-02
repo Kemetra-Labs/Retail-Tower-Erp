@@ -181,8 +181,31 @@ describe('the POS heartbeat body satisfies the pinned DeviceHeartbeatReport', ()
     expect(violations(REPORT, body, 'body')).toEqual([]);
   });
 
-  it('names every self-reported property of the schema except sale_queue in every beat', () => {
-    const declared = Object.keys(REPORT['properties'] as object).filter((k) => k !== 'sale_queue');
+  // RT-1635: the void and return queues, gated on revision 4.
+  it.each([
+    [
+      'both queues known',
+      { pending: 2, heldPreviousPairing: 1 },
+      { pending: 0, heldPreviousPairing: 0 },
+    ],
+    ['both queues unknown', null, null],
+    [
+      'off-contract counts',
+      { pending: 5_000_000, heldPreviousPairing: -1 },
+      { pending: Number.NaN, heldPreviousPairing: 1.5 },
+    ],
+  ])('void and return queues open: %s', (_name, voidQueue, returnQueue) => {
+    const body = buildHeartbeatBody(
+      { ...FULL, voidQueue, returnQueue },
+      { includeSaleQueue: true, includeVoidReturnQueues: true },
+    );
+    expect(Object.keys(body)).toEqual(expect.arrayContaining(['void_queue', 'return_queue']));
+    expect(violations(REPORT, body, 'body')).toEqual([]);
+  });
+
+  it('names every self-reported property of the schema except the gated queues in every beat', () => {
+    const gated = ['sale_queue', 'void_queue', 'return_queue'];
+    const declared = Object.keys(REPORT['properties'] as object).filter((k) => !gated.includes(k));
     expect(Object.keys(buildHeartbeatBody(UNKNOWN, { includeSaleQueue: false })).sort()).toEqual(
       declared.sort(),
     );

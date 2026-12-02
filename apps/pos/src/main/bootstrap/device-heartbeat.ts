@@ -1,6 +1,7 @@
 import { createHeartbeatClient } from '../device-health/heartbeat-client.js';
 import {
   createSaleQueueReader,
+  createUnsettledQueueReader,
   readSchemaHead,
   updaterFacts,
 } from '../device-health/heartbeat-facts.js';
@@ -59,6 +60,11 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
     // RT-1312 Phase 3(c): what the till uploaded to the Backend-Core quarantine is no
     // longer counted here (decision P4); the uploader below shares this store.
     const quarantineStore = bindQuarantineUploadStore(db);
+    const scope = {
+      tenantId: terminal.tenant_id,
+      branchId: terminal.branch_id,
+      currentTerminalId: () => pairingStore.getCurrentTerminalId(),
+    };
     const scheduler = createHeartbeatScheduler({
       readToken: deps.readSendableDeviceToken,
       readFacts: () => ({
@@ -70,11 +76,21 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
       }),
       readSaleQueue: createSaleQueueReader({
         stateRepo: createSaleSyncStateRepo(db),
-        tenantId: terminal.tenant_id,
-        branchId: terminal.branch_id,
-        currentTerminalId: () => pairingStore.getCurrentTerminalId(),
+        ...scope,
         discountCaptureSupported: SALE_DISCOUNT_CAPTURE_SUPPORTED,
         readUploadedQuarantine: (scope) => quarantineStore.countUploaded(scope),
+      }),
+      // RT-1635: unsettled voids and returns also move stock once they land, so the Count Cut
+      // barrier waits for them; sent only once a reply carries revision 4.
+      readVoidQueue: createUnsettledQueueReader({
+        db,
+        journal: 'sale_void_journal',
+        ...scope,
+      }),
+      readReturnQueue: createUnsettledQueueReader({
+        db,
+        journal: 'return_journal',
+        ...scope,
       }),
       client: createHeartbeatClient({ baseUrl: resolveApiBaseUrl(), fetch: deps.backendFetch }),
       logger: mainLogger,

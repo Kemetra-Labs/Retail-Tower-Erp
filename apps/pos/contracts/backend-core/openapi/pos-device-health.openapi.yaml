@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — POS Device Health, Version Policy and Contract Revision API
-  version: "1.1.0-draft"
+  version: "1.2.0-draft"
   description: >
     Jira RT-327 step 1 (AD-DEVICE-001, owner-ratified 2026-10-21 with D-5 and
     D-7 amended, RT-323 comment 13215): per-terminal fleet version truth, a
@@ -88,6 +88,22 @@ info:
     (unknown), never zeros. Additive: `pos_contract_revision` becomes 2, and
     a POS sends `sale_queue` only after a reply carried revision 2 or more,
     because an older Backend-Core refuses the unknown key with a 400.
+
+
+    **Void and return queues (1.2.0-draft, RT-1635, RT-1491 slice B).** The
+    heartbeat may also carry `void_queue` and `return_queue`: the till's
+    counts of voids and of returns it has journaled but Backend-Core has not
+    settled yet (`pending`: sent with no answer, or not sent yet, on the
+    current pairing; `held_previous_pairing`: the same from an earlier
+    pairing). Both change stock once Backend-Core records them, so the Count
+    Cut barrier (`inventory.yaml` `takeCountCut`) waits for them as it waits
+    for the sale queue: a non-zero count is `queue_pending`, an absent queue
+    is `queue_unknown`. A refused void or return is final and changes neither
+    stock nor cash, so there is no dead-letter count. Counts only: no void,
+    return or sale id, number or amount. Replaced by each stored beat like
+    every heartbeat field; a stored beat without one stores it as unknown,
+    never zeros. Additive: `pos_contract_revision` becomes 4, and a POS sends
+    them only after a reply carried revision 4 or more.
 
 
     **Heartbeat body and the RT-719 build identity headers.** RT-719 (merged,
@@ -751,12 +767,45 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SaleQueueReport"
             - type: "null"
+        void_queue:
+          description: >
+            RT-1635: the till's unsettled void counts at beat time. Absent or
+            `null` is stored as unknown, which blocks a Count Cut. Send it only
+            when the last reply's `pos_contract_revision` is at least 4.
+          oneOf:
+            - $ref: "#/components/schemas/UnsettledQueueReport"
+            - type: "null"
+        return_queue:
+          description: >
+            RT-1635: the till's unsettled return counts at beat time. Absent or
+            `null` is stored as unknown, which blocks a Count Cut. Send it only
+            when the last reply's `pos_contract_revision` is at least 4.
+          oneOf:
+            - $ref: "#/components/schemas/UnsettledQueueReport"
+            - type: "null"
+
+    UnsettledQueueReport:
+      type: object
+      additionalProperties: false
+      required: [pending, held_previous_pairing]
+      description: >
+        RT-1635: the till's voids (or returns) journaled and not yet settled by
+        Backend-Core: `pending` on the current pairing (not sent yet, or sent
+        with no answer), `held_previous_pairing` from an earlier pairing.
+        Counts only; no id, number, amount or cashier.
+      properties:
+        pending:
+          $ref: "#/components/schemas/SaleQueueCount"
+        held_previous_pairing:
+          $ref: "#/components/schemas/SaleQueueCount"
 
     SaleQueueCount:
       type: integer
       minimum: 0
       maximum: 1000000
-      description: A count of sales on the till (RT-1312), bounded like the DB CHECK.
+      description: >
+        A count of sales (RT-1312), or of voids or returns (RT-1635), on the
+        till, bounded like the DB CHECK.
 
     SaleQueueReport:
       type: object

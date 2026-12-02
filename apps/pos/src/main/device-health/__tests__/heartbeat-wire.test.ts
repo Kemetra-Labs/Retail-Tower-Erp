@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   SALE_QUEUE_COUNT_MAX,
   SALE_QUEUE_MIN_REVISION,
+  VOID_RETURN_QUEUE_MIN_REVISION,
   buildHeartbeatBody,
   clampSaleQueueCount,
   parseHeartbeatAck,
   saleQueueKey,
+  unsettledQueuesKey,
   type HeartbeatFacts,
 } from '../heartbeat-wire.js';
 
@@ -108,6 +110,67 @@ describe('buildHeartbeatBody', () => {
       ).sale_queue?.oldest_pending_at;
     expect(at('2026-11-10T13:58:00+02:00')).toBe('2026-11-10T11:58:00.000Z');
     expect(at('not a time')).toBeNull();
+  });
+});
+
+describe('RT-1635: void_queue and return_queue', () => {
+  const WITH_VR: HeartbeatFacts = {
+    ...FACTS,
+    voidQueue: { pending: 2, heldPreviousPairing: 1 },
+    returnQueue: { pending: 0, heldPreviousPairing: 0 },
+  };
+
+  it('are gated one revision after the quarantine upload (revision 4)', () => {
+    expect(VOID_RETURN_QUEUE_MIN_REVISION).toBe(4);
+    expect(VOID_RETURN_QUEUE_MIN_REVISION).toBeGreaterThan(SALE_QUEUE_MIN_REVISION);
+  });
+
+  it('are absent (no key) while their gate is closed, even with the sale queue open', () => {
+    const body = buildHeartbeatBody(WITH_VR, { includeSaleQueue: true });
+    expect(body).toHaveProperty('sale_queue');
+    expect(Object.keys(body)).not.toContain('void_queue');
+    expect(Object.keys(body)).not.toContain('return_queue');
+  });
+
+  it('carry the counts, snake_case, once their gate is open', () => {
+    const body = buildHeartbeatBody(WITH_VR, {
+      includeSaleQueue: true,
+      includeVoidReturnQueues: true,
+    });
+    expect(body.void_queue).toEqual({ pending: 2, held_previous_pairing: 1 });
+    expect(body.return_queue).toEqual({ pending: 0, held_previous_pairing: 0 });
+  });
+
+  it('send an unknown (unreadable) queue as null, never zeros, and clamp each count', () => {
+    const body = buildHeartbeatBody(
+      { ...WITH_VR, voidQueue: null, returnQueue: { pending: 2_000_000, heldPreviousPairing: -3 } },
+      { includeSaleQueue: true, includeVoidReturnQueues: true },
+    );
+    expect(body).toHaveProperty('void_queue', null);
+    expect(body.return_queue).toEqual({ pending: SALE_QUEUE_COUNT_MAX, held_previous_pairing: 0 });
+  });
+
+  it('change key changes with any void or return count, and between known and unknown', () => {
+    const base = unsettledQueuesKey(WITH_VR.voidQueue ?? null, WITH_VR.returnQueue ?? null);
+    expect(
+      unsettledQueuesKey(
+        { pending: 2, heldPreviousPairing: 1 },
+        { pending: 0, heldPreviousPairing: 0 },
+      ),
+    ).toBe(base);
+    expect(
+      unsettledQueuesKey(
+        { pending: 3, heldPreviousPairing: 1 },
+        { pending: 0, heldPreviousPairing: 0 },
+      ),
+    ).not.toBe(base);
+    expect(
+      unsettledQueuesKey(
+        { pending: 2, heldPreviousPairing: 1 },
+        { pending: 0, heldPreviousPairing: 1 },
+      ),
+    ).not.toBe(base);
+    expect(unsettledQueuesKey(null, { pending: 0, heldPreviousPairing: 0 })).not.toBe(base);
   });
 });
 
