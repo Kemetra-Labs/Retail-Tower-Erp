@@ -143,6 +143,42 @@ function unref(timer: Timer): Timer {
 
 const OUTCOME_LOG = 'device_heartbeat:reported';
 
+/** True when the last readable ack carries at least `min` (a gate is closed without an ack). */
+function revisionAtLeast(ack: LastHeartbeatAck | null, min: number): boolean {
+  return ack !== null && ack.posContractRevision >= min;
+}
+
+/** A gate hook is a local write; a throw must never abort the beat. */
+function gateHook(call: (() => void) | undefined): void {
+  try {
+    call?.();
+  } catch {
+    // The persisted gate stays as it was; the next reply tries again.
+  }
+}
+
+/** The beat body: the queues (and the RT-1636 window) only for the gates open at read time. */
+function heartbeatBodyFor(
+  facts: ReturnType<HeartbeatSchedulerDeps['readFacts']>,
+  includeSaleQueue: boolean,
+  queues: Queues | null,
+): ReturnType<typeof buildHeartbeatBody> {
+  return buildHeartbeatBody(
+    {
+      ...facts,
+      saleQueue: queues?.sale ?? null,
+      voidQueue: queues?.voids ?? null,
+      returnQueue: queues?.returns ?? null,
+      deviceSeq: queues?.deviceSeq ?? null,
+    },
+    {
+      includeSaleQueue,
+      includeVoidReturnQueues: queues?.withVoidReturn === true,
+      includeDeviceSeq: queues?.withDeviceSeq === true,
+    },
+  );
+}
+
 export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): HeartbeatScheduler {
   const now = deps.now ?? Date.now;
   let started = false;
@@ -160,21 +196,9 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
   // Read through functions: an await can change them, which flow narrowing cannot see.
   const isStopped = (): boolean => stopped;
   const hasPending = (): boolean => pending;
-  const gateOpen = (): boolean =>
-    ack !== null && ack.posContractRevision >= SALE_QUEUE_MIN_REVISION;
-  const voidReturnGateOpen = (): boolean =>
-    ack !== null && ack.posContractRevision >= VOID_RETURN_QUEUE_MIN_REVISION;
-  const deviceSeqGateOpen = (): boolean =>
-    ack !== null && ack.posContractRevision >= DEVICE_SEQ_MIN_REVISION;
-
-  /** A gate hook is a local write; a throw must never abort the beat. */
-  function gateHook(call: (() => void) | undefined): void {
-    try {
-      call?.();
-    } catch {
-      // The persisted gate stays as it was; the next reply tries again.
-    }
-  }
+  const gateOpen = (): boolean => revisionAtLeast(ack, SALE_QUEUE_MIN_REVISION);
+  const voidReturnGateOpen = (): boolean => revisionAtLeast(ack, VOID_RETURN_QUEUE_MIN_REVISION);
+  const deviceSeqGateOpen = (): boolean => revisionAtLeast(ack, DEVICE_SEQ_MIN_REVISION);
 
   function readQueues(): Queues {
     const withVoidReturn = voidReturnGateOpen();
@@ -235,20 +259,7 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
     }
     const includeSaleQueue = gateOpen();
     const queues = includeSaleQueue ? readQueues() : null;
-    const body = buildHeartbeatBody(
-      {
-        ...deps.readFacts(),
-        saleQueue: queues?.sale ?? null,
-        voidQueue: queues?.voids ?? null,
-        returnQueue: queues?.returns ?? null,
-        deviceSeq: queues?.deviceSeq ?? null,
-      },
-      {
-        includeSaleQueue,
-        includeVoidReturnQueues: queues?.withVoidReturn === true,
-        includeDeviceSeq: queues?.withDeviceSeq === true,
-      },
-    );
+    const body = heartbeatBodyFor(deps.readFacts(), includeSaleQueue, queues);
     lastAttemptAt = now();
     let outcome: HeartbeatOutcome;
     try {
