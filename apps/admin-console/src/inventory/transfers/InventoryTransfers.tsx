@@ -18,6 +18,9 @@
  * RT-1515 (PR 2): owner, tenant_admin and store_manager also get «تحويل جديد»,
  * which drafts a Transfer (a navigation convenience; the API decides). A
  * recorded Draft opens in the Transfer drawer, read from the server.
+ *
+ * RT-1550 follow-up: owner and tenant_admin also get the tenant's switch panel
+ * (`TransfersActivation`) above the list, so switching transfers on needs no API call by hand.
  */
 import { Banner } from "@/components/Banner";
 import { DataTableSkeleton } from "@/components/DataTableSkeleton";
@@ -42,6 +45,7 @@ import {
   TransferError,
   useStoreNames,
 } from "./TransferParts";
+import { TransfersActivation } from "./TransfersActivation";
 import {
   TRANSFER_STATES,
   type TransferDirection,
@@ -52,6 +56,7 @@ import {
   transferStateKey,
 } from "./transferLogic";
 import { canWriteTransfers } from "./transferWriteLogic";
+import { canManageTransfersSwitch } from "./transfersActivationLogic";
 import { useShipmentTransfers } from "./useTransfers";
 import "../../shell/surface.css";
 import "../inventory.css";
@@ -329,6 +334,7 @@ function TransfersView({ scope }: Readonly<{ scope: InventoryScope }>): React.JS
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const canWrite = canWriteTransfers(scope.role);
+  const canSwitch = canManageTransfersSwitch(scope.role);
   const picker = usePickerStores(scope);
   const names = useStoreNames(scope.tenantId);
   const list = useShipmentTransfers(scope, filter);
@@ -359,9 +365,10 @@ function TransfersView({ scope }: Readonly<{ scope: InventoryScope }>): React.JS
           action={<RetryButton onRetry={picker.retry} />}
         />
       ) : null}
+      {canSwitch ? <TransfersActivation scope={scope} index={1} /> : null}
       <DetailPanel
         id="transfers-list"
-        index={1}
+        index={canSwitch ? 2 : 1}
         title={t("transfers.list.title")}
         aside={
           <Filters filter={filter} stores={picker.stores} names={names} onChange={setFilter} />
