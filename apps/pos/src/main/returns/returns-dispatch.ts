@@ -144,6 +144,28 @@ export interface ReturnsDispatchDeps {
   readonly transaction: <T>(fn: () => T) => T;
   readonly now: () => string;
   readonly logger: ReturnsDispatchLogger;
+  /**
+   * RT-1636: the return's `deviceSeq` to send (`deviceSeqToSend`), or undefined while the
+   * device-sequence gate is closed or the return has none. Not wired or a throw = not sent.
+   */
+  readonly deviceSeqFor?: (entry: JournalEntry) => number | undefined;
+}
+
+/**
+ * RT-1636: the frozen request body with `deviceSeq` appended as its last key, or the body unchanged
+ * when none is due or the body is not a JSON object. The append is deterministic, so every resend of
+ * one return carries the same bytes (the idempotency fingerprint covers the raw body).
+ */
+export function withDeviceSeqJson(bodyJson: string, deviceSeq: number | undefined): string {
+  if (deviceSeq === undefined) return bodyJson;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyJson);
+  } catch {
+    return bodyJson;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return bodyJson;
+  return JSON.stringify({ ...(parsed as Record<string, unknown>), deviceSeq });
 }
 
 /** What the current journal row says, for a send that changed nothing. */
@@ -228,6 +250,15 @@ class JournaledReturnsDispatcher implements JournaledDispatcher {
     return promise;
   }
 
+  /** RT-1636: a throwing reader sends no `deviceSeq` (the body an older Backend-Core accepts). */
+  private deviceSeqOf(entry: JournalEntry): number | undefined {
+    try {
+      return this.deps.deviceSeqFor?.(entry);
+    } catch {
+      return undefined;
+    }
+  }
+
   private async sendOnce(send: SendRequest): Promise<DispatchOutcome> {
     const { entry, op } = send;
     if (this.deps.isStopped()) return { kind: 'deferred', entry };
@@ -255,7 +286,7 @@ class JournaledReturnsDispatcher implements JournaledDispatcher {
     const outcome = await this.deps.client.recordReturn(
       {
         saleRef: entry.serverSaleRef,
-        bodyJson: entry.requestBodyJson,
+        bodyJson: withDeviceSeqJson(entry.requestBodyJson, this.deviceSeqOf(entry)),
         idempotencyKey: entry.externalId,
         // P1: a send that may follow an earlier one never turns a pre-replay
         // 401/403/404 into a terminal refusal (the return may be recorded).

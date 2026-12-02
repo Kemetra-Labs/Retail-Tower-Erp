@@ -17,8 +17,12 @@
  *   - `void_queue` and `return_queue` (RT-1635, contract 1.2.0-draft) are sent
  *     only once a reply carried `pos_contract_revision` >=
  *     {@link VOID_RETURN_QUEUE_MIN_REVISION}, for the same reason. Counts only.
+ *   - `device_seq` (RT-1636, contract 1.3.0-draft) is sent only once a reply carried
+ *     `pos_contract_revision` >= 5 (`DEVICE_SEQ_MIN_REVISION`): the current pairing's
+ *     event-sequence window, two integers, never an event id.
  */
 import type { PosDeviceHealth } from '../../shared/api-types.js';
+import type { DeviceSeqWindow } from './device-seq.js';
 
 type Schemas = PosDeviceHealth.components['schemas'];
 export type DeviceHeartbeatReport = Schemas['DeviceHeartbeatReport'];
@@ -81,6 +85,8 @@ export interface HeartbeatFacts {
   /** RT-1635; null = unknown (sent as `null`, which Backend-Core stores as unknown). */
   readonly voidQueue?: UnsettledQueueCounts | null;
   readonly returnQueue?: UnsettledQueueCounts | null;
+  /** RT-1636: the current pairing's event-sequence window; null = unknown (gate closed). */
+  readonly deviceSeq?: DeviceSeqWindow | null;
 }
 
 export interface HeartbeatBodyOptions {
@@ -88,6 +94,8 @@ export interface HeartbeatBodyOptions {
   readonly includeSaleQueue: boolean;
   /** True only after a reply carried `pos_contract_revision` >= 4 (RT-1635). */
   readonly includeVoidReturnQueues?: boolean;
+  /** True only after a reply carried `pos_contract_revision` >= 5 (RT-1636). */
+  readonly includeDeviceSeq?: boolean;
 }
 
 function versionOrNull(value: string | null): string | null {
@@ -131,6 +139,24 @@ function unsettledOf(
   };
 }
 
+/** `DeviceSeq.maximum`: the JSON safe-integer range, as the Backend-Core DB CHECK. */
+const DEVICE_SEQ_MAX = Number.MAX_SAFE_INTEGER;
+
+function deviceSeqOf(
+  window: DeviceSeqWindow | null | undefined,
+): Schemas['DeviceSeqReport'] | null {
+  if (window === null || window === undefined) return null;
+  const { pairingFloor, lastIssued } = window;
+  const inRange = (n: number): boolean => Number.isSafeInteger(n) && n >= 0 && n <= DEVICE_SEQ_MAX;
+  if (!inRange(pairingFloor) || !inRange(lastIssued) || lastIssued < pairingFloor) return null;
+  return { pairing_floor: pairingFloor, last_issued: lastIssued };
+}
+
+/** Identifies what a beat reports about the event sequence (RT-1636), to tell when it changed. */
+export function deviceSeqKey(window: DeviceSeqWindow | null): string {
+  return JSON.stringify(deviceSeqOf(window));
+}
+
 /** Identifies what a beat reports about the queue, to tell when it changed. */
 export function saleQueueKey(counts: SaleQueueCounts): string {
   return JSON.stringify(saleQueueOf(counts));
@@ -161,13 +187,17 @@ export function buildHeartbeatBody(
   const withSale = options.includeSaleQueue
     ? { ...body, sale_queue: saleQueueOf(facts.saleQueue) }
     : body;
-  return options.includeVoidReturnQueues === true
-    ? {
-        ...withSale,
-        void_queue: unsettledOf(facts.voidQueue),
-        return_queue: unsettledOf(facts.returnQueue),
-      }
-    : withSale;
+  const withVoidReturn =
+    options.includeVoidReturnQueues === true
+      ? {
+          ...withSale,
+          void_queue: unsettledOf(facts.voidQueue),
+          return_queue: unsettledOf(facts.returnQueue),
+        }
+      : withSale;
+  return options.includeDeviceSeq === true
+    ? { ...withVoidReturn, device_seq: deviceSeqOf(facts.deviceSeq) }
+    : withVoidReturn;
 }
 
 /** The part of a `HeartbeatAck` the POS acts on. */

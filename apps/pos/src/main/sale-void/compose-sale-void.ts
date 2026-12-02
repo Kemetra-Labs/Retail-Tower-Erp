@@ -18,6 +18,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { DatabaseHandle } from '../db/client.js';
+import { deviceSeqToSend } from '../device-health/device-seq.js';
 import type { DrawerKickTransport } from '../drawer/drawer-kick-transport.js';
 import type { DrawerSlot } from '../drawer/drawer-slot.js';
 import type {
@@ -284,6 +285,8 @@ export function composeSaleVoid(deps: ComposeSaleVoidDeps): ComposedSaleVoid {
     now,
     logger: deps.logger,
     isStopped,
+    // RT-1636: the void's event sequence number while the device-sequence gate is open.
+    deviceSeqFor: (voidId) => deviceSeqToSend(db, deps.getTerminalId(), 'void', voidId),
   });
 
   return {

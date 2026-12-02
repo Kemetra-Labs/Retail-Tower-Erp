@@ -1,3 +1,8 @@
+import {
+  closeDeviceSeqGate,
+  openDeviceSeqGate,
+  readDeviceSeqWindow,
+} from '../device-health/device-seq.js';
 import { createHeartbeatClient } from '../device-health/heartbeat-client.js';
 import {
   createSaleQueueReader,
@@ -92,6 +97,17 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
         journal: 'return_journal',
         ...scope,
       }),
+      // RT-1636: the current pairing's event-sequence window, and its persisted gate (opened by a
+      // reply with revision 5, closed by a 400).
+      readDeviceSeq: () => readDeviceSeqWindow(db, scope.currentTerminalId()),
+      deviceSeqGate: {
+        open: () => {
+          openDeviceSeqGate(db, scope.currentTerminalId(), new Date().toISOString());
+        },
+        close: () => {
+          closeDeviceSeqGate(db, scope.currentTerminalId());
+        },
+      },
       client: createHeartbeatClient({ baseUrl: resolveApiBaseUrl(), fetch: deps.backendFetch }),
       logger: mainLogger,
     });

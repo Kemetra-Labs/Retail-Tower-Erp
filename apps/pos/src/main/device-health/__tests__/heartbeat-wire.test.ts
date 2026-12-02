@@ -243,3 +243,37 @@ describe('parseHeartbeatAck', () => {
     expect(parseHeartbeatAck(json)).toBeNull();
   });
 });
+
+describe('RT-1636: device_seq', () => {
+  const on = { includeSaleQueue: true, includeVoidReturnQueues: true, includeDeviceSeq: true };
+
+  it('is absent unless the revision 5 gate is open', () => {
+    const facts = { ...FACTS, deviceSeq: { pairingFloor: 1, lastIssued: 4 } };
+    expect(buildHeartbeatBody(facts, { ...on, includeDeviceSeq: false })).not.toHaveProperty(
+      'device_seq',
+    );
+  });
+
+  it('sends the window as two integers', () => {
+    const facts = { ...FACTS, deviceSeq: { pairingFloor: 1, lastIssued: 4 } };
+    expect(buildHeartbeatBody(facts, on).device_seq).toEqual({ pairing_floor: 1, last_issued: 4 });
+  });
+
+  it('sends null (unknown) for no window or a window off the contract', () => {
+    expect(buildHeartbeatBody({ ...FACTS, deviceSeq: null }, on)).toHaveProperty(
+      'device_seq',
+      null,
+    );
+    for (const bad of [
+      { pairingFloor: 5, lastIssued: 4 },
+      { pairingFloor: -1, lastIssued: 4 },
+      { pairingFloor: 0, lastIssued: 1.5 },
+      { pairingFloor: 0, lastIssued: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      expect(buildHeartbeatBody({ ...FACTS, deviceSeq: bad }, on)).toHaveProperty(
+        'device_seq',
+        null,
+      );
+    }
+  });
+});

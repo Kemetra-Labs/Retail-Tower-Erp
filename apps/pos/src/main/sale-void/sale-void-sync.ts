@@ -89,6 +89,11 @@ export interface SaleVoidSyncDeps {
   /** True once the domain is stopping (app shutdown). */
   readonly isStopped: () => boolean;
   readonly backoff?: BackoffPolicy;
+  /**
+   * RT-1636: the void's `deviceSeq` to send (`deviceSeqToSend`), or undefined while the
+   * device-sequence gate is closed or the void has none. Not wired or a throw = not sent.
+   */
+  readonly deviceSeqFor?: (voidId: string) => number | undefined;
 }
 
 export interface SaleVoidSyncSummary {
@@ -181,6 +186,15 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
     tally.unresolved += 1;
   }
 
+  /** RT-1636: a throwing reader sends no `deviceSeq` (the body an older Backend-Core accepts). */
+  function deviceSeqOf(voidId: string): number | undefined {
+    try {
+      return deps.deviceSeqFor?.(voidId);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The sender must still be the row's requester, in the row's own scope, right before its POST. */
   function senderFor(entry: VoidEntry): VoidSender | null {
     const sender = deps.currentSender();
@@ -195,15 +209,16 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
     saleRef: string,
   ): Promise<RecordVoidOutcome> {
     const request = { saleRef, idempotencyKey: entry.externalId };
+    const deviceSeq = deviceSeqOf(entry.voidId);
     if (sender.via === 'device') {
       const token = deps.deviceToken === undefined ? null : await deps.deviceToken();
       return deps.client.recordVoidAsCashier(
-        { ...request, bodyJson: buildVoidBodyJson(entry, saleRef, 'device') },
+        { ...request, bodyJson: buildVoidBodyJson(entry, saleRef, 'device', deviceSeq) },
         token,
       );
     }
     return deps.client.recordVoid(
-      { ...request, bodyJson: buildVoidBodyJson(entry, saleRef) },
+      { ...request, bodyJson: buildVoidBodyJson(entry, saleRef, 'envelope', deviceSeq) },
       sender.envelope,
     );
   }

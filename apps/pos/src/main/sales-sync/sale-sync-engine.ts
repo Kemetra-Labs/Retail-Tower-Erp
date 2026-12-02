@@ -214,6 +214,11 @@ export interface SaleSyncEngineDeps {
    */
   onDependencyFailure?: () => void;
   /**
+   * RT-1636: the sale's `deviceSeq` to send (`deviceSeqToSend`), or undefined while the
+   * device-sequence gate is closed or the sale has none. Not wired or a throw = not sent.
+   */
+  deviceSeqFor?: (saleId: string) => number | undefined;
+  /**
    * RT-1312 F17 (D2): true while the cashier's offline admission has not yet
    * been reconciled with Backend-Core (`offline-reconcile.ts`). Asked per
    * device-path sale; a held sale is skipped untouched (no POST, no state, no
@@ -429,6 +434,7 @@ export function createSaleSyncEngine(deps: SaleSyncEngineDeps): SaleSyncEngine {
       notify(() => deps.onDeadLetter?.(saleId, err.message));
       return null;
     }
+    payload = withDeviceSeq(payload, saleId);
     const result =
       credential.kind === 'device'
         ? await client.postSaleAsCashier(payload, credential.operatorUserId)
@@ -440,6 +446,17 @@ export function createSaleSyncEngine(deps: SaleSyncEngineDeps): SaleSyncEngine {
     if (leavesQueue(result)) deps.sellingUsers?.forget(saleId);
     if (credential.kind === 'device') noteDeviceAnswer(result);
     return result;
+  }
+
+  /** RT-1636: the payload with its `deviceSeq` when one is due; a throwing reader sends none. */
+  function withDeviceSeq(payload: CaptureSalePayload, saleId: string): CaptureSalePayload {
+    let deviceSeq: number | undefined;
+    try {
+      deviceSeq = deps.deviceSeqFor?.(saleId);
+    } catch {
+      deviceSeq = undefined;
+    }
+    return deviceSeq === undefined ? payload : { ...payload, deviceSeq };
   }
 
   /** The sale is synced or dead-lettered (it will not be drained again). */

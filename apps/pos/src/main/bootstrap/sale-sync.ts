@@ -6,6 +6,7 @@ import { bindAuditEventsStoreDb } from '../audit/audit-events-store.js';
 import type { PairedTerminal } from '../app/paired-workers.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { deviceSeqToSend } from '../device-health/device-seq.js';
 import { registerSalesSyncHandlers } from '../ipc/sales-sync.js';
 import type { JwtHolder } from '../operator/jwt-holder.js';
 import { createSaleSyncTokenReader } from '../operator/sale-sync-token.js';
@@ -206,6 +207,9 @@ export function startSaleSyncEngine(deps: SaleSyncDeps, pairingStatus: PairedTer
     tenantId: pairingStatus.tenant_id,
     branchId: pairingStatus.branch_id,
     resolveTerminalId: resolveSaleSyncTerminalId,
+    // RT-1636: the sale's event sequence number while the device-sequence gate is open.
+    deviceSeqFor: (saleId: string) =>
+      deviceSeqToSend(db, pairingStore.getCurrentTerminalId(), 'sale', saleId),
     getOperatorToken: createSaleSyncTokenReader(operatorSessionManager, operatorEnvelopeHolder),
     ...saleSyncDevicePath.engine,
     isSaleHeldForReconcile,

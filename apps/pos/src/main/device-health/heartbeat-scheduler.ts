@@ -22,6 +22,11 @@
  * later: sent only after a reply carried revision >= 4, a change in either
  * asks for a beat, and the gate opening asks for the next beat at once.
  *
+ * RT-1636: `device_seq` follows them at revision >= 5. A reply that opens that
+ * gate also opens the till's persisted sequence gate (`openDeviceSeqGate`, the
+ * floor is the high-water mark then); a 400 closes it, so a later re-open
+ * starts a new floor.
+ *
  * Failures (decided rules):
  *   - 400: the body was refused and nothing stored. The cached revision is
  *     dropped (a Backend-Core that went back to an older build refuses the
@@ -35,10 +40,12 @@
  * The log line carries the outcome and the HTTP status only.
  */
 import type { HeartbeatClient, HeartbeatOutcome } from './heartbeat-client.js';
+import { DEVICE_SEQ_MIN_REVISION, type DeviceSeqWindow } from './device-seq.js';
 import {
   SALE_QUEUE_MIN_REVISION,
   VOID_RETURN_QUEUE_MIN_REVISION,
   buildHeartbeatBody,
+  deviceSeqKey,
   saleQueueKey,
   unsettledQueuesKey,
   type HeartbeatFacts,
@@ -60,12 +67,22 @@ export interface HeartbeatSchedulerDeps {
   /** `readSendableDeviceToken`: null unless paired and not revoked (then nothing is sent). */
   readonly readToken: () => Promise<string | null>;
   /** Everything but the queue, read at beat time. */
-  readonly readFacts: () => Omit<HeartbeatFacts, 'saleQueue' | 'voidQueue' | 'returnQueue'>;
+  readonly readFacts: () => Omit<
+    HeartbeatFacts,
+    'saleQueue' | 'voidQueue' | 'returnQueue' | 'deviceSeq'
+  >;
   /** The till's sale-queue counts (a local read); null or a throw = unknown. */
   readonly readSaleQueue: () => SaleQueueCounts | null;
   /** RT-1635: the till's unsettled void and return counts; null, a throw or not wired = unknown. */
   readonly readVoidQueue?: () => UnsettledQueueCounts | null;
   readonly readReturnQueue?: () => UnsettledQueueCounts | null;
+  /** RT-1636: the current pairing's sequence window; null, a throw or not wired = unknown. */
+  readonly readDeviceSeq?: () => DeviceSeqWindow | null;
+  /**
+   * RT-1636: the till's persisted sequence gate. `open` on a reply with revision >= 5,
+   * `close` on a 400. Not wired = no gate (nothing is persisted).
+   */
+  readonly deviceSeqGate?: { readonly open: () => void; readonly close: () => void };
   readonly client: Pick<HeartbeatClient, 'report'>;
   readonly logger: HeartbeatLogger;
   readonly now?: () => number;
@@ -97,6 +114,9 @@ interface Queues {
   readonly returns: UnsettledQueueCounts | null;
   /** True when the void and return gate (revision >= 4) was open at read time. */
   readonly withVoidReturn: boolean;
+  readonly deviceSeq: DeviceSeqWindow | null;
+  /** True when the device-sequence gate (revision >= 5) was open at read time (RT-1636). */
+  readonly withDeviceSeq: boolean;
 }
 
 /** A local read that never throws: a throw or a missing reader is unknown (null). */
@@ -112,7 +132,8 @@ function safely<T>(read: (() => T | null) | undefined): T | null {
 function keyOf(q: Queues): string | null {
   if (q.sale === null) return null;
   const vr = q.withVoidReturn ? unsettledQueuesKey(q.voids, q.returns) : '';
-  return `${saleQueueKey(q.sale)}|${vr}`;
+  const seq = q.withDeviceSeq ? deviceSeqKey(q.deviceSeq) : '';
+  return `${saleQueueKey(q.sale)}|${vr}|${seq}`;
 }
 
 function unref(timer: Timer): Timer {
@@ -143,14 +164,28 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
     ack !== null && ack.posContractRevision >= SALE_QUEUE_MIN_REVISION;
   const voidReturnGateOpen = (): boolean =>
     ack !== null && ack.posContractRevision >= VOID_RETURN_QUEUE_MIN_REVISION;
+  const deviceSeqGateOpen = (): boolean =>
+    ack !== null && ack.posContractRevision >= DEVICE_SEQ_MIN_REVISION;
+
+  /** A gate hook is a local write; a throw must never abort the beat. */
+  function gateHook(call: (() => void) | undefined): void {
+    try {
+      call?.();
+    } catch {
+      // The persisted gate stays as it was; the next reply tries again.
+    }
+  }
 
   function readQueues(): Queues {
     const withVoidReturn = voidReturnGateOpen();
+    const withDeviceSeq = deviceSeqGateOpen();
     return {
       sale: safely(deps.readSaleQueue),
       voids: withVoidReturn ? safely(deps.readVoidQueue) : null,
       returns: withVoidReturn ? safely(deps.readReturnQueue) : null,
       withVoidReturn,
+      deviceSeq: withDeviceSeq ? safely(deps.readDeviceSeq) : null,
+      withDeviceSeq,
     };
   }
 
@@ -158,12 +193,19 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
     if (outcome.kind === 'acked') {
       const wasOpen = gateOpen();
       const vrWasOpen = voidReturnGateOpen();
+      const seqWasOpen = deviceSeqGateOpen();
       ack = { posContractRevision: outcome.posContractRevision, receivedAt: now() };
       authRefused = false;
       const sentKey = sent === null ? null : keyOf(sent);
       if (sentKey !== null) reportedQueueKey = sentKey;
-      if ((!wasOpen && gateOpen()) || (!vrWasOpen && voidReturnGateOpen())) pending = true;
+      if (deviceSeqGateOpen()) gateHook(deps.deviceSeqGate?.open);
+      const opened =
+        (!wasOpen && gateOpen()) ||
+        (!vrWasOpen && voidReturnGateOpen()) ||
+        (!seqWasOpen && deviceSeqGateOpen());
+      if (opened) pending = true;
     } else if (outcome.kind === 'rejected') {
+      gateHook(deps.deviceSeqGate?.close);
       ack = null;
       reportedQueueKey = null;
       authRefused = false;
@@ -199,8 +241,13 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
         saleQueue: queues?.sale ?? null,
         voidQueue: queues?.voids ?? null,
         returnQueue: queues?.returns ?? null,
+        deviceSeq: queues?.deviceSeq ?? null,
       },
-      { includeSaleQueue, includeVoidReturnQueues: queues?.withVoidReturn === true },
+      {
+        includeSaleQueue,
+        includeVoidReturnQueues: queues?.withVoidReturn === true,
+        includeDeviceSeq: queues?.withDeviceSeq === true,
+      },
     );
     lastAttemptAt = now();
     let outcome: HeartbeatOutcome;

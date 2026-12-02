@@ -30,6 +30,7 @@ import {
   type CreateReturnsClientDeps,
 } from './returns-client.js';
 import { createReturnsCloseService } from './returns-close-service.js';
+import { deviceSeqToSend } from '../device-health/device-seq.js';
 import { createReturnsDispatcher } from './returns-dispatch.js';
 import { createLateCommitDetector, type LateCommitDetector } from './returns-late-commit.js';
 import {
@@ -237,6 +238,9 @@ export function composeReturns(deps: ComposeReturnsDeps): ComposedReturns {
     logger: deps.logger,
     isStopped,
     transaction,
+    // RT-1636: the return's event sequence number while the device-sequence gate is open.
+    deviceSeqFor: (entry) =>
+      deviceSeqToSend(deps.db, entry.scope.terminalId, 'return', entry.returnId),
   });
   // RT-1553: the status read and the close (built before the service and the resolver, which use its
   // late-commit check).

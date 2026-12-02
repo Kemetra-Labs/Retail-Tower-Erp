@@ -327,3 +327,20 @@ describe('void client outcomes', () => {
     expect(classifyVoidRefusal(401, 'void_self_approval')).toBeNull();
   });
 });
+
+describe('RT-1636: deviceSeq on the void wire body', () => {
+  it('is appended last on either path, and only when given', () => {
+    const device = buildVoidBody(entryRow(), SALE_REF, 'device', 12);
+    expect(device).toEqual({ ...buildVoidBody(entryRow(), SALE_REF, 'device'), deviceSeq: 12 });
+    expect(Object.keys(device).at(-1)).toBe('deviceSeq');
+    const envelope = buildVoidBody(entryRow(), SALE_REF, 'envelope', 12);
+    expect(Object.keys(envelope).at(-1)).toBe('deviceSeq');
+    expect(buildVoidBodyJson(entryRow(), SALE_REF)).not.toContain('deviceSeq');
+  });
+
+  it('keeps every retry of one void byte-identical', () => {
+    expect(buildVoidBodyJson(entryRow(), SALE_REF, 'device', 12)).toBe(
+      buildVoidBodyJson(entryRow(), SALE_REF, 'device', 12),
+    );
+  });
+});

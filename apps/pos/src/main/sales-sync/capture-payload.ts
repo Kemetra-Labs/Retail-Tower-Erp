@@ -157,6 +157,11 @@ export interface CaptureSalePayload {
   admissionCheckAt?: string;
   /** RT-540: the receipt snapshot; present only for a post-cutoff sale whose facts are all sendable. */
   receipt?: CaptureSaleReceipt;
+  /**
+   * RT-1636: the till's event sequence number for this sale, sent only while the device-sequence
+   * gate is open for the current pairing. Outside every payload hash on Backend-Core.
+   */
+  deviceSeq?: number;
 }
 
 /**
