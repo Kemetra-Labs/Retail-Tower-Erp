@@ -3,7 +3,7 @@
 -- Jira RT-1625 (RT-914 Wave 2 finding c19357, CAT-A5-02 in RT-447 c11766). `[GATED: migration]`.
 -- Owner authority: RT-1625 is the owner-created Implementation issue whose scope is "a commit-safe delta
 -- cursor in Backend-Core (for example a visibility horizon such as `pg_snapshot_xmin`-bounded reads)", and
--- the owner authorized its PR and merge on a green `required` in the project chat on 2026-12-02. Applying it
+-- the owner authorized its PR and merge on a green `required` on 2026-12-02. Applying it
 -- to a lab or live database is NOT authorized by that approval.
 --
 -- PROBLEM. `catalog_change_log.sequence` (0015) is an IDENTITY, allocated when the trigger INSERTs, which is
