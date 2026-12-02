@@ -18,7 +18,9 @@ export type ShiftCashUpFailure =
   | "preview_stale"
   | "shift_cashup_inconsistent"
   | "currency_mismatch"
-  | "refund_ref_invalid";
+  | "refund_ref_invalid"
+  | "refund_ref_unsettled"
+  | "cash_refunds_total_mismatch";
 
 const RESPONSES: Readonly<Record<ShiftCashUpFailure, { status: HttpStatus; message: string }>> = {
   validation_error: {
@@ -64,6 +66,15 @@ const RESPONSES: Readonly<Record<ShiftCashUpFailure, { status: HttpStatus; messa
   refund_ref_invalid: {
     status: HttpStatus.UNPROCESSABLE_ENTITY,
     message: "a refund reference cannot be claimed by this close",
+  },
+  // RT-1624 (RT-1545 F-3): the refund cross-check, behind POS_SHIFT_REFUND_CROSSCHECK_ENABLED.
+  refund_ref_unsettled: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: "a refund reference is not settled in this shift",
+  },
+  cash_refunds_total_mismatch: {
+    status: HttpStatus.UNPROCESSABLE_ENTITY,
+    message: "the cash refunds total does not match the settled refunds",
   },
 };
 

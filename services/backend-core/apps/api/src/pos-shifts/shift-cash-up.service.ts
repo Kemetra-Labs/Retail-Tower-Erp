@@ -85,7 +85,8 @@ import {
   type ApproverCheck,
 } from "./shift-close-approver";
 import { frozenPolicyHashForm, type RecordedFrozenPolicy } from "./shift-frozen-policy";
-import { refundRefFailure } from "./shift-refund-refs";
+import { isShiftRefundCrossCheckEnabled, refundRefFailure, refundSettlementFailure } from "./shift-refund-refs";
+import type { ShiftRefundSettlementReader } from "./shift-refund-settlements.port";
 import { ShiftStoreUserReader } from "./shift-store-user";
 import { canonicalInstant, fitsCurrencyPrecision, formatMoney } from "../common/money/shift-money";
 
@@ -145,6 +146,8 @@ export class ShiftCashUpService {
     private readonly storeUsers: ShiftStoreUserReader = new ShiftStoreUserReader(),
     /** Where an unverified close approver is logged (POS_SHIFTS_LOGGER); none in bare tests. */
     private readonly logger?: Pick<Logger, "warn">,
+    /** RT-1624: catalog's settlement reader (SHIFT_REFUND_SETTLEMENTS); a bare test without it fails closed. */
+    private readonly settlements?: ShiftRefundSettlementReader,
   ) {}
 
   /**
@@ -210,9 +213,10 @@ export class ShiftCashUpService {
    * or an approver who is not a user of the tenant; 200 for the same close
    * again; 403 for an envelope closer who is not a store user; 409
    * `shift_payload_conflict` for a different close of a closed shift; 422
-   * `shift_cashup_inconsistent`, `refund_ref_invalid` or `currency_mismatch`.
-   * A refusal records nothing; a ref claimed concurrently rolls the whole
-   * close back. A first record (201) then has its approver's standing
+   * `shift_cashup_inconsistent`, `refund_ref_invalid` or `currency_mismatch`,
+   * then (RT-1624, flag on) `refund_ref_unsettled` or
+   * `cash_refunds_total_mismatch`. A refusal records nothing; a ref claimed
+   * concurrently rolls the whole close back. A first record (201) then has its approver's standing
    * checked (`checkApprover`), which never changes the answer.
    */
   async closeShift(
@@ -393,6 +397,25 @@ export class ShiftCashUpService {
     }
     const rows = await this.repo.readRefundRefs(client, shift, fact.cashRefundReturnRefs);
     const refusal = refundRefFailure(rows, { refs: fact.cashRefundReturnRefs, currencyCode: shift.currencyCode });
+    if (refusal !== null) throw new ShiftCashUpError(refusal);
+    if (isShiftRefundCrossCheckEnabled()) await this.checkRefundSettlement(client, close);
+  }
+
+  /**
+   * RT-1624 (RT-1545 F-3, Option B): every claimed non-zero `recordReturn`
+   * return fully settled in this shift (422 `refund_ref_unsettled`), then
+   * `cashRefundsTotal` equal to the settled and credit-sale refunds (422
+   * `cash_refunds_total_mismatch`). Runs after the refund-ref checks, under the
+   * shift row lock, and never on a replay (answered before `checkClose`).
+   */
+  private async checkRefundSettlement(client: PoolClient, close: OpenShiftClose): Promise<void> {
+    const { shift, fact } = close;
+    if (this.settlements === undefined) throw new Error("the refund settlement reader is not wired");
+    const rows = await this.settlements.readRefundSettlements(client, shift, fact.cashRefundReturnRefs);
+    const refusal = refundSettlementFailure(rows, {
+      refs: fact.cashRefundReturnRefs,
+      cashRefundsTotal: fact.cashRefundsTotal,
+    });
     if (refusal !== null) throw new ShiftCashUpError(refusal);
   }
 

@@ -11,6 +11,11 @@
  * 422 refund_ref_invalid, the whole close rolled back) and a close that did
  * not apply (ShiftCloseNotAppliedError: the loser of a concurrent identical
  * close replays; anything else is not hidden).
+ *
+ * RT-1624 (RT-1545 F-3, Option B): with `POS_SHIFT_REFUND_CROSSCHECK_ENABLED`
+ * on, the refund cross-check runs after the refund refs (422
+ * `refund_ref_unsettled`, then `cash_refunds_total_mismatch`) and never on a
+ * replay; off (the default), it never runs and nothing else changes.
  */
 import "reflect-metadata";
 
@@ -28,6 +33,7 @@ import {
   type ShiftCloseRow,
 } from "../../src/pos-shifts/shift-cash-up.repository";
 import { ShiftCashUpService, type ShiftWriteContext } from "../../src/pos-shifts/shift-cash-up.service";
+import type { RefundSettlementRow } from "../../src/pos-shifts/shift-refund-settlements.port";
 import type { ShiftStoreUserReader } from "../../src/pos-shifts/shift-store-user";
 
 const SCOPE = {
@@ -91,12 +97,25 @@ const cashRef = (overrides: Partial<RefundRefRow> = {}): RefundRefRow => ({
   ...overrides,
 });
 
+/** RT-1624: RETURN_ID as fully settled in this shift by 75.00 of executions. */
+const settledRef = (overrides: Partial<RefundSettlementRow> = {}): RefundSettlementRow => ({
+  returnId: RETURN_ID,
+  creditSale: false,
+  zeroTotal: false,
+  settledInShift: true,
+  settledAmount: "75.0000",
+  cashTenderAmount: "75.0000",
+  ...overrides,
+});
+
 /** What the repository double holds and does. */
 interface RepoState {
   /** `findShift` answers in order (the last one repeats). */
   readonly shifts: Array<CashUpShiftRow | null>;
   readonly close?: ShiftCloseRow | null;
   readonly refs?: RefundRefRow[];
+  /** What `readRefundSettlements` answers (RT-1624); a settled 75.00 return by default. */
+  readonly settlements?: RefundSettlementRow[];
   readonly insertError?: Error;
   /** Errors `insertClose` throws once each, in order, before it succeeds. */
   readonly insertFailures?: unknown[];
@@ -127,12 +146,15 @@ function harness(repoState: RepoState, users: UserState = {}) {
     isStoreUser: jest.fn(async () => users.storeUser ?? true),
     isTenantUser: jest.fn(async () => users.tenantUser ?? true),
   };
+  const settlements = { readRefundSettlements: jest.fn(async () => repoState.settlements ?? [settledRef()]) };
   const service = new ShiftCashUpService(
     pool,
     repo as unknown as ShiftCashUpRepository,
     reader as unknown as ShiftStoreUserReader,
+    undefined,
+    settlements,
   );
-  return { service, repo, reader, recorded };
+  return { service, repo, reader, recorded, settlements };
 }
 
 /** A close attempt: on which path, with which overrides of FACT. */
@@ -315,5 +337,82 @@ describe("closeShift — a transaction conflict on the refund claims is retried 
     const { service, repo } = harness({ shifts: [shiftRow("open")], insertFailures: [pgError("23503")] });
     await expect(service.closeShift(DEVICE, SHIFT_ID, FACT)).rejects.toMatchObject({ code: "23503" });
     expect(repo.insertClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("closeShift — RT-1624 refund cross-check (RT-1545 F-3, Option B)", () => {
+  const FLAG = "POS_SHIFT_REFUND_CROSSCHECK_ENABLED";
+  const saved = process.env[FLAG];
+  afterEach(() => {
+    if (saved === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = saved;
+  });
+  const flagOn = (): void => {
+    process.env[FLAG] = "true";
+  };
+
+  it("flag off (the default): never reads settlements, an unsettled ref and any total still close (201)", async () => {
+    delete process.env[FLAG];
+    const { service, settlements } = harness({ shifts: [shiftRow("open")], settlements: [settledRef({ settledInShift: false })] });
+    expect(await outcomeOf(service, { fact: { cashRefundsTotal: "0.00", expectedCash: "2830.00", variance: "-80.00" } })).toBe("created");
+    expect(settlements.readRefundSettlements).not.toHaveBeenCalled();
+  });
+
+  it.each(["false", "0", "", "on"])("flag %p is off", async (value) => {
+    process.env[FLAG] = value;
+    const { service, settlements } = harness({ shifts: [shiftRow("open")], settlements: [] });
+    expect(await outcomeOf(service)).toBe("created");
+    expect(settlements.readRefundSettlements).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, RepoState, Attempt, string]>([
+    ["settled executions matching cashRefundsTotal", { shifts: [shiftRow("open")] }, {}, "created"],
+    ["an unsettled ref", { shifts: [shiftRow("open")], settlements: [settledRef({ settledInShift: false, settledAmount: "0.0000" })] }, {}, "refund_ref_unsettled"],
+    ["a total other than the settled sum", { shifts: [shiftRow("open")], settlements: [settledRef({ settledAmount: "70.0000" })] }, {}, "cash_refunds_total_mismatch"],
+    ["a credit-sale return at its cash tenders", { shifts: [shiftRow("open")], settlements: [settledRef({ creditSale: true, settledInShift: false, settledAmount: "0.0000" })] }, {}, "created"],
+    ["an arithmetic break outranks the cross-check", { shifts: [shiftRow("open")], settlements: [settledRef({ settledInShift: false })] }, { fact: { variance: "-5.01" } }, "shift_cashup_inconsistent"],
+    ["an invalid ref outranks the cross-check", { shifts: [shiftRow("open")], refs: [], settlements: [settledRef({ settledInShift: false })] }, {}, "refund_ref_invalid"],
+    ["a currency mismatch outranks the cross-check", { shifts: [shiftRow("open")], refs: [cashRef({ currencyCode: "USD" })], settlements: [settledRef({ settledInShift: false })] }, {}, "currency_mismatch"],
+  ])("flag on: %s → %s", async (_label, state, attempt, answer) => {
+    flagOn();
+    expect(await outcomeOf(harness(state).service, attempt)).toBe(answer);
+  });
+
+  it("flag on: a refused close records nothing", async () => {
+    flagOn();
+    const { service, repo } = harness({ shifts: [shiftRow("open")], settlements: [settledRef({ settledAmount: "70.0000" })] });
+    expect(await outcomeOf(service)).toBe("cash_refunds_total_mismatch");
+    expect(repo.insertClose).not.toHaveBeenCalled();
+  });
+
+  it("flag on: reads the settlements of this shift's scope for the claimed refs", async () => {
+    flagOn();
+    const { service, settlements } = harness({ shifts: [shiftRow("open")] });
+    await outcomeOf(service);
+    expect(settlements.readRefundSettlements).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ shiftId: SHIFT_ID, tenantId: SCOPE.tenantId, storeId: SCOPE.storeId }),
+      [RETURN_ID],
+    );
+  });
+
+  it("flag on with no settlement reader wired: fails closed (an error, never a 201)", async () => {
+    flagOn();
+    const { repo, reader } = harness({ shifts: [shiftRow("open")] });
+    const bare = new ShiftCashUpService(
+      pool,
+      repo as unknown as ShiftCashUpRepository,
+      reader as unknown as ShiftStoreUserReader,
+    );
+    expect(await outcomeOf(bare)).toMatch(/not wired/);
+    expect(repo.insertClose).not.toHaveBeenCalled();
+  });
+
+  it("flag on: a replay of the recorded close is never re-checked (200, no settlement read)", async () => {
+    const close = await recordedClose();
+    flagOn();
+    const { service, settlements } = harness({ shifts: [shiftRow("closed")], close, settlements: [] });
+    expect(await outcomeOf(service)).toBe("replay");
+    expect(settlements.readRefundSettlements).not.toHaveBeenCalled();
   });
 });

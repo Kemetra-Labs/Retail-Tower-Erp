@@ -143,6 +143,9 @@ services:
       # RT-1548: the affirmative return status read. Off by default; see
       # docs/operations/return-commit-bound.md before turning it on.
       POS_RETURN_STATUS_READ_ENABLED: ${POS_RETURN_STATUS_READ_ENABLED:-false}
+      # RT-1624 (RT-1545 F-3): the closeShift refund cross-check. Off by default; turn
+      # it on only once the POS F-5 close ordering (RT-1623) is on every till.
+      POS_SHIFT_REFUND_CROSSCHECK_ENABLED: ${POS_SHIFT_REFUND_CROSSCHECK_ENABLED:-false}
       DEVICE_TOKEN_EXPIRY_ENFORCED: ${DEVICE_TOKEN_EXPIRY_ENFORCED:-false}
       AI_GATEWAY_ENABLED: ${AI_GATEWAY_ENABLED:-false}
       # Empty, never "false": unset means ON in production (RT-124).

@@ -29,6 +29,7 @@ import {
   isReturnStatusReadEnabled,
 } from "../../src/catalog/sales/refund-gates";
 import { isPosReturnsEnabled } from "../../src/catalog/sales/returns-gate";
+import { isShiftRefundCrossCheckEnabled } from "../../src/pos-shifts/shift-refund-refs";
 import {
   isPosSaleTendersEnabled,
   isPosSaleTendersSameMethodEnabled,
@@ -235,6 +236,7 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["POS_REFUND_SETTLE_BEFORE_POST_ENABLED", isRefundSettleBeforePostEnabled],
       ["POS_LEGACY_REFUND_ENABLED", isLegacyRefundEnabled],
       ["POS_RETURN_STATUS_READ_ENABLED", isReturnStatusReadEnabled],
+      ["POS_SHIFT_REFUND_CROSSCHECK_ENABLED", isShiftRefundCrossCheckEnabled],
       ["DEVICE_TOKEN_EXPIRY_ENFORCED", isDeviceTokenExpiryEnforced],
       ["AI_GATEWAY_ENABLED", () => readAiGatewayRuntime().isEnabled()],
       ["OUTBOX_AUDIT_ENABLED", isOutboxAuditEnabled],

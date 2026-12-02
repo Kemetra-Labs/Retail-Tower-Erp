@@ -48,6 +48,7 @@ import { ShiftCashUpAuthGuard } from "./shift-cash-up-auth.guard";
 import { ShiftCashUpController } from "./shift-cash-up.controller";
 import { ShiftCashUpService } from "./shift-cash-up.service";
 import { ShiftForceCloseService } from "./shift-force-close.service";
+import { SHIFT_REFUND_SETTLEMENTS, type ShiftRefundSettlementReader } from "./shift-refund-settlements.port";
 
 export const POS_SHIFTS_LOGGER = "POS_SHIFTS_LOGGER";
 
@@ -78,9 +79,11 @@ export const POS_SHIFTS_LOGGER = "POS_SHIFTS_LOGGER";
     // approver warning (RT-17 comment 10955, option A).
     {
       provide: ShiftCashUpService,
-      useFactory: (pool: Pool, logger: Logger): ShiftCashUpService =>
-        new ShiftCashUpService(pool, undefined, undefined, logger),
-      inject: [PG_POOL, POS_SHIFTS_LOGGER],
+      // RT-1624: the refund cross-check's settlements come from catalog's adapter, bound by the
+      // composition root (`ShiftRefundSettlementsModule`, an inverted port; not optional).
+      useFactory: (pool: Pool, logger: Logger, settlements: ShiftRefundSettlementReader): ShiftCashUpService =>
+        new ShiftCashUpService(pool, undefined, undefined, logger, settlements),
+      inject: [PG_POOL, POS_SHIFTS_LOGGER, SHIFT_REFUND_SETTLEMENTS],
     },
     // RT-742: the manager's not-counted force close.
     {

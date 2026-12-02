@@ -50,6 +50,7 @@ import { loadOpenApiContracts } from "../../../src/openapi/loader";
 import { OPERATOR_TOKEN_VERIFIER, type OperatorTokenVerifier } from "../../../src/auth/operator-token-verifier";
 import { PosOperatorsModule } from "../../../src/pos-operators/pos-operators.module";
 import { POS_SHIFTS_LOGGER, PosShiftsModule } from "../../../src/pos-shifts/pos-shifts.module";
+import { ShiftRefundSettlementsModule } from "../../../src/catalog/sales/shift-refund-settlements.module";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,
@@ -298,7 +299,7 @@ async function seedDevices(a: Pool): Promise<void> {
 async function buildApp(env: PgTestEnv, doubles: Doubles): Promise<INestApplication> {
   const { audit, limiter, logs } = doubles;
   const moduleRef = await Test.createTestingModule({
-    imports: [RootLoggerModule, AuthModule, PosOperatorsModule, PosShiftsModule],
+    imports: [RootLoggerModule, AuthModule, PosOperatorsModule, PosShiftsModule, ShiftRefundSettlementsModule],
     providers: [{ provide: APP_GUARD, useClass: FailClosedAuthGuard }],
   })
     .overrideProvider(PG_POOL)
