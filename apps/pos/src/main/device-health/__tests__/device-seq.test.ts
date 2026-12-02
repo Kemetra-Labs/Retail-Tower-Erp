@@ -12,6 +12,7 @@ import {
   seedSale,
 } from '../../sales-sync/__tests__/__helpers__/sales-sync-fixture.js';
 import {
+  DeviceSeqHeldError,
   closeDeviceSeqGate,
   deviceSeqToSend,
   openDeviceSeqGate,
@@ -60,14 +61,45 @@ describe('device-seq', () => {
     expect(readDeviceSeqWindow(db, 'term-1')).toEqual({ pairingFloor: 2, lastIssued: 3 });
   });
 
-  it('sends deviceSeq only for events enqueued after the gate opened (every retry keeps its bytes)', () => {
+  it('sends deviceSeq only for events enqueued after the gate opened (decided once per event)', () => {
     enqueueSale('sale-1');
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBeUndefined(); // gate closed
     openDeviceSeqGate(db, 'term-1', NOW);
-    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBeUndefined(); // at the floor
+    // sale-1 was decided "none" on its first send: every retry keeps that, even with the gate open.
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBeUndefined();
     enqueueSale('sale-2');
     expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-2')).toBe(2);
-    expect(deviceSeqToSend(db, 'term-1', 'void', 'missing')).toBeUndefined();
+    expect(deviceSeqToSend(db, 'term-1', 'void', 'missing')).toBeUndefined(); // pre-0074 event
+  });
+
+  it('an event at the floor is sent without a seq', () => {
+    enqueueSale('sale-1');
+    openDeviceSeqGate(db, 'term-1', NOW);
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBeUndefined();
+  });
+
+  it('a retry keeps its seq after the gate closes (the idempotency fingerprint covers the body)', () => {
+    openDeviceSeqGate(db, 'term-1', NOW);
+    enqueueSale('sale-1');
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBe(1);
+    closeDeviceSeqGate(db, 'term-1');
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1')).toBe(1);
+    enqueueSale('sale-2'); // undecided while closed: sent without one
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-2')).toBeUndefined();
+    expect(() => sql.run('UPDATE device_seq_sends SET device_seq = NULL')).toThrow(/immutable/);
+    expect(() => sql.run('DELETE FROM device_seq_sends')).toThrow(/append-only/);
+  });
+
+  it('holds an undecided send until this app run confirms a gate a previous run opened', () => {
+    openDeviceSeqGate(db, 'term-1', NOW, 'previous-run');
+    enqueueSale('sale-1');
+    expect(() => deviceSeqToSend(db, 'term-1', 'sale', 'sale-1', { bootId: 'this-run' })).toThrow(
+      DeviceSeqHeldError,
+    );
+    // Nothing was decided: the confirming reply lets it go out numbered.
+    openDeviceSeqGate(db, 'term-1', NOW, 'this-run');
+    expect(readGateFloor(db, 'term-1')).toBe(0); // the floor is kept
+    expect(deviceSeqToSend(db, 'term-1', 'sale', 'sale-1', { bootId: 'this-run' })).toBe(1);
   });
 
   it('a re-pairing starts a new window above every seq issued before it', () => {
@@ -81,7 +113,7 @@ describe('device-seq', () => {
     expect(deviceSeqToSend(db, 'term-2', 'sale', 'sale-3')).toBe(3);
   });
 
-  it('closing the gate stops deviceSeq and the window; a re-open takes a new floor', () => {
+  it('closing the gate stops the window; a re-open takes a new floor', () => {
     enqueueSale('sale-1');
     openDeviceSeqGate(db, 'term-1', NOW);
     enqueueSale('sale-2');
@@ -92,7 +124,7 @@ describe('device-seq', () => {
     expect(readGateFloor(db, 'term-1')).toBe(2);
   });
 
-  it('never throws: an unreadable database reads as unknown and a failed write is ignored', () => {
+  it('the readers and gate writes never throw; an undecidable send is held', () => {
     const broken = {
       prepare: () => {
         throw new Error('db closed');
@@ -100,7 +132,8 @@ describe('device-seq', () => {
     };
     expect(readLastIssuedSeq(broken)).toBeNull();
     expect(readDeviceSeqWindow(broken, 'term-1')).toBeNull();
-    expect(deviceSeqToSend(broken, 'term-1', 'sale', 's')).toBeUndefined();
+    // A send whose seq cannot be decided is held, never sent unnumbered.
+    expect(() => deviceSeqToSend(broken, 'term-1', 'sale', 's')).toThrow(DeviceSeqHeldError);
     expect(() => {
       openDeviceSeqGate(broken, 'term-1', NOW);
     }).not.toThrow();

@@ -408,3 +408,26 @@ describe('RT-1403: a cashier requester sends over the device path', () => {
     });
   });
 });
+
+describe('RT-1636: deviceSeq on the void', () => {
+  it('sends the decided seq as the last key of the journaled bytes', async () => {
+    sync = makeSync({ deviceSeqFor: () => 7 });
+    await sync.tick();
+    const row = repo.read('v1');
+    if (row === null) throw new Error('journaled row missing');
+    expect(sent()[0]?.[0]).toMatchObject({
+      bodyJson: buildVoidBodyJson(row, SALE_REF, 'envelope', 7),
+    });
+  });
+
+  it('a throwing reader holds the void: no attempt, no send, it stays queued', async () => {
+    sync = makeSync({
+      deviceSeqFor: () => {
+        throw new Error('db busy');
+      },
+    });
+    expect(await sync.tick()).toEqual({ confirmed: 0, refused: 0, unresolved: 1 });
+    expect(sent()).toEqual([]);
+    expect(repo.read('v1')).toMatchObject({ state: 'pending', attemptCount: 0 });
+  });
+});

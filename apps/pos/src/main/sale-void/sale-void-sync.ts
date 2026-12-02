@@ -90,8 +90,9 @@ export interface SaleVoidSyncDeps {
   readonly isStopped: () => boolean;
   readonly backoff?: BackoffPolicy;
   /**
-   * RT-1636: the void's `deviceSeq` to send (`deviceSeqToSend`), or undefined while the
-   * device-sequence gate is closed or the void has none. Not wired or a throw = not sent.
+   * RT-1636: the void's `deviceSeq` to send (`deviceSeqToSend`, decided once per void), or
+   * undefined when it is sent without one. Not wired = never sent. A throw holds the send (no attempt
+   * is recorded), so a due seq is never dropped by a failed read.
    */
   readonly deviceSeqFor?: (voidId: string) => number | undefined;
 }
@@ -186,12 +187,12 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
     tally.unresolved += 1;
   }
 
-  /** RT-1636: a throwing reader sends no `deviceSeq` (the body an older Backend-Core accepts). */
-  function deviceSeqOf(voidId: string): number | undefined {
+  /** RT-1636: the void's decided `deviceSeq` (`seq` undefined when sent without one); null holds the row. */
+  function deviceSeqOf(voidId: string): { readonly seq: number | undefined } | null {
     try {
-      return deps.deviceSeqFor?.(voidId);
+      return { seq: deps.deviceSeqFor?.(voidId) };
     } catch {
-      return undefined;
+      return null;
     }
   }
 
@@ -207,9 +208,9 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
     sender: VoidSender,
     entry: VoidEntry,
     saleRef: string,
+    deviceSeq: number | undefined,
   ): Promise<RecordVoidOutcome> {
     const request = { saleRef, idempotencyKey: entry.externalId };
-    const deviceSeq = deviceSeqOf(entry.voidId);
     if (sender.via === 'device') {
       const token = deps.deviceToken === undefined ? null : await deps.deviceToken();
       return deps.client.recordVoidAsCashier(
@@ -232,8 +233,13 @@ export function createSaleVoidSync(deps: SaleVoidSyncDeps): SaleVoidSync {
       tally.unresolved += 1;
       return true;
     }
+    const numbered = deviceSeqOf(entry.voidId);
+    if (numbered === null) {
+      tally.unresolved += 1;
+      return true;
+    }
     deps.repo.recordAttempt({ voidId: entry.voidId, now: deps.now() });
-    const outcome = await sendUnder(sender, entry, saleRef);
+    const outcome = await sendUnder(sender, entry, saleRef, numbered.seq);
     // Stopped while the POST was in flight: touch nothing local (the DB may be
     // closed). The row stays as it was; the next start re-sends it.
     if (deps.isStopped()) return false;

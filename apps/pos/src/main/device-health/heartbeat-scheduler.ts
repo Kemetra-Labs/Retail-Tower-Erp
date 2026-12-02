@@ -24,7 +24,8 @@
  *
  * RT-1636: `device_seq` follows them at revision >= 5. A reply that opens that
  * gate also opens the till's persisted sequence gate (`openDeviceSeqGate`, the
- * floor is the high-water mark then); a 400 closes it, so a later re-open
+ * floor is the high-water mark then, and every later such reply confirms it for
+ * this app run); a 400 or a reply below revision 5 closes it, so a later re-open
  * starts a new floor.
  *
  * Failures (decided rules):
@@ -148,6 +149,13 @@ function revisionAtLeast(ack: LastHeartbeatAck | null, min: number): boolean {
   return ack !== null && ack.posContractRevision >= min;
 }
 
+/** True when this reply opened a gate the previous one kept closed (the next beat goes at once). */
+function anyGateOpened(before: LastHeartbeatAck | null, after: LastHeartbeatAck): boolean {
+  return [SALE_QUEUE_MIN_REVISION, VOID_RETURN_QUEUE_MIN_REVISION, DEVICE_SEQ_MIN_REVISION].some(
+    (min) => !revisionAtLeast(before, min) && revisionAtLeast(after, min),
+  );
+}
+
 /** A gate hook is a local write; a throw must never abort the beat. */
 function gateHook(call: (() => void) | undefined): void {
   try {
@@ -215,19 +223,14 @@ export function createHeartbeatScheduler(deps: HeartbeatSchedulerDeps): Heartbea
 
   function apply(outcome: HeartbeatOutcome, sent: Queues | null) {
     if (outcome.kind === 'acked') {
-      const wasOpen = gateOpen();
-      const vrWasOpen = voidReturnGateOpen();
-      const seqWasOpen = deviceSeqGateOpen();
+      const before = ack;
       ack = { posContractRevision: outcome.posContractRevision, receivedAt: now() };
       authRefused = false;
       const sentKey = sent === null ? null : keyOf(sent);
       if (sentKey !== null) reportedQueueKey = sentKey;
-      if (deviceSeqGateOpen()) gateHook(deps.deviceSeqGate?.open);
-      const opened =
-        (!wasOpen && gateOpen()) ||
-        (!vrWasOpen && voidReturnGateOpen()) ||
-        (!seqWasOpen && deviceSeqGateOpen());
-      if (opened) pending = true;
+      // A reply below revision 5 closes a gate a previous run persisted (a downgraded server).
+      gateHook(deviceSeqGateOpen() ? deps.deviceSeqGate?.open : deps.deviceSeqGate?.close);
+      if (anyGateOpened(before, ack)) pending = true;
     } else if (outcome.kind === 'rejected') {
       gateHook(deps.deviceSeqGate?.close);
       ack = null;

@@ -39,8 +39,8 @@ export interface RecordVoidWireBody {
    */
   operatorUserId?: string;
   /**
-   * RT-1636: the till's event sequence number for this void, appended last and only while the
-   * device-sequence gate is open (`deviceSeqToSend`), so every retry of a void carries the same bytes.
+   * RT-1636: the till's event sequence number for this void, appended last. Whether it is sent is
+   * decided once, on the first send (`deviceSeqToSend`), so every retry carries the same bytes.
    */
   deviceSeq?: number;
 }

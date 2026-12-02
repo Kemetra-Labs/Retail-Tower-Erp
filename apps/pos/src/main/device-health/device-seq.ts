@@ -12,10 +12,30 @@
  * moment, so an event sent before the gate opened can never fall inside a window. A heartbeat 400
  * (Backend-Core no longer accepts the revision) closes it; a later re-open starts a new floor.
  *
- * Every function here never throws: an unreadable fact is unknown (`null`), and a failed write leaves
- * the gate as it was (closed stays closed; open stays open with its floor).
+ * The send decision (`device_seq_sends`): an event's first send records whether it carries a seq,
+ * and every retry reuses that record, so a gate that closes later can never change its bytes
+ * (Backend-Core's idempotency fingerprint covers the raw body). A send whose decision cannot be made
+ * safely (a failed read, or a persisted gate this app run has not yet confirmed) is held:
+ * {@link deviceSeqToSend} throws {@link DeviceSeqHeldError} and the sender retries it later. A due
+ * seq is therefore never dropped because a read failed.
+ *
+ * Every other function here never throws: an unreadable fact is unknown (`null`), and a failed write
+ * leaves the gate as it was (closed stays closed; open stays open with its floor).
  */
+import { randomUUID } from 'node:crypto';
+
 import type { DatabaseHandle } from '../db/client.js';
+
+/** This app run; a gate confirmed by an earlier run is not trusted until this run confirms it. */
+const DEVICE_SEQ_BOOT_ID: string = randomUUID();
+
+/** The send cannot be decided safely right now; the sender keeps the event and retries later. */
+export class DeviceSeqHeldError extends Error {
+  constructor(reason: string) {
+    super(`device_seq: send held (${reason})`);
+    this.name = 'DeviceSeqHeldError';
+  }
+}
 
 /** The first `pos_contract_revision` that accepts `deviceSeq` and the heartbeat `device_seq` (RT-1636). */
 export const DEVICE_SEQ_MIN_REVISION = 5;
@@ -89,25 +109,102 @@ export function readGateFloor(db: Db, terminalId: string | null): number | null 
   }
 }
 
+interface SendOptions {
+  readonly now?: string;
+  readonly bootId?: string;
+}
+
+interface GateRow {
+  readonly pairing_floor: unknown;
+  readonly confirmed_boot: unknown;
+}
+
+function heldRead<T>(reason: string, read: () => T): T {
+  try {
+    return read();
+  } catch {
+    throw new DeviceSeqHeldError(reason);
+  }
+}
+
+function readDecision(db: Db, kind: DeviceEventKind, eventId: string): number | null | undefined {
+  const row = heldRead('decision unreadable', () =>
+    (
+      db.prepare(
+        'SELECT device_seq FROM device_seq_sends WHERE event_kind = ? AND event_id = ?',
+      ) as GetStatement<{ device_seq: unknown }>
+    ).get(kind, eventId),
+  );
+  if (row === undefined) return undefined;
+  if (row.device_seq === null) return null;
+  if (isSeq(row.device_seq) && row.device_seq >= 1) return row.device_seq;
+  throw new DeviceSeqHeldError('decision invalid');
+}
+
+/** The seq due now (null when none); throws {@link DeviceSeqHeldError} when it cannot be known. */
+function dueSeq(
+  db: Db,
+  terminalId: string | null,
+  kind: DeviceEventKind,
+  eventId: string,
+  bootId: string,
+): number | null {
+  if (terminalId === null || terminalId === '') return null;
+  const gate = heldRead('gate unreadable', () =>
+    (
+      db.prepare(
+        'SELECT pairing_floor, confirmed_boot FROM device_seq_gates WHERE terminal_id = ?',
+      ) as GetStatement<GateRow>
+    ).get(terminalId),
+  );
+  if (gate === undefined) return null;
+  if (!isSeq(gate.pairing_floor)) throw new DeviceSeqHeldError('gate invalid');
+  if (gate.confirmed_boot !== bootId) throw new DeviceSeqHeldError('gate not confirmed this run');
+  const floor = gate.pairing_floor;
+  const row = heldRead('seq unreadable', () =>
+    (
+      db.prepare(
+        'SELECT device_seq FROM device_event_seqs WHERE event_kind = ? AND event_id = ?',
+      ) as GetStatement<{ device_seq: unknown }>
+    ).get(kind, eventId),
+  );
+  if (row === undefined) return null; // enqueued before 0074: below every floor
+  if (!isSeq(row.device_seq)) throw new DeviceSeqHeldError('seq invalid');
+  return row.device_seq > floor ? row.device_seq : null;
+}
+
 /**
- * The `deviceSeq` to send with an event: its seq when the gate is open for the current pairing AND
- * the event was enqueued after the gate opened (seq > floor), otherwise undefined (the body stays as
- * an older Backend-Core accepts it).
+ * The `deviceSeq` to send with an event, decided once and reused by every retry.
  *
- * Deciding by the event's own seq keeps every retry of one event byte-identical: Backend-Core's
- * idempotency fingerprint covers the raw body, so an event first sent without `deviceSeq` must
- * never be re-sent with it. An event at or below the floor is outside every window anyway.
+ * On the first send the seq is due when the gate is open for the current pairing, this app run has
+ * confirmed it (a heartbeat reply with revision >= 5), and the event was enqueued after the gate
+ * opened (seq > floor). The decision, a seq or none, is recorded before the send. Later sends read
+ * the record, so a retry keeps its bytes even after the gate closes.
+ *
+ * Throws {@link DeviceSeqHeldError} when the decision cannot be made or read safely: the sender
+ * keeps the event and tries again later, so a due seq is never dropped by a failed read.
  */
 export function deviceSeqToSend(
   db: Db,
   terminalId: string | null,
   kind: DeviceEventKind,
   eventId: string,
+  options: SendOptions = {},
 ): number | undefined {
-  const floor = readGateFloor(db, terminalId);
-  if (floor === null) return undefined;
-  const seq = readEventSeq(db, kind, eventId);
-  return seq !== null && seq > floor ? seq : undefined;
+  const decided = readDecision(db, kind, eventId);
+  if (decided !== undefined) return decided ?? undefined;
+  const due = dueSeq(db, terminalId, kind, eventId, options.bootId ?? DEVICE_SEQ_BOOT_ID);
+  heldRead('decision not recorded', () =>
+    (
+      db.prepare(
+        `INSERT OR IGNORE INTO device_seq_sends (event_kind, event_id, device_seq, decided_at)
+         VALUES (?, ?, ?, ?)`,
+      ) as RunStatement
+    ).run(kind, eventId, due, options.now ?? new Date().toISOString()),
+  );
+  const recorded = readDecision(db, kind, eventId);
+  if (recorded === undefined) throw new DeviceSeqHeldError('decision not recorded');
+  return recorded ?? undefined;
 }
 
 /** The heartbeat window for the current pairing; null while the gate is closed or unreadable. */
@@ -120,24 +217,34 @@ export function readDeviceSeqWindow(db: Db, terminalId: string | null): DeviceSe
 }
 
 /**
- * Opens the gate for a pairing at the current high-water mark. Idempotent: an open gate keeps its
- * floor. The floor is read inside the INSERT, so no seq issued before it can exceed it.
+ * Opens (or re-confirms) the gate for a pairing. A new gate's floor is the current high-water mark,
+ * read inside the INSERT, so no seq issued before it can exceed it. An open gate keeps its floor and
+ * records this app run as the one that confirmed it.
  */
-export function openDeviceSeqGate(db: Db, terminalId: string | null, now: string): void {
+export function openDeviceSeqGate(
+  db: Db,
+  terminalId: string | null,
+  now: string,
+  bootId: string = DEVICE_SEQ_BOOT_ID,
+): void {
   if (terminalId === null || terminalId === '') return;
   try {
     (
       db.prepare(
-        `INSERT OR IGNORE INTO device_seq_gates (terminal_id, pairing_floor, opened_at)
-         VALUES (?, (${HIGH_WATER_SQL}), ?)`,
+        `INSERT INTO device_seq_gates (terminal_id, pairing_floor, opened_at, confirmed_boot)
+         VALUES (?, (${HIGH_WATER_SQL}), ?, ?)
+         ON CONFLICT (terminal_id) DO UPDATE SET confirmed_boot = excluded.confirmed_boot`,
       ) as RunStatement
-    ).run(terminalId, now);
+    ).run(terminalId, now, bootId);
   } catch {
     // The gate stays closed; the next acked beat tries again.
   }
 }
 
-/** Closes the gate for a pairing (Backend-Core no longer accepts the revision). */
+/**
+ * Closes the gate for a pairing (a heartbeat 400, or a reply with revision < 5). Events already
+ * decided keep their decision; undecided ones are sent without a seq.
+ */
 export function closeDeviceSeqGate(db: Db, terminalId: string | null): void {
   if (terminalId === null || terminalId === '') return;
   try {

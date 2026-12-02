@@ -62,14 +62,15 @@ describe('RT-1636: deviceSeq on the sale capture', () => {
     expect(Object.keys(calls[0] ?? {})).not.toContain('deviceSeq');
   });
 
-  it('a closed gate, or a throwing reader, sends the body an older Backend-Core accepts', async () => {
-    for (const calls of [
-      await drainOnce({ openGateAfterFirstSale: false }),
-      await drainOnce({ openGateAfterFirstSale: true, throwing: true }),
-    ]) {
-      expect(calls).toHaveLength(2);
-      expect(calls.every((c) => !('deviceSeq' in c))).toBe(true);
-    }
+  it('a closed gate sends the body an older Backend-Core accepts', async () => {
+    const calls = await drainOnce({ openGateAfterFirstSale: false });
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => !('deviceSeq' in c))).toBe(true);
+  });
+
+  it('a throwing reader holds the sale: it is never sent without its seq', async () => {
+    const calls = await drainOnce({ openGateAfterFirstSale: true, throwing: true });
+    expect(calls).toHaveLength(0);
   });
 });
 

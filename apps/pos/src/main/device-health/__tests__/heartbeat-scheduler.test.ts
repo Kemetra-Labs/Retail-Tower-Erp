@@ -198,7 +198,7 @@ describe('createHeartbeatScheduler', () => {
     h.scheduler.stop();
   });
 
-  it('RT-1636: never sends device_seq to a revision 4 Backend-Core, nor opens the gate', async () => {
+  it('RT-1636: never sends device_seq to a revision 4 Backend-Core, and closes a persisted gate', async () => {
     const h = harness();
     h.setFallback(ACK4);
     h.scheduler.start();
@@ -207,6 +207,9 @@ describe('createHeartbeatScheduler', () => {
     expect(h.beats.every((b) => !('device_seq' in b.body))).toBe(true);
     expect(h.readDeviceSeq).not.toHaveBeenCalled();
     expect(h.deviceSeqGate.open).not.toHaveBeenCalled();
+    // A gate a previous run persisted is closed by the first reply below revision 5 (restart
+    // against a downgraded Backend-Core), so no sale, void or return sends deviceSeq to it.
+    expect(h.deviceSeqGate.close).toHaveBeenCalled();
     h.scheduler.stop();
   });
 

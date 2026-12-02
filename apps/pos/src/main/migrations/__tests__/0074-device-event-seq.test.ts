@@ -118,14 +118,15 @@ describe('0074_device_event_seq', () => {
     expect(SQL_TEXT).toContain('SchemaAheadError');
   });
 
-  it('is additive only: two new tables, empty, and no change to an existing table', () => {
+  it('is additive only: three new tables, empty, and no change to an existing table', () => {
     const statements = SQL_TEXT.split(/\r?\n/u)
       .filter((line) => !line.trimStart().startsWith('--'))
       .join(' ');
     expect(statements).not.toMatch(/ALTER TABLE|DROP TABLE|DELETE FROM|UPDATE \w+ SET/i);
-    expect(SQL_TEXT.match(/CREATE TABLE IF NOT EXISTS /g)).toHaveLength(2);
+    expect(SQL_TEXT.match(/CREATE TABLE IF NOT EXISTS /g)).toHaveLength(3);
     expect(db.exec('SELECT COUNT(*) FROM device_event_seqs')[0]?.values[0]?.[0]).toBe(0);
     expect(db.exec('SELECT COUNT(*) FROM device_seq_gates')[0]?.values[0]?.[0]).toBe(0);
+    expect(db.exec('SELECT COUNT(*) FROM device_seq_sends')[0]?.values[0]?.[0]).toBe(0);
   });
 
   it('numbers every sale, void and return in enqueue order with one strictly increasing seq', () => {
