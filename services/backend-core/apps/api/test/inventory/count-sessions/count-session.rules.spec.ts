@@ -188,6 +188,9 @@ describe('Count Cut barrier', () => {
     voidHeld: 0,
     returnPending: 0,
     returnHeld: 0,
+    seqFloor: 10,
+    seqLastIssued: 14,
+    seqRecorded: 4,
     ...over,
   });
   const wh = (ref: string, endedAt: string | null) => ({
@@ -251,6 +254,27 @@ describe('Count Cut barrier', () => {
       { deviceId: 'old-pos', reason: 'queue_unknown' },
       { deviceId: 'no-returns', reason: 'queue_unknown' },
       { deviceId: 'unknown-wins', reason: 'queue_unknown' },
+    ]);
+  });
+  it('blocks a device whose event sequence has a gap, or that reports no sequence (RT-1636)', () => {
+    const verdict = evaluateBarrier(
+      cutAt,
+      [
+        healthy('ok'),
+        healthy('no-events-yet', { seqFloor: 7, seqLastIssued: 7, seqRecorded: 0 }),
+        healthy('gap', { seqRecorded: 3 }),
+        healthy('old-pos', { seqFloor: null, seqLastIssued: null, seqRecorded: null }),
+        healthy('unknown-wins', { seqFloor: null, seqLastIssued: null, seqRecorded: null, pending: 2 }),
+        healthy('stale-wins', { seqRecorded: 0, lastSeenAt: new Date('2026-11-16T09:00:00Z') }),
+      ],
+      [],
+    );
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.devices).toEqual([
+      { deviceId: 'gap', reason: 'queue_pending' },
+      { deviceId: 'old-pos', reason: 'queue_unknown' },
+      { deviceId: 'unknown-wins', reason: 'queue_unknown' },
+      { deviceId: 'stale-wins', reason: 'stale_heartbeat' },
     ]);
   });
   it('blocks a warehouse with no completed run or one that ended before the cut request', () => {

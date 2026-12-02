@@ -624,6 +624,17 @@ A script without the marker, such as the owner-gated
   migration drops only these two tables and so discards the stored heartbeat
   telemetry and the version policy.
 
+- **Migration `0147_device_event_seq` (RT-1636).** The same
+  [`sql/pos-device-health-domain-grants.sql`](sql/pos-device-health-domain-grants.sql)
+  (it runs on every release) also grants the domain role `SELECT` and `INSERT`
+  on `device_event_seqs`: the POS sale, void and return routes record each
+  event's per-device sequence number once Backend-Core settled it (a replay is
+  `ON CONFLICT DO NOTHING`), and the Count Cut barrier counts them. Insert-once:
+  never grant `UPDATE`, `DELETE` or `TRUNCATE`. Without the grant the API
+  refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
+  privilege on it (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). The two new
+  `device_health` columns need no grant.
+
 - **Migration `0070_shift_forced_closes` (RT-742).** Run
   [`sql/shift-forced-closes-domain-grants.sql`](sql/shift-forced-closes-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

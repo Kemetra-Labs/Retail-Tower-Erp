@@ -108,6 +108,7 @@
     },
     "device-health": {
       "tables": [
+        "device_event_seqs",
         "device_health",
         "pos_version_policy"
       ]

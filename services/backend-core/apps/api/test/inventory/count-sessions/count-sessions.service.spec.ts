@@ -541,8 +541,9 @@ describe('Count Cut barrier (AC7)', () => {
     );
     await admin.query(
       `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
-                                  void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
-       VALUES ($1, $2, now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0)
+                                  void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
+                                  device_seq_floor, device_seq_last_issued)
+       VALUES ($1, $2, now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET sale_queue_pending = 2, last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -568,10 +569,12 @@ describe('Count Cut barrier (AC7)', () => {
        ON CONFLICT (id) DO NOTHING`,
       [device, TENANT_A, STORE_A_X],
     );
-    // An older POS: it reports its sale queue (empty) but no void or return queue.
+    // An older POS: it reports its sale queue (empty) but no void or return queue (its RT-1636
+    // sequence window is reported empty, so only the void and return queues are under test).
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0)
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                  device_seq_floor, device_seq_last_issued)
+       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -596,6 +599,97 @@ describe('Count Cut barrier (AC7)', () => {
     expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
     expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
     await setQueues(0, 0, 0, 0);
+    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
+    await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
+  });
+});
+
+describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
+  const device = '0a000000-0000-7000-8000-00000000de03';
+  const recordSeq = (seq: number, kind = 'sale'): Promise<unknown> =>
+    admin.query(
+      `INSERT INTO device_event_seqs (tenant_id, device_id, device_seq, event_kind) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (device_id, device_seq) DO NOTHING`,
+      [TENANT_A, device, seq, kind],
+    );
+  const setWindow = (floor: number | null, last: number | null): Promise<unknown> =>
+    admin.query(`UPDATE device_health SET device_seq_floor = $2, device_seq_last_issued = $3 WHERE device_id = $1`, [
+      device,
+      floor,
+      last,
+    ]);
+
+  it('refuses the cut on a sequence gap or an unreported sequence, ignores replays, and allows it once complete', async () => {
+    if (skipped()) return;
+    await admin.query(
+      `INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('ad', 32), 'hex'))
+       ON CONFLICT (id) DO NOTHING`,
+      [device, TENANT_A, STORE_A_X],
+    );
+    // Every queue empty and fresh: only the sequence decides. An older POS reports no window.
+    await admin.query(
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                  void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
+       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0)
+       ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
+      [device, TENANT_A],
+    );
+    const id = await openSession();
+    const blockedWith = async (): Promise<unknown> => {
+      const refused = await service.takeCut(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
+      expect(refused).toBeInstanceOf(ConflictException);
+      const body = (refused as ConflictException).getResponse() as { code: string; details: { devices: unknown[] } };
+      expect(body.code).toBe('count_cut_barrier_not_met');
+      return body.details.devices;
+    };
+    // AC4: an older POS (no sequence) fails closed with queue_unknown.
+    expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_unknown' }]);
+
+    // Window (100, 105]: 101, 102, 104 and 105 arrived, 103 is missing (AC1).
+    await setWindow(100, 105);
+    for (const seq of [101, 102, 104, 105]) await recordSeq(seq);
+    // Seqs at or below the floor (an earlier pairing) and above last_issued never fill the gap.
+    await recordSeq(100);
+    await recordSeq(106);
+    expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+
+    // AC2: a replay or a duplicate of an accepted seq neither fills nor corrupts the window.
+    await recordSeq(104, 'void');
+    await recordSeq(104);
+    const dupes = await admin.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM device_event_seqs WHERE device_id = $1 AND device_seq = 104`,
+      [device],
+    );
+    expect(dupes.rows[0]!.n).toBe('1');
+    expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+
+    // The missing event lands (e.g. a refused void, which is settled too): the window is complete.
+    await recordSeq(103, 'void');
+    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+
+    await admin.query(`DELETE FROM device_event_seqs WHERE device_id = $1`, [device]);
+    await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
+    await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
+  });
+
+  it('a till that has issued nothing on this pairing (floor = last_issued) is complete', async () => {
+    if (skipped()) return;
+    await admin.query(
+      `INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('ad', 32), 'hex'))
+       ON CONFLICT (id) DO NOTHING`,
+      [device, TENANT_A, STORE_A_X],
+    );
+    await admin.query(
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                  void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
+                                  device_seq_floor, device_seq_last_issued)
+       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 42, 42)
+       ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
+      [device, TENANT_A],
+    );
+    const id = await openSession();
     expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);

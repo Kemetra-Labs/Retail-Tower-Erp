@@ -53,8 +53,9 @@ beforeAll(async () => {
   await pg.query(`INSERT INTO device_health (device_id, tenant_id, last_seen_at) VALUES ($1, $2, now())`, [DEVICE_UNKNOWN_QUEUE, TENANT]);
   await pg.query(
     `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
-                                void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
-     VALUES ($1, $2, now(), 0, 0, 0, 0, 0, 0, 0)`,
+                                void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
+                                device_seq_floor, device_seq_last_issued)
+     VALUES ($1, $2, now(), 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
     [DEVICE_FINE, TENANT],
   );
   setting = new CountSessionsSettingService(env.app as unknown as Pool, {} as unknown as MembershipRepository);

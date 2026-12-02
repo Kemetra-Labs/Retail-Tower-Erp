@@ -24,7 +24,8 @@ describe("POS_CONTRACT_REVISION", () => {
     // RT-1312: revision 2 ships `sale_queue`; a POS gates the field on it, so it never decreases.
     // RT-1312 Phase 3: revision 3 announces `posQuarantineSale`; a till uploads only at 3 or more.
     // RT-1635: revision 4 ships `void_queue` and `return_queue`; a POS gates them on it.
-    expect(POS_CONTRACT_REVISION).toBeGreaterThanOrEqual(4);
+    // RT-1636: revision 5 ships `device_seq` and `deviceSeq`; a POS gates them on it.
+    expect(POS_CONTRACT_REVISION).toBeGreaterThanOrEqual(5);
     expect(POS_CONTRACT_REVISION).toBeLessThanOrEqual(2_147_483_647);
   });
 });

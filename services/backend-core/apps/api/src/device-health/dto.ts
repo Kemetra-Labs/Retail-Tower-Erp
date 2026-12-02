@@ -70,6 +70,25 @@ const UnsettledQueueSchema = z
   })
   .strict();
 
+/** RT-1636: a per-device event sequence number, bounded to the JSON safe-integer range (DB CHECK). */
+export const DeviceSeqSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+/**
+ * RT-1636 `DeviceSeqReport`: the till's counter when this pairing began (`pairing_floor`) and the
+ * highest seq it has issued (`last_issued`), so every event of this pairing carries a seq in
+ * (pairing_floor, last_issued]. Both or none.
+ */
+const DeviceSeqReportSchema = z
+  .object({
+    pairing_floor: DeviceSeqSchema,
+    last_issued: DeviceSeqSchema,
+  })
+  .strict()
+  .refine((r) => r.last_issued >= r.pairing_floor, {
+    message: "last_issued must be at least pairing_floor",
+    path: ["last_issued"],
+  });
+
 export const HeartbeatReportSchema = z
   .object({
     app_version: AppVersionSchema.nullish(),
@@ -93,6 +112,8 @@ export const HeartbeatReportSchema = z
     // and not yet settled by Backend-Core. Counts only (§XIV).
     void_queue: UnsettledQueueSchema.nullish(),
     return_queue: UnsettledQueueSchema.nullish(),
+    // RT-1636 (`DeviceSeqReport`): the till's per-device event sequence. Numbers only.
+    device_seq: DeviceSeqReportSchema.nullish(),
   })
   .strict();
 

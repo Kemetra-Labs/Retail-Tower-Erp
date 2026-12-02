@@ -4,12 +4,17 @@
  * version policy and the platform change creates and replaces it. No DELETE
  * policy on either; never DELETE or TRUNCATE. The auth lookup role has
  * BYPASSRLS, so any grant would expose every tenant's rows.
+ *
+ * RT-1636 (0147): `device_event_seqs` is insert-once (a replay is ON CONFLICT
+ * DO NOTHING) and read by the Count Cut barrier: SELECT and INSERT only.
  */
 import { ALL_TABLE_PRIVILEGES, type GrantFragment } from "../grant-fragment";
 
 export const GRANTS: GrantFragment = {
   deployScripts: ["pos-device-health-domain-grants.sql"],
   domainRequired: [
+    ["device_event_seqs", "SELECT"],
+    ["device_event_seqs", "INSERT"],
     ["device_health", "SELECT"],
     ["device_health", "INSERT"],
     ["device_health", "UPDATE"],
@@ -18,6 +23,7 @@ export const GRANTS: GrantFragment = {
     ["pos_version_policy", "UPDATE"],
   ],
   lookupForbidden: [
+    ["device_event_seqs", ALL_TABLE_PRIVILEGES],
     ["device_health", ALL_TABLE_PRIVILEGES],
     ["pos_version_policy", ALL_TABLE_PRIVILEGES],
   ],

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Sales — Transaction Capture API
-  version: "1.30.0-draft"
+  version: "1.31.0-draft"
   description: >
     Spec 008 Sales / Transaction Capture contract surface. Defines the first
     sale fact the SaaS owns: an immutable `sales` header + frozen `sale_lines`
@@ -702,6 +702,24 @@ info:
     `return-eligibility` after `readSale`; a 404 or an unreachable read is
     `returns_unavailable` and nothing is sent. No runtime, migration, POS or
     Console change.
+
+    RT-1636 (1.31.0-draft; [GATED: contract] owner approval of the RT-1491
+    decision record, RT-1491 comments 19461 and 19465; RT-1491 slice C):
+    PER-DEVICE EVENT SEQUENCE. Additive. `CaptureSaleRequest`,
+    `RecordVoidRequest`, `RecordCashierVoidRequest` and `RecordReturnRequest`
+    accept an optional `deviceSeq`: a strictly increasing number the till
+    stamps on every stock-affecting event, never reused, not even after a
+    re-pairing. It is provenance, not an event fact: it is NOT part of any
+    `payload_hash` (so no existing payload hashes differently and a replay is
+    decided exactly as before) and is part of the idempotency fingerprint.
+    Backend-Core records it for the authenticated device once it has settled
+    the event: stored or replayed, or refused with a final 4xx other than
+    401, 403 or 429. If recording fails the answer is 503 and the till
+    retries. The Count Cut barrier compares the recorded seqs with the
+    window the heartbeat reports (`pos-device-health.openapi.yaml`
+    `device_seq`, 1.3.0-draft). A POS sends it only once a heartbeat reply
+    carried `pos_contract_revision` 5 or more. An event without it is
+    accepted exactly as before. Responses are unchanged.
 
     RT-1571 (1.30.0-draft; [GATED: contract] authorized under the owner's
     delegation, RT-1588 comment 18881 item 9 and RT-1571 comment 18901; RT-285
@@ -2928,6 +2946,17 @@ components:
             decision (FR-022): the server compares its own clocks. Not part of
             the sale `payload_hash`; part of the idempotency fingerprint.
             Accepted from RT-451; do not send before then.
+        deviceSeq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: >
+            OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event
+            sequence number: strictly increasing, never reused. Recorded for
+            the authenticated device once the event is settled; not part of
+            the `payload_hash`; part of the idempotency fingerprint. Send it
+            only once a heartbeat reply carried `pos_contract_revision` 5 or
+            more.
     CaptureSaleReceipt:
       type: object
       additionalProperties: false
@@ -3423,6 +3452,17 @@ components:
             `void_outside_business_day`.
         approval:
           $ref: "#/components/schemas/VoidApproval"
+        deviceSeq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: >
+            OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event
+            sequence number: strictly increasing, never reused. Recorded for
+            the authenticated device once the event is settled; not part of
+            the `payload_hash`; part of the idempotency fingerprint. Send it
+            only once a heartbeat reply carried `pos_contract_revision` 5 or
+            more.
     RecordCashierVoidRequest:
       type: object
       additionalProperties: false
@@ -3468,6 +3508,17 @@ components:
             the device creates the admission itself with no server-side PIN
             check, so it is not proof that the cashier was present. It is not
             part of the void's `payload_hash`.
+        deviceSeq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: >
+            OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event
+            sequence number: strictly increasing, never reused. Recorded for
+            the authenticated device once the event is settled; not part of
+            the `payload_hash`; part of the idempotency fingerprint. Send it
+            only once a heartbeat reply carried `pos_contract_revision` 5 or
+            more.
     VoidApproval:
       type: object
       additionalProperties: false
@@ -3611,6 +3662,17 @@ components:
           minLength: 1
           maxLength: 500
           description: Optional free-text return reason. No PII.
+        deviceSeq:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: >
+            OPTIONAL (RT-1636, 1.31.0-draft). The till's per-device event
+            sequence number: strictly increasing, never reused. Recorded for
+            the authenticated device once the event is settled; not part of
+            the `payload_hash`; part of the idempotency fingerprint. Send it
+            only once a heartbeat reply carried `pos_contract_revision` 5 or
+            more.
     ReturnLineRequest:
       type: object
       additionalProperties: false
