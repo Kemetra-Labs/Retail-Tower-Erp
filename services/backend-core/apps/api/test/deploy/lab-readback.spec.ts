@@ -67,7 +67,7 @@ function fakeAws(arn = 'arn:aws:iam::111111111111:user/Test-1') {
     if (op === 'get-parameter')
       return JSON.stringify({ Parameter: { Value: '{"version":"lab-2026.11.13"}' } });
     if (op === 'describe-instance-information') {
-      const host = args[args.length - 1].replace('Key=tag:Host,Values=', '');
+      const host = (args[args.length - 1] ?? '').replace('Key=tag:Host,Values=', '');
       return JSON.stringify({
         InstanceInformationList: [{ InstanceId: `mi-0000000000000000${host.slice(-1)}` }],
       });
@@ -77,7 +77,7 @@ function fakeAws(arn = 'arn:aws:iam::111111111111:user/Test-1') {
       return JSON.stringify({ Command: { CommandId: `cmd-${id}` } });
     }
     if (op === 'get-command-invocation') {
-      const id = args[args.indexOf('--instance-id') + 1];
+      const id = args[args.indexOf('--instance-id') + 1] ?? '';
       return JSON.stringify({ Status: 'Success', StandardOutputContent: STDOUT[id] ?? '' });
     }
     throw new Error(`unexpected call ${args.join(' ')}`);
