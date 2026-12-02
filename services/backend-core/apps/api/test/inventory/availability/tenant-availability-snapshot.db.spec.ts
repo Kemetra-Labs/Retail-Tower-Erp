@@ -27,7 +27,7 @@ import {
 } from '../../../src/inventory';
 import { readAvailability } from '../../../src/inventory/availability/availability.query';
 import { PosAvailabilityService } from '../../../src/inventory/availability/pos-availability.service';
-import { liveAndNamedStores } from '../../../src/stores';
+import { liveAndNamedStores, stockHoldingStoreIds } from '../../../src/stores';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -63,7 +63,7 @@ let seq = 0;
 
 const skipped = (): boolean => env === null;
 const nextId = (): string => `0a000000-0000-7000-8000-${(0x159800000000 + ++seq).toString(16).padStart(12, '0')}`;
-const stores = { liveAndNamedStores };
+const stores = { liveAndNamedStores, stockHoldingStoreIds };
 
 async function asTenant<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   return await runWithTenantContext(env!.app as unknown as Pool, { tenantId, isPlatformAdmin: false }, fn);
