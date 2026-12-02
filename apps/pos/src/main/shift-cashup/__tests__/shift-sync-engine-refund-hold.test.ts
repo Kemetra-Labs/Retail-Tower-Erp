@@ -10,6 +10,9 @@
  *     retry, no dead letter), tick after tick;
  *   • once the returns resolver records them, the next tick sends the close;
  *   • a `refused` execution (final) and an execution of another shift never hold it;
+ *   • the hold is bounded (`CLOSE_HOLD_BOUND_MS` from the close's local
+ *     `enqueuedAt`): past it the close is sent anyway and the expiry is
+ *     reported once; a manager's forced (envelope) close follows the same rule;
  *   • 422 `refund_ref_unsettled` / `cash_refunds_total_mismatch` dead-letter the
  *     close by code (a blocking dead letter, not a manager closure).
  */
@@ -32,10 +35,17 @@ import {
 } from '../../returns/returns-execution-repository.js';
 import { createShiftCashupRepo, type ShiftCashupRepo } from '../shift-cashup-repo.js';
 import type { ShiftSyncClient, ShiftSyncResult } from '../shift-sync-client.js';
-import { createShiftSyncEngine, type ShiftSyncEngine } from '../shift-sync-engine.js';
-import type { ShiftFactKind } from '../shift-wire.js';
 import {
+  CLOSE_HOLD_BOUND_MS,
+  createShiftSyncEngine,
+  type CloseHoldExpiredInfo,
+  type ShiftSyncEngine,
+} from '../shift-sync-engine.js';
+import type { ShiftCloseFact, ShiftFactKind } from '../shift-wire.js';
+import {
+  CLOSE,
   NOW,
+  OPEN,
   S1,
   S2,
   SCOPE,
@@ -59,8 +69,15 @@ function scriptedClient(
     openShift: answer('open'),
     recordCashMovement: answer('movement'),
     closeShift: answer('close'),
+    sendEnvelope: (input) => {
+      sent.push(`envelope-${input.fact.factKind}:${input.fact.shiftId}`);
+      return Promise.resolve(answers[input.fact.factKind] ?? OK);
+    },
   };
 }
+
+/** `NOW` (when the fixture records the close) plus `ms`. */
+const nowPlus = (ms: number): string => new Date(Date.parse(NOW) + ms).toISOString();
 
 let h: ReturnsHarness;
 let executions: ReturnExecutionsRepository;
@@ -95,8 +112,11 @@ afterEach(() => {
 
 function engineWith(
   client: ShiftSyncClient,
-  unacknowledged: (shiftId: string) => number = (shiftId) =>
-    executions.countUnacknowledgedForShift(shiftId),
+  extra: {
+    unacknowledged?: (shiftId: string) => number;
+    now?: () => string;
+    onCloseHoldExpired?: (info: CloseHoldExpiredInfo) => void;
+  } = {},
 ): ShiftSyncEngine {
   return createShiftSyncEngine({
     client,
@@ -104,8 +124,12 @@ function engineWith(
     tenantId: SCOPE.tenantId,
     branchId: SCOPE.branchId,
     resolveTerminalId: () => SCOPE.terminalId,
-    now: () => NOW,
-    unacknowledgedRefundExecutions: unacknowledged,
+    now: extra.now ?? (() => NOW),
+    unacknowledgedRefundExecutions:
+      extra.unacknowledged ?? ((shiftId) => executions.countUnacknowledgedForShift(shiftId)),
+    ...(extra.onCloseHoldExpired === undefined
+      ? {}
+      : { onCloseHoldExpired: extra.onCloseHoldExpired }),
   });
 }
 
@@ -203,8 +227,10 @@ describe('the close waits for its shift’s refund executions', () => {
 
   it('a failing outbox read ends the tick and leaves the close untouched', async () => {
     const client = scriptedClient();
-    const engine = engineWith(client, () => {
-      throw new Error('outbox read failed');
+    const engine = engineWith(client, {
+      unacknowledged: () => {
+        throw new Error('outbox read failed');
+      },
     });
 
     await expect(tick(engine)).resolves.toEqual({
@@ -213,6 +239,86 @@ describe('the close waits for its shift’s refund executions', () => {
     });
     expect(client.sent).not.toContain(`close:${S1}`);
     expect(closeRow()).toMatchObject({ sync_status: 'pending', attempt_count: 0 });
+  });
+});
+
+describe('the hold is bounded (CLOSE_HOLD_BOUND_MS)', () => {
+  it('is 15 minutes', () => {
+    expect(CLOSE_HOLD_BOUND_MS).toBe(15 * 60_000);
+  });
+
+  it('still holds 1 ms before the bound, and reports nothing', async () => {
+    const expired: CloseHoldExpiredInfo[] = [];
+    const client = scriptedClient();
+    const engine = engineWith(client, {
+      now: () => nowPlus(CLOSE_HOLD_BOUND_MS - 1),
+      onCloseHoldExpired: (info) => expired.push(info),
+    });
+
+    await expect(tick(engine)).resolves.toEqual({ sent: 2, stop: { kind: 'close_held', seq: 3 } });
+    expect(client.sent).not.toContain(`close:${S1}`);
+    expect(expired).toEqual([]);
+  });
+
+  it('sends the close at the bound and reports the expiry once', async () => {
+    let now = nowPlus(CLOSE_HOLD_BOUND_MS);
+    const expired: CloseHoldExpiredInfo[] = [];
+    const client = scriptedClient({ close: { kind: 'transient' } });
+    const engine = engineWith(client, {
+      now: () => now,
+      onCloseHoldExpired: (info) => expired.push(info),
+    });
+
+    await expect(tick(engine)).resolves.toMatchObject({ sent: 3, stop: { kind: 'waiting' } });
+    expect(client.sent).toEqual([`open:${S1}`, `movement:${S1}`, `close:${S1}`]);
+    expect(expired).toEqual([{ seq: 3, shiftId: S1, unacknowledged: 1 }]);
+    expect(executions.read(first.executionId)).toMatchObject({ state: 'unknown' });
+
+    // The close is retried as usual (a transient answer); its expiry is not reported again.
+    now = nowPlus(CLOSE_HOLD_BOUND_MS + 60 * 60_000);
+    await expect(tick(engine)).resolves.toMatchObject({ sent: 1 });
+    expect(client.sent.filter((s) => s === `close:${S1}`)).toHaveLength(2);
+    expect(expired).toHaveLength(1);
+  });
+
+  it('applies the same rule to a manager’s forced (envelope) close', async () => {
+    // S1 goes out (its execution is recorded); S2 is opened, then force-closed by a manager,
+    // with an unacknowledged execution bound to S2.
+    executions.markRecorded({ executionId: first.executionId, now: secondsAfterNow(6) });
+    enqueuePending(S2);
+    shifts.recordOpen({
+      scope: SCOPE,
+      fact: { ...OPEN, shiftId: S2, openedAt: '2026-10-05T16:00:00.500Z' },
+      now: NOW,
+    });
+    const forced: ShiftCloseFact = {
+      ...CLOSE,
+      shiftId: S2,
+      payInTotalMinor: 0,
+      expectedCashMinor: 60_000,
+      countedCashMinor: 60_000,
+    };
+    shifts.recordForcedClose({
+      scope: SCOPE,
+      fact: forced,
+      forcedReason: 'cashier_no_show',
+      now: NOW,
+    });
+    let now = NOW;
+    const expired: CloseHoldExpiredInfo[] = [];
+    const client = scriptedClient();
+    const engine = engineWith(client, {
+      now: () => now,
+      onCloseHoldExpired: (info) => expired.push(info),
+    });
+
+    await expect(tick(engine)).resolves.toEqual({ sent: 4, stop: { kind: 'close_held', seq: 5 } });
+    expect(client.sent).not.toContain(`envelope-close:${S2}`);
+
+    now = nowPlus(CLOSE_HOLD_BOUND_MS);
+    await expect(tick(engine)).resolves.toEqual({ sent: 1, stop: { kind: 'idle' } });
+    expect(client.sent).toContain(`envelope-close:${S2}`);
+    expect(expired).toEqual([{ seq: 5, shiftId: S2, unacknowledged: 1 }]);
   });
 });
 

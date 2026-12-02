@@ -32,7 +32,9 @@
  *     synchronous); the latch is what makes closing the DB right after safe.
  *     Engine hooks become closed-set log lines (P7). RT-1623 (RT-1545 F-5):
  *     the engine reads the refund-execution outbox (0068) on the same DB and
- *     holds a shift's close until that shift's executions are acknowledged.
+ *     holds a shift's close until that shift's executions are acknowledged,
+ *     for at most `CLOSE_HOLD_BOUND_MS`; an expired hold is logged once
+ *     (`shift_sync:close_hold_expired`: seq, shift id, count; no PII).
  */
 import type { PairedTerminal, PairedWorkers } from '../app/paired-workers.js';
 import { fallbackPolicy } from '../cash-variance-policy/policy-core.js';
@@ -76,6 +78,8 @@ export type ShiftSyncStop = () => Promise<void>;
 export const SHIFT_SYNC_DEAD_LETTER_LOG = 'shift_sync:dead_letter';
 /** RT-1442: a manager closed a shift on the server (closed-set log line, no ids). */
 const SHIFT_SYNC_MANAGER_CLOSED_LOG = 'shift_sync:manager_closed';
+/** RT-1623: a close went out after its refund-execution hold reached the bound. */
+export const SHIFT_SYNC_CLOSE_HOLD_EXPIRED_LOG = 'shift_sync:close_hold_expired';
 export const SHIFT_SYNC_DEVICE_UNAUTHORIZED_LOG = 'shift_sync:device_unauthorized';
 export const SHIFT_SYNC_DEPENDENCY_FAILURE_LOG = 'shift_sync:dependency_failure';
 
@@ -246,6 +250,12 @@ export function startShiftSync(deps: StartShiftSyncDeps): ShiftSyncStop {
     unacknowledgedRefundExecutions: (shiftId) => executions.countUnacknowledgedForShift(shiftId),
     onDeadLetter: ({ seq, factKind, reason }) => {
       logger.warn({ seq, fact_kind: factKind, reason }, SHIFT_SYNC_DEAD_LETTER_LOG);
+    },
+    onCloseHoldExpired: ({ seq, shiftId, unacknowledged }) => {
+      logger.warn(
+        { seq, shift_id: shiftId, unacknowledged_executions: unacknowledged },
+        SHIFT_SYNC_CLOSE_HOLD_EXPIRED_LOG,
+      );
     },
     onManagerClosed: ({ seq, factKind }) => {
       logger.warn({ seq, fact_kind: factKind }, SHIFT_SYNC_MANAGER_CLOSED_LOG);

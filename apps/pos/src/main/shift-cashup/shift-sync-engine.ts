@@ -9,15 +9,19 @@
  *      causal order (`nextFact`) and stops on `idle`, `waiting` (the head is
  *      in backoff) or `blocked` (the head is dead-lettered; nothing behind it
  *      is sent until it is repaired);
- *   3. RT-1623 (RT-1545 F-5, `closeShift` ORDERING): a `close` head whose
- *      shift still has refund executions Backend-Core has not acknowledged
- *      (`pending` / `unknown` rows of 0068 bound to that shift) is not sent:
- *      the tick stops (`close_held`) with no state change, so the close is
- *      neither an attempt nor a dead letter and nothing behind it overtakes
- *      it. A `refused` execution is final and does not hold it; rows of
- *      other shifts never do. The local close is not blocked. Every tick
- *      re-reads the outbox, so once the returns resolver records the
- *      executions the next interval tick sends the close;
+ *   3. RT-1623 (RT-1545 F-5, `closeShift` ORDERING): a `close` head (device
+ *      or a manager's envelope close alike) whose shift still has refund
+ *      executions Backend-Core has not acknowledged (`pending` / `unknown`
+ *      rows of 0068 bound to that shift) is not sent while it is younger than
+ *      `CLOSE_HOLD_BOUND_MS` (from the close's local `enqueuedAt`): the tick
+ *      stops (`close_held`) with no state change, so the close is neither an
+ *      attempt nor a dead letter and nothing behind it overtakes it. A
+ *      `refused` execution is final and does not hold it; rows of other
+ *      shifts never do. The local close is not blocked. Every tick re-reads
+ *      the outbox, so once the returns resolver records the executions the
+ *      next interval tick sends the close. Past the bound the close is sent
+ *      anyway and `onCloseHoldExpired` is reported once per close (see
+ *      `CLOSE_HOLD_BOUND_MS` for why the hold is bounded);
  *   4. an `envelope` head (a manager's forced close, RT-554, or a repair) is
  *      never sent with the device bearer: it goes through the client's
  *      `sendEnvelope` (the current manager / admin's envelope), and without
@@ -75,6 +79,26 @@ import type {
 } from './shift-sync-client.js';
 import type { ShiftFactKind } from './shift-wire.js';
 
+/**
+ * RT-1623 — the longest a close waits for its shift's refund executions (owner-delegated
+ * decision). The F-5 ordering holds in the normal online case: an execution is acknowledged
+ * seconds after its payout. An execution can also stay `unknown` for good (a return the server
+ * never recorded answers 404 forever, RT-1498), and an unbounded hold would then wedge that
+ * shift's close and every later shift fact of the terminal. Past the bound the close is sent:
+ * with the F-3 runtime off it is accepted as before; with it on, an unsettled close is refused
+ * 422 `refund_ref_unsettled`, which dead-letters visibly and is repaired by a manager's
+ * `forceCloseShift`.
+ */
+export const CLOSE_HOLD_BOUND_MS = 15 * 60_000;
+
+/** RT-1623: a held close went out because its hold reached `CLOSE_HOLD_BOUND_MS`. */
+export interface CloseHoldExpiredInfo {
+  seq: number;
+  shiftId: string;
+  /** Unacknowledged refund executions of the shift when the hold expired. */
+  unacknowledged: number;
+}
+
 export interface ShiftDeadLetterInfo {
   seq: number;
   factKind: ShiftFactKind;
@@ -105,9 +129,14 @@ export interface ShiftSyncEngineDeps {
   onDependencyFailure?: () => void;
   /**
    * RT-1623 (RT-1545 F-5): how many refund executions recorded with this shift's id are not
-   * acknowledged yet; the shift's close waits while it is above 0. Absent: closes are never held.
+   * acknowledged yet; the shift's close waits while it is above 0, for at most
+   * `closeHoldBoundMs` after the close was recorded. Absent: closes are never held.
    */
   unacknowledgedRefundExecutions?: (shiftId: string) => number;
+  /** RT-1623: the hold bound; defaults to `CLOSE_HOLD_BOUND_MS`. */
+  closeHoldBoundMs?: number;
+  /** RT-1623: a close went out with its hold expired (once per close per engine). */
+  onCloseHoldExpired?: (info: CloseHoldExpiredInfo) => void;
   /** RT-198: true once the worker is stopping (app shutdown); default never. */
   isStopped?: () => boolean;
 }
@@ -203,6 +232,9 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
   const dependencyFailure = episode(deps.onDependencyFailure);
   const isStopped = deps.isStopped ?? (() => false);
   let inFlight: Promise<ShiftDrainReport> | null = null;
+  const closeHoldBoundMs = deps.closeHoldBoundMs ?? CLOSE_HOLD_BOUND_MS;
+  /** Closes whose expired hold was already reported (a retried close is not reported again). */
+  const holdExpiredReported = new Set<number>();
 
   function retry(input: { fact: QueuedShiftFact; result: RetryResult; now: string }): boolean {
     const { fact, result, now } = input;
@@ -300,12 +332,26 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
     return null;
   }
 
-  /** RT-1623: `fact` is a close whose shift still has unacknowledged refund executions. */
-  function closeHeld(fact: QueuedShiftFact): boolean {
+  /**
+   * RT-1623: `fact` is a close whose shift still has unacknowledged refund executions and whose
+   * hold has not reached the bound. An expired hold is reported once and the close goes out.
+   */
+  function closeHeld(fact: QueuedShiftFact, now: string): boolean {
     if (fact.factKind !== 'close' || deps.unacknowledgedRefundExecutions === undefined) {
       return false;
     }
-    return deps.unacknowledgedRefundExecutions(fact.shiftId) > 0;
+    const unacknowledged = deps.unacknowledgedRefundExecutions(fact.shiftId);
+    if (unacknowledged <= 0) return false;
+    // An unreadable instant counts as expired: never an unbounded hold.
+    const heldMs = Date.parse(now) - Date.parse(fact.enqueuedAt);
+    if (heldMs < closeHoldBoundMs) return true;
+    if (!holdExpiredReported.has(fact.seq)) {
+      holdExpiredReported.add(fact.seq);
+      notify(() =>
+        deps.onCloseHoldExpired?.({ seq: fact.seq, shiftId: fact.shiftId, unacknowledged }),
+      );
+    }
+    return false;
   }
 
   /** Drain the current terminal's facts until a stop. */
@@ -316,9 +362,10 @@ export function createShiftSyncEngine(deps: ShiftSyncEngineDeps): ShiftSyncEngin
     if (terminalId === null) return UNPAIRED;
     const scope = { tenantId: deps.tenantId, branchId: deps.branchId, terminalId };
     for (;;) {
-      const next = repo.nextFact({ scope, now: deps.now() });
+      const now = deps.now();
+      const next = repo.nextFact({ scope, now });
       if (next.kind !== 'due') return next;
-      if (closeHeld(next.fact)) return { kind: 'close_held', seq: next.fact.seq };
+      if (closeHeld(next.fact, now)) return { kind: 'close_held', seq: next.fact.seq };
       const stop = await sendOne({ terminalId, fact: next.fact, progress });
       if (stop !== null) return stop;
     }

@@ -31,6 +31,7 @@ const fact = (over: Partial<QueuedShiftFact> = {}): QueuedShiftFact => ({
   idempotencyKey: `pos-pulse-shift-close:${SHIFT}`,
   requestBody: BODY,
   attemptCount: 0,
+  enqueuedAt: '2026-10-05T16:00:00.000Z',
   ...over,
 });
 
