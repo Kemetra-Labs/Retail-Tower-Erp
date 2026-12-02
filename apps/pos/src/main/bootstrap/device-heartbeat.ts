@@ -60,11 +60,11 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
     // RT-1312 Phase 3(c): what the till uploaded to the Backend-Core quarantine is no
     // longer counted here (decision P4); the uploader below shares this store.
     const quarantineStore = bindQuarantineUploadStore(db);
-    const scopeOf = (t: typeof terminal) => ({
-      tenantId: t.tenant_id,
-      branchId: t.branch_id,
+    const scope = {
+      tenantId: terminal.tenant_id,
+      branchId: terminal.branch_id,
       currentTerminalId: () => pairingStore.getCurrentTerminalId(),
-    });
+    };
     const scheduler = createHeartbeatScheduler({
       readToken: deps.readSendableDeviceToken,
       readFacts: () => ({
@@ -76,9 +76,7 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
       }),
       readSaleQueue: createSaleQueueReader({
         stateRepo: createSaleSyncStateRepo(db),
-        tenantId: terminal.tenant_id,
-        branchId: terminal.branch_id,
-        currentTerminalId: () => pairingStore.getCurrentTerminalId(),
+        ...scope,
         discountCaptureSupported: SALE_DISCOUNT_CAPTURE_SUPPORTED,
         readUploadedQuarantine: (scope) => quarantineStore.countUploaded(scope),
       }),
@@ -87,12 +85,12 @@ export function registerDeviceHeartbeat(deps: DeviceHeartbeatDeps): void {
       readVoidQueue: createUnsettledQueueReader({
         db,
         journal: 'sale_void_journal',
-        ...scopeOf(terminal),
+        ...scope,
       }),
       readReturnQueue: createUnsettledQueueReader({
         db,
         journal: 'return_journal',
-        ...scopeOf(terminal),
+        ...scope,
       }),
       client: createHeartbeatClient({ baseUrl: resolveApiBaseUrl(), fetch: deps.backendFetch }),
       logger: mainLogger,

@@ -983,3 +983,24 @@ export function isRt1622AdmissionEndedRepinExemptFile(branch: string, file: stri
     (RT_1622_ADMISSION_ENDED_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RT-1635 (RT-1491 slice B, POS part): the repin of the POS contract PIN to the `main` commit 5fc94e09f (#960), which
+ * carries `pos-device-health` 1.2.0-draft (`void_queue` / `return_queue`), regenerates `src/shared/api-types.ts`.
+ *
+ * Authority: the owner approved this exemption on a decision card in the Claude Code chat on 2026-12-02 (RT-1635).
+ * Exactly ONE file on exactly ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rt1635-repin.test.ts`.
+ */
+export const RT_1635_UNSETTLED_QUEUES_REPIN_BRANCH = 'claude/project-thread-h07umo' as const;
+export const RT_1635_UNSETTLED_QUEUES_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RT-1635 repin exemption allows on `branch`. */
+export function isRt1635UnsettledQueuesRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RT_1635_UNSETTLED_QUEUES_REPIN_BRANCH &&
+    (RT_1635_UNSETTLED_QUEUES_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}
