@@ -52,7 +52,7 @@
     "pino-roll": "^4.0.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.5",
     "zustand": "^4.5.7"
   },
   "devDependencies": {
