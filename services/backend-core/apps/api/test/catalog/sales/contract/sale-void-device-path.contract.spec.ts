@@ -54,7 +54,7 @@ function schema(name: string): SchemaObject {
 
 describe("pos-sales/sales.yaml — RT-1403 cashier void route", () => {
   it("keeps the 1.26.0-draft note citing the authorizations, the live-admission rule and the additive shape (RT-1544 then bumped the document to 1.27.0-draft, RT-1548 to 1.28.0-draft, RT-1565 to 1.29.0-draft, RT-1571 to 1.30.0-draft)", () => {
-    expect(sales.info?.version).toBe("1.30.0-draft");
+    expect(sales.info?.version).toBe("1.31.0-draft");
     const info = flat(sales.info?.description);
     expect(info).toContain("RT-1403 (1.26.0-draft; [GATED: contract] owner authorization on RT-1403, comment 18071");
     expect(info).toContain("comment 12029");
@@ -77,7 +77,7 @@ describe("pos-sales/sales.yaml — RT-1403 cashier void route", () => {
     expect(op(VOID_PATH).operationId).toBe("recordVoid");
     expect(op(VOID_PATH).security).toEqual([{ operatorAuthorization: [] }]);
     expect(Object.keys(schema("RecordVoidRequest").properties ?? {}).sort()).toEqual(
-      ["approval", "businessDate", "externalId", "sourceSystem"],
+      ["approval", "businessDate", "deviceSeq", "externalId", "sourceSystem"],
     );
     expect(op(VOID_PATH).responses?.["403"]).toEqual({ $ref: "#/components/responses/VoidForbidden" });
     const forbidden = flat(sales.components?.responses?.["VoidForbidden"]?.description);
@@ -94,7 +94,7 @@ describe("pos-sales/sales.yaml — RT-1403 cashier void route", () => {
     expect(body.additionalProperties).toBe(false);
     expect([...(body.required ?? [])].sort()).toEqual(["externalId", "operatorUserId", "sourceSystem"]);
     expect(Object.keys(body.properties ?? {}).sort()).toEqual(
-      ["approval", "businessDate", "externalId", "operatorUserId", "sourceSystem"],
+      ["approval", "businessDate", "deviceSeq", "externalId", "operatorUserId", "sourceSystem"],
     );
     expect(body.properties?.["operatorUserId"]?.["type"]).toBe("string");
     expect(body.properties?.["operatorUserId"]?.["format"]).toBe("uuid");

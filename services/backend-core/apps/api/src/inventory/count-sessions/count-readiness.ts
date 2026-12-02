@@ -8,7 +8,8 @@
  *   - `store_warehouse_unmapped`        a live store has no active `stock` ERP warehouse mapping;
  *   - `store_barrier_unprovable`        a live store's Count Cut barrier cannot be trusted: a device with no
  *                                       heartbeat, a device whose sale, void or return queue counters are
- *                                       unknown (RT-1312, RT-1635), or a mapped
+ *                                       unknown (RT-1312, RT-1635), a device that does not report its
+ *                                       event sequence (RT-1636), or a mapped
  *                                       warehouse with no completed ERP stock import (RT-1420 barrier inputs);
  *   - `connector_not_seen`              no Connector heartbeat at all, or a stale one;
  *   - `connector_version_unlisted`      the Connector has not reported that it accepts the `inventory_count`
@@ -21,7 +22,7 @@
  *                                       the same window as the heartbeat). `missing`, `unknown`, no report and
  *                                       a stale report are all unmet. Never assumed.
  */
-import type { BarrierDevice, BarrierWarehouse } from './count-barrier';
+import { seqUnknown, type BarrierDevice, type BarrierWarehouse } from './count-barrier';
 
 type ReadinessCode =
   | 'no_live_store'
@@ -109,6 +110,9 @@ function barrierProblems(s: StoreEvidence): BarrierProblem[] {
       const missing = unreportedQueue(d);
       if (missing !== null) {
         out.push({ message: `device ${d.deviceId} does not report its ${missing} queue`, subject: { deviceId: d.deviceId } });
+      } else if (seqUnknown(d)) {
+        // RT-1636: an older till sends no event sequence; it must be updated before a count.
+        out.push({ message: `device ${d.deviceId} does not report its event sequence`, subject: { deviceId: d.deviceId } });
       }
     }
   }

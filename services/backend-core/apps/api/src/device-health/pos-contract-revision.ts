@@ -27,5 +27,9 @@
  *   4  RT-1635: the heartbeat accepts `void_queue` and `return_queue`. A POS
  *      sends them only once a reply carried revision 4 or more: an older
  *      Backend-Core refuses the unknown keys with a 400.
+ *   5  RT-1636: the heartbeat accepts `device_seq`, and the sale capture,
+ *      void, cashier void and return bodies accept `deviceSeq`. A POS sends
+ *      them only once a reply carried revision 5 or more: an older
+ *      Backend-Core refuses the unknown keys with a 400.
  */
-export const POS_CONTRACT_REVISION = 4;
+export const POS_CONTRACT_REVISION = 5;

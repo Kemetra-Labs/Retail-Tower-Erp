@@ -27,6 +27,7 @@
 import { z } from "zod";
 import { boundedArray } from "../../../common/bounded-array";
 import { hasNoNul, NO_NUL_MESSAGE } from "../../../common/text-validation";
+import { DeviceSeqFieldSchema } from "./device-seq.dto";
 
 /**
  * Exact-decimal NON-NEGATIVE money string: up to 15 integer + 4 fractional
@@ -385,6 +386,10 @@ const CaptureSaleRequestObject = z
       .datetime()
       .refine((value) => !value.startsWith("0000"), "must be a representable instant")
       .optional(),
+    // RT-1636: the till's per-device event sequence number. Provenance, never a
+    // sale fact: the controller drops it from payload_hash and records it once the
+    // sale is settled (device-seq.dto.ts).
+    deviceSeq: DeviceSeqFieldSchema.optional(),
   })
   .strict();
 

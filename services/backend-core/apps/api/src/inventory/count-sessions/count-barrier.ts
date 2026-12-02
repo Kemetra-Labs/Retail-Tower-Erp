@@ -13,16 +13,23 @@
  *     `return_queue_held` all non-NULL and all 0 (migration 0146, RT-1635): a
  *     void or a return the till has not settled with Backend-Core moves stock
  *     when it lands, exactly like an unsent sale;
+ *   - (RT-1636, migration 0148) a reported device sequence window
+ *     (`device_seq_floor`, `device_seq_last_issued`, from the same beat), and
+ *     every seq in (floor, last_issued] recorded in `device_event_seqs`: a
+ *     missing seq is an event Backend-Core never settled. No window reported is
+ *     `queue_unknown`; a gap is `queue_pending` (the existing reason codes, so
+ *     the contract change stays additive);
  * and EVERY mapped warehouse of the store (an active `stock` mapping, the ones the
  * import runs on) has a latest completed
  * `erp_stock_import_runs` run whose `ended_at` is at or after the cut request
  * time. No other signal is used.
  *
- * RESIDUAL GAP (recorded in the PR and the report): the queue counts are
- * self-reported by the till; there is no device-monotonic sequence, so an event
- * made offline and not yet queued is not provable (RT-1636, slice C).
+ * RESIDUAL GAP (accepted in RT-1636): a paired, authenticated till could still
+ * under-report `last_issued`. Everything it did report is checked by the server.
  */
 import type { PoolClient } from 'pg';
+
+import { countRecordedDeviceSeqs } from '../../device-health';
 
 export interface BarrierDevice {
   readonly deviceId: string;
@@ -36,6 +43,21 @@ export interface BarrierDevice {
   readonly voidHeld: number | null;
   readonly returnPending: number | null;
   readonly returnHeld: number | null;
+  /** RT-1636: the till's sequence window from its last stored beat; both null = not reported. */
+  readonly seqFloor: number | null;
+  readonly seqLastIssued: number | null;
+  /** RT-1636: how many seqs in (seqFloor, seqLastIssued] Backend-Core recorded; null when no window. */
+  readonly seqRecorded: number | null;
+}
+
+/** RT-1636: true when the till reported no sequence window (an older POS). */
+export function seqUnknown(d: BarrierDevice): boolean {
+  return d.seqFloor === null || d.seqLastIssued === null || d.seqRecorded === null;
+}
+
+/** RT-1636: how many issued seqs Backend-Core has not recorded (0 = no gap). Call only when known. */
+function seqMissing(d: BarrierDevice): number {
+  return (d.seqLastIssued ?? 0) - (d.seqFloor ?? 0) - (d.seqRecorded ?? 0);
 }
 
 /** The till's queue counters the barrier needs, in one list: sales, voids, returns. */
@@ -71,8 +93,8 @@ function deviceReason(cutRequestedAt: Date, d: BarrierDevice): DeviceBlockReason
   if (!d.hasHealthRow || d.lastSeenAt === null) return 'no_heartbeat';
   if (d.lastSeenAt.getTime() < cutRequestedAt.getTime()) return 'stale_heartbeat';
   const counts = queueCounts(d);
-  if (counts.some((n) => n === null)) return 'queue_unknown';
-  if (counts.some((n) => n !== 0)) return 'queue_pending';
+  if (counts.some((n) => n === null) || seqUnknown(d)) return 'queue_unknown';
+  if (counts.some((n) => n !== 0) || seqMissing(d) > 0) return 'queue_pending';
   return null;
 }
 
@@ -111,6 +133,8 @@ interface DeviceRow {
   void_held: number | null;
   return_pending: number | null;
   return_held: number | null;
+  seq_floor: string | null;
+  seq_last_issued: string | null;
 }
 
 export interface BarrierInputs {
@@ -140,7 +164,9 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
             h.void_queue_pending     AS void_pending,
             h.void_queue_held        AS void_held,
             h.return_queue_pending   AS return_pending,
-            h.return_queue_held      AS return_held
+            h.return_queue_held      AS return_held,
+            h.device_seq_floor       AS seq_floor,
+            h.device_seq_last_issued AS seq_last_issued
        FROM devices d
        LEFT JOIN device_health h ON h.device_id = d.id
       WHERE d.store_id = $1
@@ -161,6 +187,13 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
       ORDER BY m.id`,
     [storeId],
   );
+  // RT-1636: BIGINT reads as a string; the DB CHECK bounds it to the safe-integer range.
+  const windows = devices.rows.flatMap((r) =>
+    r.seq_floor === null || r.seq_last_issued === null
+      ? []
+      : [{ deviceId: r.device_id, floor: Number(r.seq_floor), lastIssued: Number(r.seq_last_issued) }],
+  );
+  const recorded = await countRecordedDeviceSeqs(client, windows);
   return {
     devices: devices.rows.map((r) => ({
       deviceId: r.device_id,
@@ -173,6 +206,9 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
       voidHeld: r.void_held,
       returnPending: r.return_pending,
       returnHeld: r.return_held,
+      seqFloor: r.seq_floor === null ? null : Number(r.seq_floor),
+      seqLastIssued: r.seq_last_issued === null ? null : Number(r.seq_last_issued),
+      seqRecorded: recorded.get(r.device_id) ?? null,
     })),
     warehouses: warehouses.rows.map((r) => ({
       warehouseMapId: r.id,

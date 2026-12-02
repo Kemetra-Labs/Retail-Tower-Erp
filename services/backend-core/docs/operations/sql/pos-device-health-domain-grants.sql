@@ -1,5 +1,6 @@
 -- Domain-role grants for the POS device heartbeat, the Console device health
--- reads and the platform POS version policy (RT-327, migration 0068).
+-- reads and the platform POS version policy (RT-327, migration 0068), and the
+-- per-device event sequence ledger (RT-1636, migration 0148).
 -- See docs/operations/database-roles.md.
 --
 -- Run ONCE per environment, AFTER `migrate up` has applied 0068 and BEFORE the
@@ -31,10 +32,12 @@
 -- upsert (INSERT ... ON CONFLICT DO UPDATE) and the console reads it.
 -- pos_version_policy: SELECT, INSERT, UPDATE. The heartbeat and the console
 -- read it; the platform change creates a channel's policy and replaces it.
--- Never grant DELETE or TRUNCATE on either: neither has a DELETE policy, and
+-- device_event_seqs (RT-1636): SELECT, INSERT. Insert-once per (device, seq);
+-- a replay is ON CONFLICT DO NOTHING, and the Count Cut barrier counts it.
+-- Never grant DELETE or TRUNCATE on any of them: none has a DELETE policy, and
 -- TRUNCATE is not subject to row security.
 --
--- The auth lookup role must hold NO privilege on either table
+-- The auth lookup role must hold NO privilege on any of these tables
 -- (AUTH_LOOKUP_FORBIDDEN_GRANTS); it has BYPASSRLS, so any grant would expose
 -- every tenant's rows.
 
@@ -50,6 +53,7 @@
 
 GRANT SELECT, INSERT, UPDATE ON device_health TO :"domain_role";
 GRANT SELECT, INSERT, UPDATE ON pos_version_policy TO :"domain_role";
+GRANT SELECT, INSERT ON device_event_seqs TO :"domain_role";
 
 -- Verify the domain role: every row must read `t`.
 SELECT t.tbl, t.priv, has_table_privilege(:'domain_role', t.tbl, t.priv) AS granted
@@ -58,7 +62,9 @@ SELECT t.tbl, t.priv, has_table_privilege(:'domain_role', t.tbl, t.priv) AS gran
                ('device_health', 'UPDATE'),
                ('pos_version_policy', 'SELECT'),
                ('pos_version_policy', 'INSERT'),
-               ('pos_version_policy', 'UPDATE')) AS t(tbl, priv);
+               ('pos_version_policy', 'UPDATE'),
+               ('device_event_seqs', 'SELECT'),
+               ('device_event_seqs', 'INSERT')) AS t(tbl, priv);
 
 SELECT bool_and(has_table_privilege(:'domain_role', t.tbl, t.priv)) AS domain_ok
   FROM (VALUES ('device_health', 'SELECT'),
@@ -66,7 +72,9 @@ SELECT bool_and(has_table_privilege(:'domain_role', t.tbl, t.priv)) AS domain_ok
                ('device_health', 'UPDATE'),
                ('pos_version_policy', 'SELECT'),
                ('pos_version_policy', 'INSERT'),
-               ('pos_version_policy', 'UPDATE')) AS t(tbl, priv) \gset
+               ('pos_version_policy', 'UPDATE'),
+               ('device_event_seqs', 'SELECT'),
+               ('device_event_seqs', 'INSERT')) AS t(tbl, priv) \gset
 
 \if :domain_ok
   \echo 'OK: domain role holds every required POS device health grant.'

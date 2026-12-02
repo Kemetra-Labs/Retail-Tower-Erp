@@ -19,6 +19,7 @@
  */
 import { z } from "zod";
 import { hasNoNul, NO_NUL_MESSAGE } from "../../../common/text-validation";
+import { DeviceSeqFieldSchema } from "./device-seq.dto";
 
 /** A decimal money string, compared exactly in Postgres `numeric`, never as a float. */
 const AMOUNT_RE = /^\d{1,15}(\.\d{1,4})?$/;
@@ -58,6 +59,9 @@ export const RecordVoidRequestSchema = z
     /** The device-side business day of the void; must equal the sale's `business_date`. */
     businessDate: z.string().regex(DATE_RE).refine(isCalendarDay).optional(),
     approval: VoidApprovalSchema.optional(),
+    // RT-1636: the till's per-device event sequence number; the controller drops it
+    // before the service hashes the body (device-seq.dto.ts).
+    deviceSeq: DeviceSeqFieldSchema.optional(),
   })
   .strict();
 

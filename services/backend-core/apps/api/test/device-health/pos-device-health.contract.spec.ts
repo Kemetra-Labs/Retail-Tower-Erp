@@ -131,7 +131,7 @@ describe("pos device health contract — operations", () => {
 
   it("is OpenAPI 3.1.0 at 1.0.0-draft with exactly the five operations", () => {
     expect(contract.document["openapi"]).toBe("3.1.0");
-    expect((contract.document["info"] as JsonObject)["version"]).toBe("1.2.0-draft");
+    expect((contract.document["info"] as JsonObject)["version"]).toBe("1.3.0-draft");
     const declared = Object.entries(contract.document["paths"] as Record<string, JsonObject>).flatMap(([path, item]) =>
       Object.entries(item).map(([method, op]) => [method, path, (op as JsonObject)["operationId"]]),
     );
@@ -223,13 +223,14 @@ describe("pos device health contract — auth and refusals", () => {
 // 3. The heartbeat body
 // ===========================================================================
 describe("pos device health contract — heartbeat body (D-1)", () => {
-  it("is closed and holds exactly the six D-1 fields plus the RT-1312 sale queue and the RT-1635 void and return queues, all optional", () => {
+  it("is closed and holds exactly the six D-1 fields plus the RT-1312 sale queue, the RT-1635 void and return queues and the RT-1636 device sequence, all optional", () => {
     const s = contract.schema("DeviceHeartbeatReport");
     expect(s["additionalProperties"]).toBe(false);
     expect(s["required"]).toBeUndefined();
     expect(keysOf("DeviceHeartbeatReport")).toEqual(
       [
         "app_version",
+        "device_seq",
         "pending_version",
         "return_queue",
         "sale_queue",
@@ -255,6 +256,24 @@ describe("pos device health contract — heartbeat body (D-1)", () => {
       expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: { ...queue, pending: -1 } })).toBe(false);
       expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, [key]: { ...queue, void_ids: [] } })).toBe(false);
     }
+  });
+
+  it("RT-1636: the device sequence is a closed pair of safe integers, both required", () => {
+    const s = contract.schema("DeviceSeqReport");
+    expect(s["additionalProperties"]).toBe(false);
+    expect([...((s["required"] ?? []) as string[])].sort()).toEqual(keysOf("DeviceSeqReport"));
+    expect(keysOf("DeviceSeqReport")).toEqual(["last_issued", "pairing_floor"]);
+    const seq = { pairing_floor: 100, last_issued: 105 };
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: seq })).toBe(true);
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: { pairing_floor: 0, last_issued: 0 } })).toBe(true);
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: null })).toBe(true);
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: { pairing_floor: 1 } })).toBe(false);
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: { ...seq, pairing_floor: -1 } })).toBe(false);
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: { ...seq, last_issued: 1.5 } })).toBe(false);
+    expect(
+      contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: { ...seq, last_issued: Number.MAX_SAFE_INTEGER + 1 } }),
+    ).toBe(false);
+    expect(contract.accepts("DeviceHeartbeatReport", { ...FULL_BEAT, device_seq: { ...seq, sale_ids: [] } })).toBe(false);
   });
 
   it("RT-1312 F1: the sale queue is closed counts and one instant, never sale ids", () => {

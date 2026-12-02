@@ -135,7 +135,7 @@ function withLine(extra: Record<string, unknown>): unknown {
 // ===========================================================================
 describe("pos-sales/sales.yaml — RT-1544 Return Policy contract", () => {
   it("was bumped to 1.27.0-draft (RT-1548 then moved it to 1.28.0-draft, RT-1565 to 1.29.0-draft, RT-1571 to 1.30.0-draft) with a note citing the approval, the decisions, the additive shape and the rollout order", () => {
-    expect(sales.info?.version).toBe("1.30.0-draft");
+    expect(sales.info?.version).toBe("1.31.0-draft");
     const info = flat(sales.info?.description);
     expect(info).toContain("RT-1544 (1.27.0-draft; [GATED: contract] owner approval on RT-1544, comment 18145");
     expect(info).toContain("specs/045-return-policy");
@@ -221,10 +221,10 @@ describe("pos-sales/sales.yaml — RT-1544 line reasons on recordReturn", () => 
     expect(v(withLine({ reasonNote: "A note with no code" }))).toBe(true);
   });
 
-  it("RecordReturnRequest keeps its required list and gains no other field", () => {
+  it("RecordReturnRequest keeps its required list and gains no other field (RT-1636 adds the optional deviceSeq)", () => {
     const s = schema("RecordReturnRequest");
     expect([...(s.required ?? [])].sort()).toEqual(["externalId", "lines", "refundTenders", "sourceSystem"]);
-    expect(Object.keys(s.properties ?? {}).sort()).toEqual(["externalId", "lines", "reason", "refundTenders", "sourceSystem"]);
+    expect(Object.keys(s.properties ?? {}).sort()).toEqual(["deviceSeq", "externalId", "lines", "reason", "refundTenders", "sourceSystem"]);
   });
 
   it("legacy bodies stay valid: no reason fields, and the new fields when given", () => {

@@ -4,3 +4,8 @@
  * database takes the caller's `PoolClient`. `tools/module-boundaries` enforces this.
  */
 export { readStoreDeviceFacts } from "./store-device-facts";
+export {
+  countRecordedDeviceSeqs,
+  recordDeviceEventSeq,
+  type DeviceEventKind,
+} from "./device-event-seq";

@@ -12,8 +12,10 @@ import {
 
 const NOW = new Date('2026-11-16T12:00:00Z');
 /** RT-1635: the void and return queues, reported empty (VR0) or not reported (VRN). */
-const VR0 = { voidPending: 0, voidHeld: 0, returnPending: 0, returnHeld: 0 } as const;
-const VRN = { voidPending: null, voidHeld: null, returnPending: null, returnHeld: null } as const;
+const VR0 = { voidPending: 0, voidHeld: 0, returnPending: 0, returnHeld: 0, seqFloor: 0, seqLastIssued: 3, seqRecorded: 3 } as const;
+const VRN = { voidPending: null, voidHeld: null, returnPending: null, returnHeld: null, seqFloor: null, seqLastIssued: null, seqRecorded: null } as const;
+/** RT-1636: no device sequence reported (an older POS). */
+const SEQN = { seqFloor: null, seqLastIssued: null, seqRecorded: null } as const;
 const STORE = '00000000-0000-7000-8000-00000000570e';
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
 
@@ -110,6 +112,23 @@ describe('evaluateReadiness', () => {
     expect(rest).toEqual([]);
     expect(u).toMatchObject({ code: 'store_barrier_unprovable', storeId: STORE, subject: { deviceId: 'd' } });
     expect(u?.message).toContain(`does not report its ${queue} queue`);
+  });
+
+  it('names a device that reports every queue but no event sequence (RT-1636)', () => {
+    const old = goodStore({
+      devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0, ...SEQN }],
+    });
+    const [u, ...rest] = evaluateReadiness(ready({ stores: [old] }));
+    expect(rest).toEqual([]);
+    expect(u).toMatchObject({ code: 'store_barrier_unprovable', storeId: STORE, subject: { deviceId: 'd' } });
+    expect(u?.message).toContain('does not report its event sequence');
+  });
+
+  it('a device with a sequence gap is NOT an evidence gap (the cut itself waits for it, RT-1636)', () => {
+    const gap = goodStore({
+      devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0, seqRecorded: 1 }],
+    });
+    expect(evaluateReadiness(ready({ stores: [gap] }))).toEqual([]);
   });
 
   it('a device with a pending void or return is NOT an evidence gap (the cut itself waits for it)', () => {

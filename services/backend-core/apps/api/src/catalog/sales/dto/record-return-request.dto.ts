@@ -7,6 +7,7 @@ import { z } from "zod";
 import { boundedArray } from "../../../common/bounded-array";
 import { hasNoNul, NO_NUL_MESSAGE } from "../../../common/text-validation";
 import { UUID_RE_I } from "../../../common/ids";
+import { DeviceSeqFieldSchema } from "./device-seq.dto";
 
 /** RT-1051: `maxItems` of a return's `lines` (the POS caps a return at 50 lines). */
 export const MAX_RETURN_LINES = 50;
@@ -79,6 +80,9 @@ export const RecordReturnRequestSchema = z
         ),
     ),
     reason: z.string().min(1).max(500).refine(hasNoNul, NO_NUL_MESSAGE).optional(),
+    // RT-1636: the till's per-device event sequence number; the controller drops it
+    // before the service hashes the body (device-seq.dto.ts).
+    deviceSeq: DeviceSeqFieldSchema.optional(),
   })
   .strict();
 

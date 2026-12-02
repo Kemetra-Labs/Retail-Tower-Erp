@@ -271,6 +271,25 @@ describe("RT-327 heartbeat: storage, throttle and last-write-wins", () => {
     expect(after).toEqual({ void_queue_pending: null, void_queue_held: null, return_queue_pending: null, return_queue_held: null });
   });
 
+  it("RT-1636: stores the device sequence window, and a later beat without it stores NULL (unknown), never 0", async () => {
+    if (h.skipped()) return;
+    const COLS = `SELECT device_seq_floor, device_seq_last_issued FROM device_health WHERE device_id = $1`;
+    await age(h.env().admin, DEV_A1A.id, 61);
+    await beat(DEV_A1A, { ...FULL, device_seq: { pairing_floor: 100, last_issued: 105 } }).expect(200);
+    const [stored] = await h.env().admin.query<Record<string, unknown>>(COLS, [DEV_A1A.id]).then((r) => r.rows);
+    // BIGINT reads as a string through pg.
+    expect(stored).toEqual({ device_seq_floor: "100", device_seq_last_issued: "105" });
+    await age(h.env().admin, DEV_A1A.id, 61);
+    await beat(DEV_A1A, FULL).expect(200);
+    const [after] = await h.env().admin.query<Record<string, unknown>>(COLS, [DEV_A1A.id]).then((r) => r.rows);
+    expect(after).toEqual({ device_seq_floor: null, device_seq_last_issued: null });
+  });
+
+  it("RT-1636: refuses a window whose last_issued is below its floor (400)", async () => {
+    if (h.skipped()) return;
+    await beat(DEV_A1A, { ...FULL, device_seq: { pairing_floor: 10, last_issued: 9 } }).expect(400);
+  });
+
   it("RT-1635: refuses a void queue carrying void ids (400) and stores nothing", async () => {
     if (h.skipped()) return;
     await beat(DEV_A1A, { ...FULL, void_queue: { pending: 1, held_previous_pairing: 0, void_ids: ["v-1"] } }).expect(400);

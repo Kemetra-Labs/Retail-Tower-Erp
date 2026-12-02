@@ -105,6 +105,27 @@ describe("HeartbeatReportSchema", () => {
     });
   });
 
+  describe("RT-1636: device_seq", () => {
+    const SEQ = { pairing_floor: 100, last_issued: 105 };
+
+    it("accepts a window, an empty window (floor = last_issued), and null as omitted", () => {
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, device_seq: SEQ }).success).toBe(true);
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, device_seq: { pairing_floor: 0, last_issued: 0 } }).success).toBe(true);
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, device_seq: null }).success).toBe(true);
+    });
+
+    it.each([
+      ["a missing bound", { pairing_floor: 1 }],
+      ["a negative floor", { ...SEQ, pairing_floor: -1 }],
+      ["a fractional seq", { ...SEQ, last_issued: 105.5 }],
+      ["a seq above the safe-integer range", { ...SEQ, last_issued: Number.MAX_SAFE_INTEGER + 1 }],
+      ["last_issued below the floor", { pairing_floor: 10, last_issued: 9 }],
+      ["an unknown key (no event ids)", { ...SEQ, sale_ids: ["s-1"] }],
+    ])("refuses %s", (_why, seq) => {
+      expect(HeartbeatReportSchema.safeParse({ ...FULL, device_seq: seq }).success).toBe(false);
+    });
+  });
+
   it("refuses a body that is not an object", () => {
     expect(HeartbeatReportSchema.safeParse([]).success).toBe(false);
     expect(HeartbeatReportSchema.safeParse("beat").success).toBe(false);

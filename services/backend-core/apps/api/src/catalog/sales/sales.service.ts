@@ -36,6 +36,7 @@ import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
+import { recordDeviceEventSeq, type DeviceEventKind } from "../../device-health";
 import { SaleEffectsReport } from "../../inventory/sale-effects/sale-effects-report";
 import type {
   CaptureSaleReceiptDto,
@@ -359,6 +360,21 @@ export class SalesService {
    * existing row (FR-100) in `resolveReplay`. The dedup key is scoped by
    * tenant_id, so a cross-tenant externalId collision is isolated (SI-001).
    */
+  /**
+   * RT-1636: record a settled POS event's `deviceSeq` in its own tenant-context
+   * transaction (`device-seq-settlement.ts` decides when). Idempotent.
+   */
+  async recordDeviceEventSeq(input: {
+    readonly tenantId: string;
+    readonly deviceId: string;
+    readonly deviceSeq: number;
+    readonly kind: DeviceEventKind;
+  }): Promise<"recorded" | "duplicate"> {
+    return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, (client) =>
+      recordDeviceEventSeq(client, input),
+    );
+  }
+
   async captureSale(input: CaptureSaleInput): Promise<CaptureSaleResult> {
     const { tenantId, storeId } = input;
     const result = await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>

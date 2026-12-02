@@ -79,7 +79,7 @@ const historyLine = {
 
 describe("pos-sales/sales.yaml — RT-1571 version and note", () => {
   it("is 1.30.0-draft with a note citing the authorization, OQ-8, the unchanged hash and the read rule", () => {
-    expect(sales.info?.version).toBe("1.30.0-draft");
+    expect(sales.info?.version).toBe("1.31.0-draft");
     const info = flat(sales.info?.description);
     expect(info).toContain("RT-1571 (1.30.0-draft; [GATED: contract] authorized under the owner's delegation");
     expect(info).toContain("RT-1588 comment 18881 item 9 and RT-1571 comment 18901");

@@ -115,6 +115,7 @@ import {
   SaleAlreadyReversedError,
 } from "./sale-reversal";
 import { splitSaleAttribution } from "./sale-attribution";
+import { settleWithDeviceSeq, type DeviceSeqRecorder } from "./device-seq-settlement";
 import {
   SalesService,
   SaleLinePricingInvalidError,
@@ -298,6 +299,14 @@ export function toReversalHttpError(err: unknown): unknown {
   return err;
 }
 
+/** The authenticated scope a void or a return is recorded under (the guard-verified actor and device). */
+interface ReversalScope {
+  readonly tenantId: string;
+  readonly storeId: string;
+  readonly actorUserId: string;
+  readonly posDeviceId: string;
+}
+
 @Controller()
 export class SalesController {
   constructor(
@@ -310,6 +319,9 @@ export class SalesController {
     @Optional() @Inject(ROOT_LOGGER)
     private readonly logger: Logger | null = null,
   ) {}
+
+  /** RT-1636: records a settled event's `deviceSeq` (`device-seq-settlement.ts`). */
+  private readonly recordDeviceSeq: DeviceSeqRecorder = (input) => this.salesService.recordDeviceEventSeq(input);
 
   /**
    * RT-1206 (RT-148 owner ruling: "record the mismatch in audit/metrics"): the
@@ -412,6 +424,8 @@ export class SalesController {
       receipt,
       safetyRevision,
       safetySyncedAt,
+      // RT-1636: provenance, not a sale fact: recorded once the sale is settled, never hashed.
+      deviceSeq,
       ...withAttribution
     } = body;
     const { body: saleBody, attribution } = splitSaleAttribution(withAttribution);
@@ -420,13 +434,16 @@ export class SalesController {
       ...(safetySyncedAt === undefined ? {} : { safetySyncedAt }),
     };
 
-    let result;
-    try {
-      result = await this.salesService.captureSale({
-        tenantId: ctx.tenantId,
-        storeId: ctx.storeId,
-        actorUserId: ctx.userId,
-        deviceId: request.posDeviceId,
+    const { tenantId, storeId, userId: actorUserId } = ctx;
+    const posDeviceId = request.posDeviceId;
+    const result = await settleWithDeviceSeq(
+      this.recordDeviceSeq,
+      { tenantId, deviceId: posDeviceId, deviceSeq, kind: "sale" },
+      () => this.captureSaleOrHttpError(request, {
+        tenantId,
+        storeId,
+        actorUserId,
+        deviceId: posDeviceId,
         // RT-418: the path SaleCaptureAuthGuard took, chosen by the same rule
         // (the presence of `operatorUserId`); credit is envelope-only.
         authPath: _attributionClaim === undefined ? "envelope" : "device",
@@ -434,11 +451,8 @@ export class SalesController {
         ...(receipt === undefined ? {} : { receipt }),
         safety,
         attribution,
-      });
-    } catch (err) {
-      if (err instanceof SalePayloadReplayConflictError) this.recordReplayMismatch(request, err);
-      throw toCaptureHttpError(err);
-    }
+      }),
+    );
 
     if (result.created) {
       res.status(HttpStatus.CREATED);
@@ -448,6 +462,19 @@ export class SalesController {
       res.setHeader("Idempotent-Replayed", "true");
     }
     return result.projection;
+  }
+
+  /** The capture itself, its errors mapped to HTTP (the replay mismatch audited first). */
+  private async captureSaleOrHttpError(
+    request: TenantContextRequest,
+    input: Parameters<SalesService["captureSale"]>[0],
+  ): Promise<Awaited<ReturnType<SalesService["captureSale"]>>> {
+    try {
+      return await this.salesService.captureSale(input);
+    } catch (err) {
+      if (err instanceof SalePayloadReplayConflictError) this.recordReplayMismatch(request, err);
+      throw toCaptureHttpError(err);
+    }
   }
 
   @Get("api/pos/v1/sales/:saleRef")
@@ -562,16 +589,36 @@ export class SalesController {
     if (!request.posDeviceId) {
       throw new UnauthorizedException("Unauthorized");
     }
+    // RT-1636: provenance, not a void fact: recorded once the void is settled, never hashed.
+    const { deviceSeq, ...voidBody } = body;
+    const scope: ReversalScope = {
+      tenantId: ctx.tenantId,
+      storeId: ctx.storeId,
+      actorUserId: ctx.userId,
+      posDeviceId: request.posDeviceId,
+    };
+    return settleWithDeviceSeq(
+      this.recordDeviceSeq,
+      { tenantId: scope.tenantId, deviceId: scope.posDeviceId, deviceSeq, kind: "void" },
+      () => this.recordVoidOrHttpError(request, scope, saleRef, voidBody, res),
+    );
+  }
+
+  /** The void itself (a malformed ref a safe-404), its errors mapped to HTTP. */
+  private async recordVoidOrHttpError(
+    request: TenantContextRequest,
+    scope: ReversalScope,
+    saleRef: string,
+    body: RecordVoidRequestDto,
+    res: Response,
+  ): Promise<TerminalEventProjection> {
     if (!UUID_RE_I.test(saleRef)) {
       // A malformed ref is a non-disclosing safe-404, never a 500 (SI-004).
       throw new NotFoundException("not_found");
     }
     try {
       const result = await this.salesService.recordVoid({
-        tenantId: ctx.tenantId,
-        storeId: ctx.storeId,
-        actorUserId: ctx.userId,
-        posDeviceId: request.posDeviceId,
+        ...scope,
         requestId: request.requestId ?? null,
         saleRef,
         body,
@@ -617,14 +664,33 @@ export class SalesController {
     if (ctx.storeId === null) {
       throw new UnauthorizedException("store_context_required");
     }
+    // RT-1636: provenance, not a return fact: recorded once the return is settled, never hashed.
+    // PosOperatorEnvelopeSaleGuard publishes the bound device; without one the seq cannot be
+    // attributed and is not recorded (the return itself is handled as before).
+    const { deviceSeq, ...returnBody } = body;
+    const { tenantId, storeId, userId: actorUserId } = ctx;
+    const deviceId = request.posDeviceId;
+    return settleWithDeviceSeq(
+      this.recordDeviceSeq,
+      { tenantId, deviceId: deviceId ?? "", deviceSeq: deviceId ? deviceSeq : undefined, kind: "return" },
+      () => this.recordReturnOrHttpError(request, { tenantId, storeId, actorUserId }, saleRef, returnBody, res),
+    );
+  }
+
+  /** The return itself (a malformed ref a safe-404), its errors mapped to HTTP. */
+  private async recordReturnOrHttpError(
+    request: TenantContextRequest,
+    scope: { readonly tenantId: string; readonly storeId: string; readonly actorUserId: string },
+    saleRef: string,
+    body: RecordReturnRequestDto,
+    res: Response,
+  ): Promise<SaleReturnProjection> {
     if (!UUID_RE_I.test(saleRef)) {
       throw new NotFoundException("not_found");
     }
     try {
       const result = await this.saleReturnsService.recordReturn({
-        tenantId: ctx.tenantId,
-        storeId: ctx.storeId,
-        actorUserId: ctx.userId,
+        ...scope,
         saleRef,
         body,
         // RT-1548 (BR-7): the clock started when the request was received.

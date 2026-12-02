@@ -21,7 +21,8 @@
  * A stored beat replaces every self-reported field: an omitted field is
  * stored as NULL (unknown), never kept from an earlier beat. That includes the
  * RT-1312 sale queue: a beat without it stores all four columns NULL, never 0, and the
- * RT-1635 void and return queues: a beat without one stores its two columns NULL. There is no
+ * RT-1635 void and return queues: a beat without one stores its two columns NULL, and the
+ * RT-1636 device sequence: a beat without it stores both columns NULL. There is no
  * history, no audit row per beat and no per-device rate limit; the one signal
  * is `pos_device_heartbeat_total{outcome}`.
  */
@@ -62,17 +63,20 @@ const POLICY_SQL = `
 /**
  * $1 device, $2 tenant, $3..$8 the beat's fields, $9 the throttle window in
  * seconds, $10..$13 the RT-1312 sale queue (all NULL when the beat carried none),
- * $14..$17 the RT-1635 void and return queues (a pair NULL when the beat carried none).
+ * $14..$17 the RT-1635 void and return queues (a pair NULL when the beat carried none),
+ * $18..$19 the RT-1636 device sequence floor and last issued (both NULL when the beat carried none).
  */
 const STORE_SQL = `
   INSERT INTO device_health
     (device_id, tenant_id, last_seen_at, app_version, update_channel, update_state,
      pending_version, schema_head, source_clock_at,
      sale_queue_pending, sale_queue_dead_letter, sale_queue_held, sale_queue_oldest_pending_at,
-     void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
+     void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
+     device_seq_floor, device_seq_last_issued)
   SELECT d.id, d.tenant_id, now(), $3::text, $4::text, $5::text, $6::text, $7::text, $8::timestamptz,
          $10::int, $11::int, $12::int, $13::timestamptz,
-         $14::int, $15::int, $16::int, $17::int
+         $14::int, $15::int, $16::int, $17::int,
+         $18::bigint, $19::bigint
     FROM devices d
    WHERE d.id = $1::uuid AND d.tenant_id = $2::uuid AND d.revoked_at IS NULL
   ON CONFLICT (device_id) DO UPDATE SET
@@ -91,15 +95,21 @@ const STORE_SQL = `
     void_queue_held              = EXCLUDED.void_queue_held,
     return_queue_pending         = EXCLUDED.return_queue_pending,
     return_queue_held            = EXCLUDED.return_queue_held,
+    device_seq_floor             = EXCLUDED.device_seq_floor,
+    device_seq_last_issued       = EXCLUDED.device_seq_last_issued,
     updated_at      = now()
   WHERE device_health.last_seen_at <= now() - make_interval(secs => $9::int)
   RETURNING device_id`;
 
-/** $10..$17: the RT-1312 sale queue, then the RT-1635 void and return queues; null = not reported. */
+/**
+ * $10..$19: the RT-1312 sale queue, then the RT-1635 void and return queues, then the RT-1636 device
+ * sequence; null = not reported.
+ */
 function queueParams(report: HeartbeatReport): Array<number | string | null> {
   const sale = report.sale_queue ?? null;
   const voids = report.void_queue ?? null;
   const returns = report.return_queue ?? null;
+  const seq = report.device_seq ?? null;
   return [
     sale?.pending ?? null,
     sale?.dead_letter ?? null,
@@ -109,6 +119,8 @@ function queueParams(report: HeartbeatReport): Array<number | string | null> {
     voids?.held_previous_pairing ?? null,
     returns?.pending ?? null,
     returns?.held_previous_pairing ?? null,
+    seq?.pairing_floor ?? null,
+    seq?.last_issued ?? null,
   ];
 }
 
