@@ -30,13 +30,20 @@
  *     the tick in flight has settled, bounded by the client's request
  *     timeout. The worker registry does not await it (its stops are
  *     synchronous); the latch is what makes closing the DB right after safe.
- *     Engine hooks become closed-set log lines (P7).
+ *     Engine hooks become closed-set log lines (P7). RT-1623 (RT-1545 F-5):
+ *     the engine reads the refund-execution outbox (0068) on the same DB and
+ *     holds a shift's close until that shift's executions are acknowledged,
+ *     for at most `CLOSE_HOLD_BOUND_MS` of time held while Backend-Core is
+ *     reachable (`isBackendOnline`); an expired hold is logged once per close
+ *     in this process (`shift_sync:close_hold_expired`: seq, shift id, count;
+ *     no PII).
  */
 import type { PairedTerminal, PairedWorkers } from '../app/paired-workers.js';
 import { fallbackPolicy } from '../cash-variance-policy/policy-core.js';
 import type { WorkerRegistry } from '../app/bootstrap-workers.js';
 import type { PairingStatus } from '../../shared/pairing-types.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { createReturnExecutionsRepository } from '../returns/returns-execution-repository.js';
 import { uuidv7 } from '../returns/uuidv7.js';
 import { DEFAULT_CURRENCY_CODE } from '../sales-sync/create-sale-sync-client.js';
 import { DRAIN_MARGIN_MS } from '../sales-sync/settled-within.js';
@@ -73,6 +80,8 @@ export type ShiftSyncStop = () => Promise<void>;
 export const SHIFT_SYNC_DEAD_LETTER_LOG = 'shift_sync:dead_letter';
 /** RT-1442: a manager closed a shift on the server (closed-set log line, no ids). */
 const SHIFT_SYNC_MANAGER_CLOSED_LOG = 'shift_sync:manager_closed';
+/** RT-1623: a close went out after its refund-execution hold reached the bound. */
+const SHIFT_SYNC_CLOSE_HOLD_EXPIRED_LOG = 'shift_sync:close_hold_expired';
 export const SHIFT_SYNC_DEVICE_UNAUTHORIZED_LOG = 'shift_sync:device_unauthorized';
 export const SHIFT_SYNC_DEPENDENCY_FAILURE_LOG = 'shift_sync:dependency_failure';
 
@@ -222,6 +231,11 @@ export interface StartShiftSyncDeps {
   resolveTerminalId: () => Promise<string | null>;
   logger: ShiftSyncLogger;
   /**
+   * RT-1623: Backend-Core is reachable now (the terminal-status connection monitor reads
+   * `online`); only then does a held close's bound run. Absent: always (the bound always runs).
+   */
+  isBackendOnline?: () => boolean;
+  /**
    * RT-554 (b): receives a "drain now" for the forced-close handler (see
    * `drainNow`), once the engine exists.
    */
@@ -232,6 +246,7 @@ export interface StartShiftSyncDeps {
 export function startShiftSync(deps: StartShiftSyncDeps): ShiftSyncStop {
   const { logger } = deps;
   let stopped = false;
+  const executions = createReturnExecutionsRepository(deps.db);
   const engine = createShiftSyncEngine({
     client: createShiftSyncClient(deps.client),
     repo: createShiftCashupRepo(deps.db),
@@ -239,8 +254,16 @@ export function startShiftSync(deps: StartShiftSyncDeps): ShiftSyncStop {
     branchId: deps.terminal.branch_id,
     resolveTerminalId: deps.resolveTerminalId,
     now: () => new Date().toISOString(),
+    unacknowledgedRefundExecutions: (shiftId) => executions.countUnacknowledgedForShift(shiftId),
+    ...(deps.isBackendOnline === undefined ? {} : { isBackendOnline: deps.isBackendOnline }),
     onDeadLetter: ({ seq, factKind, reason }) => {
       logger.warn({ seq, fact_kind: factKind, reason }, SHIFT_SYNC_DEAD_LETTER_LOG);
+    },
+    onCloseHoldExpired: ({ seq, shiftId, unacknowledged }) => {
+      logger.warn(
+        { seq, shift_id: shiftId, unacknowledged_executions: unacknowledged },
+        SHIFT_SYNC_CLOSE_HOLD_EXPIRED_LOG,
+      );
     },
     onManagerClosed: ({ seq, factKind }) => {
       logger.warn({ seq, fact_kind: factKind }, SHIFT_SYNC_MANAGER_CLOSED_LOG);

@@ -179,6 +179,9 @@ export type ShiftSyncDeadLetterReason =
   | 'shift_cashup_inconsistent'
   | 'refund_ref_invalid'
   | 'currency_mismatch'
+  // RT-1623 (RT-490 R-9): the close disagrees with its shift's settled refund executions.
+  | 'refund_ref_unsettled'
+  | 'cash_refunds_total_mismatch'
   | 'validation_error'
   | 'rejected';
 

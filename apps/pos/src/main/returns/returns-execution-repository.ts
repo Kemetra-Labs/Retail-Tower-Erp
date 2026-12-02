@@ -57,6 +57,13 @@ export interface ReturnExecutionsRepository {
   listUnrecorded(scope: ReturnScope): ExecutionEntry[];
   /** RT-1606: this terminal's `refused` (final, 409/422) executions: counted, never re-sent. */
   countRefused(scope: ReturnScope): number;
+  /**
+   * RT-1623 (RT-1545 F-5): the executions recorded with this shift's id (`evidence.shiftRef` of the
+   * frozen body) that Backend-Core has not acknowledged yet (`pending` / `unknown`). A `recorded` or
+   * `refused` row is final and never counts. The shift sync holds the shift's close while this is
+   * above 0 (`pos-shifts.openapi.yaml` closeShift, ORDERING).
+   */
+  countUnacknowledgedForShift(shiftRef: string): number;
   recordAttempt(stamp: ExecutionStamp): void;
   /** pending/unknown -> unknown. False when the row was already final. */
   markUnknown(stamp: ExecutionStamp): boolean;
@@ -173,6 +180,14 @@ class SqlReturnExecutionsRepository implements ReturnExecutionsRepository {
       n: number;
     };
     return row.n;
+  }
+
+  countUnacknowledgedForShift(shiftRef: string): number {
+    // The body is the frozen `buildExecutionBody` JSON; ids compare case-insensitively.
+    const sql = `SELECT COUNT(*) AS n FROM return_refund_executions
+                 WHERE ${OPEN}
+                   AND lower(json_extract(request_body_json, '$.evidence.shiftRef')) = lower(?)`;
+    return (this.prepare(sql).get(shiftRef) as { n: number }).n;
   }
 
   recordAttempt({ executionId, now }: ExecutionStamp): void {

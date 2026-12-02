@@ -56,6 +56,8 @@ interface Harness {
   getStatus: Mock<() => Promise<unknown>>;
   getPairingEpoch: ReturnType<typeof vi.fn>;
   drainRef: ShiftDeps['shiftSyncDrainNowRef'];
+  /** RT-1623: what the connection monitor reads (`online`, `offline`, ...). */
+  connection: { state: string };
 }
 
 function makeHarness(): Harness {
@@ -75,6 +77,7 @@ function makeHarness(): Harness {
   );
   const getPairingEpoch = vi.fn(() => 'epoch-1');
   const drainRef: ShiftDeps['shiftSyncDrainNowRef'] = { current: null };
+  const connection = { state: 'online' };
   const deps = {
     guardedIpcMain: { marker: 'guarded-ipc-main' },
     db: { marker: 'db' },
@@ -91,9 +94,11 @@ function makeHarness(): Harness {
     managerPins: { marker: 'manager-pins' },
     updateService: { notifyShiftClosed },
     shiftSyncDrainNowRef: drainRef,
+    connectionMonitor: { snapshot: () => ({ connection: connection.state }) },
   } as unknown as ShiftDeps;
   return {
     deps,
+    connection,
     pairedWorkersRegister,
     workersRegister,
     onStarted,
@@ -213,6 +218,13 @@ describe('registerShift, flag on', () => {
     // The live current-terminal resolver reads the pairing status each call.
     await (start.resolveTerminalId as () => Promise<unknown>)();
     expect(h.getStatus).toHaveBeenCalledTimes(1);
+    // RT-1623: a held close's bound runs only while the connection monitor reads `online`.
+    const isBackendOnline = start.isBackendOnline as () => boolean;
+    expect(isBackendOnline()).toBe(true);
+    for (const state of ['offline', 'degraded', 'checking']) {
+      h.connection.state = state;
+      expect(isBackendOnline()).toBe(false);
+    }
 
     expect(h.workersRegister).toHaveBeenCalledTimes(1);
     expect(h.workersRegister.mock.calls[0]?.[0]).toBe('shift-sync interval');

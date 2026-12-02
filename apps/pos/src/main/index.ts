@@ -1527,8 +1527,7 @@ singleInstanceReady
       mainLogger,
     });
 
-    // RT-17 slice 3 + slice 4 — the shift cash-up sync engine and IPC (RT-893 extraction 4);
-    // both flag-gated, default off (see `bootstrap/shift.ts`).
+    // RT-17 slices 3-4: shift sync and IPC, flag-gated, off by default (`bootstrap/shift.ts`).
     registerShift({
       guardedIpcMain,
       db,
@@ -1545,6 +1544,7 @@ singleInstanceReady
       managerPins,
       updateService,
       shiftSyncDrainNowRef,
+      connectionMonitor: terminalStatus.monitor,
     });
 
     // RT-772: after the last IPC registration, so a download that completes at once

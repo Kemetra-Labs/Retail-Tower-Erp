@@ -27,6 +27,7 @@ import {
   registerShiftSync,
   startShiftSync,
 } from '../shift-cashup/compose-shift-cashup.js';
+import type { TerminalStatusMonitor } from '../terminal-status/terminal-status-monitor.js';
 import type { UpdateService } from '../update/update-service.js';
 import { resolveApiBaseUrl } from './env.js';
 import { registerVariancePolicy } from './variance-policy.js';
@@ -66,6 +67,11 @@ export interface ShiftDeps {
    * forced-close handler reads it); the shift sync engine assigns it once it starts.
    */
   shiftSyncDrainNowRef: { current: (() => Promise<boolean>) | null };
+  /**
+   * RT-1623: the terminal-status connection monitor. A close held for its refund executions
+   * counts toward its bound only while this reads `online`.
+   */
+  connectionMonitor: Pick<TerminalStatusMonitor, 'snapshot'>;
 }
 
 /**
@@ -92,6 +98,7 @@ export function registerShift(deps: ShiftDeps): void {
     managerPins,
     updateService,
     shiftSyncDrainNowRef,
+    connectionMonitor,
   } = deps;
 
   // ── RT-17 slice 3 — shift cash-up sync (flag-gated, default off) ──
@@ -121,6 +128,7 @@ export function registerShift(deps: ShiftDeps): void {
         },
         resolveTerminalId: createCurrentTerminalResolver(() => pairingStore.getStatus()),
         logger: mainLogger,
+        isBackendOnline: () => connectionMonitor.snapshot().connection === 'online',
         onDrainNow: (drainNow) => {
           shiftSyncDrainNowRef.current = drainNow;
         },
