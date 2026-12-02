@@ -100,6 +100,11 @@ export interface CompensationEvidence {
     readonly sourceSystem: string | null;
     readonly externalId: string | null;
     readonly receivedAt: Date;
+    /**
+     * RT-1634: true when the late event's writer had not committed in the cut snapshot, false when it had;
+     * null when the session has no snapshot (cut before 0146), which keeps the `receivedAt > cutAt` rule.
+     */
+    readonly notInCutSnapshot: boolean | null;
     readonly integrationState: string | null;
     readonly erpDocumentRef: string | null;
     readonly erpConfirmedAt: Date | null;
@@ -251,7 +256,8 @@ function checkLink(e: CompensationEvidence): Step<{ late: Late; countEffectId: s
   }
   if (late === null || session.cutAt === null) return bad('The late event or the Count Cut is missing.');
   if (!referencesAgree(e, late)) return bad('The finding and the late event do not carry the same references.');
-  if (!(late.receivedAt.getTime() > session.cutAt.getTime()) || finding.erpStamp.getTime() > session.cutAt.getTime()) {
+  const learnedAfterCut = late.notInCutSnapshot ?? late.receivedAt.getTime() > session.cutAt.getTime();
+  if (!learnedAfterCut || finding.erpStamp.getTime() > session.cutAt.getTime()) {
     return bad('The late event must be learned after the cut and stamped at or before it.');
   }
   const lateQty = dec(late.quantity);
