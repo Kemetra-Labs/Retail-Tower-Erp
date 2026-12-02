@@ -17,14 +17,14 @@ const TENANT = "0a000000-0000-7000-8000-000013120001";
 const STORE = "0a000000-0000-7000-8000-000013120002";
 const AFTER = "0a000000-0000-7000-8000-000013120003";
 
-/** A pool whose client answers the head query with `head` and every other read with no rows. */
-function fakePool(head: string): { pool: Pool; headReads: () => number } {
+/** A pool whose client answers the horizon query with `xmin` and every other read with no rows. */
+function fakePool(xmin: string): { pool: Pool; headReads: () => number } {
   let headReads = 0;
   const client = {
     query: async (sql: string) => {
-      if (/max\(sequence\)/i.test(sql)) {
+      if (/pg_snapshot_xmin\(pg_current_snapshot\(\)\)/i.test(sql)) {
         headReads += 1;
-        return { rows: [{ head }], rowCount: 1 };
+        return { rows: [{ xmin }], rowCount: 1 };
       }
       return { rows: [], rowCount: 0 };
     },
@@ -38,11 +38,32 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
   it("a continuation page uses the head pinned in its page token, not the current head", async () => {
     const { pool, headReads } = fakePool("999");
     const service = new ReadDownService(pool);
+    const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, x: "77", q: "5" });
+
+    const page = await service.getSnapshot(TENANT, STORE, { pageToken });
+
+    expect(decodeCursor(page.cursor, TENANT, STORE)).toMatchObject({ xid: "77", sequence: "5" });
+    expect(headReads()).toBe(0);
+  });
+
+  it("RT-1625: a first page pins the visibility horizon (xmin, 0) as its cursor", async () => {
+    const { pool, headReads } = fakePool("999");
+    const service = new ReadDownService(pool);
+
+    const page = await service.getSnapshot(TENANT, STORE, {});
+
+    expect(decodeCursor(page.cursor, TENANT, STORE)).toMatchObject({ xid: "999", sequence: "0" });
+    expect(headReads()).toBe(1);
+  });
+
+  it("RT-1625: a page token pinned before RT-1625 (sequence only) continues at the origin, so deltas replay and never skip", async () => {
+    const { pool, headReads } = fakePool("999");
+    const service = new ReadDownService(pool);
     const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, q: "5" });
 
     const page = await service.getSnapshot(TENANT, STORE, { pageToken });
 
-    expect(decodeCursor(page.cursor, TENANT, STORE).sequence).toBe("5");
+    expect(decodeCursor(page.cursor, TENANT, STORE)).toMatchObject({ xid: "0", sequence: "0" });
     expect(headReads()).toBe(0);
   });
 
@@ -53,7 +74,7 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
 
     const page = await service.getSnapshot(TENANT, STORE, { pageToken: legacyToken });
 
-    expect(decodeCursor(page.cursor, TENANT, STORE).sequence).toBe("999");
+    expect(decodeCursor(page.cursor, TENANT, STORE)).toMatchObject({ xid: "999", sequence: "0" });
   });
 
   it.each([
@@ -64,6 +85,18 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
     const { pool } = fakePool("999");
     const service = new ReadDownService(pool);
     const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, q });
+
+    await expect(service.getSnapshot(TENANT, STORE, { pageToken })).rejects.toBeInstanceOf(ReadDownCursorError);
+  });
+
+  it.each([
+    ["21 digits", "1".repeat(21)],
+    ["one above xid8 max", "18446744073709551616"],
+    ["not digits", "7a"],
+  ])("RT-1625: a page token whose pinned xid is out of range (%s) is a cursor error", async (_label, x) => {
+    const { pool } = fakePool("999");
+    const service = new ReadDownService(pool);
+    const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, x, q: "5" });
 
     await expect(service.getSnapshot(TENANT, STORE, { pageToken })).rejects.toBeInstanceOf(ReadDownCursorError);
   });

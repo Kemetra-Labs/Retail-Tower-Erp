@@ -44,15 +44,25 @@
  */
 import {
   bigint,
+  customType,
   index,
   pgTable,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { tenants } from "../tenants";
 import { stores } from "../stores";
 import { tenantProducts } from "./tenant-products";
+
+/**
+ * PostgreSQL `xid8` (a 64-bit transaction id), carried as its decimal text so it
+ * never passes through a JS number. Drizzle has no built-in xid8 column.
+ */
+const xid8 = customType<{ data: string; driverData: string }>({
+  dataType: () => "xid8",
+});
 
 export const catalogChangeLog = pgTable(
   "catalog_change_log",
@@ -86,12 +96,22 @@ export const catalogChangeLog = pgTable(
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // RT-1625 (0144): the top-level transaction id of the catalog write that
+    // produced the row; defaults to pg_current_xact_id() (0 for rows written
+    // before 0144). The delta read serves a row only once writer_xid is below
+    // its snapshot xmin, and orders by (writer_xid, sequence): the sequence alone
+    // is allocated before commit, so it becomes visible out of order.
+    writerXid: xid8("writer_xid")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
   },
   (t) => [
     // The delta-read access path: `WHERE tenant_id = T AND (store_id = S OR
     // store_id IS NULL) AND sequence > C ORDER BY sequence` (R9). Lead with
     // (tenant_id, sequence) — store_id is an INCLUDE/filter column.
     index("idx_catalog_change_log_tenant_sequence").on(t.tenantId, t.sequence),
+    // RT-1625 (0145, built CONCURRENTLY): the commit-safe delta-read access path.
+    index("idx_catalog_change_log_tenant_writer_xid").on(t.tenantId, t.writerXid, t.sequence),
   ],
 );
 

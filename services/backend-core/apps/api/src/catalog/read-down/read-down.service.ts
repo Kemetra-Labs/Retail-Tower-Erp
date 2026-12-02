@@ -18,10 +18,14 @@
  * minor unit. Excluded rows emit the unpriced-issue signal + are absent from
  * the page.
  *
- * Cursor (FR-011): the opaque snapshot cursor IS the change-log head sequence
- * (research R1) — `SELECT max(sequence) FROM catalog_change_log` under the
- * tenant GUC. Encoded opaque (base64) so the mechanism stays invisible. All
- * pages of one snapshot reflect the SAME cursor point (FR-012).
+ * Cursor (FR-011, RT-1625): the opaque snapshot cursor is the change-log
+ * POSITION `(pg_snapshot_xmin(pg_current_snapshot()), 0)` read before the
+ * catalogue: every change written by a transaction that finished before that
+ * horizon is reflected in the snapshot, and the delta read serves everything
+ * after it. (Before RT-1625 it was `max(sequence)`, which could sit past a lower
+ * sequence that had not committed yet.) Encoded opaque (base64) so the mechanism
+ * stays invisible. All pages of one snapshot reflect the SAME cursor point
+ * (FR-012).
  *
  * Scope comes from the device principal ONLY (never the body) — the controller
  * passes the resolved (tenant_id, store_id); the service runs every query under
@@ -42,10 +46,11 @@ import {
   storeOverrideJoinSql,
 } from "../store-resolution/store-product-resolution";
 import {
+  comparePositions,
   encodeCursor,
   decodeCursor,
   ReadDownCursorError,
-  type SnapshotCursor,
+  type CursorPosition,
 } from "./read-down.cursor";
 import {
   toSellableRow,
@@ -143,31 +148,26 @@ export class ReadDownService {
         const page = opts.pageToken ? decodePageToken(opts.pageToken, tenantId, storeId) : null;
 
         // Pin the snapshot cursor: reuse the caller's pinned head if continuing
-        // a page set, else read the current change-log head sequence (FR-011).
+        // a page set, else read the current visibility horizon (FR-011, RT-1625).
         // RT-1312 F19 (RT447-F05): the page token carries the head pinned on the
         // first page, so a catalog edit mid-walk never changes the cursor (the POS
         // rejects a walk whose cursor drifts). A token without one (issued before
-        // this change) continues at the current head, as before.
-        let head: SnapshotCursor;
+        // RT-1312) continues at the current head, as before.
+        let head: CursorPosition;
         if (opts.cursorToken) {
-          head = decodeCursor(opts.cursorToken, tenantId, storeId);
+          head = trustedOrOrigin(decodeCursor(opts.cursorToken, tenantId, storeId));
         } else if (page?.sequence) {
-          head = { tenantId, storeId, sequence: page.sequence };
+          head = page.xid === null ? ORIGIN : { xid: page.xid, sequence: page.sequence };
         } else {
-          const r = await client.query<{ head: string | null }>(
-            `SELECT max(sequence)::text AS head FROM catalog_change_log
-               WHERE tenant_id = $1`,
-            [tenantId],
-          );
-          head = { tenantId, storeId, sequence: r.rows[0]?.head ?? "0" };
+          head = await readHorizon(client);
         }
-        const cursor = encodeCursor(head);
+        const cursor = encodeCursor({ tenantId, storeId, ...head });
 
         const afterProductId = page?.afterProductId ?? null;
 
         // Resolved(store) = Tenant ⊕ Store Override (003 §6.4), paginated by
         // product_id. Over-fetch by 1 to detect a next page.
-        const resolved = await this.resolveProducts(client, tenantId, storeId, head.sequence, {
+        const resolved = await this.resolveProducts(client, tenantId, storeId, head, {
           afterProductId,
           limit: limit + 1,
         });
@@ -195,7 +195,7 @@ export class ReadDownService {
         const lastScanned = scanned.at(-1);
         const next_page_token =
           resolved.length > limit && lastScanned
-            ? encodePageToken({ tenantId, storeId, afterProductId: lastScanned.product_id, sequence: head.sequence })
+            ? encodePageToken({ tenantId, storeId, afterProductId: lastScanned.product_id, head })
             : null;
 
         return { items, cursor, next_page_token };
@@ -206,8 +206,19 @@ export class ReadDownService {
   /**
    * Advance a terminal's replica from the opaque `since` cursor (US2 / T044).
    *
+   * COMMIT-SAFE (RT-1625). `catalog_change_log.sequence` is allocated before the
+   * catalog write commits, so sequences become visible out of order. The read
+   * therefore takes the visibility horizon `xmin = pg_snapshot_xmin(
+   * pg_current_snapshot())` first and serves only rows whose writer transaction
+   * id is below it: every such transaction has finished, so no row can still
+   * appear below the horizon. Rows are ordered by the position
+   * `(writer_xid, sequence)`; the cursor is a position, and positions below the
+   * horizon are final. A change whose writer is still running (or started after
+   * the oldest running transaction) waits for a later read; it is never skipped.
+   *
    * Reads `catalog_change_log` with the R9 union filter
-   *   `tenant_id = T AND (store_id = S OR store_id IS NULL) AND sequence > C`
+   *   `tenant_id = T AND (store_id = S OR store_id IS NULL)
+   *    AND (writer_xid, sequence) > C AND writer_xid < xmin`
    * to get the changed product_ids after C (the stored `op` is ADVISORY — a
    * change-signal, NOT the wire verdict — data-model §3/§4). For each changed
    * product it RE-RESOLVES Tenant ⊕ Override at read time and DERIVES the wire
@@ -216,11 +227,14 @@ export class ReadDownService {
    * idempotent re-upsert (FR-021) and correctly handles override DELETE (reverts
    * to a still-sellable tenant base → upsert) / override deactivate (→ remove).
    *
-   * Idempotent replay (FR-021): the same `since` yields the same logical set.
-   * `snapshot_required` (FR-023): `since` older than the retained change-log
-   * horizon (the min retained sequence) → re-baseline directive. Foreign-scope
-   * cursor → ReadDownCursorError (the controller maps it to a non-disclosing
-   * 404, FR-024).
+   * Idempotent replay (FR-021): the same `since` yields the same logical set
+   * (plus any change that finished in between). `snapshot_required` (FR-023): a
+   * legacy sequence-only cursor (issued before RT-1625, possibly already past a
+   * late commit), or a cursor ahead of the current horizon (a restored or
+   * different database), cannot be trusted → re-baseline directive. Nothing is
+   * pruned from the change log yet; a future retention job must refuse cursors
+   * below the position it pruned to. Foreign-scope cursor → ReadDownCursorError
+   * (the controller maps it to a non-disclosing 404, FR-024).
    */
   async getDeltas(
     tenantId: string,
@@ -230,7 +244,9 @@ export class ReadDownService {
   ): Promise<DeltaResult> {
     const limit = clampLimit(opts.limit);
     // Decode + scope-validate the opaque since cursor (throws on foreign scope).
-    const since = decodeCursor(sinceToken, tenantId, storeId);
+    const decoded = decodeCursor(sinceToken, tenantId, storeId);
+    if (decoded.xid === null) return { kind: "snapshot_required" };
+    const since: CursorPosition = { xid: decoded.xid, sequence: decoded.sequence };
 
     return await runWithTenantContext(
       this.pool,
@@ -238,69 +254,54 @@ export class ReadDownService {
       async (client): Promise<DeltaResult> => {
         await pinOverrideStore(client, storeId);
 
-        // snapshot_required: a `since` strictly below the retained horizon (the
-        // min sequence still in the log) cannot be served — the consumer missed
-        // events that were pruned. With no pruning yet, min is the earliest row;
-        // a since of "0" (snapshot of an empty log) is always servable.
-        const horizon = await client.query<{ min: string | null }>(
-          `SELECT min(sequence)::text AS min FROM catalog_change_log
-             WHERE tenant_id = $1`,
-          [tenantId],
-        );
-        const minSeq = horizon.rows[0]?.min;
-        if (minSeq !== null && minSeq !== undefined) {
-          // since must be >= minSeq - 1 (a cursor at minSeq-1 can still see the
-          // first retained row). If since < minSeq - 1, events were pruned.
-          if (BigInt(since.sequence) < BigInt(minSeq) - 1n) {
-            return { kind: "snapshot_required" };
-          }
+        // The horizon, read BEFORE the change rows. A later statement's snapshot
+        // has an xmin at least as high, so every row below this horizon is
+        // committed-and-visible (or rolled back and gone) when the rows are read.
+        const horizon = await readHorizon(client);
+        if (comparePositions(since, horizon) > 0) {
+          return { kind: "snapshot_required" };
         }
 
-        // The advanced head + the page's response cursor.
-        const headRes = await client.query<{ head: string | null }>(
-          `SELECT max(sequence)::text AS head FROM catalog_change_log
-             WHERE tenant_id = $1`,
-          [tenantId],
-        );
-        const head = headRes.rows[0]?.head ?? since.sequence;
-
-        // R9 union: distinct product_ids changed after C, in sequence order,
-        // bounded to one page. The stored op is ignored — we re-resolve below.
-        const changed = await client.query<{ product_id: string; max_seq: string }>(
-          `SELECT product_id, max(sequence)::text AS max_seq
-             FROM catalog_change_log
-            WHERE tenant_id = $1
-              AND (store_id = $2 OR store_id IS NULL)
-              AND sequence > $3::bigint
-            GROUP BY product_id
-            ORDER BY max(sequence)
-            LIMIT $4`,
-          [tenantId, storeId, since.sequence, limit + 1],
+        // R9 union: distinct product_ids changed after C and below the horizon,
+        // in position order, bounded to one page. The stored op is ignored — we
+        // re-resolve below.
+        const changed = await client.query<{ product_id: string; max_xid: string; max_seq: string }>(
+          `SELECT product_id, max_xid, max_seq
+             FROM (
+               SELECT DISTINCT ON (product_id)
+                      product_id, writer_xid, sequence,
+                      writer_xid::text AS max_xid, sequence::text AS max_seq
+                 FROM catalog_change_log
+                WHERE tenant_id = $1
+                  AND (store_id = $2 OR store_id IS NULL)
+                  AND (writer_xid, sequence) > ($3::xid8, $4::bigint)
+                  AND writer_xid < $5::xid8
+                ORDER BY product_id, writer_xid DESC, sequence DESC
+             ) latest
+            ORDER BY writer_xid, sequence
+            LIMIT $6`,
+          [tenantId, storeId, since.xid, since.sequence, horizon.xid, limit + 1],
         );
 
         const pageRows = changed.rows.slice(0, limit);
         const hasMore = changed.rows.length > limit;
+        const last = pageRows.at(-1);
+
+        // Advance the cursor: the last emitted position when more remain (the
+        // next `since` resumes exactly after this page), else the horizon —
+        // everything below it has been served.
+        const advanced: CursorPosition =
+          hasMore && last ? { xid: last.max_xid, sequence: last.max_seq } : horizon;
 
         // Re-resolve the changed products IDENTICALLY to the snapshot.
-        const resolved = await this.resolveProducts(client, tenantId, storeId, head, {
+        const resolved = await this.resolveProducts(client, tenantId, storeId, advanced, {
           productIds: pageRows.map((r) => r.product_id),
         });
         const byId = new Map(resolved.map((r) => [r.product_id, r]));
+        const ops = pageRows.map((ch) => this.toDeltaOp(ch, byId, { tenantId, storeId }));
 
-        const ops: CatalogDeltaOp[] = [];
-        let lastSeq = since.sequence;
-        for (const ch of pageRows) {
-          lastSeq = ch.max_seq;
-          ops.push(this.toDeltaOp(ch, byId, { tenantId, storeId }));
-        }
-
-        // Advance the cursor: the last emitted sequence (so the next `since`
-        // resumes exactly after this page), or the head if nothing changed.
-        const advanced = pageRows.length > 0 ? lastSeq : head;
-        const cursor = encodeCursor({ tenantId, storeId, sequence: advanced });
-        const next_page_token = hasMore
-          ? encodeCursor({ tenantId, storeId, sequence: lastSeq })
-          : null;
+        const cursor = encodeCursor({ tenantId, storeId, ...advanced });
+        const next_page_token = hasMore ? cursor : null;
 
         return { kind: "ok", page: { ops, cursor, next_page_token } };
       },
@@ -314,13 +315,14 @@ export class ReadDownService {
    * `byId`, so it classifies as excluded.
    */
   private toDeltaOp(
-    ch: { product_id: string; max_seq: string },
+    ch: { product_id: string; max_xid: string; max_seq: string },
     byId: ReadonlyMap<string, ResolvedRow>,
     scope: { tenantId: string; storeId: string },
   ): CatalogDeltaOp {
     const rowCursor = encodeCursor({
       tenantId: scope.tenantId,
       storeId: scope.storeId,
+      xid: ch.max_xid,
       sequence: ch.max_seq,
     });
     const resolvedRow = byId.get(ch.product_id);
@@ -350,7 +352,8 @@ export class ReadDownService {
    * tenant + store GUC. Two modes (mutually exclusive):
    *   - paginated: `{ afterProductId, limit }` — products ordered by id (snapshot);
    *   - targeted:  `{ productIds }` — exactly these products (delta re-resolution).
-   * `headSeq` bounds the per-row `row_sequence` (≤ the response cursor). Returns
+   * `head` bounds the per-row `row_sequence` to change-log rows at or before the
+   * response cursor position `(writer_xid, sequence)`. Returns
    * the raw resolved rows; the caller classifies sellability + projects toBody.
    *
    * Shared by getSnapshot (US1) and getDeltas (US2) — single source of the
@@ -361,7 +364,7 @@ export class ReadDownService {
     client: PoolClient,
     tenantId: string,
     storeId: string,
-    headSeq: string,
+    head: CursorPosition,
     mode:
       | { afterProductId: string | null; limit: number; productIds?: undefined }
       | { productIds: string[]; afterProductId?: undefined; limit?: undefined },
@@ -392,23 +395,23 @@ export class ReadDownService {
           SELECT max(ccl.sequence)::text FROM catalog_change_log ccl
           WHERE ccl.tenant_id = tp.tenant_id AND ccl.product_id = tp.id
             AND (ccl.store_id = $2 OR ccl.store_id IS NULL)
-            AND ccl.sequence <= $3::bigint
+            AND (ccl.writer_xid, ccl.sequence) <= ($3::xid8, $4::bigint)
         ) AS row_sequence
       FROM tenant_products tp
       ${storeOverrideJoinSql("$2")}
       WHERE tp.tenant_id = $1
         AND (
-          ($4::uuid[] IS NOT NULL AND tp.id = ANY($4::uuid[]))         -- targeted
-          OR ($4::uuid[] IS NULL AND ($5::uuid IS NULL OR tp.id > $5::uuid)) -- paginated
+          ($5::uuid[] IS NOT NULL AND tp.id = ANY($5::uuid[]))         -- targeted
+          OR ($5::uuid[] IS NULL AND ($6::uuid IS NULL OR tp.id > $6::uuid)) -- paginated
         )
       ORDER BY tp.id
-      ${targeted ? "" : "LIMIT $6"}
+      ${targeted ? "" : "LIMIT $7"}
       `,
       targeted
-        ? // targeted mode omits `LIMIT $6` → the statement references $1–$5
-          // only; supplying a 6th param makes Postgres reject the Bind (→ 500).
-          [tenantId, storeId, headSeq, mode.productIds, null]
-        : [tenantId, storeId, headSeq, null, mode.afterProductId, mode.limit],
+        ? // targeted mode omits `LIMIT $7` → the statement references $1–$6
+          // only; supplying a 7th param makes Postgres reject the Bind (→ 500).
+          [tenantId, storeId, head.xid, head.sequence, mode.productIds, null]
+        : [tenantId, storeId, head.xid, head.sequence, null, mode.afterProductId, mode.limit],
     );
     return r.rows;
   }
@@ -458,20 +461,23 @@ interface PageTokenPayload {
   tenantId: string;
   storeId: string;
   afterProductId: string;
-  /** RT-1312 F19: the change-log head pinned on the first page (decimal string). */
-  sequence: string;
+  /** RT-1312 F19 / RT-1625: the cursor position pinned on the first page. */
+  head: CursorPosition;
 }
 
 function encodePageToken(p: PageTokenPayload): string {
-  return encodeOpaque({ t: p.tenantId, s: p.storeId, a: p.afterProductId, q: p.sequence });
+  return encodeOpaque({ t: p.tenantId, s: p.storeId, a: p.afterProductId, x: p.head.xid, q: p.head.sequence });
 }
 
-/** The page position plus the pinned head; `sequence` is null for a token issued before RT-1312. */
+/**
+ * The page position plus the pinned head. `sequence` is null for a token issued
+ * before RT-1312; `xid` is null for one issued before RT-1625 (sequence only).
+ */
 function decodePageToken(
   token: string,
   tenantId: string,
   storeId: string,
-): { afterProductId: string; sequence: string | null } {
+): { afterProductId: string; xid: string | null; sequence: string | null } {
   const payload = decodeOpaque(token, anyJsonObject, () => new ReadDownCursorError("malformed page_token"));
   if (
     payload.t !== tenantId ||
@@ -485,7 +491,14 @@ function decodePageToken(
   if (payload.q !== undefined && !isBigintSequence(payload.q)) {
     throw new ReadDownCursorError("malformed page_token");
   }
-  return { afterProductId: payload.a, sequence: payload.q ?? null };
+  if (payload.x !== undefined && (payload.q === undefined || !isXid8(payload.x))) {
+    throw new ReadDownCursorError("malformed page_token");
+  }
+  return {
+    afterProductId: payload.a,
+    xid: typeof payload.x === "string" ? payload.x : null,
+    sequence: payload.q ?? null,
+  };
 }
 
 /** Postgres bigint max: a larger pinned head would reach `$n::bigint` as a database error (a 500). */
@@ -494,4 +507,46 @@ const BIGINT_MAX = 9223372036854775807n;
 /** RT-1312: a decimal-digit string that fits a Postgres bigint (the change-log `sequence`). */
 function isBigintSequence(value: unknown): value is string {
   return typeof value === "string" && /^\d{1,19}$/.test(value) && BigInt(value) <= BIGINT_MAX;
+}
+
+/** xid8 max: an unsigned 64-bit transaction id. */
+const XID8_MAX = 18446744073709551615n;
+
+/** RT-1625: a decimal-digit string that fits an xid8 (the change-log `writer_xid`). */
+function isXid8(value: unknown): value is string {
+  return typeof value === "string" && /^\d{1,20}$/.test(value) && BigInt(value) <= XID8_MAX;
+}
+
+// ---------------------------------------------------------------------------
+// Visibility horizon (RT-1625)
+// ---------------------------------------------------------------------------
+
+/**
+ * The position before every change log row that could still appear. Used for a
+ * snapshot head pinned by a legacy (pre-RT-1625) token, which carries no horizon:
+ * the deltas after it replay the whole retained log, which is idempotent (FR-021)
+ * and never skips.
+ */
+const ORIGIN: CursorPosition = { xid: "0", sequence: "0" };
+
+/** A decoded cursor's position, or ORIGIN for a legacy (sequence-only) cursor. */
+function trustedOrOrigin(c: { xid: string | null; sequence: string }): CursorPosition {
+  return c.xid === null ? ORIGIN : { xid: c.xid, sequence: c.sequence };
+}
+
+/**
+ * The current visibility horizon `(pg_snapshot_xmin(pg_current_snapshot()), 0)`.
+ * Every transaction with an id below xmin has finished (committed or rolled
+ * back), so every change-log row it wrote is visible to this and any later
+ * statement, and no new row can appear below the horizon. Rows of a transaction
+ * still running (or that started after the oldest running one) sit at or above
+ * it and are served by a later read.
+ */
+async function readHorizon(client: PoolClient): Promise<CursorPosition> {
+  const r = await client.query<{ xmin: string }>(
+    `SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xmin`,
+  );
+  const xmin = r.rows[0]?.xmin;
+  if (xmin === undefined) throw new Error("visibility horizon unavailable");
+  return { xid: xmin, sequence: "0" };
 }

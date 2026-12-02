@@ -80,9 +80,16 @@ describe("catalog read-down schema shape — catalog_change_log", () => {
       "product_id",
       "op",
       "occurred_at",
+      "writer_xid",
     ]) {
       expect(cols.has(name)).toBe(true);
     }
+  });
+
+  it("writer_xid is the NOT NULL xid8 writer transaction id (RT-1625, 0144)", () => {
+    const c = cols.get("writer_xid");
+    expect(c?.notNull).toBe(true);
+    expect(c?.columnType).toBe("PgCustomColumn");
   });
 
   it("sequence is the bigint PK monotonic cursor (R9)", () => {
@@ -116,6 +123,12 @@ describe("catalog read-down schema shape — catalog_change_log", () => {
   it("has the (tenant_id, sequence) delta-read index (R9)", () => {
     expect(indexNames(catalogChangeLog)).toContain(
       "idx_catalog_change_log_tenant_sequence",
+    );
+  });
+
+  it("has the (tenant_id, writer_xid, sequence) commit-safe delta-read index (RT-1625, 0145)", () => {
+    expect(indexNames(catalogChangeLog)).toContain(
+      "idx_catalog_change_log_tenant_writer_xid",
     );
   });
 

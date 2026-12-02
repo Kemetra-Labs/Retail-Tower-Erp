@@ -15,7 +15,10 @@
  *   - T042 idempotent replay: the same `since` yields the same logical set; the
  *     R9 override-masking case (a tenant change to a field store S overrides) is
  *     a harmless idempotent re-upsert — S's resolved row is unchanged;
- *   - T043 snapshot_required (stale cursor) + foreign-scope cursor → non-disclosing.
+ *   - T043 snapshot_required (stale cursor) + foreign-scope cursor → non-disclosing;
+ *   - RT-1625: a change whose LOWER sequence commits LAST is still served on the
+ *     next delta read (the sequence is allocated before commit, so the cursor is a
+ *     (writer_xid, sequence) position bounded by the snapshot xmin).
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1. WSL-only.
  */
@@ -45,6 +48,8 @@ const P_REMOVE = "0a000000-0000-7000-8000-00000d020222";
 const P_REPLAY = "0a000000-0000-7000-8000-00000d020333";
 const P_MASK = "0a000000-0000-7000-8000-00000d020444";
 const P_MASK_OVERRIDE = "0a000000-0000-7000-8000-00000d020a44";
+const P_LATE = "0a000000-0000-7000-8000-00000d020555";
+const P_EARLY = "0a000000-0000-7000-8000-00000d020666";
 const TENANT_A_ID = TENANT_A;
 const STORE_AX_ID = STORE_A_X;
 
@@ -60,9 +65,11 @@ beforeAll(async () => {
        ($1, $5, 'D020 Upsert', '10.00', 'EGP', true, 'standard', $6, $6),
        ($2, $5, 'D020 Remove', '10.00', 'EGP', true, 'standard', $6, $6),
        ($3, $5, 'D020 Replay', '10.00', 'EGP', true, 'standard', $6, $6),
-       ($4, $5, 'D020 Mask',   '9.99',  'EGP', true, 'standard', $6, $6)
+       ($4, $5, 'D020 Mask',   '9.99',  'EGP', true, 'standard', $6, $6),
+       ($7, $5, 'D020 Late',   '10.00', 'EGP', true, 'standard', $6, $6),
+       ($8, $5, 'D020 Early',  '10.00', 'EGP', true, 'standard', $6, $6)
      ON CONFLICT DO NOTHING`,
-    [P_UPSERT, P_REMOVE, P_REPLAY, P_MASK, TENANT_A_ID, ACTOR],
+    [P_UPSERT, P_REMOVE, P_REPLAY, P_MASK, TENANT_A_ID, ACTOR, P_LATE, P_EARLY],
   );
   // The masking product's A-X override (8.50) — wins over the tenant 9.99.
   await h.harness.env.admin.query(
@@ -112,6 +119,31 @@ async function snapshotCursor(): Promise<string> {
   return (res.body as SnapshotPage).cursor;
 }
 
+/**
+ * RT-1625: a change is served once every transaction that could still write a
+ * lower position has finished. The horizon is the server-wide snapshot xmin, and
+ * other spec files share this Postgres server, so a write that just committed
+ * can wait behind another spec's open transaction. Re-read from the SAME `since`
+ * until `served` holds (or the deadline passes and the caller's assertions fail).
+ */
+async function deltasUntil(
+  since: string,
+  served: (page: DeltaPage) => boolean,
+  timeoutMs = 15_000,
+): Promise<DeltaPage> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
+    expect(res.status).toBe(200);
+    const page = res.body as DeltaPage;
+    if (served(page) || Date.now() > deadline) return page;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const has = (productId: string) => (page: DeltaPage): boolean =>
+  page.ops.some((o) => o.product_id === productId);
+
 /** Direct admin write to a catalog source table → fires the 0015 trigger. */
 async function adminQuery(sql: string, params: unknown[]): Promise<void> {
   await h.harness!.env.admin.query(sql, params as never);
@@ -129,12 +161,7 @@ describe("posGetCatalogDeltas — upsert after change (T040)", () => {
       `UPDATE tenant_products SET default_price = '11.00', updated_by = $2 WHERE id = $1`,
       [P_UPSERT, ACTOR],
     );
-    const res = await h.harness!
-      .http()
-      .get("/api/pos/v1/catalog/deltas")
-      .query({ since });
-    expect(res.status).toBe(200);
-    const body = res.body as DeltaPage;
+    const body = await deltasUntil(since, has(P_UPSERT));
     const op = body.ops.find((o) => o.product_id === P_UPSERT);
     expect(op).toBeDefined();
     expect(op!.op).toBe("upsert");
@@ -159,12 +186,8 @@ describe("posGetCatalogDeltas — removal tombstone (T041)", () => {
       `UPDATE tenant_products SET retired_at = now(), updated_by = $2 WHERE id = $1`,
       [P_REMOVE, ACTOR],
     );
-    const res = await h.harness!
-      .http()
-      .get("/api/pos/v1/catalog/deltas")
-      .query({ since });
-    expect(res.status).toBe(200);
-    const op = (res.body as DeltaPage).ops.find(
+    const page = await deltasUntil(since, has(P_REMOVE));
+    const op = page.ops.find(
       (o) => o.product_id === P_REMOVE,
     );
     expect(op).toBeDefined();
@@ -184,17 +207,17 @@ describe("posGetCatalogDeltas — idempotent replay + R9 override-masking (T042)
       `UPDATE tenant_products SET default_price = '13.00', updated_by = $2 WHERE id = $1`,
       [P_REPLAY, ACTOR],
     );
-    const a = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
-    const b = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
-    const opsA = (a.body as DeltaPage).ops;
-    const opsB = (b.body as DeltaPage).ops;
-    // Same logical set (same product_ids + ops), same advanced cursor.
+    const a = await deltasUntil(since, has(P_REPLAY));
+    const b = await deltasUntil(since, has(P_REPLAY));
+    const opsA = a.ops;
+    const opsB = b.ops;
+    // Same logical set (same product_ids + ops). RT-1625: the advanced cursor is
+    // the visibility horizon, which moves on as unrelated transactions finish,
+    // so only the change set (FR-021) is compared, not the cursor token.
+    expect(opsA.map((o) => o.product_id)).toContain(P_REPLAY);
     expect(opsB.map((o) => [o.product_id, o.op]).sort()).toEqual(
       opsA.map((o) => [o.product_id, o.op]).sort(),
     );
-    expect((b.body as DeltaPage).cursor).toBe((a.body as DeltaPage).cursor);
   });
 
   it("R9 override-masking: a tenant change to a field store A-X OVERRIDES is a harmless idempotent re-upsert", async () => {
@@ -207,12 +230,8 @@ describe("posGetCatalogDeltas — idempotent replay + R9 override-masking (T042)
       `UPDATE tenant_products SET default_price = '99.00', updated_by = $2 WHERE id = $1`,
       [P_MASK, ACTOR],
     );
-    const res = await h.harness!
-      .http()
-      .get("/api/pos/v1/catalog/deltas")
-      .query({ since });
-    expect(res.status).toBe(200);
-    const op = (res.body as DeltaPage).ops.find(
+    const page = await deltasUntil(since, has(P_MASK));
+    const op = page.ops.find(
       (o) => o.product_id === P_MASK,
     );
     expect(op).toBeDefined();
@@ -243,30 +262,142 @@ describe("posGetCatalogDeltas — snapshot_required + foreign cursor (T043)", ()
     expect(JSON.stringify(res.body)).not.toContain("0f000000");
   });
 
-  it("a `since` older than the retained change-log horizon → snapshot_required (409)", async () => {
+  it("RT-1625: a legacy sequence-only `since` (issued before RT-1625) → snapshot_required (409)", async () => {
     if (skip()) return;
-    // Generate some history first so a horizon exists.
     await adminQuery(
       `UPDATE tenant_products SET default_price = '20.00', updated_by = $2 WHERE id = $1`,
       [F.sellableProduct, ACTOR],
     );
-    // A cursor far below the retained horizon (seq 0 when history starts > 1).
-    const stale = Buffer.from(
+    // A pre-RT-1625 cursor carries only a sequence, which can sit past a lower
+    // sequence that committed late. It is never trusted: the POS re-baselines.
+    const legacy = Buffer.from(
       JSON.stringify({ t: TENANT_A, s: STORE_A_X, q: "0" }),
       "utf8",
     ).toString("base64url");
-    // Only assert snapshot_required if a real horizon (>1) exists; with min seq
-    // at 1, a since of 0 = min-1 and is still servable. Make the horizon real by
-    // checking: if min seq > 1, since 0 < min-1 → 409.
     const res = await h.harness!
       .http()
       .get("/api/pos/v1/catalog/deltas")
-      .query({ since: stale });
-    // Either servable (200, min seq == 1) or snapshot_required (409, pruned-past).
-    // The contract: a cursor below the horizon → 409 with snapshot_required.
-    expect([200, 409]).toContain(res.status);
-    if (res.status === 409) {
-      expect(JSON.stringify(res.body)).toContain("snapshot_required");
+      .query({ since: legacy });
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(res.body)).toContain("snapshot_required");
+  });
+
+  it("RT-1625: a `since` ahead of the current visibility horizon (another or restored database) → snapshot_required (409)", async () => {
+    if (skip()) return;
+    const ahead = Buffer.from(
+      JSON.stringify({ t: TENANT_A, s: STORE_A_X, x: "18446744073709551615", q: "0" }),
+      "utf8",
+    ).toString("base64url");
+    const res = await h.harness!
+      .http()
+      .get("/api/pos/v1/catalog/deltas")
+      .query({ since: ahead });
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(res.body)).toContain("snapshot_required");
+  });
+});
+
+// ===========================================================================
+// RT-1625 — a lower sequence that commits last is served on the next read
+// ===========================================================================
+describe("posGetCatalogDeltas — late commit of a lower sequence (RT-1625)", () => {
+  /** The newest change-log sequence of each product (admin: superuser, RLS bypassed). */
+  async function newestSequence(productId: string): Promise<bigint> {
+    const r = await h.harness!.env.admin.query<{ seq: string }>(
+      `SELECT max(sequence)::text AS seq FROM catalog_change_log WHERE product_id = $1`,
+      [productId],
+    );
+    return BigInt(r.rows[0]!.seq);
+  }
+
+  async function deltas(since: string): Promise<DeltaPage> {
+    const res = await h.harness!.http().get("/api/pos/v1/catalog/deltas").query({ since });
+    expect(res.status).toBe(200);
+    return res.body as DeltaPage;
+  }
+
+  it("two concurrent writers, the lower sequence committing last: the next delta read still serves it", async () => {
+    if (skip()) return;
+    const since = await snapshotCursor();
+    const late = await h.harness!.env.admin.connect();
+    const early = await h.harness!.env.admin.connect();
+    let lateOpen = false;
+    try {
+      // LATE takes the LOWER sequence first and holds its transaction open.
+      await late.query("BEGIN");
+      lateOpen = true;
+      await late.query(
+        `UPDATE tenant_products SET default_price = '31.00', updated_by = $2 WHERE id = $1`,
+        [P_LATE, ACTOR],
+      );
+      // EARLY takes the HIGHER sequence and commits first.
+      await early.query("BEGIN");
+      await early.query(
+        `UPDATE tenant_products SET default_price = '32.00', updated_by = $2 WHERE id = $1`,
+        [P_EARLY, ACTOR],
+      );
+      await early.query("COMMIT");
+
+      // A delta read while LATE is still running: LATE's change is invisible.
+      // Before RT-1625 this read served EARLY and advanced the cursor to EARLY's
+      // sequence, which is past LATE's, so LATE was never served.
+      const during = await deltas(since);
+      expect(during.ops.map((o) => o.product_id)).not.toContain(P_LATE);
+
+      await late.query("COMMIT");
+      lateOpen = false;
+      // The scenario really is "lower sequence commits last".
+      expect(await newestSequence(P_LATE)).toBeLessThan(await newestSequence(P_EARLY));
+
+      // The POS persists the advanced cursor and reads again from it.
+      // EARLY may already have been served by `during`; otherwise wait for it too.
+      const after = await deltasUntil(during.cursor, (p) => has(P_LATE)(p) && (has(P_EARLY)(during) || has(P_EARLY)(p)));
+      const served = [...during.ops, ...after.ops];
+      const lateOp = after.ops.find((o) => o.product_id === P_LATE);
+      expect(lateOp?.op).toBe("upsert");
+      expect(lateOp?.row?.price.amount).toBe("31.00");
+      // EARLY is served exactly by one of the two reads, at its new price.
+      const earlyOp = served.find((o) => o.product_id === P_EARLY);
+      expect(earlyOp?.row?.price.amount).toBe("32.00");
+    } finally {
+      if (lateOpen) await late.query("ROLLBACK").catch(() => undefined);
+      late.release();
+      early.release();
+    }
+  });
+
+  it("a delta page never advances its cursor past a writer that is still running", async () => {
+    if (skip()) return;
+    const since = await snapshotCursor();
+    const open = await h.harness!.env.admin.connect();
+    let isOpen = false;
+    try {
+      await open.query("BEGIN");
+      isOpen = true;
+      await open.query(
+        `UPDATE tenant_products SET default_price = '41.00', updated_by = $2 WHERE id = $1`,
+        [P_LATE, ACTOR],
+      );
+      // A change that commits while `open` is still running.
+      await adminQuery(
+        `UPDATE tenant_products SET default_price = '42.00', updated_by = $2 WHERE id = $1`,
+        [P_EARLY, ACTOR],
+      );
+      const first = await deltas(since);
+      const replay = await deltas(first.cursor);
+      // Nothing past the running writer is served yet, and re-reading from the
+      // returned cursor is stable (it did not jump past the running writer).
+      expect(replay.ops.map((o) => o.product_id)).not.toContain(P_LATE);
+
+      await open.query("COMMIT");
+      isOpen = false;
+      const after = await deltasUntil(first.cursor, (p) => has(P_LATE)(p) && has(P_EARLY)(p));
+      const ids = after.ops.map((o) => o.product_id);
+      expect(ids).toContain(P_LATE);
+      expect(ids).toContain(P_EARLY);
+    } finally {
+      if (isOpen) await open.query("ROLLBACK").catch(() => undefined);
+      open.release();
     }
   });
 });
