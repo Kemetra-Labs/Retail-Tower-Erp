@@ -12,9 +12,14 @@
  *   duplicates[]           → marked synced (the backend already has the row)
  *   rejected schema_violation → marked final, never retried: the contract
  *                            documents it as non-retryable (RT-1230)
- *   rejected otherwise, or unaccounted for → left in the outbox and retried,
- *                            at most `maxEventAttempts` times in this process;
- *                            then parked (skipped) until the next start
+ *   rejected invalid_input / tenant_mismatch → left in the outbox and
+ *                            retried, at most `maxEventAttempts` times in this
+ *                            process; then dead-lettered (RT-1629): settled
+ *                            without upload and logged, so it is never sent
+ *                            again and cannot hold up later events on every
+ *                            start. The local audit row stays.
+ *   unaccounted for        → retried the same way, then parked (skipped)
+ *                            until the next start
  *   batch not delivered    → nothing written; the caller backs off
  *                            (`schedule-audit-sync.ts`)
  *   batch refused (400)    → the whole request was refused for one bad event:
@@ -24,7 +29,7 @@
  *                            other retryable event, so it cannot block later
  *                            uploads
  *
- * "Settled without upload" (local-only or final) is a sync-state row with a
+ * "Settled without upload" (local-only, final or dead-lettered) is a sync-state row with a
  * NULL `synced_at`; the category tells the two apart. No schema change: the
  * table (0004) already allows it. Malformed responses fail safe: nothing is
  * marked synced and the batch is retried.
@@ -100,10 +105,21 @@ export interface AuditSyncClient {
 export type AuditSettleReason =
   | { kind: 'rejected_final'; category: AuditRejectionCategory }
   | { kind: 'invalid_local' }
-  | { kind: 'parked'; attempts: number; category: RetryCategory };
+  | { kind: 'parked'; attempts: number; category: RetryCategory }
+  | { kind: 'dead_lettered'; attempts: number; category: AuditRejectionCategory };
 
 /** Why an event is retried: a per-event rejection, no answer for it, or a 400 alone. */
 type RetryCategory = AuditRejectionCategory | 'unaccounted' | 'batch_refused';
+
+/**
+ * RT-1629 — the server's own per-event answer for that event. Once it repeats
+ * up to the bound the event is dead-lettered instead of parked in memory: a
+ * parked event comes back on every start, is sent again `maxEventAttempts`
+ * times and keeps the loop in backoff meanwhile.
+ */
+function isExplicitRejection(category: RetryCategory): category is AuditRejectionCategory {
+  return category === 'invalid_input' || category === 'tenant_mismatch';
+}
 
 export interface AuditSyncObserver {
   /** One event refused for good, or parked: for the main log (diagnostics). */
@@ -120,7 +136,11 @@ export interface AuditSyncOptions {
   client: AuditSyncClient;
   /** Maximum events per page and per POST (contract `maxItems: 100`). Defaults to 100. */
   batchLimit?: number;
-  /** Sends of one event that may end in a retryable rejection before it is parked. */
+  /**
+   * Sends of one event that may end in a retryable rejection before it is
+   * dead-lettered (an explicit `invalid_input` / `tenant_mismatch` each time)
+   * or parked (otherwise).
+   */
   maxEventAttempts?: number;
   /** Local-only pages settled per flush before giving the event loop back. */
   maxPagesPerFlush?: number;
@@ -179,6 +199,8 @@ export class AuditSync {
   private readonly now: () => string;
   /** event_id → sends that ended in a retryable rejection (this process). */
   private readonly attempts = new Map<string, number>();
+  /** event_id → every one of those sends was an explicit per-event rejection. */
+  private readonly explicitOnly = new Map<string, boolean>();
   /** Events skipped until the next start. */
   private readonly parked = new Set<string>();
   private readonly totals = zeroCounts();
@@ -282,11 +304,11 @@ export class AuditSync {
       const rejection = rejections.get(event.event_id);
       if (confirmed.has(event.event_id)) {
         this.store.markSynced(event.tenant_id, event.event_id, syncedAt);
-        this.attempts.delete(event.event_id);
+        this.forget(event.event_id);
         counts.synced += 1;
       } else if (rejection === FINAL_REJECTION) {
         final.push(keyOf(event));
-        this.attempts.delete(event.event_id);
+        this.forget(event.event_id);
         counts.final += 1;
         this.observer.onEventSettled?.(event, { kind: 'rejected_final', category: rejection });
       } else {
@@ -296,18 +318,36 @@ export class AuditSync {
     if (final.length > 0) this.store.markSettled(final);
   }
 
-  /** A retryable outcome: counted, and parked once it reaches the bound. */
+  /**
+   * A retryable outcome: counted. At the bound, an event the server refused
+   * explicitly on every send is dead-lettered (settled, counted as final);
+   * any other is parked until the next start.
+   */
   private retryLater(event: AuditEvent, category: RetryCategory, counts: AuditFlushCounts): void {
     const attempts = (this.attempts.get(event.event_id) ?? 0) + 1;
+    const explicit =
+      isExplicitRejection(category) && this.explicitOnly.get(event.event_id) !== false;
     if (attempts < this.maxEventAttempts) {
       this.attempts.set(event.event_id, attempts);
+      this.explicitOnly.set(event.event_id, explicit);
       counts.retryable += 1;
       return;
     }
-    this.attempts.delete(event.event_id);
+    this.forget(event.event_id);
+    if (explicit && isExplicitRejection(category)) {
+      this.store.markSettled([keyOf(event)]);
+      counts.final += 1;
+      this.observer.onEventSettled?.(event, { kind: 'dead_lettered', attempts, category });
+      return;
+    }
     this.parked.add(event.event_id);
     counts.parked += 1;
     this.observer.onEventSettled?.(event, { kind: 'parked', attempts, category });
+  }
+
+  private forget(eventId: string): void {
+    this.attempts.delete(eventId);
+    this.explicitOnly.delete(eventId);
   }
 
   private finish(counts: AuditFlushCounts): AuditFlushOutcome {
