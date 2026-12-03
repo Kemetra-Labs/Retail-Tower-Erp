@@ -258,6 +258,26 @@ export const erp: MessagesOf<typeof ar> = {
   "erp.map.wh.notice.set": "Warehouse mapping set.",
   "erp.map.wh.notice.retired": "Warehouse mapping retired.",
 
+  // RT-1648: the tenant's ERPNext transit (goods in transit) warehouse.
+  "erp.map.transit.title": "Transit warehouse",
+  "erp.map.transit.note":
+    "The ERPNext Warehouse of type Transit that holds goods between stores during a stock transfer. One per organization. Stock transfers cannot be switched on without it.",
+  "erp.map.transit.loading": "Reading the transit warehouse…",
+  "erp.map.transit.none": "No transit warehouse is mapped.",
+  "erp.map.transit.set.label": "Set the transit warehouse",
+  "erp.map.transit.set.ref": "ERPNext transit Warehouse reference",
+  "erp.map.transit.set.hint":
+    'The Warehouse name exactly as in ERPNext, for example "Goods In Transit - ABC". Its type must be Transit.',
+  "erp.map.transit.set.prompt": "Use ERPNext Warehouse {warehouse} as the transit warehouse?",
+  "erp.map.transit.set.action": "Set transit warehouse",
+  "erp.map.transit.retire.label": "Retire the transit warehouse mapping",
+  "erp.map.transit.retire.prompt":
+    "Retire the transit warehouse {warehouse}? It stays in the history. Stock transfers cannot be switched on again until a new one is set.",
+  "erp.map.transit.notice.set": "Transit warehouse set.",
+  "erp.map.transit.notice.retired": "Transit warehouse mapping retired.",
+  "erp.map.error.transitSetConflict":
+    "A transit warehouse is already set, or this Warehouse is already used by another mapping. The page was refreshed.",
+
   // RT-767: suggest a mapping for a product chosen in the shared catalog picker.
   "erp.map.items.suggestNew.action": "Suggest a mapping",
   "erp.map.items.suggestNew.label": "Suggest an item mapping",

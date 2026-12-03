@@ -273,6 +273,7 @@ export const transfers = {
     "صلاحية المخزون بتاريخ سابق في ERPNext بدون تحقق حديث من الموصل.",
   "transfers.activation.unmet.transit_warehouse_unmapped":
     "لا يوجد مخزن «بضاعة في الطريق» مربوط في ERPNext. اربطه من ربط مخازن ERPNext.",
+  "transfers.activation.mapTransit": "افتح ربط مخازن ERPNext",
   "transfers.activation.unmet.unknown": "بند جاهزية غير مُثبت.",
   "transfers.activation.turnOn": "تشغيل تحويلات المخزون",
   "transfers.activation.turnOff": "إيقاف تحويلات المخزون",

@@ -26,7 +26,10 @@ export type MappingOp =
   | "confirm"
   | "retireItem"
   | "setWarehouse"
-  | "retireWarehouse";
+  | "retireWarehouse"
+  | "readTransit"
+  | "setTransit"
+  | "retireTransit";
 
 export type MappingFailure =
   /** 400: the server rejected the values (or, on a read, the filter). */
@@ -48,7 +51,7 @@ export type MappingFailure =
   /** A read that failed for any other reason (5xx, no answer, undocumented status). */
   | { kind: "failed"; requestId?: string };
 
-const READS: readonly MappingOp[] = ["listItems", "listWarehouses"];
+const READS: readonly MappingOp[] = ["listItems", "listWarehouses", "readTransit"];
 
 export function isRead(op: MappingOp): boolean {
   return READS.includes(op);
@@ -116,7 +119,7 @@ const READ_KEYS: Readonly<Partial<Record<Kind, MessageKey>>> = {
   "not-found": "erp.map.error.unavailable",
 };
 
-type WriteOp = Exclude<MappingOp, "listItems" | "listWarehouses">;
+type WriteOp = Exclude<MappingOp, "listItems" | "listWarehouses" | "readTransit">;
 
 /** A mutation's 409 and 404 name what it addressed. */
 const WRITE_KEYS: Readonly<Record<WriteOp, Partial<Record<Kind, MessageKey>>>> = {
@@ -131,6 +134,8 @@ const WRITE_KEYS: Readonly<Record<WriteOp, Partial<Record<Kind, MessageKey>>>> =
     "not-found": "erp.map.error.storeNotFound",
   },
   retireWarehouse: { conflict: "erp.map.error.retireConflict" },
+  setTransit: { conflict: "erp.map.error.transitSetConflict" },
+  retireTransit: { conflict: "erp.map.error.retireConflict" },
 };
 
 /** The message a failure reads as for `op`. A rate limit with a wait has its own key. */

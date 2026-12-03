@@ -256,6 +256,26 @@ export const erp = {
   "erp.map.wh.notice.set": "تم تعيين ربط المستودع.",
   "erp.map.wh.notice.retired": "تم إيقاف ربط المستودع.",
 
+  // RT-1648: مخزن «بضاعة في الطريق» للمؤسسة في ERPNext.
+  "erp.map.transit.title": "مخزن البضاعة في الطريق",
+  "erp.map.transit.note":
+    "مستودع ERPNext من نوع العبور يحفظ البضاعة بين المتاجر أثناء تحويل المخزون. واحد لكل مؤسسة. لا يمكن تشغيل تحويلات المخزون بدونه.",
+  "erp.map.transit.loading": "جارٍ قراءة مخزن البضاعة في الطريق…",
+  "erp.map.transit.none": "لا يوجد مخزن «بضاعة في الطريق» مربوط.",
+  "erp.map.transit.set.label": "تعيين مخزن البضاعة في الطريق",
+  "erp.map.transit.set.ref": "مرجع مستودع العبور في ERPNext",
+  "erp.map.transit.set.hint":
+    "اسم المستودع كما هو في ERPNext بالضبط. يجب أن يكون نوعه مستودع عبور.",
+  "erp.map.transit.set.prompt": "استخدام مستودع ERPNext {warehouse} كمخزن البضاعة في الطريق؟",
+  "erp.map.transit.set.action": "تعيين المخزن",
+  "erp.map.transit.retire.label": "إيقاف ربط مخزن البضاعة في الطريق",
+  "erp.map.transit.retire.prompt":
+    "إيقاف مخزن البضاعة في الطريق {warehouse}؟ يبقى في السجل. لن يمكن تشغيل تحويلات المخزون مرة أخرى حتى يُعيَّن مخزن جديد.",
+  "erp.map.transit.notice.set": "تم تعيين مخزن البضاعة في الطريق.",
+  "erp.map.transit.notice.retired": "تم إيقاف ربط مخزن البضاعة في الطريق.",
+  "erp.map.error.transitSetConflict":
+    "يوجد مخزن «بضاعة في الطريق» مُعيَّن بالفعل، أو هذا المستودع مستخدم في ربط آخر. تم تحديث الصفحة.",
+
   // RT-767: اقتراح ربط لمنتج يُختار من منتقي الكتالوج المشترك.
   "erp.map.items.suggestNew.action": "اقتراح ربط",
   "erp.map.items.suggestNew.label": "اقتراح ربط صنف",

@@ -4,8 +4,8 @@ import * as queries from "@/lib/erp-mapping-queries";
 import { describe, expect, test } from "vitest";
 
 /**
- * RT-725 boundary. The mapping screens consume exactly the seven Backend-Core
- * mapping operations through the generated client: no call to ERPNext, Frappe
+ * RT-725 boundary. The mapping screens consume exactly the ten Backend-Core
+ * mapping operations (seven, plus the three RT-1574 transit ones, RT-1648) through the generated client: no call to ERPNext, Frappe
  * or the Connector, no hand-rolled fetch, no Authorization header (cookie
  * session only), and no catalog product read (no contract exists yet, so no
  * free-text product id is ever offered). Static source scan; code checks strip
@@ -26,17 +26,20 @@ const wrapperSrc = withoutComments(
 );
 
 describe("ERPNext mapping boundary (RT-725)", () => {
-  test("exactly the seven mapping wrappers are exported", () => {
+  test("exactly the ten mapping wrappers are exported", () => {
     const functions = Object.entries(queries)
       .filter(([, value]) => typeof value === "function")
       .map(([name]) => name)
       .sort();
     expect(functions).toEqual([
       "tenantAdminConfirmErpnextItemMapping",
+      "tenantAdminGetErpnextTransitWarehouseMapping",
       "tenantAdminListErpnextItemMappings",
       "tenantAdminListErpnextWarehouseMappings",
       "tenantAdminRetireErpnextItemMapping",
+      "tenantAdminRetireErpnextTransitWarehouseMapping",
       "tenantAdminRetireErpnextWarehouseMapping",
+      "tenantAdminSetErpnextTransitWarehouseMapping",
       "tenantAdminSetErpnextWarehouseMapping",
       "tenantAdminSuggestErpnextItemMapping",
     ]);
@@ -47,11 +50,11 @@ describe("ERPNext mapping boundary (RT-725)", () => {
       m[1],
       m[2],
     ]);
-    expect(paths).toHaveLength(7);
+    expect(paths).toHaveLength(10);
     for (const [method, path] of paths) {
       expect(["GET", "POST"]).toContain(method);
       expect(path).toMatch(
-        /^\/api\/v1\/catalog\/erpnext-(item|warehouse)-mappings(\/\{id\}\/(confirm|retire))?$/,
+        /^\/api\/v1\/catalog\/erpnext-((item|warehouse)-mappings|transit-warehouse-mapping)(\/\{id\}\/(confirm|retire))?$/,
       );
     }
   });

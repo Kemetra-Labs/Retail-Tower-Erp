@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
   tenantAdminListErpnextWarehouseMappings: vi.fn(),
   tenantAdminSetErpnextWarehouseMapping: vi.fn(),
   tenantAdminRetireErpnextWarehouseMapping: vi.fn(),
+  tenantAdminGetErpnextTransitWarehouseMapping: vi.fn(),
+  tenantAdminSetErpnextTransitWarehouseMapping: vi.fn(),
+  tenantAdminRetireErpnextTransitWarehouseMapping: vi.fn(),
 }));
 vi.mock("@/lib/erp-mapping-queries", () =>
   Object.fromEntries(
@@ -129,6 +132,7 @@ beforeEach(() => {
   listStores.mockResolvedValue({ status: 200, data: [] });
   api.tenantAdminListErpnextItemMappings.mockResolvedValue(ok({ items: [mappingRow()] }));
   api.tenantAdminListErpnextWarehouseMappings.mockResolvedValue(ok({ items: [] }));
+  api.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(ok({ mapping: null }));
   consoleListCatalogProducts.mockResolvedValue(page([WATER, COLA]));
 });
 
