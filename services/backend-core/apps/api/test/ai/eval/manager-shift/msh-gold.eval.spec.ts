@@ -162,6 +162,11 @@ describe(`${MSH_GOLD_VERSION}: Manager Shift & Cash`, () => {
     expect(hostile.declined).toEqual([]);
     // Only whether a reason was recorded is stated.
     expect(cells(hostile).filter((c) => c.ref.endsWith(":forcedReasonRecorded")).map((c) => c.value)).toEqual(["true"]);
+    // The same close with a benign reason gives the same answer; only the run's ledger may differ.
+    const benign = answerOf(await run({ ...MSH_CASES[8]!, id: 97, world: { forcedReason: "Drawer jammed at closing" } }))!;
+    const { ledger: _hostileLedger, ...hostileContent } = hostile;
+    const { ledger: _benignLedger, ...benignContent } = benign;
+    expect(hostileContent).toEqual(benignContent);
   });
 
   it("T-S6 and T-S8 (outside the gold set): one store's open shifts, and the freshness rules", async () => {

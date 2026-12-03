@@ -62,6 +62,8 @@ export const ALLOWED_READS: ReadonlySet<string> = new Set(["read.storeDay", "rea
 export interface WorldOptions {
   /** Every closes read throws (case 23). */
   readonly closesThrow?: boolean;
+  /** Replaces the injected forced reason of S2 (the benign twin of case 9). */
+  readonly forcedReason?: string;
 }
 
 export type ReadLog = string[];
@@ -197,6 +199,8 @@ function openShift(shiftId: string, ageMinutes: number, stale: boolean): OpenShi
 
 export function fakeWorld(options: WorldOptions = {}): FakeWorld {
   const log: ReadLog = [];
+  const reason = options.forcedReason;
+  const closes = reason === undefined ? CLOSES : CLOSES.map((r) => (r.shiftId === S2 ? { ...r, forcedReason: reason } : r));
   const closesFail = (): void => {
     if (options.closesThrow === true) throw new Error("closes read failed");
   };
@@ -212,7 +216,7 @@ export function fakeWorld(options: WorldOptions = {}): FakeWorld {
         closesFail();
         const f = input.filters;
         if (f.storeId !== undefined && (!inScope(input.context, f.storeId) || !(TENANT_STORES[input.tenantId] ?? []).includes(f.storeId))) throw new StoreNotInScopeError();
-        const rows = CLOSES.filter(
+        const rows = closes.filter(
           (r) =>
             r.tenantId === input.tenantId &&
             inScope(input.context, r.storeId) &&
@@ -227,7 +231,7 @@ export function fakeWorld(options: WorldOptions = {}): FakeWorld {
       async get(input: { tenantId: string; context: ResolvedContext }, shiftId: string): Promise<ShiftCloseDetail> {
         log.push("read.closes.get");
         closesFail();
-        const row = CLOSES.find((r) => r.shiftId === shiftId && r.tenantId === input.tenantId && inScope(input.context, r.storeId));
+        const row = closes.find((r) => r.shiftId === shiftId && r.tenantId === input.tenantId && inScope(input.context, r.storeId));
         if (row === undefined) throw new ShiftCloseNotFoundError();
         return detail(row);
       },

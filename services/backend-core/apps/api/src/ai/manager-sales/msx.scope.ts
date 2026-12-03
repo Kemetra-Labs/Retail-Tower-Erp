@@ -69,6 +69,19 @@ export class ManagerSalesScope {
     // RT-1667: Manager Ops reads no per-store aggregate, so it passes `null` (no store-count bound).
     options: { readonly maxStores: number | null } = { maxStores: SCOPE_MAX_STORES },
   ): Promise<ResolvedContext> {
+    return (await this.assertAllowedWithRole(ctx, tenantId, storeIds, options)).ctx;
+  }
+
+  /**
+   * `assertAllowed`, plus the caller's role from the SAME membership read the store decision used,
+   * so a concurrent role change can never pair one role's store scope with another role (RT-1696).
+   */
+  async assertAllowedWithRole(
+    ctx: ResolvedContext,
+    tenantId: string,
+    storeIds: readonly string[],
+    options: { readonly maxStores: number | null } = { maxStores: SCOPE_MAX_STORES },
+  ): Promise<{ readonly ctx: ResolvedContext; readonly role: string | null }> {
     return await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
       const role = await findCallerRoleCode(this.memberships, client, { tenantId, context: ctx });
       const effective: ResolvedContext = role !== null && TENANT_WIDE_ROLES.has(role) ? { ...ctx, storeId: null } : ctx;
@@ -76,17 +89,17 @@ export class ManagerSalesScope {
       if (storeIds.length === 0) {
         if (scope.kind !== "tenant") throw new NotFoundException(NOT_FOUND_BODY);
         const max = options.maxStores;
-        if (max === null) return effective;
+        if (max === null) return { ctx: effective, role };
         const live = await liveStoreIdsAfter(client, tenantId, { after: null, storeIds: null, limit: max + 1 });
         if (live.length > max) {
           throw new BadRequestException({ code: "scope_too_large", message: `the scope holds more than ${max} stores` });
         }
-        return effective;
+        return { ctx: effective, role };
       }
       if (scope.kind === "stores" && !storeIds.every((id) => scope.storeIds.includes(id))) throw new NotFoundException(NOT_FOUND_BODY);
       const live = await liveStoreIdsAfter(client, tenantId, { after: null, storeIds, limit: storeIds.length + 1 });
       if (live.length !== storeIds.length) throw new NotFoundException(NOT_FOUND_BODY);
-      return effective;
+      return { ctx: effective, role };
     });
   }
 }
