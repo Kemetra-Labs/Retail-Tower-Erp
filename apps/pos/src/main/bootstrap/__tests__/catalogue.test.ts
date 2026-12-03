@@ -57,6 +57,8 @@ vi.mock('../env.js', () => ({ resolveApiBaseUrl: m.resolveApiBaseUrl }));
 vi.mock('../offers.js', () => ({ registerOffers: vi.fn() }));
 // RT-1578: the store-availability cache rides this wiring too; it has its own test (`availability.test.ts`).
 vi.mock('../availability.js', () => ({ registerAvailability: vi.fn() }));
+// RT-454 S2: the inventory safety feed rides this wiring too; its service has its own tests.
+vi.mock('../inventory-safety.js', () => ({ registerInventorySafety: vi.fn() }));
 // RT-1490: the unknown-item capture has its own test (`unknown-item-capture.test.ts`).
 const reportUnknown = vi.hoisted(() => vi.fn());
 const registerUnknownItemCapture = vi.hoisted(() => vi.fn());

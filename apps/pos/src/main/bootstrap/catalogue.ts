@@ -21,6 +21,7 @@ import type { DeviceRevocationStore, PairingStore } from '../pairing/store.js';
 import type { PairingStatus } from '../../shared/pairing-types.js';
 import { resolveApiBaseUrl } from './env.js';
 import { registerAvailability } from './availability.js';
+import { registerInventorySafety } from './inventory-safety.js';
 import { registerOffers } from './offers.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
 
@@ -195,6 +196,8 @@ export async function registerCatalogue(deps: CatalogueDeps): Promise<CatalogueW
   registerOffers(deps);
   // RT-1578 — the store-availability cache and its `availability:*` bridge (spec 013), same deps.
   registerAvailability(deps);
+  // RT-454 S2 — the inventory safety feed (holds, Safety Revision, tracked-selling gate), same deps.
+  registerInventorySafety(deps);
 
   return { bootPairing };
 }

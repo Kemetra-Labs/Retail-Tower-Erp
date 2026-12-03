@@ -56,6 +56,9 @@ const STOP_ORDER = [
   // RT-1578 — the store-availability refresh (start + 15 min). It writes the availability cache,
   // so it stops with the other read-down workers, before the DB closes.
   'availability refresh',
+  // RT-454 S2 — the inventory safety feed sync (start, three times per Safety TTL). Memory only,
+  // no DB write; it stops with the other read-down workers.
+  'inventory safety sync',
   'sale-sync interval',
   // RT-1231 — the audit upload (D-2 privileged events). It writes the audit
   // sync state, so it stops with the sale-sync interval, before the DB closes.
