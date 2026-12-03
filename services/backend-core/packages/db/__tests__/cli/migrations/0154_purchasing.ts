@@ -1,5 +1,5 @@
 /**
- * 0152_purchasing (RT-1691, W10 I-10b): the ten purchasing tables (the purchase posting switch, suppliers, goods
+ * 0154_purchasing (RT-1691, W10 I-10b): the ten purchasing tables (the purchase posting switch, suppliers, goods
  * receipts and their lines, supplier invoices and their lines, supplier payments and their allocations, returns to a
  * supplier and their lines) and their 30 policies (3 each: SELECT, INSERT, UPDATE).
  */
@@ -19,7 +19,7 @@ const TABLES = [
 ];
 
 export const MIGRATION: MigrationEntry = {
-  id: "0152_purchasing",
+  id: "0154_purchasing",
   probe: {
     measure: async (db) => [await countTables(db, TABLES), await countPolicies(db, TABLES)],
     applied: ["10", "30"],

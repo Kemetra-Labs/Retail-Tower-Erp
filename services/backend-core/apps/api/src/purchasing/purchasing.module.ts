@@ -1,6 +1,7 @@
 /**
- * PurchasingModule — RT-1691 (W10 I-10b): suppliers and goods received (console-purchasing.openapi.yaml, RT-1690;
- * tables of migration 0152).
+ * PurchasingModule — RT-1691 (W10 I-10b): suppliers, goods received, supplier invoices and supplier payments
+ * (console-purchasing.openapi.yaml, RT-1690;
+ * tables of migration 0154).
  *
  * `AuthModule` brings the session guard and `RolesGuard`'s dependencies; `ContextModule` brings `TenantContextGuard`
  * and `MembershipRepository`. The idempotency and console rate-limit interceptors are the app's global ones
@@ -13,10 +14,12 @@ import { AuthModule } from "../auth/auth.module";
 import { ContextModule } from "../context/context.module";
 import { PurchasingController } from "./purchasing.controller";
 import { PurchasingService } from "./purchasing.service";
+import { SupplierInvoiceService } from "./supplier-invoices.service";
+import { SupplierPaymentService } from "./supplier-payments.service";
 
 @Module({
   imports: [AuthModule, ContextModule],
   controllers: [PurchasingController],
-  providers: [PurchasingService],
+  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService],
 })
 export class PurchasingModule {}

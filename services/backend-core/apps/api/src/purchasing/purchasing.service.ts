@@ -16,42 +16,33 @@
  * Every command runs in one `runWithTenantContext` transaction (RLS on the session tenant). Imports of other modules go
  * through their root ports (RT-1453).
  */
-import {
-  BadRequestException,
-  ConflictException,
-  Inject,
-  Injectable,
-  NotFoundException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
-import { runWithTenantContext } from '@data-pulse-2/db';
+import { Injectable } from '@nestjs/common';
 import { newId } from '@data-pulse-2/shared';
-import type { Pool, PoolClient } from 'pg';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
-import { insertAuditRowInTransaction } from '../audit';
-import {
-  insertPurchasePosting,
-  purchaseItemRefs,
-  purchasePostingStates,
-  purchaseProductFacts,
-  purchaseStoreWarehouseRef,
-  type PurchaseProductFacts,
-} from '../catalog';
+import { insertPurchasePosting } from '../catalog';
 import { UUID_RE_I } from '../common/ids';
-import { decodeOpaque, encodeOpaque } from '../common/cursor/opaque-cursor';
-import {
-  MembershipRepository,
-  callerStoreScope,
-  findCallerRoleCode,
-  type StoreScope,
-  type TenantContextRequest,
-} from '../context';
-import { PG_POOL } from '../database';
-import { appendPurchaseMovements, linkPurchaseEffects } from '../inventory';
+import { linkPurchaseEffects } from '../inventory';
 import { liveStoreTimezone } from '../stores';
 import { tenantCurrencyCode } from '../tenants';
-import { CURRENCY_SCALE, COST_SCALE, QUANTITY_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
+import {
+  DEFAULT_PAGE_SIZE,
+  PurchasingBase,
+  badToken,
+  conflict,
+  goodsLineFields,
+  invalid,
+  isUniqueViolation,
+  notFound,
+  priceLines,
+  recordedAtToken,
+  totalOf,
+  unprocessable,
+  type Body,
+  type GoodsLineInput,
+  type PurchasingCaller,
+} from './purchasing.base';
 import {
   PURCHASE_SOURCE_SYSTEM,
   goodsReceiptExternalId,
@@ -78,14 +69,8 @@ import {
   type SupplierRow,
 } from './purchasing.store';
 
-type Body = Record<string, unknown>;
+export type { PurchasingCaller } from './purchasing.base';
 
-export interface PurchasingCaller {
-  readonly tenantId: string;
-  readonly userId: string;
-  readonly context: NonNullable<TenantContextRequest['context']>;
-  readonly requestId: string | null;
-}
 
 export interface SupplierFields {
   readonly name?: string | undefined;
@@ -105,97 +90,28 @@ export interface CreateReceiptInput {
   readonly businessDate: string;
   readonly supplierDeliveryNote?: string | undefined;
   readonly note?: string | undefined;
-  readonly lines: readonly {
-    readonly tenantProductRef: string;
-    readonly quantity: string;
-    readonly stockingUnit: string;
-    readonly unitCost: string;
-  }[];
+  readonly lines: readonly GoodsLineInput[];
 }
-
-// ---- errors of the RT-1690 envelope --------------------------------------------------------------------------------
-
-const notFound = (): Error => new NotFoundException('Not Found');
-const invalid = (message: string): Error => new BadRequestException({ code: 'validation_error', message });
-const conflict = (code: string, message: string): Error => new ConflictException({ code, message });
-const unprocessable = (code: string, message: string): Error => new UnprocessableEntityException({ code, message });
 
 const SUPPLIER_NAME_INDEX = 'UQ_idx_suppliers_active_name';
-const DEFAULT_PAGE_SIZE = 50;
 
 /** A unique violation of the one-active-supplier-per-name index (a concurrent create or reactivation). */
-function isSupplierNameViolation(err: unknown): boolean {
-  const e = err as { code?: string; constraint?: string };
-  return e.code === '23505' && e.constraint === SUPPLIER_NAME_INDEX;
-}
+const isSupplierNameViolation = (err: unknown): boolean => isUniqueViolation(err, SUPPLIER_NAME_INDEX);
 
 // ---- page tokens ---------------------------------------------------------------------------------------------------
 
 const SupplierToken = z.object({ l: z.literal('suppliers'), i: z.boolean(), n: z.string(), id: z.string().regex(UUID_RE_I) }).strict();
-const ReceiptToken = z
-  .object({
-    l: z.literal('receipts'),
-    s: z.string(),
-    sp: z.string().nullable(),
-    b: z.enum(['unbilled', 'billed']).nullable(),
-    k: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
-    id: z.string().regex(UUID_RE_I),
-  })
-  .strict();
-const badToken = (): Error => invalid('pageToken is not a continuation token of this list.');
+const ReceiptToken = recordedAtToken('receipts', { s: z.string(), sp: z.string().nullable(), b: z.enum(['unbilled', 'billed']).nullable() });
 
 @Injectable()
-export class PurchasingService {
-  constructor(
-    @Inject(PG_POOL) private readonly pool: Pool,
-    private readonly memberships: MembershipRepository,
-  ) {}
-
-  private run<T>(caller: PurchasingCaller, work: (client: PoolClient) => Promise<T>): Promise<T> {
-    return runWithTenantContext(this.pool, { tenantId: caller.tenantId, isPlatformAdmin: false }, work);
-  }
-
-  /** The caller's role and store scope; a non-member is the non-disclosing 404. */
-  private async access(client: PoolClient, caller: PurchasingCaller): Promise<{ role: string; scope: StoreScope }> {
-    const role = await findCallerRoleCode(this.memberships, client, { tenantId: caller.tenantId, context: caller.context });
-    if (role === null) throw notFound();
-    const scope = await callerStoreScope(client, this.memberships, { tenantId: caller.tenantId, context: caller.context });
-    return { role, scope };
-  }
-
-  /**
-   * The store must be inside the caller's store scope (RT-51 D6 / RT-131 `callerStoreScope`): owner and tenant_admin
-   * are tenant-wide unless their membership is store-specific, a store_manager covers only its stores.
-   */
-  private async requireStore(client: PoolClient, caller: PurchasingCaller, storeId: string, known?: StoreScope): Promise<void> {
-    const scope = known ?? (await this.access(client, caller)).scope;
-    if (scope.kind !== 'tenant' && !scope.storeIds.includes(storeId.toLowerCase())) throw notFound();
-  }
-
-  private audit(
-    client: PoolClient,
-    caller: PurchasingCaller,
-    row: { action: string; targetType: string; targetId: string; storeId: string | null; metadata: Body },
-  ): Promise<unknown> {
-    return insertAuditRowInTransaction(client, {
-      tenantId: caller.tenantId,
-      actorUserId: caller.userId,
-      storeId: row.storeId,
-      action: row.action,
-      targetType: row.targetType,
-      targetId: row.targetId,
-      requestId: caller.requestId !== null && UUID_RE_I.test(caller.requestId) ? caller.requestId : null,
-      metadata: row.metadata,
-    });
-  }
-
+export class PurchasingService extends PurchasingBase {
   // ---- suppliers ---------------------------------------------------------------------------------------------------
 
   async listSuppliers(
     caller: PurchasingCaller,
     query: { includeInactive: boolean; pageToken: string | null; pageSize: number | null },
   ): Promise<Body> {
-    const after = query.pageToken === null ? null : decodeOpaque(query.pageToken, SupplierToken, badToken);
+    const after = this.decodeToken(query.pageToken, SupplierToken);
     if (after !== null && after.i !== query.includeInactive) throw badToken();
     const limit = query.pageSize ?? DEFAULT_PAGE_SIZE;
     return this.run(caller, async (client) => {
@@ -206,14 +122,12 @@ export class PurchasingService {
         limit: limit + 1,
       });
       const on = await postingEnabled(client, caller.tenantId);
-      const page = rows.slice(0, limit);
-      const last = page[page.length - 1];
-      return {
-        items: page.map((r) => supplierBody(r, on)),
-        ...(rows.length > limit && last
-          ? { nextPageToken: encodeOpaque({ l: 'suppliers', i: query.includeInactive, n: last.sort_name, id: last.id }) }
-          : {}),
-      };
+      return this.keysetPage(
+        rows,
+        limit,
+        (page) => page.map((r) => supplierBody(r, on)),
+        (last) => ({ l: 'suppliers', i: query.includeInactive, n: last.sort_name, id: last.id }),
+      );
     });
   }
 
@@ -313,10 +227,7 @@ export class PurchasingService {
   /** The wire bodies of `rows`, with their lines and posting states, in the order given. */
   private async receiptBodies(client: PoolClient, rows: readonly ReceiptRow[]): Promise<Body[]> {
     const lines = await loadReceiptLines(client, rows.map((r) => r.id));
-    const states = await purchasePostingStates(
-      client,
-      rows.flatMap((r) => (r.posting_status_id === null ? [] : [r.posting_status_id])),
-    );
+    const states = await this.postingStates(client, rows.map((r) => r.posting_status_id));
     const byReceipt = new Map<string, ReceiptLineRow[]>();
     for (const l of lines) {
       const group = byReceipt.get(l.receipt_id);
@@ -339,7 +250,7 @@ export class PurchasingService {
   ): Promise<Body> {
     const store = storeId.toLowerCase();
     const supplier = query.supplierId?.toLowerCase() ?? null;
-    const after = query.pageToken === null ? null : decodeOpaque(query.pageToken, ReceiptToken, badToken);
+    const after = this.decodeToken(query.pageToken, ReceiptToken);
     if (after !== null && (after.s !== store || after.sp !== supplier || after.b !== query.billing)) throw badToken();
     const limit = query.pageSize ?? DEFAULT_PAGE_SIZE;
     return this.run(caller, async (client) => {
@@ -352,16 +263,12 @@ export class PurchasingService {
         after: after === null ? null : { recordedAt: after.k, id: after.id },
         limit: limit + 1,
       });
-      const page = rows.slice(0, limit);
-      const last = page[page.length - 1];
-      return {
-        items: await this.receiptBodies(client, page),
-        ...(rows.length > limit && last
-          ? {
-              nextPageToken: encodeOpaque({ l: 'receipts', s: store, sp: supplier, b: query.billing, k: last.recorded_at, id: last.id }),
-            }
-          : {}),
-      };
+      return this.keysetPage(
+        rows,
+        limit,
+        (page) => this.receiptBodies(client, page),
+        (last) => ({ l: 'receipts', s: store, sp: supplier, b: query.billing, k: last.recorded_at, id: last.id }),
+      );
     });
   }
 
@@ -377,22 +284,7 @@ export class PurchasingService {
 
   async createReceipt(caller: PurchasingCaller, storeId: string, input: CreateReceiptInput): Promise<Body> {
     const store = storeId.toLowerCase();
-    // Exact-decimal checks before any read: a quantity beyond the stock ledger's four decimals is refused, not rounded.
-    const priced = input.lines.map((l, i) => {
-      const quantity = toScaled(l.quantity, QUANTITY_SCALE);
-      if (quantity === null) throw invalid(`lines[${i}].quantity has more than ${QUANTITY_SCALE} decimal places.`);
-      if (quantity === 0n) throw invalid(`lines[${i}].quantity must be positive.`);
-      const unitCost = toScaled(l.unitCost, COST_SCALE);
-      if (unitCost === null) throw invalid(`lines[${i}].unitCost has more than ${COST_SCALE} decimal places.`);
-      return {
-        tenantProductRef: l.tenantProductRef.toLowerCase(),
-        quantity: fromScaled(quantity, QUANTITY_SCALE),
-        stockingUnit: l.stockingUnit,
-        unitCost: fromScaled(unitCost, COST_SCALE),
-        lineCost: lineCostOf(quantity, unitCost),
-      };
-    });
-    const total = priced.reduce((sum, l) => sum + l.lineCost, 0n);
+    const priced = priceLines(input.lines);
 
     return this.run(caller, async (client) => {
       await this.requireStore(client, caller, store);
@@ -411,15 +303,7 @@ export class PurchasingService {
 
       // Posting on: every ERP reference must resolve before anything is written (422 item_not_mapped otherwise).
       const on = await postingEnabled(client, caller.tenantId);
-      let refs: { warehouse: string; items: Map<string, string> } | null = null;
-      if (on) {
-        const items = await purchaseItemRefs(client, productIds);
-        const warehouse = await purchaseStoreWarehouseRef(client, store);
-        if (warehouse === null || productIds.some((id) => !items.has(id))) {
-          throw unprocessable('item_not_mapped', 'A product has no ERPNext Item, or the store has no ERPNext warehouse.');
-        }
-        refs = { warehouse, items };
-      }
+      const refs = on ? await this.goodsErpRefs(client, store, productIds) : null;
 
       const receiptId = newId();
       await insertReceipt(client, {
@@ -431,32 +315,15 @@ export class PurchasingService {
         supplierDeliveryNote: input.supplierDeliveryNote ?? null,
         note: input.note ?? null,
         currencyCode: currency,
-        totalCost: fromScaled(total, CURRENCY_SCALE),
+        totalCost: totalOf(priced),
         createdBy: caller.userId,
       });
-      const movementIds = await appendPurchaseMovements(client, {
-        tenantId: caller.tenantId,
-        storeId: store,
-        actorUserId: caller.userId,
-        eventType: 'purchase_receipt',
-        eventRefId: receiptId,
-        lines: priced,
-      });
+      const movementIds = await this.receiveGoods(client, caller, store, receiptId, priced);
       await insertReceiptLines(
         client,
         caller.tenantId,
         receiptId,
-        priced.map((l, i) => ({
-          id: newId(),
-          lineSeq: i + 1,
-          tenantProductRef: l.tenantProductRef,
-          productName: products.get(l.tenantProductRef)!.name,
-          quantity: l.quantity,
-          stockingUnit: l.stockingUnit,
-          unitCost: l.unitCost,
-          lineCost: fromScaled(l.lineCost, CURRENCY_SCALE),
-          movementId: movementIds[i]!,
-        })),
+        priced.map((l, i) => ({ ...goodsLineFields(l, products), id: newId(), lineSeq: i + 1, movementId: movementIds[i]! })),
       );
 
       if (refs !== null) await this.emitReceiptIntent(client, caller.tenantId, receiptId, supplier, refs, movementIds);
@@ -476,17 +343,6 @@ export class PurchasingService {
       const row = await loadReceipt(client, receiptId);
       return (await this.receiptBodies(client, [row!]))[0]!;
     });
-  }
-
-  /** The products of the tenant among `ids`; an unknown one is 404, a batch- or serial-tracked one 400. */
-  private async receivableProducts(client: PoolClient, tenantId: string, ids: readonly string[]): Promise<Map<string, PurchaseProductFacts>> {
-    const products = await purchaseProductFacts(client, tenantId, ids);
-    for (const id of ids) {
-      const p = products.get(id);
-      if (p === undefined) throw notFound();
-      if (p.trackingMode !== 'none') throw invalid('A batch- or serial-tracked product cannot be received in this version.');
-    }
-    return products;
   }
 
   /** Freeze the references, write the `purchase_receipt` intent over the frozen body and link the effects to it. */

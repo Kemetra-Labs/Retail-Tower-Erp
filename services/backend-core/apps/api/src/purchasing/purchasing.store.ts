@@ -1,5 +1,5 @@
 /**
- * RT-1691 (W10 I-10b): the SQL of the purchasing module's own tables (migration 0152), on the caller's client and
+ * RT-1691 (W10 I-10b): the SQL of the purchasing module's own tables (migration 0154), on the caller's client and
  * tenant context. Nothing here opens a transaction; RLS scopes every statement to the caller's tenant.
  */
 import type { PoolClient } from 'pg';
@@ -247,6 +247,12 @@ export async function freezeReceiptPosting(
 export async function loadReceipt(client: Q, id: string): Promise<ReceiptRow | null> {
   const r = await client.query<ReceiptRow>(`SELECT ${RECEIPT_COLUMNS} FROM goods_receipts WHERE id = $1`, [id]);
   return r.rows[0] ?? null;
+}
+
+/** The receipts among `ids`, locked for the invoice that bills them, in id order (a fixed lock order). */
+export async function lockReceipts(client: Q, ids: readonly string[]): Promise<ReceiptRow[]> {
+  const r = await client.query<ReceiptRow>(`SELECT ${RECEIPT_COLUMNS} FROM goods_receipts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [ids]);
+  return r.rows;
 }
 
 export async function loadReceiptLines(client: Q, receiptIds: readonly string[]): Promise<ReceiptLineRow[]> {

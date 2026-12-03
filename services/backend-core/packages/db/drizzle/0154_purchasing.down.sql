@@ -1,4 +1,4 @@
--- Rollback of 0152_purchasing (RT-1691). REFUSES while any supplier, purchasing document or purchase posting row
+-- Rollback of 0154_purchasing (RT-1691). REFUSES while any supplier, purchasing document or purchase posting row
 -- exists: they are the record of stock that came in or went back and the only link between it and its ERP document.
 -- Back them up and delete them explicitly first. A tenant whose purchase posting switch is on is NOT refused by the
 -- switch alone: it is a dark-by-default flag that only gates the rows this guard already protects.
@@ -34,7 +34,7 @@ BEGIN
     rows_found := rows_found + n;
   END LOOP;
   IF rows_found > 0 THEN
-    RAISE EXCEPTION '0152 down refused: % supplier, purchase posting or purchase movement row(s) exist; back up and delete them explicitly first', rows_found;
+    RAISE EXCEPTION '0154 down refused: % supplier, purchase posting or purchase movement row(s) exist; back up and delete them explicitly first', rows_found;
   END IF;
 END
 $$;

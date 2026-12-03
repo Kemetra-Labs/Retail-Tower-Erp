@@ -1,5 +1,6 @@
 /**
- * PurchasingController — Jira RT-1691 (W10 I-10b): the suppliers and goods-receipt operations of the RT-1690 contract
+ * PurchasingController — Jira RT-1691 (W10 I-10b): the supplier, goods-receipt, supplier-invoice and supplier-payment
+ * operations of the RT-1690 contract
  * `console-purchasing.openapi.yaml` under `/api/v1/purchasing`.
  *
  *   GET   /suppliers                             consoleListSuppliers       owner, tenant_admin, store_manager  cheapRead
@@ -9,6 +10,11 @@
  *   GET   /stores/{storeId}/goods-receipts       consoleListGoodsReceipts   + store scope                       cheapRead
  *   POST  /stores/{storeId}/goods-receipts       consoleCreateGoodsReceipt  + store scope                       write
  *   GET   /goods-receipts/{receiptId}            consoleGetGoodsReceipt     + the receipt's store in scope      cheapRead
+ *   GET   /supplier-invoices                     consoleListSupplierInvoices   owner, tenant_admin             cheapRead
+ *   POST  /supplier-invoices                     consoleCreateSupplierInvoice  owner, tenant_admin             write
+ *   GET   /supplier-invoices/{invoiceId}         consoleGetSupplierInvoice     owner, tenant_admin             cheapRead
+ *   GET   /supplier-payments                     consoleListSupplierPayments   owner, tenant_admin             cheapRead
+ *   POST  /supplier-payments                     consoleCreateSupplierPayment  owner, tenant_admin             write
  *
  * Guards, in order: the human cookie session (any bearer is 401), the tenant context, the role (any other role is the
  * non-disclosing 404, the `RolesGuard` default; a session platform admin decides as owner, RT-1470). The service adds
@@ -22,12 +28,10 @@ import {
   Header,
   HttpCode,
   HttpStatus,
-  Param,
   Patch,
   Post,
   Query,
   Req,
-  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
@@ -37,12 +41,21 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ConsoleRateLimit } from '../console-rate-limit';
 import { TenantContextGuard, type TenantContextRequest } from '../context';
 import { Idempotent } from '../idempotency';
-import { PurchasingService, type PurchasingCaller } from './purchasing.service';
-
-const Uuid = z.string().uuid();
-const Decimal = /^[0-9]{1,13}(\.[0-9]{1,6})?$/;
-const PositiveDecimal = /^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$/;
-const Note = z.string().max(500);
+import {
+  BASE,
+  BooleanQuery,
+  GoodsLineSchema,
+  IdParam,
+  NonNegativeDecimal,
+  Note,
+  PageShape,
+  PositiveDecimal,
+  Uuid,
+  sessionCaller,
+} from './purchasing.http';
+import { PurchasingService } from './purchasing.service';
+import { SupplierInvoiceService } from './supplier-invoices.service';
+import { SupplierPaymentService } from './supplier-payments.service';
 
 /** Contract `SupplierFields`. */
 const SupplierFieldShape = {
@@ -85,49 +98,82 @@ const CreateReceiptSchema = z
     note: Note.optional(),
     lines: z
       .array(
-        z
-          .object({
-            tenantProductRef: Uuid,
-            quantity: z.string().regex(PositiveDecimal),
-            stockingUnit: z.string().min(1).max(32),
-            unitCost: z.string().regex(Decimal),
-          })
-          .strict(),
+        GoodsLineSchema,
       )
       .min(1)
       .max(200),
   })
   .strict();
 
-const PageShape = {
-  pageToken: z.string().min(1).max(512).optional(),
-  pageSize: z.coerce.number().int().min(1).max(200).optional(),
-};
-const BooleanQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
-
 const ListSuppliersQuery = z.object({ includeInactive: BooleanQuery.optional(), ...PageShape }).strict();
 const ListReceiptsQuery = z
   .object({ supplierId: Uuid.optional(), billing: z.enum(['unbilled', 'billed']).optional(), ...PageShape })
   .strict();
 
-const IdParam = (name: string): ParameterDecorator => Param(name, new ZodValidationPipe(Uuid));
+/** Contract `CreateReceiptsInvoiceRequest` / `CreateDirectInvoiceRequest`: the head both bases share. */
+const InvoiceHead = {
+  supplierId: Uuid,
+  supplierInvoiceNumber: z.string().min(1).max(140),
+  invoiceDate: z.string().date(),
+  dueDate: z.string().date(),
+  vatApplies: z.boolean(),
+  supplierTotal: NonNegativeDecimal,
+  note: Note.optional(),
+};
 
-const BASE = 'api/v1/purchasing';
+/** Contract `CreateSupplierInvoiceRequest` (discriminated by `basis`). */
+const CreateInvoiceSchema = z.discriminatedUnion('basis', [
+  z
+    .object({
+      basis: z.literal('receipts'),
+      ...InvoiceHead,
+      receiptIds: z
+        .array(Uuid)
+        .min(1)
+        .max(50)
+        .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, 'receiptIds must be unique'),
+    })
+    .strict(),
+  z
+    .object({
+      basis: z.literal('direct'),
+      ...InvoiceHead,
+      storeId: Uuid,
+      lines: z.array(GoodsLineSchema).min(1).max(200),
+    })
+    .strict(),
+]);
 
-/** The session's tenant and actor; a request without both is 401 (the guards normally refuse it first). */
-function sessionCaller(request: TenantContextRequest): PurchasingCaller {
-  const context = request.context;
-  const tenantId = context?.tenantId ?? null;
-  const userId = context?.userId ?? null;
-  if (context === undefined || tenantId === null || userId === null) throw new UnauthorizedException('Unauthorized');
-  const requestId = (request as { requestId?: unknown }).requestId;
-  return { tenantId, userId, context, requestId: typeof requestId === 'string' ? requestId : null };
-}
+/** Contract `CreateSupplierPaymentRequest`. */
+const CreatePaymentSchema = z
+  .object({
+    supplierId: Uuid,
+    businessDate: z.string().date(),
+    method: z.enum(['cash', 'bank_transfer']),
+    storeId: Uuid.optional(),
+    amount: PositiveDecimal,
+    reference: z.string().max(140).optional(),
+    allocations: z
+      .array(z.object({ invoiceId: Uuid, amount: PositiveDecimal }).strict())
+      .min(1)
+      .max(50),
+    note: Note.optional(),
+  })
+  .strict();
+
+const ListInvoicesQuery = z
+  .object({ supplierId: Uuid.optional(), payment: z.enum(['unpaid', 'partly_paid', 'paid']).optional(), ...PageShape })
+  .strict();
+const ListPaymentsQuery = z.object({ supplierId: Uuid.optional(), ...PageShape }).strict();
 
 @Controller()
 @UseGuards(SessionOnlyAdminGuard, TenantContextGuard, RolesGuard)
 export class PurchasingController {
-  constructor(private readonly service: PurchasingService) {}
+  constructor(
+    private readonly service: PurchasingService,
+    private readonly invoices: SupplierInvoiceService,
+    private readonly payments: SupplierPaymentService,
+  ) {}
 
   @Get(`${BASE}/suppliers`)
   @Header('Cache-Control', 'no-store')
@@ -222,5 +268,73 @@ export class PurchasingController {
     @IdParam('receiptId') receiptId: string,
   ): Promise<Record<string, unknown>> {
     return this.service.getReceipt(sessionCaller(request), receiptId);
+  }
+
+  @Get(`${BASE}/supplier-invoices`)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('cheapRead')
+  async consoleListSupplierInvoices(
+    @Req() request: TenantContextRequest,
+    @Query(new ZodValidationPipe(ListInvoicesQuery)) query: z.infer<typeof ListInvoicesQuery>,
+  ): Promise<Record<string, unknown>> {
+    return this.invoices.listInvoices(sessionCaller(request), {
+      supplierId: query.supplierId ?? null,
+      payment: query.payment ?? null,
+      pageToken: query.pageToken ?? null,
+      pageSize: query.pageSize ?? null,
+    });
+  }
+
+  @Post(`${BASE}/supplier-invoices`)
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('write')
+  @Idempotent('required')
+  async consoleCreateSupplierInvoice(
+    @Req() request: TenantContextRequest,
+    @Body(new ZodValidationPipe(CreateInvoiceSchema)) body: z.infer<typeof CreateInvoiceSchema>,
+  ): Promise<Record<string, unknown>> {
+    return this.invoices.createInvoice(sessionCaller(request), body);
+  }
+
+  @Get(`${BASE}/supplier-invoices/:invoiceId`)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('cheapRead')
+  async consoleGetSupplierInvoice(
+    @Req() request: TenantContextRequest,
+    @IdParam('invoiceId') invoiceId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.invoices.getInvoice(sessionCaller(request), invoiceId);
+  }
+
+  @Get(`${BASE}/supplier-payments`)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('cheapRead')
+  async consoleListSupplierPayments(
+    @Req() request: TenantContextRequest,
+    @Query(new ZodValidationPipe(ListPaymentsQuery)) query: z.infer<typeof ListPaymentsQuery>,
+  ): Promise<Record<string, unknown>> {
+    return this.payments.listPayments(sessionCaller(request), {
+      supplierId: query.supplierId ?? null,
+      pageToken: query.pageToken ?? null,
+      pageSize: query.pageSize ?? null,
+    });
+  }
+
+  @Post(`${BASE}/supplier-payments`)
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin')
+  @ConsoleRateLimit('write')
+  @Idempotent('required')
+  async consoleCreateSupplierPayment(
+    @Req() request: TenantContextRequest,
+    @Body(new ZodValidationPipe(CreatePaymentSchema)) body: z.infer<typeof CreatePaymentSchema>,
+  ): Promise<Record<string, unknown>> {
+    return this.payments.createPayment(sessionCaller(request), body);
   }
 }

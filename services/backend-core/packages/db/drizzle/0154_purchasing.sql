@@ -1,4 +1,4 @@
--- 0152_purchasing — Jira RT-1691 (W10 I-10b, Epic RT-1653; [GATED: migration] under the owner decision on RT-1686,
+-- 0154_purchasing — Jira RT-1691 (W10 I-10b, Epic RT-1653; [GATED: migration] under the owner decision on RT-1686,
 -- 2026-12-03, comment 19679, Mediate; plan Confluence 105381890 sections 4 and 6; contract RT-1690,
 -- console-purchasing.openapi.yaml 1.0.0-draft; posting kinds RT-1692, posting-feed.yaml 1.19.0-draft).
 --
@@ -21,7 +21,7 @@
 --   7. erpnext_posting_status: `kind` gains the four purchase kinds (RT-1692); the shape CHECK becomes four-way (a
 --      purchase row carries neither a sale nor the count columns); `store_id` becomes nullable for the two kinds that
 --      have no store (an invoice that bills receipts and a bank-transfer payment). The unique (tenant, external_id) key
---      of the purchase kinds is migration 0153 (built CONCURRENTLY).
+--      of the purchase kinds is migration 0155 (built CONCURRENTLY).
 --   8. stock_movements: two Retail-origin Business Event types, `purchase_receipt` and `purchase_return`.
 --
 -- Money: unit costs, line costs and invoice amounts are NUMERIC(19,6) exact decimals (the contract's money pattern);
@@ -31,7 +31,7 @@
 -- and stock_movements only for metadata changes and the constraint swaps (every new CHECK is NOT VALID: no scan). A
 -- SECOND transaction validates them (SHARE UPDATE EXCLUSIVE). Every existing row is a sale, reversal, count or
 -- transfer row with a store, and every existing movement has an existing event type, so validation always passes.
--- Rollback: 0152_purchasing.down.sql (refuses while any purchasing document or purchase posting row exists).
+-- Rollback: 0154_purchasing.down.sql (refuses while any purchasing document or purchase posting row exists).
 
 BEGIN;
 

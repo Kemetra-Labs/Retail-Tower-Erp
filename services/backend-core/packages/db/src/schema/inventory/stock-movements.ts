@@ -74,7 +74,7 @@ export const RETAIL_INVENTORY_EVENT_TYPES = [
   "transfer",
   "count",
   "adjustment",
-  // RT-1691 (0152): goods received from a supplier and goods returned to it (W10 I-10b).
+  // RT-1691 (0154): goods received from a supplier and goods returned to it (W10 I-10b).
   "purchase_receipt",
   "purchase_return",
 ] as const;
