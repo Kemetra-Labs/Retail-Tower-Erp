@@ -16,8 +16,6 @@ import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
-import { insertPurchasePosting } from '../catalog';
-import { linkPurchaseEffects } from '../inventory';
 import {
   PurchasingBase,
   badToken,
@@ -31,18 +29,10 @@ import {
   type PurchasingCaller,
 } from './purchasing.base';
 import { CURRENCY_SCALE, QUANTITY_SCALE, COST_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
-import {
-  PURCHASE_SOURCE_SYSTEM,
-  goodsReceiptExternalId,
-  purchasePayloadHash,
-  purchaseReturnBody,
-  supplierInvoiceExternalId,
-  supplierReturnExternalId,
-} from './purchasing.posting';
 import { returnBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadReceiptLines, lockReceipts, postingEnabled, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
 import {
-  freezeReturnPosting,
+  freezeReturnWarehouse,
   insertReturn,
   insertReturnLines,
   listReturns,
@@ -188,7 +178,11 @@ export class SupplierReturnService extends PurchasingBase {
         movementId: movementIds[i]!,
       })),
     );
-    if (on) await this.emitIntent(client, caller.tenantId, returnId, receipt, movementIds);
+    if (on) {
+      if (receipt.erpnext_warehouse_ref === null) throw unprocessable('item_not_mapped', 'The returned receipt has no frozen ERPNext references.');
+      await freezeReturnWarehouse(client, returnId, receipt.erpnext_warehouse_ref);
+      await this.emitPosting(client, caller.tenantId, { kind: 'purchase_return', id: returnId, storeId: receipt.store_id }, movementIds);
+    }
     await this.audit(client, caller, {
       action: 'purchasing.supplier_return.recorded',
       targetType: 'supplier_return',
@@ -205,41 +199,4 @@ export class SupplierReturnService extends PurchasingBase {
     return (await this.bodies(client, [(await loadReturn(client, returnId))!]))[0]!;
   }
 
-  /** Write the `purchase_return` intent over the frozen body, freeze the receipt's warehouse, link the effects. */
-  private async emitIntent(client: PoolClient, tenantId: string, returnId: string, receipt: ReceiptRow, movementIds: readonly string[]): Promise<void> {
-    const warehouse = receipt.erpnext_warehouse_ref;
-    const head = (await loadReturn(client, returnId))!;
-    const lines = await loadReturnLines(client, [returnId]);
-    if (warehouse === null || lines.some((l) => l.erpnext_item_ref === null)) {
-      throw unprocessable('item_not_mapped', 'The returned receipt has no frozen ERPNext references.');
-    }
-    const body = purchaseReturnBody({
-      returnRef: head.id,
-      storeId: head.store_id,
-      supplier: { supplierRef: head.supplier_id, name: head.supplier_name, taxRegistrationNumber: head.supplier_tax_registration_number },
-      recordedAt: head.recorded_at,
-      reason: head.reason,
-      receiptExternalId: goodsReceiptExternalId(head.receipt_id),
-      invoiceExternalId: head.invoice_id === null ? null : supplierInvoiceExternalId(head.invoice_id),
-      warehouseRef: warehouse,
-      lines: lines.map((l) => ({
-        lineRef: l.id,
-        receiptLineRef: l.receipt_line_id,
-        erpnextItemRef: l.erpnext_item_ref!,
-        quantity: l.quantity,
-        unit: l.stocking_unit,
-      })),
-    });
-    const intent = await insertPurchasePosting(client, {
-      tenantId,
-      storeId: head.store_id,
-      kind: 'purchase_return',
-      sourceRefId: returnId,
-      sourceSystem: PURCHASE_SOURCE_SYSTEM,
-      externalId: supplierReturnExternalId(returnId),
-      payloadHash: purchasePayloadHash(body),
-    });
-    await freezeReturnPosting(client, returnId, warehouse, intent.id);
-    await linkPurchaseEffects(client, intent.id, movementIds);
-  }
 }

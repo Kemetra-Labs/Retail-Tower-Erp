@@ -21,9 +21,7 @@ import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
-import { insertPurchasePosting } from '../catalog';
 import { UUID_RE_I } from '../common/ids';
-import { linkPurchaseEffects } from '../inventory';
 import { tenantCurrencyCode } from '../tenants';
 import {
   DEFAULT_PAGE_SIZE,
@@ -42,16 +40,10 @@ import {
   type GoodsLineInput,
   type PurchasingCaller,
 } from './purchasing.base';
-import {
-  PURCHASE_SOURCE_SYSTEM,
-  goodsReceiptExternalId,
-  purchasePayloadHash,
-  purchaseReceiptBody,
-} from './purchasing.posting';
 import { receiptBody, supplierBody } from './purchasing.projection';
 import {
   activeNameTaken,
-  freezeReceiptPosting,
+  freezeReceiptRefs,
   insertReceipt,
   insertReceiptLines,
   insertSupplier,
@@ -322,7 +314,10 @@ export class PurchasingService extends PurchasingBase {
         priced.map((l, i) => ({ ...goodsLineFields(l, products), id: newId(), lineSeq: i + 1, movementId: movementIds[i]! })),
       );
 
-      if (refs !== null) await this.emitReceiptIntent(client, caller.tenantId, receiptId, supplier, refs, movementIds);
+      if (refs !== null) {
+        await freezeReceiptRefs(client, receiptId, refs.warehouse, refs.items);
+        await this.emitPosting(client, caller.tenantId, { kind: 'purchase_receipt', id: receiptId, storeId: store }, movementIds);
+      }
 
       await this.audit(client, caller, {
         action: 'purchasing.goods_receipt.recorded',
@@ -341,43 +336,4 @@ export class PurchasingService extends PurchasingBase {
     });
   }
 
-  /** Freeze the references, write the `purchase_receipt` intent over the frozen body and link the effects to it. */
-  private async emitReceiptIntent(
-    client: PoolClient,
-    tenantId: string,
-    receiptId: string,
-    supplier: SupplierRow,
-    refs: { warehouse: string; items: Map<string, string> },
-    movementIds: readonly string[],
-  ): Promise<void> {
-    const head = (await loadReceipt(client, receiptId))!;
-    const lines = await loadReceiptLines(client, [receiptId]);
-    const body = purchaseReceiptBody({
-      receiptRef: head.id,
-      storeId: head.store_id,
-      supplier: { supplierRef: supplier.id, name: head.supplier_name, taxRegistrationNumber: head.supplier_tax_registration_number },
-      recordedAt: head.recorded_at,
-      supplierDeliveryNote: head.supplier_delivery_note,
-      currencyCode: head.currency_code,
-      warehouseRef: refs.warehouse,
-      lines: lines.map((l) => ({
-        lineRef: l.id,
-        erpnextItemRef: refs.items.get(l.tenant_product_ref)!,
-        quantity: l.quantity,
-        unit: l.stocking_unit,
-        unitCost: l.unit_cost,
-      })),
-    });
-    const intent = await insertPurchasePosting(client, {
-      tenantId,
-      storeId: head.store_id,
-      kind: 'purchase_receipt',
-      sourceRefId: receiptId,
-      sourceSystem: PURCHASE_SOURCE_SYSTEM,
-      externalId: goodsReceiptExternalId(receiptId),
-      payloadHash: purchasePayloadHash(body),
-    });
-    await freezeReceiptPosting(client, receiptId, refs.warehouse, intent.id, refs.items);
-    await linkPurchaseEffects(client, intent.id, movementIds);
-  }
 }

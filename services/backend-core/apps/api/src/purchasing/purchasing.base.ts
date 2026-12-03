@@ -15,7 +15,15 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
 import { insertAuditRowInTransaction } from '../audit';
-import { purchaseItemRefs, purchasePostingStates, purchaseProductFacts, purchaseStoreWarehouseRef, type PurchaseProductFacts } from '../catalog';
+import {
+  insertPurchasePosting,
+  purchaseItemRefs,
+  purchasePostingStates,
+  purchaseProductFacts,
+  purchaseStoreWarehouseRef,
+  type PurchasePostingKind,
+  type PurchaseProductFacts,
+} from '../catalog';
 import { decodeOpaque, encodeOpaque } from '../common/cursor/opaque-cursor';
 import { UUID_RE_I } from '../common/ids';
 import {
@@ -26,9 +34,18 @@ import {
   type TenantContextRequest,
 } from '../context';
 import { PG_POOL } from '../database';
-import { appendPurchaseMovements } from '../inventory';
+import { appendPurchaseMovements, linkPurchaseEffects } from '../inventory';
 import { liveStoreTimezone } from '../stores';
+import { purchasePostingSource } from './purchase-posting.bodies';
 import { CURRENCY_SCALE, COST_SCALE, QUANTITY_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
+import {
+  PURCHASE_SOURCE_SYSTEM,
+  goodsReceiptExternalId,
+  supplierInvoiceExternalId,
+  supplierPaymentExternalId,
+  supplierReturnExternalId,
+} from './purchasing.posting';
+import { linkPostingIntent } from './purchasing.store';
 
 export type Body = Record<string, unknown>;
 
@@ -97,6 +114,13 @@ export function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<s
   }
   return groups;
 }
+
+const EXTERNAL_ID: Readonly<Record<PurchasePostingKind, (id: string) => string>> = {
+  purchase_receipt: goodsReceiptExternalId,
+  purchase_invoice: supplierInvoiceExternalId,
+  supplier_payment: supplierPaymentExternalId,
+  purchase_return: supplierReturnExternalId,
+};
 
 /** A unique violation of the named index. */
 export function isUniqueViolation(err: unknown, index: string): boolean {
@@ -267,6 +291,32 @@ export abstract class PurchasingBase {
       throw unprocessable('item_not_mapped', 'A product has no ERPNext Item, or the store has no ERPNext warehouse.');
     }
     return { warehouse, items };
+  }
+
+  /**
+   * Write a document's posting intent over its frozen body, read back from its rows once its ERP references are
+   * frozen (so the intent's `payloadHash` is exactly what the posting feed offers), link the document to it and,
+   * when the document moved stock, its effects. 422 `item_not_mapped` when a frozen reference is missing.
+   */
+  protected async emitPosting(
+    client: PoolClient,
+    tenantId: string,
+    doc: { readonly kind: PurchasePostingKind; readonly id: string; readonly storeId: string | null },
+    movementIds: readonly string[] = [],
+  ): Promise<void> {
+    const source = await purchasePostingSource(client, doc.kind, doc.id);
+    if (source === null) throw unprocessable('item_not_mapped', 'The document has no frozen ERPNext references.');
+    const intent = await insertPurchasePosting(client, {
+      tenantId,
+      storeId: doc.storeId,
+      kind: doc.kind,
+      sourceRefId: doc.id,
+      sourceSystem: PURCHASE_SOURCE_SYSTEM,
+      externalId: EXTERNAL_ID[doc.kind](doc.id),
+      payloadHash: source.payloadHash,
+    });
+    await linkPostingIntent(client, doc.kind, doc.id, intent.id);
+    if (movementIds.length > 0) await linkPurchaseEffects(client, intent.id, movementIds);
   }
 
   /** The posting states of the given intents (null ids skipped). */

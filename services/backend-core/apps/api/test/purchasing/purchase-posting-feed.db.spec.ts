@@ -1,0 +1,439 @@
+/**
+ * RT-1691 (W10 I-10b, fourth slice) — purchase documents on the ERP posting feed and the tenant's purchase posting
+ * switch, against real Postgres (Testcontainers, every migration, the NOBYPASSRLS `app_test` pool, so the FORCE RLS
+ * policies decide). Seeds the T340 catalog isolation fixture.
+ *
+ * What this proves:
+ *   - with posting on, a goods receipt, its invoice, a payment of that invoice and a return are each offered once on
+ *     the feed as their purchase kind, with the body rebuilt from the frozen rows under its one body key and the
+ *     stored `payloadHash`; a `posted` ack confirms the receipt's stock effect and settles the document;
+ *   - a frozen row that drifted from the stored hash is never offered: the row is re-offered under the retry budget;
+ *   - the switch fails closed: no Connector evidence, the purchase kinds not reported, or documents recorded while off
+ *     each block switching on; switching off is refused while a purchase posting is open; only owner or tenant_admin.
+ *
+ * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
+ */
+import 'reflect-metadata';
+
+import { HttpException } from '@nestjs/common';
+import { Pool } from 'pg';
+
+import { ErpnextPostingService } from '../../src/catalog/erpnext-posting/erpnext-posting.service';
+import type { FeedWorkItem } from '../../src/catalog/erpnext-posting/posting-work-item.projection';
+import type { MembershipRepository, ResolvedContext } from '../../src/context';
+import { purchaseFeedAdapter } from '../../src/purchasing/purchase-posting.bodies';
+import { PurchasePostingActivationService } from '../../src/purchasing/purchase-posting-activation.service';
+import { purchasePayloadHash } from '../../src/purchasing/purchasing.posting';
+import { PurchasingService, type PurchasingCaller } from '../../src/purchasing/purchasing.service';
+import { SupplierInvoiceService } from '../../src/purchasing/supplier-invoices.service';
+import { SupplierPaymentService } from '../../src/purchasing/supplier-payments.service';
+import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
+import { startPgEnvOrSkip } from '../_helpers/device-module-app';
+import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
+import {
+  PRODUCT_A_ACTIVE,
+  STORE_A_X,
+  TENANT_A,
+  seedCatalogIsolationFixture,
+} from '../catalog/__support__/isolation-harness';
+
+const OWNER_A = '0a000000-0000-7000-8000-000000169131';
+const TODAY = new Date().toISOString().slice(0, 10);
+const ALL_KINDS = [
+  'sale_post',
+  'reversal',
+  'inventory_count',
+  'transfer_dispatch',
+  'transfer_receive',
+];
+const PURCHASE_KINDS = [
+  'purchase_receipt',
+  'purchase_invoice',
+  'supplier_payment',
+  'purchase_return',
+];
+
+let env: PgTestEnv | null = null;
+let admin: Pool;
+let role = 'owner';
+
+const skipped = (): boolean => env === null;
+
+function callerA(): PurchasingCaller {
+  const context = {
+    userId: OWNER_A,
+    tenantId: TENANT_A,
+    storeId: null,
+    isPlatformAdmin: false,
+    source: 'session',
+    storeAccess: { kind: 'all' },
+  };
+  return {
+    tenantId: TENANT_A,
+    userId: OWNER_A,
+    context: context as unknown as ResolvedContext,
+    requestId: null,
+  };
+}
+
+const memberships = {
+  findRoleCodeForUserInTenant: async () => role,
+} as unknown as MembershipRepository;
+const purchasing = (): PurchasingService => new PurchasingService(env!.app, memberships);
+const invoices = (): SupplierInvoiceService => new SupplierInvoiceService(env!.app, memberships);
+const payments = (): SupplierPaymentService => new SupplierPaymentService(env!.app, memberships);
+const returns = (): SupplierReturnService => new SupplierReturnService(env!.app, memberships);
+const activation = (): PurchasePostingActivationService =>
+  new PurchasePostingActivationService(env!.app, memberships);
+const feed = (): ErpnextPostingService =>
+  new ErpnextPostingService(env!.app, undefined, purchaseFeedAdapter);
+
+async function errorOf(
+  work: Promise<unknown>,
+): Promise<{ status: number; code: string | undefined }> {
+  const err = await work.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  if (!(err instanceof HttpException))
+    throw new Error(`expected an HttpException, got ${String(err)}`);
+  const body = err.getResponse() as { code?: string };
+  return { status: err.getStatus(), code: typeof body === 'object' ? body.code : undefined };
+}
+
+async function setPosting(on: boolean): Promise<void> {
+  await admin.query(
+    `INSERT INTO tenant_purchasing_settings (tenant_id, posting_enabled, posting_changed_at, posting_changed_by)
+     VALUES ($1, $2, now(), $3)
+     ON CONFLICT (tenant_id) DO UPDATE SET posting_enabled = $2, posting_changed_at = now(), posting_changed_by = $3`,
+    [TENANT_A, on, OWNER_A],
+  );
+}
+
+async function mapErp(): Promise<void> {
+  await admin.query(
+    `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+     VALUES (gen_random_uuid(), $1, $2, 'RT1691F-ITEM-A', 'confirmed', 'manual', $3, now())`,
+    [TENANT_A, PRODUCT_A_ACTIVE, OWNER_A],
+  );
+  await admin.query(
+    `INSERT INTO erpnext_warehouse_map (id, tenant_id, store_id, purpose, erpnext_warehouse_ref)
+     VALUES (gen_random_uuid(), $1, $2, 'stock', 'RT1691F-Stores X - T')`,
+    [TENANT_A, STORE_A_X],
+  );
+}
+
+async function connectorEvidence(kinds: string[] | null): Promise<void> {
+  await admin.query(`DELETE FROM connector_health WHERE tenant_id = $1`, [TENANT_A]);
+  await admin.query(`DELETE FROM connector_registration WHERE tenant_id = $1`, [TENANT_A]);
+  const reg = '0c200000-0000-7000-8000-00000c1691f1';
+  await admin.query(
+    `INSERT INTO connector_registration (id, tenant_id, display_name, erpnext_site_ref, environment, created_by)
+     VALUES ($1, $2, 'T', 'erp-t.test', 'pilot', $3)`,
+    [reg, TENANT_A, OWNER_A],
+  );
+  await admin.query(
+    `INSERT INTO connector_health (id, tenant_id, connector_registration_id, last_seen_at, accepted_work_item_kinds,
+                                   back_dated_role_status, back_dated_role_reported_at)
+     VALUES (gen_random_uuid(), $1, $2, now(), $3::text[], 'verified', now())`,
+    [TENANT_A, reg, kinds],
+  );
+}
+
+/** Pull the whole pending feed and keep the purchase items. */
+async function pullPurchases(): Promise<FeedWorkItem[]> {
+  const page = await feed().pullPostings<FeedWorkItem>({
+    tenantId: TENANT_A,
+    since: null,
+    limit: 500,
+  });
+  return page.items.filter((i) => PURCHASE_KINDS.includes(i.kind));
+}
+
+async function ackPosted(item: FeedWorkItem, doctype: string): Promise<void> {
+  await feed().ackOutcome({
+    tenantId: TENANT_A,
+    workItemRef: item.workItemRef,
+    outcome: 'posted',
+    documentRef: { doctype, name: `${doctype}-1` },
+  });
+}
+
+beforeAll(async () => {
+  env = await startPgEnvOrSkip('RT-1691 purchase posting feed');
+  if (env === null) return;
+  admin = new Pool({ connectionString: env.adminUri });
+  await seedCatalogIsolationFixture(env);
+  await admin.query(
+    `INSERT INTO users (id, email, password_hash) VALUES ($1, 'rt1691f-a@fixture.invalid', NULL) ON CONFLICT DO NOTHING`,
+    [OWNER_A],
+  );
+}, 240_000);
+
+afterAll(async () => {
+  if (admin) await admin.end();
+  if (env) await stopPgEnv(env);
+}, 60_000);
+
+afterEach(async () => {
+  if (skipped()) return;
+  role = 'owner';
+  for (const sql of [
+    `DELETE FROM supplier_return_lines`,
+    `DELETE FROM supplier_returns`,
+    `DELETE FROM supplier_payment_allocations`,
+    `DELETE FROM supplier_payments`,
+    `DELETE FROM supplier_invoice_lines`,
+    `UPDATE goods_receipts SET invoice_id = NULL`,
+    `DELETE FROM supplier_invoices`,
+    `DELETE FROM goods_receipt_lines`,
+    `DELETE FROM goods_receipts`,
+    `DELETE FROM suppliers`,
+    `DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE event_type IN ('purchase_receipt', 'purchase_return'))`,
+    `DELETE FROM stock_movements WHERE event_type IN ('purchase_receipt', 'purchase_return')`,
+    `DELETE FROM erpnext_posting_status WHERE kind IN ('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')`,
+    `DELETE FROM erpnext_item_map WHERE erpnext_item_ref LIKE 'RT1691F-%'`,
+    `DELETE FROM erpnext_warehouse_map WHERE erpnext_warehouse_ref LIKE 'RT1691F-%'`,
+    `DELETE FROM tenant_purchasing_settings`,
+    `DELETE FROM connector_health WHERE tenant_id = '${TENANT_A}'`,
+    `DELETE FROM connector_registration WHERE tenant_id = '${TENANT_A}'`,
+  ]) {
+    await admin.query(sql);
+  }
+});
+
+async function postedReceipt(): Promise<{
+  supplierId: string;
+  receiptId: string;
+  lineRef: string;
+}> {
+  const s = await purchasing().createSupplier(callerA(), {
+    name: 'Feed Supplier',
+    taxRegistrationNumber: '987654321',
+  });
+  const supplierId = s['supplierId'] as string;
+  const r = await purchasing().createReceipt(callerA(), STORE_A_X, {
+    supplierId,
+    businessDate: TODAY,
+    lines: [
+      { tenantProductRef: PRODUCT_A_ACTIVE, quantity: '2', stockingUnit: 'each', unitCost: '5.25' },
+    ],
+  });
+  const receiptId = r['receiptId'] as string;
+  const lineRef = (r['lines'] as Record<string, unknown>[])[0]!['lineRef'] as string;
+  return { supplierId, receiptId, lineRef };
+}
+
+describe('purchase documents on the posting feed', () => {
+  it('offers each document once under its kind with the frozen body and hash, and a posted ack settles it', async () => {
+    if (skipped()) return;
+    await mapErp();
+    await setPosting(true);
+    const { supplierId, receiptId, lineRef } = await postedReceipt();
+
+    const [receiptItem, ...rest] = await pullPurchases();
+    expect(rest).toHaveLength(0);
+    expect(receiptItem).toMatchObject({
+      kind: 'purchase_receipt',
+      externalId: `goods_receipt:${receiptId}`,
+      businessDate: TODAY,
+    });
+    const body = (receiptItem as unknown as Record<string, Record<string, unknown>>)[
+      'purchaseReceipt'
+    ]!;
+    expect(body).toMatchObject({
+      receiptRef: receiptId,
+      storeId: STORE_A_X,
+      warehouseRef: 'RT1691F-Stores X - T',
+    });
+    expect(body['lines']).toEqual([
+      {
+        lineRef,
+        erpnextItemRef: 'RT1691F-ITEM-A',
+        quantity: '2.0000',
+        unit: 'each',
+        unitCost: '5.250000',
+      },
+    ]);
+    expect(purchasePayloadHash(body)).toBe(receiptItem!.payloadHash);
+    expect(
+      Object.keys(receiptItem!).filter((k) =>
+        ['purchaseInvoice', 'supplierPayment', 'purchaseReturn', 'sale'].includes(k),
+      ),
+    ).toEqual([]);
+
+    await ackPosted(receiptItem!, 'Purchase Receipt');
+    const effect = await admin.query<{ state: string }>(
+      `SELECT i.state FROM inventory_effect_integration i JOIN stock_movements m ON m.id = i.effect_id
+        WHERE m.event_type = 'purchase_receipt' AND m.event_ref_id = $1`,
+      [receiptId],
+    );
+    expect(effect.rows.map((x) => x.state)).toEqual(['confirmed']);
+    expect(await pullPurchases()).toHaveLength(0);
+
+    const inv = await invoices().createInvoice(callerA(), {
+      basis: 'receipts',
+      supplierId,
+      supplierInvoiceNumber: 'INV-F1',
+      invoiceDate: TODAY,
+      dueDate: TODAY,
+      vatApplies: false,
+      supplierTotal: '10.50',
+      receiptIds: [receiptId],
+    } as Parameters<SupplierInvoiceService['createInvoice']>[1]);
+    const invoiceId = inv['invoiceId'] as string;
+    const [invoiceItem] = await pullPurchases();
+    expect(invoiceItem).toMatchObject({
+      kind: 'purchase_invoice',
+      externalId: `supplier_invoice:${invoiceId}`,
+    });
+    const invoiceBody = (invoiceItem as unknown as Record<string, Record<string, unknown>>)[
+      'purchaseInvoice'
+    ]!;
+    expect(invoiceBody['againstReceipts']).toEqual([`goods_receipt:${receiptId}`]);
+    expect(purchasePayloadHash(invoiceBody)).toBe(invoiceItem!.payloadHash);
+    await ackPosted(invoiceItem!, 'Purchase Invoice');
+
+    await payments().createPayment(callerA(), {
+      supplierId,
+      businessDate: TODAY,
+      method: 'bank_transfer',
+      amount: '4.00',
+      allocations: [{ invoiceId, amount: '4.00' }],
+    });
+    await returns().createReturn(callerA(), STORE_A_X, {
+      receiptId,
+      businessDate: TODAY,
+      reason: 'damaged',
+      lines: [{ receiptLineRef: lineRef, quantity: '1' }],
+    });
+    const items = await pullPurchases();
+    expect(items.map((i) => i.kind)).toEqual(['supplier_payment', 'purchase_return']);
+    const payBody = (items[0] as unknown as Record<string, Record<string, unknown>>)[
+      'supplierPayment'
+    ]!;
+    expect(payBody['allocations']).toEqual([
+      { invoiceExternalId: `supplier_invoice:${invoiceId}`, amount: '4.000000' },
+    ]);
+    const retBody = (items[1] as unknown as Record<string, Record<string, unknown>>)[
+      'purchaseReturn'
+    ]!;
+    expect(retBody).toMatchObject({
+      receiptExternalId: `goods_receipt:${receiptId}`,
+      invoiceExternalId: `supplier_invoice:${invoiceId}`,
+    });
+    for (const item of items) {
+      const b = Object.entries(item).find(
+        ([k]) => k === 'supplierPayment' || k === 'purchaseReturn',
+      )![1] as object;
+      expect(purchasePayloadHash(b)).toBe(item.payloadHash);
+    }
+  });
+
+  it('never offers a body that drifted from the stored hash: the row is re-offered under the retry budget', async () => {
+    if (skipped()) return;
+    await mapErp();
+    await setPosting(true);
+    const { receiptId } = await postedReceipt();
+    await admin.query(
+      `UPDATE goods_receipt_lines SET erpnext_item_ref = 'RT1691F-OTHER' WHERE receipt_id = $1`,
+      [receiptId],
+    );
+    expect(await pullPurchases()).toHaveLength(0);
+    const row = await admin.query<{ retry_count: number; status: string }>(
+      `SELECT retry_count, status FROM erpnext_posting_status WHERE external_id = $1`,
+      [`goods_receipt:${receiptId}`],
+    );
+    expect(row.rows[0]).toEqual({ retry_count: 1, status: 'pending' });
+  });
+
+  it('re-offers a purchase row when the purchasing side is not bound, never offering or passing it', async () => {
+    if (skipped()) return;
+    await mapErp();
+    await setPosting(true);
+    await postedReceipt();
+    const page = await new ErpnextPostingService(env!.app).pullPostings<FeedWorkItem>({
+      tenantId: TENANT_A,
+      since: null,
+      limit: 500,
+    });
+    expect(page.items.filter((i) => PURCHASE_KINDS.includes(i.kind))).toHaveLength(0);
+    expect(
+      Number(
+        (
+          await admin.query(
+            `SELECT max(retry_count) AS n FROM erpnext_posting_status WHERE kind = 'purchase_receipt'`,
+          )
+        ).rows[0].n,
+      ),
+    ).toBe(1);
+  });
+});
+
+describe('the purchase posting switch (fails closed)', () => {
+  it('refuses to switch on without the purchase kinds, then switches on and audits', async () => {
+    if (skipped()) return;
+    expect((await activation().getState(callerA())).unmetReadiness.map((u) => u.code)).toEqual([
+      'connector_not_seen',
+      'connector_version_unlisted',
+      'erp_back_dated_role_unverified',
+    ]);
+    await connectorEvidence(ALL_KINDS);
+    expect(await errorOf(activation().setEnabled(callerA(), true))).toEqual({
+      status: 409,
+      code: 'purchase_posting_readiness_unmet',
+    });
+    expect((await activation().getState(callerA())).unmetReadiness.map((u) => u.code)).toEqual([
+      'connector_version_unlisted',
+    ]);
+
+    await connectorEvidence([...ALL_KINDS, ...PURCHASE_KINDS]);
+    const on = await activation().setEnabled(callerA(), true);
+    expect(on).toMatchObject({ enabled: true, changedBy: OWNER_A, unmetReadiness: [] });
+    const audit = await admin.query<{ action: string }>(
+      `SELECT action FROM audit_events WHERE tenant_id = $1 AND action = 'purchasing.posting.update'`,
+      [TENANT_A],
+    );
+    expect(audit.rows).toHaveLength(1);
+  });
+
+  it('refuses to switch on over documents recorded while off', async () => {
+    if (skipped()) return;
+    await connectorEvidence([...ALL_KINDS, ...PURCHASE_KINDS]);
+    await postedReceipt();
+    expect(await errorOf(activation().setEnabled(callerA(), true))).toEqual({
+      status: 409,
+      code: 'purchase_posting_readiness_unmet',
+    });
+    expect((await activation().getState(callerA())).unmetReadiness.map((u) => u.code)).toEqual([
+      'documents_recorded_unposted',
+    ]);
+  });
+
+  it('refuses to switch off while a purchase posting is open, and allows it once posted', async () => {
+    if (skipped()) return;
+    await mapErp();
+    await setPosting(true);
+    await postedReceipt();
+    expect(await errorOf(activation().setEnabled(callerA(), false))).toEqual({
+      status: 409,
+      code: 'purchase_postings_pending',
+    });
+    const [item] = await pullPurchases();
+    await ackPosted(item!, 'Purchase Receipt');
+    expect(await activation().setEnabled(callerA(), false)).toMatchObject({ enabled: false });
+  });
+
+  it('is for an owner or tenant_admin only', async () => {
+    if (skipped()) return;
+    role = 'store_manager';
+    expect(await errorOf(activation().getState(callerA()))).toEqual({
+      status: 403,
+      code: 'forbidden',
+    });
+    expect(await errorOf(activation().setEnabled(callerA(), true))).toEqual({
+      status: 403,
+      code: 'forbidden',
+    });
+  });
+});

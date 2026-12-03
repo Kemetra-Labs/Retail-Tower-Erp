@@ -153,9 +153,10 @@ info:
         `IdempotencyInterceptor` does on every route.
       * A receipt is billable, and an invoice payable, when its posting is
         `posted`, or when it was recorded while purchase posting was off
-        and posting is still off for the tenant (`not_enabled`; the
-        activation backfill posts it before the documents that depend on
-        it). A `pending`, `failed` or `rejected` one is 422
+        and posting is still off for the tenant (`not_enabled`). Purchase
+        posting cannot be switched on while any document recorded with
+        posting off exists (no back-fill in this version, RT-1691). A
+        `pending`, `failed` or `rejected` one is 422
         `receipt_not_billable` / `invoice_not_payable`.
       * The tenant VAT switch is RT-1694 and is not served yet, so no tenant
         is VAT-registered: `vatApplies: true` is 422 `vat_not_registered`.

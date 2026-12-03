@@ -28,11 +28,16 @@ export { readStoreSellablePage, readStoreSellableProducts } from "./store-resolu
  * purchase posting intent write and the posting state read.
  */
 export {
+  PURCHASE_FEED_PORT,
+  countOpenPurchasePostings,
   insertPurchasePosting,
   purchaseItemRefs,
   purchasePostingStates,
   purchaseProductFacts,
   purchaseStoreWarehouseRef,
+  type PurchaseFeedPort,
+  type PurchasePostingKind,
   type PurchasePostingRow,
+  type PurchasePostingSource,
   type PurchaseProductFacts,
 } from "./erpnext-posting/purchase-posting.port";
