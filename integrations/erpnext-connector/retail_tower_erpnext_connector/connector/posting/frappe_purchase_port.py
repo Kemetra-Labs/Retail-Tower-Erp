@@ -39,6 +39,7 @@ from .purchase_flow import (
 	StockLedgerRow,
 )
 from .purchase_invoice_flow import PURCHASE_INVOICE, InvoiceTotals, ReceiptLine
+from .supplier_payment_flow import PAYMENT_ENTRY, ExistingPayment, PostedInvoice
 from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
 
 _SAVEPOINT = "rt_purchase_submit"
@@ -263,6 +264,78 @@ class FrappePurchasePort:
 				order_by="idx asc",
 			)
 		]
+
+	# -- Supplier payments -----------------------------------------------------------------------------
+
+	@_reads
+	def paying_account(self, method: str, company: str) -> str | None:
+		"""``cash``: the Company's Mode of Payment ``Cash`` account; ``bank_transfer``: its default bank account."""
+		if method == "cash":
+			return frappe.db.get_value(
+				"Mode of Payment Account", {"parent": "Cash", "company": company}, "default_account"
+			)
+		return frappe.db.get_value("Company", company, "default_bank_account")
+
+	@_reads
+	def payable_account(self, company: str, supplier: str) -> str | None:
+		from erpnext.accounts.party import get_party_account
+
+		return get_party_account("Supplier", supplier, company)
+
+	@_reads
+	def posted_invoices(self, source_system: str, external_id: str) -> list[PostedInvoice]:
+		return [
+			PostedInvoice(r["name"], int(r["docstatus"]), r["supplier"], str(r["outstanding_amount"]))
+			for r in frappe.get_all(
+				PURCHASE_INVOICE,
+				filters={"rt_source_system": source_system, "rt_external_id": external_id},
+				fields=["name", "docstatus", "supplier", "outstanding_amount"],
+			)
+		]
+
+	@_reads
+	def existing_payments(self, source_system: str, external_id: str) -> list[ExistingPayment]:
+		heads = frappe.get_all(
+			PAYMENT_ENTRY,
+			filters={"rt_source_system": source_system, "rt_external_id": external_id},
+			fields=["name", "docstatus", "party", "posting_date", "paid_amount"],
+		)
+		out = []
+		for head in heads:
+			draft = int(head["docstatus"]) == 0
+			refs = frappe.get_all(
+				"Payment Entry Reference",
+				filters={"parent": head["name"], "parenttype": PAYMENT_ENTRY},
+				fields=["reference_name", "allocated_amount"],
+				order_by="idx asc",
+			)
+			out.append(
+				ExistingPayment(
+					name=head["name"],
+					docstatus=int(head["docstatus"]),
+					party=head["party"],
+					posting_date=str(head["posting_date"]),
+					paid_amount=str(head["paid_amount"]),
+					references=tuple((r["reference_name"], str(r["allocated_amount"])) for r in refs),
+					in_flight=draft and bool(frappe.get_doc(PAYMENT_ENTRY, head["name"]).is_locked),
+					failure=self._failure_comment(PAYMENT_ENTRY, head["name"]) if draft else None,
+				)
+			)
+		return out
+
+	@_reads
+	def supplier_debit(self, name: str) -> str:
+		entries = frappe.get_all(
+			"GL Entry",
+			filters={
+				"voucher_type": PAYMENT_ENTRY,
+				"voucher_no": name,
+				"party_type": "Supplier",
+				"is_cancelled": 0,
+			},
+			fields=["credit", "debit"],
+		)
+		return str(sum((Decimal(str(e["debit"])) - Decimal(str(e["credit"])) for e in entries), Decimal(0)))
 
 	# -- Write and read back -----------------------------------------------------------------------
 

@@ -13,7 +13,9 @@ module runs the leg with the real :class:`FrappePurchasePort`, so ERPNext itself
 * a replay of the same work item echoes the same document and creates nothing;
 * a supplier invoice billing that receipt with VAT (the tenant switched on by ``ensure_vat``) posts one Purchase
   Invoice linked row by row to the receipt, with ERPNext's Input VAT 14% row, and credits the Supplier with the
-  supplier's total (net plus 14%).
+  supplier's total (net plus 14%);
+* a cash supplier payment allocated to that invoice posts one Payment Entry (Pay) from the Mode of Payment Cash
+  account and leaves the invoice with nothing outstanding.
 
 Isolation as in ``test_rt1285_stock_ledger_db``: the test transaction with ``frappe.db.commit`` patched to a no-op,
 rolled back in cleanup. Runs only on a bench (``bench --site <site> run-tests``); without a connected site it skips.
@@ -32,6 +34,7 @@ ITEM = "RT1692-TEA"
 SUPPLIER_REF = "0d169200-0000-7000-8000-000000000006"
 RECEIPT_REF = "0d169200-0000-7000-8000-000000000002"
 INVOICE_REF = "0d169200-0000-7000-8000-000000000003"
+PAYMENT_REF = "0d169200-0000-7000-8000-00000000000c"
 LINE_REF = "0d169200-0000-7000-8000-000000000004"
 
 
@@ -230,7 +233,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 			1,
 		)
 
-	def test_a_supplier_invoice_bills_the_receipt_with_input_vat_and_credits_the_supplier(self):
+	def test_an_invoice_bills_the_receipt_with_input_vat_and_a_cash_payment_settles_it(self):
 		from retail_tower_erpnext_connector.provisioner import site_ops
 
 		site_ops.ensure_vat({"company": self.company, "registered": True})
@@ -261,3 +264,59 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 			)
 		)
 		self.assertEqual(payable, Decimal("119.70"))
+
+		self._ensure_cash_account()
+		outcome, ack = self._post(store, self._payment_item())
+		self.assertEqual(outcome, "posted", ack)
+		payment = frappe.get_doc("Payment Entry", ack["documentRef"]["name"])
+		self.assertEqual(
+			(payment.docstatus, payment.payment_type, payment.party), (1, "Pay", invoice.supplier)
+		)
+		self.assertEqual(Decimal(str(payment.paid_amount)), Decimal("119.70"))
+		self.assertEqual(
+			Decimal(str(frappe.db.get_value("Purchase Invoice", invoice.name, "outstanding_amount"))), 0
+		)
+
+	def _ensure_cash_account(self):
+		mop = frappe.get_doc("Mode of Payment", "Cash")
+		if not any(row.company == self.company for row in mop.accounts):
+			cash = frappe.db.get_value(
+				"Company", self.company, "default_cash_account"
+			) or frappe.db.get_value(
+				"Account", {"company": self.company, "account_type": "Cash", "is_group": 0}
+			)
+			mop.append("accounts", {"company": self.company, "default_account": cash})
+			mop.save(ignore_permissions=True)
+
+	def _payment_item(self):
+		from retail_tower_erpnext_connector.connector.posting import contracts as c
+
+		currency = frappe.db.get_value("Company", self.company, "default_currency")
+		return c.PostingWorkItem.from_wire(
+			{
+				"workItemRef": "0d169200-0000-7000-8000-00000000000b",
+				"kind": "supplier_payment",
+				"sourceSystem": "rt1692-bench-test",
+				"externalId": f"supplier_payment:{PAYMENT_REF}",
+				"payloadHash": "d" * 64,
+				"businessDate": "2026-12-03",
+				"itemCursor": "c-3",
+				"supplierPayment": {
+					"paymentRef": PAYMENT_REF,
+					"supplier": {
+						"supplierRef": SUPPLIER_REF,
+						"name": "RT1692 Bench Supplier",
+						"taxRegistrationNumber": "100-200-300",
+					},
+					"method": "cash",
+					"storeId": "0d169200-0000-7000-8000-000000000005",
+					"reference": None,
+					"recordedAt": "2026-12-03T12:00:00Z",
+					"currencyCode": currency,
+					"amount": "119.70",
+					"allocations": [
+						{"invoiceExternalId": f"supplier_invoice:{INVOICE_REF}", "amount": "119.70"}
+					],
+				},
+			}
+		)

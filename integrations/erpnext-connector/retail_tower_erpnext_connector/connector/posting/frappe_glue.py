@@ -115,10 +115,10 @@ _VAT_TEMPLATE_TITLE = "RT VAT 14% included"
 _TAX_ROW_FIELDS = ["charge_type", "account_head", "rate", "included_in_print_rate"]
 _SIGNAL_RECOVERED = "posting.recovered"
 
-# RT-1692: the purchase kinds (posting feed 1.19.0-draft). This build posts the goods receipt and the supplier
-# invoice; the other two parse but are not posted yet.
+# RT-1692: the purchase kinds (posting feed 1.19.0-draft). This build posts the goods receipt, the supplier invoice
+# and the supplier payment; the return parses but is not posted yet.
 PURCHASE_KINDS = frozenset({"purchase_receipt", "purchase_invoice", "supplier_payment", "purchase_return"})
-POSTED_PURCHASE_KINDS = frozenset({"purchase_receipt", "purchase_invoice"})
+POSTED_PURCHASE_KINDS = frozenset({"purchase_receipt", "purchase_invoice", "supplier_payment"})
 
 
 def _ack_key(work_item: PostingWorkItem, outcome: str) -> str:
@@ -647,8 +647,8 @@ def post_work_item(
 			work_item, client=client, store=store, uom_map=uom_map, correlation_id=correlation_id
 		)
 
-	# RT-1692: a `purchase_receipt` (a native Purchase Receipt) or `purchase_invoice` (a native Purchase Invoice)
-	# posts through its own leg, which does its own Draft-aware provenance lookup. The other purchase kinds parse (posting feed 1.19.0-draft) but this build does
+	# RT-1692: a `purchase_receipt`, `purchase_invoice` or `supplier_payment` (a native Purchase Receipt, Purchase
+	# Invoice or Payment Entry) posts through its own leg, which does its own Draft-aware provenance lookup. The other purchase kinds parse (posting feed 1.19.0-draft) but this build does
 	# not post them yet. The heartbeat holds every purchase kind back, so Backend-Core does not emit them; one that
 	# arrives anyway is re-offered later (``failed_transient``), never rejected.
 	if work_item.kind in POSTED_PURCHASE_KINDS:
