@@ -16,6 +16,9 @@
  *   - hold landing: an identity with an active hold lands in the hold status;
  *   - the anchor watermark excludes covered rows, at the microsecond boundary,
  *     and an import racing an activation reads the activation's anchor;
+ *   - RT-1630 (RT-1384 Option B): a row created within the run's settle margin
+ *     before the anchor snapshot is an `anchor_boundary` finding, never covered
+ *     and never imported, once across a replay, also when a parked row resolves;
  *   - cross-tenant isolation;
  *   - pending-aware reconciliation (RT-428) expects the imported receipt;
  *   - plus the feed (page 0 / page k+1, refusal, conflicts, findings).
@@ -826,13 +829,83 @@ describe("stockImportReportRows — identity birth (RT-453, G7-3)", () => {
 // ---------------------------------------------------------------------------
 
 describe("stockImportReportRows — anchor watermark", () => {
-  it("records a row at the anchor snapshot as covered and imports one a microsecond later", async () => {
+  /** A creation `seconds` before the gen-1 anchor snapshot (2026-11-10T00:00:00.123456Z). */
+  const beforeAnchor = (seconds: number): string =>
+    new Date(Date.parse("2026-11-10T00:00:00.000Z") - seconds * 1000).toISOString().replace(".000Z", ".123456Z");
+
+  async function findingDetail(ledgerEntryRef: string) {
+    const r = await env!.admin.query(
+      `SELECT f.kind, f.detail FROM erp_stock_import_findings f JOIN erp_stock_import_rows r ON r.id = f.row_id
+        WHERE r.ledger_entry_ref = $1`,
+      [ledgerEntryRef],
+    );
+    return r.rows as Array<{ kind: string; detail: Record<string, unknown> }>;
+  }
+
+  it("records a row 299 s before the snapshot as an anchor_boundary finding: not covered, not imported (RT-1630)", async () => {
+    if (skip) return;
+    const r = row({ voucherNo: "MAT-PRE-B299", creation: beforeAnchor(299) });
+    await importA([r]);
+    const rec = (await rowRecord(r["ledgerEntryRef"] as string))!;
+    expect(rec.outcome).toBe("finding");
+    expect(rec.effect_id).toBeNull();
+    expect(await findingDetail(r["ledgerEntryRef"] as string)).toEqual([
+      {
+        kind: "anchor_boundary",
+        detail: expect.objectContaining({
+          voucherType: "Purchase Receipt",
+          voucherNo: "MAT-PRE-B299",
+          creation: beforeAnchor(299),
+          snapshotReadAt: expect.any(String),
+          settleSeconds: 300,
+        }),
+      },
+    ]);
+    expect(await effectsByKeyPrefix("Purchase%20Receipt:MAT-PRE-B299:")).toBe(0);
+  });
+
+  it("keeps a row 301 s, or exactly 300 s, before the snapshot covered (unchanged)", async () => {
+    if (skip) return;
+    const r301 = row({ voucherNo: "MAT-PRE-B301", creation: beforeAnchor(301) });
+    const r300 = row({ voucherNo: "MAT-PRE-B300", creation: beforeAnchor(300) });
+    await importA([r301, r300]);
+    for (const r of [r301, r300]) {
+      expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("covered");
+      expect(await findingsOf(r["ledgerEntryRef"] as string)).toEqual([]);
+    }
+  });
+
+  it("records a row at the anchor snapshot as anchor_boundary and imports one a microsecond later", async () => {
     if (skip) return;
     const at = row({ voucherNo: "MAT-PRE-AT", creation: "2026-11-10T02:00:00.123456+02:00" });
     const after = row({ voucherNo: "MAT-PRE-AFTER", creation: "2026-11-10T00:00:00.123457Z" });
     await importA([at, after]);
-    expect((await rowRecord(at["ledgerEntryRef"] as string))!.outcome).toBe("covered");
+    expect((await rowRecord(at["ledgerEntryRef"] as string))!.outcome).toBe("finding");
+    expect(await findingsOf(at["ledgerEntryRef"] as string)).toEqual(["anchor_boundary"]);
     expect((await rowRecord(after["ledgerEntryRef"] as string))!.outcome).toBe("imported");
+  });
+
+  it("records an anchor_boundary finding once across a replay and the overlap re-read", async () => {
+    if (skip) return;
+    const r = row({ voucherNo: "MAT-PRE-BREPLAY", creation: beforeAnchor(10) });
+    const item = await openRequest(tokenA, WH_A);
+    const body = report([r]);
+    await post(tokenA, item.requestRef, body).expect(201);
+    const replay = await post(tokenA, item.requestRef, body).expect(200);
+    expect(replay.headers["idempotent-replayed"]).toBe("true");
+    await importA([r]);
+    expect(await findingsOf(r["ledgerEntryRef"] as string)).toEqual(["anchor_boundary"]);
+    expect(await effectsByKeyPrefix("Purchase%20Receipt:MAT-PRE-BREPLAY:")).toBe(0);
+  });
+
+  it("never lets a reverse row compensate an anchor_boundary original under the same anchor", async () => {
+    if (skip) return;
+    const original = row({ voucherNo: "MAT-PRE-BCANCEL", detail: "bc", qty: "4", cancelled: true, creation: beforeAnchor(60) });
+    const reverse = row({ voucherNo: "MAT-PRE-BCANCEL", detail: "bc", qty: "-4", cancelled: true });
+    await importA([original, reverse]);
+    expect(await findingsOf(original["ledgerEntryRef"] as string)).toEqual(["anchor_boundary"]);
+    expect(await findingsOf(reverse["ledgerEntryRef"] as string)).toEqual(["duplicate_effect_key"]);
+    expect(await effectsByKeyPrefix("Purchase%20Receipt:MAT-PRE-BCANCEL:")).toBe(0);
   });
 
   it("reads the anchor an activation commits while the report waits (one consistent read)", async () => {
@@ -868,6 +941,47 @@ describe("stockImportReportRows — anchor watermark", () => {
     }
     // Generation 2's snapshot (13:00) contains the 12:00 row: covered, not imported twice.
     expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("covered");
+  });
+
+  it("resolves a parked row inside a newer anchor's settle margin as an anchor_boundary finding (RT-1630)", async () => {
+    if (skip) return;
+    // Parked under generation 2 (13:00): after it, an unknown Batch of an expiry-required product.
+    const r = row({ item: ITEM_EXP, batch: "EXP-1630", qty: "2", creation: "2026-11-10T13:28:20Z" });
+    await importA([r]);
+    expect((await rowRecord(r["ledgerEntryRef"] as string))!.outcome).toBe("awaiting_identity");
+    // A newer generation read at 13:30: the row is 100 s before it, inside the 300 s margin.
+    await env!.admin.query(
+      `INSERT INTO inventory_anchors
+         (id, tenant_id, store_id, stock_location_id, inventory_status, generation, source_run_id,
+          snapshot_read_at, snapshot_recorded_at, erpnext_warehouse_ref, activated_at, coverage, created_by)
+       SELECT $1, $2, $3, (SELECT id FROM stock_locations WHERE store_id = $3 AND kind = 'primary'), 'sellable',
+              max(generation) + 1, $4, '2026-11-10T13:30:00Z', '2026-11-10T13:30:00Z', $5, now(), '{}'::jsonb, $6
+         FROM inventory_anchors WHERE store_id = $3`,
+      [newId(), TENANT_A, STORE_A_X, RUN_A, WH_A, ACTOR_A],
+    );
+    // What the tracking master read would birth, by hand.
+    const identity = newId();
+    await env!.admin.query(
+      `INSERT INTO tracking_identities (id, tenant_id, tenant_product_ref, kind, code, expiry_date, origin)
+       VALUES ($1, $2, $3, 'batch', 'EXP-1630', '2027-05-31'::date, 'erp_external')`,
+      [identity, TENANT_A, PRODUCT_EXP],
+    );
+    await env!.admin.query(
+      `INSERT INTO erpnext_tracking_map (id, tenant_id, tracking_identity_id, kind, erpnext_ref)
+       VALUES (gen_random_uuid(), $1, $2, 'batch', 'EXP-1630')`,
+      [TENANT_A, identity],
+    );
+    await importA([]);
+    await importA([]);
+    const res = await env!.admin.query(
+      `SELECT res.outcome, res.effect_id FROM erp_stock_import_row_resolutions res
+         JOIN erp_stock_import_rows r ON r.id = res.row_id WHERE r.ledger_entry_ref = $1`,
+      [r["ledgerEntryRef"]],
+    );
+    expect(res.rows).toEqual([{ outcome: "finding", effect_id: null }]);
+    expect(await findingDetail(r["ledgerEntryRef"] as string)).toEqual([
+      { kind: "anchor_boundary", detail: expect.objectContaining({ resolution: "awaiting_identity", settleSeconds: 300 }) },
+    ]);
   });
 });
 
