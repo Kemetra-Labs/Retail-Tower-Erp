@@ -60,6 +60,25 @@ export const Tier0LedgerSchema = z
   })
   .strict();
 
+/** The fields of a source an answer lists, common to every feature (each adds its own `operationId`). */
+export const ANSWER_SOURCE_FIELDS = {
+  contractVersion: z.string().min(1),
+  asOf: Tier0Instant.nullable(),
+  readAt: Tier0Instant,
+  complete: z.boolean(),
+  pagesRead: z.number().int().min(0),
+  rowsReturned: z.number().int().min(0).nullable(),
+};
+
+/** The ledger of a deterministic answer; the route sets the latency it measured (the renderer has no clock). */
+export function tier0Ledger(taskClass: string, matchVersion: string, templatesVersion: string): z.infer<typeof Tier0LedgerSchema> {
+  return { routeKey: "deterministic_no_model", routing_tier: 0, task_class: taskClass, classifier_version: matchVersion, catalogue_version: templatesVersion, latency_ms: 0 };
+}
+
+/** The earliest asOf of the sources (each source keeps its own; two are never merged), or null. */
+export const earliestAsOf = (sources: readonly { readonly asOf: string | null }[]): string | null =>
+  sources.map((s) => s.asOf).filter((a): a is string => a !== null).sort()[0] ?? null;
+
 /** A rendered block: a keyed statement whose slots cite refs, or a table of cited cells. */
 export type Tier0Block<C extends { readonly ref: string }> =
   | { readonly type: "statement"; readonly key: string; readonly slots: Readonly<Record<string, { readonly ref: string }>> }

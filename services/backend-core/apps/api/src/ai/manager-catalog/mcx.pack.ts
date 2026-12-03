@@ -12,7 +12,24 @@
  * and is never rendered.
  */
 import type { EvidenceItem, EvidencePack } from "../ports/model-provider.port";
-import { ALL_IN_SCOPE, csv, firstFieldsByRef, manyOf, META_REF, metaFieldsOf, oneOf, readFact, stateLabelIn, unCsv } from "../tier0/pack";
+import {
+  ALL_IN_SCOPE,
+  csv,
+  firstFieldsByRef,
+  META_REF,
+  metaFieldsOf,
+  metaListFields,
+  oneOf,
+  parseMetaLists,
+  parseSourceRead,
+  readFact,
+  sourceReadFields,
+  stateLabelIn,
+  textOrNull,
+  unCsv,
+  type Tier0MetaLists,
+  type Tier0SourceRead,
+} from "../tier0/pack";
 import {
   MCX_DECLINES,
   MCX_FEATURE_ID,
@@ -85,7 +102,7 @@ export const stateLabel = (e: StateEnum, value: unknown): string => stateLabelIn
 // pack.meta
 // ---------------------------------------------------------------------------
 
-export interface PackMeta {
+export interface PackMeta extends Tier0MetaLists<McxNotice, McxDecline, McxGap, McxNs> {
   readonly templateId: McxTemplateId;
   readonly tenantRef: string;
   readonly callerRole: McxRole;
@@ -95,11 +112,6 @@ export interface PackMeta {
   readonly runRef: string | null;
   readonly periodFrom: string | null;
   readonly periodTo: string | null;
-  readonly notices: readonly McxNotice[];
-  readonly declined: readonly McxDecline[];
-  readonly gaps: readonly McxGap[];
-  /** The reads behind the answer, in read order. */
-  readonly sources: readonly McxNs[];
 }
 
 export function metaItem(meta: PackMeta): EvidenceItem {
@@ -121,15 +133,10 @@ export function metaItem(meta: PackMeta): EvidenceItem {
       periodFrom: meta.periodFrom,
       periodTo: meta.periodTo,
       countUnit: "integer",
-      notices: csv(meta.notices),
-      declined: csv(meta.declined),
-      gaps: csv(meta.gaps),
-      sources: csv(meta.sources),
+      ...metaListFields(meta),
     },
   };
 }
-
-const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 export function parseMeta(pack: EvidencePack): PackMeta {
   const fields = metaFieldsOf(pack, MCX_PACK_VERSION, MCX_FEATURE_ID);
@@ -143,10 +150,7 @@ export function parseMeta(pack: EvidencePack): PackMeta {
     runRef: textOrNull(fields["runRef"]),
     periodFrom: textOrNull(fields["periodFrom"]),
     periodTo: textOrNull(fields["periodTo"]),
-    notices: manyOf(MCX_NOTICES, fields["notices"], "notice"),
-    declined: manyOf(MCX_DECLINES, fields["declined"], "decline"),
-    gaps: manyOf(MCX_GAPS, fields["gaps"], "gap"),
-    sources: manyOf(MCX_NAMESPACES, fields["sources"], "source"),
+    ...parseMetaLists(fields, { notices: MCX_NOTICES, declines: MCX_DECLINES, gaps: MCX_GAPS, sources: MCX_NAMESPACES }),
   };
 }
 
@@ -154,47 +158,17 @@ export function parseMeta(pack: EvidencePack): PackMeta {
 // src.<ns>
 // ---------------------------------------------------------------------------
 
-export interface SourceRead {
-  readonly ns: McxNs;
-  /** The source's own asOf rule (§3.1); null when it has none (a run that has not finished). */
-  readonly asOf: string | null;
-  readonly readAt: string;
-  /** Every row of the read was seen (no truncation, no capped walk). */
-  readonly complete: boolean;
-  readonly pagesRead: number;
-  /** The rows the read(s) returned; null for a single-object read. */
-  readonly rowsReturned: number | null;
-}
+/** One read behind the answer (§3.1 asOf rules; null for a run that has not finished). */
+export type SourceRead = Tier0SourceRead<McxNs>;
 
 export function sourceItem(read: SourceRead): EvidenceItem {
   return {
     ref: SRC_REF(read.ns),
-    fields: {
-      operationId: NS_OPERATION[read.ns],
-      contractVersion: NS_CONTRACT_VERSION[read.ns],
-      asOf: read.asOf,
-      readAt: read.readAt,
-      complete: read.complete,
-      pagesRead: read.pagesRead,
-      rowsReturned: read.rowsReturned,
-    },
+    fields: { operationId: NS_OPERATION[read.ns], contractVersion: NS_CONTRACT_VERSION[read.ns], ...sourceReadFields(read) },
   };
 }
 
-export function parseSource(pack: EvidencePack, ns: McxNs): SourceRead {
-  const fields = pack.items.find((item) => item.ref === SRC_REF(ns))?.fields;
-  if (fields === undefined) throw new Error(`pack has no ${SRC_REF(ns)}`);
-  const pages = fields["pagesRead"];
-  const rows = fields["rowsReturned"];
-  return {
-    ns,
-    asOf: textOrNull(fields["asOf"]),
-    readAt: String(fields["readAt"]),
-    complete: fields["complete"] === true,
-    pagesRead: typeof pages === "number" ? pages : 0,
-    rowsReturned: typeof rows === "number" ? rows : null,
-  };
-}
+export const parseSource = (pack: EvidencePack, ns: McxNs): SourceRead => parseSourceRead(pack, ns, SRC_REF(ns));
 
 // ---------------------------------------------------------------------------
 // link:<screen>:<param>

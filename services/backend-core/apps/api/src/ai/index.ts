@@ -5,3 +5,4 @@
 export { ManagerSalesModule } from "./manager-sales/manager-sales.module";
 export { ManagerOpsModule } from "./manager-ops/manager-ops.module";
 export { ManagerCatalogModule } from "./manager-catalog/manager-catalog.module";
+export { ManagerShiftModule } from "./manager-shift/manager-shift.module";

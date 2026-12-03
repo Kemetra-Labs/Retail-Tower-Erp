@@ -23,6 +23,7 @@ import { AiModule } from "../ai.module";
 import { AI_EVIDENCE_BUILDER, AI_FEATURES } from "../ai.tokens";
 import { ManagerSalesScope, NoPlatformAdminGuard } from "../manager-sales/msx.scope";
 import { Tier0RouteKit } from "../tier0/route";
+import { Tier0CallerScope } from "../tier0/scope";
 import { ManagerCatalogController } from "./manager-catalog.controller";
 import { ManagerCatalogEvidenceBuilder } from "./mcx.evidence";
 import { managerCatalogFeature } from "./mcx.feature";
@@ -47,6 +48,6 @@ const outcomes = new ManagerCatalogOutcomes();
     }),
   ],
   controllers: [ManagerCatalogController],
-  providers: [ManagerCatalogScope, ManagerSalesScope, NoPlatformAdminGuard, Tier0RouteKit, { provide: ManagerCatalogOutcomes, useValue: outcomes }],
+  providers: [ManagerCatalogScope, Tier0CallerScope, ManagerSalesScope, NoPlatformAdminGuard, Tier0RouteKit, { provide: ManagerCatalogOutcomes, useValue: outcomes }],
 })
 export class ManagerCatalogModule {}

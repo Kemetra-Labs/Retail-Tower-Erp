@@ -11,8 +11,9 @@
  */
 import type { EvidencePack } from "../ports/model-provider.port";
 import { cellOfFact, type Tier0Block } from "../tier0/answer";
+import { escapeRegExp, PackFacts, presentBlocks, statementBlock, tableBlock } from "../tier0/blocks";
 import type { McxTemplateId } from "./mcx.constants";
-import { factIndexOf, stateLabel, type PackMeta } from "./mcx.pack";
+import { factIndexOf, stateLabel, type Fact, type PackMeta } from "./mcx.pack";
 import { refOf, TENANT, type McxNs } from "./mcx.refs";
 
 interface Cell {
@@ -25,39 +26,16 @@ interface Cell {
 
 type Block = Tier0Block<Cell>;
 
-class Facts {
-  private readonly factAt;
+type Facts = PackFacts<Fact, Cell>;
 
-  constructor(private readonly pack: EvidencePack) {
-    this.factAt = factIndexOf(pack);
-  }
-
-  has(ref: string): boolean {
-    return this.factAt(ref) !== undefined;
-  }
-
-  cell(ref: string): Cell {
-    const fact = this.factAt(ref);
-    if (fact === undefined) throw new Error(`pack has no fact ${ref}`);
-    return {
-      ...cellOfFact(ref, fact, stateLabel, "text"),
-      ...(fact.derived === true ? { derivation: "count_of_records" as const } : {}),
-    };
-  }
-
-  /** The distinct captures of `pattern` (group 1) over the pack's refs, in pack order. */
-  keys(pattern: RegExp): string[] {
-    return [...new Set(this.pack.items.map((item) => pattern.exec(item.ref)?.[1]).filter((k): k is string => k !== undefined))];
-  }
-}
-
-const esc = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const table = (columns: readonly string[], rows: readonly (readonly Cell[])[]): Block => ({ type: "table", columns, rows });
-const statement = (key: string, slots: Readonly<Record<string, Cell>> = {}): Block => ({
-  type: "statement",
-  key,
-  slots: Object.fromEntries(Object.entries(slots).map(([name, c]) => [name, { ref: c.ref }])),
+const cellOf = (ref: string, fact: Fact): Cell => ({
+  ...cellOfFact(ref, fact, stateLabel, "text"),
+  ...(fact.derived === true ? { derivation: "count_of_records" as const } : {}),
 });
+
+const esc = escapeRegExp;
+const table = (columns: readonly string[], rows: readonly (readonly Cell[])[]): Block => tableBlock(columns, rows);
+const statement = (key: string, slots: Readonly<Record<string, Cell>> = {}): Block => statementBlock(key, slots);
 
 /** A one-row table with a column per key of `<ns>:<scope>:<metric><sep><key>` facts; null when none. */
 function keyedTable(f: Facts, ns: McxNs, scope: string, metric: string, column: string, sep = ":"): Block | null {
@@ -66,7 +44,7 @@ function keyedTable(f: Facts, ns: McxNs, scope: string, metric: string, column: 
   return keys.length === 0 ? null : table(keys.map((k) => `${column}.${k}`), [keys.map((k) => f.cell(`${prefix}${k}`))]);
 }
 
-const present = (blocks: readonly (Block | null)[]): Block[] => blocks.filter((b): b is Block => b !== null);
+const present = (blocks: readonly (Block | null)[]): Block[] => presentBlocks(blocks);
 
 /** "At least N rows shown": the rows a partial read returned (never a total). */
 const rowsShown = (f: Facts, ns: McxNs, scope: string): Block => statement("mcx.rows_shown", { rows_returned: f.cell(refOf(ns, scope, "rowsReturned")) });
@@ -186,7 +164,7 @@ function c08(meta: PackMeta, f: Facts): Block[] {
 
 /** The blocks of the template over the pack. A missing fact throws: nothing is ever invented. */
 export function renderBlocks(meta: PackMeta, pack: EvidencePack): Block[] {
-  const f = new Facts(pack);
+  const f: Facts = new PackFacts(pack, factIndexOf, cellOf);
   const byTemplate: Readonly<Record<McxTemplateId, () => Block[]>> = {
     "C-01": () => c01(meta, f),
     "C-02": () => c02(meta, f),
