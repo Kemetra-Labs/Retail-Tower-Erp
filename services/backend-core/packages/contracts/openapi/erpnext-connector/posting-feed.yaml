@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.17.0-draft"
+  version: "1.18.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -584,6 +584,57 @@ info:
     activated that tenant. A heartbeat that lacks either kind, from an older
     Connector build, means Backend-Core must not emit transfer work items for
     that tenant.
+
+    RT-1690 (1.18.0-draft; [GATED: OpenAPI] under the owner decision on
+    RT-1686, 2026-12-03, comment 19679, Mediate; plan Confluence page
+    105381890 sections 3 and 6, slice I-10a): the work-item kinds
+    `purchase_receipt`, `purchase_invoice`, `supplier_payment` and
+    `purchase_return` are RESERVED, with no wire change. Their flat, strict
+    shapes are `PurchaseReceiptWorkItem`, `PurchaseInvoiceWorkItem`,
+    `SupplierPaymentWorkItem` and `PurchaseReturnWorkItem`, with the shared
+    `PurchaseSupplier`. These schemas are referenced by no operation and no
+    other schema in this version. `PostingWorkItem.kind` is unchanged, and
+    Backend-Core MUST NOT emit any of the four kinds. The Console side is
+    `console-purchasing.openapi.yaml` (1.0.0-draft).
+    WHAT THE CONNECTOR POSTS (ERPNext v16, official documents, REUSE):
+    `purchase_receipt` one Purchase Receipt to the store warehouse;
+    `purchase_invoice` one Purchase Invoice, made from the named receipts
+    (`update_stock = 0`) or, for `direct`, with `update_stock = 1`;
+    `supplier_payment` one Payment Entry (Pay, party Supplier) allocated to
+    the named invoices; `purchase_return` one Purchase Receipt return against
+    the named receipt and, when that receipt was billed, one Purchase Invoice
+    return (debit note) against its invoice. Every document carries the
+    Retail Tower provenance (`rt_external_id`, exactly-once as the sale
+    chain), the Company default cost centre until the store's Cost Center is
+    attributed (W10 A-3, RT-1656), and the ERPNext Supplier mirrored by the
+    Retail Tower `supplierRef`, which the Connector creates or updates from
+    `PurchaseSupplier` before it posts. When `vatApplies` is true the
+    Connector adds the Input VAT 14% row from its purchase tax template
+    (RT-1685) and ERPNext computes it; the Connector refuses
+    (`permanently_rejected` / `validation`) an invoice whose ERPNext grand
+    total differs from `supplierTotal` by more than 0.01 per line. Amounts
+    are the Retail Tower figures verbatim; the Connector never re-prices a
+    line.
+    PROVENANCE KEYS: `goods_receipt:<receiptRef>`,
+    `supplier_invoice:<invoiceRef>`, `supplier_payment:<paymentRef>`,
+    `supplier_return:<returnRef>`. A cross-reference to an earlier document
+    names that document's `externalId`, so the Connector resolves the
+    ERPNext document it posted for it; a reference to a document that is not
+    posted yet is `failed_transient` (retried), never a guess.
+    ROLLOUT ORDER (Connector first, as for 1.14.0 to 1.17.0): (1) W10 I-10c
+    (RT-1692) adds the four kinds to the Connector constant `WORK_ITEM_KINDS`,
+    makes the Connector post them, repins, and in the SAME gated change the
+    feed adopts them on `PostingWorkItem` with one OPTIONAL body per kind
+    (`purchaseReceipt`, `purchaseInvoice`, `supplierPayment`,
+    `purchaseReturn`), the flat adoption RT-1514 used for transfers; (2) the
+    connector-health `acceptedWorkItemKinds` and its heartbeat validator
+    accept them; (3) only then does W10 I-10b (RT-1691) emit them, behind
+    per-tenant default-off activation, and only for a tenant whose
+    Connector's heartbeat lists all four.
+    NOT DECIDED HERE (accountant sign-off, plan section 7), added additively
+    before they are emitted: landed cost, supplier withholding tax at
+    payment, price variance between a receipt and its invoice, supplier
+    advances, and a non-default bank account.
 
 servers:
   - url: https://api.example.com
@@ -2440,6 +2491,418 @@ components:
         quantity:
           type: string
           pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 140
+
+    # -----------------------------------------------------------------------
+    # RT-1690 (1.18.0-draft) — RESERVED purchase kinds. Referenced by no
+    # operation and no other schema; never emitted in this version (see the
+    # info note).
+    # -----------------------------------------------------------------------
+    PurchaseSupplier:
+      type: object
+      additionalProperties: false
+      required: [supplierRef, name]
+      description: >
+        RT-1690, RESERVED. The Retail Tower supplier, frozen with the intent.
+        The Connector keeps one ERPNext Supplier per `supplierRef` and updates
+        its name and tax id from here before it posts.
+      properties:
+        supplierRef:
+          type: string
+          format: uuid
+          description: The Backend-Core supplier id, the mirror key.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 140
+        taxRegistrationNumber:
+          type: [string, "null"]
+          pattern: "^[0-9]{9}$"
+          description: The Egyptian Tax Registration Number, when known.
+    PurchaseQuantity:
+      type: string
+      pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: >
+        RT-1690, RESERVED. A strictly positive exact-decimal quantity in the
+        line's `unit` (never a float; at most 13 integer and 6 fractional
+        digits). The document's sign comes from its kind, never from here.
+    PurchaseLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, erpnextItemRef, quantity, unit, unitCost]
+      description: >
+        RT-1690, RESERVED. One received or billed quantity at its cost, every
+        ERP reference resolved by Backend-Core and frozen at intent creation
+        (as `SaleLine`).
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+          description: The Backend-Core line id; with the document provenance it keys the ERPNext row.
+        erpnextItemRef:
+          $ref: "#/components/schemas/ErpnextItemRef"
+        quantity:
+          $ref: "#/components/schemas/PurchaseQuantity"
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The unit `quantity` is in (the product's stocking unit, mapped as `SaleLine.unit`).
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeDecimalAmount"
+          description: Cost per `unit`, excluding VAT. The ERPNext `rate`; the stock value.
+    PurchaseReceiptWorkItem:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, sourceSystem, externalId, payloadHash, businessDate, purchaseReceipt, itemCursor]
+      description: RT-1690, RESERVED. Goods received at a store, posted as one ERPNext Purchase Receipt.
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          const: purchase_receipt
+        sourceSystem:
+          type: string
+          minLength: 1
+          maxLength: 100
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "`goods_receipt:<receiptRef>`."
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: Canonical SHA-256 of the posting body (as on `PostingWorkItem`).
+        businessDate:
+          type: string
+          format: date
+          description: Drives the ERPNext `posting_date`.
+        purchaseReceipt:
+          $ref: "#/components/schemas/PurchaseReceiptPosting"
+        itemCursor:
+          type: string
+          minLength: 1
+    PurchaseReceiptPosting:
+      type: object
+      additionalProperties: false
+      required: [receiptRef, storeId, supplier, recordedAt, currencyCode, warehouseRef, lines]
+      properties:
+        receiptRef:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+          description: DP2 store id — lineage only; the warehouse is `warehouseRef`.
+        supplier:
+          $ref: "#/components/schemas/PurchaseSupplier"
+        recordedAt:
+          type: string
+          format: date-time
+          description: Server clock of the receipt. Never a client time.
+        supplierDeliveryNote:
+          type: [string, "null"]
+          maxLength: 140
+          description: The supplier's delivery note number (ERPNext `supplier_delivery_note`).
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        warehouseRef:
+          $ref: "#/components/schemas/ErpnextWarehouseRef"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/PurchaseLine"
+    PurchaseInvoiceWorkItem:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, sourceSystem, externalId, payloadHash, businessDate, purchaseInvoice, itemCursor]
+      description: RT-1690, RESERVED. A supplier invoice, posted as one ERPNext Purchase Invoice.
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          const: purchase_invoice
+        sourceSystem:
+          type: string
+          minLength: 1
+          maxLength: 100
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "`supplier_invoice:<invoiceRef>`."
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        businessDate:
+          type: string
+          format: date
+          description: The invoice date; drives the ERPNext `posting_date` and `bill_date`.
+        purchaseInvoice:
+          $ref: "#/components/schemas/PurchaseInvoicePosting"
+        itemCursor:
+          type: string
+          minLength: 1
+    PurchaseInvoicePosting:
+      type: object
+      additionalProperties: false
+      required: [invoiceRef, basis, supplier, supplierInvoiceNumber, dueDate, recordedAt, currencyCode, vatApplies, supplierTotal, lines]
+      description: >
+        `basis: receipts` names the billed receipts (`againstReceipts`, each by
+        its `externalId`) and each line its receipt line (`receiptLineRef`);
+        no `warehouseRef`. `basis: direct` carries `warehouseRef` and no
+        receipts (`update_stock = 1`). The Connector refuses any other
+        combination with `permanently_rejected` / `validation`.
+      properties:
+        invoiceRef:
+          type: string
+          format: uuid
+        basis:
+          type: string
+          enum: [receipts, direct]
+        supplier:
+          $ref: "#/components/schemas/PurchaseSupplier"
+        supplierInvoiceNumber:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The supplier's own number (ERPNext `bill_no`).
+        dueDate:
+          type: string
+          format: date
+        recordedAt:
+          type: string
+          format: date-time
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        vatApplies:
+          type: boolean
+          description: Add the Input VAT 14% row (RT-1685); ERPNext computes it.
+        supplierTotal:
+          $ref: "#/components/schemas/NonNegativeDecimalAmount"
+          description: The total on the supplier's invoice, VAT included; checked against ERPNext's grand total.
+        againstReceipts:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            description: The `externalId` of a billed `purchase_receipt` work item.
+        warehouseRef:
+          $ref: "#/components/schemas/ErpnextWarehouseRef"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/PurchaseInvoiceLine"
+    PurchaseInvoiceLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, erpnextItemRef, quantity, unit, unitCost]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+        receiptLineRef:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The billed receipt line (`basis: receipts`); null for `direct`.
+        erpnextItemRef:
+          $ref: "#/components/schemas/ErpnextItemRef"
+        quantity:
+          $ref: "#/components/schemas/PurchaseQuantity"
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 140
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeDecimalAmount"
+    SupplierPaymentWorkItem:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, sourceSystem, externalId, payloadHash, businessDate, supplierPayment, itemCursor]
+      description: RT-1690, RESERVED. A payment to a supplier, posted as one ERPNext Payment Entry (Pay).
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          const: supplier_payment
+        sourceSystem:
+          type: string
+          minLength: 1
+          maxLength: 100
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "`supplier_payment:<paymentRef>`."
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        businessDate:
+          type: string
+          format: date
+        supplierPayment:
+          $ref: "#/components/schemas/SupplierPaymentPosting"
+        itemCursor:
+          type: string
+          minLength: 1
+    SupplierPaymentPosting:
+      type: object
+      additionalProperties: false
+      required: [paymentRef, supplier, method, recordedAt, currencyCode, amount, allocations]
+      description: >
+        `method: cash` pays from the store's cash account (`storeId` required,
+        the Mode of Payment `Cash` account of the Company); `bank_transfer`
+        pays from the Company's default bank account (no `storeId`). The
+        allocations sum exactly to `amount`; the Connector refuses otherwise.
+      properties:
+        paymentRef:
+          type: string
+          format: uuid
+        supplier:
+          $ref: "#/components/schemas/PurchaseSupplier"
+        method:
+          type: string
+          enum: [cash, bank_transfer]
+        storeId:
+          type: [string, "null"]
+          format: uuid
+        reference:
+          type: [string, "null"]
+          maxLength: 140
+          description: ERPNext `reference_no`.
+        recordedAt:
+          type: string
+          format: date-time
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+        allocations:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/SupplierPaymentAllocation"
+    SupplierPaymentAllocation:
+      type: object
+      additionalProperties: false
+      required: [invoiceExternalId, amount]
+      properties:
+        invoiceExternalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The `externalId` of the paid `purchase_invoice` work item.
+        amount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+    PurchaseReturnWorkItem:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, sourceSystem, externalId, payloadHash, businessDate, purchaseReturn, itemCursor]
+      description: >
+        RT-1690, RESERVED. Goods returned to their supplier, posted as one
+        ERPNext Purchase Receipt return against the receipt, and a debit note
+        (Purchase Invoice return) against its invoice when the receipt was
+        billed. Stock leaves at the receipt's cost.
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          const: purchase_return
+        sourceSystem:
+          type: string
+          minLength: 1
+          maxLength: 100
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: "`supplier_return:<returnRef>`."
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        businessDate:
+          type: string
+          format: date
+        purchaseReturn:
+          $ref: "#/components/schemas/PurchaseReturnPosting"
+        itemCursor:
+          type: string
+          minLength: 1
+    PurchaseReturnPosting:
+      type: object
+      additionalProperties: false
+      required: [returnRef, storeId, supplier, recordedAt, reason, receiptExternalId, warehouseRef, lines]
+      properties:
+        returnRef:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        supplier:
+          $ref: "#/components/schemas/PurchaseSupplier"
+        recordedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          enum: [damaged, expired, wrong_item, excess, recall, other]
+        receiptExternalId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The `externalId` of the receipt returned against (`return_against`).
+        invoiceExternalId:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+          description: The `externalId` of the invoice that billed the receipt; null when unbilled.
+        warehouseRef:
+          $ref: "#/components/schemas/ErpnextWarehouseRef"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/PurchaseReturnLine"
+    PurchaseReturnLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, receiptLineRef, erpnextItemRef, quantity, unit]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+        receiptLineRef:
+          type: string
+          format: uuid
+          description: The receipt line returned; the Connector finds its ERPNext row by it.
+        erpnextItemRef:
+          $ref: "#/components/schemas/ErpnextItemRef"
+        quantity:
+          $ref: "#/components/schemas/PurchaseQuantity"
+          description: The returned magnitude; the Connector posts it negative.
         unit:
           type: string
           minLength: 1
