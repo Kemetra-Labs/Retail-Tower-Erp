@@ -106,7 +106,7 @@ S10_PATTERNS = [
     ("slack", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("assignment", re.compile(
-        r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?key|token|dsn)\b\s*[:=]\s*['\"]?"
+        r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?key|token|dsn)\b['\"]?\s*[:=]\s*['\"]?"
         r"(?![\[<{])[A-Za-z0-9/+_.@:-]{12,}")),
 ]
 
@@ -517,7 +517,13 @@ def verify_bundle(bundle_dir):
     if not isinstance(served, list) or len(served) != manifest.get("entryCount"):
         p.append("entryCount does not match entries.json")
     else:
-        listed = {e.get("entryId"): e.get("contentSha256") for e in manifest.get("entries", [])}
+        records = manifest.get("entries")
+        records = records if isinstance(records, list) else []
+        ids = [e.get("entryId") if isinstance(e, dict) else None for e in records]
+        served_ids = [e.get("entryId") if isinstance(e, dict) else None for e in served]
+        if len(set(ids)) != len(ids) or sorted(map(str, ids)) != sorted(map(str, served_ids)):
+            p.append("manifest entries do not match entries.json one to one")
+        listed = {e.get("entryId"): e.get("contentSha256") for e in records if isinstance(e, dict)}
         for entry in served:
             if not isinstance(entry, dict) or entry.get("status") != "published":
                 p.append("entries.json holds an entry that is not published")

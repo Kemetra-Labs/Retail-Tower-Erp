@@ -52,7 +52,7 @@ It needs PyYAML (`tools/project-graph/requirements.txt`) and Python 3.
 | `applicability` | `{appVersionRange, conditions[]}` |
 | `locales` | `ar` and `en` required, `ar-EG` optional overlay; Gulf overlays deferred (D-d). Each has `title` and `steps`, plus `summary`, `permissionNote`, `reviewedBy`, `reviewedOn` |
 | `sourceRefs` | Repository paths the entry derives from, optional `:line-line`; each path must exist |
-| `verifiedAgainst` | `{product: pos|admin_console|backend_core, build, date}` |
+| `verifiedAgainst` | `{product, build, date}`; `product` is `pos`, `admin_console` or `backend_core` |
 | `publishedAt`, `reviewBy`, `expiresAt` | ISO dates. `critical` entries need `expiresAt`; `ordinary` entries have none (they get a stale banner after `reviewBy`) |
 | `owner`, `verifier` | Roles or people; they must differ once an entry is approved |
 

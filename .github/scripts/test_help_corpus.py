@@ -5,6 +5,7 @@ complete `published` critical entry, so the strictest rules run on it.
 """
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import os
@@ -402,6 +403,20 @@ class SecretScanTests(unittest.TestCase):
                 self.assertIn(f"docs/help-corpus/NOTES.md:2: S-10 possible leaked value (pattern {name})", problems)
                 self.assertFalse(any(sample in p for p in problems), "a finding must never print the value")
 
+    def test_assignment_with_quoted_key_is_found(self):
+        value = "Sup3rS3cretValue"
+        for sample in ('{"password": "' + value + '"}', "'api_key': " + value, '"token" = ' + value):
+            with self.subTest(sample=sample):
+                with TempRepo([(REL, good_entry())], extra={"docs/help-corpus/NOTES.md": f"x\n{sample}\n"}) as repo:
+                    problems = hc.check(repo)
+                self.assertIn("docs/help-corpus/NOTES.md:2: S-10 possible leaked value (pattern assignment)", problems)
+                self.assertFalse(any(value in p for p in problems))
+
+    def test_quoted_key_placeholders_pass(self):
+        with TempRepo([(REL, good_entry())],
+                      extra={"docs/help-corpus/NOTES.md": '{"password": "[placeholder]"}\n"token": short\n'}) as repo:
+            self.assertEqual(hc.check(repo), [])
+
     def test_clean_folder_and_placeholders_pass(self):
         with TempRepo([(REL, good_entry())],
                       extra={"docs/help-corpus/README.md": "token: [placeholder]\nNo secrets here.\n"}) as repo:
@@ -462,6 +477,21 @@ class BundleTests(unittest.TestCase):
                 json.dump(manifest, fh)
             problems = hc.verify_bundle(out)
         self.assertTrue(any("manifestSha256" in p for p in problems), problems)
+
+    def test_verify_rejects_an_extra_manifest_record_even_when_rehashed(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.write_bundle(out)
+            path = os.path.join(out, "manifest.json")
+            with open(path, encoding="utf-8") as fh:
+                manifest = json.load(fh)
+            extra = dict(manifest["entries"][0], entryId="cashier.ghost")
+            manifest["entries"].append(extra)
+            body = {k: v for k, v in manifest.items() if k != "manifestSha256"}
+            manifest["manifestSha256"] = hashlib.sha256(hc.canonical_json(body)).hexdigest()
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(manifest, fh)
+            problems = hc.verify_bundle(out)
+        self.assertIn("manifest entries do not match entries.json one to one", problems)
 
     def test_bundle_refuses_a_failing_corpus(self):
         bad = good_entry()
