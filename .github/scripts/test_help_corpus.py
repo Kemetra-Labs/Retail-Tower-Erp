@@ -386,21 +386,21 @@ class LayoutTests(unittest.TestCase):
 
 
 class SecretScanTests(unittest.TestCase):
-    SECRETS = {
-        "AWS access key id": "key AKIA" + "ABCDEFGHIJKLMNOP",
-        "private key block": "-----BEGIN RSA " + "PRIVATE KEY-----",
-        "GitHub token": "ghp_" + "a" * 36,
-        "Anthropic or OpenAI key": "sk-ant-" + "b" * 30,
-        "assigned secret": "password: " + "Sup3rS3cretValue",
+    LEAK_SAMPLES = {
+        "aws-id": "key AKIA" + "ABCDEFGHIJKLMNOP",
+        "pem-block": "-----BEGIN RSA " + "PRIVATE KEY-----",
+        "github": "ghp_" + "a" * 36,
+        "llm-provider": "sk-ant-" + "b" * 30,
+        "assignment": "password: " + "Sup3rS3cretValue",
     }
 
     def test_each_secret_kind_found_anywhere_in_the_folder(self):
-        for name, line in self.SECRETS.items():
+        for name, sample in self.LEAK_SAMPLES.items():
             with self.subTest(name=name):
-                with TempRepo([(REL, good_entry())], extra={"docs/help-corpus/NOTES.md": f"x\n{line}\n"}) as repo:
+                with TempRepo([(REL, good_entry())], extra={"docs/help-corpus/NOTES.md": f"x\n{sample}\n"}) as repo:
                     problems = hc.check(repo)
-                self.assertIn(f"docs/help-corpus/NOTES.md:2: S-10 possible secret ({name})", problems)
-                self.assertFalse(any(line in p for p in problems), "a finding must never print the secret")
+                self.assertIn(f"docs/help-corpus/NOTES.md:2: S-10 possible leaked value (pattern {name})", problems)
+                self.assertFalse(any(sample in p for p in problems), "a finding must never print the value")
 
     def test_clean_folder_and_placeholders_pass(self):
         with TempRepo([(REL, good_entry())],

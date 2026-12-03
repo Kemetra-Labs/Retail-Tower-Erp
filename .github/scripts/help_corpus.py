@@ -84,7 +84,7 @@ DENYLIST = [
     ("S-4", re.compile(r"(?i)\bregistry\b|السجل في ويندوز|\bappdata\b|\.(?:json|ini|db|sqlite|env|yaml|yml)\b"),
      "registry or file edit"),
     ("S-4", re.compile(r"(?i)\b(?:access|refresh|bearer|api|device|pairing)[ _-]?(?:token|key|secret)\b|"
-                       r"\bjwt\b|\bpassword\s*[:=]"), "token, key or secret"),
+                       r"\bjwt\b|\bpassword\s*[:=]"), "credential wording"),
     # S-7: no medical or drug advice (AI-WS05A §3).
     ("S-7", re.compile(r"(?i)\b(?:dos(?:e|age|ing)|prescri\w+|side[- ]effects?|contraindicat\w*|diagnos\w*|"
                        r"medical advice|drug interaction|substitute (?:medicine|drug)|\d+\s?mg/kg)\b|"
@@ -98,14 +98,14 @@ DENYLIST = [
 
 # S-10 secret scan over every file in the corpus folder (raw text, not only entry fields). The root
 # gitleaks job scans the whole history too; this one fails fast and names the corpus rule.
-SECRET_PATTERNS = [
-    ("AWS access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b")),
-    ("Anthropic or OpenAI key", re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}")),
-    ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
-    ("JSON Web Token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
-    ("assigned secret", re.compile(
+S10_PATTERNS = [
+    ("aws-id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("pem-block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("github", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b")),
+    ("llm-provider", re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}")),
+    ("slack", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
+    ("assignment", re.compile(
         r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?key|token|dsn)\b\s*[:=]\s*['\"]?"
         r"(?![\[<{])[A-Za-z0-9/+_.@:-]{12,}")),
 ]
@@ -388,15 +388,15 @@ def lint_entry(entry, rel_path, repo):
 
     # S-4, S-7, S-8 denylists over every author-written text.
     for loc, field, text in _texts(entry):
+        where = f"locales.{loc}.{field}" if loc != "-" else field
         for rule, rx, reason in DENYLIST:
             match = rx.search(text)
-            if match:
-                p.append(f"{rel_path}: {rule} {reason} in locales.{loc}.{field}: `{match.group(0)}`"
-                         if loc != "-" else f"{rel_path}: {rule} {reason} in {field}: `{match.group(0)}`")
+            if match:  # name the position, never echo the text: it may hold a credential
+                p.append(f"{rel_path}: {rule} {reason} in {where} at character {match.start() + 1}")
     return sorted(set(p))
 
 
-def secret_findings(repo):
+def s10_findings(repo):
     """S-10 problems for every file under the corpus folder (raw text)."""
     p = []
     for rel in list_files(repo, CORPUS_DIR):
@@ -409,9 +409,9 @@ def secret_findings(repo):
         except OSError as exc:
             raise InputError(f"cannot read {rel}: {exc}") from exc
         for number, line in enumerate(lines, 1):
-            for name, rx in SECRET_PATTERNS:
+            for name, rx in S10_PATTERNS:
                 if rx.search(line):  # never print the match itself
-                    p.append(f"{rel}:{number}: S-10 possible secret ({name})")
+                    p.append(f"{rel}:{number}: S-10 possible leaked value (pattern {name})")
     return p
 
 
@@ -466,7 +466,7 @@ def load_corpus(repo):
 
 def check(repo):
     _, _, problems = load_corpus(repo)
-    return sorted(set(problems + secret_findings(repo)))
+    return sorted(set(problems + s10_findings(repo)))
 
 
 def build_bundle(repo):

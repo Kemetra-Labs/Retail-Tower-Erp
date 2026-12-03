@@ -68,7 +68,7 @@ entry is `sample`, `draft` or `in_review`. From `approved` on, the lint also req
 | S-5 no approval bypass | `approval.required: true` with no roles or no `when`; a step that mentions an approval (approve, override, موافقة, اعتماد, رمز المدير…) that is not written as `{text: ..., gate: approval}`; a gated step when `approval.required` is false; an approval entry that is not `critical` or that has no `permissionNote` once approved |
 | S-7 no medical or drug advice | Dose, prescription, side effects, diagnosis, drug substitution, in English or Arabic |
 | S-8 no ERPNext/Frappe steps | ERPNext, Frappe, bench, DocType, Sales Invoice, Journal Entry, Stock Entry, POS Invoice |
-| S-10 no secrets | Any file in this folder holding an AWS key id, private key, GitHub, Anthropic, OpenAI or Slack token, a JWT, or an assigned password, key or token. The finding names the line, never the value. The root gitleaks job scans the whole history as well |
+| S-10 no secrets | Any file in this folder holding an AWS key id (`aws-id`), a PEM private key block (`pem-block`), a GitHub, Anthropic/OpenAI or Slack token (`github`, `llm-provider`, `slack`), a JWT (`jwt`) or an assigned password, key or token (`assignment`). The finding names the file, line and pattern, never the value; S-4 findings likewise give the character position, not the text. The root gitleaks job scans the whole history as well |
 | S-11 integrity | `verify` recomputes `manifestSha256`, `entriesSha256` and every `contentSha256`; any mismatch rejects the bundle (fail closed) |
 
 The lint also rejects YAML anchors, aliases and duplicate keys, and keeps dates as strings.
