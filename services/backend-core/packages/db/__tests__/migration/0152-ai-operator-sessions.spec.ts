@@ -20,7 +20,7 @@ import { resolve } from "node:path";
 
 import type { PoolClient } from "pg";
 
-import { applyMigrationsBefore, asApp, errorCode } from "../_helpers/migration-spec";
+import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode } from "../_helpers/migration-spec";
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
@@ -85,6 +85,7 @@ let env: PgTestEnv | null = null;
 let dockerSkipReason: string | null = null;
 let upSql = "";
 let downSql = "";
+let rowsAfterUp = "";
 
 const skip = (): boolean => dockerSkipReason !== null && process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1";
 
@@ -138,10 +139,9 @@ async function expectCode(work: Promise<unknown>, code: string): Promise<void> {
 }
 
 beforeAll(async () => {
+  // Only a container start may be skipped; a migration or fixture failure below fails the suite.
   try {
     env = await startPgEnv();
-    await applyMigrationsBefore(env, DRIZZLE_DIR, UP_NAME);
-    await seedBefore(env);
   } catch (err: unknown) {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
@@ -151,9 +151,13 @@ beforeAll(async () => {
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
   }
+  await applyMigrationsBefore(env, DRIZZLE_DIR, UP_NAME);
+  await seedBefore(env);
   upSql = readFileSync(UP_PATH, "utf8");
   downSql = readFileSync(DOWN_PATH, "utf8");
   await env.admin.query(upSql);
+  // Counted before any test's cleanup can delete rows.
+  rowsAfterUp = (await env.admin.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${T}`)).rows[0]!.n;
   // Re-grant AFTER 0152: ensureAppRole's GRANT ON ALL TABLES only covers tables that exist at grant time.
   await ensureAppRole(env);
 }, 180_000);
@@ -179,8 +183,7 @@ describe("0152: files exist", () => {
 describe("0152: no backfill", () => {
   it("the table is empty after the migration", async () => {
     if (skip()) return;
-    const r = await guard().admin.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${T}`);
-    expect(r.rows[0]!.n).toBe("0");
+    expect(rowsAfterUp).toBe("0");
   });
 });
 
@@ -296,6 +299,25 @@ describe("0152: tenant isolation under FORCE RLS as the app role", () => {
 });
 
 describe("0152: down and up again", () => {
+  it("reads nothing as a NOSUPERUSER owner under FORCE RLS with the GUC pre-set to '' (no 22P02)", async () => {
+    if (skip()) return;
+    await insertRow(guard(), A);
+    const e = guard();
+    await asMigrationOwner(e, { role: "mig_owner_0152", tables: [T], functions: [] }, async () => {
+      const client = await e.admin.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL ROLE mig_owner_0152");
+        await client.query("SELECT set_config('app.current_tenant', '', true)");
+        const r = await client.query(`SELECT count(*)::int AS n FROM ${T}`);
+        expect(r.rows[0]).toEqual({ n: 0 });
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    });
+  });
+
   it("the down drops only this table, and the up re-applies cleanly", async () => {
     if (skip()) return;
     const a = guard().admin;
