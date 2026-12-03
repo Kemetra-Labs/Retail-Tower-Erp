@@ -122,7 +122,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 					"supplier": {
 						"supplierRef": SUPPLIER_REF,
 						"name": "RT1692 Bench Supplier",
-						"taxRegistrationNumber": "100-200-300",
+						"taxRegistrationNumber": "100200300",
 					},
 					"recordedAt": "2026-12-03T10:00:00Z",
 					"supplierDeliveryNote": "DN-1692",
@@ -160,7 +160,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 					"supplier": {
 						"supplierRef": SUPPLIER_REF,
 						"name": "RT1692 Bench Supplier",
-						"taxRegistrationNumber": "100-200-300",
+						"taxRegistrationNumber": "100200300",
 					},
 					"supplierInvoiceNumber": "INV-1692",
 					"dueDate": "2027-01-03",
@@ -207,7 +207,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 		doc = frappe.get_doc("Purchase Receipt", name)
 		self.assertEqual((doc.docstatus, str(doc.posting_date)), (1, "2026-12-03"))
 		self.assertEqual(frappe.db.get_value("Supplier", doc.supplier, "rt_supplier_ref"), SUPPLIER_REF)
-		self.assertEqual(frappe.db.get_value("Supplier", doc.supplier, "tax_id"), "100-200-300")
+		self.assertEqual(frappe.db.get_value("Supplier", doc.supplier, "tax_id"), "100200300")
 		self.assertEqual(doc.items[0].rt_line_ref, "0d169200-0000-7000-8000-000000000004")
 
 		(sle,) = frappe.get_all(
@@ -309,7 +309,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 					"supplier": {
 						"supplierRef": SUPPLIER_REF,
 						"name": "RT1692 Bench Supplier",
-						"taxRegistrationNumber": "100-200-300",
+						"taxRegistrationNumber": "100200300",
 					},
 					"method": "cash",
 					"storeId": "0d169200-0000-7000-8000-000000000005",
@@ -347,7 +347,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 					"supplier": {
 						"supplierRef": SUPPLIER_REF,
 						"name": "RT1692 Bench Supplier",
-						"taxRegistrationNumber": "100-200-300",
+						"taxRegistrationNumber": "100200300",
 					},
 					"recordedAt": "2026-12-03T13:00:00Z",
 					"reason": "damaged",
