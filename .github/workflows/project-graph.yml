@@ -111,6 +111,29 @@ jobs:
       - name: Connector research guard
         run: python .github/scripts/connector_research_guard.py check --repo "$GITHUB_WORKSPACE"
 
+      # RT-1647 (RT-1529 HC-1): the help/runbook corpus under docs/help-corpus/. docs/** selects no
+      # job, so the lint lives in this always-run job: every PR checks the corpus. It lints the entry
+      # schema and the S-4/S-5/S-7/S-8 rules, secret-scans the folder (S-10) and proves the bundle
+      # manifest is reproducible. Stdlib + PyYAML (installed above).
+      - name: Help corpus lint logic tests
+        run: python -m unittest discover -s .github/scripts -p 'test_help_corpus.py' -v
+
+      # Like the size guard, runs the BASE copy of the lint (HEAD^1), so a content change cannot
+      # weaken the lint to pass itself; the PR's own copy runs only when the base has none yet.
+      - name: Help corpus lint
+        run: |
+          set -euo pipefail
+          lint=.github/scripts/help_corpus.py
+          if git cat-file -e "HEAD^1:$lint" 2>/dev/null; then
+            git show "HEAD^1:$lint" > "$RUNNER_TEMP/help_corpus_base.py"
+            lint="$RUNNER_TEMP/help_corpus_base.py"
+          fi
+          python "$lint" check --repo "$GITHUB_WORKSPACE"
+          python "$lint" bundle --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/help-a"
+          python "$lint" bundle --repo "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/help-b"
+          cmp "$RUNNER_TEMP/help-a/manifest.json" "$RUNNER_TEMP/help-b/manifest.json"
+          python "$lint" verify --bundle "$RUNNER_TEMP/help-a"
+
   # The job `name:` is the graph key (static rule 5): a literal, no expression, no `if:`, no
   # `paths:` filter. A selected job that is skipped fails the gate, so this always runs.
   dependency-review:

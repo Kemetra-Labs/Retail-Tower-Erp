@@ -15,6 +15,11 @@
 /services/backend-core/packages/auth/       @ahmed-shaaban-94
 /apps/pos/src/main/secrets/                 @ahmed-shaaban-94
 /apps/pos/electron-builder.yml              @ahmed-shaaban-94
+# Help/runbook corpus (RT-1647, RT-1529 D-f). One login holds every D-f review role until named
+# reviewers exist: content owner (POS, Console), domain verifier (W1/W3/W5/W6), W8 safety reviewer,
+# native ar/ar-EG and en reviewers; owner approval for every critical entry. Its lint is in
+# /.github/scripts/help_corpus.py, already owned through /.github/.
+/docs/help-corpus/                          @ahmed-shaaban-94
 # Lockfiles deliberately unowned (Bitwarden pattern) - NOT a security exemption (§B.4):
 /apps/pos/package-lock.json
 /apps/admin-console/pnpm-lock.yaml

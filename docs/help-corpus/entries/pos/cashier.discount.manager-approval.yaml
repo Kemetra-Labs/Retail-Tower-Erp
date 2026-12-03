@@ -1,0 +1,46 @@
+# ILLUSTRATIVE ONLY (RT-1529 §5). `status: sample` is never bundled or served.
+# It shows the entry shape and passes the lint, so the lint is exercised on a real file.
+# Real cashier entries are HC-2; they need the content owner, the W6 verifier, the W8 safety
+# reviewer, native reviewers and owner approval (critical class) before `status: published`.
+entryId: cashier.discount.manager-approval
+entryVersion: 0
+status: sample
+contentSha256: "d0636425c3ca4b64d39d1bdbba1f35d53756e0c35dae5e2431463250e04b1a66"
+class: critical            # money and approval
+surface: pos
+audience: [cashier]
+approval:
+  required: true
+  approverRoles: [store_manager]
+  when: above_store_threshold
+applicability:
+  appVersionRange: "[to be set]"
+  conditions: []
+sourceRefs:
+  - apps/pos/docs/onboarding/cart-workflow.md:28-40
+  - apps/pos/docs/runbook/sales-cart.md:57-70
+verifiedAgainst:
+  product: pos
+  build: "[required before publish]"
+publishedAt: "[set at release]"
+reviewBy: "[D-f]"
+expiresAt: "[D-b]"
+owner: pos-product
+verifier: w6-shift-cash
+locales:
+  ar:
+    title: "[عنوان: خصم يحتاج المدير]"
+    summary: "[ملخص قصير]"
+    permissionNote: "[يلزم المدير عندما يتجاوز الخصم حد المتجر]"
+    steps:
+      - "[الخطوة الأولى كما تظهر على شاشة الكاشير]"
+      - text: "[اطلب من المدير الموافقة على الخصم]"
+        gate: approval
+  en:
+    title: "[title: discount that needs a manager]"
+    summary: "[short summary]"
+    permissionNote: "[A store manager is needed when the discount is above the store limit]"
+    steps:
+      - "[first step as the cashier screen shows it]"
+      - text: "[ask the store manager to approve the discount]"
+        gate: approval

@@ -1,0 +1,6 @@
+# The official help/runbook corpus (RT-1529 D-a, built by RT-1647 / HC-1).
+# corpusVersion is MAJOR.MINOR.PATCH (RT-1529 §4): MAJOR when a procedure, permission or approval
+# meaning changes, MINOR for added entries or locales, PATCH for wording only. The first approved
+# release is 1.0.0; until then the corpus holds no published entry and stays 0.x.
+corpusId: rt-help
+corpusVersion: 0.1.0
