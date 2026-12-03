@@ -47,6 +47,7 @@ import { runLivenessProbe } from '../../../src/main/terminal-status/liveness-pro
 import { createBackendTransport } from '../../../src/main/http/transport.js';
 import { createTelemetryConfigClient } from '../../../src/main/observability/telemetry-config.js';
 import { createAvailabilityClient } from '../../../src/main/availability/availability-client.js';
+import { createSafetyFeedClient } from '../../../src/main/inventory-safety/safety-feed-client.js';
 import { createHeartbeatClient } from '../../../src/main/device-health/heartbeat-client.js';
 import { createBackendRotationClient } from '../../../src/main/device-token-rotation/rotation-client.js';
 import { createUnknownItemCaptureClient } from '../../../src/main/unknown-items/capture-client.js';
@@ -217,6 +218,13 @@ const availabilityClient = (fetch: FetchLike): ReturnType<typeof createAvailabil
     readToken: () => Promise.resolve(SENTINEL.device),
   });
 const AVAILABILITY_MODULE = 'src/main/availability/availability-client.ts';
+const safetyFeedClient = (fetch: FetchLike): ReturnType<typeof createSafetyFeedClient> =>
+  createSafetyFeedClient({
+    baseUrl: BASE_URL,
+    fetch,
+    readToken: () => Promise.resolve(SENTINEL.device),
+  });
+const SAFETY_FEED_MODULE = 'src/main/inventory-safety/safety-feed-client.ts';
 const policyClient = (fetch: FetchLike): ReturnType<typeof createPolicyClient> =>
   createPolicyClient({ baseUrl: BASE_URL, fetch });
 const POLICY_MODULE = 'src/main/cash-variance-policy/policy-client.ts';
@@ -369,6 +377,8 @@ export const CLIENT_MODULES: readonly ClientModule[] = [
   { module: BRANDING_MODULE, fetchCallSites: 0, surface: brandingClient },
   // RT-1578: the store-availability snapshot read (device token, on the shared transport; GET only).
   { module: AVAILABILITY_MODULE, fetchCallSites: 0, surface: availabilityClient },
+  // RT-454 S2: the inventory safety feed (device token, on the shared transport; GET only).
+  { module: SAFETY_FEED_MODULE, fetchCallSites: 0, surface: safetyFeedClient },
   // RT-388: the shift variance policy read (device token, ETag / 304, on the shared transport).
   { module: POLICY_MODULE, fetchCallSites: 0, surface: policyClient },
   // RT-1339: the store's Offer Pack read-down (device token, ETag / 304, on the shared transport).
@@ -751,6 +761,24 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
     wiring:
       'bootstrap/availability.ts worker: `readToken` = readSendableDeviceToken (paired only; never once revoked, RT-215), on the shared backendFetch; not observed by the device-401 detector (like branding)',
     invoke: (fetch) => availabilityClient(fetch).fetchPage(UUID, null),
+  },
+  {
+    id: 'safetyFeedClient.fetchSnapshotPage',
+    module: SAFETY_FEED_MODULE,
+    method: 'get',
+    pathTemplate: '/api/pos/v1/inventory-safety/snapshot',
+    wiring:
+      'bootstrap/inventory-safety.ts worker: `readToken` = readSendableDeviceToken (paired only; never once revoked, RT-215), on the shared backendFetch; not observed by the device-401 detector (like availability)',
+    invoke: (fetch) => safetyFeedClient(fetch).fetchSnapshotPage(UUID, 'page-2'),
+  },
+  {
+    id: 'safetyFeedClient.fetchDeltas',
+    module: SAFETY_FEED_MODULE,
+    method: 'get',
+    pathTemplate: '/api/pos/v1/inventory-safety/deltas',
+    wiring:
+      'bootstrap/inventory-safety.ts worker: `readToken` = readSendableDeviceToken (paired only; never once revoked, RT-215), on the shared backendFetch; not observed by the device-401 detector (like availability)',
+    invoke: (fetch) => safetyFeedClient(fetch).fetchDeltas(UUID, 7),
   },
   {
     id: 'policyClient.read',

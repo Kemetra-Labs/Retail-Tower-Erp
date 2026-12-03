@@ -426,7 +426,13 @@ export class ErpnextStockImportService {
     }
     await ingestRows(
       client,
-      { ...ctxBase, anchorReadAt: anchor.readAt, primaryLocationId: anchor.primaryLocationId, actorId: input.actorId },
+      {
+        ...ctxBase,
+        anchorReadAt: anchor.readAt,
+        settleSeconds: page.settle_seconds,
+        primaryLocationId: anchor.primaryLocationId,
+        actorId: input.actorId,
+      },
       body.rows,
     );
     if (body.exhausted) {
