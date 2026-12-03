@@ -1,0 +1,19 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/console-purchasing.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RT-1690 (contract-only; W10 I-10a, plan 105381890): single-record reads and paged lists of at most 200 records.
+consoleListSuppliers: cheapRead
+consoleGetSupplier: cheapRead
+consoleListGoodsReceipts: cheapRead
+consoleGetGoodsReceipt: cheapRead
+consoleListSupplierInvoices: cheapRead
+consoleGetSupplierInvoice: cheapRead
+consoleListSupplierPayments: cheapRead
+consoleListSupplierReturns: cheapRead
+# Each write records a document, its stock movements and a posting intent.
+consoleCreateSupplier: write
+consoleUpdateSupplier: write
+consoleCreateGoodsReceipt: write
+consoleCreateSupplierInvoice: write
+consoleCreateSupplierPayment: write
+consoleCreateSupplierReturn: write

@@ -1,0 +1,1815 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Console Purchasing API
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1690 (W10 I-10a, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
+    The cost side of the tenant books, as decided by the owner on RT-1686
+    (2026-12-03, comment 19679, **Mediate**): Retail Tower captures suppliers,
+    goods received, supplier invoices, supplier payments and returns to a
+    supplier, and the ERPNext-Connector posts them as ERPNext Purchase
+    Receipt, Purchase Invoice, Payment Entry and Debit Note. Plan: Confluence
+    page 105381890, sections 3, 4 and 6. The Connector side is the RESERVED
+    purchase kinds of `erpnext-connector/posting-feed.yaml` (1.18.0-draft).
+
+
+    **Authority.** Backend-Core is the record of these events and of the
+    operational stock they move; ERPNext is the accounting engine and owns
+    stock valuation (FIFO cost layers, payables, ageing). Backend-Core never
+    calls ERPNext and never computes a ledger: it writes the event, its
+    operational stock effect and one posting intent in one transaction
+    (W10 I-10b, RT-1691), and the Connector posts the intent exactly once by
+    its provenance (`sourceSystem`, `externalId`).
+
+
+    **Roles.** The HUMAN `cookieAuth` session only (httpOnly `dp2_session`):
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → the role check below.
+    The tenant comes only from the session; a `tenant_id` or any other
+    unknown key is 400.
+
+      * Suppliers: the tenant owner and `tenant_admin` create and edit; a
+        `store_manager` reads (to pick a supplier when receiving).
+      * Goods receipts and returns to a supplier: the tenant owner,
+        `tenant_admin`, and a `store_manager` only in its store scope.
+      * Supplier invoices and supplier payments: the tenant owner and
+        `tenant_admin` only. There is no accountant role yet (W10 A-1,
+        RT-1654); when it exists it is added here additively.
+
+    Any other caller, a `store_manager` outside its store scope, a session
+    platform admin and every foreign or unknown ref get the non-disclosing
+    404, decided before any read or write. The only 403 is the repo-wide
+    RT-430 `origin_rejected` check on a cookie-authenticated write.
+
+
+    **Products and units.** Every line names a Tenant Catalog product
+    (`tenantProductRef`) and a quantity in that product's single stocking
+    unit (`stockingUnit`, as `inventory.yaml` `createStockMovement`); a
+    different unit is 400, never converted. Ad-hoc or unresolved items are
+    not accepted: receive them after the product is in the catalog. The
+    product's ERPNext Item comes from the Item map at intent creation;
+    a product without a mapped Item is 422 `item_not_mapped` and nothing is
+    written.
+
+
+    **Money.** Every amount is an exact-decimal string (never a float) in
+    the tenant's currency, which every response names in `currencyCode`.
+    `unitCost` is the cost per stocking unit **excluding VAT**: it is the
+    stock value ERPNext records. Input VAT is never part of the stock cost.
+
+
+    **Input VAT (RT-1685).** A supplier invoice says whether VAT applies
+    (`vatApplies`). When it does, the tenant must be VAT-registered (its
+    `RT VAT 14% included` switch is on, RT-1688 / RT-1694); otherwise 422
+    `vat_not_registered`. ERPNext computes the Input VAT 14% row on the net
+    amount (the Connector's purchase template, I-10c) and Backend-Core
+    never computes tax. `supplierTotal` is the total printed on the
+    supplier's invoice: Backend-Core checks it against the net amount plus
+    14% when VAT applies and refuses a difference above 0.01 per line with
+    422 `total_mismatch` (the Connector checks it again against ERPNext's
+    own figure before it submits). Recovery rules and the VAT return mapping
+    are an accountant sign-off item (plan section 7.4).
+
+
+    **Matching.** A supplier invoice either bills earlier goods receipts of
+    the same supplier (`basis: receipts`; ERPNext Purchase Invoice made from
+    the receipts, `update_stock = 0`) or receives and bills in one document
+    (`basis: direct`, for a small shop with no separate delivery; ERPNext
+    Purchase Invoice with `update_stock = 1`, so it also moves stock at the
+    named store). A receipt is billed at most once, in full: a receipt that
+    is already billed, of another supplier, or not yet posted is 422
+    `receipt_not_billable`. In this version the invoice bills the receipt
+    lines at their received cost; a price difference between the receipt and
+    the invoice is not accepted (422 `total_mismatch`): price variance
+    handling is an accountant item and is added later.
+
+
+    **Payments.** A supplier payment settles one or more posted supplier
+    invoices of the same supplier, in full or in part (`allocations`,
+    which sum exactly to `amount`). Advances (a payment with no invoice) are
+    not accepted in this version. `method: cash` pays from a store's cash
+    (`storeId` required; the drawer side is a shift paid-out, RT-1657) and
+    `method: bank_transfer` pays from the company's default bank account in
+    ERPNext. An allocation above an invoice's outstanding amount, as
+    Backend-Core knows it, is 422 `over_allocated`. Withholding tax at
+    payment is an accountant item (plan section 7.3) and is not modelled.
+
+
+    **Returns to a supplier.** A return names one posted goods receipt and
+    some of its lines (quantity at most what was received less what was
+    already returned, else 422 `return_exceeds_received`). It moves the
+    store's operational stock out and posts an ERPNext Purchase Receipt
+    return against that receipt, plus a debit note against its supplier
+    invoice when the receipt was billed. Stock leaves at the original cost.
+
+
+    **Posting status.** Every document carries `posting`: `not_enabled`
+    (purchase posting is not active for the tenant yet; the event is kept
+    and is posted once it is enabled), `pending`, `posted` (with the ERPNext
+    document name), `failed` (a transient failure; the Connector retries) or
+    `rejected` (a typed permanent refusal that needs attention). Until
+    purchase posting is live for a tenant, the P&L marks gross margin
+    "inventory cost not complete" (plan section 5).
+
+
+    **Immutability.** A goods receipt, an invoice, a payment and a return
+    are append-only facts. They are never edited or deleted; a mistake is
+    corrected by a return to the supplier or (later) a cancellation event.
+
+
+    **Posture.** `1.0.0-draft`, contract only: every operation carries
+    `x-runtime-status: contract-only`. The runtime (tables, RLS, audit,
+    stock move, posting intents) is W10 I-10b (RT-1691); the Console pages
+    are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c (RT-1692). No
+    generated client or consumer PIN changes. Landed cost (plan section 7.2)
+    is not modelled.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: console-purchasing
+    description: >
+      Suppliers, goods received, supplier invoices, supplier payments and
+      returns to a supplier (W10, RT-1686).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/purchasing/suppliers:
+    get:
+      summary: List the tenant's suppliers.
+      operationId: consoleListSuppliers
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin` or `store_manager`. Sorted by name; inactive
+        suppliers only with `includeInactive=true`.
+      parameters:
+        - name: includeInactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Include suppliers marked inactive.
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of suppliers.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Create a supplier.
+      operationId: consoleCreateSupplier
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      x-audit-action: purchasing.supplier.created
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. Writes the supplier and a Supplier mirror
+        intent (the Connector creates or updates the ERPNext Supplier by the
+        Retail Tower `supplierId`). A name already used by another active
+        supplier of the tenant is 409 `supplier_name_taken`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSupplierRequest"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay of an accepted create (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Supplier"
+        "201":
+          description: Created.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Supplier"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/suppliers/{supplierId}:
+    get:
+      summary: Read one supplier.
+      operationId: consoleGetSupplier
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner, `tenant_admin` or `store_manager`.
+      parameters:
+        - $ref: "#/components/parameters/SupplierId"
+      responses:
+        "200":
+          description: The supplier.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Supplier"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    patch:
+      summary: Edit a supplier's details or mark it inactive.
+      operationId: consoleUpdateSupplier
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      x-audit-action: purchasing.supplier.updated
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. Optimistic concurrency: `version` must equal
+        the supplier's current version, else 409 `version_conflict`. Writes a
+        Supplier mirror intent. An inactive supplier cannot be chosen on a new
+        receipt, invoice, payment or return (422 `supplier_inactive`); its
+        history stays.
+      parameters:
+        - $ref: "#/components/parameters/SupplierId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSupplierRequest"
+      responses:
+        "200":
+          description: >-
+            Updated (or an idempotent replay, with `Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Supplier"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/stores/{storeId}/goods-receipts:
+    get:
+      summary: List a store's goods receipts, newest first.
+      operationId: consoleListGoodsReceipts
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in its store scope.
+        Optional filters by supplier and by billing state.
+      parameters:
+        - $ref: "#/components/parameters/StoreId"
+        - name: supplierId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Only this supplier's receipts.
+        - name: billing
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReceiptBillingState"
+          description: Only receipts in this billing state.
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of goods receipts.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoodsReceiptPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Record goods received from a supplier at a store.
+      operationId: consoleCreateGoodsReceipt
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      x-audit-action: purchasing.goods_receipt.recorded
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in its store scope. In
+        one transaction: writes the receipt, appends one `inbound` stock
+        movement per line at the store (the operational stock, which stays the
+        operational authority), and writes the `purchase_receipt` posting
+        intent. Nothing is written for a 4xx.
+      parameters:
+        - $ref: "#/components/parameters/StoreId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGoodsReceiptRequest"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay of an accepted receipt (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoodsReceipt"
+        "201":
+          description: Recorded.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoodsReceipt"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/goods-receipts/{receiptId}:
+    get:
+      summary: Read one goods receipt with its lines, billing and posting state.
+      operationId: consoleGetGoodsReceipt
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner, `tenant_admin`, or a `store_manager` in the receipt's store scope.
+      parameters:
+        - $ref: "#/components/parameters/ReceiptId"
+      responses:
+        "200":
+          description: The goods receipt.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoodsReceipt"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/supplier-invoices:
+    get:
+      summary: List supplier invoices, newest first.
+      operationId: consoleListSupplierInvoices
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner or `tenant_admin`. Optional filters by supplier and by payment state.
+      parameters:
+        - name: supplierId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Only this supplier's invoices.
+        - name: payment
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/InvoicePaymentState"
+          description: Only invoices in this payment state.
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of supplier invoices.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInvoicePage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Record a supplier invoice.
+      operationId: consoleCreateSupplierInvoice
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      x-audit-action: purchasing.supplier_invoice.recorded
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. Validates the basis, the receipts (same
+        supplier, posted, not yet billed), the VAT switch and
+        `supplierTotal`, then writes the invoice and its `purchase_invoice`
+        posting intent in one transaction; a `basis: direct` invoice also
+        appends the inbound stock movements at its store. The supplier's
+        invoice number is unique per supplier (409 `duplicate_supplier_invoice`).
+        Nothing is written for a 4xx.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSupplierInvoiceRequest"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay of an accepted invoice (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInvoice"
+        "201":
+          description: Recorded.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInvoice"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/supplier-invoices/{invoiceId}:
+    get:
+      summary: Read one supplier invoice with its lines, payments and posting state.
+      operationId: consoleGetSupplierInvoice
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner or `tenant_admin`.
+      parameters:
+        - $ref: "#/components/parameters/InvoiceId"
+      responses:
+        "200":
+          description: The supplier invoice.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierInvoice"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/supplier-payments:
+    get:
+      summary: List supplier payments, newest first.
+      operationId: consoleListSupplierPayments
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner or `tenant_admin`. Optional filter by supplier.
+      parameters:
+        - name: supplierId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Only this supplier's payments.
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of supplier payments.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierPaymentPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Record a payment to a supplier against its invoices.
+      operationId: consoleCreateSupplierPayment
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      x-audit-action: purchasing.supplier_payment.recorded
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner or `tenant_admin`. Validates the allocations (same supplier,
+        posted invoices, no over-allocation, sum equal to `amount`) and the
+        method, then writes the payment and its `supplier_payment` posting
+        intent in one transaction. Nothing is written for a 4xx.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSupplierPaymentRequest"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay of an accepted payment (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierPayment"
+        "201":
+          description: Recorded.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierPayment"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/purchasing/stores/{storeId}/supplier-returns:
+    get:
+      summary: List a store's returns to suppliers, newest first.
+      operationId: consoleListSupplierReturns
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: Owner, `tenant_admin`, or a `store_manager` in its store scope.
+      parameters:
+        - $ref: "#/components/parameters/StoreId"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of returns to suppliers.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierReturnPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Return received goods to their supplier.
+      operationId: consoleCreateSupplierReturn
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
+      x-audit-action: purchasing.supplier_return.recorded
+      x-idempotency: required
+      tags: [console-purchasing]
+      security:
+        - cookieAuth: []
+      description: >
+        Owner, `tenant_admin`, or a `store_manager` in its store scope. The
+        receipt must be of this store and posted. In one transaction: writes
+        the return, appends one `outbound` stock movement per line, and
+        writes the `purchase_return` posting intent. Nothing is written for a
+        4xx.
+      parameters:
+        - $ref: "#/components/parameters/StoreId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSupplierReturnRequest"
+      responses:
+        "200":
+          description: >-
+            Idempotent replay of an accepted return (`Idempotent-Replayed: true`).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierReturn"
+        "201":
+          description: Recorded.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SupplierReturn"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only accepted credential on this
+        surface: a machine bearer, a POS `device` token or an
+        `operatorAuthorization` envelope without a valid session cookie is
+        401. Access then needs the role named on each operation (default
+        deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: >
+        `no-store` on every 200 and 201: the body carries the tenant's
+        purchasing records, so no shared or browser cache keeps them.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: >
+        Present and `true` on a same-`Idempotency-Key` replay. Absent on a
+        first-time call.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as
+        the shared `IdempotencyInterceptor` enforces. Keyed on the verified
+        actor. An identical retry replays with `Idempotent-Replayed: true`;
+        key reuse with a different body is 409 `idempotency_key_conflict`; a
+        key still being processed is 425.
+    StoreId:
+      name: storeId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The store, authorized server-side against the caller's store scope.
+    SupplierId:
+      name: supplierId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The server-issued `Supplier.supplierId`.
+    ReceiptId:
+      name: receiptId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The server-issued `GoodsReceipt.receiptId`.
+    InvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The server-issued `SupplierInvoice.invoiceId`.
+    PageToken:
+      name: pageToken
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+      description: >
+        The opaque `nextPageToken` of the previous page. Omit for the first
+        page. A token from another list or other filters is 400.
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      description: Items per page.
+
+  schemas:
+    Amount:
+      type: string
+      pattern: '^-?[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: An exact-decimal money amount (never a float).
+    PositiveAmount:
+      type: string
+      pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: A strictly positive exact-decimal money amount.
+    NonNegativeAmount:
+      type: string
+      pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: A zero or positive exact-decimal money amount.
+    PositiveQuantity:
+      type: string
+      pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: >
+        A strictly positive exact-decimal quantity in the product's stocking
+        unit (at most 13 integer and 6 fractional digits; never a float).
+    StockingUnit:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: The product's single stocking unit; any other unit is 400 (no conversion).
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      description: ISO 4217 code of the tenant's currency.
+    BusinessDate:
+      type: string
+      format: date
+      description: >
+        A business date in the store's (or, for an invoice or a payment
+        without a store, the tenant's) timezone; it drives the ERPNext
+        `posting_date`. Not in the future and not in a closed period (422
+        `closed_period`, the Connector refuses it too).
+    Note:
+      type: string
+      maxLength: 500
+      description: Free text for the people reading the record. No personal data.
+
+    PostingState:
+      type: object
+      additionalProperties: false
+      required: [status]
+      description: >
+        Where the document's ERPNext posting is. `erpDocument` is present
+        only when `status` is `posted`; `reason` only when `failed` or
+        `rejected`.
+      properties:
+        status:
+          type: string
+          enum: [not_enabled, pending, posted, failed, rejected]
+        erpDocument:
+          type: object
+          additionalProperties: false
+          required: [doctype, name]
+          properties:
+            doctype:
+              type: string
+              enum: [Purchase Receipt, Purchase Invoice, Payment Entry]
+            name:
+              type: string
+              minLength: 1
+              maxLength: 140
+        reason:
+          type: string
+          enum: [validation, closed_period, unmapped_item, unmapped_account, other]
+          description: The Connector's typed refusal, as on the posting feed's `RejectionReason`.
+        updatedAt:
+          type: string
+          format: date-time
+
+    # --- suppliers ----------------------------------------------------------
+    SupplierFields:
+      type: object
+      description: The editable details of a supplier.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The supplier's trading name, unique among the tenant's active suppliers.
+        taxRegistrationNumber:
+          type: [string, "null"]
+          pattern: "^[0-9]{9}$"
+          description: >
+            The Egyptian Tax Registration Number (9 digits) when the supplier
+            has one. Needed on an invoice with VAT for the VAT return (an
+            accountant item checks this before launch).
+        phone:
+          type: [string, "null"]
+          maxLength: 32
+          description: A business phone number of the supplier.
+        defaultPaymentTermsDays:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 365
+          description: Days after the invoice date a new invoice's due date defaults to.
+        note:
+          $ref: "#/components/schemas/Note"
+    CreateSupplierRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      allOf:
+        - $ref: "#/components/schemas/SupplierFields"
+      properties:
+        name: true
+        taxRegistrationNumber: true
+        phone: true
+        defaultPaymentTermsDays: true
+        note: true
+    UpdateSupplierRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      minProperties: 2
+      allOf:
+        - $ref: "#/components/schemas/SupplierFields"
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The supplier's current version (optimistic concurrency).
+        active:
+          type: boolean
+          description: "`false` marks the supplier inactive; `true` reactivates it."
+        name: true
+        taxRegistrationNumber: true
+        phone: true
+        defaultPaymentTermsDays: true
+        note: true
+    Supplier:
+      type: object
+      additionalProperties: false
+      required: [supplierId, name, active, version, createdAt, updatedAt, erpMirror]
+      properties:
+        supplierId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        taxRegistrationNumber:
+          type: [string, "null"]
+        phone:
+          type: [string, "null"]
+        defaultPaymentTermsDays:
+          type: [integer, "null"]
+        note:
+          type: [string, "null"]
+        active:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        erpMirror:
+          type: string
+          enum: [not_enabled, pending, mirrored, failed]
+          description: Whether the ERPNext Supplier is up to date with this version.
+    SupplierPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Supplier"
+        nextPageToken:
+          type: string
+
+    # --- goods receipts -----------------------------------------------------
+    ReceiptBillingState:
+      type: string
+      enum: [unbilled, billed]
+      description: Whether a supplier invoice bills the receipt (always in full).
+    CreateGoodsReceiptLine:
+      type: object
+      additionalProperties: false
+      required: [tenantProductRef, quantity, stockingUnit, unitCost]
+      properties:
+        tenantProductRef:
+          type: string
+          format: uuid
+          description: The Tenant Catalog product received.
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: Cost per stocking unit excluding VAT. Zero only for free goods.
+    CreateGoodsReceiptRequest:
+      type: object
+      additionalProperties: false
+      required: [supplierId, businessDate, lines]
+      properties:
+        supplierId:
+          type: string
+          format: uuid
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        supplierDeliveryNote:
+          type: string
+          maxLength: 140
+          description: The supplier's delivery note number, when there is one.
+        note:
+          $ref: "#/components/schemas/Note"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CreateGoodsReceiptLine"
+    GoodsReceiptLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, tenantProductRef, productName, quantity, stockingUnit, unitCost, lineCost, returnedQuantity]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+          description: Stable line id; a return names it.
+        tenantProductRef:
+          type: string
+          format: uuid
+        productName:
+          type: string
+          description: The product name frozen at receipt.
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        lineCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: "`quantity` × `unitCost`, rounded to the currency's precision."
+        returnedQuantity:
+          type: string
+          pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: What returns to the supplier have taken back from this line so far.
+    GoodsReceipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, storeId, supplierId, supplierName, businessDate, recordedAt, currencyCode, lines, totalCost, billing, posting]
+      properties:
+        receiptId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        supplierId:
+          type: string
+          format: uuid
+        supplierName:
+          type: string
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        recordedAt:
+          type: string
+          format: date-time
+          description: Server clock of the record.
+        supplierDeliveryNote:
+          type: [string, "null"]
+        note:
+          type: [string, "null"]
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/GoodsReceiptLine"
+        totalCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        billing:
+          $ref: "#/components/schemas/ReceiptBillingState"
+        invoiceId:
+          type: [string, "null"]
+          format: uuid
+          description: The supplier invoice that bills this receipt, once billed.
+        posting:
+          $ref: "#/components/schemas/PostingState"
+    GoodsReceiptPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoodsReceipt"
+        nextPageToken:
+          type: string
+
+    # --- supplier invoices --------------------------------------------------
+    InvoicePaymentState:
+      type: string
+      enum: [unpaid, partly_paid, paid]
+      description: From the recorded supplier payments allocated to the invoice.
+    CreateSupplierInvoiceRequest:
+      oneOf:
+        - $ref: "#/components/schemas/CreateReceiptsInvoiceRequest"
+        - $ref: "#/components/schemas/CreateDirectInvoiceRequest"
+      discriminator:
+        propertyName: basis
+        mapping:
+          receipts: "#/components/schemas/CreateReceiptsInvoiceRequest"
+          direct: "#/components/schemas/CreateDirectInvoiceRequest"
+    CreateReceiptsInvoiceRequest:
+      type: object
+      additionalProperties: false
+      required: [basis, supplierId, supplierInvoiceNumber, invoiceDate, dueDate, vatApplies, supplierTotal, receiptIds]
+      description: Bills earlier goods receipts of the same supplier, at their received cost.
+      properties:
+        basis:
+          type: string
+          const: receipts
+        supplierId:
+          type: string
+          format: uuid
+        supplierInvoiceNumber:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The number printed on the supplier's invoice; unique per supplier.
+        invoiceDate:
+          $ref: "#/components/schemas/BusinessDate"
+        dueDate:
+          type: string
+          format: date
+          description: Not before `invoiceDate`.
+        vatApplies:
+          type: boolean
+          description: True when the supplier charges VAT on this invoice.
+        supplierTotal:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: The total printed on the supplier's invoice, VAT included.
+        receiptIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        note:
+          $ref: "#/components/schemas/Note"
+    CreateDirectInvoiceRequest:
+      type: object
+      additionalProperties: false
+      required: [basis, supplierId, supplierInvoiceNumber, invoiceDate, dueDate, vatApplies, supplierTotal, storeId, lines]
+      description: Receives and bills in one document, at one store.
+      properties:
+        basis:
+          type: string
+          const: direct
+        supplierId:
+          type: string
+          format: uuid
+        supplierInvoiceNumber:
+          type: string
+          minLength: 1
+          maxLength: 140
+        invoiceDate:
+          $ref: "#/components/schemas/BusinessDate"
+        dueDate:
+          type: string
+          format: date
+        vatApplies:
+          type: boolean
+        supplierTotal:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        storeId:
+          type: string
+          format: uuid
+          description: The store that receives the goods (in the caller's scope).
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CreateGoodsReceiptLine"
+        note:
+          $ref: "#/components/schemas/Note"
+    SupplierInvoiceLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, tenantProductRef, productName, quantity, stockingUnit, unitCost, lineCost]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+        receiptId:
+          type: [string, "null"]
+          format: uuid
+          description: The billed receipt, for a `receipts` invoice.
+        receiptLineRef:
+          type: [string, "null"]
+          format: uuid
+          description: The billed receipt line, for a `receipts` invoice.
+        tenantProductRef:
+          type: string
+          format: uuid
+        productName:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        lineCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+    SupplierInvoice:
+      type: object
+      additionalProperties: false
+      required: [invoiceId, basis, supplierId, supplierName, supplierInvoiceNumber, invoiceDate, dueDate, recordedAt, currencyCode, vatApplies, netAmount, supplierTotal, lines, paidAmount, outstandingAmount, payment, posting]
+      properties:
+        invoiceId:
+          type: string
+          format: uuid
+        basis:
+          type: string
+          enum: [receipts, direct]
+        supplierId:
+          type: string
+          format: uuid
+        supplierName:
+          type: string
+        supplierInvoiceNumber:
+          type: string
+        invoiceDate:
+          $ref: "#/components/schemas/BusinessDate"
+        dueDate:
+          type: string
+          format: date
+        recordedAt:
+          type: string
+          format: date-time
+        storeId:
+          type: [string, "null"]
+          format: uuid
+          description: The receiving store of a `direct` invoice.
+        receiptIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: The billed receipts of a `receipts` invoice (empty for `direct`).
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        vatApplies:
+          type: boolean
+        netAmount:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: Sum of `lineCost`, excluding VAT.
+        vatAmount:
+          type: [string, "null"]
+          pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
+          description: The Input VAT ERPNext computed, once the invoice is posted; null before.
+        supplierTotal:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SupplierInvoiceLine"
+        paidAmount:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        outstandingAmount:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        payment:
+          $ref: "#/components/schemas/InvoicePaymentState"
+        note:
+          type: [string, "null"]
+        posting:
+          $ref: "#/components/schemas/PostingState"
+    SupplierInvoicePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierInvoice"
+        nextPageToken:
+          type: string
+
+    # --- supplier payments --------------------------------------------------
+    PaymentAllocation:
+      type: object
+      additionalProperties: false
+      required: [invoiceId, amount]
+      properties:
+        invoiceId:
+          type: string
+          format: uuid
+        amount:
+          $ref: "#/components/schemas/PositiveAmount"
+    CreateSupplierPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [supplierId, businessDate, method, amount, allocations]
+      properties:
+        supplierId:
+          type: string
+          format: uuid
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        method:
+          type: string
+          enum: [cash, bank_transfer]
+          description: >
+            `cash` pays from a store's cash (`storeId` required); `bank_transfer`
+            pays from the company's default bank account (no `storeId`).
+        storeId:
+          type: string
+          format: uuid
+          description: The paying store, required for `cash` and refused for `bank_transfer` (400).
+        amount:
+          $ref: "#/components/schemas/PositiveAmount"
+        reference:
+          type: string
+          maxLength: 140
+          description: A bank transfer or receipt reference.
+        allocations:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/PaymentAllocation"
+          description: The invoices paid, unique; the amounts sum exactly to `amount`.
+        note:
+          $ref: "#/components/schemas/Note"
+    SupplierPayment:
+      type: object
+      additionalProperties: false
+      required: [paymentId, supplierId, supplierName, businessDate, recordedAt, method, currencyCode, amount, allocations, posting]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        supplierId:
+          type: string
+          format: uuid
+        supplierName:
+          type: string
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        recordedAt:
+          type: string
+          format: date-time
+        method:
+          type: string
+          enum: [cash, bank_transfer]
+        storeId:
+          type: [string, "null"]
+          format: uuid
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        amount:
+          $ref: "#/components/schemas/PositiveAmount"
+        reference:
+          type: [string, "null"]
+        allocations:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/PaymentAllocation"
+        note:
+          type: [string, "null"]
+        posting:
+          $ref: "#/components/schemas/PostingState"
+    SupplierPaymentPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierPayment"
+        nextPageToken:
+          type: string
+
+    # --- returns to a supplier ----------------------------------------------
+    CreateSupplierReturnLine:
+      type: object
+      additionalProperties: false
+      required: [receiptLineRef, quantity]
+      properties:
+        receiptLineRef:
+          type: string
+          format: uuid
+          description: A line of the named receipt; each at most once.
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+    CreateSupplierReturnRequest:
+      type: object
+      additionalProperties: false
+      required: [receiptId, businessDate, reason, lines]
+      properties:
+        receiptId:
+          type: string
+          format: uuid
+          description: The posted goods receipt of this store the goods came in on.
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        reason:
+          type: string
+          enum: [damaged, expired, wrong_item, excess, recall, other]
+        note:
+          $ref: "#/components/schemas/Note"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CreateSupplierReturnLine"
+    SupplierReturnLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, receiptLineRef, tenantProductRef, productName, quantity, stockingUnit, unitCost, lineCost]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+        receiptLineRef:
+          type: string
+          format: uuid
+        tenantProductRef:
+          type: string
+          format: uuid
+        productName:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/PositiveQuantity"
+        stockingUnit:
+          $ref: "#/components/schemas/StockingUnit"
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+          description: The receipt line's cost; the goods leave at it.
+        lineCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+    SupplierReturn:
+      type: object
+      additionalProperties: false
+      required: [returnId, storeId, receiptId, supplierId, supplierName, businessDate, recordedAt, reason, currencyCode, lines, totalCost, posting]
+      properties:
+        returnId:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        receiptId:
+          type: string
+          format: uuid
+        invoiceId:
+          type: [string, "null"]
+          format: uuid
+          description: The supplier invoice the debit note goes against, when the receipt was billed.
+        supplierId:
+          type: string
+          format: uuid
+        supplierName:
+          type: string
+        businessDate:
+          $ref: "#/components/schemas/BusinessDate"
+        recordedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          enum: [damaged, expired, wrong_item, excess, recall, other]
+        note:
+          type: [string, "null"]
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/SupplierReturnLine"
+        totalCost:
+          $ref: "#/components/schemas/NonNegativeAmount"
+        posting:
+          $ref: "#/components/schemas/PostingState"
+    SupplierReturnPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SupplierReturn"
+        nextPageToken:
+          type: string
+
+    # --- errors -------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Refusals for another tenant, another store
+        scope, an unknown ref or a missing role are non-disclosing (§II,
+        §XII) and never name the cause.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: >
+                Stable machine-readable error code. On this surface:
+                validation_error | origin_rejected | not_found |
+                idempotency_key_conflict | idempotency_key_required |
+                idempotency_key_malformed | supplier_name_taken |
+                version_conflict | duplicate_supplier_invoice |
+                supplier_inactive | item_not_mapped | vat_not_registered |
+                total_mismatch | receipt_not_billable | invoice_not_payable |
+                over_allocated | return_exceeds_received | receipt_not_posted |
+                closed_period | rate_limited | system_failure (plus the
+                generic 401 refusal).
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      description: The shared `IdempotencyInterceptor`'s 425 body.
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): an unknown key (including `tenant_id`), a
+        missing required field, a malformed ref, a quantity or amount that is
+        not an exact decimal, a unit other than the product's stocking unit,
+        `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer`
+        payment or none on a `cash` one, allocations that repeat an invoice
+        or do not sum to `amount`, a return that names a receipt line twice,
+        a `pageSize` outside its bounds or a foreign `pageToken`. Also the
+        `IdempotencyInterceptor`'s `idempotency_key_required` /
+        `idempotency_key_malformed`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a
+        non-cookie credential without a valid session cookie.
+        Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: >
+        403 `origin_rejected` (RT-430): a cookie-authenticated write whose
+        `Origin` is missing or not allowed. The only 403 on this surface.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a caller without
+        the operation's role; a `store_manager` outside its store scope; a
+        session platform admin; an unknown supplier, store, receipt, invoice
+        or product ref, or one of another tenant. Decided before any read or
+        write.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        409: `idempotency_key_conflict` (the same `Idempotency-Key` with a
+        different body), `supplier_name_taken`, `version_conflict` or
+        `duplicate_supplier_invoice`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: >
+        422, a business rule refused the record and nothing is written:
+        `supplier_inactive`; `item_not_mapped` (a product without an ERPNext
+        Item); `vat_not_registered` (`vatApplies` while the tenant's VAT
+        switch is off); `total_mismatch` (`supplierTotal` is not the net
+        amount plus 14% VAT when VAT applies, within 0.01 per line);
+        `receipt_not_billable` (a receipt that is billed, of another
+        supplier or not posted); `invoice_not_payable` (an invoice of another
+        supplier or not posted); `over_allocated`; `receipt_not_posted` and
+        `return_exceeds_received` (returns); `closed_period` (a business date
+        in a closed accounting period).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: a request with the same
+        `Idempotency-Key` is still being processed. Retry after
+        `Retry-After` seconds with the same key and body.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: >
+        system_failure (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`. A 429 is not a 401: it never means the session ended.
+        The console limit is server-configured and may not be enforced, so a
+        client must handle a 429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
