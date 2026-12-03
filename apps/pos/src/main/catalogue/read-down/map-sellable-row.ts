@@ -177,9 +177,14 @@ export function mapSellableRow(row: SellableCatalogRow): MapResult {
 
   // RT-454 S1: Tracking Profile. An unknown mode is a malformed row (FR-9), never guessed:
   // treating it as untracked could sell a tracked product without a lot.
-  // Only an ABSENT `tracking` means untracked; a present but malformed one (missing or
-  // non-string mode, non-boolean `expiry_required`) is rejected, never defaulted.
+  // Only an ABSENT `tracking` means untracked; a present but malformed one (null or a
+  // non-object, a missing or non-string mode, non-boolean `expiry_required`) is rejected,
+  // never defaulted. The type says object-or-absent, but the wire row is untrusted JSON.
   const tracking = row.tracking;
+  const rawTracking: unknown = tracking;
+  if (rawTracking !== undefined && (typeof rawTracking !== 'object' || rawTracking === null)) {
+    return { ok: false, reason: 'tracking_profile_invalid' };
+  }
   const trackingMode: unknown = tracking === undefined ? 'none' : tracking.mode;
   if (!isTrackingMode(trackingMode)) {
     return { ok: false, reason: `tracking_mode_unknown: mode=${JSON.stringify(trackingMode)}` };

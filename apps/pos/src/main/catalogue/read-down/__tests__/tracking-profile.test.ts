@@ -73,6 +73,16 @@ describe('mapSellableRow — Tracking Profile', () => {
     expect(r.ok).toBe(false);
   });
 
+  it.each([
+    { name: 'a null profile', tracking: null },
+    { name: 'a string profile', tracking: 'batch' },
+  ])('rejects $name as a malformed row instead of throwing', ({ tracking }) => {
+    const r = mapSellableRow(
+      row({ tracking: tracking as unknown as NonNullable<SellableCatalogRow['tracking']> }),
+    );
+    expect(r).toEqual({ ok: false, reason: 'tracking_profile_invalid' });
+  });
+
   it('rejects a non-boolean expiry_required instead of defaulting it', () => {
     const tracking = {
       mode: 'batch',
