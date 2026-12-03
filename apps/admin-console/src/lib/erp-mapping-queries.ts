@@ -12,6 +12,9 @@
  *   - Warehouses: `tenantAdminListErpnextWarehouseMappings`,
  *     `tenantAdminSetErpnextWarehouseMapping`,
  *     `tenantAdminRetireErpnextWarehouseMapping`.
+ *   - Transit warehouse (RT-1574, RT-1648): `tenantAdminGetErpnextTransitWarehouseMapping`,
+ *     `tenantAdminSetErpnextTransitWarehouseMapping`,
+ *     `tenantAdminRetireErpnextTransitWarehouseMapping`.
  *
  * Every call goes to Backend-Core; nothing reaches ERPNext or the Connector.
  * Same `{ status, data?, error? }` shape as the other wrappers, plus the
@@ -33,6 +36,9 @@ export type ItemMappingState = ErpnextItemMapping["state"];
 export type SuggestItemMappingRequest = ItemSchemas["SuggestErpnextItemMappingRequest"];
 export type ErpnextWarehouseMapping = WarehouseSchemas["ErpnextWarehouseMapping"];
 export type SetWarehouseMappingRequest = WarehouseSchemas["SetErpnextWarehouseMappingRequest"];
+export type ErpnextTransitWarehouseMapping = WarehouseSchemas["ErpnextTransitWarehouseMapping"];
+export type ErpnextTransitWarehouseMappingState =
+  WarehouseSchemas["ErpnextTransitWarehouseMappingState"];
 
 /** What every wrapper returns. `retryAfter` is the 429 wait in seconds, when sent. */
 export interface MappingResult<P> {
@@ -127,6 +133,35 @@ export async function tenantAdminSetErpnextWarehouseMapping(body: SetWarehouseMa
 export async function tenantAdminRetireErpnextWarehouseMapping(id: string, version: number) {
   const { data, error, response } = await apiClient.POST(
     "/api/v1/catalog/erpnext-warehouse-mappings/{id}/retire",
+    { params: { path: { id } }, body: { version } },
+  );
+  return withRetryAfter(response.status, data, error, response);
+}
+
+// --- Transit warehouse (RT-1574, RT-1648) ---------------------------------------------
+
+/** GET /api/v1/catalog/erpnext-transit-warehouse-mapping: the active transit mapping, or null. */
+export async function tenantAdminGetErpnextTransitWarehouseMapping() {
+  const { data, error, response } = await apiClient.GET(
+    "/api/v1/catalog/erpnext-transit-warehouse-mapping",
+    {},
+  );
+  return withRetryAfter(response.status, data, error, response);
+}
+
+/** POST /api/v1/catalog/erpnext-transit-warehouse-mapping: the tenant's goods-in-transit Warehouse. */
+export async function tenantAdminSetErpnextTransitWarehouseMapping(erpnextWarehouseRef: string) {
+  const { data, error, response } = await apiClient.POST(
+    "/api/v1/catalog/erpnext-transit-warehouse-mapping",
+    { body: { erpnext_warehouse_ref: erpnextWarehouseRef } },
+  );
+  return withRetryAfter(response.status, data, error, response);
+}
+
+/** POST /api/v1/catalog/erpnext-transit-warehouse-mapping/{id}/retire with the observed version. */
+export async function tenantAdminRetireErpnextTransitWarehouseMapping(id: string, version: number) {
+  const { data, error, response } = await apiClient.POST(
+    "/api/v1/catalog/erpnext-transit-warehouse-mapping/{id}/retire",
     { params: { path: { id } }, body: { version } },
   );
   return withRetryAfter(response.status, data, error, response);

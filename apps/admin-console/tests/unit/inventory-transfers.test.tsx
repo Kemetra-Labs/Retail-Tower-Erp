@@ -517,6 +517,9 @@ describe("shipment transfers switch (RT-1550 follow-up)", () => {
     const unmet = screen.getByTestId("transfers-activation-unmet");
     expect(unmet.textContent).toContain("No in-transit ERP warehouse is mapped.");
     expect(unmet.textContent).toContain("transit_warehouse_unmapped");
+    // RT-1648: the transit item links to the page that sets the mapping.
+    const link = within(unmet).getByRole("link", { name: "Open the ERP warehouse mappings" });
+    expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
   });
 
   test("switching on sends enabled true and shows what the server says next", async () => {

@@ -17,6 +17,7 @@ import {
 } from "@/lib/inventory-queries";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 import { ReadError } from "../parts";
 import { type InventoryScope, useInventoryRead } from "../useInventory";
 import { type SwitchOutcome, boundaryKey, classifySwitch } from "./transfersActivationLogic";
@@ -83,6 +84,14 @@ function SwitchBody({
             {unmet.map((u) => (
               <li key={u.code}>
                 {t(boundaryKey(u.code))} <bdi dir="ltr">({u.code})</bdi>
+                {u.code === "transit_warehouse_unmapped" ? (
+                  <>
+                    {" "}
+                    <Link to="/erp-connection/mappings">
+                      {t("transfers.activation.mapTransit")}
+                    </Link>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>

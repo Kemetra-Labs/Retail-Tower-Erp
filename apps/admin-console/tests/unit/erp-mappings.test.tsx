@@ -12,6 +12,9 @@ const api = vi.hoisted(() => ({
   tenantAdminListErpnextWarehouseMappings: vi.fn(),
   tenantAdminSetErpnextWarehouseMapping: vi.fn(),
   tenantAdminRetireErpnextWarehouseMapping: vi.fn(),
+  tenantAdminGetErpnextTransitWarehouseMapping: vi.fn(),
+  tenantAdminSetErpnextTransitWarehouseMapping: vi.fn(),
+  tenantAdminRetireErpnextTransitWarehouseMapping: vi.fn(),
 }));
 vi.mock("@/lib/erp-mapping-queries", () =>
   Object.fromEntries(
@@ -141,6 +144,7 @@ beforeEach(() => {
   });
   api.tenantAdminListErpnextItemMappings.mockResolvedValue(ok({ items: [itemRow()] }));
   api.tenantAdminListErpnextWarehouseMappings.mockResolvedValue(ok({ items: [whRow()] }));
+  api.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(ok({ mapping: null }));
 });
 
 describe("gate and reads", () => {

@@ -10,14 +10,18 @@
  */
 import {
   type ErpnextItemMapping,
+  type ErpnextTransitWarehouseMapping,
   type ErpnextWarehouseMapping,
   type ItemMappingState,
   type MappingResult,
   tenantAdminConfirmErpnextItemMapping,
+  tenantAdminGetErpnextTransitWarehouseMapping,
   tenantAdminListErpnextItemMappings,
   tenantAdminListErpnextWarehouseMappings,
   tenantAdminRetireErpnextItemMapping,
+  tenantAdminRetireErpnextTransitWarehouseMapping,
   tenantAdminRetireErpnextWarehouseMapping,
+  tenantAdminSetErpnextTransitWarehouseMapping,
   tenantAdminSetErpnextWarehouseMapping,
   tenantAdminSuggestErpnextItemMapping,
 } from "@/lib/erp-mapping-queries";
@@ -34,6 +38,7 @@ export const mappingQueryKeys = {
   items: (tenantId: string | null, state: ItemMappingState | "") =>
     ["erp-mappings", tenantId, "items", state] as const,
   warehouses: (tenantId: string | null) => ["erp-mappings", tenantId, "warehouses"] as const,
+  transit: (tenantId: string | null) => ["erp-mappings", tenantId, "transit"] as const,
 };
 
 class MappingFetchError extends Error {
@@ -220,6 +225,10 @@ function useMappingMutation<V, P>(
     onSuccess: (outcome) => {
       if (outcome.ok || shouldRefreshAfter(outcome.failure)) {
         void qc.invalidateQueries({ queryKey: mappingQueryKeys.all(tenantId) });
+        // A transit change moves the shipment-transfers readiness (RT-1648): read it again.
+        if (op === "setTransit" || op === "retireTransit") {
+          void qc.invalidateQueries({ queryKey: ["inventory"] });
+        }
       }
     },
   });
@@ -273,5 +282,51 @@ export function useSetWarehouseMapping(tenantId: string | null) {
 export function useRetireWarehouseMapping(tenantId: string | null) {
   return useMappingMutation(tenantId, "retireWarehouse", (target: VersionedTarget) =>
     tenantAdminRetireErpnextWarehouseMapping(target.id, target.version),
+  );
+}
+
+// --- Transit warehouse (RT-1574, RT-1648) ------------------------------------------------
+
+export interface TransitView {
+  /** The active transit mapping; null when the tenant has none; undefined until read. */
+  mapping: ErpnextTransitWarehouseMapping | null | undefined;
+  isLoading: boolean;
+  /** A failure with nothing loaded. */
+  failure?: MappingFailure;
+  /** A re-read failed while the earlier answer stays on screen. */
+  staleFailure?: MappingFailure;
+  asOf?: number;
+  retry: () => void;
+}
+
+export function useTransitWarehouseMapping(tenantId: string | null): TransitView {
+  const active = Boolean(tenantId);
+  const result = useQuery({
+    queryKey: mappingQueryKeys.transit(tenantId),
+    enabled: active,
+    queryFn: () => read("readTransit", tenantAdminGetErpnextTransitWarehouseMapping),
+    retry: false,
+  });
+  const failure = failureOf(result.error);
+  const hasData = result.data !== undefined;
+  return {
+    mapping: hasData ? result.data.mapping : undefined,
+    isLoading: active && result.isLoading,
+    failure: hasData ? undefined : failure,
+    staleFailure: hasData ? failure : undefined,
+    asOf: hasData ? result.dataUpdatedAt : undefined,
+    retry: () => void result.refetch(),
+  };
+}
+
+export function useSetTransitWarehouseMapping(tenantId: string | null) {
+  return useMappingMutation(tenantId, "setTransit", (ref: string) =>
+    tenantAdminSetErpnextTransitWarehouseMapping(ref),
+  );
+}
+
+export function useRetireTransitWarehouseMapping(tenantId: string | null) {
+  return useMappingMutation(tenantId, "retireTransit", (target: VersionedTarget) =>
+    tenantAdminRetireErpnextTransitWarehouseMapping(target.id, target.version),
   );
 }

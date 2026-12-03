@@ -4,7 +4,7 @@ import { NoAccess } from "@/auth/NoAccess";
  * the ERP connection area (`/erp-connection/mappings`, spec 016). Two panels
  * over Backend-Core only: item mappings (review queue, confirm, retire, and a
  * replacement suggestion for a product just retired) and warehouse mappings
- * (set, retire).
+ * (set, retire), and the tenant's transit warehouse (RT-1648).
  *
  * Gate first: any other role gets the existing NoAccess state and nothing is
  * requested. The server stays the authority (a wrong role is its 404); the gate
@@ -20,6 +20,7 @@ import { useSignOut } from "@/shell/useSignOut";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { Link } from "react-router";
 import { ItemMappings } from "./ItemMappings";
+import { TransitWarehouseMapping } from "./TransitWarehouseMapping";
 import { type StoreOptions, WarehouseMappings } from "./WarehouseMappings";
 import { canManageMappings } from "./mappingLogic";
 import "../shell/surface.css";
@@ -61,6 +62,7 @@ function MappingsContent({
       />
       <ItemMappings tenantId={tenantId} />
       <WarehouseMappings tenantId={tenantId} options={stores} />
+      <TransitWarehouseMapping tenantId={tenantId} />
     </div>
   );
 }

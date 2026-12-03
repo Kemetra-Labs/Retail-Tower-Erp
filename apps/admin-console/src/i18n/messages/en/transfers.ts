@@ -268,6 +268,7 @@ export const transfers: MessagesOf<typeof ar> = {
     "The ERP back-dated stock role has no fresh verification from the Connector.",
   "transfers.activation.unmet.transit_warehouse_unmapped":
     "No in-transit ERP warehouse is mapped. Map one in the ERP warehouse mappings.",
+  "transfers.activation.mapTransit": "Open the ERP warehouse mappings",
   "transfers.activation.unmet.unknown": "A readiness item is not proven.",
   "transfers.activation.turnOn": "Switch on stock transfers",
   "transfers.activation.turnOff": "Switch off stock transfers",
