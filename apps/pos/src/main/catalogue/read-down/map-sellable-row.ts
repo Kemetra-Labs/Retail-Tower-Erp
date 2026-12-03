@@ -40,6 +40,20 @@ export interface SellableCatalogRow {
   active: boolean;
   /** Opaque per-row provenance token (carried into `row_version`). */
   row_cursor: string;
+  /**
+   * RT-454 S1 (RT-450, G7-1): the product's Tracking Profile from the Tenant Catalog. Absent
+   * means untracked. Never inferred from an ERPNext flag.
+   */
+  tracking?: { mode: string; expiry_required: boolean };
+}
+
+/** The Tracking Profile modes the till understands (catalog/read-down.yaml `SellableRowTracking`). */
+export type TrackingMode = 'none' | 'batch' | 'serial';
+const TRACKING_MODES: ReadonlySet<unknown> = new Set<TrackingMode>(['none', 'batch', 'serial']);
+
+/** True when `mode` is one of the Tracking Profile modes the till understands. */
+export function isTrackingMode(mode: unknown): mode is TrackingMode {
+  return TRACKING_MODES.has(mode);
 }
 
 /**
@@ -60,6 +74,10 @@ export interface MappedProduct {
   active: 0 | 1;
   controlled_substance: 0 | 1;
   prescription_required: 0 | 1;
+  /** RT-454 S1: Tracking Profile mode; `none` when the row carries no `tracking`. */
+  tracking_mode: TrackingMode;
+  /** RT-454 S1: 1 only with `batch` and `expiry_required: true`. */
+  expiry_required: 0 | 1;
   row_version: string;
   created_at: string;
   updated_at: string;
@@ -157,6 +175,26 @@ export function mapSellableRow(row: SellableCatalogRow): MapResult {
     };
   }
 
+  // RT-454 S1: Tracking Profile. An unknown mode is a malformed row (FR-9), never guessed:
+  // treating it as untracked could sell a tracked product without a lot.
+  // Only an ABSENT `tracking` means untracked; a present but malformed one (null or a
+  // non-object, a missing or non-string mode, non-boolean `expiry_required`) is rejected,
+  // never defaulted. The type says object-or-absent, but the wire row is untrusted JSON.
+  const tracking = row.tracking;
+  const rawTracking: unknown = tracking;
+  if (rawTracking !== undefined && (typeof rawTracking !== 'object' || rawTracking === null)) {
+    return { ok: false, reason: 'tracking_profile_invalid' };
+  }
+  const trackingMode: unknown = tracking === undefined ? 'none' : tracking.mode;
+  if (!isTrackingMode(trackingMode)) {
+    return { ok: false, reason: `tracking_mode_unknown: mode=${JSON.stringify(trackingMode)}` };
+  }
+  if (tracking !== undefined && typeof tracking.expiry_required !== 'boolean') {
+    return { ok: false, reason: 'tracking_expiry_required_invalid' };
+  }
+  const expiryRequired: 0 | 1 =
+    trackingMode === 'batch' && tracking?.expiry_required === true ? 1 : 0;
+
   const aliases = row.aliases ?? [];
 
   // D-NAME: single name → name_ar; name_en := null (no English name in v1).
@@ -172,6 +210,8 @@ export function mapSellableRow(row: SellableCatalogRow): MapResult {
     active: row.active ? 1 : 0,
     controlled_substance: 0, // not in backend v1 — defaults
     prescription_required: 0, // not in backend v1
+    tracking_mode: trackingMode,
+    expiry_required: expiryRequired,
     row_version: row.row_cursor, // opaque provenance token
     created_at: row.row_cursor, // no backend timestamps in v1; carry the cursor as provenance
     updated_at: row.row_cursor,

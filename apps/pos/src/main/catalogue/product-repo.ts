@@ -29,6 +29,7 @@
 import type { DatabaseHandle } from '../db/client.js';
 import type { ProductSnapshotDisplay } from '../../shared/catalogue/product-snapshot.js';
 import { normalize } from './normalize.js';
+import { isTrackingMode, type TrackingMode } from './read-down/map-sellable-row.js';
 import { buildSearchParams, buildSearchSql, SEARCH_CAP } from './search.js';
 
 // ── Narrow better-sqlite3 statement surfaces (no native binding at test time) ──
@@ -87,6 +88,15 @@ export interface ProductAwarenessFlags {
   readonly prescription_required: boolean;
 }
 
+/**
+ * RT-454 S1 — a product's Tracking Profile as the catalogue read-down stored it
+ * (`SellableCatalogRow.tracking`; absent = `none`).
+ */
+interface ProductTrackingProfile {
+  readonly mode: TrackingMode;
+  readonly expiry_required: boolean;
+}
+
 /** The resolve read result. `unavailable` is the repo's infra signal (FR-24). */
 export type ProductResolveResult =
   | { kind: 'found'; product: SeamProductRow }
@@ -120,6 +130,13 @@ export interface ProductRepo {
    * there is no such product or the read model is missing / unreadable.
    */
   awarenessFlags(tenantId: string, productId: string): ProductAwarenessFlags | null;
+  /**
+   * RT-454 S1 — the Tracking Profile of a product by its `product_id`, WITHOUT the
+   * active filter. Tenant-scoped in SQL (P17). `null` when there is no such product
+   * or the read model is missing / unreadable; a caller that must not sell a tracked
+   * product blindly treats `null` as unknown, never as `none`.
+   */
+  trackingProfile(tenantId: string, productId: string): ProductTrackingProfile | null;
   /**
    * 010 — tenant-scoped live product count (P17), for the freshness surface's
    * `is_empty` discriminator (FR-16b / SC-10). Returns 0 on a missing/unreadable
@@ -255,6 +272,24 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
     }
   }
 
+  function trackingProfile(tenantId: string, productId: string): ProductTrackingProfile | null {
+    try {
+      const stmt = db.prepare(`
+        SELECT p.tracking_mode, p.expiry_required
+        FROM products p
+        WHERE p.tenant_id = ? AND p.product_id = ?
+      `) as PrepareGet<{ tracking_mode: string; expiry_required: number }>;
+      const row = stmt.get(tenantId, productId);
+      if (row === undefined) return null;
+      const mode = row.tracking_mode;
+      if (!isTrackingMode(mode)) return null;
+      return { mode, expiry_required: row.expiry_required === 1 };
+    } catch {
+      // Missing table / unreadable handle → unknown, never throw across the boundary.
+      return null;
+    }
+  }
+
   function countByTenant(tenantId: string): number {
     try {
       const stmt = db.prepare(
@@ -286,6 +321,7 @@ export function createProductRepo(db: DatabaseHandle): ProductRepo {
     search,
     resolveForSeam,
     awarenessFlags,
+    trackingProfile,
     countByTenant,
     countBarcodesByTenant,
   };

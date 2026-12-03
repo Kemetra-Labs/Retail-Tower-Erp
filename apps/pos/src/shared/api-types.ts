@@ -1059,6 +1059,284 @@ export namespace CatalogReadDown {
     }
 }
 
+/** Generated from contracts/backend-core/openapi/inventory/inventory-safety-feed.yaml. */
+export namespace InventoryInventorySafetyFeed {
+    export interface paths {
+        "/api/pos/v1/inventory-safety/deltas": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Get the holds changed after a safety revision.
+             * @description The current state of every hold touched by a revision step after `since`, at most `limit` revision steps per call, in revision order. A hold placement or release names its hold; a recall names every hold it placed; an expiry correction names the active holds of the corrected identity (with the new `expiry_date`); a tracking-profile change names none. Each touched hold is answered once: as an upsert while it is active, as a removal once released. `revision` is the revision to send as the next `since`; on the last call (`has_more: false`) it is the tenant's current revision. `since` above the current revision is 409 `snapshot_required`.
+             */
+            get: operations["posGetInventorySafetyDeltas"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/pos/v1/inventory-safety/snapshot": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Get the tenant's active tracking holds at one safety revision.
+             * @description Every active tracking hold of the device's tenant (H5), ordered by `hold_id`, cursor-paginated via `next_page_token`. Every page answers the `revision` read with the first page. Continue with `posGetInventorySafetyDeltas` from that `revision`. Scope comes from the device row only; a supplied `branch_id` that is not the device's store is a non-disclosing 404, and so is a page token that is malformed or was issued to another device scope.
+             */
+            get: operations["posGetInventorySafetySnapshot"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description Canonical error envelope (`auth.openapi.yaml`). Out-of-scope refusals are non-disclosing; they never name the cause. A 400 may carry `details` (the failed query checks). */
+            Error: {
+                error: {
+                    /** @description Closed set on this surface: validation_error | unauthorized | not_found | snapshot_required | internal_error. */
+                    code: string;
+                    /** @description Validation detail of a 400 only. */
+                    details?: unknown;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                };
+            };
+            /**
+             * Format: int64
+             * @description The tenant's Inventory Safety Revision (G7-7). 0 until the tenant's first safety change.
+             */
+            FeedRevision: number;
+            InventorySafetyDeltaPage: {
+                from_revision: components["schemas"]["FeedRevision"];
+                /** @description True when more revision steps follow `revision`; call again with `since` = `revision`. */
+                has_more: boolean;
+                removals: components["schemas"]["SafetyHoldRemoval"][];
+                revision: components["schemas"]["FeedRevision"];
+                safety_ttl_seconds: components["schemas"]["SafetyTtlSeconds"];
+                /**
+                 * Format: date-time
+                 * @description The server time of this answer.
+                 */
+                served_at: string;
+                tracked_selling_enabled?: components["schemas"]["TrackedSellingEnabled"];
+                upserts: components["schemas"]["SafetyHold"][];
+            };
+            InventorySafetySnapshotPage: {
+                holds: components["schemas"]["SafetyHold"][];
+                /** @description The next page's token; null on the last page. */
+                next_page_token: string | null;
+                revision: components["schemas"]["FeedRevision"];
+                safety_ttl_seconds: components["schemas"]["SafetyTtlSeconds"];
+                /**
+                 * Format: date-time
+                 * @description The server time of this answer.
+                 */
+                served_at: string;
+                tracked_selling_enabled?: components["schemas"]["TrackedSellingEnabled"];
+            };
+            /** @description An active Tracking Hold. While it is listed, the identity is not sellable. */
+            SafetyHold: {
+                /**
+                 * Format: date
+                 * @description The identity's current expiry date (sellable through it, inclusive; G7-5).
+                 */
+                expiry_date: string | null;
+                /** Format: uuid */
+                hold_id: string;
+                /** @description The lot or serial number exactly as printed; matched exactly, never fuzzily. */
+                identity_code: string;
+                /** @enum {string} */
+                identity_kind: "batch" | "serial";
+                /** @enum {string} */
+                kind: "quality_hold" | "recall_hold";
+                /** Format: date-time */
+                placed_at: string;
+                /**
+                 * Format: uuid
+                 * @description The held identity's product; the catalogue read-down's `product_id`.
+                 */
+                product_id: string;
+                /** @description The hold's machine reason code. */
+                reason_code: string;
+                /**
+                 * Format: uuid
+                 * @description The recall that placed a `recall_hold`; null for a `quality_hold`.
+                 */
+                recall_id: string | null;
+                /** Format: uuid */
+                tracking_identity_id: string;
+            };
+            /** @description A hold that is no longer active (released). Drop it by `hold_id`. */
+            SafetyHoldRemoval: {
+                /** Format: uuid */
+                hold_id: string;
+                /** Format: uuid */
+                tracking_identity_id: string;
+            };
+            /** @description The tenant's effective Safety TTL in seconds (H8): the configured value, or 900 when unset. The maximum age of the till's last successful sync from this feed before its safety data is stale. */
+            SafetyTtlSeconds: number;
+            /** @description RT-451 S2 (OD-T6): whether tracked selling is in effect for the tenant: the deployment gate `POS_TRACKED_SELLING_ENABLED` is on and the tenant has switched it on. Absent until the RT-451 S2 runtime emits it; a till treats absence as false. */
+            TrackedSellingEnabled: boolean;
+        };
+        responses: {
+            /** @description 404 `not_found`: a `branch_id` that is not the device's store, or a malformed or foreign `page_token`. Indistinguishable from an absent scope (non-disclosing). */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `snapshot_required`: `since` is above the tenant's current revision (a till ahead of the server, for example after a database restore before any new safety change). Re-baseline with `posGetInventorySafetySnapshot`. */
+            SnapshotRequired: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 500 `internal_error`: an unexpected server error. The cause is recorded server-side under `request_id`. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401 `unauthorized`. A missing, invalid or revoked device token, or a non-device credential (non-disclosing). Also a device with no resolved store (message `store_context_required`). */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400 `validation_error`: a malformed `branch_id`, `since` or `limit`. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description The device's store (POS wire term for `store_id`). When supplied it must equal the device's store; a mismatch is a non-disclosing 404. Callers SHOULD send it to catch branch drift early. */
+            BranchId: string;
+            /** @description Snapshot: the maximum holds per page. Deltas: the maximum revision steps per call (a recall step may name up to 100 holds). */
+            Limit: number;
+            /** @description The previous snapshot page's `next_page_token`. Opaque: clients MUST NOT decode or construct it. It is bound to the device's scope and to the snapshot's revision; a malformed or foreign token is a non-disclosing 404. */
+            PageToken: string;
+            /** @description The `revision` of the last snapshot or delta the till applied. */
+            Since: components["schemas"]["FeedRevision"];
+        };
+        requestBodies: never;
+        headers: {
+            /** @description RT-639. Present only when this device credential has 15 days or less left: the ISO-8601 instant `expires_at - 15 days`. The terminal rotates at or after it. Never carries token material. See `pos-terminal-pairing.openapi.yaml`, "Credential rotation". */
+            DeviceTokenRotateAfter: string;
+            /** @description RT-639. Sent with `X-Device-Token-Rotate-After`: `notice` (15 days or less left), `warning` (10 or less), `urgent` (3 or less, or already past `expires_at`). */
+            DeviceTokenRotateStage: "notice" | "warning" | "urgent";
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        posGetInventorySafetyDeltas: {
+            parameters: {
+                query: {
+                    /** @description The device's store (POS wire term for `store_id`). When supplied it must equal the device's store; a mismatch is a non-disclosing 404. Callers SHOULD send it to catch branch drift early. */
+                    branch_id?: components["parameters"]["BranchId"];
+                    /** @description Snapshot: the maximum holds per page. Deltas: the maximum revision steps per call (a recall step may name up to 100 holds). */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description The `revision` of the last snapshot or delta the till applied. */
+                    since: components["parameters"]["Since"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The holds changed after `since`, with the advanced revision. */
+                200: {
+                    headers: {
+                        "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+                        "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InventorySafetyDeltaPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["SnapshotRequired"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        posGetInventorySafetySnapshot: {
+            parameters: {
+                query?: {
+                    /** @description The device's store (POS wire term for `store_id`). When supplied it must equal the device's store; a mismatch is a non-disclosing 404. Callers SHOULD send it to catch branch drift early. */
+                    branch_id?: components["parameters"]["BranchId"];
+                    /** @description Snapshot: the maximum holds per page. Deltas: the maximum revision steps per call (a recall step may name up to 100 holds). */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description The previous snapshot page's `next_page_token`. Opaque: clients MUST NOT decode or construct it. It is bound to the device's scope and to the snapshot's revision; a malformed or foreign token is a non-disclosing 404. */
+                    page_token?: components["parameters"]["PageToken"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of active holds at a fixed safety revision. */
+                200: {
+                    headers: {
+                        "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+                        "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InventorySafetySnapshotPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
 /** Generated from contracts/backend-core/openapi/inventory/pos-availability.yaml. */
 export namespace InventoryPosAvailability {
     export interface paths {
@@ -7632,6 +7910,350 @@ export namespace PosSalesSales {
                 404: components["responses"]["NotFound"];
                 409: components["responses"]["ReversalConflict"];
                 422: components["responses"]["VoidUnprocessable"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+/** Generated from contracts/backend-core/openapi/pos-sales/tracked-lines.yaml. */
+export namespace PosSalesTrackedLines {
+    export interface paths {
+        "/api/pos/v1/products/{productId}/tracked-lots": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List the lots of a product the till may offer at the caller's store.
+             * @description For `productId` at the caller's store, returns the identities that are sellable and not held: not expired at the store's business date (G7-5; for an `expiry_required` product, a lot without an expiry counts as expired), with no active `quality_hold` or `recall_hold`. Each carries its expiry, the server-computed FEFO rank (G7-13) and the advisory sellable position. The list is a hint for choosing a lot; the TLV (`posValidateTrackedLine`) is the check, and a lot offered here can still be refused there, because a hold or recall can land in between.
+             *     Order and rank. When the FEFO policy is `suggest`, `fefoRank` is 1-based over the returned lots and the array is in rank order. The full ordering key is: lots with a positive `sellablePosition` first; then all others (a position of zero or below, or null, counts as not positive, so before positions are live every lot is in this group); within each group by `expiryDate` ascending, a lot without one last; then by `code` ascending. Rank 1 is therefore the lot the TLV would suggest: the earliest-expiring lot with a positive sellable position, ties to the lowest `code`; if no position is positive, the earliest non-expired lot (every lot listed here is already non-held). When the policy is `off`, `fefoRank` is null on every lot and the array is ordered by `expiryDate` (a lot without one last), then `code`. A product that is not batch-tracked, or that the TLV would refuse as `not_sellable` (retired, or inactive at the caller's store by its Store Override or itself), has no lots: the answer is a 200 with an empty `lots`. A product that is not in the tenant, or not visible to the caller, is a non-disclosing 404.
+             *     `sellablePosition` is the advisory sellable on-hand of the lot at the caller's store, from Inventory positions: it is null until positions are live for the tenant, it can be zero or negative, and it is never a reason to refuse a sale. The list holds at most 500 lots; a product with more sellable lots at one store than that is outside this version.
+             */
+            get: operations["posListTrackedLots"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/pos/v1/tracked-line-validations": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Validate one lot for one line before the till lets it complete (TLV).
+             * @description Checks the lot named by `identity` against the product `productId` at the caller's store and records the check. The answer is a 200 with `outcome` `accepted` or `refused`: a refusal is a business answer, not an HTTP error, and it is recorded like an acceptance.
+             *     Checks, in this order. The FIRST check that fails is the single `reason` returned: a refusal always carries exactly one code, never a list, so the till maps one code per refusal. `not_sellable` (the product is known but may not be sold here: retired or inactive, not in the store's sellable catalogue, or a `serial` product, which stays fail-closed); then `profile_mismatch` (the product's Tracking Profile does not allow lot selling, that is `mode` `none`: a product-level check, made before the identity is looked up); then `unknown_identity` (no identity with this id or code exists in the tenant); then `wrong_product` (the identity belongs to another product of the tenant); then `recalled` (an active `recall_hold`); then `held` (an active `quality_hold`); then `expired` (its `expiryDate` is before the store's business date, or the product requires an expiry and the identity has none, fail closed). Nothing else is checked: a TLV never refuses on quantity and never reserves stock (RT-50 Q12).
+             *     Identity. `identity` names the lot by `identityId`, or by the scanned `code` with an optional `expiryDate` as scanned. The lot code is unique per product and is matched exactly, never fuzzily, so `expiryDate` does not select or change the identity and never changes the result: the identity record's expiry governs. A scanned `expiryDate` that differs from the identity record is recorded for audit and never changes the identity or the result.
+             *     Cashier claim. With the `device` scheme `operatorUserId` is REQUIRED, and with `operatorAuthorization` it MUST be absent. As on `captureSale`, the presence of `operatorUserId` selects the device path and its absence selects the envelope path, so a wrong-path request is the generic 401, never a 400: an envelope request that carries it, and a device token sent without it (the device token never proves an operator alone, so without the claim it is read as an envelope and fails). The server accepts the claim only if a cashier admission of this device and store for that user is live at the server's current time and the cashier is still eligible, the same rules as `captureSale`'s `operatorUserId` without the back-dating window, because a TLV is online. A refused claim from a valid device is the generic 403 `refused`, one body for every cause. A missing, invalid or revoked device token is the generic 401.
+             *     A 200 is the only signal that the TLV succeeded. Any other outcome, including 429 and 5xx, means it is unavailable and the till does not complete a tracked line (see the description of this contract).
+             */
+            post: operations["posValidateTrackedLine"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description Exact-decimal quantity as a string (never a float): at most 15 integer and 6 fractional digits, negative tolerated. */
+            DecimalQuantity: string;
+            /** @description Canonical error envelope, identical to the shared shape in `pos-sales/sales.yaml` and `auth.openapi.yaml` (used verbatim). Refusals are non-disclosing (§II/§XII). */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id; the actual cause is recorded server-side.
+                     */
+                    request_id?: string;
+                };
+            };
+            /** @description The lot may be sold. The till cites `validationId` on the sale line. */
+            TrackedLineAccepted: {
+                /** @description The lot the server's FEFO policy suggests for this product at the store, which can be the lot asked for. Null when the policy is `off` or no non-expired, non-held lot exists. A suggestion that differs from `identity` is a deviation: it is recorded and never refused. */
+                fefoSuggestion: components["schemas"]["TrackedLot"] | null;
+                identity: components["schemas"]["TrackedLot"];
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                outcome: "accepted";
+                /** @description The tenant's Inventory Safety Revision at `validatedAt`. */
+                safetyRevision: number;
+                /**
+                 * Format: date-time
+                 * @description The server clock when the validation was evaluated.
+                 */
+                validatedAt: string;
+                /**
+                 * Format: uuid
+                 * @description The stored validation record; cite it as `CaptureSaleLineTracking.validationId`.
+                 */
+                validationId: string;
+            };
+            /** @description The lot to validate: by Inventory identity id, or by the scanned lot code. Exactly one of `identityId` and `code` is present, and `expiryDate` is allowed only with `code`. The rules are carried by this new object, not by the request body that contains it. */
+            TrackedLineIdentityRef: {
+                /** @description The lot number as scanned or typed, matched exactly and never fuzzily against the product's identities (at most 128 characters, like `TrackingIdentity.code`). */
+                code?: string;
+                /**
+                 * Format: date
+                 * @description The expiry date as scanned (for example GS1 AI 17). Recorded in the validation record; it never selects or changes the identity or the result.
+                 */
+                expiryDate?: string;
+                /**
+                 * Format: uuid
+                 * @description The Inventory tracking identity (`TrackingIdentity.id`), for example from `posListTrackedLots`.
+                 */
+                identityId?: string;
+            } & (unknown | unknown);
+            /** @description The lot may not be sold. The validation is recorded; its `validationId` is never valid on a sale line. */
+            TrackedLineRefused: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                outcome: "refused";
+                /**
+                 * @description The single reason returned: the first failing check in the order stated on `posValidateTrackedLine`, so a refusal carries exactly one code. `unknown_identity`: no such identity in the tenant. `wrong_product`: the identity belongs to another product. `expired`: its expiry is before the store's business date, or the product requires an expiry and the identity has none. `held`: an active quality hold. `recalled`: an active recall hold. `profile_mismatch`: the product's Tracking Profile does not allow lot selling (`mode` `none`), a product-level check. `not_sellable`: the product is retired, inactive, outside the store's sellable catalogue, or a `serial` product. The set is closed in this version.
+                 * @enum {string}
+                 */
+                reason: "unknown_identity" | "wrong_product" | "expired" | "held" | "recalled" | "profile_mismatch" | "not_sellable";
+                /** @description The tenant's Inventory Safety Revision at `validatedAt`. */
+                safetyRevision: number;
+                /**
+                 * Format: date-time
+                 * @description The server clock when the validation was evaluated.
+                 */
+                validatedAt: string;
+                /**
+                 * Format: uuid
+                 * @description The stored validation record of the refusal.
+                 */
+                validationId: string;
+            };
+            /** @description The answer to a TLV, a tagged union on `outcome`. A 200 carrying either member means the TLV succeeded. */
+            TrackedLineValidation: components["schemas"]["TrackedLineAccepted"] | components["schemas"]["TrackedLineRefused"];
+            /** @description A tracking identity as the till needs it to show and cite a lot. Source of truth: the Backend-Core Inventory tracking identity record. */
+            TrackedLot: {
+                /** @description The lot number as recorded on the identity. */
+                code: string;
+                /**
+                 * Format: date
+                 * @description The identity's calendar expiry date; null for a lot without one. The identity record governs.
+                 */
+                expiryDate: string | null;
+                /** Format: uuid */
+                identityId: string;
+            };
+            /** @description The lots of one product the till may offer at the caller's store. */
+            TrackedLotList: {
+                /**
+                 * Format: date
+                 * @description The store's business date the expiry rule was evaluated at, resolved by the server in the store's time zone.
+                 */
+                businessDate: string;
+                /**
+                 * @description The effective FEFO policy for this product (G7-13): the tenant's setting, or, where it has none, `suggest` for a product that requires an expiry and `off` for one that does not. `enforce` is a later extension.
+                 * @enum {string}
+                 */
+                fefoPolicy: "off" | "suggest";
+                /** @description Sellable, non-held lots in rank order (or, with the policy `off`, by expiry then code). Empty for a product that is not batch-tracked, not sellable at the caller's store, or has no sellable lot. */
+                lots: components["schemas"]["TrackedLotRow"][];
+                /** Format: uuid */
+                productId: string;
+                /** @description The tenant's Inventory Safety Revision when the list was read. */
+                safetyRevision: number;
+            };
+            /** @description One lot the till may offer: the identity plus the server-computed FEFO rank and the advisory sellable position. */
+            TrackedLotRow: {
+                code: string;
+                /**
+                 * Format: date
+                 * @description The identity's calendar expiry date; null for a lot without one.
+                 */
+                expiryDate: string | null;
+                /** @description The 1-based FEFO rank (G7-13), computed by the server; rank 1 is the lot the TLV would suggest. Null when the tenant policy is `off`. */
+                fefoRank: number | null;
+                /** Format: uuid */
+                identityId: string;
+                /** @description The lot's advisory sellable on-hand at the caller's store, from Inventory positions, in the product's stocking unit. Null until positions are live for the tenant. Advisory only: never a reason to refuse a sale. */
+                sellablePosition: components["schemas"]["DecimalQuantity"] | null;
+            };
+            /**
+             * @description How the lot was chosen on the till (RT-50 G7-13): `scanned` (its code was scanned or typed), `fefo_suggested` (the till took the server's FEFO suggestion) or `operator_selected` (the cashier picked another lot). The same vocabulary as `CaptureSaleLineTracking.selection`.
+             * @enum {string}
+             */
+            TrackingSelection: "scanned" | "fefo_suggested" | "operator_selected";
+            /** @description The lot to validate for one draft line. `tenant_id`, the store, the terminal and the actor are intentionally absent: they resolve from the credential and are rejected if present (strict boundary, §XII, FR-061). */
+            ValidateTrackedLineRequest: {
+                /** @description The till's own reference to the draft line being validated, kept in the validation record to correlate a validation with its line. A till-local identifier, never PII. It is not a sale-line ref: the sale line's `lineRef` exists only after capture. */
+                draftLineRef: string;
+                identity: components["schemas"]["TrackedLineIdentityRef"];
+                /**
+                 * Format: uuid
+                 * @description The `users.id` of the cashier at the till. REQUIRED with the `device` scheme and MUST be absent with `operatorAuthorization`, exactly as on `captureSale`. A claim the server verifies against a live cashier admission; it is not a credential.
+                 */
+                operatorUserId?: string;
+                /**
+                 * Format: uuid
+                 * @description The Tenant Catalog product of the line (`tenantProductRef`). An ad-hoc line has none and can never be tracked, so it cannot be validated.
+                 */
+                productId: string;
+                /** @description The line quantity, strictly positive, as the till holds it. It is kept in the validation record. It never makes the validation refuse and reserves nothing (RT-50 Q12). */
+                quantity: string;
+                selection: components["schemas"]["TrackingSelection"];
+            };
+        };
+        responses: {
+            /** @description `not_found` (404), on either of two causes, with one body: (1) tracked selling is off for the caller's tenant, because the deployment gate `POS_TRACKED_SELLING_ENABLED` is off or the tenant's switch (`tenant_inventory_settings.tracked_selling_enabled`, `setTrackedSellingSetting`) is off; or (2) the product does not resolve within the caller's tenant. It is answered after authentication and request validation (401, 403 and 400 come first). Nothing is recorded. Non-disclosing: identical for every cause, and for a cross-tenant, out-of-scope and genuinely absent id (§II/§XII). A refused LOT is never a 404: it is a 200 `refused` on `posValidateTrackedLine`. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Generic 403 `refused` (`posValidateTrackedLine`, `device` path only): the device credential is valid but the cashier claim `operatorUserId` is not accepted: no live cashier admission, an ineligible cashier (membership, user, role, store or store access), or an unknown user or a user of another tenant. One body for every cause; it reveals neither existence nor cause and is never a sign that the device was revoked (that is a 401). The TLV is unavailable. */
+            Refused: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `system_failure` (500): an unexpected server error. The cause is recorded server-side keyed by `request_id` and never returned. The TLV is unavailable. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Per-device rate limit exceeded (ADR 0009). Non-disclosing `Error` body; the `Retry-After` header carries the back-off in seconds. The TLV is unavailable for now: the till retries after `Retry-After` and does not complete a tracked line meanwhile. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Generic refusal (401). The body does not distinguish an invalid envelope, an invalid, missing or revoked device token, a missing tenant or store binding, or, on `posValidateTrackedLine` only, an envelope request that carries `operatorUserId` or a device token sent without it. On `posListTrackedLots` the device token alone is valid and names no operator. The TLV is unavailable. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `validation_error` (400): malformed body or parameter, an unknown key (strict boundary), a body-supplied server-owned field, or a malformed `identity`. A wrong-path `operatorUserId` is never a 400: it is the generic 401. Deterministic; no validation record is created. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description The Tenant Catalog product (`tenant_products.id`, the `product_id` of a catalog read-down row and the `tenantProductRef` of a sale line). Resolves only within the caller's tenant; anything else is a non-disclosing 404. */
+            ProductId: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description RT-639. Present only when this device credential has 15 days or less left: the ISO-8601 instant `expires_at - 15 days`. The terminal rotates at or after it. Absent while more than 15 days remain. Never carries token material. See `pos-terminal-pairing.openapi.yaml`, "Credential rotation". */
+            DeviceTokenRotateAfter: string;
+            /** @description RT-639. Sent with `X-Device-Token-Rotate-After`: `notice` (15 days or less left), `warning` (10 or less), `urgent` (3 or less, or already past `expires_at`). The server keeps no per-device state, so it sends the stage on every response while it holds. */
+            DeviceTokenRotateStage: "notice" | "warning" | "urgent";
+            /** @description Seconds the caller should wait before retrying, on a 429 (ADR 0009). Clamped to [1, 300]. On these operations a 429 also means the TLV is unavailable (see the description of this contract). */
+            RetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        posListTrackedLots: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The Tenant Catalog product (`tenant_products.id`, the `product_id` of a catalog read-down row and the `tenantProductRef` of a sale line). Resolves only within the caller's tenant; anything else is a non-disclosing 404. */
+                    productId: components["parameters"]["ProductId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The lots the till may offer for the product. */
+                200: {
+                    headers: {
+                        "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+                        "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TrackedLotList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        posValidateTrackedLine: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ValidateTrackedLineRequest"];
+                };
+            };
+            responses: {
+                /** @description The validation was evaluated and recorded. `outcome` `accepted` carries the identity as Inventory knows it and the FEFO suggestion; `refused` carries one `reason`. Both carry `validationId`, `validatedAt` and `safetyRevision`. */
+                200: {
+                    headers: {
+                        "X-Device-Token-Rotate-After": components["headers"]["DeviceTokenRotateAfter"];
+                        "X-Device-Token-Rotate-Stage": components["headers"]["DeviceTokenRotateStage"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TrackedLineValidation"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Refused"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
             };
         };

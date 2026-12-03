@@ -616,10 +616,13 @@ describe('T020 — 009 S2 migrations (products / product_barcodes)', () => {
   });
 
   describe('schema shape — column count regression guard', () => {
-    it('products has exactly 19 columns (no accidental additions or omissions)', () => {
+    it('products has exactly 21 columns (no accidental additions or omissions)', () => {
       const db = freshDb();
       const cols = columns(db, 'products');
-      expect(cols.size).toBe(19);
+      // 19 from 0029 + `tracking_mode` and `expiry_required` from 0075 (RT-454 S1).
+      expect(cols.size).toBe(21);
+      expect(cols.has('tracking_mode')).toBe(true);
+      expect(cols.has('expiry_required')).toBe(true);
       db.close();
     });
 

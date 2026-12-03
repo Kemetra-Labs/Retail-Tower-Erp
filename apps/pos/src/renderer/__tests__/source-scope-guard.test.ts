@@ -53,6 +53,7 @@ import {
   isRt1622AdmissionEndedRepinExemptFile,
   isRt1635UnsettledQueuesRepinExemptFile,
   isRt1636DeviceSeqRepinExemptFile,
+  isRt454TrackedSellingRepinExemptFile,
 } from './source-scope-guard.const';
 import { gitChangedFiles } from './source-scope-guard.git';
 
@@ -245,7 +246,8 @@ describe('source-scope guard (T006)', () => {
         !isRt388VariancePolicyRepinExemptFile(currentBranch, file) &&
         !isRt1622AdmissionEndedRepinExemptFile(currentBranch, file) &&
         !isRt1635UnsettledQueuesRepinExemptFile(currentBranch, file) &&
-        !isRt1636DeviceSeqRepinExemptFile(currentBranch, file),
+        !isRt1636DeviceSeqRepinExemptFile(currentBranch, file) &&
+        !isRt454TrackedSellingRepinExemptFile(currentBranch, file),
     );
 
     expect(violations, `Forbidden paths modified by this branch: ${violations.join(', ')}`).toEqual(
