@@ -160,6 +160,10 @@ def build_payment(
 	refs: tuple[tuple[str, str], ...],
 ) -> dict:
 	paid_from, paid_to = accounts
+	# Numbers, not strings: ERPNext's Payment Entry sums the allocations itself (``0 + "100.00"`` raises), unlike
+	# the buying documents, whose controllers ``flt`` every amount. The intent's decimal strings convert exactly to
+	# the float Frappe keeps for a Currency field.
+	amount = float(Decimal(body.amount))
 	return {
 		"doctype": PAYMENT_ENTRY,
 		"payment_type": "Pay",
@@ -171,8 +175,8 @@ def build_payment(
 		"paid_to": paid_to,
 		"paid_from_account_currency": body.currency_code,
 		"paid_to_account_currency": body.currency_code,
-		"paid_amount": body.amount,
-		"received_amount": body.amount,
+		"paid_amount": amount,
+		"received_amount": amount,
 		"source_exchange_rate": 1,
 		"target_exchange_rate": 1,
 		"reference_no": body.reference or body.payment_ref,
@@ -183,9 +187,9 @@ def build_payment(
 			{
 				"reference_doctype": PURCHASE_INVOICE,
 				"reference_name": name,
-				"allocated_amount": amount,
+				"allocated_amount": float(Decimal(allocated)),
 			}
-			for name, amount in refs
+			for name, allocated in refs
 		],
 	}
 

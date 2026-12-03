@@ -96,13 +96,14 @@ class TestPosting:
 		assert client.last["documentRef"] == {"doctype": "Payment Entry", "name": _PE}
 		(doc,) = port.submitted
 		assert (doc["payment_type"], doc["party_type"], doc["party"]) == ("Pay", "Supplier", _SUPPLIER)
-		assert (doc["paid_from"], doc["paid_to"], doc["paid_amount"]) == (account, "Creditors - RT", "119.70")
+		assert (doc["paid_from"], doc["paid_to"], doc["paid_amount"]) == (account, "Creditors - RT", 119.70)
 		assert doc["posting_date"] == "2026-12-03"  # the business date (recorded the day after)
 		assert doc["reference_no"] == "TRX-9" and doc["reference_date"] == "2026-12-03"
 		assert [(r["reference_name"], r["allocated_amount"]) for r in doc["references"]] == [
-			(_PI1, "100.00"),
-			(_PI2, "19.70"),
+			(_PI1, 100.0),
+			(_PI2, 19.70),
 		]
+		assert doc["received_amount"] == 119.70  # numbers: ERPNext sums the allocations itself
 		assert (doc["rt_external_id"]) == f"supplier_payment:{WORK}"
 
 	def test_without_a_reference_the_payment_ref_is_the_reference_number(self):
