@@ -1,0 +1,11 @@
+{
+  "schema": "retail-tower/system-release@1",
+  "system": "lab-2026.12.4",
+  "backendCore": {"release": "backend-core/v0.22.3"},
+  "adminConsole": {"release": "admin-console/v0.20.2"},
+  "erpnext": {
+    "image": "ghcr.io/kemetra-labs/rt-erpnext@sha256:a51875d32adaad07035042ae90c0441f5f33cabbdab645d9cf14ad811e48e418",
+    "sha": "4f7053b174d21fc2ff13a5cc274bff1eb5f97b66"
+  },
+  "pos": {"build": "9dfd7d977267806a907d4c03a566382570cbd0c9"}
+}
