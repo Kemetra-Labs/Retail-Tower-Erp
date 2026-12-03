@@ -185,4 +185,37 @@ describe("transit warehouse (RT-1648)", () => {
     expect(within(panel()).queryByTestId("transit-mapping-none")).toBeNull();
     expect(within(panel()).queryByRole("button", { name: "Review" })).toBeNull();
   });
+  test("a 409 on set stays readable after the re-read finds a mapping", async () => {
+    api.tenantAdminSetErpnextTransitWarehouseMapping.mockResolvedValue(failure(409));
+    renderPage();
+    await within(panel()).findByTestId("transit-mapping-none");
+    fireEvent.change(within(panel()).getByLabelText(/ERPNext transit Warehouse reference/), {
+      target: { value: "Goods In Transit - RTL" },
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Review" }));
+    api.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(
+      ok({ mapping: transitRow() }),
+    );
+    fireEvent.click(within(panel()).getByRole("button", { name: "Set transit warehouse" }));
+    await within(panel()).findByTestId("transit-mapping-active");
+    expect(within(panel()).getByText(/A transit warehouse is already set/)).toBeTruthy();
+  });
+
+  test("a 404 on retire stays readable after the re-read finds none", async () => {
+    api.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(
+      ok({ mapping: transitRow() }),
+    );
+    api.tenantAdminRetireErpnextTransitWarehouseMapping.mockResolvedValue(failure(404));
+    renderPage();
+    const active = await within(panel()).findByTestId("transit-mapping-active");
+    fireEvent.click(within(active).getByRole("button", { name: "Retire" }));
+    api.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(ok({ mapping: null }));
+    const confirm = within(panel()).getByRole("region", {
+      name: "Retire the transit warehouse mapping",
+    });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Retire" }));
+    await within(panel()).findByTestId("transit-mapping-none");
+    expect(within(panel()).getByRole("alert")).toBeTruthy();
+    expect(api.tenantAdminRetireErpnextTransitWarehouseMapping).toHaveBeenCalledTimes(1);
+  });
 });

@@ -16,7 +16,7 @@ import { DateTime, useT } from "@/i18n";
 import type { ErpnextTransitWarehouseMapping } from "@/lib/erp-mapping-queries";
 import { useId, useState } from "react";
 import { FailureBanner, InlineConfirm, Ref, RetryButton } from "./MappingParts";
-import { cleanRef } from "./mappingLogic";
+import { type MappingFailure, cleanRef } from "./mappingLogic";
 import {
   useRetireTransitWarehouseMapping,
   useSetTransitWarehouseMapping,
@@ -76,10 +76,21 @@ function TransitFields({
   );
 }
 
+/** A refusal, held by the panel: a re-read after it may swap the branch that sent it. */
+interface Refusal {
+  op: "setTransit" | "retireTransit";
+  failure: MappingFailure;
+}
+
 function SetTransit({
   tenantId,
   onSet,
-}: Readonly<{ tenantId: string; onSet: () => void }>): React.JSX.Element {
+  onRefused,
+}: Readonly<{
+  tenantId: string;
+  onSet: () => void;
+  onRefused: (refusal: Refusal | null) => void;
+}>): React.JSX.Element {
   const t = useT();
   const set = useSetTransitWarehouseMapping(tenantId);
   const [ref, setRef] = useState("");
@@ -91,6 +102,7 @@ function SetTransit({
         onReview={(next) => {
           setRef(next);
           set.reset();
+          onRefused(null);
           setReview(true);
         }}
       />
@@ -103,16 +115,18 @@ function SetTransit({
       confirmLabel={t("erp.map.transit.set.action")}
       op="setTransit"
       pending={set.pending}
-      failure={set.failure}
-      onConfirm={() =>
+      onConfirm={() => {
+        onRefused(null);
         set.run(ref, (outcome) => {
           if (outcome.ok) {
             setReview(false);
             setRef("");
             onSet();
+          } else {
+            onRefused({ op: "setTransit", failure: outcome.failure });
           }
-        })
-      }
+        });
+      }}
       onCancel={() => setReview(false)}
     />
   );
@@ -122,10 +136,12 @@ function ActiveTransit({
   tenantId,
   mapping,
   onRetired,
+  onRefused,
 }: Readonly<{
   tenantId: string;
   mapping: ErpnextTransitWarehouseMapping;
   onRetired: () => void;
+  onRefused: (refusal: Refusal | null) => void;
 }>): React.JSX.Element {
   const t = useT();
   const retire = useRetireTransitWarehouseMapping(tenantId);
@@ -152,15 +168,17 @@ function ActiveTransit({
           destructive
           op="retireTransit"
           pending={retire.pending}
-          failure={retire.failure}
-          onConfirm={() =>
+          onConfirm={() => {
+            onRefused(null);
             retire.run({ id: mapping.id, version: mapping.version }, (outcome) => {
               if (outcome.ok) {
                 setOpen(false);
                 onRetired();
+              } else {
+                onRefused({ op: "retireTransit", failure: outcome.failure });
               }
-            })
-          }
+            });
+          }}
           onCancel={() => setOpen(false)}
         />
       ) : (
@@ -169,6 +187,7 @@ function ActiveTransit({
           className="btn-secondary"
           onClick={() => {
             retire.reset();
+            onRefused(null);
             setOpen(true);
           }}
         >
@@ -192,6 +211,13 @@ export function TransitWarehouseMapping({
   const t = useT();
   const view = useTransitWarehouseMapping(tenantId);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // Held here, not in the form or the retire step: the re-read after a 409 or 404
+  // can swap which of those is mounted, and the refusal must stay readable.
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const refused = (next: Refusal | null) => {
+    setRefusal(next);
+    if (next) setNotice(null);
+  };
   let body: React.ReactNode = null;
   if (view.isLoading) {
     body = <p className="erp-note">{t("erp.map.transit.loading")}</p>;
@@ -205,6 +231,7 @@ export function TransitWarehouseMapping({
         tenantId={tenantId}
         mapping={view.mapping}
         onRetired={() => setNotice("retired")}
+        onRefused={refused}
       />
     );
   } else if (view.mapping === null) {
@@ -213,7 +240,7 @@ export function TransitWarehouseMapping({
         <p className="erp-note" data-testid="transit-mapping-none">
           {t("erp.map.transit.none")}
         </p>
-        <SetTransit tenantId={tenantId} onSet={() => setNotice("set")} />
+        <SetTransit tenantId={tenantId} onSet={() => setNotice("set")} onRefused={refused} />
       </>
     );
   }
@@ -228,6 +255,7 @@ export function TransitWarehouseMapping({
           action={<RetryButton onRetry={view.retry} />}
         />
       ) : null}
+      {refusal ? <FailureBanner op={refusal.op} failure={refusal.failure} /> : null}
       {body}
       <AsOf at={view.asOf} />
     </Panel>
