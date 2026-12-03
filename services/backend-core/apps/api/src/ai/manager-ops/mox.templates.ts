@@ -11,7 +11,7 @@
  * `posted` AND `saleDocumentRef` is non-null, both cited. No key ever says "not posted".
  */
 import type { EvidencePack } from "../ports/model-provider.port";
-import type { Tier0Block } from "../tier0/answer";
+import { cellOfFact, type Tier0Block } from "../tier0/answer";
 import { MOX_TIMELINE_MAX_ENTRIES, type MoxTemplateId } from "./mox.constants";
 import { factIndexOf, stateLabel, type Diagnosis, type PackMeta } from "./mox.pack";
 import { SCOPE, refOf, saleSubject, storeSubject, type RefNs } from "./mox.refs";
@@ -39,10 +39,7 @@ function readerOf(pack: EvidencePack): Reader {
       const fact = factAt(ref);
       if (fact === undefined) throw new Error(`pack has no fact ${ref}`);
       return {
-        ref,
-        value: fact.value,
-        ...(fact.unit === "state" && fact.enum !== undefined && fact.value !== null ? { label: stateLabel(fact.enum, fact.value) } : {}),
-        ...(fact.unit === "id" ? { untrusted: true as const } : {}),
+        ...cellOfFact(ref, fact, stateLabel, "id"),
         ...(fact.unit === "money" && typeof fact.currency === "string" && /^[A-Z]{3}$/.test(fact.currency) ? { currency: fact.currency } : {}),
       };
     },

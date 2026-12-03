@@ -1,0 +1,815 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Manager Catalog Quality Ask/Explain API (explain-only)
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1689 (`[GATED: OpenAPI]`), the approved RT-1644 amendment to
+    RT-1526 (AI-WS05C S09). One operation:
+
+      `consoleExplainCatalogQuality` — `POST /api/v1/ai/manager-catalog/explain`:
+      a read-only, deterministic, routing-tier-0 answer (no model, no
+      provider, no tool call) to one of the catalog-quality questions `C-01`
+      .. `C-09` (`mcx-templates/1`) over the caller's own catalog import,
+      unknown-items and product-reconciliation facts, or a typed refusal, or
+      a typed gateway `unavailable`.
+
+    A SIBLING of `ai-manager-sales-explain.openapi.yaml` and
+    `ai-manager-ops-explain.openapi.yaml`, not an addition to their routes:
+    its own feature key `ai.manager_catalog.ask_explain`, skill
+    `manager_catalog`, audit action `ai.manager_catalog.explain` and versions
+    (`mcx-templates/1`, `mcx-match/1`, `mcx-pack/1`, output schema
+    `manager_catalog.answer/1`).
+
+
+    **Posture.** `1.0.0-draft`, served by the RT-1689 runtime. It adds NO
+    ledger outcome, NO migration and NO entitlement catalogue grant, and no
+    provider is called; the AI route allowlist is unchanged (empty) and the
+    kill switch defaults OFF. Production plan catalogues grant no AI feature
+    until a later gated migration, so a production caller receives
+    `unavailable` / `not_entitled`. No generated client or consumer PIN is
+    changed by this file; the Admin Console panel is a later slice.
+
+
+    **Auth.** The HUMAN `cookieAuth` session only (httpOnly `dp2_session`):
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, roles
+    `owner`, `tenant_admin` and `store_manager`. Any other role, a session
+    platform admin and a token principal are refused: a token is 401, the
+    others the non-disclosing 404. The tenant comes ONLY from the session:
+    there is no tenant field, and `tenant_id` or any other unknown key is 400
+    `validation_error`. The only 403 is the RT-430 `origin_rejected` check.
+    Per source (the roles of its reads): catalog imports and product
+    reconciliation are `owner` / `tenant_admin` only; unknown items also
+    `store_manager`, confined to granted stores. A `store_manager` asking an
+    import or reconciliation question gets the refusal
+    `source_not_permitted`, before any read.
+
+
+    **Denial ordering.** After the edge guards and strict validation:
+
+      0. kill switch (`feature_disabled_system`; default OFF), before any
+         scope check;
+      1. store scope (owner decision RT-1538): ANY `storeIds` entry outside
+         the caller's scope or unknown in the tenant, or an empty list
+         without tenant-wide access, is the non-disclosing 404 for the whole
+         request (refuse, never narrow) — nothing read, nothing reserved;
+      2. tenant lifecycle and entitlement (`tenant_inactive`,
+         `not_entitled`, `trial_expired`, `grace_read_only`,
+         `feature_disabled_tenant`, `entitlement_unavailable`);
+      3. deterministic intent match (`mcx-match/1`), one outcome per input,
+         in this priority: medication equivalence > catalog write > match
+         suggestion > finance > forecast > source role > template. A
+         refusal ends here, with no read and no charge;
+      4. spend and quota pre-check, then ONE request-quota reservation
+         (`quota_exhausted`, `spend_cap_reached`, `free_credit_exhausted`);
+      5. the evidence reads (below), the deterministic render, the strict
+         output validation, then settle.
+
+
+    **Reads (in process, the session's tenant and the caller's store scope,
+    GET-equivalent only).** `consoleGetCatalogImport` and
+    `consoleListCatalogImportRows` (the `error` then `needs_review` rows, at
+    most 25 pages of 200); `tenantAdminListUnknownItems` (one page of at most
+    200; the read ignores its cursor); `listProductReconciliationBacklog`,
+    `listProductReconciliationRuns` and `getProductReconciliationRunResults`
+    (at most 10 pages of 500 each). Never called: any link, create, dismiss,
+    reopen, row resolution, publish, mapping or reconciliation-run operation.
+    A batch that is `draft`, `cancelled`, `expired` (or otherwise not
+    `validated` / `published`), or whose rows were purged, is the refusal
+    `import_not_current`, with the reservation released. A `batchId` or
+    `runId` absent in the tenant is the 404. Any other failed read, or a
+    batch whose `version` moves during the rows walk twice, is `unavailable`
+    / `evidence_unavailable`, with no partial answer and the reservation
+    released.
+
+
+    **asOf (one per source, never merged; the answer's `asOf` is the
+    earliest).** Import batch and rows: the batch `updatedAt`. Unknown items:
+    the read time. Reconciliation backlog: the earliest `observedAt` read.
+    Reconciliation run and results: the run's `finishedAt` (null while it
+    runs).
+
+
+    **Numbers (N-2).** A count is either a field the read returned (the
+    batch `counts`, a run `summary`) or a count of the records of a
+    COMPLETELY walked read made by Backend-Core (never a template, never a
+    model), marked `derivation: count_of_records` with the notice
+    `derived_count`. An incomplete read (200 unknown items, a capped walk)
+    states no count: the answer shows the rows returned only, with the notice
+    `queue_truncated` (unknown items) and the decline
+    `partial_data_not_conclusive`. No scan count exists (`scan_count_unavailable`).
+
+
+    **Never in an answer.** Raw import cells other than the product-name
+    cell of a listed row, candidate product names, issue messages, a
+    reconciliation result's `detail`, an ERPNext item ref, store names, the
+    question text. `identifier_value` and the product-name cell are
+    untrusted text: bidi controls are stripped and the cell is marked
+    `untrusted` so the client fences and isolates it.
+
+
+    **Cleanup candidates are links only.** `links[]` are Console routes a
+    human opens (the import validate / review screens, unknown items, product
+    reconciliation), offered only when the caller's role can open them;
+    never an API action.
+
+
+    **Copy.** Server codes and typed slots only: the Admin Console renders
+    the copy from its i18n catalogue.
+
+
+    **Audit and limits.** One `ai.manager_catalog.explain` event per 200
+    answer (metadata: template id, scope mode, whether a batch / run was
+    named; never an id, a figure, an identifier, a name or the question).
+    Console rate-limit class `expensiveRead`. `Cache-Control: no-store` on
+    every 200.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: ai-manager-catalog
+    description: >
+      Manager Catalog Quality Ask/Explain, a read-only deterministic
+      experience over the catalog import, unknown-items and
+      product-reconciliation reads (RT-1644, RT-1689).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/ai/manager-catalog/explain:
+    post:
+      summary: Explain the caller's catalog quality with a deterministic, cited, tier-0 answer.
+      operationId: consoleExplainCatalogQuality
+      x-audit-action: ai.manager_catalog.explain
+      x-idempotency: required
+      tags: [ai-manager-catalog]
+      security:
+        - cookieAuth: []
+      description: >
+        Answers one catalog-quality question over the caller's authorized
+        stores and tenant-wide catalog sources, without any model. Read only:
+        it writes only the Gateway usage reservation and the audit event. See
+        the API description for the denial ordering, the reads, the number
+        rule and the store-scope 404.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagerCatalogExplainRequest"
+      responses:
+        "200":
+          description: >
+            An answer, a refusal or a gateway-unavailable outcome. A
+            same-`Idempotency-Key` retry replays this 200 with
+            `Idempotent-Replayed: true`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagerCatalogExplainResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`, the only accepted credential. `RolesGuard`
+        + `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 200."
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: Present and `true` on a same-`Idempotency-Key` replay.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It
+        is also the Gateway quota reservation key. After a 5xx the client
+        MUST mint a new key.
+
+  schemas:
+    TemplateId:
+      type: string
+      enum: [C-01, C-02, C-03, C-04, C-05, C-06, C-07, C-08, C-09]
+      description: >
+        The closed catalogue `mcx-templates/1`: `C-01` import_status, `C-02`
+        import_issue_breakdown, `C-03` unknown_pending_overview, `C-04`
+        unknown_recurring, `C-05` unknown_new_in_period, `C-06`
+        recon_backlog, `C-07` recon_run_findings, `C-08` freshness, `C-09`
+        where_to_fix. A question that matches several is resolved C-09 >
+        C-08 > C-07 > C-06 > C-02 > C-01 > C-05 > C-04 > C-03.
+    Uuid:
+      type: string
+      format: uuid
+    IsoDate:
+      type: string
+      format: date
+
+    ManagerCatalogExplainRequest:
+      type: object
+      additionalProperties: false
+      required: [storeIds, locale]
+      description: >
+        Strict request (amendment §7). At least one of `templateId` and
+        `question`. There is no tenant field: `tenant_id` or any other
+        unknown key is 400 `validation_error`. Every parameter comes from the
+        panel's controls and the page route, never from the question text.
+      anyOf:
+        - required: [templateId]
+        - required: [question]
+      properties:
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        question:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: >
+            Untrusted text. It selects a template only, through the closed
+            `mcx-match/1` lexicon; it is never executed or echoed. A write
+            request, a match suggestion, a medication equivalence, a finance
+            or a forecast question is refused before any read.
+        storeIds:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/Uuid"
+          description: >
+            The stores of the unknown-items templates; empty for every store
+            of the caller's scope (needs tenant-wide access). Any entry outside
+            the scope or unknown in the tenant: the non-disclosing 404.
+            Imports and reconciliation are tenant-wide: the stores are then
+            ignored, with the notice `tenant_wide_source`.
+        batchId:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          description: >
+            The import batch of `C-01` / `C-02` (from the Console route; no
+            batch list exists). Without it those templates answer
+            `batch_selection_required`.
+        runId:
+          description: The reconciliation run of `C-07`, or `latest` (also when absent).
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: string
+              const: latest
+        from:
+          allOf:
+            - $ref: "#/components/schemas/IsoDate"
+          description: The first day (UTC) of the `C-05` period; with `to`, at most 31 days.
+        to:
+          allOf:
+            - $ref: "#/components/schemas/IsoDate"
+          description: The last day (UTC) of the `C-05` period.
+        locale:
+          type: string
+          enum: [ar, en]
+
+    ManagerCatalogExplainResponse:
+      description: Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/ManagerCatalogAnswer"
+        - $ref: "#/components/schemas/ManagerCatalogRefusal"
+        - $ref: "#/components/schemas/ManagerCatalogUnavailable"
+      discriminator:
+        propertyName: kind
+        mapping:
+          answer: "#/components/schemas/ManagerCatalogAnswer"
+          refusal: "#/components/schemas/ManagerCatalogRefusal"
+          unavailable: "#/components/schemas/ManagerCatalogUnavailable"
+
+    ManagerCatalogAnswer:
+      type: object
+      additionalProperties: false
+      required: [kind, templateId, templateVersion, outputSchemaId, asOf, sources, blocks, citations, links, notices, declined, gaps, ledger]
+      description: >
+        A deterministic tier-0 answer. Every value in `blocks` is a pack
+        fact (a returned field, or an N-2 count of a completely walked read)
+        and carries its citation `ref`. Charged: one request-quota unit, zero
+        provider cost.
+      properties:
+        kind:
+          type: string
+          const: answer
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        templateVersion:
+          type: string
+          const: mcx-templates/1
+        outputSchemaId:
+          type: string
+          const: manager_catalog.answer/1
+        asOf:
+          type: [string, "null"]
+          format: date-time
+          description: The earliest `asOf` of the sources (null when none has one).
+        sources:
+          type: array
+          description: The reads behind the answer, in read order, each with its OWN `asOf`. Empty for `C-09`.
+          items:
+            $ref: "#/components/schemas/AnswerSource"
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerBlock"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citation"
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerLink"
+        notices:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/AnswerNotice"
+        declined:
+          type: array
+          uniqueItems: true
+          description: Declines inside a successful answer; the facts are still shown.
+          items:
+            $ref: "#/components/schemas/AnswerDecline"
+        gaps:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/SourceGap"
+        ledger:
+          $ref: "#/components/schemas/AnswerLedger"
+
+    ManagerCatalogRefusal:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: >
+        A product refusal (a successful outcome, not a gateway fallback).
+        Never charged. `catalog_write_not_supported` also names its `subject`
+        and the Console `links` where a human does it (the caller's role's
+        screens only).
+      properties:
+        kind:
+          type: string
+          const: refusal
+        family:
+          type: string
+          const: answer
+        code:
+          $ref: "#/components/schemas/AnswerRefusalCode"
+        subject:
+          $ref: "#/components/schemas/WriteSubject"
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConsoleLink"
+
+    ManagerCatalogUnavailable:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged.
+      properties:
+        kind:
+          type: string
+          const: unavailable
+        family:
+          type: string
+          const: gateway
+        code:
+          $ref: "#/components/schemas/GatewayUnavailableCode"
+
+    AnswerRefusalCode:
+      type: string
+      enum:
+        - catalog_write_not_supported
+        - match_suggestion_not_supported
+        - medication_equivalence_refused
+        - source_not_permitted
+        - import_not_current
+        - batch_selection_required
+        - finance_source_absent
+        - forecast_not_supported
+        - unsupported_question
+      description: >
+        The `mcx-answer-codes/1` that refuse. `catalog_write_not_supported`:
+        any link, create, dismiss, row resolution, merge, barcode move,
+        ERPNext item change, mapping repair, reconciliation run or publish
+        request (nothing is read). `match_suggestion_not_supported`: "which
+        product is this barcode". `medication_equivalence_refused`: any
+        equivalence, substitute or same-substance question (lexical; it
+        applies to every product). `source_not_permitted`: a source the
+        caller's role may not read (same text as "not available", no
+        existence hint). `import_not_current`: the batch is not `validated` /
+        `published` or its rows were purged (the batch read only;
+        reservation released). `batch_selection_required`: `C-01` / `C-02`
+        without a `batchId` (no batch list exists, CG-4).
+        `finance_source_absent`, `forecast_not_supported`: as the base
+        contract. `unsupported_question`: no template match, or `C-05`
+        without a period.
+    WriteSubject:
+      type: string
+      enum: [link, create_product, dismiss, resolve_row, merge, reassign_identifier, erpnext_item_change, repair_mapping, run_reconciliation, publish_import]
+    GatewayUnavailableCode:
+      type: string
+      enum:
+        - feature_disabled_system
+        - tenant_inactive
+        - not_entitled
+        - trial_expired
+        - grace_read_only
+        - feature_disabled_tenant
+        - entitlement_unavailable
+        - quota_exhausted
+        - spend_cap_reached
+        - free_credit_exhausted
+        - evidence_unavailable
+      description: >
+        The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach
+        as a 200 (the Manager Sales set). `store_out_of_scope` and
+        `not_authorized` are the 404, never a body.
+
+    OperationId:
+      type: string
+      enum:
+        - consoleGetCatalogImport
+        - consoleListCatalogImportRows
+        - tenantAdminListUnknownItems
+        - listProductReconciliationBacklog
+        - listProductReconciliationRuns
+        - getProductReconciliationRunResults
+
+    AnswerSource:
+      type: object
+      additionalProperties: false
+      required: [operationId, contractVersion, asOf, readAt, complete, pagesRead, rowsReturned]
+      properties:
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        contractVersion:
+          type: string
+          minLength: 1
+        asOf:
+          type: [string, "null"]
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+        complete:
+          type: boolean
+          description: Every row of the read was seen (no truncated page, no capped walk).
+        pagesRead:
+          type: integer
+          minimum: 0
+        rowsReturned:
+          type: [integer, "null"]
+          minimum: 0
+          description: The rows the read returned (null for a single-object read); never a total.
+
+    AnswerBlock:
+      oneOf:
+        - $ref: "#/components/schemas/StatementBlock"
+        - $ref: "#/components/schemas/TableBlock"
+      discriminator:
+        propertyName: type
+        mapping:
+          statement: "#/components/schemas/StatementBlock"
+          table: "#/components/schemas/TableBlock"
+    StatementBlock:
+      type: object
+      additionalProperties: false
+      required: [type, key, slots]
+      properties:
+        type:
+          type: string
+          const: statement
+        key:
+          type: string
+          minLength: 1
+          description: >
+            A message key (`mcx.c01.publishable`, `mcx.c01.not_publishable`,
+            `mcx.rows_shown`, `mcx.c04.none_found`, `mcx.c07.no_run`,
+            `mcx.c09.where_to_fix`).
+        slots:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/FigureRef"
+    TableBlock:
+      type: object
+      additionalProperties: false
+      required: [type, columns, rows]
+      description: >
+        A table of cited cells. A keyed table has one column per key it
+        counts by (`counts.<status>`, `issues.<code>`,
+        `review_reason.<reason>`, `class.<class>`, `summary.<class>`,
+        `open.<class>`) and one row.
+      properties:
+        type:
+          type: string
+          const: table
+        columns:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        rows:
+          type: array
+          items:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/components/schemas/TableCell"
+    FigureRef:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+    TableCell:
+      type: object
+      additionalProperties: false
+      required: [ref, value]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        value:
+          description: The pack fact (null when the read returned null).
+          oneOf:
+            - type: string
+            - type: integer
+            - type: "null"
+        label:
+          type: string
+          minLength: 1
+          description: For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold.
+        untrusted:
+          type: boolean
+          const: true
+          description: Untrusted text (`identifier_value`, an import product-name cell); the client fences and `<bdi>`-isolates it.
+        derivation:
+          type: string
+          const: count_of_records
+          description: An N-2 count of the records of a completely walked read (with the notice `derived_count`).
+    EvidenceRef:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: >
+        A `mcx-pack/1` ref, grammar `<ns>:<scopeRef>:<fieldPath>`, `ns` one of
+        `imp`, `imr`, `ui`, `uid`, `rb`, `rrn`, `rr`; or a link ref
+        `link:<screen>:<param>`.
+    Citation:
+      type: object
+      additionalProperties: false
+      required: [ref, operationId, fieldPath]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        fieldPath:
+          type: string
+          minLength: 1
+    ConsoleLink:
+      type: object
+      additionalProperties: false
+      required: [route, labelKey]
+      description: A Console route a human opens; never an API action.
+      properties:
+        route:
+          type: string
+          pattern: '^/[A-Za-z0-9/_?=&:.-]*$'
+        labelKey:
+          type: string
+          minLength: 1
+    AnswerLink:
+      type: object
+      additionalProperties: false
+      required: [ref, route, labelKey]
+      description: A cleanup-candidate link from the evidence pack, offered only when the caller's role can open the screen.
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        route:
+          type: string
+          pattern: '^/[A-Za-z0-9/_?=&:.-]*$'
+        labelKey:
+          type: string
+          minLength: 1
+
+    AnswerNotice:
+      type: string
+      enum:
+        - derived_count
+        - queue_truncated
+        - live_multi_page
+        - tenant_wide_source
+        - run_not_completed
+        - erpnext_view_unavailable
+        - erpnext_view_partial
+        - result_state_live
+        - scan_count_unavailable
+        - parameters_from_controls_only
+    AnswerDecline:
+      type: string
+      enum: [partial_data_not_conclusive, causal_not_supported]
+      description: >
+        `partial_data_not_conclusive`: a conclusive "is my catalog clean
+        now?", or an incomplete read. `causal_not_supported`: "why do
+        cashiers scan unknown barcodes?" beyond the data.
+    SourceGap:
+      type: string
+      enum: [CG-1, CG-2, CG-3, CG-4, CG-5, CG-6, CG-7, CG-8]
+      description: >
+        The W1 catalog source gaps (amendment §3.4): CG-1 no scan count or
+        last-seen per unknown identifier; CG-2 no cursor or total on the
+        unknown-items list; CG-3 no period filter on it; CG-4 no import batch
+        list; CG-5 no issue-code counts on the batch; CG-6 no backlog totals
+        by class; CG-7 no single-run read or typed summary; CG-8 no product
+        names on unknown items and backlog items.
+    AnswerLedger:
+      type: object
+      additionalProperties: false
+      required: [routeKey, routing_tier, task_class, classifier_version, catalogue_version, latency_ms]
+      properties:
+        routeKey:
+          type: string
+          const: deterministic_no_model
+        routing_tier:
+          type: integer
+          const: 0
+        task_class:
+          type: string
+          const: manager_catalog_deterministic_answer
+        classifier_version:
+          type: string
+          const: mcx-match/1
+        catalogue_version:
+          type: string
+          const: mcx-templates/1
+        latency_ms:
+          type: integer
+          minimum: 0
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed, unknown (including `tenant_id`)
+        or missing request key, more than 500 `storeIds`, a `templateId`
+        outside the catalogue, neither `templateId` nor `question`, `from`
+        without `to` (or the reverse), a period of more than 31 days; also
+        `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
+        read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Unauthenticated (401), including any token principal. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a role outside
+        `owner` / `tenant_admin` / `store_manager`; a session platform admin;
+        any `storeIds` entry outside the caller's scope or unknown in the
+        tenant, or an empty `storeIds` without tenant-wide access (decided
+        before any read and any reservation); a `batchId` or `runId` absent
+        in the caller's tenant (decided by the read; the reservation is
+        released).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: "409 `idempotency_key_conflict`: the same key with a different body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: 425 `idempotency_in_progress`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: system_failure (500). A reservation taken for the call is released.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: 429 `rate_limited` (RT-574). Honour `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

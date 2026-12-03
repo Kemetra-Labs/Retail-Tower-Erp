@@ -19,19 +19,17 @@ import {
   MOX_TEMPLATES_VERSION,
   MOX_TEMPLATE_IDS,
 } from "./mox.constants";
-import { AnswerRef as Ref, citedRefsOfAnswer, StatementBlockSchema, tableBlockSchema, Tier0LedgerSchema } from "../tier0/answer";
+import {
+  AnswerRef as Ref,
+  citedRefsOfAnswer,
+  StatementBlockSchema,
+  TABLE_CELL_FIELDS,
+  tableBlockSchema,
+  Tier0Instant as Instant,
+  Tier0LedgerSchema,
+} from "../tier0/answer";
 
-const Instant = z.string().datetime({ offset: true });
-
-const Cell = z
-  .object({
-    ref: Ref,
-    value: z.union([z.string(), z.number().int(), z.null()]),
-    label: z.string().min(1).optional(),
-    untrusted: z.literal(true).optional(),
-    currency: z.string().regex(/^[A-Z]{3}$/).optional(),
-  })
-  .strict();
+const Cell = z.object({ ...TABLE_CELL_FIELDS, currency: z.string().regex(/^[A-Z]{3}$/).optional() }).strict();
 
 const Table = tableBlockSchema(Cell);
 
