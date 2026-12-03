@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: dacef71bc8cdf5c394005df80180e00001062092
+commit: 8a00c6ac252651bb192f59d4948a98738462e14e
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-sales-explain.openapi.yaml dec6e3b9ced827b8f69e8a898118f859bdfa4ed0
