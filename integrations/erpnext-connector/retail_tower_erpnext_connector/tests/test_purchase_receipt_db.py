@@ -10,7 +10,10 @@ module runs the leg with the real :class:`FrappePurchasePort`, so ERPNext itself
 * one submitted Purchase Receipt into the store warehouse, at the business date;
 * its Stock Ledger Entry adds the quantity at an ``incoming_rate`` equal to the Retail Tower unit cost, and the
   stock value grows by quantity x cost: the FIFO layer a later sale's COGS is taken from;
-* a replay of the same work item echoes the same document and creates nothing.
+* a replay of the same work item echoes the same document and creates nothing;
+* a supplier invoice billing that receipt with VAT (the tenant switched on by ``ensure_vat``) posts one Purchase
+  Invoice linked row by row to the receipt, with ERPNext's Input VAT 14% row, and credits the Supplier with the
+  supplier's total (net plus 14%).
 
 Isolation as in ``test_rt1285_stock_ledger_db``: the test transaction with ``frappe.db.commit`` patched to a no-op,
 rolled back in cleanup. Runs only on a bench (``bench --site <site> run-tests``); without a connected site it skips.
@@ -28,6 +31,8 @@ except ImportError:  # the frappe-free unit-test environment
 ITEM = "RT1692-TEA"
 SUPPLIER_REF = "0d169200-0000-7000-8000-000000000006"
 RECEIPT_REF = "0d169200-0000-7000-8000-000000000002"
+INVOICE_REF = "0d169200-0000-7000-8000-000000000003"
+LINE_REF = "0d169200-0000-7000-8000-000000000004"
 
 
 def _connected_site() -> bool:
@@ -119,7 +124,7 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 					"warehouseRef": {"doctype": "Warehouse", "name": self.warehouse},
 					"lines": [
 						{
-							"lineRef": "0d169200-0000-7000-8000-000000000004",
+							"lineRef": LINE_REF,
 							"erpnextItemRef": {"doctype": "Item", "name": ITEM},
 							"quantity": "12",
 							"unit": "Nos",
@@ -130,14 +135,56 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 			}
 		)
 
-	def _post(self, store):
+	def _invoice_item(self):
+		from retail_tower_erpnext_connector.connector.posting import contracts as c
+
+		receipt = self._work_item().purchase_receipt
+		return c.PostingWorkItem.from_wire(
+			{
+				"workItemRef": "0d169200-0000-7000-8000-000000000009",
+				"kind": "purchase_invoice",
+				"sourceSystem": "rt1692-bench-test",
+				"externalId": f"supplier_invoice:{INVOICE_REF}",
+				"payloadHash": "c" * 64,
+				"businessDate": "2026-12-03",
+				"itemCursor": "c-2",
+				"purchaseInvoice": {
+					"invoiceRef": INVOICE_REF,
+					"basis": "receipts",
+					"supplier": {
+						"supplierRef": SUPPLIER_REF,
+						"name": "RT1692 Bench Supplier",
+						"taxRegistrationNumber": "100-200-300",
+					},
+					"supplierInvoiceNumber": "INV-1692",
+					"dueDate": "2027-01-03",
+					"recordedAt": "2026-12-03T11:00:00Z",
+					"currencyCode": receipt.currency_code,
+					"vatApplies": True,
+					"supplierTotal": "119.70",
+					"againstReceipts": [f"goods_receipt:{RECEIPT_REF}"],
+					"lines": [
+						{
+							"lineRef": "0d169200-0000-7000-8000-00000000000a",
+							"receiptLineRef": LINE_REF,
+							"erpnextItemRef": {"doctype": "Item", "name": ITEM},
+							"quantity": "12",
+							"unit": "Nos",
+							"unitCost": "8.75",
+						}
+					],
+				},
+			}
+		)
+
+	def _post(self, store, item=None):
 		from retail_tower_erpnext_connector.connector.posting.frappe_purchase_port import FrappePurchasePort
-		from retail_tower_erpnext_connector.connector.posting.purchase_flow import post_purchase_work_item
+		from retail_tower_erpnext_connector.connector.posting.purchase_posting import post_purchase_work_item
 		from retail_tower_erpnext_connector.connector.posting.uom import UomMap
 
 		client = _Client()
 		outcome = post_purchase_work_item(
-			self._work_item(),
+			item or self._work_item(),
 			client=client,
 			store=store,
 			port=FrappePurchasePort(),
@@ -182,3 +229,35 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 			),
 			1,
 		)
+
+	def test_a_supplier_invoice_bills_the_receipt_with_input_vat_and_credits_the_supplier(self):
+		from retail_tower_erpnext_connector.provisioner import site_ops
+
+		site_ops.ensure_vat({"company": self.company, "registered": True})
+		store = _Store()
+		outcome, ack = self._post(store)
+		self.assertEqual(outcome, "posted", ack)
+		receipt = ack["documentRef"]["name"]
+
+		outcome, ack = self._post(store, self._invoice_item())
+		self.assertEqual(outcome, "posted", ack)
+		invoice = frappe.get_doc("Purchase Invoice", ack["documentRef"]["name"])
+		print(
+			f"RT-1692 bench PI: grand_total={invoice.grand_total} taxes={[t.tax_amount for t in invoice.taxes]}"
+		)
+		self.assertEqual((invoice.docstatus, invoice.update_stock, invoice.bill_no), (1, 0, "INV-1692"))
+		(row,) = invoice.items
+		self.assertEqual(row.purchase_receipt, receipt)
+		self.assertEqual(Decimal(str(row.rate)), Decimal("8.75"))
+		(tax,) = invoice.taxes
+		self.assertEqual(Decimal(str(tax.tax_amount)), Decimal("14.70"))
+		self.assertEqual(Decimal(str(invoice.grand_total)), Decimal("119.70"))
+		payable = sum(
+			Decimal(str(e["credit"])) - Decimal(str(e["debit"]))
+			for e in frappe.get_all(
+				"GL Entry",
+				filters={"voucher_no": invoice.name, "party_type": "Supplier", "is_cancelled": 0},
+				fields=["credit", "debit"],
+			)
+		)
+		self.assertEqual(payable, Decimal("119.70"))

@@ -20,6 +20,8 @@ no landed cost, and a Draft being locked while it is submitted.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import frappe
 
 from ..schema import index_present
@@ -27,6 +29,7 @@ from .frappe_count_port import _reads, classify_submit_failure
 from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
 from .index_guard import PURCHASE_INDEXES
 from .purchase_flow import (
+	PURCHASE_RECEIPT,
 	ExistingPurchase,
 	PurchaseDuplicateProvenance,
 	PurchaseItemFacts,
@@ -35,12 +38,25 @@ from .purchase_flow import (
 	PurchaseTransient,
 	StockLedgerRow,
 )
+from .purchase_invoice_flow import PURCHASE_INVOICE, InvoiceTotals, ReceiptLine
 from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
 
 _SAVEPOINT = "rt_purchase_submit"
 _ROW_FIELD = "rt_line_ref"
 _ITEM_TABLE = {"Purchase Receipt": "Purchase Receipt Item", "Purchase Invoice": "Purchase Invoice Item"}
 _DEFAULT_SUPPLIER_GROUP = "All Supplier Groups"
+# RT-1688 / RT-1692: the per-tenant VAT switch (the sales template's ``disabled`` flag) and the purchase template.
+_SALES_VAT_TEMPLATE = ("Sales Taxes and Charges Template", "RT VAT 14% included")
+_PURCHASE_VAT_TEMPLATE = ("Purchase Taxes and Charges Template", "RT VAT 14% purchase")
+_PURCHASE_TAX_FIELDS = [
+	"charge_type",
+	"account_head",
+	"rate",
+	"included_in_print_rate",
+	"add_deduct_tax",
+	"category",
+	"description",
+]
 
 __all__ = ["FrappePurchasePort"]
 
@@ -201,19 +217,90 @@ class FrappePurchasePort:
 		)
 		return rows[0]["content"] if rows else None
 
+	# -- VAT and the receipts an invoice bills -------------------------------------------------------
+
+	@_reads
+	def vat_registered(self) -> bool:
+		doctype, title = _SALES_VAT_TEMPLATE
+		return bool(
+			frappe.get_all(doctype, filters={"company": self.company(), "title": title, "disabled": 0})
+		)
+
+	@_reads
+	def purchase_tax_rows(self) -> tuple[str, list[dict]] | None:
+		"""The purchase VAT template and its one row, or ``None`` when it is missing or not as the VAT step made it."""
+		doctype, title = _PURCHASE_VAT_TEMPLATE
+		names = frappe.get_all(doctype, filters={"company": self.company(), "title": title}, pluck="name")
+		if len(names) != 1:
+			return None
+		rows = frappe.get_all(
+			"Purchase Taxes and Charges",
+			filters={"parent": names[0], "parenttype": doctype},
+			fields=_PURCHASE_TAX_FIELDS,
+			order_by="idx asc",
+		)
+		if len(rows) != 1:
+			return None
+		row = rows[0]
+		shape = (
+			row["charge_type"],
+			int(row["included_in_print_rate"] or 0),
+			row["add_deduct_tax"],
+			row["category"],
+		)
+		if shape != ("On Net Total", 0, "Add", "Total") or float(row["rate"]) != 14:
+			return None
+		return names[0], [dict(row)]
+
+	@_reads
+	def receipt_lines(self, name: str) -> list[ReceiptLine]:
+		return [
+			ReceiptLine(r["name"], r[_ROW_FIELD] or None, r["item_code"])
+			for r in frappe.get_all(
+				_ITEM_TABLE[PURCHASE_RECEIPT],
+				filters={"parent": name},
+				fields=["name", "item_code", _ROW_FIELD],
+				order_by="idx asc",
+			)
+		]
+
 	# -- Write and read back -----------------------------------------------------------------------
 
 	def submit(self, payload: dict) -> str:
 		"""Insert and submit one buying document as a unit; any failure rolls it back."""
+		return self.submit_checked(payload, lambda _grand_total: None)
+
+	def submit_checked(self, payload: dict, check) -> str:
+		"""Insert the Draft, let ``check`` judge ERPNext's own grand total, then submit; any failure rolls back."""
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
 			doc = frappe.get_doc(payload)
 			doc.insert()
-			doc.submit()
-			return doc.name
+			problem = check(str(doc.grand_total))
+			if not problem:
+				doc.submit()
+				return doc.name
 		except BaseException as exc:
 			self._rollback()
 			raise self._typed(exc) from exc
+		self._rollback()  # the Draft is never left behind: nothing was posted
+		raise PurchaseRefused("total_mismatch", problem)
+
+	@_reads
+	def invoice_totals(self, name: str) -> InvoiceTotals:
+		grand_total = frappe.db.get_value(PURCHASE_INVOICE, name, "grand_total")
+		entries = frappe.get_all(
+			"GL Entry",
+			filters={
+				"voucher_type": PURCHASE_INVOICE,
+				"voucher_no": name,
+				"party_type": "Supplier",
+				"is_cancelled": 0,
+			},
+			fields=["credit", "debit"],
+		)
+		payable = sum((Decimal(str(e["credit"])) - Decimal(str(e["debit"])) for e in entries), Decimal(0))
+		return InvoiceTotals(str(grand_total), str(payable))
 
 	def _rollback(self) -> None:
 		try:

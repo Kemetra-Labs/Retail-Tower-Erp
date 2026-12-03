@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 """RT-1692 — a purchase kind this build parses but does not post yet is re-offered, never rejected (no bench).
 
-The goods receipt is posted by its own leg (``purchase_flow``); the glue only routes it there.
+The goods receipt and the supplier invoice are posted by their own legs; the glue only routes them there.
 
 The heartbeat holds the four purchase kinds back, so Backend-Core does not emit them. One that arrives anyway
 must not become a terminal outcome: ``post_work_item`` acks ``failed_transient`` (keyed per outcome), touches
@@ -27,7 +27,7 @@ from . import test_purchase_contracts as wires
 load_glue = harness.load_glue  # the harness's fixture, re-exported by name
 
 
-@pytest.mark.parametrize("make", [wires.invoice_wire, wires.payment_wire, wires.return_wire])
+@pytest.mark.parametrize("make", [wires.payment_wire, wires.return_wire])
 def test_a_purchase_kind_is_deferred_as_failed_transient(load_glue, make):
 	world = harness._World()
 	glue = load_glue(harness._Frappe(world))
@@ -52,10 +52,11 @@ def test_a_purchase_kind_is_deferred_as_failed_transient(load_glue, make):
 	assert "submit" not in world.timeline and world.records == []
 
 
-def test_a_goods_receipt_is_routed_to_the_purchase_leg(load_glue, monkeypatch):
+@pytest.mark.parametrize("make", [wires.receipt_wire, wires.invoice_wire])
+def test_a_goods_receipt_or_invoice_is_routed_to_the_purchase_leg(load_glue, monkeypatch, make):
 	world = harness._World()
 	glue = load_glue(harness._Frappe(world))
-	item = c.PostingWorkItem.from_wire(wires.receipt_wire())
+	item = c.PostingWorkItem.from_wire(make())
 	routed = []
 	monkeypatch.setattr(glue, "_post_purchase", lambda wi, **kw: routed.append(wi.kind) or "posted")
 
@@ -70,5 +71,5 @@ def test_a_goods_receipt_is_routed_to_the_purchase_leg(load_glue, monkeypatch):
 		correlation_id="rt1692-test",
 	)
 
-	assert (outcome, routed) == ("posted", ["purchase_receipt"])
+	assert (outcome, routed) == ("posted", [item.kind])
 	assert world.acks == [] and world.records == []  # the leg acks; the sale replay guard is not consulted

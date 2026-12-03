@@ -15,6 +15,7 @@ import pytest
 
 from retail_tower_erpnext_connector.connector.posting import contracts as c
 from retail_tower_erpnext_connector.connector.posting import purchase_flow as pf
+from retail_tower_erpnext_connector.connector.posting import purchase_posting as pp
 from retail_tower_erpnext_connector.connector.posting.count_flow import SiteStamp
 from retail_tower_erpnext_connector.connector.posting.idempotency import IdempotencyConflict, key_for
 from retail_tower_erpnext_connector.connector.posting.uom import UomMap
@@ -123,7 +124,7 @@ def _work_item(mutate=None) -> c.PostingWorkItem:
 def _run(port: _Port, item: c.PostingWorkItem | None = None, store: _Store | None = None):
 	client = _Client()
 	store = store or _Store()
-	outcome = pf.post_purchase_work_item(
+	outcome = pp.post_purchase_work_item(
 		item or _work_item(), client=client, store=store, port=port, site_tz=_CAIRO, uom_map=_UOMS
 	)
 	return outcome, client, store
@@ -376,12 +377,12 @@ class TestRules:
 			"2026-12-02", "23:59:59.000000"
 		)
 
-	def test_the_other_purchase_kinds_are_not_handled_by_this_build(self):
-		from .test_purchase_contracts import invoice_wire
+	def test_the_payment_and_return_kinds_are_not_handled_by_this_build(self):
+		from .test_purchase_contracts import payment_wire
 
 		with pytest.raises(ValueError):
-			pf.post_purchase_work_item(
-				c.PostingWorkItem.from_wire(invoice_wire()),
+			pp.post_purchase_work_item(
+				c.PostingWorkItem.from_wire(payment_wire()),
 				client=_Client(),
 				store=_Store(),
 				port=_Port(),

@@ -5,9 +5,10 @@
 exactly once, verified, never faked.
 
 Pure orchestration over an injected :class:`PurchaseErpPort` (the Frappe-backed adapter is
-``frappe_purchase_port``; nothing here imports frappe, so every branch is unit-tested locally). This slice posts
-``purchase_receipt``; the other three purchase kinds are added by the next slices and are deferred by the glue
-until then (``failed_transient``, held back from the heartbeat).
+``frappe_purchase_port``; nothing here imports frappe, so every branch is unit-tested locally). This module holds
+the ``purchase_receipt`` leg and the rules the other purchase legs share; ``purchase_invoice_flow`` holds the invoice
+leg and ``purchase_posting`` routes a work item to its leg. The payment and return kinds are deferred by the glue
+until their legs ship (``failed_transient``; every purchase kind stays held back from the heartbeat).
 
 What the receipt leg guarantees (plan Confluence page 105381890, sections 3 and 6):
 
@@ -37,6 +38,7 @@ from typing import Protocol
 from .contracts import (
 	ErpnextDocumentRef,
 	PostingWorkItem,
+	PurchaseInvoicePosting,
 	PurchaseReceiptPosting,
 	PurchaseSupplier,
 )
@@ -44,7 +46,6 @@ from .count_flow import CountDuplicateProvenance, CountRefused, CountTransient, 
 from .idempotency import IdempotencyStore
 from .posting_time import format_time
 from .transfer_flow import _Acker, _record
-from .transport import PostingFeedClient
 from .uom import UnmappedUnit, UomMap
 
 PURCHASE_RECEIPT = "Purchase Receipt"
@@ -331,45 +332,18 @@ def receipt_verification_problem(rows: tuple[PurchaseRow, ...], ledger: list[Sto
 # ---------------------------------------------------------------------------------------------
 
 
-def post_purchase_work_item(
-	work_item: PostingWorkItem,
-	*,
-	client: PostingFeedClient,
-	store: IdempotencyStore,
+def _check_currency_items_and_costs(
+	body: PurchaseReceiptPosting | PurchaseInvoicePosting,
 	port: PurchaseErpPort,
-	site_tz: str,
+	company: str,
 	uom_map: UomMap,
-) -> str:
-	"""Post one purchase work item and ack the outcome. Returns the outcome (this slice: ``purchase_receipt``)."""
-	if work_item.kind != "purchase_receipt":
-		raise ValueError(
-			f"post_purchase_work_item handles purchase_receipt in this build, got {work_item.kind!r}"
-		)
-	acker = _Acker(client, work_item, port)  # type: ignore[arg-type]
-	try:
-		return _post_receipt(work_item, acker, store, port, (site_tz, uom_map))
-	except PurchaseTransient:
-		return acker.transient()
-	except PurchaseRefused as exc:
-		return acker.rejected(_ACK_CATEGORY.get(exc.code, "validation"), f"{exc.code}: {exc.message}")
-	except Exception as exc:
-		# Terminal-outcome invariant (as the other legs): an unclassified failure never escapes to abort the page.
-		message = f"{type(exc).__name__}: {exc}"
-		if acker.created is not None:
-			return acker.reconcile(
-				acker.created, f"unexpected failure after the document was submitted: {message}"
-			)
-		return acker.rejected("other", f"unexpected failure before anything was posted: {message}")
-
-
-def _check_receipt_master_data(
-	body: PurchaseReceiptPosting, port: PurchaseErpPort, company: str, uom_map: UomMap
+	noun: str,
 ) -> dict[str, PurchaseItemFacts]:
-	"""Refuse (fail closed) a receipt whose currency, Items or warehouse the site cannot post as sent."""
+	"""Refuse (fail closed) a document whose currency, Items, units or costs the site cannot post as sent."""
 	currency = port.company_currency(company)
 	if body.currency_code != currency:
 		raise _refuse(
-			"currency_mismatch", f"the receipt is in {body.currency_code}, the Company posts in {currency}"
+			"currency_mismatch", f"the {noun} is in {body.currency_code}, the Company posts in {currency}"
 		)
 	precision = port.rate_precision(currency)
 	facts = port.item_facts(sorted({line.item_code for line in body.lines}))
@@ -382,13 +356,10 @@ def _check_receipt_master_data(
 				f"unitCost {line.unit_cost} of {line.item_code!r} has more than the {precision} decimal places "
 				"the site keeps for a rate",
 			)
-	problem = port.warehouse_problem(body.warehouse, company)
-	if problem:
-		raise _refuse("unmapped_bucket", f"warehouse {body.warehouse!r}: {problem}")
 	return facts
 
 
-def _post_receipt(
+def post_receipt(
 	work_item: PostingWorkItem,
 	acker: _Acker,
 	store: IdempotencyStore,
@@ -415,7 +386,10 @@ def _post_receipt(
 	decision = classify_existing(docs, rows, supplier, stamp)
 	if decision.action != "proceed":
 		return _existing(work_item, acker, store, port, decision, rows)
-	facts = _check_receipt_master_data(body, port, company, uom_map)
+	facts = _check_currency_items_and_costs(body, port, company, uom_map, "receipt")
+	problem = port.warehouse_problem(body.warehouse, company)
+	if problem:
+		raise _refuse("unmapped_bucket", f"warehouse {body.warehouse!r}: {problem}")
 	payload = build_receipt(
 		body,
 		company=company,
