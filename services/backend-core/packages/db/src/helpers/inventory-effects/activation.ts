@@ -166,6 +166,23 @@ function preconditionRefusal(stores: readonly StoreFactsRow[]): ActivationOutcom
 }
 
 /**
+ * Take the tenant settings key EXCLUSIVE (waits for every in-flight effect
+ * writer, which holds it SHARED) and read whether sale effects are ON.
+ */
+async function lockSettingsAndReadActive(client: Pick<PoolClient, "query">, tenantId: string): Promise<boolean> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
+    INVENTORY_SETTINGS_LOCK_NAMESPACE,
+    tenantId,
+  ]);
+  const current = await client.query<{ active: boolean }>(
+    `SELECT sale_effects_activated_at IS NOT NULL AS active FROM tenant_inventory_settings
+      WHERE tenant_id = $1 FOR UPDATE`,
+    [tenantId],
+  );
+  return current.rows[0]?.active === true;
+}
+
+/**
  * Activate sale effects for the tenant (see the file header). On refusal
  * nothing is written; the caller should still roll back.
  */
@@ -173,16 +190,7 @@ export async function activateSaleEffects(
   client: Pick<PoolClient, "query">,
   input: ActivateSaleEffectsInput,
 ): Promise<ActivationOutcome> {
-  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
-    INVENTORY_SETTINGS_LOCK_NAMESPACE,
-    input.tenantId,
-  ]);
-  const current = await client.query<{ active: boolean }>(
-    `SELECT sale_effects_activated_at IS NOT NULL AS active FROM tenant_inventory_settings
-      WHERE tenant_id = $1 FOR UPDATE`,
-    [input.tenantId],
-  );
-  if (current.rows[0]?.active === true) return refused("already_active");
+  if (await lockSettingsAndReadActive(client, input.tenantId)) return refused("already_active");
 
   const stores = (await client.query<StoreFactsRow>(STORE_FACTS_SQL)).rows;
   const refusal = preconditionRefusal(stores);
@@ -206,6 +214,72 @@ export async function activateSaleEffects(
     [input.tenantId, input.actorId],
   );
   return { kind: "activated", activatedAt: now.toISOString(), stores: anchored };
+}
+
+export type StoreAnchorRefusalCode =
+  | Exclude<ActivationRefusalCode, "already_active" | "no_stores">
+  | "not_active"
+  | "store_not_found"
+  | "already_anchored"
+  | "store_has_movements";
+
+export interface StoreAnchorRefusal {
+  readonly code: StoreAnchorRefusalCode;
+  /** The store, or empty for tenant-wide codes. */
+  readonly storeIds: readonly string[];
+}
+
+export type StoreAnchorOutcome =
+  | { readonly kind: "anchored"; readonly anchoredAt: string; readonly store: AnchoredStore }
+  | { readonly kind: "refused"; readonly refusal: StoreAnchorRefusal };
+
+export interface AnchorStoreInput extends ActivateSaleEffectsInput {
+  readonly storeId: string;
+}
+
+/**
+ * RT-1649: anchor ONE store of a tenant whose sale effects are already ON — a
+ * store created (or first mapped) after activation, which `activateSaleEffects`
+ * can no longer reach (it refuses `already_active`). Without an anchor the
+ * store gets no ERP stock import run and blocks the Count Cut.
+ *
+ * Same lock and the same decision-3 store preconditions as activation, on that
+ * store alone, plus:
+ *   - the tenant must be active (`not_active` otherwise: use `activate`);
+ *   - the store has no anchor yet (`already_anchored`);
+ *   - the store has NO stock movement (`store_has_movements`). SINCE_ANCHOR
+ *     counts every sale / void / return effect of a store whatever its time,
+ *     because activation anchors every store before the first effect. A store
+ *     anchored late keeps that rule only if it has none yet; a store that
+ *     already moved needs an owner decision, not this command.
+ * Writes one generation-1 anchor (`writeAnchor`), nothing else. On refusal
+ * nothing is written; the caller should still roll back.
+ */
+export async function anchorStoreAfterActivation(
+  client: Pick<PoolClient, "query">,
+  input: AnchorStoreInput,
+): Promise<StoreAnchorOutcome> {
+  const refuse = (code: StoreAnchorRefusalCode, storeIds: readonly string[] = [input.storeId]): StoreAnchorOutcome => ({
+    kind: "refused",
+    refusal: { code, storeIds },
+  });
+  if (!(await lockSettingsAndReadActive(client, input.tenantId))) return refuse("not_active", []);
+
+  const store = (await client.query<StoreFactsRow>(STORE_FACTS_SQL)).rows.find((s) => s.store_id === input.storeId);
+  if (store === undefined) return refuse("store_not_found");
+  const state = await client.query<{ anchored: boolean; moved: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM inventory_anchors WHERE store_id = $1) AS anchored,
+            EXISTS (SELECT 1 FROM stock_movements WHERE store_id = $1) AS moved`,
+    [input.storeId],
+  );
+  if (state.rows[0]!.anchored) return refuse("already_anchored");
+  if (state.rows[0]!.moved) return refuse("store_has_movements");
+  const refusal = storePreconditionRefusal([store]);
+  if (refusal !== null) return { kind: "refused", refusal: refusal as StoreAnchorRefusal };
+
+  const now = (await client.query<{ now: Date }>(`SELECT now() AS now`)).rows[0]!.now;
+  const anchored = await writeAnchor(client, input, store);
+  return { kind: "anchored", anchoredAt: now.toISOString(), store: anchored };
 }
 
 /** What a store's anchor covers (781): the absorbed movements and the snapshot's Items. */
