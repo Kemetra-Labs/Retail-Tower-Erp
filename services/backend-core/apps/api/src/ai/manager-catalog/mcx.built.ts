@@ -3,7 +3,7 @@
  * every source reader shares: a derived count (N-2) always carries the `derived_count` notice, and an
  * incomplete walk states no count and declines a conclusive reading (`partial_data_not_conclusive`).
  */
-import type { ResolvedContext } from "../../context";
+import type { Tier0ReadCtx } from "../tier0/evidence";
 import type { McxDecline, McxGap, McxNotice } from "./mcx.constants";
 import type { Fact, PackLink, SourceRead } from "./mcx.pack";
 import type { McxRunParams } from "./mcx.request";
@@ -19,15 +19,7 @@ export interface Built {
 }
 
 /** What a source reader gets: the caller's session tenant and context, the run params and the clock. */
-export interface ReadCtx {
-  readonly tenantId: string;
-  readonly context: ResolvedContext;
-  readonly request: McxRunParams;
-  readonly built: Built;
-  now(): string;
-  /** Records an outcome decided by a read and ends the build (`McxRecordedStop`). */
-  stop(outcome: McxRecordedOutcome): never;
-}
+export type ReadCtx = Tier0ReadCtx<McxRunParams, Built, McxRecordedOutcome>;
 
 export const putFact = (built: Built, ref: string, fact: Fact): void => void built.facts.set(ref, fact);
 

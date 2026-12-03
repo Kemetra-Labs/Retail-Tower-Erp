@@ -6,6 +6,7 @@
 import { z } from "zod";
 
 import {
+  ANSWER_SOURCE_FIELDS,
   AnswerRef as Ref,
   citedRefsOfAnswer,
   StatementBlockSchema,
@@ -41,19 +42,7 @@ export const ManagerCatalogAnswerSchema = z
     outputSchemaId: z.literal(MCX_OUTPUT_SCHEMA_ID),
     /** The earliest asOf of the sources (each source keeps its own; two are never merged). */
     asOf: Instant.nullable(),
-    sources: z.array(
-      z
-        .object({
-          operationId: z.enum(MCX_OPERATIONS),
-          contractVersion: z.string().min(1),
-          asOf: Instant.nullable(),
-          readAt: Instant,
-          complete: z.boolean(),
-          pagesRead: z.number().int().min(0),
-          rowsReturned: z.number().int().min(0).nullable(),
-        })
-        .strict(),
-    ),
+    sources: z.array(z.object({ operationId: z.enum(MCX_OPERATIONS), ...ANSWER_SOURCE_FIELDS }).strict()),
     blocks: z.array(z.discriminatedUnion("type", [StatementBlockSchema, tableBlockSchema(Cell)])),
     citations: z.array(z.object({ ref: Ref, operationId: z.enum(MCX_OPERATIONS), fieldPath: z.string().min(1) }).strict()),
     links: z.array(LinkSchema.extend({ ref: Ref }).strict()),

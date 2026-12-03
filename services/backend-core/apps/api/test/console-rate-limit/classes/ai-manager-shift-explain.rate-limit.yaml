@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RT-1696 (RT-1643 amendment): a validated tier-0 answer reads up to 20 stores' closes, one 200-row page each.
+consoleExplainShift: expensiveRead

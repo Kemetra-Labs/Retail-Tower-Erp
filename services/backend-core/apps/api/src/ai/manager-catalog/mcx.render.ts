@@ -5,7 +5,7 @@
  * measured by the route (this function has no clock), so it leaves the field at zero.
  */
 import type { EvidencePack } from "../ports/model-provider.port";
-import { refsOfBlocks } from "../tier0/answer";
+import { earliestAsOf, refsOfBlocks, tier0Ledger } from "../tier0/answer";
 import { MCX_MATCH_VERSION, MCX_OUTPUT_SCHEMA_ID, MCX_TASK_CLASS, MCX_TEMPLATES_VERSION } from "./mcx.constants";
 import type { ManagerCatalogAnswer } from "./mcx.output";
 import { linksOf, parseMeta, parseSource } from "./mcx.pack";
@@ -16,13 +16,12 @@ export function renderCatalogAnswer(pack: EvidencePack): ManagerCatalogAnswer {
   const meta = parseMeta(pack);
   const blocks = renderBlocks(meta, pack);
   const sources = meta.sources.map((ns) => parseSource(pack, ns));
-  const asOfs = sources.map((s) => s.asOf).filter((a): a is string => a !== null).sort();
   return {
     kind: "answer",
     templateId: meta.templateId,
     templateVersion: MCX_TEMPLATES_VERSION,
     outputSchemaId: MCX_OUTPUT_SCHEMA_ID,
-    asOf: asOfs[0] ?? null,
+    asOf: earliestAsOf(sources),
     sources: sources.map((s) => ({
       operationId: NS_OPERATION[s.ns],
       contractVersion: NS_CONTRACT_VERSION[s.ns],
@@ -38,13 +37,6 @@ export function renderCatalogAnswer(pack: EvidencePack): ManagerCatalogAnswer {
     notices: [...meta.notices],
     declined: [...meta.declined],
     gaps: [...meta.gaps],
-    ledger: {
-      routeKey: "deterministic_no_model",
-      routing_tier: 0,
-      task_class: MCX_TASK_CLASS,
-      classifier_version: MCX_MATCH_VERSION,
-      catalogue_version: MCX_TEMPLATES_VERSION,
-      latency_ms: 0,
-    },
+    ledger: tier0Ledger(MCX_TASK_CLASS, MCX_MATCH_VERSION, MCX_TEMPLATES_VERSION),
   };
 }

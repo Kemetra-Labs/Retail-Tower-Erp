@@ -31,6 +31,7 @@ import { AiGateway } from "../../../../src/ai/gateway/ai-gateway.service";
 import type { AiEvidenceBuildInput, AiReserveInput, AiUsageSettlement } from "../../../../src/ai/gateway/ai-gateway.types";
 import { ManagerSalesScope, NoPlatformAdminGuard } from "../../../../src/ai/manager-sales/msx.scope";
 import { Tier0RouteKit } from "../../../../src/ai/tier0/route";
+import { Tier0CallerScope } from "../../../../src/ai/tier0/scope";
 import { ManagerCatalogController } from "../../../../src/ai/manager-catalog/manager-catalog.controller";
 import { ManagerCatalogEvidenceBuilder } from "../../../../src/ai/manager-catalog/mcx.evidence";
 import { managerCatalogFeature } from "../../../../src/ai/manager-catalog/mcx.feature";
@@ -157,6 +158,7 @@ export async function buildRig(testCase: McxCase): Promise<McxRig> {
     providers: [
       { provide: AiGateway, useValue: gateway },
       ManagerCatalogScope,
+      Tier0CallerScope,
       ManagerSalesScope,
       NoPlatformAdminGuard,
       Tier0RouteKit,

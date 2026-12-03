@@ -28,7 +28,7 @@ import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import type { TenantContextRequest } from "../../context";
 import { AiGateway } from "../gateway/ai-gateway.service";
 import { ALL_IN_SCOPE } from "../tier0/pack";
-import { Tier0ExplainController, Tier0ExplainRoute, Tier0RouteKit } from "../tier0/route";
+import { runTakingOutcome, Tier0ExplainController, Tier0ExplainRoute, Tier0RouteKit } from "../tier0/route";
 import { MCX_AUDIT_ACTION, MCX_FEATURE_ID } from "./mcx.constants";
 import { ManagerCatalogOutcomes } from "./mcx.outcomes";
 import type { ManagerCatalogAnswer } from "./mcx.output";
@@ -71,20 +71,17 @@ export class ManagerCatalogController {
 
     const started = Date.now();
     const correlationId = this.kit.correlationIdOf(request);
-    let recorded: ReturnType<ManagerCatalogOutcomes["take"]> = null;
-    let result;
-    try {
-      result = await this.gateway.run<ManagerCatalogAnswer>(MCX_FEATURE_ID, {
-        ctx: allowed.ctx,
-        storeIds: body.storeIds,
-        correlationId,
-        params: { ...params },
-        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-      });
-    } finally {
-      // Taken whatever happens, so nothing accumulates.
-      recorded = this.outcomes.take(correlationId);
-    }
+    const { result, recorded } = await runTakingOutcome(
+      () =>
+        this.gateway.run<ManagerCatalogAnswer>(MCX_FEATURE_ID, {
+          ctx: allowed.ctx,
+          storeIds: body.storeIds,
+          correlationId,
+          params: { ...params },
+          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        }),
+      () => this.outcomes.take(correlationId),
+    );
 
     return this.kit.respond(mapCatalogResult(result, recorded, params) as CatalogMapped, started, "manager catalog", (answer: ManagerCatalogAnswer) =>
       this.kit.emitAudit(request, {

@@ -32,7 +32,7 @@ import { ConsoleRateLimit } from "../../console-rate-limit";
 import { TenantContextGuard, type ResolvedContext, type TenantContextRequest } from "../../context";
 import { Idempotent } from "../../idempotency";
 import { AI_GATEWAY_RUNTIME } from "../ai.tokens";
-import type { AiGatewayRuntime } from "../gateway/ai-gateway.types";
+import type { AiGatewayResult, AiGatewayRuntime } from "../gateway/ai-gateway.types";
 import { NOT_FOUND_BODY, NoPlatformAdminGuard } from "../manager-sales/msx.scope";
 import type { Tier0Body, Tier0Mapped } from "./answer";
 
@@ -143,4 +143,19 @@ export class Tier0RouteKit {
       logFailure(err);
     }
   }
+}
+
+/**
+ * RT-1696: runs the Gateway and takes the outcome the evidence build recorded for the run, whatever
+ * happens (so nothing accumulates in the registry).
+ */
+export async function runTakingOutcome<A, O>(run: () => Promise<AiGatewayResult<A>>, take: () => O): Promise<{ readonly result: AiGatewayResult<A>; readonly recorded: O }> {
+  let result: AiGatewayResult<A>;
+  let recorded: O;
+  try {
+    result = await run();
+  } finally {
+    recorded = take();
+  }
+  return { result, recorded };
 }

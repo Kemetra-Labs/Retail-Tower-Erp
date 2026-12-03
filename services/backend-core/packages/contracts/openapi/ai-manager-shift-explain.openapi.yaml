@@ -1,0 +1,769 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Manager Shift & Cash Ask/Explain API (explain-only)
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1696 (`[GATED: OpenAPI]`), the approved RT-1643 amendment to
+    RT-1526 (AI-WS05C S04). One operation:
+
+      `consoleExplainShift` — `POST /api/v1/ai/manager-shift/explain`: a
+      read-only, deterministic, routing-tier-0 answer (no model, no
+      provider, no tool call) to one of the shift and cash questions `T-S1`
+      .. `T-S8` (`msh-templates/1`) over the caller's own recorded shift
+      closes and open shifts, or a typed refusal, or a typed gateway
+      `unavailable`.
+
+    A SIBLING of `ai-manager-sales-explain.openapi.yaml`,
+    `ai-manager-ops-explain.openapi.yaml` and
+    `ai-manager-catalog-explain.openapi.yaml`, not an addition to their
+    routes: its own feature key `ai.manager_shift.ask_explain`, skill
+    `manager_shift`, audit action `ai.manager_shift.explain` and versions
+    (`msh-templates/1`, `msh-match/1`, `msh-pack/1`, output schema
+    `manager_shift.answer/1`, codes `msh-answer-codes/1`). Explain-only:
+    every shift and cash action stays a human Console or POS flow.
+
+
+    **Posture.** `1.0.0-draft`, served by the RT-1696 runtime. It adds NO
+    ledger outcome, NO migration and NO entitlement catalogue grant, and no
+    provider is called; the AI route allowlist is unchanged (empty) and the
+    kill switch defaults OFF. Production plan catalogues grant no AI feature
+    until a later gated migration, so a production caller receives
+    `unavailable` / `not_entitled`. No generated client or consumer PIN is
+    changed by this file; the Admin Console panel is a later slice.
+
+
+    **Auth.** The HUMAN `cookieAuth` session only (httpOnly `dp2_session`):
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, roles
+    `owner`, `tenant_admin` and `store_manager`. Any other role, a session
+    platform admin and a token principal are refused: a token is 401, the
+    others the non-disclosing 404. The tenant comes ONLY from the session:
+    there is no tenant field, and `tenant_id` or any other unknown key is 400
+    `validation_error`. The only 403 is the RT-430 `origin_rejected` check.
+    Open shifts (`T-S5`, `T-S6`) follow the open-shift reads' own gate:
+    `owner` or `tenant_admin` WITH all-store access. Anyone else asking for
+    them gets the refusal `open_shifts_not_available_for_role`, before any
+    read, which discloses nothing about whether shifts are open (SG-5).
+
+
+    **Denial ordering.** After the edge guards and strict validation:
+
+      0. kill switch (`feature_disabled_system`; default OFF), before any
+         scope check;
+      1. store scope (owner decision RT-1538): ANY `storeIds` entry outside
+         the caller's scope or unknown in the tenant, or an empty list
+         without tenant-wide access, is the non-disclosing 404 for the whole
+         request (refuse, never narrow) — nothing read, nothing reserved;
+      2. tenant lifecycle and entitlement (`tenant_inactive`,
+         `not_entitled`, `trial_expired`, `grace_read_only`,
+         `feature_disabled_tenant`, `entitlement_unavailable`);
+      3. deterministic intent match (`msh-match/1`), one outcome per input,
+         even with a chip, in this priority: misconduct attribution > write
+         action > forecast > the open-shift role rule > template. A refusal
+         ends here, with no read and no charge;
+      4. spend and quota pre-check, then ONE request-quota reservation
+         (`quota_exhausted`, `spend_cap_reached`, `free_credit_exhausted`);
+      5. the evidence reads (below), the deterministic render, the strict
+         output validation, then settle.
+
+
+    **Reads (in process, the session's tenant and the caller's own context,
+    GET-equivalent only).** `consoleGetShiftClose` (`T-S1`, the shift of the
+    page); `consoleListShiftCloses` (`T-S2` .. `T-S4`: per selected store,
+    one page of at most 200 closes of the store-local day; `T-S3` filtered
+    `approval_required=yes`, `T-S4` filtered `close_kind=forced`);
+    `consoleGetOpenShiftsSummary` (`T-S5`); `consoleListOpenShifts`
+    (`T-S6`, exactly one store). Never called: a force close or its
+    preview, a reopen, a cash adjustment, a variance approval or any policy
+    write. A shift absent, foreign or outside the caller's scope (or outside
+    the selected stores) is the 404, with the reservation released. Any
+    other failed read is `unavailable` / `evidence_unavailable`, with no
+    partial answer and the reservation released.
+
+
+    **Day (owner decision O-S4).** "A shift of date D" is a close whose
+    `closedAt` (the POS clock) falls in the store-local calendar day D in the
+    store's own time zone; `today` and `yesterday` are resolved against the
+    server clock in that zone (notices `local_date_window`, `pos_clock`).
+
+
+    **asOf (one per source, never merged; the answer's `asOf` is the
+    earliest).** One close: its `receivedAt` (server clock; the row is
+    append-only). Closes of a day: the server instant read BEFORE the first
+    page (owner decision O-S1, interim until the closes list declares its
+    own `asOf`, SG-1: a lower bound, notice `includes_closes_received_by`).
+    Open shifts: the read's own `evaluatedAt` (a server view, notice
+    `open_shift_server_view`). Closes are only those the server received
+    (`received_only`); a close still on an offline till is not listed
+    (`close_may_be_pending`).
+
+
+    **Numbers (amendment §6).** Every number is a field the read returned,
+    copied as recorded with its citation. Money is the exact-decimal text of
+    the close's own currency, never converted. `variance` is shown signed
+    exactly as recorded, with a direction (`shortage`, `overage`,
+    `no_difference`) READ from the sign of that string. Nothing is computed:
+    no subtraction, no absolute value, no comparison with a limit, no sum
+    across shifts or currencies, no count of rows (SG-6). The policy band
+    comes only from the server-derived `approvalRequiredByPolicy`; `unknown`
+    is never shown as "no exception" (`policy_unknown`). A list cut by
+    another page, or longer than the 20 rows an answer lists, is
+    `truncated_list` and declines a conclusive reading.
+
+
+    **Never in an answer (owner decision O-S2).** No person is ever named:
+    no user id (opening, closing, recording or approving user), no cashier
+    display name, no terminal id or label. No free text: `forcedReason` is
+    reduced to whether one was recorded, a movement `note` is dropped. No
+    store name and no question text.
+
+
+    **Copy.** Server codes and typed slots only: the Admin Console renders
+    the copy from its i18n catalogue.
+
+
+    **Audit and limits.** One `ai.manager_shift.explain` event per 200
+    answer (metadata: template id, scope mode, the number of stores
+    selected, whether a shift and a day were named; never an id, a figure, a
+    name or the question). Console rate-limit class `expensiveRead`.
+    `Cache-Control: no-store` on every 200.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: ai-manager-shift
+    description: >
+      Manager Shift & Cash Ask/Explain, a read-only deterministic experience
+      over the shift-close and open-shift reads (RT-1643, RT-1696).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/ai/manager-shift/explain:
+    post:
+      summary: Explain the caller's shift closes and open shifts with a deterministic, cited, tier-0 answer.
+      operationId: consoleExplainShift
+      x-audit-action: ai.manager_shift.explain
+      x-idempotency: required
+      tags: [ai-manager-shift]
+      security:
+        - cookieAuth: []
+      description: >
+        Answers one shift or cash question over the caller's authorized
+        stores, without any model. Read only: it writes only the Gateway
+        usage reservation and the audit event. See the API description for
+        the denial ordering, the reads, the day, the number rule and the
+        store-scope 404.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagerShiftExplainRequest"
+      responses:
+        "200":
+          description: >
+            An answer, a refusal or a gateway-unavailable outcome. A
+            same-`Idempotency-Key` retry replays this 200 with
+            `Idempotent-Replayed: true`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagerShiftExplainResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`, the only accepted credential. `RolesGuard`
+        + `@Roles("owner", "tenant_admin", "store_manager")` gate the route
+        (default deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 200."
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: Present and `true` on a same-`Idempotency-Key` replay.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It
+        is also the Gateway quota reservation key. After a 5xx the client
+        MUST mint a new key.
+
+  schemas:
+    TemplateId:
+      type: string
+      enum: [T-S1, T-S2, T-S3, T-S4, T-S5, T-S6, T-S7, T-S8]
+      description: >
+        The closed catalogue `msh-templates/1`: `T-S1` close_explain (the
+        shift of the page), `T-S2` closes_on_date, `T-S3` over_band (closes
+        whose band requires an approval), `T-S4` forced_closes, `T-S5`
+        open_summary (tenant-wide), `T-S6` open_store (one store), `T-S7`
+        current_policy, `T-S8` why_not_final. `T-S7` is DISABLED until the
+        policy reads declare `asOf` and `effectiveFrom` (D-W6-2): it answers
+        `unsupported_question`. A question that matches several families is
+        resolved open shifts > current limit > over the limit > forced >
+        freshness > closes; a shift on the page selects `T-S1`.
+    Uuid:
+      type: string
+      format: uuid
+    DateRef:
+      description: The store-local day of `T-S2` .. `T-S4`.
+      oneOf:
+        - type: string
+          enum: [today, yesterday]
+        - type: object
+          additionalProperties: false
+          required: [date]
+          properties:
+            date:
+              type: string
+              format: date
+
+    ManagerShiftExplainRequest:
+      type: object
+      additionalProperties: false
+      required: [storeIds, locale]
+      description: >
+        Strict request (amendment §8). At least one of `templateId` and
+        `question`. There is no tenant field: `tenant_id` or any other
+        unknown key is 400 `validation_error`. Every parameter comes from the
+        panel's controls and the page route, never from the question text (a
+        period word the controls do not hold adds the notice
+        `parameters_from_controls_only`).
+      anyOf:
+        - required: [templateId]
+        - required: [question]
+      properties:
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        question:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: >
+            Untrusted text. It selects a template only, through the closed
+            `msh-match/1` lexicon (en, ar-EG, ar-Gulf); it is never executed
+            or echoed. A misconduct attribution, a write action or a forecast
+            is refused before any read, even with a chip.
+        storeIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid"
+          description: >
+            The selected stores: at least one for `T-S2` .. `T-S4`, exactly
+            one for `T-S6`; empty for every store of the caller's scope
+            (needs tenant-wide access), as for `T-S5`. Any entry outside the
+            scope or unknown in the tenant: the non-disclosing 404.
+        dateRef:
+          $ref: "#/components/schemas/DateRef"
+        shiftId:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          description: >
+            The shift of the Console page (`T-S1`). A shift absent or outside
+            the caller's scope or the selected stores: the 404.
+        locale:
+          type: string
+          enum: [ar, en]
+
+    ManagerShiftExplainResponse:
+      description: Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/ManagerShiftAnswer"
+        - $ref: "#/components/schemas/ManagerShiftRefusal"
+        - $ref: "#/components/schemas/ManagerShiftUnavailable"
+      discriminator:
+        propertyName: kind
+        mapping:
+          answer: "#/components/schemas/ManagerShiftAnswer"
+          refusal: "#/components/schemas/ManagerShiftRefusal"
+          unavailable: "#/components/schemas/ManagerShiftUnavailable"
+
+    ManagerShiftAnswer:
+      type: object
+      additionalProperties: false
+      required: [kind, templateId, templateVersion, outputSchemaId, asOf, sources, blocks, citations, notices, declined, gaps, ledger]
+      description: >
+        A deterministic tier-0 answer. Every value in `blocks` is a field a
+        read returned and carries its citation `ref`. Charged: one
+        request-quota unit, zero provider cost.
+      properties:
+        kind:
+          type: string
+          const: answer
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        templateVersion:
+          type: string
+          const: msh-templates/1
+        outputSchemaId:
+          type: string
+          const: manager_shift.answer/1
+        asOf:
+          type: [string, "null"]
+          format: date-time
+          description: The earliest `asOf` of the sources (null when none has one).
+        sources:
+          type: array
+          description: The reads behind the answer, in read order, each with its OWN `asOf`. Empty for `T-S8`.
+          items:
+            $ref: "#/components/schemas/AnswerSource"
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerBlock"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citation"
+        notices:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/AnswerNotice"
+        declined:
+          type: array
+          uniqueItems: true
+          description: Declines inside a successful answer; the facts are still shown.
+          items:
+            $ref: "#/components/schemas/AnswerDecline"
+        gaps:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/SourceGap"
+        ledger:
+          $ref: "#/components/schemas/AnswerLedger"
+
+    ManagerShiftRefusal:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A product refusal (a successful outcome, not a gateway fallback). Never charged.
+      properties:
+        kind:
+          type: string
+          const: refusal
+        family:
+          type: string
+          const: answer
+        code:
+          $ref: "#/components/schemas/AnswerRefusalCode"
+
+    ManagerShiftUnavailable:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged.
+      properties:
+        kind:
+          type: string
+          const: unavailable
+        family:
+          type: string
+          const: gateway
+        code:
+          $ref: "#/components/schemas/GatewayUnavailableCode"
+
+    AnswerRefusalCode:
+      type: string
+      enum:
+        - misconduct_attribution_not_supported
+        - write_action_not_supported
+        - open_shifts_not_available_for_role
+        - forecast_not_supported
+        - unsupported_question
+      description: >
+        The `msh-answer-codes/1` that refuse (owner decision O-S5).
+        `misconduct_attribution_not_supported`: theft, fraud or blame ("did
+        the cashier steal?"); the assistant never says who is responsible
+        for a cash difference. It wins over every other outcome.
+        `write_action_not_supported`: a reopen, close, force close, cash
+        adjustment, write-off, variance approval or override, or policy
+        change (the imperative "close the shift" only; "who closed" is not a
+        write). `open_shifts_not_available_for_role`: `T-S5` / `T-S6` for a
+        caller the open-shift reads refuse; it discloses nothing.
+        `forecast_not_supported`: as the base contract.
+        `unsupported_question`: no template match, `T-S7` (disabled), or a
+        template without its controls (`T-S1` without a shift, `T-S2` ..
+        `T-S4` without a day and a store, `T-S6` without exactly one store).
+    GatewayUnavailableCode:
+      type: string
+      enum:
+        - feature_disabled_system
+        - tenant_inactive
+        - not_entitled
+        - trial_expired
+        - grace_read_only
+        - feature_disabled_tenant
+        - entitlement_unavailable
+        - quota_exhausted
+        - spend_cap_reached
+        - free_credit_exhausted
+        - evidence_unavailable
+      description: >
+        The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach
+        as a 200 (the Manager Sales set). `store_out_of_scope` and
+        `not_authorized` are the 404, never a body.
+
+    OperationId:
+      type: string
+      enum:
+        - consoleListShiftCloses
+        - consoleGetShiftClose
+        - consoleGetOpenShiftsSummary
+        - consoleListOpenShifts
+
+    AnswerSource:
+      type: object
+      additionalProperties: false
+      required: [operationId, contractVersion, completeness, asOf, readAt, complete, pagesRead, rowsReturned]
+      properties:
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        contractVersion:
+          type: string
+          minLength: 1
+        completeness:
+          type: string
+          enum: [received_only, server_view]
+          description: >
+            `received_only`: closes are only those the server received.
+            `server_view`: open shifts are the server's view of the tills.
+        asOf:
+          type: [string, "null"]
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+        complete:
+          type: boolean
+          description: Every row of the read was seen (no further page, nothing truncated).
+        pagesRead:
+          type: integer
+          minimum: 0
+        rowsReturned:
+          type: [integer, "null"]
+          minimum: 0
+          description: The rows the read(s) returned (null for a single-object read); never a total.
+
+    AnswerBlock:
+      oneOf:
+        - $ref: "#/components/schemas/StatementBlock"
+        - $ref: "#/components/schemas/TableBlock"
+      discriminator:
+        propertyName: type
+        mapping:
+          statement: "#/components/schemas/StatementBlock"
+          table: "#/components/schemas/TableBlock"
+    StatementBlock:
+      type: object
+      additionalProperties: false
+      required: [type, key, slots]
+      properties:
+        type:
+          type: string
+          const: statement
+        key:
+          type: string
+          minLength: 1
+          description: >
+            A message key (`msh.ts1.variance.<direction>`,
+            `msh.ts1.policy_unknown`, `msh.<ts2|ts3|ts4>.closes_on`,
+            `msh.<ts2|ts3|ts4>.none_received`, `msh.ts5.as_of`,
+            `msh.ts6.open`, `msh.ts6.none_open`, `msh.ts8.freshness`).
+        slots:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/FigureRef"
+    TableBlock:
+      type: object
+      additionalProperties: false
+      required: [type, columns, rows]
+      description: >
+        A table of cited cells, one row per recorded close or open shift (or
+        one row of returned figures). A list never has a total row.
+      properties:
+        type:
+          type: string
+          const: table
+        columns:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        rows:
+          type: array
+          items:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/components/schemas/TableCell"
+    FigureRef:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+    TableCell:
+      type: object
+      additionalProperties: false
+      required: [ref, value]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        value:
+          description: The pack fact (null when the read returned null).
+          oneOf:
+            - type: string
+            - type: integer
+            - type: "null"
+        label:
+          type: string
+          minLength: 1
+          description: For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold.
+    EvidenceRef:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: >
+        A `msh-pack/1` ref, grammar `<ns>:<scopeRef>:<fieldPath>`, `ns` one of
+        `shc` (closes list), `shd` (one close), `oss` (open-shifts summary),
+        `osl` (one store's open shifts); `scopeRef` is a store id or
+        `tenant`.
+    Citation:
+      type: object
+      additionalProperties: false
+      required: [ref, operationId, fieldPath]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        fieldPath:
+          type: string
+          minLength: 1
+
+    AnswerNotice:
+      type: string
+      enum:
+        - received_only
+        - close_may_be_pending
+        - pos_clock
+        - local_date_window
+        - policy_unknown
+        - policy_flagged
+        - approver_check_pending
+        - forced_close
+        - open_shift_server_view
+        - truncated_list
+        - multi_currency
+        - legacy_shift
+        - parameters_from_controls_only
+        - includes_closes_received_by
+    AnswerDecline:
+      type: string
+      enum: [causal_not_supported, partial_data_not_conclusive, person_not_named]
+      description: >
+        `causal_not_supported`: "why was it short?" beyond the recorded
+        facts. `partial_data_not_conclusive`: a conclusive "so no shortages,
+        final?", or a truncated list. `person_not_named`: "who was the
+        cashier?"; nobody is named.
+    SourceGap:
+      type: string
+      enum: [SG-1, SG-2, SG-3, SG-4, SG-5, SG-6, SG-7]
+      description: >
+        The W6 shift source gaps (amendment §5): SG-1 no `asOf` on the
+        closes reads (D-W6-1); SG-2 no `asOf` / `effectiveFrom` on the
+        policy reads (D-W6-2); SG-3 no close actor role (ids only); SG-4 no
+        business date of a close (only `closedAt` on the POS clock); SG-5
+        open shifts only for all-store owner / tenant_admin; SG-6 no variance
+        total or shortage count; SG-7 closes still on terminals.
+    AnswerLedger:
+      type: object
+      additionalProperties: false
+      required: [routeKey, routing_tier, task_class, classifier_version, catalogue_version, latency_ms]
+      properties:
+        routeKey:
+          type: string
+          const: deterministic_no_model
+        routing_tier:
+          type: integer
+          const: 0
+        task_class:
+          type: string
+          const: manager_shift_deterministic_answer
+        classifier_version:
+          type: string
+          const: msh-match/1
+        catalogue_version:
+          type: string
+          const: msh-templates/1
+        latency_ms:
+          type: integer
+          minimum: 0
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed, unknown (including `tenant_id`)
+        or missing request key, more than 20 `storeIds`, a `templateId`
+        outside the catalogue, neither `templateId` nor `question`, an
+        invalid `dateRef`; also `idempotency_key_required` /
+        `idempotency_key_malformed`. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Unauthenticated (401), including any token principal. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a role outside
+        `owner` / `tenant_admin` / `store_manager`; a session platform admin;
+        any `storeIds` entry outside the caller's scope or unknown in the
+        tenant, or an empty `storeIds` without tenant-wide access (decided
+        before any read and any reservation); a `shiftId` absent, foreign,
+        outside the caller's scope or outside the selected stores (decided by
+        the read; the reservation is released).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: "409 `idempotency_key_conflict`: the same key with a different body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: 425 `idempotency_in_progress`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: system_failure (500). A reservation taken for the call is released.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: 429 `rate_limited` (RT-574). Honour `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

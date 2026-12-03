@@ -27,12 +27,13 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { CatalogImportService, ErpnextProductReconciliationService, UnknownItemsService } from "../../catalog/catalog-quality-reads.module";
 import type { AiEvidenceBuildInput, AiEvidencePackBuilder } from "../gateway/ai-gateway.types";
 import type { EvidencePack } from "../ports/model-provider.port";
-import { ALL_IN_SCOPE } from "../tier0/pack";
+import { tier0ReadCtx } from "../tier0/evidence";
+import { ALL_IN_SCOPE, builtLists, packItems } from "../tier0/pack";
 import { contextSources, linkFor } from "./mcx.access";
 import { putLink, type Built, type ReadCtx } from "./mcx.built";
-import { MCX_FEATURE_ID, type McxNotice, type McxTemplateId } from "./mcx.constants";
+import { MCX_FEATURE_ID, type McxTemplateId } from "./mcx.constants";
 import { matchCatalogRequest } from "./mcx.matcher";
-import { ManagerCatalogOutcomes, McxRecordedStop } from "./mcx.outcomes";
+import { ManagerCatalogOutcomes, McxRecordedStop, type McxRecordedOutcome } from "./mcx.outcomes";
 import { factItem, linkItem, metaItem, sourceItem } from "./mcx.pack";
 import { readImportBatch, readImportIssues, type ImportReads } from "./mcx.read-imports";
 import { readReconBacklog, readReconFreshness, readReconRun, type ReconReads } from "./mcx.read-recon";
@@ -42,8 +43,6 @@ import { McxRunParamsSchema, type McxRunParams } from "./mcx.request";
 /** The clock of `readAt` and of the unknown-items asOf (a token so the evaluation can pin it). */
 const MCX_CLOCK = Symbol.for("ai.managerCatalog.clock");
 type McxClock = () => Date;
-
-const uniq = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
 @Injectable()
 export class ManagerCatalogEvidenceBuilder implements AiEvidencePackBuilder {
@@ -71,17 +70,7 @@ export class ManagerCatalogEvidenceBuilder implements AiEvidencePackBuilder {
 
     const built: Built = { sources: [], facts: new Map(), links: [], notices: [], declined: [...outcome.declined], gaps: [] };
     if (outcome.parametersFromControlsOnly) built.notices.push("parameters_from_controls_only");
-    const rc: ReadCtx = {
-      tenantId,
-      context: input.ctx,
-      request,
-      built,
-      now: () => this.clock().toISOString(),
-      stop: (recorded) => {
-        this.outcomes.record(input.correlationId, recorded);
-        throw new McxRecordedStop(recorded);
-      },
-    };
+    const rc: ReadCtx = tier0ReadCtx(input, { tenantId, request, built }, this.clock, this.outcomes, (recorded: McxRecordedOutcome) => new McxRecordedStop(recorded));
     await this.readFor(outcome.templateId, rc);
     return assemble(outcome.templateId, request, tenantId, built);
   }
@@ -126,7 +115,6 @@ function whereToFix(rc: ReadCtx): void {
 }
 
 function assemble(templateId: McxTemplateId, request: McxRunParams, tenantId: string, built: Built): EvidencePack {
-  const notices: McxNotice[] = [...built.notices];
   const meta = metaItem({
     templateId,
     tenantRef: tenantId,
@@ -137,17 +125,7 @@ function assemble(templateId: McxTemplateId, request: McxRunParams, tenantId: st
     runRef: request.runId ?? null,
     periodFrom: request.from ?? null,
     periodTo: request.to ?? null,
-    notices: uniq(notices),
-    declined: uniq(built.declined),
-    gaps: uniq(built.gaps),
-    sources: built.sources.map((s) => s.ns),
+    ...builtLists(built),
   });
-  return {
-    items: [
-      meta,
-      ...built.sources.map(sourceItem),
-      ...[...built.facts.entries()].map(([ref, fact]) => factItem(ref, fact)),
-      ...built.links.map(linkItem),
-    ],
-  };
+  return { items: [...packItems(meta, built.sources.map(sourceItem), built.facts, factItem), ...built.links.map(linkItem)] };
 }

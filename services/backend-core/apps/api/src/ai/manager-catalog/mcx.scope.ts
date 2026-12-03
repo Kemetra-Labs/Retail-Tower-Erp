@@ -11,31 +11,18 @@
  * The Gateway re-checks the store rule (`resolveStoreScope`) and every read re-checks it again in SQL
  * (RLS), so this refusal is never the only line.
  */
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { runWithTenantContext } from "@data-pulse-2/db";
-import type { Pool } from "pg";
+import { Injectable } from "@nestjs/common";
 
-import { MembershipRepository, findCallerRoleCode, type ResolvedContext } from "../../context";
-import { PG_POOL } from "../../database";
-import { ManagerSalesScope, NOT_FOUND_BODY } from "../manager-sales/msx.scope";
+import type { ResolvedContext } from "../../context";
+import { Tier0CallerScope } from "../tier0/scope";
 import { MCX_ROLES, type McxRole } from "./mcx.constants";
 
 @Injectable()
 export class ManagerCatalogScope {
-  constructor(
-    private readonly scope: ManagerSalesScope,
-    @Inject(PG_POOL) private readonly pool: Pool,
-    @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
-  ) {}
+  constructor(private readonly caller: Tier0CallerScope) {}
 
   /** Throws the 404; otherwise the context the Gateway and the reads run with, and the caller's role. */
-  async assertAllowed(ctx: ResolvedContext, tenantId: string, storeIds: readonly string[]): Promise<{ readonly ctx: ResolvedContext; readonly role: McxRole }> {
-    const effective = await this.scope.assertAllowed(ctx, tenantId, storeIds, { maxStores: null });
-    const role = await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>
-      findCallerRoleCode(this.memberships, client, { tenantId, context: ctx }),
-    );
-    // The route's role gate already admitted only these; anything else is the same 404.
-    if (role === null || !(MCX_ROLES as readonly string[]).includes(role)) throw new NotFoundException(NOT_FOUND_BODY);
-    return { ctx: effective, role: role as McxRole };
+  assertAllowed(ctx: ResolvedContext, tenantId: string, storeIds: readonly string[]): Promise<{ readonly ctx: ResolvedContext; readonly role: McxRole }> {
+    return this.caller.assertAllowed(ctx, tenantId, storeIds, MCX_ROLES);
   }
 }
