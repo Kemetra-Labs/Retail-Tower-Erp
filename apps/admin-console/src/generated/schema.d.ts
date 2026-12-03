@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 8a00c6ac252651bb192f59d4948a98738462e14e
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 0305e4e12ba5b4868fd17db06f44da8e149164f9
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -12367,7 +12367,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Append a stock movement (inbound / outbound / adjustment).
-             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in`/`count_correction` are produced only by `createStockTransfer` / `recordStockCount`, never accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `adjustment` requires a `reason`. A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
+             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `adjustment` requires a `reason`. A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
              */
             post: operations["createStockMovement"];
             delete?: never;
@@ -12430,27 +12430,6 @@ export namespace InventorySchema {
             get: operations["getOnHand"];
             put?: never;
             post?: never;
-            delete?: never;
-            options?: never;
-            head?: never;
-            patch?: never;
-            trace?: never;
-        };
-        "/api/inventory/v1/transfers": {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            get?: never;
-            put?: never;
-            /**
-             * Transfer stock between stores as linked movements (deprecated).
-             * @deprecated
-             * @description DEPRECATED (RT-1512, decision 974): the instant transfer is not the target shipment workflow (974). It stays served, unchanged, until the tenant activates shipment transfers (RT-1513); from then it answers 409 `transfer_workflow_required` (one writable transfer workflow, 976), and RT-1517 removes it. Use the `/api/inventory/v1/shipment-transfers` operations instead. Its movements are never posted to ERP (they stay `not_posted`). Create an intra-tenant transfer as LINKED movements — a `transfer_out` at the source store and a `transfer_in` at the destination, sharing a transfer group id so they are mutually discoverable (FR-020/SC-004). Source ≠ destination and quantity > 0 (else validation error). The destination store MUST belong to the same tenant; a cross-tenant destination is a non-disclosing 404 (FR-051). A transfer-out driving the source on-hand below zero is still recorded and flagged, never rejected (FR-024). Idempotent via the `Idempotency-Key` header.
-             */
-            post: operations["createStockTransfer"];
             delete?: never;
             options?: never;
             head?: never;
@@ -13275,7 +13254,7 @@ export namespace InventorySchema {
             get: operations["getShipmentTransfersSetting"];
             /**
              * Switch shipment Transfers on or off for the tenant.
-             * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). While ON, the legacy `createStockTransfer` is refused with 409 `transfer_workflow_required`. Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
+             * @description RT-1517 (RT-291 Gate 5). Switching on (`{"enabled": true}` while the switch is off) evaluates the readiness in the same transaction as the write: while any boundary is unmet it is refused with 409 `shipment_transfers_readiness_unmet`, which names the first boundary, and nothing is written. There is no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409 `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in transit or partially received). Setting the current value again is a 200 that writes nothing, records no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin; any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
              */
             put: operations["setShipmentTransfersSetting"];
             post?: never;
@@ -13333,25 +13312,6 @@ export namespace InventorySchema {
                 stockLocationId?: string;
                 /** @description RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`. */
                 inventoryStatus?: components["schemas"]["InventoryStatus"];
-            };
-            /** @description Strict command. `sourceStoreId` is the operator's authorized scope (validated server-side against the principal's store-access set — it grants no authority by being in the body, §XII); `destinationStoreId` is a legitimate TARGET reference (not write-authority over the actor's scope). Both resolve within the caller's tenant. */
-            CreateStockTransferCommand: {
-                /**
-                 * Format: uuid
-                 * @description Source store; authorized server-side against the principal's store-access set.
-                 */
-                sourceStoreId: string;
-                /**
-                 * Format: uuid
-                 * @description Target store. MUST be in the same tenant (cross-tenant ⇒ non-disclosing 404) and MUST differ from source.
-                 */
-                destinationStoreId: string;
-                /** Format: uuid */
-                tenantProductRef: string;
-                /** @description Strictly positive; a zero-quantity transfer is a validation error. */
-                quantity: components["schemas"]["PositiveDecimalQuantity"];
-                stockingUnit: components["schemas"]["StockingUnit"];
-                reason?: string;
             };
             /** @description Strict command. The store is the PATH parameter (`storeId`), authorized server-side; never a body field (§XII). */
             RecordStockCountCommand: {
@@ -14126,12 +14086,6 @@ export namespace InventorySchema {
                 items: components["schemas"]["TrackingIdentity"][];
                 /** @description Opaque cursor for the next page; null when exhausted. */
                 nextCursor: string | null;
-            };
-            StockTransfer: {
-                /** Format: uuid */
-                transferGroupId: string;
-                outbound: components["schemas"]["StockMovement"];
-                inbound: components["schemas"]["StockMovement"];
             };
             /**
              * @description RT-1512 — the Gate 5 lifecycle (802). `approved` means approved AND reserved (806). Dispatched and In Transit are one stored state, `in_transit`, entered by the dispatch event. `received` means nothing is left in transit; `closed` and `cancelled` are terminal.
@@ -14933,24 +14887,6 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 409 on the deprecated `createStockTransfer`. `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. `transfer_workflow_required` (RT-1512, from the RT-1513 runtime): the tenant has activated shipment transfers, so the instant transfer is refused and nothing is written (976); use `/api/inventory/v1/shipment-transfers`. */
-            StockTransferConflict: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "transfer_workflow_required",
-                     *         "message": "Shipment transfers are active for this tenant; use the shipment transfer workflow.",
-                     *         "request_id": "0198b000-0003-7000-8000-000000000003"
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
             /** @description 409 — RT-1512 (RT-291 Gate 5). `shipment_transfer_not_in_state`: the command is not allowed in the Transfer's state (for example cancel after dispatch, or dispatch after the reservation expired). `cross_legal_entity_transfer`: the stores belong to different legal entities; that is a future intercompany workflow, not a Transfer (817, 963). `tracking_identity_required`: a tracked product's line has no tracking identity. `tracking_identity_held_or_expired`: the identity is under an active hold, or past its expiry at the source store's business date (G7-4). `serial_transfer_not_supported`: serial products cannot be transferred until the serial gate. `transfer_warehouse_unmapped`: the source, destination or tenant transit warehouse has no ERP mapping, so the Transfer fails closed (O2). `transfer_item_unmapped`: a line's product has no confirmed ERP item mapping (or its tracking identity no ERP batch mapping), so it could never be posted (886). `over_receipt_requires_approval`: a receipt line exceeds the line's in-transit quantity (813). `short_close_reason_required`: a close while quantity is still in transit has no short-close reason (812). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. */
             ShipmentTransferConflict: {
                 headers: {
@@ -15233,40 +15169,6 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                429: components["responses"]["TooManyRequests"];
-                "5XX": components["responses"]["SystemFailure"];
-            };
-        };
-        createStockTransfer: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description Replay-safety key for write operations (FR-030). A replay with the same key + same body returns the prior result with no second movement; a replay with the same key + different body is a 409 conflict. Resolved by the reused 001/005 idempotency interceptor (the manual-movement dedup contract). */
-                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CreateStockTransferCommand"];
-                };
-            };
-            responses: {
-                /** @description Transfer recorded as a linked movement pair. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["StockTransfer"];
-                    };
-                };
-                400: components["responses"]["ValidationFailure"];
-                401: components["responses"]["Unauthorized"];
-                403: components["responses"]["ForbiddenOrOriginRejected"];
-                404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["StockTransferConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
