@@ -12,6 +12,8 @@ import { canonicalJson } from '../common/hashing/canonical-json';
 export const PURCHASE_SOURCE_SYSTEM = 'retail-tower';
 
 export const goodsReceiptExternalId = (receiptId: string): string => `goods_receipt:${receiptId}`;
+export const supplierInvoiceExternalId = (invoiceId: string): string => `supplier_invoice:${invoiceId}`;
+export const supplierPaymentExternalId = (paymentId: string): string => `supplier_payment:${paymentId}`;
 
 /** Contract `PurchaseSupplier`: the supplier frozen with the intent (the Connector's mirror key is `supplierRef`). */
 interface PurchaseSupplierBody {
@@ -19,6 +21,12 @@ interface PurchaseSupplierBody {
   readonly name: string;
   readonly taxRegistrationNumber: string | null;
 }
+
+const supplierOf = (s: PurchaseSupplierBody): PurchaseSupplierBody => ({
+  supplierRef: s.supplierRef,
+  name: s.name,
+  taxRegistrationNumber: s.taxRegistrationNumber,
+});
 
 /** Contract `PurchaseLine`. */
 interface PurchaseLineBody {
@@ -46,11 +54,7 @@ export function purchaseReceiptBody(input: PurchaseReceiptBody): PurchaseReceipt
   return {
     receiptRef: input.receiptRef,
     storeId: input.storeId,
-    supplier: {
-      supplierRef: input.supplier.supplierRef,
-      name: input.supplier.name,
-      taxRegistrationNumber: input.supplier.taxRegistrationNumber,
-    },
+    supplier: supplierOf(input.supplier),
     recordedAt: input.recordedAt,
     supplierDeliveryNote: input.supplierDeliveryNote,
     currencyCode: input.currencyCode,
@@ -62,6 +66,79 @@ export function purchaseReceiptBody(input: PurchaseReceiptBody): PurchaseReceipt
       unit: l.unit,
       unitCost: l.unitCost,
     })),
+  };
+}
+
+/** Contract `PurchaseInvoiceLine`. */
+interface PurchaseInvoiceLineBody extends PurchaseLineBody {
+  readonly receiptLineRef: string | null;
+}
+
+/** Contract `PurchaseInvoicePosting`: `receipts` names `againstReceipts`, `direct` its `warehouseRef`. */
+export interface PurchaseInvoiceBody {
+  readonly invoiceRef: string;
+  readonly basis: 'receipts' | 'direct';
+  readonly supplier: PurchaseSupplierBody;
+  readonly supplierInvoiceNumber: string;
+  readonly dueDate: string;
+  readonly recordedAt: string;
+  readonly currencyCode: string;
+  readonly vatApplies: boolean;
+  readonly supplierTotal: string;
+  readonly againstReceipts?: readonly string[];
+  readonly warehouseRef?: string;
+  readonly lines: readonly PurchaseInvoiceLineBody[];
+}
+
+/** The `purchaseInvoice` body of a supplier invoice, from its frozen head and lines (lines in `line_seq` order). */
+export function purchaseInvoiceBody(input: PurchaseInvoiceBody): PurchaseInvoiceBody {
+  return {
+    invoiceRef: input.invoiceRef,
+    basis: input.basis,
+    supplier: supplierOf(input.supplier),
+    supplierInvoiceNumber: input.supplierInvoiceNumber,
+    dueDate: input.dueDate,
+    recordedAt: input.recordedAt,
+    currencyCode: input.currencyCode,
+    vatApplies: input.vatApplies,
+    supplierTotal: input.supplierTotal,
+    ...(input.basis === 'receipts' ? { againstReceipts: [...(input.againstReceipts ?? [])] } : { warehouseRef: input.warehouseRef! }),
+    lines: input.lines.map((l) => ({
+      lineRef: l.lineRef,
+      receiptLineRef: l.receiptLineRef,
+      erpnextItemRef: l.erpnextItemRef,
+      quantity: l.quantity,
+      unit: l.unit,
+      unitCost: l.unitCost,
+    })),
+  };
+}
+
+/** Contract `SupplierPaymentPosting`. */
+export interface SupplierPaymentBody {
+  readonly paymentRef: string;
+  readonly supplier: PurchaseSupplierBody;
+  readonly method: 'cash' | 'bank_transfer';
+  readonly storeId: string | null;
+  readonly reference: string | null;
+  readonly recordedAt: string;
+  readonly currencyCode: string;
+  readonly amount: string;
+  readonly allocations: readonly { readonly invoiceExternalId: string; readonly amount: string }[];
+}
+
+/** The `supplierPayment` body of a supplier payment, from its frozen head and allocations (in `alloc_seq` order). */
+export function supplierPaymentBody(input: SupplierPaymentBody): SupplierPaymentBody {
+  return {
+    paymentRef: input.paymentRef,
+    supplier: supplierOf(input.supplier),
+    method: input.method,
+    storeId: input.storeId,
+    reference: input.reference,
+    recordedAt: input.recordedAt,
+    currencyCode: input.currencyCode,
+    amount: input.amount,
+    allocations: input.allocations.map((a) => ({ invoiceExternalId: a.invoiceExternalId, amount: a.amount })),
   };
 }
 

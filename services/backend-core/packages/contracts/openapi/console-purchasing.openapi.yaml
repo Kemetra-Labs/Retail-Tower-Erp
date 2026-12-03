@@ -117,9 +117,9 @@ info:
 
 
     **Posture.** `1.0.0-draft`. The runtime is W10 I-10b (RT-1691), served
-    in slices: the supplier and goods-receipt operations are served; the
-    invoice, payment and return operations still carry
-    `x-runtime-status: contract-only` until their slice lands. The Console
+    in slices: the supplier, goods-receipt, supplier-invoice and
+    supplier-payment operations are served; the return operations still
+    carry `x-runtime-status: contract-only` until their slice lands. The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
     (plan section 7.2) is not modelled.
@@ -153,6 +153,27 @@ info:
       * An idempotent replay answers with the original status (201 for a
         create) and `Idempotent-Replayed: true`, as the shared
         `IdempotencyInterceptor` does on every route.
+      * A receipt is billable, and an invoice payable, when its posting is
+        `posted`, or when it was recorded while purchase posting was off
+        and posting is still off for the tenant (`not_enabled`; the
+        activation backfill posts it before the documents that depend on
+        it). A `pending`, `failed` or `rejected` one is 422
+        `receipt_not_billable` / `invoice_not_payable`.
+      * The tenant VAT switch is RT-1694 and is not served yet, so no tenant
+        is VAT-registered: `vatApplies: true` is 422 `vat_not_registered`.
+        With `vatApplies: false`, `supplierTotal` must equal the net amount
+        within 0.01 per line (422 `total_mismatch`).
+      * A `receipts` invoice bills every line of each receipt at its
+        received quantity and cost.
+      * An invoice or a payment without a store has no time zone of its
+        own: its date is in the future only when it is after today in
+        UTC+14. A `direct` invoice and a `cash` payment use their store's
+        time zone.
+      * A `cash` payment needs its store in the caller's store scope. A
+        deactivated supplier can still be paid (`supplier_inactive` is
+        not returned by the payment operation).
+      * The supplier invoice and payment operations read tenant-wide for
+        owner and `tenant_admin`; they are not narrowed by store.
 
 servers:
   - url: https://api.example.com
@@ -496,8 +517,6 @@ paths:
     get:
       summary: List supplier invoices, newest first.
       operationId: consoleListSupplierInvoices
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -541,8 +560,6 @@ paths:
     post:
       summary: Record a supplier invoice.
       operationId: consoleCreateSupplierInvoice
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       x-audit-action: purchasing.supplier_invoice.recorded
       x-idempotency: required
       tags: [console-purchasing]
@@ -609,8 +626,6 @@ paths:
     get:
       summary: Read one supplier invoice with its lines, payments and posting state.
       operationId: consoleGetSupplierInvoice
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -642,8 +657,6 @@ paths:
     get:
       summary: List supplier payments, newest first.
       operationId: consoleListSupplierPayments
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -681,8 +694,6 @@ paths:
     post:
       summary: Record a payment to a supplier against its invoices.
       operationId: consoleCreateSupplierPayment
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       x-audit-action: purchasing.supplier_payment.recorded
       x-idempotency: required
       tags: [console-purchasing]

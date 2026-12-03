@@ -249,6 +249,12 @@ export async function loadReceipt(client: Q, id: string): Promise<ReceiptRow | n
   return r.rows[0] ?? null;
 }
 
+/** The receipts among `ids`, locked for the invoice that bills them, in id order (a fixed lock order). */
+export async function lockReceipts(client: Q, ids: readonly string[]): Promise<ReceiptRow[]> {
+  const r = await client.query<ReceiptRow>(`SELECT ${RECEIPT_COLUMNS} FROM goods_receipts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [ids]);
+  return r.rows;
+}
+
 export async function loadReceiptLines(client: Q, receiptIds: readonly string[]): Promise<ReceiptLineRow[]> {
   if (receiptIds.length === 0) return [];
   const r = await client.query<ReceiptLineRow>(
