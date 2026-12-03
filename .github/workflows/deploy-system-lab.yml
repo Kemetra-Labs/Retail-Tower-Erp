@@ -918,6 +918,8 @@ jobs:
         run: |
           set -euo pipefail
           export LIVE="$RUNNER_TEMP/live"
+          # RT-1660: a Console-only run skips the backup step, the only other step that created $LIVE.
+          mkdir -p "$LIVE"
           jq -n --arg t "$CONSOLE_RELEASE" --arg d "$ARCHIVE_DIGEST" --arg s "$RELEASE_SHA" --arg p "$CONTRACT_PIN" \
             --arg b "$BACKEND_RELEASE" --arg j "$JIRA_KEY" \
             '{ReleaseTag: [$t], ArchiveDigest: [$d], ExpectedSha: [$s], ExpectedPin: [$p], BackendRelease: [$b], JiraKey: [$j]}' \
@@ -955,6 +957,8 @@ jobs:
         run: |
           set -euo pipefail
           export LIVE="$RUNNER_TEMP/live"
+          # RT-1660: an ERP-only run skips the backup step, the only other step that created $LIVE.
+          mkdir -p "$LIVE"
           # After any ERP deploy all six services run one image (the document's verify step), so the
           # image the system version live now runs is the one image of its manifest.
           IMAGES="$(jq -cn --arg i "$CURRENT_IMAGE" '{backend: $i, frontend: $i, websocket: $i, scheduler: $i, "queue-short": $i, "queue-long": $i}')"
