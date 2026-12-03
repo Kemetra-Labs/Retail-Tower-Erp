@@ -2,7 +2,7 @@
  * Shared write-path primitives of the Inventory domain (RT-1221 PR 2).
  *
  * The manual movement path (InventoryService) and its collaborators
- * StockTransferService, StockCountService and InventoryBackfill run these on
+ * StockCountService and InventoryBackfill run these on
  * the caller's tenant-context client, inside the caller's transaction. They
  * were private methods of InventoryService; their SQL and behaviour are
  * unchanged. CrossUnitError and the unit-guard predicate moved here with them

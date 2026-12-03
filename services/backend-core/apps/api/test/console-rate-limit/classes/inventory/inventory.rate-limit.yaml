@@ -14,7 +14,6 @@ createRelocation: write
 createShipmentTransfer: write
 createStatusMove: write
 createStockMovement: write
-createStockTransfer: write
 dispatchShipmentTransfer: write
 getCountSelfApprovalSetting: cheapRead
 getCountSession: cheapRead

@@ -5,8 +5,9 @@
  * `shipment_transfers_changed_at` / `_by`. No settings row reads OFF. The change history is the audit trail
  * (`inventory.shipment_transfers.update`), written in the change's transaction.
  *
- * ON opens the shipment Transfer API (dark until then) and makes the legacy instant transfer answer 409
- * `transfer_workflow_required` (one writable workflow, 976). Off -> on FAILS CLOSED while any boundary is unmet:
+ * ON opens the shipment Transfer API (dark until then). The legacy instant transfer, which answered 409
+ * `transfer_workflow_required` while ON (one writable workflow, 976), was removed in RT-1550. Off -> on FAILS CLOSED
+ * while any boundary is unmet:
  *   - the Connector has a recent heartbeat, reports that it accepts BOTH `transfer_dispatch` and `transfer_receive`
  *     (posting-feed.yaml 1.17.0-draft: Backend-Core must not emit them before that), and a fresh verified back-dated
  *     stock role (a receipt is posted after the fact, with its own `occurred_at`);

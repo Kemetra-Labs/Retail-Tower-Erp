@@ -79,30 +79,6 @@ export interface BackfillRestockInboundInput {
   readonly correlationId?: string | null | undefined;
 }
 
-/** Server-resolved input to createStockTransfer (009-US5, FR-020). */
-export interface CreateStockTransferInput {
-  /** Resolved from the principal — never the body. */
-  readonly tenantId: string;
-  /** Resolved from the principal — never the body. */
-  readonly userId: string;
-  /** Source store; authorized at the controller against the principal's scope. */
-  readonly sourceStoreId: string;
-  /** Destination store; a TARGET ref, resolved within tenant scope (FR-051). */
-  readonly destinationStoreId: string;
-  readonly tenantProductRef: string;
-  /** STRICTLY POSITIVE exact-decimal magnitude string (the transfer amount). */
-  readonly quantity: string;
-  readonly stockingUnit: string;
-  readonly reason?: string | null | undefined;
-}
-
-/** The linked-movement pair a transfer produces (contract `StockTransfer`). */
-export interface StockTransferBody {
-  readonly transferGroupId: string;
-  readonly outbound: StockMovementBody;
-  readonly inbound: StockMovementBody;
-}
-
 /** Server-resolved input to recordStockCount (009-US6, FR-021). */
 export interface RecordStockCountInput {
   /** Resolved from the principal — never the body. */

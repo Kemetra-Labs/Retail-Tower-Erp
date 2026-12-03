@@ -3,6 +3,10 @@
  * write paths of InventoryService, written BEFORE they were split into
  * StockTransferService / StockCountService / InventoryBackfill.
  *
+ * RT-1550 removed the instant transfer (`createStockTransfer`). Its scenarios
+ * are gone; the movements they wrote are seeded as history rows instead, so
+ * the count scenarios below still start from the same on-hand.
+ *
  * The split must not change the SQL text, the RLS GUC order, the transaction
  * boundaries, the outbox emission, the response shapes or the stock effects.
  * Each scenario therefore snapshots:
@@ -246,19 +250,6 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-const transfer = (o: Record<string, unknown> = {}): Parameters<InventoryService['createStockTransfer']>[0] =>
-  ({
-    tenantId: TENANT_A,
-    userId: ACTOR_A,
-    sourceStoreId: STORE_A_X,
-    destinationStoreId: STORE_A_Y,
-    tenantProductRef: PRODUCT_A_ACTIVE,
-    quantity: '3.0000',
-    stockingUnit: 'ea',
-    reason: '  rebalance  ',
-    ...o,
-  }) as never;
-
 const count = (o: Record<string, unknown> = {}): Parameters<InventoryService['recordStockCount']>[0] =>
   ({
     tenantId: TENANT_A,
@@ -289,32 +280,40 @@ const restock = (o: Record<string, unknown> = {}): Parameters<InventoryService['
     ...o,
   }) as never;
 
-describe('RT-1221 characterization — transfer', () => {
-  it('a transfer appends linked transfer_out/transfer_in legs, audit, outbox, not_posted', async () => {
+describe('RT-1221 characterization — transfer history (RT-1550)', () => {
+  /**
+   * The removed instant transfer moved 3, then 50, from A.X to A.Y. Seed those
+   * legs as history rows (not observed), so the count scenarios start from the
+   * on-hand they were characterized at (A.X = -46.0000).
+   */
+  it('seeds the legacy transfer legs the count scenarios start from', async () => {
     if (skipped) return;
-    expect(await observe(() => service.createStockTransfer(transfer()))).toMatchSnapshot();
-    expect(await onHand(STORE_A_X)).toMatchSnapshot('on-hand A.X after transfer');
-    expect(await onHand(STORE_A_Y)).toMatchSnapshot('on-hand A.Y after transfer');
-  });
-
-  it('a transfer that drives the source negative is still recorded (allow-and-flag)', async () => {
-    if (skipped) return;
-    expect(
-      await observe(() => service.createStockTransfer(transfer({ quantity: '50', reason: null }))),
-    ).toMatchSnapshot();
-    expect(await onHand(STORE_A_X)).toMatchSnapshot('on-hand A.X after negative transfer');
-  });
-
-  it.each([
-    ['same source and destination', { destinationStoreId: STORE_A_X }],
-    ['zero quantity', { quantity: '0' }],
-    ['negative quantity', { quantity: '-1' }],
-    ['blank stocking unit', { stockingUnit: '  ' }],
-    ['cross-tenant destination', { destinationStoreId: STORE_B_X }],
-    ['cross-unit at the source', { stockingUnit: 'kg' }],
-  ])('rejects: %s', async (_name, o) => {
-    if (skipped) return;
-    expect(await observe(() => service.createStockTransfer(transfer(o)))).toMatchSnapshot();
+    const admin = env!.admin;
+    const primary = async (storeId: string): Promise<string> =>
+      (await admin.query<{ id: string }>(`SELECT id FROM stock_locations WHERE store_id = $1 AND kind = 'primary'`, [storeId]))
+        .rows[0]!.id;
+    for (const qty of ['3', '50']) {
+      const group = (await admin.query<{ id: string }>(`SELECT gen_random_uuid()::text AS id`)).rows[0]!.id;
+      for (const [type, storeId, signed] of [
+        ['transfer_out', STORE_A_X, `-${qty}`],
+        ['transfer_in', STORE_A_Y, qty],
+      ] as const) {
+        const id = (await admin.query<{ id: string }>(`SELECT gen_random_uuid()::text AS id`)).rows[0]!.id;
+        await admin.query(
+          `INSERT INTO stock_movements
+             (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
+              transfer_group_id, created_by, event_type, event_ref_id, stock_location_id, inventory_status)
+           VALUES ($1, $2, $3, $4, $5::numeric(19,4), 'ea', $6, now(), $7, $8, 'transfer', $7, $9, 'sellable')`,
+          [id, TENANT_A, storeId, type, signed, PRODUCT_A_ACTIVE, group, ACTOR_A, await primary(storeId)],
+        );
+        await admin.query(
+          `INSERT INTO inventory_effect_integration (effect_id, tenant_id, state) VALUES ($1, $2, 'not_posted')`,
+          [id, TENANT_A],
+        );
+      }
+    }
+    await markSeen();
+    expect(await onHand(STORE_A_X)).toBe('-46.0000');
   });
 });
 

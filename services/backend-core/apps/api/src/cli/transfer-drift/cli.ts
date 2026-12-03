@@ -1,6 +1,6 @@
 /**
  * transfer-drift — Jira RT-1517 (RT-291 Gate 5). The operator report of the legacy instant-transfer legs that never
- * reached ERPNext (every `transfer_out` / `transfer_in` of `createStockTransfer` whose effect is still `not_posted`),
+ * reached ERPNext (every `transfer_out` / `transfer_in` of the removed `createStockTransfer`, RT-1550, whose effect is still `not_posted`),
  * for one tenant, grouped by store.
  *
  * Read only: it posts nothing and changes no state. A leg in this report is never posted after the fact (that would be a

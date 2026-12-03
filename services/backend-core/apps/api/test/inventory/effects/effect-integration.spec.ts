@@ -144,29 +144,6 @@ describe('RT-425 — Retail write paths record origin, owning event and not_post
     });
   });
 
-  it('both transfer legs are one `transfer` event (the transfer group), each not_posted', async () => {
-    if (maybeSkip()) return;
-    const t = await service.createStockTransfer({
-      tenantId: TENANT_A,
-      userId: ACTOR_A,
-      sourceStoreId: STORE_A_X,
-      destinationStoreId: STORE_A_Y,
-      tenantProductRef: PRODUCT_A_ACTIVE,
-      quantity: '1.0000',
-      stockingUnit: 'ea',
-    });
-
-    for (const leg of [t.outbound, t.inbound]) {
-      expect(leg.origin).toBe('retail');
-      expect(leg.integrationState).toBe('not_posted');
-      const e = await effect(leg.id);
-      expect(e.event_type).toBe('transfer');
-      expect(e.event_ref_id).toBe(t.transferGroupId);
-      expect(e.state).toBe('not_posted');
-      expect(e.posting_status_id).toBeNull();
-    }
-  });
-
   it('a count correction is the `count` event (the recorded count), starting not_posted', async () => {
     if (maybeSkip()) return;
     const c = await service.recordStockCount({

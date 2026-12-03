@@ -18,7 +18,7 @@ import { InventoryController } from "../../../src/inventory/inventory.controller
 
 const guardsOf = (target: object): unknown[] => (Reflect.getMetadata("__guards__", target) ?? []) as unknown[];
 
-const WRITES = ["createStockMovement", "createStockTransfer", "recordStockCount"] as const;
+const WRITES = ["createStockMovement", "recordStockCount"] as const;
 const READS = ["getOnHand", "listStockMovements", "listStockLocations"] as const;
 
 describe("RT-1312 F7 inventory write roles", () => {

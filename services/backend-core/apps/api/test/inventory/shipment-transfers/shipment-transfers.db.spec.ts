@@ -10,7 +10,7 @@
  *   5. partial receipt x2, damaged, short-close, over-receipt refusal, cancel before dispatch, the legal-entity seam
  *      and the reachable cross-tenant refusal, and dispatch-before-receipt ordering (a receipt leg is released only after
  *      its dispatch is confirmed, and carries the dispatch document);
- *   6. the dark switch (404), the legacy 409, reservation expiry (audited, back to draft) and the activation switch.
+ *   6. the dark switch (404), reservation expiry (audited, back to draft) and the activation switch.
  *
  * Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
@@ -26,7 +26,6 @@ import type { FeedWorkItem } from '../../../src/catalog/erpnext-posting/posting-
 import { canonicalJson } from '../../../src/common/hashing/canonical-json';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { listLegacyTransferDrift, readShipmentTransferHealth } from '../../../src/inventory';
-import { StockTransferService } from '../../../src/inventory/stock-transfer.service';
 import {
   ShipmentTransferActivationService,
 } from '../../../src/inventory/shipment-transfers/shipment-transfer-activation.service';
@@ -64,7 +63,6 @@ const FAR_FUTURE = new Date('2099-01-01T00:00:00Z');
 let env: PgTestEnv | null = null;
 let admin: Pool;
 let svc: ShipmentTransfersService;
-let legacy: StockTransferService;
 let posting: ErpnextPostingService;
 let activation: ShipmentTransferActivationService;
 let role = 'owner';
@@ -122,6 +120,34 @@ async function seedStock(storeId: string, quantity: string, productId = PRODUCT_
      VALUES ($1, $2, 'external', '2020-01-01T00:00:00Z')`,
     [id, TENANT_A],
   );
+}
+
+/**
+ * A history row pair of the removed instant transfer (RT-1550): a `transfer_out` at the source primary and a
+ * `transfer_in` at the destination primary sharing one transfer group, each effect `not_posted`, as that write path left
+ * them. Seeded directly: the drift report must keep reading these rows after the endpoint is gone (970, 981).
+ */
+async function seedLegacyTransfer(quantity: string): Promise<{ transferGroupId: string }> {
+  const rnd = () => `0a000000-0000-7000-8000-${Math.floor(Math.random() * 1e12).toString().padStart(12, '0')}`;
+  const group = rnd();
+  for (const [type, storeId, location, signed] of [
+    ['transfer_out', STORE_A_X, primaryX, `-${quantity}`],
+    ['transfer_in', STORE_A_Y, primaryY, quantity],
+  ] as const) {
+    const id = rnd();
+    await admin.query(
+      `INSERT INTO stock_movements
+         (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
+          transfer_group_id, created_by, event_type, event_ref_id, stock_location_id, inventory_status)
+       VALUES ($1, $2, $3, $4, $5::numeric(19,4), 'each', $6, now(), $7, $8, 'transfer', $7, $9, 'sellable')`,
+      [id, TENANT_A, storeId, type, signed, PRODUCT_A_ACTIVE, group, OWNER, location],
+    );
+    await admin.query(`INSERT INTO inventory_effect_integration (effect_id, tenant_id, state) VALUES ($1, $2, 'not_posted')`, [
+      id,
+      TENANT_A,
+    ]);
+  }
+  return { transferGroupId: group };
 }
 
 const draft = (over: Partial<CreateTransferInput> = {}, qty = '10'): CreateTransferInput => ({
@@ -209,7 +235,6 @@ beforeAll(async () => {
   }
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
   svc = new ShipmentTransfersService(env.app as unknown as Pool, memberships, transferErpAdapter);
-  legacy = new StockTransferService(env.app as unknown as Pool);
   posting = new ErpnextPostingService(env.app as unknown as Pool);
   activation = new ShipmentTransferActivationService(env.app as unknown as Pool, memberships, transferErpAdapter);
 }, 240_000);
@@ -642,25 +667,6 @@ describe('authority (962) and the same person (owner decision 2026-11-19)', () =
   });
 });
 
-describe('legacy instant transfer (976, 970)', () => {
-  const legacyInput = {
-    tenantId: TENANT_A, userId: OWNER, sourceStoreId: STORE_A_X, destinationStoreId: STORE_A_Y,
-    tenantProductRef: PRODUCT_A_ACTIVE, quantity: '1', stockingUnit: 'each', reason: null,
-  } as never;
-
-  it('still works while the tenant has not activated shipment transfers', async () => {
-    if (skipped()) return;
-    await admin.query(`UPDATE tenant_inventory_settings SET shipment_transfers_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
-    expect(await codeOf(legacy.createStockTransfer(legacyInput))).toBe('ok');
-  });
-
-  it('answers 409 transfer_workflow_required once activated, and writes nothing', async () => {
-    if (skipped()) return;
-    expect(await codeOf(legacy.createStockTransfer(legacyInput))).toBe('transfer_workflow_required');
-    expect((await admin.query(`SELECT count(*)::int AS n FROM stock_movements WHERE movement_type IN ('transfer_out','transfer_in')`)).rows[0].n).toBe(0);
-  });
-});
-
 describe('the activation switch (fails closed)', () => {
   const admin_ = { tenantId: TENANT_A, userId: OWNER, isPlatformAdmin: false };
 
@@ -914,11 +920,6 @@ describe('delayed-transfer health facts (RT-1516)', () => {
 });
 
 describe('legacy transfer drift report (RT-1517)', () => {
-  const legacyInput = (quantity: string) =>
-    ({
-      tenantId: TENANT_A, userId: OWNER, sourceStoreId: STORE_A_X, destinationStoreId: STORE_A_Y,
-      tenantProductRef: PRODUCT_A_ACTIVE, quantity, stockingUnit: 'each', reason: null,
-    }) as never;
   const drift = (tenantId = TENANT_A, contextTenantId = tenantId) =>
     runWithTenantContext(env!.app as unknown as Pool, { tenantId: contextTenantId, isPlatformAdmin: false }, (client) =>
       listLegacyTransferDrift(client, tenantId),
@@ -927,18 +928,16 @@ describe('legacy transfer drift report (RT-1517)', () => {
   it('lists every legacy leg still not_posted, per store, with item, quantity, unit and date, and nothing else', async () => {
     if (skipped()) return;
     await seedStock(STORE_A_X, '100');
-    await admin.query(`UPDATE tenant_inventory_settings SET shipment_transfers_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
-    const first = await legacy.createStockTransfer(legacyInput('4'));
-    const second = await legacy.createStockTransfer(legacyInput('2.5'));
+    const first = await seedLegacyTransfer('4');
+    const second = await seedLegacyTransfer('2.5');
     // A legacy leg whose effect is no longer not_posted is not drift.
-    const done = await legacy.createStockTransfer(legacyInput('1'));
+    const done = await seedLegacyTransfer('1');
     await admin.query(
       `UPDATE inventory_effect_integration SET state = 'external', erp_confirmed_at = now()
         WHERE effect_id IN (SELECT id FROM stock_movements WHERE transfer_group_id = $1)`,
       [(done as { transferGroupId: string }).transferGroupId],
     );
     // A shipment Transfer receipt stays not_posted until its dispatch is confirmed, but it is not a legacy leg.
-    await admin.query(`UPDATE tenant_inventory_settings SET shipment_transfers_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
     const shipment = await svc.create(owner(), draft({}, '3'));
     await svc.approve(owner(), shipment.id, FAR_FUTURE);
     const inTransit = await svc.dispatch(owner(), shipment.id, 'on the truck');
@@ -971,8 +970,7 @@ describe('legacy transfer drift report (RT-1517)', () => {
   it('is empty for a tenant with no legacy drift, and never shows another tenant\'s legs (RLS)', async () => {
     if (skipped()) return;
     await seedStock(STORE_A_X, '100');
-    await admin.query(`UPDATE tenant_inventory_settings SET shipment_transfers_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
-    await legacy.createStockTransfer(legacyInput('4'));
+    await seedLegacyTransfer('4');
     expect(await drift(TENANT_B)).toEqual([]);
     // Asked for tenant A's legs from inside tenant B's context: RLS, not the WHERE clause, must hide them.
     expect(await drift(TENANT_A, TENANT_B)).toEqual([]);

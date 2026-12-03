@@ -1110,7 +1110,6 @@
     "apps/api/src/inventory/safety/safety-findings.service.ts :: stores": 1,
     "apps/api/src/inventory/safety/safety-findings.service.ts :: tenant_products": 2,
     "apps/api/src/inventory/stock-count.service.ts :: audit_events": 1,
-    "apps/api/src/inventory/stock-transfer.service.ts :: audit_events": 1,
     "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: erp_stock_import_runs": 1,
     "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: erpnext_reconciliation_run": 1,
     "apps/api/src/inventory/tracked-selling/tracked-selling-preconditions.ts :: erpnext_warehouse_map": 1,

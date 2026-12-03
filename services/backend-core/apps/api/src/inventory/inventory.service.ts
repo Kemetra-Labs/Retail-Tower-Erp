@@ -44,8 +44,9 @@
  * this slice's allowed_files; same pattern as the 008 `sale.captured` deferral).
  *
  * Transfer / count / backfill writes are authored in 009-US5/US6/US4. Since
- * RT-1221 PR 2 they live in StockTransferService, StockCountService and
- * InventoryBackfill; this service delegates its public methods to them, and
+ * RT-1221 PR 2 they live in StockCountService and InventoryBackfill (the
+ * instant transfer, StockTransferService, was removed in RT-1550); this
+ * service delegates its public methods to them, and
  * the shared write primitives are in inventory-write.helpers.ts.
  *
  * Position (RT-432; RT-290 G4-1…G4-6): every movement a write path appends
@@ -93,7 +94,6 @@ import {
   MOVEMENT_SCOPE_PREDICATES,
   type BackfillRestockInboundInput,
   type CreateStockMovementInput,
-  type CreateStockTransferInput,
   type MovementRow,
   type OnHandBody,
   type RecordStockCountInput,
@@ -101,7 +101,6 @@ import {
   type StockLocationListBody,
   type StockMovementBody,
   type StockMovementListBody,
-  type StockTransferBody,
   type TrackingIdentityRow,
   type TrackingIdentityListBody,
 } from './inventory.types';
@@ -117,7 +116,6 @@ import {
 } from './inventory-write.helpers';
 import { InventoryBackfill } from './inventory-backfill';
 import { StockCountService } from './stock-count.service';
-import { StockTransferService } from './stock-transfer.service';
 
 // RT-1221 PR 1: the declarations below moved to inventory.types.ts /
 // inventory.mappers.ts; the names that were public here stay importable from
@@ -127,7 +125,6 @@ export { MOVEMENT_COLUMNS } from './inventory.types';
 export type {
   BackfillRestockInboundInput,
   CreateStockMovementInput,
-  CreateStockTransferInput,
   MovementRow,
   OnHandBody,
   RecordStockCountInput,
@@ -135,7 +132,6 @@ export type {
   StockLocationListBody,
   StockMovementBody,
   StockMovementListBody,
-  StockTransferBody,
   TrackingIdentityBody,
   TrackingIdentityListBody,
 } from './inventory.types';
@@ -155,12 +151,10 @@ const MAX_LIMIT = 200;
 
 @Injectable()
 export class InventoryService {
-  private readonly transfers: StockTransferService;
   private readonly counts: StockCountService;
   private readonly backfill: InventoryBackfill;
 
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {
-    this.transfers = new StockTransferService(pool);
     this.counts = new StockCountService(pool);
     this.backfill = new InventoryBackfill(pool);
   }
@@ -582,15 +576,6 @@ export class InventoryService {
       throw new BadRequestException('stockingUnit is required');
     }
     return { reason, stockingUnit };
-  }
-
-  /**
-   * Create an intra-tenant transfer as linked transfer_out / transfer_in
-   * movements in one transaction (009-US5, FR-020). See
-   * StockTransferService.createStockTransfer.
-   */
-  createStockTransfer(input: CreateStockTransferInput): Promise<StockTransferBody> {
-    return this.transfers.createStockTransfer(input);
   }
 
   /**

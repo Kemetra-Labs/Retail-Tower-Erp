@@ -187,27 +187,6 @@ describe('RT-432 — every write path lands at an explicit position (G4-6)', () 
     expect(await stored(m.id)).toEqual({ stock_location_id: primary, inventory_status: SELLABLE });
   });
 
-  it('both transfer legs land at their own store primary, sellable', async () => {
-    if (maybeSkip()) return;
-    const t = await service.createStockTransfer({
-      tenantId: TENANT_A,
-      userId: ACTOR_A,
-      sourceStoreId: STORE_A_X,
-      destinationStoreId: STORE_A_Y,
-      tenantProductRef: PRODUCT_A_ACTIVE,
-      quantity: '1.0000',
-      stockingUnit: 'ea',
-    });
-    expect(await stored(t.outbound.id)).toEqual({
-      stock_location_id: await primaryOf(STORE_A_X),
-      inventory_status: SELLABLE,
-    });
-    expect(await stored(t.inbound.id)).toEqual({
-      stock_location_id: await primaryOf(STORE_A_Y),
-      inventory_status: SELLABLE,
-    });
-  });
-
   it('a count correction lands at the store primary, sellable', async () => {
     if (maybeSkip()) return;
     const c = await service.recordStockCount({
