@@ -30,5 +30,7 @@ import { IMPORT_UPLOAD_GATE, ImportUploadGate } from "./import-upload.gate";
   imports: [AuthModule, ContextModule, IdempotencyModule],
   controllers: [CatalogImportController],
   providers: [CatalogImportService, CatalogImportReviewService, CatalogImportPublishService, CatalogImportFilesService, ImportUploadIntakeGuard, ImportReplaceIntakeGuard, { provide: IMPORT_UPLOAD_GATE, useFactory: () => new ImportUploadGate() }],
+  // RT-1689: the batch and row reads, for the Manager Catalog evidence builder (`catalog-quality-reads.module.ts`).
+  exports: [CatalogImportService],
 })
 export class CatalogImportModule {}

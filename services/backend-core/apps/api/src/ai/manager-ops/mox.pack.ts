@@ -9,7 +9,7 @@
  * and are fenced by the client. `tenantRef` is the session's own tenant and is never rendered.
  */
 import type { EvidenceItem, EvidencePack } from "../ports/model-provider.port";
-import { csv, manyOf, META_REF, metaFieldsOf, oneOf, unCsv } from "../tier0/pack";
+import { csv, firstFieldsByRef, manyOf, META_REF, metaFieldsOf, oneOf, readFact, stateLabelIn, unCsv } from "../tier0/pack";
 import {
   MOX_BOUNDARIES,
   MOX_COMPLETENESS,
@@ -94,30 +94,20 @@ export function factOf(pack: EvidencePack, ref: string): Fact | undefined {
  * a ref wins, exactly as `factOf` (`items.find`) resolves a duplicated ref.
  */
 export function factIndexOf(pack: EvidencePack): (ref: string) => Fact | undefined {
-  const byRef = new Map<string, EvidenceItem["fields"]>();
-  for (const item of pack.items) if (!byRef.has(item.ref)) byRef.set(item.ref, item.fields);
-  return (ref) => factOfFields(byRef.get(ref));
+  const fieldsAt = firstFieldsByRef(pack);
+  return (ref) => factOfFields(fieldsAt(ref));
 }
 
 function factOfFields(fields: EvidenceItem["fields"] | undefined): Fact | undefined {
-  if (fields === undefined) return undefined;
-  const unit = fields["unit"];
-  const value = fields["value"];
-  if (typeof unit !== "string" || !(FACT_UNITS as readonly string[]).includes(unit)) return undefined;
-  if (value !== null && typeof value !== "string" && typeof value !== "number") return undefined;
-  const e = fields["enum"];
-  const currency = fields["currency"];
-  return {
-    value,
-    unit: unit as FactUnit,
-    ...(typeof e === "string" && e in STATE_ENUMS ? { enum: e as StateEnum } : {}),
-    ...(typeof currency === "string" ? { currency } : {}),
-  };
+  const fact = readFact(fields, FACT_UNITS, STATE_ENUMS);
+  if (fact === undefined) return undefined;
+  const currency = fields!["currency"];
+  return { ...fact, ...(typeof currency === "string" ? { currency } : {}) };
 }
 
 /** The display label of a state value: `<enum>.<value>`, or `unknown_state` for a value the enum does not hold. */
 export function stateLabel(e: StateEnum, value: unknown): string {
-  return typeof value === "string" && (STATE_ENUMS[e] as readonly string[]).includes(value) ? `${e}.${value}` : "unknown_state";
+  return stateLabelIn(STATE_ENUMS, e, value);
 }
 
 // ---------------------------------------------------------------------------

@@ -11,6 +11,34 @@ import type { AiGatewayResult } from "../gateway/ai-gateway.types";
 
 export const AnswerRef = z.string().min(1).max(256);
 
+export const Tier0Instant = z.string().datetime({ offset: true });
+
+/** The fields every feature's (strict) table cell has: a cited value, a state label, the untrusted mark. */
+export const TABLE_CELL_FIELDS = {
+  ref: AnswerRef,
+  value: z.union([z.string(), z.number().int(), z.null()]),
+  label: z.string().min(1).optional(),
+  untrusted: z.literal(true).optional(),
+};
+
+/**
+ * The common part of a rendered fact cell: the value as the pack holds it, the label of a non-null
+ * state value, and `untrusted` for the feature's untrusted unit (the client fences that cell).
+ */
+export function cellOfFact<E extends string>(
+  ref: string,
+  fact: { readonly value: string | number | null; readonly unit: string; readonly enum?: E },
+  labelOf: (e: E, value: string | number) => string,
+  untrustedUnit: string,
+): { readonly ref: string; readonly value: string | number | null; readonly label?: string; readonly untrusted?: true } {
+  return {
+    ref,
+    value: fact.value,
+    ...(fact.unit === "state" && fact.enum !== undefined && fact.value !== null ? { label: labelOf(fact.enum, fact.value) } : {}),
+    ...(fact.unit === untrustedUnit ? { untrusted: true as const } : {}),
+  };
+}
+
 export const StatementBlockSchema = z
   .object({ type: z.literal("statement"), key: z.string().min(1), slots: z.record(z.string(), z.object({ ref: AnswerRef }).strict()) })
   .strict();
