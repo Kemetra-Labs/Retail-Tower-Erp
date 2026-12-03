@@ -26,7 +26,7 @@
  * ERPNext" forms (cases 7, 8); OPS-04 «حصل لها إيه» and the stem «وش صار» (cases 19, 21); OPS-05
  * «اتقفلت» (case 13); the names lexicon is «مين اللي», never a bare «مين» (case 28 is causal).
  */
-import { normalizeText } from "../manager-sales/msx.matcher";
+import { compile, hits, normalizeText } from "../manager-sales/msx.matcher";
 import type { MoxDecline, MoxRefusalCode, MoxTemplateId } from "./mox.constants";
 import { MOX_SALE_TEMPLATES } from "./mox.constants";
 
@@ -109,21 +109,6 @@ const LEXICON: Readonly<Record<MoxTemplateId, readonly string[]>> = {
 /** M-6, highest priority first. */
 const PRIORITY: readonly MoxTemplateId[] = ["OPS-06", "OPS-03", "OPS-04", "OPS-05", "OPS-02", "OPS-01"];
 
-interface Compiled {
-  readonly words: readonly string[];
-  readonly stems: readonly string[];
-}
-
-function compile(entries: readonly string[]): Compiled {
-  const words: string[] = [];
-  const stems: string[] = [];
-  for (const entry of entries) {
-    if (entry.startsWith("~")) stems.push(normalizeText(entry.slice(1)));
-    else words.push(` ${normalizeText(entry)} `);
-  }
-  return { words, stems };
-}
-
 const COMPILED = {
   write: compile(WRITE),
   names: compile(NAMES),
@@ -133,11 +118,6 @@ const COMPILED = {
   period: compile(OTHER_PERIOD),
   templates: new Map(PRIORITY.map((id) => [id, compile(LEXICON[id])] as const)),
 };
-
-function hits(text: string, lexicon: Compiled): boolean {
-  const padded = ` ${text} `;
-  return lexicon.words.some((w) => padded.includes(w)) || lexicon.stems.some((s) => text.includes(s));
-}
 
 function refusalOf(text: string): MoxRefusalCode | null {
   if (hits(text, COMPILED.write)) return "write_action_not_supported";
@@ -169,4 +149,17 @@ export function matchOpsRequest(input: MoxMatchInput): MoxMatchOutcome {
   if (templateId === null) return { kind: "refusal", code: "unsupported_question" };
   if (MOX_SALE_TEMPLATES.includes(templateId) && !input.hasSaleRef) return { kind: "refusal", code: "sale_selection_required" };
   return { kind: "template", templateId, parametersFromControlsOnly: otherPeriod, declined: declinedOf(text) };
+}
+
+/** The outcome of a validated request (the route's preflight and the evidence build match alike). */
+export function matchOfRequest(request: {
+  readonly templateId?: MoxTemplateId | undefined;
+  readonly question?: string | undefined;
+  readonly saleRef?: string | undefined;
+}): MoxMatchOutcome {
+  return matchOpsRequest({
+    ...(request.templateId === undefined ? {} : { templateId: request.templateId }),
+    ...(request.question === undefined ? {} : { question: request.question }),
+    hasSaleRef: request.saleRef !== undefined,
+  });
 }

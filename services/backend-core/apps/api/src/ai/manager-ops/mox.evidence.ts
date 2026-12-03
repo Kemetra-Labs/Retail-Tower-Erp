@@ -14,11 +14,11 @@
  *   OPS-05           consoleListQuarantinedSales: state `open` (v1), the first page of at most 200
  *   OPS-06           no read: the completeness of the previous answer's reads, from the read catalogue
  *
- * Never called: any repair, write-off or POST (`consoleRepairSaleSync`, the quarantine repair and
- * write-off). A sale the status read cannot find in scope (absent, another store, another tenant)
- * records `sale_not_found` (`ManagerOpsOutcomes`) and ends the build; any other failed read throws,
- * and the Gateway answers `evidence_unavailable` and releases the reservation. Nothing here logs a
- * question, a name or a figure.
+ * Never called: any repair, write-off or POST (the console sale-sync repair operation, the
+ * quarantine repair and write-off). A sale the status read cannot find in scope (absent, another
+ * store, another tenant) records `sale_not_found` (`ManagerOpsOutcomes`) and ends the build; any
+ * other failed read throws, and the Gateway answers `evidence_unavailable` and releases the
+ * reservation. Nothing here logs a question, a name or a figure.
  */
 import { Inject, Injectable, Optional } from "@nestjs/common";
 
@@ -50,18 +50,18 @@ import {
   type MoxTemplateId,
 } from "./mox.constants";
 import { diagnose, type DiagnosisInput } from "./mox.diagnosis";
-import { matchOpsRequest } from "./mox.matcher";
+import { matchOfRequest } from "./mox.matcher";
 import { ManagerOpsOutcomes, MoxSaleNotFound } from "./mox.outcomes";
 import { diagnosisItem, factItem, metaItem, sourceItem, STATE_ENUMS, type Fact, type SourceRead } from "./mox.pack";
 import { NS_COMPLETENESS, NS_OPERATION, SCOPE, quarantineSubject, refOf, saleSubject, storeSubject, type MoxNs } from "./mox.refs";
 import { ManagerOpsExplainRequestSchema, type ManagerOpsExplainRequest } from "./mox.request";
 
 /** The clock of `readAt` (a token so the evaluation can pin it). */
-export const MOX_CLOCK = Symbol.for("ai.managerOps.clock");
-export type MoxClock = () => Date;
+const MOX_CLOCK = Symbol.for("ai.managerOps.clock");
+type MoxClock = () => Date;
 
 /** The reads each template makes, in read order (OPS-03's backlog walk is conditional). */
-export const TEMPLATE_READS: Readonly<Record<MoxTemplateId, readonly MoxNs[]>> = {
+const TEMPLATE_READS: Readonly<Record<MoxTemplateId, readonly MoxNs[]>> = {
   "OPS-01": ["so"],
   "OPS-02": ["so"],
   "OPS-03": ["sss", "sg", "sat", "spb"],
@@ -71,7 +71,7 @@ export const TEMPLATE_READS: Readonly<Record<MoxTemplateId, readonly MoxNs[]>> =
 };
 
 /** The gaps a template states by design, whatever the reads return. */
-export function staticGapsOf(templateId: MoxTemplateId, storeId: string | null): MoxGap[] {
+function staticGapsOf(templateId: MoxTemplateId, storeId: string | null): MoxGap[] {
   if (templateId === "OPS-01" && storeId !== null) return ["tenant_level_fact"];
   if (templateId === "OPS-04") return ["timeline_no_erp_events"];
   if (templateId === "OPS-05") return ["quarantine_open_only"];
@@ -113,11 +113,7 @@ export class ManagerOpsEvidenceBuilder implements AiEvidencePackBuilder {
     const tenantId = input.ctx.tenantId;
     if (!parsed.success || tenantId === null) throw new Error("the Manager Ops evidence needs the validated request of a tenant session");
     const request = parsed.data;
-    const outcome = matchOpsRequest({
-      ...(request.templateId === undefined ? {} : { templateId: request.templateId }),
-      ...(request.question === undefined ? {} : { question: request.question }),
-      hasSaleRef: request.saleRef !== undefined,
-    });
+    const outcome = matchOfRequest(request);
     if (outcome.kind !== "template") throw new Error("a refusal never reaches the evidence build");
 
     const built: Built = { sources: [], facts: new Map(), notices: [], declined: [...outcome.declined], gaps: [], diagnosis: null };

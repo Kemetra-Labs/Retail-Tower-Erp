@@ -24,6 +24,7 @@ import { ConsoleSalesModule } from "../../console-sales/console-sales.module";
 import { ContextModule } from "../../context/context.module";
 import { AiModule } from "../ai.module";
 import { AI_EVIDENCE_BUILDER, AI_FEATURES } from "../ai.tokens";
+import { Tier0RouteKit } from "../tier0/route";
 import { ManagerSalesController } from "./manager-sales.controller";
 import { ManagerSalesEvidenceBuilder } from "./msx.evidence";
 import { managerSalesFeature } from "./msx.feature";
@@ -43,6 +44,6 @@ import { ManagerSalesScope, NoPlatformAdminGuard } from "./msx.scope";
     }),
   ],
   controllers: [ManagerSalesController],
-  providers: [ManagerSalesScope, NoPlatformAdminGuard],
+  providers: [ManagerSalesScope, NoPlatformAdminGuard, Tier0RouteKit],
 })
 export class ManagerSalesModule {}

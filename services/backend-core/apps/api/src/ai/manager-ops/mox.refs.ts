@@ -55,7 +55,6 @@ export const NS_COMPLETENESS: Readonly<Record<MoxNs, MoxCompleteness>> = {
 };
 
 export const SRC_REF = (ns: MoxNs): string => `src.${ns}`;
-export const META_REF = "pack.meta";
 export const DIAGNOSIS_REF = "diagnosis";
 
 export const SCOPE = "scope";
@@ -69,13 +68,13 @@ export function refOf(ns: RefNs, subject: string, fieldPath: string): string {
   return `${ns}:${subject}:${fieldPath}`;
 }
 
-export interface ParsedRef {
+interface ParsedRef {
   readonly ns: RefNs;
   readonly subject: string;
   readonly fieldPath: string;
 }
 
-export function parseRef(ref: string): ParsedRef | null {
+function parseRef(ref: string): ParsedRef | null {
   const parts = ref.split(":");
   const ns = parts[0] as RefNs | undefined;
   if (ns === undefined || !(ns === "cat" || (MOX_NAMESPACES as readonly string[]).includes(ns))) return null;

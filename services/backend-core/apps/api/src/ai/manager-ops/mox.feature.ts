@@ -14,7 +14,7 @@
  */
 import { DETERMINISTIC_ROUTE_KEY, type AiDeterministicFeatureDefinition } from "../gateway/ai-feature";
 import { MOX_FEATURE_ID, MOX_OUTPUT_SCHEMA_ID, MOX_PROMPT_TEMPLATE_ID, MOX_PROMPT_TEMPLATE_VERSION } from "./mox.constants";
-import { matchOpsRequest } from "./mox.matcher";
+import { matchOfRequest } from "./mox.matcher";
 import { citedRefsOf, ManagerOpsAnswerSchema, type ManagerOpsAnswer } from "./mox.output";
 import { renderOpsAnswer } from "./mox.render";
 import { ManagerOpsExplainRequestSchema } from "./mox.request";
@@ -33,12 +33,7 @@ export const managerOpsFeature: AiDeterministicFeatureDefinition = {
     const parsed = ManagerOpsExplainRequestSchema.safeParse(input);
     // The route validated the request; anything else is a programming error, not a refusal.
     if (!parsed.success) throw new Error("the Manager Ops request reached the gateway unvalidated");
-    const request = parsed.data;
-    const outcome = matchOpsRequest({
-      ...(request.templateId === undefined ? {} : { templateId: request.templateId }),
-      ...(request.question === undefined ? {} : { question: request.question }),
-      hasSaleRef: request.saleRef !== undefined,
-    });
+    const outcome = matchOfRequest(parsed.data);
     return outcome.kind === "refusal" ? { code: outcome.code } : null;
   },
 };

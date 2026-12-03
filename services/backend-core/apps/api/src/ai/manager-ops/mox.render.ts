@@ -5,20 +5,12 @@
  * is measured by the route (this function has no clock), so it leaves the field at zero.
  */
 import type { EvidencePack } from "../ports/model-provider.port";
+import { refsOfBlocks } from "../tier0/answer";
 import { MOX_MATCH_VERSION, MOX_OUTPUT_SCHEMA_ID, MOX_TASK_CLASS, MOX_TEMPLATES_VERSION } from "./mox.constants";
 import type { ManagerOpsAnswer } from "./mox.output";
 import { parseDiagnosis, parseMeta, parseSource } from "./mox.pack";
 import { fieldPathOfRef, operationOfRef } from "./mox.refs";
-import { renderBlocks, type Block } from "./mox.templates";
-
-function refsOf(blocks: readonly Block[]): string[] {
-  const refs = new Set<string>();
-  for (const block of blocks) {
-    if (block.type === "table") for (const row of block.rows) for (const cell of row) refs.add(cell.ref);
-    else for (const slot of Object.values(block.slots)) refs.add(slot.ref);
-  }
-  return [...refs];
-}
+import { renderBlocks } from "./mox.templates";
 
 export function renderOpsAnswer(pack: EvidencePack): ManagerOpsAnswer {
   const meta = parseMeta(pack);
@@ -32,7 +24,7 @@ export function renderOpsAnswer(pack: EvidencePack): ManagerOpsAnswer {
     sources: meta.sources.map((ns) => ({ ...parseSource(pack, ns) })),
     ...(diagnosis === null ? {} : { diagnosis: { ...diagnosis } }),
     blocks: blocks as ManagerOpsAnswer["blocks"],
-    citations: refsOf(blocks).map((ref) => ({ ref, operationId: operationOfRef(ref), fieldPath: fieldPathOfRef(ref) })),
+    citations: refsOfBlocks(blocks).map((ref) => ({ ref, operationId: operationOfRef(ref), fieldPath: fieldPathOfRef(ref) })),
     notices: [...meta.notices],
     declined: [...meta.declined],
     gaps: [...meta.gaps],

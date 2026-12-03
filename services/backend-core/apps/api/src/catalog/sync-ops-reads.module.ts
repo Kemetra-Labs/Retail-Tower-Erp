@@ -16,7 +16,6 @@ import { SaleSyncOpsModule } from "./sale-sync-ops/sale-sync-ops.module";
 
 export {
   ErpnextSyncOpsReadModelService,
-  type DomainSummary,
   type PostingBacklogItem,
   type SyncOpsSummaryBody,
 } from "./erpnext-sync-ops/erpnext-sync-ops.read-model.service";

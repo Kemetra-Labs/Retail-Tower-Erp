@@ -26,36 +26,12 @@
  *
  * Logging: nothing here logs the question, a name or a figure.
  */
-import { randomUUID } from "node:crypto";
+import { Body, Headers, Req } from "@nestjs/common";
 
-import {
-  Body,
-  Controller,
-  Header,
-  Headers,
-  HttpCode,
-  HttpStatus,
-  Inject,
-  NotFoundException,
-  Optional,
-  Post,
-  Req,
-  UnauthorizedException,
-  UseGuards,
-} from "@nestjs/common";
-import type { Logger } from "@data-pulse-2/shared";
-
-import { AUDIT_JOB_ENQUEUER, type AuditJobEnqueuer } from "../../audit";
-import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../../auth";
-import { ROOT_LOGGER } from "../../common/logging.interceptor";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
-import { ConsoleRateLimit } from "../../console-rate-limit";
-import { TenantContextGuard, type TenantContextRequest } from "../../context";
-import { Idempotent } from "../../idempotency";
-import { AI_GATEWAY_RUNTIME } from "../ai.tokens";
+import type { TenantContextRequest } from "../../context";
 import { AiGateway } from "../gateway/ai-gateway.service";
-import type { AiGatewayRuntime } from "../gateway/ai-gateway.types";
-import { NOT_FOUND_BODY, NoPlatformAdminGuard } from "../manager-sales/msx.scope";
+import { Tier0ExplainController, Tier0ExplainRoute, Tier0RouteKit } from "../tier0/route";
 import { MOX_AUDIT_ACTION, MOX_FEATURE_ID } from "./mox.constants";
 import { ManagerOpsOutcomes } from "./mox.outcomes";
 import type { ManagerOpsAnswer } from "./mox.output";
@@ -73,40 +49,30 @@ function auditMetadataOf(answer: ManagerOpsAnswer, body: ManagerOpsExplainReques
   };
 }
 
-@Controller()
-@UseGuards(SessionOnlyAdminGuard, TenantContextGuard)
+@Tier0ExplainController()
 export class ManagerOpsController {
   constructor(
     private readonly gateway: AiGateway,
     private readonly scope: ManagerOpsScope,
     private readonly outcomes: ManagerOpsOutcomes,
-    @Inject(AI_GATEWAY_RUNTIME) private readonly runtime: AiGatewayRuntime,
-    @Optional() @Inject(AUDIT_JOB_ENQUEUER) private readonly audit?: AuditJobEnqueuer,
-    @Optional() @Inject(ROOT_LOGGER) private readonly logger?: Logger,
+    private readonly kit: Tier0RouteKit,
   ) {}
 
   /** POST — a deterministic, cited, tier-0 answer, a typed refusal, or a typed gateway `unavailable`. */
-  @Post("api/v1/ai/manager-ops/explain")
-  @UseGuards(RolesGuard, NoPlatformAdminGuard)
-  @Roles("owner", "tenant_admin")
-  @Idempotent("required")
-  @HttpCode(HttpStatus.OK)
-  @Header("Cache-Control", "no-store")
   // RT-1642: up to ten 200-row backlog pages, or the sync-ops summary aggregates.
-  @ConsoleRateLimit("expensiveRead")
+  @Tier0ExplainRoute("api/v1/ai/manager-ops/explain", "owner", "tenant_admin")
   async explain(
     @Req() request: TenantContextRequest,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Body(new ZodValidationPipe(ManagerOpsExplainRequestSchema)) body: ManagerOpsExplainRequest,
   ): Promise<OpsExplainBody> {
-    const ctx = request.context;
-    if (!ctx || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
-    // The kill switch comes first: with AI off, a caller learns nothing about stores.
-    if (!this.runtime.isEnabled()) return { kind: "unavailable", family: "gateway", code: "feature_disabled_system" };
-    const effective = await this.scope.assertAllowed(ctx, ctx.tenantId, body.storeId);
+    const { ctx, tenantId } = this.kit.sessionOf(request);
+    const disabled = this.kit.killSwitchBody();
+    if (disabled !== null) return disabled;
+    const effective = await this.scope.assertAllowed(ctx, tenantId, body.storeId);
 
     const started = Date.now();
-    const correlationId = request.requestId ?? randomUUID();
+    const correlationId = this.kit.correlationIdOf(request);
     let recorded: ReturnType<ManagerOpsOutcomes["take"]> = null;
     let result;
     try {
@@ -118,44 +84,19 @@ export class ManagerOpsController {
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
       });
     } finally {
+      // Taken whatever happens, so nothing accumulates.
       recorded = this.outcomes.take(correlationId);
     }
 
-    const mapped = mapOpsResult(result, recorded);
-    if (mapped.kind === "not_found") throw new NotFoundException(NOT_FOUND_BODY);
-    if (mapped.kind === "fault") throw new Error(`manager ops run failed: ${mapped.reason}`);
-    if (mapped.body.kind !== "answer") return mapped.body;
-
-    const answer: ManagerOpsAnswer = { ...mapped.body, ledger: { ...mapped.body.ledger, latency_ms: Math.max(0, Date.now() - started) } };
-    this.emitAudit(request, ctx.tenantId, answer, body);
-    return answer;
-  }
-
-  /** Fire-and-forget: the response never waits for, or fails on, the audit queue. */
-  private emitAudit(request: TenantContextRequest, tenantId: string, answer: ManagerOpsAnswer, body: ManagerOpsExplainRequest): void {
-    if (this.audit === undefined) return;
-    const logFailure = (err: unknown): void => {
-      this.logger?.error(
-        { component: "manager_ops.audit", action: MOX_AUDIT_ACTION, request_id: request.requestId ?? null, err_class: err instanceof Error ? err.name : typeof err },
-        "ManagerOps: audit enqueue failed",
-      );
-    };
-    try {
-      this.audit
-        .enqueue({
-          actor_user_id: request.principal?.userId ?? null,
-          actor_label: null,
-          tenant_id: tenantId,
-          store_id: body.storeId,
-          action: MOX_AUDIT_ACTION,
-          target_type: null,
-          target_id: null,
-          request_id: request.requestId ?? null,
-          metadata: auditMetadataOf(answer, body),
-        })
-        .catch(logFailure);
-    } catch (err) {
-      logFailure(err);
-    }
+    return this.kit.respond(mapOpsResult(result, recorded), started, "manager ops", (answer) =>
+      this.kit.emitAudit(request, {
+        tenantId,
+        storeId: body.storeId,
+        action: MOX_AUDIT_ACTION,
+        component: "manager_ops.audit",
+        failureMessage: "ManagerOps: audit enqueue failed",
+        metadata: auditMetadataOf(answer, body),
+      }),
+    );
   }
 }

@@ -8,7 +8,8 @@
  * text. `externalId` / `sourceSystem` enter only as untrusted identifiers (unit `id`), bidi-stripped,
  * and are fenced by the client. `tenantRef` is the session's own tenant and is never rendered.
  */
-import type { EvidenceFieldValue, EvidenceItem, EvidencePack } from "../ports/model-provider.port";
+import type { EvidenceItem, EvidencePack } from "../ports/model-provider.port";
+import { csv, manyOf, META_REF, metaFieldsOf, oneOf, unCsv } from "../tier0/pack";
 import {
   MOX_BOUNDARIES,
   MOX_COMPLETENESS,
@@ -34,14 +35,14 @@ import {
   type MoxSyncState,
   type MoxTemplateId,
 } from "./mox.constants";
-import { DIAGNOSIS_REF, META_REF, MOX_NAMESPACES, NS_COMPLETENESS, NS_CONTRACT_VERSION, NS_OPERATION, NS_ROUTE, SRC_REF, type MoxNs } from "./mox.refs";
+import { DIAGNOSIS_REF, MOX_NAMESPACES, NS_COMPLETENESS, NS_CONTRACT_VERSION, NS_OPERATION, NS_ROUTE, SRC_REF, type MoxNs } from "./mox.refs";
 
 // ---------------------------------------------------------------------------
 // Fact units and the closed state enums
 // ---------------------------------------------------------------------------
 
-export const FACT_UNITS = ["count", "seconds", "time", "money", "state", "code", "id", "date"] as const;
-export type FactUnit = (typeof FACT_UNITS)[number];
+const FACT_UNITS = ["count", "seconds", "time", "money", "state", "code", "id", "date"] as const;
+type FactUnit = (typeof FACT_UNITS)[number];
 
 /** Each state vocabulary as its source contract declares it. A value outside it renders "unknown state". */
 export const STATE_ENUMS = {
@@ -85,7 +86,20 @@ export function factItem(ref: string, fact: Fact): EvidenceItem {
 
 /** The fact at `ref`, or undefined. */
 export function factOf(pack: EvidencePack, ref: string): Fact | undefined {
-  const fields = pack.items.find((item) => item.ref === ref)?.fields;
+  return factOfFields(pack.items.find((item) => item.ref === ref)?.fields);
+}
+
+/**
+ * A lookup of the pack's facts by ref, indexed once (a renderer reads many cells). The FIRST item of
+ * a ref wins, exactly as `factOf` (`items.find`) resolves a duplicated ref.
+ */
+export function factIndexOf(pack: EvidencePack): (ref: string) => Fact | undefined {
+  const byRef = new Map<string, EvidenceItem["fields"]>();
+  for (const item of pack.items) if (!byRef.has(item.ref)) byRef.set(item.ref, item.fields);
+  return (ref) => factOfFields(byRef.get(ref));
+}
+
+function factOfFields(fields: EvidenceItem["fields"] | undefined): Fact | undefined {
   if (fields === undefined) return undefined;
   const unit = fields["unit"];
   const value = fields["value"];
@@ -125,8 +139,6 @@ export interface PackMeta {
   readonly previousTemplateId: MoxTemplateId | null;
 }
 
-const csv = (values: readonly string[]): string => values.join(",");
-const unCsv = (text: EvidenceFieldValue | undefined): string[] => (typeof text === "string" && text.length > 0 ? text.split(",") : []);
 
 export function metaItem(meta: PackMeta): EvidenceItem {
   return {
@@ -152,18 +164,8 @@ export function metaItem(meta: PackMeta): EvidenceItem {
   };
 }
 
-function oneOf<T extends string>(allowed: readonly T[], value: EvidenceFieldValue | undefined, what: string): T {
-  if (typeof value === "string" && (allowed as readonly string[]).includes(value)) return value as T;
-  throw new Error(`mox pack: invalid ${what}`);
-}
-
-const manyOf = <T extends string>(allowed: readonly T[], value: EvidenceFieldValue | undefined, what: string): T[] =>
-  unCsv(value).map((v) => oneOf(allowed, v, what));
-
 export function parseMeta(pack: EvidencePack): PackMeta {
-  const fields = pack.items.find((item) => item.ref === META_REF)?.fields;
-  if (fields === undefined) throw new Error("pack has no pack.meta");
-  if (fields["packVersion"] !== MOX_PACK_VERSION || fields["featureId"] !== MOX_FEATURE_ID) throw new Error("pack.meta: not a mox pack");
+  const fields = metaFieldsOf(pack, MOX_PACK_VERSION, MOX_FEATURE_ID);
   const tenantRef = fields["tenantRef"];
   const saleRef = fields["saleRef"];
   const previous = fields["previousTemplateId"];

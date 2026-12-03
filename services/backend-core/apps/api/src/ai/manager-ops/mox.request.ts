@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 
+import { requireTemplateOrQuestion } from "../tier0/answer";
 import { MOX_TEMPLATE_IDS } from "./mox.constants";
 
 const QUESTION_MAX = 500;
@@ -31,10 +32,6 @@ export const ManagerOpsExplainRequestSchema = z
     previousIntent: PreviousIntentSchema.optional(),
   })
   .strict()
-  .superRefine((request, ctx) => {
-    if (request.templateId === undefined && request.question === undefined) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["templateId"], message: "templateId or question is required" });
-    }
-  });
+  .superRefine(requireTemplateOrQuestion);
 
 export type ManagerOpsExplainRequest = z.infer<typeof ManagerOpsExplainRequestSchema>;

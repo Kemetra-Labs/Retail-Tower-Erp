@@ -47,6 +47,7 @@ import { MSX_FEATURE_ID } from "../../../src/ai/manager-sales/msx.constants";
 import { ManagerSalesEvidenceBuilder } from "../../../src/ai/manager-sales/msx.evidence";
 import { managerSalesFeature } from "../../../src/ai/manager-sales/msx.feature";
 import { ManagerSalesScope, NoPlatformAdminGuard } from "../../../src/ai/manager-sales/msx.scope";
+import { Tier0RouteKit } from "../../../src/ai/tier0/route";
 import { SAME_ORIGIN } from "../../_helpers/same-origin";
 import { fakeReads, managerCtx, ownerCtx, STORE_A1, STORE_A2, STORE_A3, TENANT_A, USER_ID, type FakeReads } from "./__support__/msx-fixtures";
 
@@ -234,6 +235,7 @@ async function rig(world: World = {}): Promise<Rig> {
       { provide: AiGateway, useValue: gateway },
       ManagerSalesScope,
       NoPlatformAdminGuard,
+      Tier0RouteKit,
       { provide: PG_POOL, useValue: pool },
       { provide: AI_GATEWAY_RUNTIME, useValue: runtime },
       { provide: MembershipRepository, useValue: { findRoleCodeForUserInTenant: async () => currentRole } },

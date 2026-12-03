@@ -38,6 +38,7 @@ import { ManagerSalesController } from "../../../../src/ai/manager-sales/manager
 import { ManagerSalesEvidenceBuilder } from "../../../../src/ai/manager-sales/msx.evidence";
 import { managerSalesFeature } from "../../../../src/ai/manager-sales/msx.feature";
 import { ManagerSalesScope, NoPlatformAdminGuard } from "../../../../src/ai/manager-sales/msx.scope";
+import { Tier0RouteKit } from "../../../../src/ai/tier0/route";
 import { fakeReads, managerCtx, ownerCtx, USER_ID, type FakeReads } from "../../manager-sales/__support__/msx-fixtures";
 import type { ResolvedContext } from "../../../../src/context/types";
 import { SAME_ORIGIN } from "../../../_helpers/same-origin";
@@ -212,6 +213,7 @@ export async function buildRig(testCase: MsxCase): Promise<ReplayRig> {
       { provide: AiGateway, useValue: gateway },
       ManagerSalesScope,
       NoPlatformAdminGuard,
+      Tier0RouteKit,
       { provide: PG_POOL, useValue: pool },
       { provide: AI_GATEWAY_RUNTIME, useValue: runtime },
       { provide: MembershipRepository, useValue: memberships },

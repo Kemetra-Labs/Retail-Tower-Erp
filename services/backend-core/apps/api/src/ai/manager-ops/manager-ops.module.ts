@@ -21,7 +21,8 @@ import { ConsoleSalesModule } from "../../console-sales/console-sales.module";
 import { ContextModule } from "../../context/context.module";
 import { AiModule } from "../ai.module";
 import { AI_EVIDENCE_BUILDER, AI_FEATURES } from "../ai.tokens";
-import { NoPlatformAdminGuard } from "../manager-sales/msx.scope";
+import { ManagerSalesScope, NoPlatformAdminGuard } from "../manager-sales/msx.scope";
+import { Tier0RouteKit } from "../tier0/route";
 import { ManagerOpsController } from "./manager-ops.controller";
 import { ManagerOpsEvidenceBuilder } from "./mox.evidence";
 import { managerOpsFeature } from "./mox.feature";
@@ -46,6 +47,6 @@ const outcomes = new ManagerOpsOutcomes();
     }),
   ],
   controllers: [ManagerOpsController],
-  providers: [ManagerOpsScope, NoPlatformAdminGuard, { provide: ManagerOpsOutcomes, useValue: outcomes }],
+  providers: [ManagerOpsScope, ManagerSalesScope, NoPlatformAdminGuard, Tier0RouteKit, { provide: ManagerOpsOutcomes, useValue: outcomes }],
 })
 export class ManagerOpsModule {}

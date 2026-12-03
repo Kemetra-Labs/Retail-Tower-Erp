@@ -11,37 +11,17 @@
  *   any other fallback                            -> a server fault (500)
  */
 import type { AiGatewayResult } from "../gateway/ai-gateway.types";
+import { mapTier0Result, type Tier0Body, type Tier0Mapped } from "../tier0/answer";
 import { MOX_REFUSAL_CODES, MOX_UNAVAILABLE_CODES, type MoxRefusalCode, type MoxUnavailableCode } from "./mox.constants";
 import type { ManagerOpsAnswer } from "./mox.output";
 
-export type OpsExplainBody =
-  | ManagerOpsAnswer
-  | { readonly kind: "refusal"; readonly family: "answer"; readonly code: MoxRefusalCode }
-  | { readonly kind: "unavailable"; readonly family: "gateway"; readonly code: MoxUnavailableCode };
+export type OpsExplainBody = Tier0Body<ManagerOpsAnswer, MoxRefusalCode, MoxUnavailableCode>;
 
-export type OpsMapped =
-  | { readonly kind: "body"; readonly body: OpsExplainBody }
-  | { readonly kind: "not_found" }
-  | { readonly kind: "fault"; readonly reason: string };
+const CODES = { refusals: MOX_REFUSAL_CODES, unavailable: MOX_UNAVAILABLE_CODES };
 
-const REFUSALS: ReadonlySet<string> = new Set(MOX_REFUSAL_CODES);
-const UNAVAILABLE: ReadonlySet<string> = new Set(MOX_UNAVAILABLE_CODES);
-
-export function mapOpsResult(result: AiGatewayResult<ManagerOpsAnswer>, recordedRefusal: MoxRefusalCode | null): OpsMapped {
-  switch (result.kind) {
-    case "ok":
-      return { kind: "body", body: result.output };
-    case "declined":
-      return REFUSALS.has(result.decline.code)
-        ? { kind: "body", body: { kind: "refusal", family: "answer", code: result.decline.code as MoxRefusalCode } }
-        : { kind: "fault", reason: "unknown_decline" };
-    case "fallback":
-      if (result.reason === "not_authorized" || result.reason === "store_out_of_scope") return { kind: "not_found" };
-      if (result.reason === "evidence_unavailable" && recordedRefusal !== null) {
-        return { kind: "body", body: { kind: "refusal", family: "answer", code: recordedRefusal } };
-      }
-      return UNAVAILABLE.has(result.reason)
-        ? { kind: "body", body: { kind: "unavailable", family: "gateway", code: result.reason as MoxUnavailableCode } }
-        : { kind: "fault", reason: result.reason };
-  }
+export function mapOpsResult(
+  result: AiGatewayResult<ManagerOpsAnswer>,
+  recordedRefusal: MoxRefusalCode | null,
+): Tier0Mapped<ManagerOpsAnswer, MoxRefusalCode, MoxUnavailableCode> {
+  return mapTier0Result(result, CODES, recordedRefusal);
 }

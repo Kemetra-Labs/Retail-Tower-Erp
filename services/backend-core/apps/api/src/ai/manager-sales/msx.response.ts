@@ -10,34 +10,14 @@
  *                                           it but a defect, and the reservation is already released
  */
 import type { AiGatewayResult } from "../gateway/ai-gateway.types";
+import { mapTier0Result, type Tier0Body, type Tier0Mapped } from "../tier0/answer";
 import { MSX_REFUSAL_CODES, MSX_UNAVAILABLE_CODES, type MsxRefusalCode, type MsxUnavailableCode } from "./msx.constants";
 import type { ManagerSalesAnswer } from "./msx.output";
 
-export type ExplainBody =
-  | ManagerSalesAnswer
-  | { readonly kind: "refusal"; readonly family: "answer"; readonly code: MsxRefusalCode }
-  | { readonly kind: "unavailable"; readonly family: "gateway"; readonly code: MsxUnavailableCode };
+export type ExplainBody = Tier0Body<ManagerSalesAnswer, MsxRefusalCode, MsxUnavailableCode>;
 
-export type Mapped =
-  | { readonly kind: "body"; readonly body: ExplainBody }
-  | { readonly kind: "not_found" }
-  | { readonly kind: "fault"; readonly reason: string };
+const CODES = { refusals: MSX_REFUSAL_CODES, unavailable: MSX_UNAVAILABLE_CODES };
 
-const REFUSALS: ReadonlySet<string> = new Set(MSX_REFUSAL_CODES);
-const UNAVAILABLE: ReadonlySet<string> = new Set(MSX_UNAVAILABLE_CODES);
-
-export function mapResult(result: AiGatewayResult<ManagerSalesAnswer>): Mapped {
-  switch (result.kind) {
-    case "ok":
-      return { kind: "body", body: result.output };
-    case "declined":
-      return REFUSALS.has(result.decline.code)
-        ? { kind: "body", body: { kind: "refusal", family: "answer", code: result.decline.code as MsxRefusalCode } }
-        : { kind: "fault", reason: "unknown_decline" };
-    case "fallback":
-      if (result.reason === "not_authorized" || result.reason === "store_out_of_scope") return { kind: "not_found" };
-      return UNAVAILABLE.has(result.reason)
-        ? { kind: "body", body: { kind: "unavailable", family: "gateway", code: result.reason as MsxUnavailableCode } }
-        : { kind: "fault", reason: result.reason };
-  }
+export function mapResult(result: AiGatewayResult<ManagerSalesAnswer>): Tier0Mapped<ManagerSalesAnswer, MsxRefusalCode, MsxUnavailableCode> {
+  return mapTier0Result(result, CODES);
 }

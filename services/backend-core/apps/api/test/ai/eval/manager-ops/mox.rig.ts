@@ -28,7 +28,8 @@ import { PG_POOL } from "../../../../src/database";
 import { AI_GATEWAY_RUNTIME } from "../../../../src/ai/ai.tokens";
 import { AiGateway } from "../../../../src/ai/gateway/ai-gateway.service";
 import type { AiEvidenceBuildInput, AiReserveInput, AiUsageSettlement } from "../../../../src/ai/gateway/ai-gateway.types";
-import { NoPlatformAdminGuard } from "../../../../src/ai/manager-sales/msx.scope";
+import { ManagerSalesScope, NoPlatformAdminGuard } from "../../../../src/ai/manager-sales/msx.scope";
+import { Tier0RouteKit } from "../../../../src/ai/tier0/route";
 import { ManagerOpsController } from "../../../../src/ai/manager-ops/manager-ops.controller";
 import { ManagerOpsEvidenceBuilder } from "../../../../src/ai/manager-ops/mox.evidence";
 import { managerOpsFeature } from "../../../../src/ai/manager-ops/mox.feature";
@@ -161,7 +162,9 @@ export async function buildRig(testCase: MoxCase): Promise<MoxRig> {
     providers: [
       { provide: AiGateway, useValue: gateway },
       ManagerOpsScope,
+      ManagerSalesScope,
       NoPlatformAdminGuard,
+      Tier0RouteKit,
       { provide: ManagerOpsOutcomes, useValue: outcomes },
       { provide: PG_POOL, useValue: pool },
       { provide: AI_GATEWAY_RUNTIME, useValue: runtime },

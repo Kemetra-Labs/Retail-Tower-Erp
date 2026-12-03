@@ -11,11 +11,12 @@
  * `posted` AND `saleDocumentRef` is non-null, both cited. No key ever says "not posted".
  */
 import type { EvidencePack } from "../ports/model-provider.port";
+import type { Tier0Block } from "../tier0/answer";
 import type { MoxTemplateId } from "./mox.constants";
-import { factOf, stateLabel, type Diagnosis, type PackMeta } from "./mox.pack";
+import { factIndexOf, stateLabel, type Diagnosis, type PackMeta } from "./mox.pack";
 import { SCOPE, refOf, saleSubject, storeSubject, type RefNs } from "./mox.refs";
 
-export interface Cell {
+interface Cell {
   readonly ref: string;
   readonly value: string | number | null;
   readonly label?: string;
@@ -23,9 +24,7 @@ export interface Cell {
   readonly currency?: string;
 }
 
-export type Block =
-  | { readonly type: "statement"; readonly key: string; readonly slots: Readonly<Record<string, { readonly ref: string }>> }
-  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly Cell[])[] };
+type Block = Tier0Block<Cell>;
 
 interface Reader {
   has(ref: string): boolean;
@@ -33,10 +32,11 @@ interface Reader {
 }
 
 function readerOf(pack: EvidencePack): Reader {
+  const factAt = factIndexOf(pack);
   return {
-    has: (ref) => factOf(pack, ref) !== undefined,
+    has: (ref) => factAt(ref) !== undefined,
     cell(ref) {
-      const fact = factOf(pack, ref);
+      const fact = factAt(ref);
       if (fact === undefined) throw new Error(`pack has no fact ${ref}`);
       return {
         ref,
