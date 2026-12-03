@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 21e85d0cf5c88ea2ce576095a280eedec12cecac
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 936a36c50b40b0104b4cd677d88b03811f749301
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -14652,7 +14652,7 @@ export namespace InventorySchema {
                 /** @description RT-1444 (RT-1437 A3). The one device or ERP warehouse the boundary is about, as a structured id so a client can link to the screen that clears it instead of parsing `message`. Optional: absent for a boundary that is not about one device or warehouse (`no_live_store`, `store_warehouse_unmapped` (the store has none), `connector_not_seen`, `connector_version_unlisted`, `erp_back_dated_role_unverified`). Present on `store_barrier_unprovable`. `message` is unchanged. */
                 subject?: components["schemas"]["CountSessionsReadinessSubject"];
             };
-            /** @description RT-1444. Exactly one of `deviceId` and `warehouseRef`. `deviceId` is the device whose heartbeat or sale queue cannot be trusted. `warehouseRef` is the ERP warehouse of the store stock mapping that has no completed ERP stock import. */
+            /** @description RT-1444. Exactly one of `deviceId` and `warehouseRef`. `deviceId` is the device whose heartbeat or sale, void or return queue (RT-1635), or event sequence (RT-1636), cannot be trusted. `warehouseRef` is the ERP warehouse of the store stock mapping that has no completed ERP stock import. */
             CountSessionsReadinessSubject: {
                 /** Format: uuid */
                 deviceId?: string;
@@ -14700,7 +14700,7 @@ export namespace InventorySchema {
                 /** Format: uuid */
                 deviceId: string;
                 /**
-                 * @description `no_heartbeat`: no health report from the till. `stale_heartbeat`: its last report is before the cut request. `queue_unknown`: it did not report its sale queue. `queue_pending`: its sale queue holds a pending, dead-letter or held sale.
+                 * @description `no_heartbeat`: no health report from the till. `stale_heartbeat`: its last report is before the cut request. `queue_unknown`: it did not report its sale queue, or (RT-1635) its void or return queue, or (RT-1636) its event sequence window. `queue_pending`: its sale queue holds a pending, dead-letter or held sale, or (RT-1635) its void or return queue holds an unsettled void or return, or (RT-1636) a sequence number it issued in its reported window has not been settled by Backend-Core (a gap).
                  * @enum {string}
                  */
                 reason: "no_heartbeat" | "stale_heartbeat" | "queue_unknown" | "queue_pending";
@@ -22094,8 +22094,26 @@ export namespace PosDeviceHealthSchema {
                 source_clock_at?: string | null;
                 /** @description RT-1312: the till's unsent sale counts at beat time. Absent or `null` is stored as unknown. Send it only when the last reply's `pos_contract_revision` is at least 2. */
                 sale_queue?: components["schemas"]["SaleQueueReport"] | null;
+                /** @description RT-1635: the till's unsettled void counts at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 4. */
+                void_queue?: components["schemas"]["UnsettledQueueReport"] | null;
+                /** @description RT-1635: the till's unsettled return counts at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 4. */
+                return_queue?: components["schemas"]["UnsettledQueueReport"] | null;
+                /** @description RT-1636: the till's per-device event sequence window at beat time. Absent or `null` is stored as unknown, which blocks a Count Cut. Send it only when the last reply's `pos_contract_revision` is at least 5. */
+                device_seq?: components["schemas"]["DeviceSeqReport"] | null;
             };
-            /** @description A count of sales on the till (RT-1312), bounded like the DB CHECK. */
+            /** @description RT-1636: every event of the current window carries a seq in (`pairing_floor`, `last_issued`]. `last_issued` is never below `pairing_floor`; equal means the till has issued nothing in this window. Numbers only; no sale, void or return id. */
+            DeviceSeqReport: {
+                pairing_floor: components["schemas"]["DeviceSeq"];
+                last_issued: components["schemas"]["DeviceSeq"];
+            };
+            /** @description RT-1636: a per-device event sequence value, bounded to the JSON safe-integer range like the DB CHECK. */
+            DeviceSeq: number;
+            /** @description RT-1635: the till's voids (or returns) journaled and not yet settled by Backend-Core: `pending` on the current pairing (not sent yet, or sent with no answer), `held_previous_pairing` from an earlier pairing. Counts only; no id, number, amount or cashier. */
+            UnsettledQueueReport: {
+                pending: components["schemas"]["SaleQueueCount"];
+                held_previous_pairing: components["schemas"]["SaleQueueCount"];
+            };
+            /** @description A count of sales (RT-1312), or of voids or returns (RT-1635), on the till, bounded like the DB CHECK. */
             SaleQueueCount: number;
             /** @description RT-1312 F1: the till's unsent sales, by state. Counts and one instant; no sale id, number, amount or cashier. */
             SaleQueueReport: {
