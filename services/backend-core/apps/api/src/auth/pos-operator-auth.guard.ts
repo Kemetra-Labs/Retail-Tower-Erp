@@ -26,6 +26,8 @@
  * store is still in the membership's store access. Revoking any of them
  * takes effect on the next request instead of after the token's 8h expiry.
  * Any refusal is the same generic 401 (fail closed, no reason disclosed).
+ * On success the re-verified terminal is published as `request.posDeviceId`
+ * (RT-1695), as `PosOperatorEnvelopeSaleGuard` does.
  *
  * Spec anchor: specs/002-pos-operator-identity FR-POS-AUTH-4 —
  *   "The internal POS operator session token has scope `pos_operator` and
@@ -84,6 +86,9 @@ export class PosOperatorAuthGuard extends AuthGuard {
     );
     if (verdict.kind !== "ok") throw new UnauthorizedException("Unauthorized");
 
+    // RT-1695: publish the verified terminal, as PosOperatorEnvelopeSaleGuard does, for a route that records it
+    // (the lost-demand capture). No route behind this guard read `posDeviceId` before.
+    (request as AuthedRequest & { posDeviceId?: string }).posDeviceId = deviceId;
     return true;
   }
 }

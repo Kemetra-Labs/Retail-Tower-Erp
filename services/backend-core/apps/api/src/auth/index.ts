@@ -4,7 +4,8 @@
  * guards (`DashboardAuthGuard`, and RT-1484 `SessionOnlyAdminGuard`, which also refuses every
  * bearer and checks a write's `Origin`) and the role gate (`@Roles` + `RolesGuard`). RT-1565 adds
  * `usersLiveAt`, the one read of `users` that sale attribution needs, on the caller's client. RT-1577 adds the POS
- * device guard and its route marker (`PosDeviceAuthGuard`, `DeviceBearer`) for a new device-bearer route.
+ * device guard and its route marker (`PosDeviceAuthGuard`, `DeviceBearer`) for a new device-bearer route. RT-1695 adds
+ * the POS operator guard (`PosOperatorAuthGuard`) for the lost-demand capture.
  */
 export type { AuthedRequest } from "./auth.guard";
 export { DashboardAuthGuard } from "./dashboard-auth.guard";
@@ -13,4 +14,5 @@ export { RolesGuard } from "./roles.guard";
 export { SessionOnlyAdminGuard } from "./session-only-admin.guard";
 export { usersLiveAt } from "./users-live-at";
 export { PosDeviceAuthGuard } from "./pos-device-auth.guard";
+export { PosOperatorAuthGuard } from "./pos-operator-auth.guard";
 export { DeviceBearer } from "./route-auth";
