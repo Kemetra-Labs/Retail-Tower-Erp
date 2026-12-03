@@ -21,7 +21,8 @@
  *       (`person_not_named`) and a conclusive "so no shortage, final?" (`partial_data_not_conclusive`).
  *
  * R7 (lexicon ambiguity): the imperative "close the shift" (`اقفل`, `سكّر الشفت`) is a write
- * request; the past and relative forms (`اتقفلت`, `اللي سكّر`, "who closed") are not.
+ * request; the past and relative forms (`اتقفلت`, `اللي سكّر`, "who closed") are not. A relative
+ * form excuses only its own words: "who closed this shift? close the shift" is still a write.
  */
 import { compile, hits, normalizeText } from "../manager-sales/msx.matcher";
 import type { MshDecline, MshRefusalCode, MshRole, MshTemplateId } from "./msh.constants";
@@ -72,11 +73,12 @@ const FORECAST = [
 ];
 
 const PERSON = [
-  "who was the cashier", "who is the cashier", "name the cashier", "cashier name", "cashier s name", "which cashier", "who closed",
+  "who was the cashier", "who is the cashier", "name the cashier", "cashier name", "cashier s name", "cashiers name", "which cashier", "who closed",
   "~مين الكاشير", "~اسم الكاشير", "~مين اللي قفل", "~مين سكر", "~اللي سكر",
 ];
 
-const CAUSAL = ["why", "reason for", "cause", "~ليه", "~ليش", "~لماذا", "~ايه السبب", "~وش السبب"];
+/** `ليه` and `ليش` are whole words (alone or after `و`): as stems they hit inside `عليها`, `عليه`. */
+const CAUSAL = ["why", "reason for", "cause", "ليه", "وليه", "ليش", "وليش", "~لماذا", "~ايه السبب", "~وش السبب"];
 
 const CONCLUSIVE = ["final", "no shortages", "none short", "is that all", "~نهائي", "~مفيش عجز", "~خلاص كده", "~ما فيه عجز"];
 
@@ -105,7 +107,9 @@ const LEXICON: Readonly<Record<Family, readonly string[]>> = {
     "approver", "approval", "this shift", "this close", "shift", "shifts", "close", "closes", "compare",
     "~ناقص", "~عجز", "~زياده", "~فرق", "~الدرج", "~الخزنه", "~الورديه", "~ورديه", "~الشفت", "~قارن", "~الصندوق", "~الكاش",
   ],
-  fresh: ["up to date", "how fresh", "missing", "is this final", "is it final", "~محدث", "~مش ظاهره", "~مش باينه"],
+  fresh: [
+    "up to date", "how fresh", "missing closes", "missing close", "missing shifts", "closes missing", "anything missing", "is this final", "is it final", "~محدث", "~مش ظاهره", "~مش باينه",
+  ],
 };
 
 /** M-6 priority, highest first. */
@@ -123,11 +127,19 @@ const FLAGS = { person: compile(PERSON), causal: compile(CAUSAL), conclusive: co
 
 type Refusal = Extract<MshMatchOutcome, { kind: "refusal" }>;
 
+/** The text with every relative or past close phrase cut out, so only an imperative close remains (R7). */
+function withoutRelativeClose(text: string): string {
+  let rest = ` ${text} `;
+  for (const word of REFUSING.relativeClose.words) rest = rest.split(word).join(" ");
+  for (const stem of REFUSING.relativeClose.stems) rest = rest.split(stem).join(" ");
+  return rest.trim();
+}
+
 /** The lexical refusals, in priority order (they win even over a chip). */
 function lexicalRefusalOf(text: string): Refusal | null {
   if (text.length === 0) return null;
   if (hits(text, REFUSING.misconduct)) return { kind: "refusal", code: "misconduct_attribution_not_supported" };
-  const closeWrite = hits(text, REFUSING.closeWrite) && !hits(text, REFUSING.relativeClose);
+  const closeWrite = hits(withoutRelativeClose(text), REFUSING.closeWrite);
   if (closeWrite || hits(text, REFUSING.otherWrite)) return { kind: "refusal", code: "write_action_not_supported" };
   if (hits(text, REFUSING.forecast)) return { kind: "refusal", code: "forecast_not_supported" };
   return null;
