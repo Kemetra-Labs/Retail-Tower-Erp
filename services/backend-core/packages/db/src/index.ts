@@ -64,14 +64,19 @@ export {
 } from "./helpers/inventory-effects/tracking-resolution";
 export {
   activateSaleEffects,
+  anchorStoreAfterActivation,
   compareAnchorsToBin,
   LATEST_BIN_CTES,
   type ActivateSaleEffectsInput,
+  type AnchorStoreInput,
   type ActivationOutcome,
   type ActivationRefusal,
   type ActivationRefusalCode,
   type AnchorComparisonRow,
   type AnchoredStore,
+  type StoreAnchorOutcome,
+  type StoreAnchorRefusal,
+  type StoreAnchorRefusalCode,
 } from "./helpers/inventory-effects/activation";
 export {
   applyTrackingMasterEvidence,

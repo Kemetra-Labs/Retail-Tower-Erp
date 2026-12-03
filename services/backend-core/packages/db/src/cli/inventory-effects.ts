@@ -10,6 +10,13 @@
  *     while a precondition fails; the JSON names the code and the stores.
  *     `--dry-run` runs the same transaction and rolls it back.
  *
+ *   anchor-store --tenant <uuid> --store <uuid> --actor <uuid> [--dry-run]
+ *     RT-1649: takes the Inventory Anchor of ONE store added after the tenant
+ *     was activated (`anchorStoreAfterActivation`), from its latest complete
+ *     Bin snapshot, under the same store preconditions. Refuses (exit 4,
+ *     nothing written) while sale effects are off, the store is already
+ *     anchored, or the store has any stock movement.
+ *
  *   compare --tenant <uuid>
  *     Read-only: per store and product, anchor + effects since activation vs
  *     the latest complete Bin snapshot (`compareAnchorsToBin`). Not
@@ -57,7 +64,11 @@
  */
 import { Client } from "pg";
 
-import { activateSaleEffects, compareAnchorsToBin } from "../helpers/inventory-effects/activation";
+import {
+  activateSaleEffects,
+  anchorStoreAfterActivation,
+  compareAnchorsToBin,
+} from "../helpers/inventory-effects/activation";
 import { attestBatchPosting, normalizeEvidenceRef } from "../helpers/inventory-effects/batch-posting-attestation";
 import { anchorTrackedIdentities } from "../helpers/inventory-effects/identity-anchor";
 import { buildCutoverEquivalenceReport } from "../helpers/inventory-effects/pending-aware";
@@ -68,6 +79,13 @@ export type InventoryEffectsCommand =
   | {
       readonly kind: "activate" | "anchor-identities";
       readonly tenantId: string;
+      readonly actorId: string;
+      readonly dryRun: boolean;
+    }
+  | {
+      readonly kind: "anchor-store";
+      readonly tenantId: string;
+      readonly storeId: string;
       readonly actorId: string;
       readonly dryRun: boolean;
     }
@@ -111,6 +129,15 @@ export function parseInventoryEffectsArgs(argv: readonly string[]): InventoryEff
       dryRun: argv.includes("--dry-run"),
     };
   }
+  if (command === "anchor-store") {
+    return {
+      kind: command,
+      tenantId: uuidFlag(argv, "tenant"),
+      storeId: uuidFlag(argv, "store"),
+      actorId: uuidFlag(argv, "actor"),
+      dryRun: argv.includes("--dry-run"),
+    };
+  }
   if (command === "attest-batch-posting") {
     return {
       kind: command,
@@ -122,7 +149,7 @@ export function parseInventoryEffectsArgs(argv: readonly string[]): InventoryEff
   }
   if (command === "compare" || command === "equivalence") return { kind: command, tenantId: uuidFlag(argv, "tenant") };
   throw new Error(
-    "usage: inventory-effects activate --tenant <uuid> --actor <uuid> [--dry-run] | anchor-identities --tenant <uuid> --actor <uuid> [--dry-run] | attest-batch-posting --tenant <uuid> --actor <uuid> --evidence <ref> [--dry-run] | compare --tenant <uuid> | equivalence --tenant <uuid>",
+    "usage: inventory-effects activate --tenant <uuid> --actor <uuid> [--dry-run] | anchor-identities --tenant <uuid> --actor <uuid> [--dry-run] | anchor-store --tenant <uuid> --store <uuid> --actor <uuid> [--dry-run] | attest-batch-posting --tenant <uuid> --actor <uuid> --evidence <ref> [--dry-run] | compare --tenant <uuid> | equivalence --tenant <uuid>",
   );
 }
 
@@ -148,7 +175,9 @@ async function run(client: Client, cmd: InventoryEffectsCommand): Promise<number
     const outcome =
       cmd.kind === "attest-batch-posting"
         ? await attestBatchPosting(client, { ...input, evidenceRef: cmd.evidenceRef })
-        : cmd.kind === "activate"
+        : cmd.kind === "anchor-store"
+          ? await anchorStoreAfterActivation(client, { ...input, storeId: cmd.storeId })
+          : cmd.kind === "activate"
           ? await activateSaleEffects(client, input)
           : await anchorTrackedIdentities(client, input);
     const ok = outcome.kind !== "refused";

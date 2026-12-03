@@ -30,6 +30,20 @@ describe("parseInventoryEffectsArgs", () => {
     expect(() => parseInventoryEffectsArgs(["anchor-identities", "--tenant", T])).toThrow(/--actor/);
   });
 
+  it("parses anchor-store (RT-1649) with its store and --dry-run", () => {
+    expect(parseInventoryEffectsArgs(["anchor-store", "--tenant", T, "--store", T, "--actor", U])).toEqual({
+      kind: "anchor-store",
+      tenantId: T.toLowerCase(),
+      storeId: T.toLowerCase(),
+      actorId: U,
+      dryRun: false,
+    });
+    expect(
+      parseInventoryEffectsArgs(["anchor-store", "--tenant", T, "--store", U, "--actor", U, "--dry-run"]),
+    ).toMatchObject({ dryRun: true });
+    expect(() => parseInventoryEffectsArgs(["anchor-store", "--tenant", T, "--actor", U])).toThrow(/--store/);
+  });
+
   it("parses attest-batch-posting (RT-452) with its evidence reference and --dry-run", () => {
     expect(parseInventoryEffectsArgs(["attest-batch-posting", "--tenant", T, "--actor", U, "--evidence", "RT-452 bench 1"])).toEqual({
       kind: "attest-batch-posting",
