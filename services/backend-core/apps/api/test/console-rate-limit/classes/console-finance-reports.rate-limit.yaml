@@ -1,0 +1,12 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/console-finance-reports.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RT-1658 (contract-only; W10 I-1, blueprint 80805889 §4): the legal-entity list, a request status and the live backlog counts are small reads.
+consoleListFinanceLegalEntities: cheapRead
+consoleGetFinanceReportRequest: cheapRead
+consoleGetFinancePostingBacklog: cheapRead
+# A snapshot page and a CSV download read a stored snapshot of up to 20000 rows.
+consoleGetFinanceReportSnapshot: expensiveRead
+consoleDownloadFinanceReportCsv: expensiveRead
+# Creating a request writes a row and queues an ERPNext report run.
+consoleCreateFinanceReportRequest: write

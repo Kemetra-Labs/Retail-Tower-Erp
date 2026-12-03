@@ -1,0 +1,759 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — ERPNext Connector Financial Report Feed
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1658 (W10 I-1, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
+    The Backend-Core ↔ ERPNext-Connector boundary of the financial statements
+    read, as designed in the signed-off RT-1448 blueprint (Confluence page
+    80805889, section 4, owner decisions D4, D5, D8 and D9). The Console side
+    is `console-finance-reports.openapi.yaml`.
+
+
+    **Transport (D5, pull-job).** The same pull/report shape as
+    `posting-feed.yaml` and `stock-view.yaml`: Backend-Core makes NO outbound
+    call; it EXPOSES these endpoints and the Connector CALLS them.
+
+      1. `financeReportPullRequests`: the Connector pulls the open report
+         requests of its tenant (cursor-paginated, ordered, idempotent
+         replay). Serving a request to the Connector claims it: a
+         `requested` request becomes `claimed` with a claim lease
+         (`claimExpiresAt`). A request not settled before its lease ends is
+         failed by Backend-Core with `connector_offline`.
+      2. `financeReportSubmitResult`: the Connector reports, for one pulled
+         `{requestRef}`, exactly one of: the completed snapshot, a typed
+         failure, or a `pending_in_erp` heartbeat while an ERPNext Prepared
+         Report is still being produced (which renews the lease).
+
+
+    **Connector rules (normative for the runtime in W10 I-4, RT-1661).**
+    The Connector runs the report ONLY through `frappe.desk.query_report.run`
+    as the dedicated read-only report identity (D4, the custom role "RT
+    Finance Reader"), never by calling a report's `execute()`, in its own
+    background queue with concurrency 1 per site, never inside the posting
+    tick. It pins `company` to its site's single Company and refuses a
+    request whose `erpnextCompany` differs with `legal_entity_mismatch`,
+    running nothing. Amounts are copied as exact-decimal strings at the
+    precision ERPNext returned; totals are ERPNext's own total row. Above the
+    row cap for the kind it reports `result_too_large`, never a truncated or
+    stitched snapshot.
+
+
+    **Tenant binding.** Scope comes from the connector principal only. A
+    `requestRef` of another tenant is the non-disclosing 404, so a
+    cross-tenant ack is refused. There is no `tenant_id` in any body.
+
+
+    **Idempotency.** `Idempotency-Key` is REQUIRED on the result report and
+    the shared `IdempotencyInterceptor` fingerprints the whole body. Keys:
+    `finrep-{requestRef}` for the one terminal report (completed or failed),
+    and `finrep-{requestRef}-pending-{n}` for the n-th heartbeat. A
+    same-key, same-body retry replays the stored 200 with
+    `Idempotent-Replayed: true`; a same-key, different-body report is 409
+    `idempotency_key_conflict`. A terminal report for a request that is
+    already settled under another key is 409 `request_already_settled`.
+
+
+    **Size.** As on `stock-view.yaml` (RT-1284), this report accepts a body
+    of up to 32 MiB, reads at most 2 large bodies at once (503
+    `snapshot_busy` with `Retry-After`), and refuses a larger body with 413
+    `payload_too_large`, in both cases before validation and with nothing
+    recorded.
+
+
+    **Kinds.** `trial_balance` only in this version; W10 I-6 (RT-1664)
+    adds `profit_and_loss`, `balance_sheet` and `general_ledger` additively.
+    A Connector that does not support a pulled request's `kind` reports it
+    as failed with `unsupported_erp_version`, so the request never waits
+    for the lease to end.
+
+
+    **Posture.** `1.0.0-draft`, contract only: both operations carry
+    `x-runtime-status: contract-only`. The Backend-Core runtime is W10 I-2
+    (RT-1659) and the Connector runner is W10 I-4 (RT-1661); the
+    `tools/contracts-check` Connector transport registration lands with the
+    Connector runner. Loaded by
+    `apps/api/test/erpnext-connector/contract/finance-report-feed.contract.spec.ts`
+    with an explicit `dir`, because the production loader is non-recursive.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: erpnext-connector
+    description: >
+      ERPNext Connector financial report feed: pull report requests, report
+      the snapshot or a typed failure (W10, RT-1653).
+
+paths:
+  /api/connector/v1/erpnext/finance-report-requests:
+    get:
+      summary: Pull a page of open financial report requests after a cursor.
+      operationId: financeReportPullRequests
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route; RT-1661 (W10 I-4) consumes it.
+      tags: [erpnext-connector]
+      security:
+        - connectorBearer: []
+      description: >
+        Ordered open requests (`requested`, `claimed` or `pending_in_erp`) of
+        the connector principal's tenant after the opaque `since` cursor.
+        Serving a `requested` request claims it; re-serving a claimed one
+        keeps its lease. Re-requesting the same `since` yields the same
+        logical set. A cursor older than the retained horizon is 409
+        `snapshot_required` (re-baseline by omitting `since`); a foreign
+        cursor is the non-disclosing 404.
+      parameters:
+        - $ref: "#/components/parameters/Since"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of open requests with the advanced cursor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceReportJobPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SnapshotRequired"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/connector/v1/erpnext/finance-report-requests/{requestRef}/result:
+    post:
+      summary: Report the snapshot, a typed failure, or a pending heartbeat for a pulled request.
+      operationId: financeReportSubmitResult
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route; RT-1661 (W10 I-4) consumes it.
+      x-idempotency: required
+      tags: [erpnext-connector]
+      security:
+        - connectorBearer: []
+      description: >
+        `outcome: completed` stores the immutable snapshot, stamps the
+        posting backlog at ack time and moves the request to `completed`.
+        `outcome: failed` moves it to `failed` with the typed code.
+        `outcome: pending_in_erp` moves it to (or keeps it in)
+        `pending_in_erp` and renews the lease. A request that is no longer
+        open (`completed`, `failed`, `expired`), other than an idempotent
+        replay, is 409 `request_already_settled`. `requestRef` is a path
+        parameter so it cannot be body-forged.
+      parameters:
+        - $ref: "#/components/parameters/RequestRef"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinanceReportResult"
+      responses:
+        "200":
+          description: >
+            Idempotent replay of a report already recorded under this key,
+            with `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordedFinanceReportResult"
+        "201":
+          description: Recorded for the first time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordedFinanceReportResult"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+        "503":
+          $ref: "#/components/responses/SnapshotBusy"
+
+components:
+  securitySchemes:
+    connectorBearer:
+      type: http
+      scheme: bearer
+      description: >
+        OPAQUE, REVOCABLE service bearer token (`Authorization: Bearer
+        <token>`) of the dedicated, tenant-scoped, revocable connector
+        MACHINE principal, as on `posting-feed.yaml` and `stock-view.yaml`.
+        Not a human session. Verified at the API edge; fail-closed.
+
+  parameters:
+    Since:
+      name: since
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      description: >
+        The opaque `cursor` of a prior page. Omit to pull from the start.
+        Scope-bound; a cursor older than the retained horizon is
+        `snapshot_required`.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Maximum requests per page; the server may return fewer.
+    RequestRef:
+      name: requestRef
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        A pulled `FinanceReportJob.requestRef`. Resolves only within the
+        connector principal's tenant; anything else is the non-disclosing
+        404.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED. 16 to 128 printable ASCII characters with no whitespace.
+        Keyed on `(method, route, connector principal, key)`. See the API
+        description for the key scheme.
+
+  headers:
+    IdempotentReplayed:
+      description: Present and `true` on a 200 idempotent replay. Absent on a fresh 201.
+      schema:
+        type: boolean
+    RetryAfterBusy:
+      description: Seconds to wait before retrying a 503 `snapshot_busy`.
+      schema:
+        type: integer
+        minimum: 1
+
+  schemas:
+    # -------------------------------------------------------------------
+    # Shared primitives (kept equal to console-finance-reports.openapi.yaml;
+    # the contract spec asserts it)
+    # -------------------------------------------------------------------
+    LegalEntityRef:
+      type: string
+      format: uuid
+      description: >
+        Server-issued reference of one legal entity of the tenant (D9),
+        resolved server-side to the ERPNext Company. Never a Company name.
+    Amount:
+      type: string
+      pattern: "^-?[0-9]{1,18}(\\.[0-9]{1,9})?$"
+      description: >
+        An exact-decimal amount in the company currency, as ERPNext returned
+        it (never a float, never re-rounded). Negative is allowed.
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      description: ISO 4217 code of the ERPNext Company's default currency.
+    PeriodState:
+      type: string
+      enum: [open, closed]
+      description: >
+        `closed` when ERPNext records the whole period as closed (Accounting
+        Period closed or a Period Closing Voucher); otherwise `open`.
+    ErpVersion:
+      type: object
+      additionalProperties: false
+      required: [erpnext, frappe]
+      properties:
+        erpnext:
+          type: string
+          minLength: 1
+          maxLength: 40
+        frappe:
+          type: string
+          minLength: 1
+          maxLength: 40
+    ResolvedFiscalPeriod:
+      type: object
+      additionalProperties: false
+      required: [fiscalYear, fromDate, toDate]
+      description: The period ERPNext actually reported on.
+      properties:
+        fiscalYear:
+          type: string
+          minLength: 1
+          maxLength: 140
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+    TrialBalanceRow:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - accountName
+        - accountNumber
+        - parentAccount
+        - indent
+        - isGroup
+        - openingDebit
+        - openingCredit
+        - debit
+        - credit
+        - closingDebit
+        - closingCredit
+      description: >
+        One ERPNext Trial Balance row, in ERPNext order. Group rows carry
+        ERPNext's own group sums. Backend-Core never re-totals.
+      properties:
+        account:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The ERPNext Account name (its key).
+        accountName:
+          type: string
+          minLength: 1
+          maxLength: 140
+        accountNumber:
+          type: [string, "null"]
+          maxLength: 140
+        parentAccount:
+          type: [string, "null"]
+          maxLength: 140
+        indent:
+          type: integer
+          minimum: 0
+          maximum: 20
+        isGroup:
+          type: boolean
+        openingDebit:
+          $ref: "#/components/schemas/Amount"
+        openingCredit:
+          $ref: "#/components/schemas/Amount"
+        debit:
+          $ref: "#/components/schemas/Amount"
+        credit:
+          $ref: "#/components/schemas/Amount"
+        closingDebit:
+          $ref: "#/components/schemas/Amount"
+        closingCredit:
+          $ref: "#/components/schemas/Amount"
+    TrialBalanceTotals:
+      type: object
+      additionalProperties: false
+      required: [openingDebit, openingCredit, debit, credit, closingDebit, closingCredit]
+      description: ERPNext's own total row, never recomputed.
+      properties:
+        openingDebit:
+          $ref: "#/components/schemas/Amount"
+        openingCredit:
+          $ref: "#/components/schemas/Amount"
+        debit:
+          $ref: "#/components/schemas/Amount"
+        credit:
+          $ref: "#/components/schemas/Amount"
+        closingDebit:
+          $ref: "#/components/schemas/Amount"
+        closingCredit:
+          $ref: "#/components/schemas/Amount"
+
+    # -------------------------------------------------------------------
+    # Feed item (Backend-Core → Connector)
+    # -------------------------------------------------------------------
+    FinanceReportJobPage:
+      type: object
+      additionalProperties: false
+      required: [items, cursor, next_page_token]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/FinanceReportJob"
+        cursor:
+          type: string
+          minLength: 1
+          description: The advanced opaque cursor; pass it as `since` next time.
+        next_page_token:
+          type: [string, "null"]
+          description: Opaque continuation token; null on the last page.
+    FinanceReportJob:
+      description: One open report request, one branch per kind.
+      oneOf:
+        - $ref: "#/components/schemas/TrialBalanceJob"
+      discriminator:
+        propertyName: kind
+        mapping:
+          trial_balance: "#/components/schemas/TrialBalanceJob"
+    TrialBalanceJob:
+      type: object
+      additionalProperties: false
+      required:
+        - requestRef
+        - kind
+        - legalEntityRef
+        - erpnextCompany
+        - period
+        - filters
+        - status
+        - requestedAt
+        - claimExpiresAt
+      properties:
+        requestRef:
+          type: string
+          format: uuid
+          description: Echoed as the path parameter of the result report.
+        kind:
+          type: string
+          const: trial_balance
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        erpnextCompany:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: >
+            The ERPNext Company that Backend-Core resolved `legalEntityRef`
+            to. The Connector compares it with its site's pinned Company and
+            reports `legal_entity_mismatch` on any difference; it never uses
+            this value to choose a Company.
+        period:
+          $ref: "#/components/schemas/JobPeriod"
+        filters:
+          $ref: "#/components/schemas/TrialBalanceJobFilters"
+        status:
+          type: string
+          enum: [claimed, pending_in_erp]
+          description: The state after this pull (a pulled `requested` request is `claimed`).
+        requestedAt:
+          type: string
+          format: date-time
+        claimExpiresAt:
+          type: string
+          format: date-time
+          description: >
+            End of the claim lease. Report a result (or a `pending_in_erp`
+            heartbeat, which renews it) before then, or Backend-Core fails
+            the request with `connector_offline`.
+    JobPeriod:
+      description: >
+        The requested period. For `trial_balance` a `date_range` is resolved
+        by the Connector to the ERPNext Fiscal Year containing `fromDate`;
+        `invalid_period` if the range is not inside it or the year does not
+        exist.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [basis, fiscalYear]
+          properties:
+            basis:
+              type: string
+              const: fiscal_year
+            fiscalYear:
+              type: string
+              minLength: 1
+              maxLength: 140
+        - type: object
+          additionalProperties: false
+          required: [basis, fromDate, toDate]
+          properties:
+            basis:
+              type: string
+              const: date_range
+            fromDate:
+              type: string
+              format: date
+            toDate:
+              type: string
+              format: date
+    TrialBalanceJobFilters:
+      type: object
+      additionalProperties: false
+      required: [costCenter, showZeroValues]
+      description: >
+        The ERPNext Trial Balance filters, already resolved by Backend-Core.
+        `costCenter` is the official `cost_center` filter, always null in
+        this version (store attribution is W10 A-3); the Connector refuses a
+        cost centre that is not of its pinned Company.
+      properties:
+        costCenter:
+          type: [string, "null"]
+          maxLength: 140
+        showZeroValues:
+          type: boolean
+
+    # -------------------------------------------------------------------
+    # Result report (Connector → Backend-Core). Strict.
+    # -------------------------------------------------------------------
+    FinanceReportResult:
+      description: Exactly one outcome per report, selected by `outcome`.
+      oneOf:
+        - $ref: "#/components/schemas/CompletedTrialBalanceResult"
+        - $ref: "#/components/schemas/FailedResult"
+        - $ref: "#/components/schemas/PendingInErpResult"
+      discriminator:
+        propertyName: outcome
+        mapping:
+          completed: "#/components/schemas/CompletedTrialBalanceResult"
+          failed: "#/components/schemas/FailedResult"
+          pending_in_erp: "#/components/schemas/PendingInErpResult"
+    CompletedTrialBalanceResult:
+      type: object
+      additionalProperties: false
+      required:
+        - outcome
+        - kind
+        - legalEntityRef
+        - period
+        - currency
+        - generatedAt
+        - periodState
+        - preparedReport
+        - erpVersion
+        - totals
+        - rows
+      properties:
+        outcome:
+          type: string
+          const: completed
+        kind:
+          type: string
+          const: trial_balance
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        period:
+          $ref: "#/components/schemas/ResolvedFiscalPeriod"
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        generatedAt:
+          type: string
+          format: date-time
+          description: >
+            When ERPNext produced the data. For a Prepared Report, its
+            `report_end_time`, never the request or read time. Preserved as
+            received; never a security clock.
+        periodState:
+          $ref: "#/components/schemas/PeriodState"
+        preparedReport:
+          type: boolean
+        erpVersion:
+          $ref: "#/components/schemas/ErpVersion"
+        totals:
+          $ref: "#/components/schemas/TrialBalanceTotals"
+        rows:
+          type: array
+          maxItems: 20000
+          description: >
+            Every row in ERPNext order. The cap for `trial_balance` is 20000
+            accounts; above it the Connector reports `result_too_large`.
+          items:
+            $ref: "#/components/schemas/TrialBalanceRow"
+    FailedResult:
+      type: object
+      additionalProperties: false
+      required: [outcome, legalEntityRef, failureCode, observedAt]
+      properties:
+        outcome:
+          type: string
+          const: failed
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        failureCode:
+          type: string
+          enum:
+            - erp_permission_denied
+            - erp_report_unavailable
+            - result_too_large
+            - unsupported_erp_version
+            - invalid_period
+            - legal_entity_mismatch
+          description: >
+            The Console's `FinanceReportFailureCode` minus
+            `connector_offline`, which only Backend-Core sets.
+        observedAt:
+          type: string
+          format: date-time
+          description: Connector clock; preserved as received, never a security clock.
+    PendingInErpResult:
+      type: object
+      additionalProperties: false
+      required: [outcome, legalEntityRef, observedAt]
+      properties:
+        outcome:
+          type: string
+          const: pending_in_erp
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        observedAt:
+          type: string
+          format: date-time
+          description: Connector clock; preserved as received, never a security clock.
+
+    RecordedFinanceReportResult:
+      type: object
+      additionalProperties: false
+      required: [requestRef, legalEntityRef, status, recordedAt]
+      properties:
+        requestRef:
+          type: string
+          format: uuid
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        status:
+          type: string
+          enum: [pending_in_erp, completed, failed]
+        recordedAt:
+          type: string
+          format: date-time
+          description: Backend-Core server clock (the security clock).
+        claimExpiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: The renewed lease after a `pending_in_erp` heartbeat; null otherwise.
+        acceptedRowCount:
+          type: [integer, "null"]
+          minimum: 0
+          description: Rows stored for a `completed` report; null otherwise.
+
+    # -------------------------------------------------------------------
+    # Canonical Error envelope (as posting-feed.yaml / stock-view.yaml)
+    # -------------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: >
+                Closed set on this surface: validation_error |
+                snapshot_required | idempotency_key_conflict |
+                request_already_settled | not_found | forbidden |
+                system_failure | payload_too_large | snapshot_busy (plus the
+                generic 401 refusal).
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.
+
+  responses:
+    ValidationFailure:
+      description: >
+        `validation_error` (400): malformed query or body, an unknown key, an
+        unknown `outcome` or `kind`, a `kind` or `legalEntityRef` that differs
+        from the pulled request, a malformed amount, a `tenant_id` or other
+        server-owned field in the body, or more rows than the cap. Nothing is
+        recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Generic refusal (401) for a missing, invalid or revoked connector
+        bearer, or one with no tenant binding. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: >
+        `forbidden` (403): the connector registration's environment does not
+        match this deployment (RT-134). Deterministic; nothing is claimed or
+        recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        `not_found` (404), non-disclosing and identical for a `requestRef` of
+        another tenant, an unknown one, or a foreign-scope cursor.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        Deterministic, no side effects:
+
+          * `idempotency_key_conflict` (409): the same `Idempotency-Key` with
+            a different body.
+          * `request_already_settled` (409): the request is `completed`,
+            `failed` (including `connector_offline`) or `expired`, and this is
+            not a replay of the report that settled it.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SnapshotRequired:
+      description: >
+        `snapshot_required` (409): the `since` cursor is older than the
+        retained horizon. Re-baseline by pulling without `since`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        `system_failure` (500): unexpected server error, recorded server-side
+        under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PayloadTooLarge:
+      description: >
+        `payload_too_large` (413): the body is above 32 MiB. Refused before
+        validation; nothing recorded. Report `result_too_large` instead.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SnapshotBusy:
+      description: >
+        `snapshot_busy` (503): Backend-Core is already reading its maximum
+        number of large bodies; this one was refused before it was read.
+        Retry with the same `Idempotency-Key` after `Retry-After` seconds.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterBusy"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
