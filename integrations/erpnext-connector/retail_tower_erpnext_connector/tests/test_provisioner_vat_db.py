@@ -56,6 +56,7 @@ class TestProvisionerVat(unittest.TestCase):
 	def setUp(self):
 		if not _connected_site():
 			self.skipTest("needs a bench site with the app installed (bench run-tests)")
+		print(f"RT-1688 bench: {self.id()} runs")
 		from retail_tower_erpnext_connector.provisioner import site_ops
 
 		self.ops = site_ops

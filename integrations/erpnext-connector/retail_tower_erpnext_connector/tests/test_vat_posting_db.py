@@ -258,6 +258,23 @@ class TestVatPostingOnBench(unittest.TestCase):
 		account = self._vat_account()
 		return sum((_d(e.credit) - _d(e.debit) for e in gl if e.account == account), Decimal(0))
 
+	def _assert_split(self, doc, gl, total):
+		"""Net + VAT is the POS total, give or take ERPNext's per-line rounding of the included tax: that
+		cent (at most) goes to the Company's Round Off account, and the VAT row is what the VAT account got."""
+		net, tax = _d(doc.net_total), _d(doc.total_taxes_and_charges)
+		round_off = frappe.db.get_value("Company", self.company, "round_off_account")
+		rounded = sum((_d(e.credit) - _d(e.debit) for e in gl if e.account == round_off), Decimal(0))
+		print(
+			f"RT-1688 bench {doc.name}: grand={doc.grand_total} net={doc.net_total} "
+			f"tax={doc.total_taxes_and_charges} rounding_adjustment={doc.rounding_adjustment} "
+			f"row={[(t.tax_amount, t.tax_amount_after_discount_amount, t.total) for t in doc.taxes]} "
+			f"lines={[(i.amount, i.net_amount) for i in doc.items]} "
+			f"gl={sorted((e.account, e.debit, e.credit) for e in gl)}"
+		)
+		self.assertLessEqual(abs(net + tax - Decimal(total)), CENT)
+		self.assertEqual(Decimal(total) - net - tax, rounded)
+		self.assertEqual(self._vat_in_gl(gl), tax)
+
 	# ------------------------------------------------------------------ the proof
 
 	def test_a_vat_sale_and_its_return_post_at_the_pos_total_with_the_vat_split_out(self):
@@ -268,9 +285,8 @@ class TestVatPostingOnBench(unittest.TestCase):
 		gl = self._assert_books(sale, "50.45")
 		self.assertEqual(len(sale.taxes), 1)
 		tax = _d(sale.total_taxes_and_charges)
-		self.assertEqual(_d(sale.net_total) + tax, Decimal("50.45"))
+		self._assert_split(sale, gl, "50.45")
 		self.assertLessEqual(abs(tax - (Decimal("50.45") * 14 / 114).quantize(CENT)), CENT)
-		self.assertEqual(self._vat_in_gl(gl), tax)
 		# the line rates and amounts stay the VAT-inclusive prices Retail Tower sent
 		self.assertEqual([_d(r.amount) for r in sale.items], [Decimal("31.47"), Decimal("18.98")])
 
@@ -281,8 +297,7 @@ class TestVatPostingOnBench(unittest.TestCase):
 		gl = self._assert_books(ret, "-10.49")
 		self.assertEqual(len(ret.taxes), 1)
 		ret_tax = _d(ret.total_taxes_and_charges)
-		self.assertEqual(_d(ret.net_total) + ret_tax, Decimal("-10.49"))
-		self.assertEqual(self._vat_in_gl(gl), ret_tax)
+		self._assert_split(ret, gl, "-10.49")
 		self.assertLess(ret_tax, 0)
 
 	def test_a_sale_posted_with_the_switch_off_is_returned_without_tax(self):
