@@ -312,11 +312,21 @@ describe("erpnext-connector/posting-feed.yaml — work-item payload (O-1/O-4)", 
     expect(item?.required).not.toContain("sale");
   });
 
-  it("kind enumerates sale_post | reversal (O-4 reversal as a work-item) | inventory_count (RT-1422) | transfer_dispatch | transfer_receive (RT-1514)", () => {
+  it("kind enumerates sale_post | reversal (O-4 reversal as a work-item) | inventory_count (RT-1422) | transfer_dispatch | transfer_receive (RT-1514) | the purchase kinds (RT-1692)", () => {
     const kind = (feedDoc.components?.schemas?.["PostingWorkItem"]?.properties ??
       {})["kind"] as { enum?: string[] } | undefined;
     expect(kind?.enum?.sort()).toEqual(
-      ["inventory_count", "reversal", "sale_post", "transfer_dispatch", "transfer_receive"].sort(),
+      [
+        "inventory_count",
+        "purchase_invoice",
+        "purchase_receipt",
+        "purchase_return",
+        "reversal",
+        "sale_post",
+        "supplier_payment",
+        "transfer_dispatch",
+        "transfer_receive",
+      ].sort(), // RT-1692 adds the four purchase kinds (1.19.0-draft)
     );
   });
 
@@ -686,7 +696,17 @@ describe("erpnext-connector/posting-feed.yaml — RT-76 settlement", () => {
   it("the ack is unchanged — one documentRef per work item (D4)", () => {
     const kind = prop<{ enum?: string[] }>("PostingWorkItem", "kind");
     expect(kind?.enum?.slice().sort()).toEqual(
-      ["inventory_count", "reversal", "sale_post", "transfer_dispatch", "transfer_receive"],
+      [
+        "inventory_count",
+        "purchase_invoice",
+        "purchase_receipt",
+        "purchase_return",
+        "reversal",
+        "sale_post",
+        "supplier_payment",
+        "transfer_dispatch",
+        "transfer_receive",
+      ], // RT-1692 (1.19.0-draft) adds the four purchase kinds
     );
     // RT-332 adds only the optional resolutionVersion echo; RT-1422 the optional count `lines`; still one documentRef.
     expect(Object.keys(schema("OutcomeAckRequest")?.properties ?? {}).sort()).toEqual(
@@ -993,7 +1013,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1286 reserved inventory_dis
   const RESERVED = ["InventoryDispositionWorkItem", "InventoryDisposition", "InventoryDispositionLine"];
 
   it("bumps to 1.11.0-draft with the note, the owner decision and the Connector-first order (version moved on in 1.15.0-draft)", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1286 (1.11.0-draft; [GATED: OpenAPI] owner go-ahead 2026-11-11");
     expect(info()).toContain("the work-item kind `inventory_disposition` is RESERVED, with no wire change");
     expect(info()).toContain("Backend-Core MUST NOT emit `inventory_disposition`");
@@ -1068,7 +1088,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1114 voucher tender (1.12.0
       | undefined;
 
   it("bumps to 1.12.0-draft with the note, the authorization and the Connector-first order (version moved on in 1.15.0-draft)", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1114 (1.12.0-draft; [GATED: contract] owner authorization Jira RT-1114 comment 16670");
     expect(info()).toContain("RT-1098 decision 4A");
     expect(info()).toContain("ROLLOUT ORDER (Connector first, RT-10 comments 10409 and 10413)");
@@ -1100,7 +1120,7 @@ describe("erpnext-connector/posting-feed.yaml — OD-11 return clawback and give
   const base = { lineRef: "00000000-0000-7000-8000-0000000000a1", quantity: "1", lineAmount: "300.0000", taxAmount: null };
 
   it("bumps to 1.13.0-draft with the note, the owner decision and the Connector-first order", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("OD-11 return clawback and give-back (1.13.0-draft; [GATED: contract]");
     expect(info()).toContain('owner decision 2026-11-12, "Hybrid"');
     expect(info()).toContain("`promotionClawbackAmount` and `promotionGiveBackAmount`");
@@ -1173,7 +1193,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1421 reserved inventory_cou
   });
 
   it("bumps to 1.14.0-draft with the note, the authorization, the feasibility result and the Connector-first order", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1421 (1.14.0-draft; [GATED: OpenAPI] owner authorization 2026-11-16");
     expect(info()).toContain("the work-item kind `inventory_count` is RESERVED, with no wire change");
     expect(info()).toContain("Backend-Core MUST NOT emit `inventory_count`");
@@ -1462,7 +1482,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1422 adopts the inventory_c
   });
 
   it("bumps to 1.15.0-draft with the note, the authorization, the deploy order and the no-fake-document rule", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1422 (1.15.0-draft; [GATED: contract pin] owner authorization 2026-11-16");
     expect(info()).toContain("`sale` is the ONLY field that becomes conditional");
     expect(info()).toContain("the ack never fakes a `documentRef`");
@@ -1575,7 +1595,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1512 transfer_dispatch / tr
   const receive = () => clone(examples.receive);
 
   it("keeps the 1.16.0 note (version moved on in 1.17.0-draft): the planning record, the owner rulings and the Connector-first order", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1512 (1.16.0-draft; [GATED: OpenAPI]");
     expect(info()).toContain("RT-291 comments 17800 and 17801");
     expect(info()).toContain("Backend-Core MUST NOT emit `transfer_dispatch` or `transfer_receive`");
@@ -1685,17 +1705,27 @@ describe("erpnext-connector/posting-feed.yaml — RT-1514 adopts the transfer ki
   const receive = () => clone(examples.receive);
 
   it("bumps to 1.17.0-draft with a note citing the authorization, the Connector adoption and the heartbeat caveat", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1514 (1.17.0-draft; [GATED: contract]");
     expect(info()).toContain("the feed adopts `transfer_dispatch` and `transfer_receive`");
     expect(info()).toContain("Backend-Core MUST NOT emit");
     expect(info()).toContain("`acceptedWorkItemKinds`");
   });
 
-  it("widens the kind enum by exactly the two transfer kinds and adds the optional transfer and receipt bodies", () => {
+  it("widens the kind enum by the two transfer kinds (RT-1692 later adds the purchase kinds) and adds the optional transfer and receipt bodies", () => {
     const kind = (schema("PostingWorkItem")?.properties ?? {})["kind"] as { enum?: string[] } | undefined;
     expect(kind?.enum?.slice().sort()).toEqual(
-      ["inventory_count", "reversal", "sale_post", "transfer_dispatch", "transfer_receive"],
+      [
+        "inventory_count",
+        "purchase_invoice",
+        "purchase_receipt",
+        "purchase_return",
+        "reversal",
+        "sale_post",
+        "supplier_payment",
+        "transfer_dispatch",
+        "transfer_receive",
+      ], // RT-1692 (1.19.0-draft) adds the four purchase kinds
     );
     const props = schema("PostingWorkItem")?.properties ?? {};
     expect(JSON.stringify(props["transfer"])).toContain("#/components/schemas/TransferDispatchPosting");
@@ -1766,7 +1796,7 @@ describe("erpnext-connector/posting-feed.yaml — RT-1549 corrects the RT-1514 h
   const info = (): string => (feedDoc.info?.description ?? "").replace(/\s+/g, " ");
 
   it("keeps 1.17.0-draft: the note changes the description and nothing else", () => {
-    expect(feedDoc.info?.version).toBe("1.18.0-draft");
+    expect(feedDoc.info?.version).toBe("1.19.0-draft");
     expect(info()).toContain("RT-1549 (1.17.0-draft, description only; [GATED: contract]");
     expect(info()).toContain("no schema, enum, example, path or `info.version`");
   });
