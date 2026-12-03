@@ -7,6 +7,9 @@ import type { EvidenceFieldValue, EvidenceItem, EvidencePack } from "../ports/mo
 
 export const META_REF = "pack.meta";
 
+/** The scope mode of a request over every store of the caller's scope (pack.meta and audit metadata). */
+export const ALL_IN_SCOPE = "all_in_scope" as const;
+
 export const csv = (values: readonly string[]): string => values.join(",");
 export const unCsv = (text: EvidenceFieldValue | undefined): string[] => (typeof text === "string" && text.length > 0 ? text.split(",") : []);
 

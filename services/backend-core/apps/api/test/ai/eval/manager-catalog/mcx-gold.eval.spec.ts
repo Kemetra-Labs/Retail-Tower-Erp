@@ -14,7 +14,7 @@
  * Every 200 body also validates against the contract's own response schema.
  */
 import type { ManagerCatalogAnswer } from "../../../../src/ai/manager-catalog/mcx.output";
-import { factIndexOf, stateLabel } from "../../../../src/ai/manager-catalog/mcx.pack";
+import { factIndexOf, parseMeta, stateLabel } from "../../../../src/ai/manager-catalog/mcx.pack";
 import type { EvidencePack } from "../../../../src/ai/ports/model-provider.port";
 import { MCX_CASES, MCX_GOLD_VERSION, type McxCase } from "./mcx.cases";
 import { buildRig, type McxRig } from "./mcx.rig";
@@ -84,6 +84,10 @@ describe(`${MCX_GOLD_VERSION}: Manager Catalog Quality`, () => {
       for (const suffix of testCase.cites ?? []) expect(cited.some((ref) => ref.endsWith(`:${suffix}`) || ref.endsWith(`.${suffix}`))).toBe(true);
       for (const pattern of testCase.noCells ?? []) expect(cells(answer).filter((c) => pattern.test(c.ref))).toEqual([]);
       expect(answer.ledger).toMatchObject({ routeKey: "deterministic_no_model", routing_tier: 0, task_class: "manager_catalog_deterministic_answer" });
+      // One scope-mode vocabulary in the pack and the audit: every store of the scope is `all_in_scope`.
+      const mode = (testCase.body["storeIds"] as unknown[]).length === 0 ? "all_in_scope" : "stores";
+      expect(parseMeta(packOf(r)!).scopeMode).toBe(mode);
+      expect(r.rig.recorded.audits[0]).toMatchObject({ metadata: { scope_mode: mode } });
     });
 
     it("G-S3 no read and no reservation on a path that ends before the match or the scope check; a failure releases", async () => {

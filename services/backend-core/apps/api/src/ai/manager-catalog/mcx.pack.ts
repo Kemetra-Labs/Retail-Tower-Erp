@@ -12,7 +12,7 @@
  * and is never rendered.
  */
 import type { EvidenceItem, EvidencePack } from "../ports/model-provider.port";
-import { csv, firstFieldsByRef, manyOf, META_REF, metaFieldsOf, oneOf, readFact, stateLabelIn, unCsv } from "../tier0/pack";
+import { ALL_IN_SCOPE, csv, firstFieldsByRef, manyOf, META_REF, metaFieldsOf, oneOf, readFact, stateLabelIn, unCsv } from "../tier0/pack";
 import {
   MCX_DECLINES,
   MCX_FEATURE_ID,
@@ -89,7 +89,7 @@ export interface PackMeta {
   readonly templateId: McxTemplateId;
   readonly tenantRef: string;
   readonly callerRole: McxRole;
-  readonly scopeMode: "tenant" | "stores";
+  readonly scopeMode: typeof ALL_IN_SCOPE | "stores";
   readonly storeRefs: readonly string[];
   readonly batchRef: string | null;
   readonly runRef: string | null;
@@ -137,7 +137,7 @@ export function parseMeta(pack: EvidencePack): PackMeta {
     templateId: oneOf(MCX_TEMPLATE_IDS, fields["templateId"], "templateId"),
     tenantRef: textOrNull(fields["tenantRef"]) ?? "",
     callerRole: oneOf(MCX_ROLES, fields["callerRole"], "callerRole"),
-    scopeMode: oneOf(["tenant", "stores"] as const, fields["scopeMode"], "scopeMode"),
+    scopeMode: oneOf([ALL_IN_SCOPE, "stores"] as const, fields["scopeMode"], "scopeMode"),
     storeRefs: unCsv(fields["storeRefs"]),
     batchRef: textOrNull(fields["batchRef"]),
     runRef: textOrNull(fields["runRef"]),

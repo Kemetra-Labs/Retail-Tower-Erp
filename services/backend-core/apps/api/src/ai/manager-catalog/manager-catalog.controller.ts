@@ -27,6 +27,7 @@ import { Body, Headers, Req } from "@nestjs/common";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import type { TenantContextRequest } from "../../context";
 import { AiGateway } from "../gateway/ai-gateway.service";
+import { ALL_IN_SCOPE } from "../tier0/pack";
 import { Tier0ExplainController, Tier0ExplainRoute, Tier0RouteKit } from "../tier0/route";
 import { MCX_AUDIT_ACTION, MCX_FEATURE_ID } from "./mcx.constants";
 import { ManagerCatalogOutcomes } from "./mcx.outcomes";
@@ -39,7 +40,7 @@ import { ManagerCatalogScope } from "./mcx.scope";
 function auditMetadataOf(answer: ManagerCatalogAnswer, body: ManagerCatalogExplainRequest): Record<string, unknown> {
   return {
     template_id: answer.templateId,
-    scope_mode: body.storeIds.length === 0 ? "all_in_scope" : "stores",
+    scope_mode: body.storeIds.length === 0 ? ALL_IN_SCOPE : "stores",
     batch_named: body.batchId !== undefined,
     run_named: body.runId !== undefined,
   };
