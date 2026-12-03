@@ -131,7 +131,7 @@ const PROBES: Readonly<Record<string, MigrationProbe>> = {
     rolledBack: zeros(4),
   },
   // RT-663: seven AI entitlement tables (15 policies), four trigger functions,
-  // the one default-deny catalog seed row.
+  // the one default-deny catalog seed row (only `core`: RT-1641's 0149 adds its own plan).
   "0055_ai_entitlements_usage": {
     measure: async (db) => {
       const tables = await countTables(db, AI_ENTITLEMENT_TABLES);
@@ -144,7 +144,9 @@ const PROBES: Readonly<Record<string, MigrationProbe>> = {
           "ai_usage_counters_guard",
           "ai_usage_ledger_terminal_guard",
         ]),
-        tables === "0" ? "0" : await db.count(`SELECT COUNT(*)::text AS count FROM ai_plan_catalog`),
+        tables === "0"
+          ? "0"
+          : await db.count(`SELECT COUNT(*)::text AS count FROM ai_plan_catalog WHERE plan_code = 'core'`),
       ];
     },
     applied: ["7", "15", "4", "1"],
