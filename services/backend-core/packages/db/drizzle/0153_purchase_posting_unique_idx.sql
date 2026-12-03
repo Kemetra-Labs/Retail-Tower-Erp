@@ -1,0 +1,11 @@
+-- 0153_purchase_posting_unique_idx — Jira RT-1691 (follows 0152): the unique key of a purchase work item,
+-- UNIQUE (tenant, external_id) over the four purchase kinds. `external_id` is the document-level provenance key
+-- (`goods_receipt:<receiptId>`, `supplier_invoice:<invoiceId>`, `supplier_payment:<paymentId>` or
+-- `supplier_return:<returnId>`, posting-feed.yaml 1.18.0-draft), so this is the database backstop of replay-safe
+-- emission: a document's posting intent can exist once. Partial: sale, reversal, count and transfer rows stay out of
+-- it. A dedicated single-statement CONCURRENTLY migration (precedents 0036, 0048, 0117, 0126), so building it never
+-- blocks the posting feed's writes.
+-- Deliberately NO `IF NOT EXISTS` (see 0117): an interrupted build can leave an INVALID index of this name, and a retry
+-- that skipped it would be recorded as applied while `ON CONFLICT` cannot use an invalid index. With the plain form a
+-- retry fails until the operator runs `DROP INDEX CONCURRENTLY` on it: fail closed.
+CREATE UNIQUE INDEX CONCURRENTLY "UQ_idx_erpnext_posting_status_purchase" ON erpnext_posting_status (tenant_id, external_id) WHERE kind IN ('purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return');

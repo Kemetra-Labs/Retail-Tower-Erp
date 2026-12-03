@@ -240,16 +240,18 @@ describe("inventory schema shape — stock_counts", () => {
 // ===========================================================================
 describe("inventory schema shape — RT-425 effect columns", () => {
   const cols = columns(stockMovements);
-  const sql0042 = fs.readFileSync(
-    path.resolve(__dirname, "../../../../../packages/db/drizzle/0042_inventory_effects_journal.sql"),
+  // 0152 (RT-1691) replaced 0042's two event-type CHECKs to add `purchase_receipt` and `purchase_return`. The latest
+  // definition is the one in force; each is added NOT VALID, so its body ends there.
+  const sql0152 = fs.readFileSync(
+    path.resolve(__dirname, "../../../../../packages/db/drizzle/0152_purchasing.sql"),
     "utf8",
   );
 
-  /** The quoted values of one CHECK constraint in 0042, in order. */
+  /** The quoted values of one CHECK constraint in its latest migration (0152), in order. */
   function checkValues(constraint: string): string[] {
-    const start = sql0042.indexOf(`ADD CONSTRAINT ${constraint}`);
+    const start = sql0152.indexOf(`ADD CONSTRAINT ${constraint}`);
     expect(start).toBeGreaterThan(-1);
-    const body = sql0042.slice(start, sql0042.indexOf(";", start));
+    const body = sql0152.slice(start, sql0152.indexOf("NOT VALID", start));
     return [...body.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
   }
 
@@ -268,11 +270,11 @@ describe("inventory schema shape — RT-425 effect columns", () => {
     }
   });
 
-  it("the event-type CHECK in 0042 lists exactly INVENTORY_EVENT_TYPES", () => {
+  it("the event-type CHECK (0042, replaced by 0152) lists exactly INVENTORY_EVENT_TYPES", () => {
     expect(checkValues("stock_movements_event_type_allowed")).toEqual([...INVENTORY_EVENT_TYPES]);
   });
 
-  it("the origin-consistency CHECK in 0042 lists exactly the Retail event types", () => {
+  it("the origin-consistency CHECK (0042, replaced by 0152) lists exactly the Retail event types", () => {
     expect(checkValues("stock_movements_event_origin_consistent")).toEqual([
       "retail",
       ...RETAIL_INVENTORY_EVENT_TYPES,

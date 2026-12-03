@@ -73,3 +73,14 @@ export { createDraftTransfer } from "./shipment-transfers/shipment-transfer.draf
  */
 export { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "./inventory-store-directory.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
+/**
+ * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the
+ * supplier out), appended on the purchasing module's client in its transaction, and the link of those effects to the
+ * document's posting intent.
+ */
+export {
+  appendPurchaseMovements,
+  linkPurchaseEffects,
+  type PurchaseMovementEvent,
+  type PurchaseMovementInput,
+} from "./purchase-movements";
