@@ -48,7 +48,7 @@ export interface SellableCatalogRow {
 }
 
 /** The Tracking Profile modes the till understands (catalog/read-down.yaml `SellableRowTracking`). */
-export type TrackingMode = 'none' | 'batch' | 'serial';
+type TrackingMode = 'none' | 'batch' | 'serial';
 const TRACKING_MODES: ReadonlySet<string> = new Set<TrackingMode>(['none', 'batch', 'serial']);
 
 /**

@@ -91,7 +91,7 @@ export interface ProductAwarenessFlags {
  * RT-454 S1 — a product's Tracking Profile as the catalogue read-down stored it
  * (`SellableCatalogRow.tracking`; absent = `none`).
  */
-export interface ProductTrackingProfile {
+interface ProductTrackingProfile {
   readonly mode: 'none' | 'batch' | 'serial';
   readonly expiry_required: boolean;
 }
