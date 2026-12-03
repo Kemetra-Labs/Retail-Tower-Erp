@@ -6,7 +6,8 @@
  *
  *   * `packages/contracts/openapi/console-purchasing.openapi.yaml` (contract-only)
  *   * the RESERVED purchase kinds of
- *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml` 1.18.0-draft
+ *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml` 1.18.0-draft (RT-1692
+ *     adopts the four kinds on PostingWorkItem in 1.19.0-draft)
  *     (loaded with an explicit `dir`: the production loader is non-recursive)
  *
  * It proves what a schema can carry: every console operation is contract-only,
@@ -303,13 +304,27 @@ describe("RT-1690 console purchasing contract — instances", () => {
 // ===========================================================================
 // 3. Posting feed: the reserved purchase kinds
 // ===========================================================================
-describe("RT-1690 posting feed — reserved purchase kinds", () => {
+describe("RT-1690 / RT-1692 posting feed — purchase kinds", () => {
   const schemas = (): Node => asNode(asNode(feedDoc.components).schemas);
+  const BODY: Record<string, [string, string]> = {
+    purchase_receipt: ["purchaseReceipt", "PurchaseReceiptPosting"],
+    purchase_invoice: ["purchaseInvoice", "PurchaseInvoicePosting"],
+    supplier_payment: ["supplierPayment", "SupplierPaymentPosting"],
+    purchase_return: ["purchaseReturn", "PurchaseReturnPosting"],
+  };
 
-  it("bumps the feed to 1.18.0-draft and leaves PostingWorkItem.kind unchanged", () => {
-    expect(asNode(feedDoc.info).version).toBe("1.18.0-draft");
-    const kind = asNode(asNode(asNode(schemas().PostingWorkItem).properties).kind);
-    for (const k of Object.keys(RESERVED)) expect(kind.enum).not.toContain(k);
+  it("RT-1692: the feed is 1.19.0-draft and PostingWorkItem adopts the four kinds, one optional body each", () => {
+    expect(asNode(feedDoc.info).version).toBe("1.19.0-draft");
+    const item = asNode(schemas().PostingWorkItem);
+    const props = asNode(item.properties);
+    for (const [k, [body, schema]] of Object.entries(BODY)) {
+      expect(asNode(props.kind).enum).toContain(k);
+      expect(asNode(props[body]).$ref).toBe(`#/components/schemas/${schema}`);
+      expect(item.required).not.toContain(body);
+    }
+    const info = String(asNode(feedDoc.info).description).replace(/\s+/g, " ");
+    expect(info).toContain("RT-1692 (1.19.0-draft;");
+    expect(info).toContain("Backend-Core still MUST NOT emit them");
   });
 
   it("each reserved work item is flat and strict, with its kind const and no sale", () => {
@@ -322,8 +337,8 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
     }
   });
 
-  it("no operation and no other schema references a reserved purchase schema", () => {
-    const reserved = [
+  it("only PostingWorkItem references a purchase body, and nothing references the flat work items", () => {
+    const purchase = [
       ...Object.values(RESERVED),
       "PurchaseSupplier",
       "PurchaseQuantity",
@@ -338,13 +353,15 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
     ];
     const paths = JSON.stringify(feedDoc.paths);
     const outside = Object.entries(schemas())
-      .filter(([name]) => !reserved.includes(name))
+      .filter(([name]) => !purchase.includes(name) && name !== "PostingWorkItem")
       .map(([, s]) => JSON.stringify(s))
       .join("\n");
-    for (const name of reserved) {
+    const workItem = JSON.stringify(schemas().PostingWorkItem);
+    for (const name of purchase) {
       expect([name, paths.includes(`/schemas/${name}"`)]).toEqual([name, false]);
       expect([name, outside.includes(`/schemas/${name}"`)]).toEqual([name, false]);
     }
+    for (const name of Object.values(RESERVED)) expect([name, workItem.includes(`/schemas/${name}"`)]).toEqual([name, false]);
   });
 
   describe("instances", () => {
@@ -352,6 +369,7 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
     let invoiceItem: ValidateFunction;
     let paymentItem: ValidateFunction;
     let returnItem: ValidateFunction;
+    let postingItem: ValidateFunction;
 
     beforeAll(() => {
       const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -362,6 +380,7 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
       invoiceItem = c(RESERVED.purchase_invoice);
       paymentItem = c(RESERVED.supplier_payment);
       returnItem = c(RESERVED.purchase_return);
+      postingItem = c("PostingWorkItem");
     });
 
     const supplier = { supplierRef: SUPPLIER, name: "Nile Foods", taxRegistrationNumber: "123456789" };
@@ -377,6 +396,16 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
       itemCursor: "c-1",
     });
 
+    // RT-1692: the same item is a valid PostingWorkItem; with a foreign body, the wrong provenance prefix, or as
+    // another kind, it is refused.
+    const expectAdopted = (ok: Record<string, unknown>): void => {
+      expect(postingItem(ok)).toBe(true);
+      expect(postingItem({ ...ok, externalId: `sale:${RECEIPT}` })).toBe(false);
+      expect(postingItem({ ...ok, sale: {} })).toBe(false);
+      expect(postingItem({ ...ok, kind: "sale_post" })).toBe(false);
+      expect(postingItem({ ...ok, count: {} })).toBe(false);
+    };
+
     it("validates a purchase receipt and refuses a float cost or a sale body", () => {
       const ok = {
         ...base("purchase_receipt", `goods_receipt:${RECEIPT}`),
@@ -391,6 +420,7 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
         },
       };
       expect(receiptItem(ok)).toBe(true);
+      expectAdopted(ok);
       const floatCost = structuredClone(ok);
       (floatCost.purchaseReceipt.lines[0] as Record<string, unknown>).unitCost = 8.75;
       expect(receiptItem(floatCost)).toBe(false);
@@ -416,13 +446,14 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
         },
       };
       expect(invoiceItem(ok)).toBe(true);
+      expectAdopted(ok);
       expect(invoiceItem({ ...ok, purchaseInvoice: { ...ok.purchaseInvoice, basis: "credit" } })).toBe(false);
       expect(invoiceItem({ ...ok, purchaseInvoice: { ...ok.purchaseInvoice, vatAmount: "14.70" } })).toBe(false);
     });
 
     it("validates a supplier payment and refuses one without allocations", () => {
       const ok = {
-        ...base("supplier_payment", "supplier_payment:p-1"),
+        ...base("supplier_payment", `supplier_payment:${WORK}`),
         supplierPayment: {
           paymentRef: WORK,
           supplier,
@@ -434,12 +465,13 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
         },
       };
       expect(paymentItem(ok)).toBe(true);
+      expectAdopted(ok);
       expect(paymentItem({ ...ok, supplierPayment: { ...ok.supplierPayment, allocations: [] } })).toBe(false);
     });
 
     it("validates a purchase return against a receipt", () => {
       const ok = {
-        ...base("purchase_return", "supplier_return:r-1"),
+        ...base("purchase_return", `supplier_return:${WORK}`),
         purchaseReturn: {
           returnRef: WORK,
           storeId: STORE,
@@ -453,6 +485,7 @@ describe("RT-1690 posting feed — reserved purchase kinds", () => {
         },
       };
       expect(returnItem(ok)).toBe(true);
+      expectAdopted(ok);
       const { receiptExternalId: _r, ...noReceipt } = ok.purchaseReturn;
       expect(returnItem({ ...ok, purchaseReturn: noReceipt })).toBe(false);
     });

@@ -115,6 +115,9 @@ _VAT_TEMPLATE_TITLE = "RT VAT 14% included"
 _TAX_ROW_FIELDS = ["charge_type", "account_head", "rate", "included_in_print_rate"]
 _SIGNAL_RECOVERED = "posting.recovered"
 
+# RT-1692: the purchase kinds (posting feed 1.19.0-draft), parsed but not posted by this build yet.
+PURCHASE_KINDS = frozenset({"purchase_receipt", "purchase_invoice", "supplier_payment", "purchase_return"})
+
 
 def _ack_key(work_item: PostingWorkItem, outcome: str) -> str:
 	"""The connectorAckOutcome Idempotency-Key — required on EVERY ack (012, F-004).
@@ -641,6 +644,12 @@ def post_work_item(
 		return _post_transfer(
 			work_item, client=client, store=store, uom_map=uom_map, correlation_id=correlation_id
 		)
+
+	# RT-1692: the purchase kinds parse (posting feed 1.19.0-draft) but this build does not post them yet. The
+	# heartbeat holds them back, so Backend-Core does not emit them; one that arrives anyway is re-offered later
+	# (``failed_transient``), never rejected, so a Connector build that posts them picks it up.
+	if work_item.kind in PURCHASE_KINDS:
+		return _defer_unposted_kind(client, work_item, correlation_id)
 
 	key = key_for(work_item)
 
@@ -1802,6 +1811,17 @@ def _read_original_invoice(name: str) -> dict:
 		"items": [dict(row) for row in rows],
 		"payments": [dict(row) for row in payments],
 	}
+
+
+def _defer_unposted_kind(client: PostingFeedClient, work_item: PostingWorkItem, correlation_id: str) -> str:
+	"""A kind this build parses but does not post yet: ``failed_transient``, so Backend-Core re-offers it."""
+	client.ack_outcome(
+		work_item.work_item_ref,
+		OutcomeAckRequest.failed_transient(resolution_version=work_item.resolution_version),
+		idempotency_key=_ack_key(work_item, "failed_transient"),
+	)
+	_log_signal("posting.kind_not_posted_yet", work_item, correlation_id, level="error")
+	return "failed_transient"
 
 
 def _reject(
