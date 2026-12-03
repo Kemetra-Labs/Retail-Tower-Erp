@@ -166,6 +166,23 @@ function preconditionRefusal(stores: readonly StoreFactsRow[]): ActivationOutcom
 }
 
 /**
+ * Take the tenant settings key EXCLUSIVE (waits for every in-flight effect
+ * writer, which holds it SHARED) and read whether sale effects are ON.
+ */
+async function lockSettingsAndReadActive(client: Pick<PoolClient, "query">, tenantId: string): Promise<boolean> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
+    INVENTORY_SETTINGS_LOCK_NAMESPACE,
+    tenantId,
+  ]);
+  const current = await client.query<{ active: boolean }>(
+    `SELECT sale_effects_activated_at IS NOT NULL AS active FROM tenant_inventory_settings
+      WHERE tenant_id = $1 FOR UPDATE`,
+    [tenantId],
+  );
+  return current.rows[0]?.active === true;
+}
+
+/**
  * Activate sale effects for the tenant (see the file header). On refusal
  * nothing is written; the caller should still roll back.
  */
@@ -173,16 +190,7 @@ export async function activateSaleEffects(
   client: Pick<PoolClient, "query">,
   input: ActivateSaleEffectsInput,
 ): Promise<ActivationOutcome> {
-  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
-    INVENTORY_SETTINGS_LOCK_NAMESPACE,
-    input.tenantId,
-  ]);
-  const current = await client.query<{ active: boolean }>(
-    `SELECT sale_effects_activated_at IS NOT NULL AS active FROM tenant_inventory_settings
-      WHERE tenant_id = $1 FOR UPDATE`,
-    [input.tenantId],
-  );
-  if (current.rows[0]?.active === true) return refused("already_active");
+  if (await lockSettingsAndReadActive(client, input.tenantId)) return refused("already_active");
 
   const stores = (await client.query<StoreFactsRow>(STORE_FACTS_SQL)).rows;
   const refusal = preconditionRefusal(stores);
@@ -255,16 +263,7 @@ export async function anchorStoreAfterActivation(
     kind: "refused",
     refusal: { code, storeIds },
   });
-  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))`, [
-    INVENTORY_SETTINGS_LOCK_NAMESPACE,
-    input.tenantId,
-  ]);
-  const current = await client.query<{ active: boolean }>(
-    `SELECT sale_effects_activated_at IS NOT NULL AS active FROM tenant_inventory_settings
-      WHERE tenant_id = $1 FOR UPDATE`,
-    [input.tenantId],
-  );
-  if (current.rows[0]?.active !== true) return refuse("not_active", []);
+  if (!(await lockSettingsAndReadActive(client, input.tenantId))) return refuse("not_active", []);
 
   const store = (await client.query<StoreFactsRow>(STORE_FACTS_SQL)).rows.find((s) => s.store_id === input.storeId);
   if (store === undefined) return refuse("store_not_found");
