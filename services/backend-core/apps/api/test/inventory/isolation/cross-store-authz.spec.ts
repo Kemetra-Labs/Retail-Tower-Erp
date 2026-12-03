@@ -73,10 +73,6 @@ class FakeInventoryService {
     this.touched = true;
     return { id: '0a000000-0000-7000-8000-00000000d0d1', storeId: STORE_FOREIGN };
   }
-  async createStockTransfer(): Promise<unknown> {
-    this.touched = true;
-    return { id: '0a000000-0000-7000-8000-00000000d0d2' };
-  }
   async recordStockCount(): Promise<unknown> {
     this.touched = true;
     return { id: '0a000000-0000-7000-8000-00000000d0d3' };
@@ -214,44 +210,12 @@ describe('inventory cross-store authorization — null active_store_id must not 
     expect(fake.touched).toBe(false);
   });
 
-  it('POST transfer FROM a non-granted source store is a non-disclosing 404 (WRITE path)', async () => {
-    contextGuard.context = nullStoreCtx();
-    await http()
-      .post('/api/inventory/v1/transfers')
-      .set('Idempotency-Key', 'cross-store-authz-transfer-0001')
-      .send({
-        sourceStoreId: STORE_FOREIGN,
-        destinationStoreId: STORE_GRANTED,
-        tenantProductRef: PRODUCT_REF,
-        quantity: '5.0000',
-        stockingUnit: 'ea',
-      })
-      .expect(404);
-    expect(fake.touched).toBe(false);
-  });
-
   it('the granted store still works — the fix must not deny legitimate access', async () => {
     contextGuard.context = nullStoreCtx();
     await http()
       .get(`/api/inventory/v1/on-hand/${STORE_GRANTED}/${PRODUCT_REF}`)
       .expect(200);
     expect(fake.touched).toBe(true);
-  });
-
-  it('POST transfer TO a non-granted destination store is a non-disclosing 404 (RT-61)', async () => {
-    contextGuard.context = nullStoreCtx();
-    await http()
-      .post('/api/inventory/v1/transfers')
-      .set('Idempotency-Key', 'cross-store-authz-transfer-0002')
-      .send({
-        sourceStoreId: STORE_GRANTED,
-        destinationStoreId: STORE_FOREIGN,
-        tenantProductRef: PRODUCT_REF,
-        quantity: '5.0000',
-        stockingUnit: 'ea',
-      })
-      .expect(404);
-    expect(fake.touched).toBe(false);
   });
 
   it('a session whose store access was not resolved is denied (fail closed)', async () => {

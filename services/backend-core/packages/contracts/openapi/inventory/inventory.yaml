@@ -1,8 +1,18 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.23.0-draft"
+  version: "1.24.0-draft"
   description: >
+    **1.24.0-draft (RT-1550, breaking; [GATED: contract], entry condition met
+    2026-12-03: the only tenant, `rt-aws-lab`, switched shipment transfers on
+    and release lab-2026.12.1 shipped with it on; the RT-1517 drift report
+    showed no unposted legacy leg).** `createStockTransfer`
+    (`POST /api/inventory/v1/transfers`), the deprecated instant transfer, is
+    removed with its `CreateStockTransferCommand` and `StockTransfer` schemas
+    and its `StockTransferConflict` response. The shipment Transfer operations
+    are the only writable transfer workflow (976). Historical `transfer_out` /
+    `transfer_in` movements stay readable (970, 981). No other operation or
+    field changes.
     **1.23.0-draft (RT-1576, additive; [GATED: contract], RT-1511 decision record
     "Available-to-Sell computation", slice S1).** `OnHand` gains the required
     `availability` object (`getOnHand`): Available To Sell and the facts it is
@@ -99,10 +109,9 @@ info:
          keyset pages (FR-004, RT-731): one product's, the ad-hoc
          (null-product) ones, which roll up to no product on-hand, or all of
          them (`scope=all`).
-      4. `createStockTransfer` — an intra-tenant transfer as LINKED movements
-         (a `transfer_out` at source + `transfer_in` at destination sharing a
-         transfer group); mutually discoverable (FR-020). Same-store / zero-qty
-         ⇒ validation error; cross-tenant destination ⇒ non-disclosing 404.
+      4. (removed in 1.24.0-draft, RT-1550) `createStockTransfer`, the
+         instant transfer; its historical `transfer_out` / `transfer_in`
+         movements stay readable.
       5. `recordStockCount` — record a physical count; any variance from the
          derived on-hand is appended as a `count_correction` movement, never a
          history rewrite (FR-021).
@@ -491,8 +500,9 @@ paths:
         Append an append-only stock movement at the path-scoped store.
         `movementType` is one of `inbound` | `outbound` | `adjustment`
         (write-off is a reason-coded `outbound`;
-        `transfer_out`/`transfer_in`/`count_correction` are produced only by
-        `createStockTransfer` / `recordStockCount`, never accepted here).
+        `transfer_out`/`transfer_in` exist only on history rows of the removed
+        instant transfer, and `count_correction` is produced only by
+        `recordStockCount`; none is accepted here).
         Quantity is a SIGNED exact-decimal string in the product's single
         stocking unit (see `DecimalQuantity` — `outbound` carries a negative
         value, `inbound` positive); a unit inconsistent with the product's
@@ -711,53 +721,6 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "429": { $ref: "#/components/responses/TooManyRequests" }
-        "5XX": { $ref: "#/components/responses/SystemFailure" }
-
-  /api/inventory/v1/transfers:
-    post:
-      operationId: createStockTransfer
-      deprecated: true
-      tags: [inventory]
-      summary: Transfer stock between stores as linked movements (deprecated).
-      description: >
-        DEPRECATED (RT-1512, decision 974): the instant transfer is not the
-        target shipment workflow (974). It stays served, unchanged, until the
-        tenant activates shipment transfers (RT-1513); from then it answers 409
-        `transfer_workflow_required` (one writable transfer workflow, 976), and
-        RT-1517 removes it. Use the `/api/inventory/v1/shipment-transfers`
-        operations instead. Its movements are never posted to ERP (they stay
-        `not_posted`).
-        Create an intra-tenant transfer as LINKED movements — a `transfer_out`
-        at the source store and a `transfer_in` at the destination, sharing a
-        transfer group id so they are mutually discoverable (FR-020/SC-004).
-        Source ≠ destination and quantity > 0 (else validation error). The
-        destination store MUST belong to the same tenant; a cross-tenant
-        destination is a non-disclosing 404 (FR-051). A transfer-out driving
-        the source on-hand below zero is still recorded and flagged, never
-        rejected (FR-024). Idempotent via the `Idempotency-Key` header.
-      security:
-        - cookieAuth: []
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKey"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateStockTransferCommand"
-      responses:
-        "201":
-          description: Transfer recorded as a linked movement pair.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StockTransfer"
-        "400": { $ref: "#/components/responses/ValidationFailure" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
-        "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/StockTransferConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
@@ -2972,8 +2935,8 @@ paths:
         no override. Switching off (`{"enabled": false}` while the switch is on) is refused with 409
         `shipment_transfers_in_flight` while any Transfer of the tenant is in flight (draft, approved, in
         transit or partially received). Setting the current value again is a 200 that writes nothing, records
-        no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). While ON, the
-        legacy `createStockTransfer` is refused with 409 `transfer_workflow_required`. Owner or tenant_admin;
+        no audit event and reports the current readiness. Every change is audited (`inventory.shipment_transfers.update`). The legacy
+        instant transfer was removed in 1.24.0-draft (RT-1550). Owner or tenant_admin;
         any other role is a 403. A whole-value PUT, naturally idempotent, so it carries no `Idempotency-Key`.
       security:
         - cookieAuth: []
@@ -3148,33 +3111,6 @@ components:
           allOf:
             - $ref: "#/components/schemas/InventoryStatus"
           description: RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`.
-    CreateStockTransferCommand:
-      type: object
-      additionalProperties: false
-      required: [sourceStoreId, destinationStoreId, tenantProductRef, quantity, stockingUnit]
-      description: >
-        Strict command. `sourceStoreId` is the operator's authorized scope
-        (validated server-side against the principal's store-access set — it
-        grants no authority by being in the body, §XII); `destinationStoreId` is
-        a legitimate TARGET reference (not write-authority over the actor's
-        scope). Both resolve within the caller's tenant.
-      properties:
-        sourceStoreId:
-          type: string
-          format: uuid
-          description: Source store; authorized server-side against the principal's store-access set.
-        destinationStoreId:
-          type: string
-          format: uuid
-          description: Target store. MUST be in the same tenant (cross-tenant ⇒ non-disclosing 404) and MUST differ from source.
-        tenantProductRef: { type: string, format: uuid }
-        quantity:
-          allOf:
-            - $ref: "#/components/schemas/PositiveDecimalQuantity"
-          description: Strictly positive; a zero-quantity transfer is a validation error.
-        stockingUnit:
-          $ref: "#/components/schemas/StockingUnit"
-        reason: { type: string }
     RecordStockCountCommand:
       type: object
       additionalProperties: false
@@ -4394,14 +4330,6 @@ components:
         nextCursor:
           type: [string, "null"]
           description: Opaque cursor for the next page; null when exhausted.
-    StockTransfer:
-      type: object
-      required: [transferGroupId, outbound, inbound]
-      properties:
-        transferGroupId: { type: string, format: uuid }
-        outbound: { $ref: "#/components/schemas/StockMovement" }
-        inbound: { $ref: "#/components/schemas/StockMovement" }
-
     # ----- RT-1512 (Inventory Gate 5) shipment Transfer — contract-only until RT-1513
     ShipmentTransferState:
       type: string
@@ -5736,23 +5664,6 @@ components:
               code: count_flagged_line_not_acknowledged
               message: A flagged line needs an acknowledgement.
               request_id: 0198a0c5-0002-7000-8000-000000000002
-    StockTransferConflict:
-      description: >
-        409 on the deprecated `createStockTransfer`.
-        `idempotency_key_conflict`: the `Idempotency-Key` was already used for
-        a different command. `transfer_workflow_required` (RT-1512, from the
-        RT-1513 runtime): the tenant has activated shipment transfers, so the
-        instant transfer is refused and nothing is written (976); use
-        `/api/inventory/v1/shipment-transfers`.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-          example:
-            error:
-              code: transfer_workflow_required
-              message: Shipment transfers are active for this tenant; use the shipment transfer workflow.
-              request_id: 0198b000-0003-7000-8000-000000000003
     ShipmentTransferConflict:
       description: >
         409 — RT-1512 (RT-291 Gate 5). `shipment_transfer_not_in_state`: the

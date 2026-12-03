@@ -215,8 +215,6 @@ describe("RT-61 inventory authorization for cookie sessions (NOBYPASSRLS role, r
       ["get", `/api/inventory/v1/stores/${unknownStore}/movements`, undefined],
       ["post", `/api/inventory/v1/stores/${unknownStore}/movements`, { movementType: "inbound", quantity: "1", stockingUnit: "each" }],
       ["post", `/api/inventory/v1/stores/${unknownStore}/counts`, { tenantProductRef: PRODUCT, countedQuantity: "1", stockingUnit: "each" }],
-      ["post", "/api/inventory/v1/transfers", { sourceStoreId: unknownStore, destinationStoreId: STORE_A, tenantProductRef: PRODUCT, quantity: "1", stockingUnit: "each" }],
-      ["post", "/api/inventory/v1/transfers", { sourceStoreId: STORE_A, destinationStoreId: unknownStore, tenantProductRef: PRODUCT, quantity: "1", stockingUnit: "each" }],
     ];
     for (const [method, path, body] of probes) {
       let req = http()[method as "get" | "post"](path).set("Cookie", owner).set(SAME_ORIGIN);
@@ -235,51 +233,11 @@ describe("RT-61 inventory authorization for cookie sessions (NOBYPASSRLS role, r
       [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "outbound", quantity: "-1", stockingUnit: "each", saleId: unknown, saleLineId: unknown }],
       [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "adjustment", quantity: "1", stockingUnit: "each", terminalEventRef: unknown }],
       [`/api/inventory/v1/stores/${STORE_A}/counts`, { tenantProductRef: unknown, countedQuantity: "1", stockingUnit: "each" }],
-      ["/api/inventory/v1/transfers", { sourceStoreId: STORE_A, destinationStoreId: STORE_B, tenantProductRef: unknown, quantity: "1", stockingUnit: "each" }],
     ];
     for (const [path, body] of probes) {
       const res = await http().post(path).set("Cookie", owner).set(SAME_ORIGIN).set("Idempotency-Key", idemKey()).send(body);
       expect({ path, body, status: res.status < 500 }).toEqual({ path, body, status: true });
     }
-  });
-
-  it("a transfer is authorized for the destination store too", async () => {
-    if (dockerSkipped) return;
-    const body = (src: string, dst: string): Record<string, unknown> => ({
-      sourceStoreId: src,
-      destinationStoreId: dst,
-      tenantProductRef: PRODUCT,
-      quantity: "1",
-      stockingUnit: "each",
-    });
-    const staff = await sessionFor(STAFF_EMAIL);
-    const movementCount = async (): Promise<number> => {
-      const r = await env!.admin.query(
-        `SELECT count(*)::int AS n FROM stock_movements WHERE tenant_id = $1`,
-        [TENANT],
-      );
-      return r.rows[0]!.n as number;
-    };
-    const before = await movementCount();
-    // Granted source, non-granted destination → 404 and nothing written.
-    await http()
-      .post("/api/inventory/v1/transfers")
-      .set("Cookie", staff)
-      .set(SAME_ORIGIN)
-      .set("Idempotency-Key", idemKey())
-      .send(body(STORE_A, STORE_B))
-      .expect(404);
-    expect(await movementCount()).toBe(before);
-
-    // A tenant-wide member may transfer between any two of its stores.
-    const owner = await sessionFor(OWNER_EMAIL);
-    await http()
-      .post("/api/inventory/v1/transfers")
-      .set("Cookie", owner)
-      .set(SAME_ORIGIN)
-      .set("Idempotency-Key", idemKey())
-      .send(body(STORE_A, STORE_B))
-      .expect(201);
   });
 
   it("RT-1312 F7: a store_staff clerk reads its store but every inventory write is a 404 that records nothing", async () => {
@@ -294,7 +252,6 @@ describe("RT-61 inventory authorization for cookie sessions (NOBYPASSRLS role, r
     const writes: Array<[string, Record<string, unknown>]> = [
       [`/api/inventory/v1/stores/${STORE_A}/movements`, { movementType: "inbound", quantity: "1", stockingUnit: "each", tenantProductRef: PRODUCT }],
       [`/api/inventory/v1/stores/${STORE_A}/counts`, { tenantProductRef: PRODUCT, countedQuantity: "1", stockingUnit: "each" }],
-      ["/api/inventory/v1/transfers", { sourceStoreId: STORE_A, destinationStoreId: STORE_A, tenantProductRef: PRODUCT, quantity: "1", stockingUnit: "each" }],
     ];
     for (const [path, body] of writes) {
       const res = await http().post(path).set("Cookie", clerk).set(SAME_ORIGIN).set("Idempotency-Key", idemKey()).send(body);

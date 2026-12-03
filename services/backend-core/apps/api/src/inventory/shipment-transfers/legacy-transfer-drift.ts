@@ -1,7 +1,8 @@
 /**
  * The legacy instant-transfer drift report — Jira RT-1517 (RT-291 Gate 5, ruling O3, planning record section 7).
  *
- * Every leg of a legacy instant transfer (`createStockTransfer`, 974) whose effect is still `not_posted`: the stock
+ * Every leg of a legacy instant transfer (`createStockTransfer`, 974; removed in RT-1550, its history rows stay) whose
+ * effect is still `not_posted`: the stock
  * moved in Retail Tower but never reached ERPNext. Read only. None of these legs is posted after the fact, because that
  * would be a backdated ERP mutation (920); the tenant's first Count Session, or ERP reconciliation at switch-over, corrects
  * the ERPNext balance instead (RT-292).

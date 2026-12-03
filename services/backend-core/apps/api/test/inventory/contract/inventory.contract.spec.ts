@@ -64,7 +64,6 @@ const OPERATION_IDS = [
   "createStockMovement",
   "getOnHand",
   "listStockMovements",
-  "createStockTransfer",
   "recordStockCount",
   "listStockLocations",
   "listTrackingIdentities",
@@ -135,7 +134,6 @@ const OPERATOR_OPERATION_IDS = [
   "createStockMovement",
   "getOnHand",
   "listStockMovements",
-  "createStockTransfer",
   "recordStockCount",
   "listStockLocations",
   "listTrackingIdentities",
@@ -198,7 +196,6 @@ const OPERATOR_OPERATION_IDS = [
 // Write ops that MUST carry a required Idempotency-Key.
 const WRITE_OPERATION_IDS = [
   "createStockMovement",
-  "createStockTransfer",
   "recordStockCount",
   "createStatusMove",
   "createRelocation",
@@ -265,7 +262,7 @@ const COUNT_SESSION_READ_IDS = [
 
 const MOVEMENTS_PATH = "/api/inventory/v1/stores/{storeId}/movements";
 const ON_HAND_PATH = "/api/inventory/v1/on-hand/{storeId}/{productId}";
-const TRANSFERS_PATH = "/api/inventory/v1/transfers";
+const LEGACY_TRANSFERS_PATH = "/api/inventory/v1/transfers";
 const COUNTS_PATH = "/api/inventory/v1/stores/{storeId}/counts";
 const LOCATIONS_PATH = "/api/inventory/v1/stores/{storeId}/locations";
 const TRACKING_IDENTITIES_PATH = "/api/inventory/v1/products/{productId}/tracking-identities";
@@ -474,9 +471,6 @@ describe("inventory/inventory.yaml — operations", () => {
       "listStockMovements",
     );
     expect(inventoryDoc.paths?.[ON_HAND_PATH]?.["get"]?.operationId).toBe("getOnHand");
-    expect(inventoryDoc.paths?.[TRANSFERS_PATH]?.["post"]?.operationId).toBe(
-      "createStockTransfer",
-    );
     expect(inventoryDoc.paths?.[COUNTS_PATH]?.["post"]?.operationId).toBe(
       "recordStockCount",
     );
@@ -611,7 +605,6 @@ describe("inventory/inventory.yaml — projections + envelope", () => {
   it("command schemas are strict (additionalProperties: false — mass-assignment ban, FR-052)", () => {
     const commandSchemas = [
       "CreateStockMovementCommand",
-      "CreateStockTransferCommand",
       "RecordStockCountCommand",
       "CreateStatusMoveCommand",
       "CreateRelocationCommand",
@@ -1550,7 +1543,7 @@ describe("inventory/inventory.yaml — RT-1419 Count Session", () => {
 
 describe("inventory/inventory.yaml — RT-1420 Count Session runtime", () => {
   it("keeps the 1.16.0 note (version moved on in RT-1423, RT-1424 and RT-1444), a wording-only note citing the owner delegation", () => {
-    expect(inventoryDoc.info?.version).toBe("1.23.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.16.0-draft (RT-1420, additive;");
     expect(description).toContain("`count_cut_barrier_not_met`");
@@ -1585,7 +1578,7 @@ describe("inventory/inventory.yaml — RT-1423 Count Session activation (1.17.0-
   const schema = (n: string) => (inventoryDoc.components?.schemas?.[n] ?? {}) as Record<string, any>;
 
   it("keeps the 1.17.0 note (version moved on in RT-1424 and RT-1444), the activation note citing the owner authorization", () => {
-    expect(inventoryDoc.info?.version).toBe("1.23.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.17.0-draft (RT-1423, additive;");
     expect(description).toContain("`count_sessions_readiness_unmet`");
@@ -1627,7 +1620,7 @@ describe("inventory/inventory.yaml — RT-1424 governed late-count compensation 
     "/api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/late-event-findings/{findingId}/compensation";
 
   it("keeps the 1.18.0 note (version moved on in RT-1444); the note cites the owner delegation and the oasdiff acknowledgement", () => {
-    expect(inventoryDoc.info?.version).toBe("1.23.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
     const description = inventoryDoc.info?.description ?? "";
     expect(description).toContain("**1.18.0-draft (RT-1424, additive;");
     expect(description).toContain("`erp_absorbed`");
@@ -1729,7 +1722,7 @@ describe("inventory/inventory.yaml — RT-1512 shipment transfer (1.21.0-draft; 
   const U = (n: number) => `0198b000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 
   it("keeps the 1.21.0 note (version moved on in RT-1517), citing the planning record, the owner rulings and the runtime issue", () => {
-    expect(inventoryDoc.info?.version).toBe("1.23.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.21.0-draft (RT-1512, additive, contract-only;");
     expect(description).toContain("RT-291 comments 17800 and 17801");
@@ -1838,18 +1831,6 @@ describe("inventory/inventory.yaml — RT-1512 shipment transfer (1.21.0-draft; 
     expect(v({})).toBe(false);
   });
 
-  it("deprecates the legacy instant transfer (974) without removing or un-routing it", () => {
-    const legacy = op(TRANSFERS_PATH, "post");
-    expect(legacy.operationId).toBe("createStockTransfer");
-    expect(legacy.deprecated).toBe(true);
-    expect(legacy["x-runtime-status"]).toBeUndefined();
-    const description = (legacy.description ?? "").replace(/\s+/g, " ");
-    expect(description).toContain("not the target shipment workflow (974)");
-    expect(description).toContain("`transfer_workflow_required`");
-    expect(JSON.stringify(legacy.responses?.["409"])).toContain("StockTransferConflict");
-    const conflict = JSON.stringify(inventoryDoc.components?.responses?.["StockTransferConflict"] ?? {});
-    for (const code of ["idempotency_key_conflict", "transfer_workflow_required"]) expect(conflict).toContain(code);
-  });
 
   it("shows each ERP leg's posting state for the Console (owner decision 2026-11-19)", () => {
     const legStates = (inventoryDoc.components?.schemas?.["ShipmentLegIntegrationState"] as { enum?: string[] } | undefined)?.enum;
@@ -1882,7 +1863,7 @@ describe("inventory/inventory.yaml — RT-1517 shipment-Transfer activation swit
   const PATH = "/api/inventory/v1/settings/shipment-transfers";
 
   it("keeps the 1.22.0 note (version moved on in RT-1576), citing the owner decision and the legacy 409", () => {
-    expect(inventoryDoc.info?.version).toBe("1.23.0-draft");
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.22.0-draft (RT-1517, additive;");
     expect(description).toContain("`shipment_transfers_readiness_unmet`");
@@ -1938,8 +1919,8 @@ describe("inventory/inventory.yaml — RT-1517 shipment-Transfer activation swit
 describe("inventory/inventory.yaml — RT-1576 OnHand.availability (1.23.0-draft)", () => {
   const schema = (n: string) => (inventoryDoc.components?.schemas?.[n] ?? {}) as Record<string, any>;
 
-  it("bumps to 1.23.0-draft with a note citing RT-1511 and RT-1576", () => {
-    expect(inventoryDoc.info?.version).toBe("1.23.0-draft");
+  it("keeps the 1.23.0 note (version moved on in RT-1550), citing RT-1511 and RT-1576", () => {
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
     const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
     expect(description).toContain("**1.23.0-draft (RT-1576, additive;");
     expect(description).toContain("RT-1511");
@@ -1961,5 +1942,32 @@ describe("inventory/inventory.yaml — RT-1576 OnHand.availability (1.23.0-draft
     ];
     expect(a["required"]).toEqual(fields);
     expect(Object.keys(a["properties"])).toEqual(fields);
+  });
+});
+
+// RT-1550 (Inventory Gate 5) — the legacy instant transfer is removed (1.24.0-draft)
+describe("inventory/inventory.yaml — RT-1550 removes createStockTransfer (1.24.0-draft)", () => {
+  it("bumps to 1.24.0-draft with a note citing RT-1550 and the one writable workflow (976)", () => {
+    expect(inventoryDoc.info?.version).toBe("1.24.0-draft");
+    const description = (inventoryDoc.info?.description ?? "").replace(/\s+/g, " ");
+    expect(description).toContain("**1.24.0-draft (RT-1550, breaking;");
+    expect(description).toContain("(976)");
+  });
+
+  it("drops the route, its command, its response body and its 409, and keeps the shipment workflow", () => {
+    expect(inventoryDoc.paths?.[LEGACY_TRANSFERS_PATH]).toBeUndefined();
+    for (const name of ["CreateStockTransferCommand", "StockTransfer"]) {
+      expect(inventoryDoc.components?.schemas?.[name]).toBeUndefined();
+    }
+    expect(inventoryDoc.components?.responses?.["StockTransferConflict"]).toBeUndefined();
+    expect(inventoryDoc.paths?.["/api/inventory/v1/shipment-transfers"]?.["post"]?.operationId).toBe(
+      "createShipmentTransfer",
+    );
+  });
+
+  it("still reads the history: transfer_out and transfer_in stay movement types", () => {
+    const types = JSON.stringify(inventoryDoc.components?.schemas ?? {});
+    expect(types).toContain("transfer_out");
+    expect(types).toContain("transfer_in");
   });
 });
