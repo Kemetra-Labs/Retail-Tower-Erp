@@ -178,7 +178,10 @@ export async function ingestRows(
       continue;
     }
     const rowId = newId();
-    const decision = await decide(client, ctx, row, watermarks[i] ?? "after");
+    const watermark = watermarks[i];
+    // One watermark per row by construction; a missing one must never fall through to an import.
+    if (watermark === undefined) throw new Error(`stock import: no anchor watermark for row ${i}`);
+    const decision = await decide(client, ctx, row, watermark);
     let final = decision;
     let effectId: string | null = null;
     if (decision.outcome === "imported") {
