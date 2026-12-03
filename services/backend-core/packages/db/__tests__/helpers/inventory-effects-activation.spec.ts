@@ -22,7 +22,11 @@
  */
 import type { PoolClient } from "pg";
 
-import { activateSaleEffects, compareAnchorsToBin } from "../../src/helpers/inventory-effects/activation";
+import {
+  activateSaleEffects,
+  anchorStoreAfterActivation,
+  compareAnchorsToBin,
+} from "../../src/helpers/inventory-effects/activation";
 import { readSaleEffectsActivation } from "../../src/helpers/inventory-effects/sale-effects";
 import { runWithTenantContext } from "../../src/middleware/tenant-context";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
@@ -402,6 +406,106 @@ describe("activation", () => {
     });
     // P3 and P4 share ITEM-AMB: neither is anchored, and neither gets its Bin quantity.
     for (const p of ["P3", "P4"]) expect(rows.find((r) => r.tenantProductRef === f.products[p])).toBeUndefined();
+  });
+});
+
+describe("anchoring a store added after activation (RT-1649)", () => {
+  type LateFixture = Fixture & { lateStore: string };
+
+  /** A tenant activated with one store, then a second store added with its map and snapshot. */
+  async function activatedWithLateStore(late: StoreOpts = {}): Promise<LateFixture> {
+    const f = await seedTenant([{}]);
+    const outcome = await asTenant(f, (c) => activateSaleEffects(c, { tenantId: f.tenantId, actorId: ACTOR }));
+    if (outcome.kind !== "activated") throw new Error("not activated");
+    const lateStore = uuid();
+    const warehouse = `WH-LATE-${seq}`;
+    await pg().admin.query(`INSERT INTO stores (id, tenant_id, code, name) VALUES ($1, $2, $3, 'Late')`, [
+      lateStore,
+      f.tenantId,
+      `L${seq}`,
+    ]);
+    if (late.mapped !== false) {
+      await pg().admin.query(
+        `INSERT INTO erpnext_warehouse_map (id, tenant_id, store_id, purpose, erpnext_warehouse_ref, set_by, version)
+         VALUES (gen_random_uuid(), $1, $2, 'stock', $3, $4, 1)`,
+        [f.tenantId, lateStore, warehouse, ACTOR],
+      );
+    }
+    if (late.snapshot !== false) await seedRun({ tenantId: f.tenantId, storeId: lateStore, warehouse }, late);
+    return { ...f, lateStore };
+  }
+
+  const anchorLate = (f: LateFixture, storeId: string = f.lateStore) =>
+    asTenant(f, (c) => anchorStoreAfterActivation(c, { tenantId: f.tenantId, actorId: ACTOR, storeId }));
+
+  it("anchors the late store from its snapshot, and only that store", async () => {
+    if (skip()) return;
+    const f = await activatedWithLateStore();
+    const outcome = await anchorLate(f);
+    expect(outcome.kind).toBe("anchored");
+    if (outcome.kind !== "anchored") return;
+    expect([outcome.store.storeId, outcome.store.generation, outcome.store.lines, outcome.store.unmappedBinItems]).toEqual([
+      f.lateStore,
+      1,
+      2,
+      2,
+    ]);
+    // The first store keeps its one anchor; the late store has one; no movement written.
+    expect(await counts(f)).toEqual([2, 0, true]);
+    const rows = await asTenant(f, (c) => compareAnchorsToBin(c));
+    expect(rows.find((r) => r.storeId === f.lateStore && r.tenantProductRef === f.products["P1"])).toMatchObject({
+      anchorQuantity: "10.500000",
+      difference: "0.000000",
+    });
+    expect(await anchorLate(f)).toEqual({ kind: "refused", refusal: { code: "already_anchored", storeIds: [f.lateStore] } });
+  });
+
+  it("refuses while sale effects are off", async () => {
+    if (skip()) return;
+    const f = await seedTenant([{}]);
+    const outcome = await asTenant(f, (c) =>
+      anchorStoreAfterActivation(c, { tenantId: f.tenantId, actorId: ACTOR, storeId: f.storeIds[0]! }),
+    );
+    expect(outcome).toEqual({ kind: "refused", refusal: { code: "not_active", storeIds: [] } });
+    expect(await counts(f)).toEqual([0, 0, false]);
+  });
+
+  it("refuses an unknown store, and a store already anchored by activation", async () => {
+    if (skip()) return;
+    const f = await activatedWithLateStore();
+    const unknown = uuid();
+    expect(await anchorLate(f, unknown)).toEqual({ kind: "refused", refusal: { code: "store_not_found", storeIds: [unknown] } });
+    expect(await anchorLate(f, f.storeIds[0]!)).toEqual({
+      kind: "refused",
+      refusal: { code: "already_anchored", storeIds: [f.storeIds[0]] },
+    });
+  });
+
+  it.each<{ code: string; late: StoreOpts }>([
+    { code: "store_unmapped", late: { mapped: false, snapshot: false } },
+    { code: "no_snapshot", late: { snapshot: false } },
+  ])("refuses $code for the late store and writes nothing", async ({ code, late }) => {
+    if (skip()) return;
+    const f = await activatedWithLateStore(late);
+    expect(await anchorLate(f)).toEqual({ kind: "refused", refusal: { code, storeIds: [f.lateStore] } });
+    expect(await counts(f)).toEqual([1, 0, true]);
+  });
+
+  it("refuses a late store that already has a stock movement (its sales would count twice)", async () => {
+    if (skip()) return;
+    const f = await activatedWithLateStore();
+    await pg().admin.query(
+      `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref,
+                                    occurred_at, created_by, stock_location_id, inventory_status)
+       VALUES (gen_random_uuid(), $1, $2, 'outbound', -1, 'Nos', $3, now(), $4,
+               (SELECT id FROM stock_locations WHERE store_id = $2 AND kind = 'primary'), 'sellable')`,
+      [f.tenantId, f.lateStore, f.products["P1"], ACTOR],
+    );
+    expect(await anchorLate(f)).toEqual({
+      kind: "refused",
+      refusal: { code: "store_has_movements", storeIds: [f.lateStore] },
+    });
+    expect(await counts(f)).toEqual([1, 1, true]);
   });
 });
 
