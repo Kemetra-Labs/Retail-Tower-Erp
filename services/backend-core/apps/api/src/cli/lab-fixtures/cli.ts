@@ -6,6 +6,7 @@
  * without a database or the identity provider. Output is JSON lines with fixture indexes,
  * synthetic loginIds and outcomes only: never a key, token, password or email.
  */
+import { runAiGrant, type AiGrantIo } from "./ai-grant";
 import { GuardRefusedError, assertStaticGuards } from "./guards";
 import { fixtureIdentities } from "./identity";
 import { dryRunReports, Provisioner, type FixtureReport, type Mode, type ProvisionerDeps } from "./provisioner";
@@ -27,10 +28,12 @@ export interface CliIo {
   readonly providerProjectId: string;
   /** Builds the real dependencies; called only after the static guards pass and never for `--dry-run`. */
   readonly connect: (args: ParsedArgs) => Promise<{ deps: ProvisionerDeps; close: () => Promise<void> }>;
+  /** RT-1641: builds the `ai-grant` dependencies; called only after its static guards pass and never for `--dry-run`. */
+  readonly connectAiGrant?: AiGrantIo["connect"];
 }
 
 const USAGE =
-  "usage: lab-fixtures <status|provision> --tenant <uuid> --store <uuid> --count <1-100> [--dry-run]";
+  "usage: lab-fixtures <status|provision> --tenant <uuid> --store <uuid> --count <1-100> [--dry-run] | ai-grant --tenant <uuid> --store <uuid> --actor <uuid> --days <1-30> [--dry-run]";
 
 export function parseArgs(argv: readonly string[]): ParsedArgs | null {
   const [command, ...rest] = argv;
@@ -63,6 +66,10 @@ function exitFor(reports: readonly FixtureReport[]): number {
 }
 
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  // RT-1641: `ai-grant` has its own arguments and dependencies (no identity provider).
+  if (argv[0] === "ai-grant" && io.connectAiGrant !== undefined) {
+    return runAiGrant(argv.slice(1), { ...io, connect: io.connectAiGrant });
+  }
   const args = parseArgs(argv);
   if (args === null) {
     io.out(JSON.stringify({ event: "usage", message: USAGE }));

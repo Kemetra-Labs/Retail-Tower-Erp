@@ -2,9 +2,10 @@ import { expect, test } from "./fixtures";
 
 /**
  * RT-1541 against the BUILT SPA (production preview, mocked Backend-Core): the Manager Sales panel
- * is behind a default-OFF rollout flag (VITE_AI_MANAGER_SALES_PANEL, unset in every committed
- * config), so no role sees it, the base sales-by-store page still works, and no request to the
- * explain operation is ever sent. The panel's states are covered by ai-manager-sales.spec.ts
+ * is shown only when the server's AI entitlements read says the feature is available (RT-1641,
+ * which replaced the build-time flag). Here the mocked API does not, as for every tenant that is
+ * not entitled, so no role sees it, the base sales-by-store page still works, and no request to
+ * the explain operation is ever sent. The panel's states are covered by ai-manager-sales.spec.ts
  * (harness, mocked API) and by the unit tests.
  */
 const TENANT = "t1";
@@ -33,7 +34,7 @@ const json = (body: unknown, status = 200) => ({
 });
 
 for (const role of ["owner", "tenant_admin", "store_manager"]) {
-  test(`flag OFF (production build): ${role} sees no panel and no explain request is sent`, async ({
+  test(`not available (production build): ${role} sees no panel and no explain request is sent`, async ({
     page,
     t,
   }) => {

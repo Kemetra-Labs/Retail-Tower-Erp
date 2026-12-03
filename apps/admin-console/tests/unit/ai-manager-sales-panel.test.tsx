@@ -18,7 +18,7 @@ import {
 } from "./ai-manager-sales-fixtures";
 
 /**
- * RT-1541 panel: role and flag gating, every state of RT-1526 §5.2, the request it sends, and
+ * RT-1541 panel: role and availability gating (RT-1641: the server's AI entitlements read), every state of RT-1526 §5.2, the request it sends, and
  * the rules it keeps (no arithmetic, text as text, a fresh Idempotency-Key per submit).
  */
 interface Ctx {
@@ -43,6 +43,21 @@ const explain = vi.fn();
 vi.mock("@/lib/ai-manager-sales-queries", () => ({
   consoleExplainSales: (...a: unknown[]) => explain(...a),
 }));
+
+// RT-1641: the panel's availability comes from the server's AI entitlements read.
+const entitlements = vi.fn();
+vi.mock("@/lib/ai-entitlements-queries", () => ({
+  consoleGetTenantAiEntitlements: (...a: unknown[]) => entitlements(...a),
+}));
+const FEATURE = "ai.manager_sales.ask_explain";
+const minimalView = (availability: "available" | "unavailable", featureId = FEATURE) => ({
+  status: 200,
+  data: {
+    view: "minimal",
+    evaluatedAt: "2026-12-03T08:00:00Z",
+    features: [{ featureId, availability }],
+  },
+});
 
 const t = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) =>
   translate("en", key, params);
@@ -74,12 +89,14 @@ async function ask(chip: string) {
 beforeEach(() => {
   ctx = owner();
   explain.mockReset();
+  entitlements.mockReset();
+  entitlements.mockResolvedValue(minimalView("unavailable"));
   setLocale("en");
 });
 afterEach(() => cleanup());
 
 describe("who gets the panel", () => {
-  test("the flag OFF: nothing rendered and nothing requested, for every role", async () => {
+  test("forced off: nothing rendered and nothing requested, for every role", async () => {
     for (const role of ["owner", "tenant_admin", "store_manager"]) {
       ctx = owner({ active_role_code: role });
       const { container } = mount(false);
@@ -88,17 +105,48 @@ describe("who gets the panel", () => {
       cleanup();
     }
     expect(explain).not.toHaveBeenCalled();
+    expect(entitlements).not.toHaveBeenCalled();
   });
 
-  test("the flag is OFF by default: no env value turns it on", async () => {
-    const { container } = render(
+  function mountFromServer() {
+    return render(
       <QueryClientProvider client={createQueryClient()}>
         <ManagerSalesMount />
       </QueryClientProvider>,
     );
-    await Promise.resolve();
+  }
+
+  test("no build-time flag exists: an env value cannot turn the panel on", () => {
     expect(import.meta.env.VITE_AI_MANAGER_SALES_PANEL).toBeUndefined();
+  });
+
+  test.each<[string, () => Promise<unknown>]>([
+    ["unavailable", async () => minimalView("unavailable")],
+    ["missing from the catalogue", async () => minimalView("available", "ai.other.feature")],
+    ["refused (404)", async () => ({ status: 404, data: undefined })],
+    ["an unexpected body", async () => ({ status: 200, data: { features: "x" } })],
+    ["a network failure", async () => Promise.reject(new Error("offline"))],
+  ])("the server says %s: nothing rendered and no explain request", async (_why, answer) => {
+    entitlements.mockImplementation(answer);
+    const { container } = mountFromServer();
+    await waitFor(() => expect(entitlements).toHaveBeenCalledWith(TENANT_ID));
+    await Promise.resolve();
     expect(container.innerHTML).toBe("");
+    expect(explain).not.toHaveBeenCalled();
+  });
+
+  test("the server says available: the panel is shown", async () => {
+    entitlements.mockResolvedValue(minimalView("available"));
+    mountFromServer();
+    expect(await screen.findByRole("heading", { name: t("aiManagerSales.title") })).toBeTruthy();
+  });
+
+  test("a role without the panel never asks the server", async () => {
+    ctx = owner({ active_role_code: "store_staff" });
+    const { container } = mountFromServer();
+    await Promise.resolve();
+    expect(container.innerHTML).toBe("");
+    expect(entitlements).not.toHaveBeenCalled();
   });
 
   test.each(["owner", "tenant_admin", "store_manager"])("%s sees the panel", async (role) => {

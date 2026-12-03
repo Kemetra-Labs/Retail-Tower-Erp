@@ -4,8 +4,10 @@
  *
  * The panel is OPTIONAL_DEGRADE (RT-1526 §4.2): when it is off, unavailable or crashing, the base
  * KPI pages must be unaffected. So:
- *  - the default-OFF flag and the role gate decide first; when either says no, this renders
- *    nothing and makes no request (not even the store list);
+ *  - the role gate decides first: a role without the panel renders nothing and sends nothing;
+ *  - then the server's AI entitlements read must say the feature is available (RT-1641, replacing
+ *    the build-time flag); until it does, this renders nothing and asks for nothing else (not
+ *    even the store list);
  *  - everything the panel does sits inside an error boundary that shows one quiet line and never
  *    reaches the page around it. The boundary reports a fixed, value-free error: the original
  *    error is not forwarded, so no question or figure can leave with it.
@@ -17,8 +19,9 @@ import { type ScopeMembership, scopeMenuStores } from "@/shell/scope-stores";
 import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
 import { Component, type ReactNode } from "react";
 import { ManagerSalesPanel } from "./ManagerSalesPanel";
-import { isManagerSalesFlagOn, managerSalesRoleOf } from "./managerSalesAccess";
+import { managerSalesRoleOf } from "./managerSalesAccess";
 import type { StoreOption } from "./managerSalesLogic";
+import { useManagerSalesAvailable } from "./useManagerSalesAvailable";
 import "./manager-sales.css";
 
 function Crashed(): React.JSX.Element {
@@ -70,13 +73,19 @@ function PanelBody({
   );
 }
 
+/**
+ * `enabled` overrides the server's availability answer (tests only); when it is given, the
+ * availability read is not sent.
+ */
 export function ManagerSalesMount({
-  enabled = isManagerSalesFlagOn(),
+  enabled,
 }: Readonly<{ enabled?: boolean }>): React.JSX.Element | null {
   const { context } = useActiveContextValue();
   const role = managerSalesRoleOf(context);
   const tenantId = context?.active_tenant?.id ?? null;
-  if (!enabled || role === null || tenantId === null) return null;
+  const available = useManagerSalesAvailable(tenantId, enabled === undefined && role !== null);
+  const on = enabled ?? available;
+  if (!on || role === null || tenantId === null) return null;
   return (
     <PanelBoundary>
       <PanelBody tenantId={tenantId} role={role} />
