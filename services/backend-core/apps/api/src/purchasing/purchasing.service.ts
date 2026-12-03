@@ -73,6 +73,7 @@ import {
   loadSupplier,
   postingEnabled,
   updateSupplier,
+  type ReceiptLineRow,
   type ReceiptRow,
   type SupplierRow,
 } from './purchasing.store';
@@ -166,8 +167,8 @@ export class PurchasingService {
    * The store must be inside the caller's store scope (RT-51 D6 / RT-131 `callerStoreScope`): owner and tenant_admin
    * are tenant-wide unless their membership is store-specific, a store_manager covers only its stores.
    */
-  private async requireStore(client: PoolClient, caller: PurchasingCaller, storeId: string): Promise<void> {
-    const { scope } = await this.access(client, caller);
+  private async requireStore(client: PoolClient, caller: PurchasingCaller, storeId: string, known?: StoreScope): Promise<void> {
+    const scope = known ?? (await this.access(client, caller)).scope;
     if (scope.kind !== 'tenant' && !scope.storeIds.includes(storeId.toLowerCase())) throw notFound();
   }
 
@@ -225,31 +226,25 @@ export class PurchasingService {
     });
   }
 
-  async createSupplier(caller: PurchasingCaller, input: SupplierFields & { readonly name: string }): Promise<Body> {
-    const name = input.name.trim();
-    if (name.length === 0) throw invalid('name must not be blank.');
+  /**
+   * A supplier write: `work` changes the row (on the caller's tenant context, after the role check) and names its audit
+   * action and extra metadata; the row is audited and returned as the wire body. The partial unique index on active
+   * names is the last word on a race: its violation is `supplier_name_taken`.
+   */
+  private async supplierWrite(
+    caller: PurchasingCaller,
+    work: (client: PoolClient) => Promise<{ row: SupplierRow; action: string; metadata?: Body }>,
+  ): Promise<Body> {
     try {
       return await this.run(caller, async (client) => {
         await this.access(client, caller);
-        if (await activeNameTaken(client, name, null)) {
-          throw conflict('supplier_name_taken', 'Another active supplier already has this name.');
-        }
-        const row = await insertSupplier(client, {
-          id: newId(),
-          tenantId: caller.tenantId,
-          createdBy: caller.userId,
-          name,
-          taxRegistrationNumber: input.taxRegistrationNumber ?? null,
-          phone: input.phone ?? null,
-          defaultPaymentTermsDays: input.defaultPaymentTermsDays ?? null,
-          note: input.note ?? null,
-        });
+        const { row, action, metadata } = await work(client);
         await this.audit(client, caller, {
-          action: 'purchasing.supplier.created',
+          action,
           targetType: 'supplier',
           targetId: row.id,
           storeId: null,
-          metadata: { supplier_id: row.id, version: row.version },
+          metadata: { supplier_id: row.id, version: row.version, ...metadata },
         });
         return supplierBody(row, await postingEnabled(client, caller.tenantId));
       });
@@ -259,48 +254,58 @@ export class PurchasingService {
     }
   }
 
+  async createSupplier(caller: PurchasingCaller, input: SupplierFields & { readonly name: string }): Promise<Body> {
+    const name = input.name.trim();
+    if (name.length === 0) throw invalid('name must not be blank.');
+    return this.supplierWrite(caller, async (client) => {
+      if (await activeNameTaken(client, name, null)) {
+        throw conflict('supplier_name_taken', 'Another active supplier already has this name.');
+      }
+      const row = await insertSupplier(client, {
+        id: newId(),
+        tenantId: caller.tenantId,
+        createdBy: caller.userId,
+        name,
+        taxRegistrationNumber: input.taxRegistrationNumber ?? null,
+        phone: input.phone ?? null,
+        defaultPaymentTermsDays: input.defaultPaymentTermsDays ?? null,
+        note: input.note ?? null,
+      });
+      return { row, action: 'purchasing.supplier.created' };
+    });
+  }
+
   async updateSupplier(caller: PurchasingCaller, supplierId: string, input: UpdateSupplierInput): Promise<Body> {
     const name = input.name === undefined ? undefined : input.name.trim();
     if (name !== undefined && name.length === 0) throw invalid('name must not be blank.');
-    try {
-      return await this.run(caller, async (client) => {
-        await this.access(client, caller);
-        const current = await loadSupplier(client, supplierId, true);
-        if (current === null) throw notFound();
-        if (current.version !== input.version) {
-          throw conflict('version_conflict', 'The supplier was changed since this version was read.');
-        }
-        const next = {
-          name: name ?? current.name,
-          taxRegistrationNumber: input.taxRegistrationNumber === undefined ? current.tax_registration_number : input.taxRegistrationNumber,
-          phone: input.phone === undefined ? current.phone : input.phone,
-          defaultPaymentTermsDays:
-            input.defaultPaymentTermsDays === undefined ? current.default_payment_terms_days : input.defaultPaymentTermsDays,
-          note: input.note === undefined ? current.note : input.note,
-          active: input.active ?? current.active,
-        };
-        if (next.active && (await activeNameTaken(client, next.name, current.id))) {
-          throw conflict('supplier_name_taken', 'Another active supplier already has this name.');
-        }
-        const row = await updateSupplier(client, current.id, next);
-        await this.audit(client, caller, {
-          action: 'purchasing.supplier.updated',
-          targetType: 'supplier',
-          targetId: row.id,
-          storeId: null,
-          metadata: {
-            supplier_id: row.id,
-            version: row.version,
-            changed: Object.keys(input).filter((k) => k !== 'version').sort(),
-            ...(next.active !== current.active ? { active: next.active } : {}),
-          },
-        });
-        return supplierBody(row, await postingEnabled(client, caller.tenantId));
-      });
-    } catch (err: unknown) {
-      if (isSupplierNameViolation(err)) throw conflict('supplier_name_taken', 'Another active supplier already has this name.');
-      throw err;
-    }
+    return this.supplierWrite(caller, async (client) => {
+      const current = await loadSupplier(client, supplierId, true);
+      if (current === null) throw notFound();
+      if (current.version !== input.version) {
+        throw conflict('version_conflict', 'The supplier was changed since this version was read.');
+      }
+      const next = {
+        name: name ?? current.name,
+        taxRegistrationNumber: input.taxRegistrationNumber === undefined ? current.tax_registration_number : input.taxRegistrationNumber,
+        phone: input.phone === undefined ? current.phone : input.phone,
+        defaultPaymentTermsDays:
+          input.defaultPaymentTermsDays === undefined ? current.default_payment_terms_days : input.defaultPaymentTermsDays,
+        note: input.note === undefined ? current.note : input.note,
+        active: input.active ?? current.active,
+      };
+      if (next.active && (await activeNameTaken(client, next.name, current.id))) {
+        throw conflict('supplier_name_taken', 'Another active supplier already has this name.');
+      }
+      const row = await updateSupplier(client, current.id, next);
+      return {
+        row,
+        action: 'purchasing.supplier.updated',
+        metadata: {
+          changed: Object.keys(input).filter((k) => k !== 'version').sort(),
+          ...(next.active !== current.active ? { active: next.active } : {}),
+        },
+      };
+    });
   }
 
   // ---- goods receipts ----------------------------------------------------------------------------------------------
@@ -312,10 +317,16 @@ export class PurchasingService {
       client,
       rows.flatMap((r) => (r.posting_status_id === null ? [] : [r.posting_status_id])),
     );
+    const byReceipt = new Map<string, ReceiptLineRow[]>();
+    for (const l of lines) {
+      const group = byReceipt.get(l.receipt_id);
+      if (group === undefined) byReceipt.set(l.receipt_id, [l]);
+      else group.push(l);
+    }
     return rows.map((r) =>
       receiptBody(
         r,
-        lines.filter((l) => l.receipt_id === r.id),
+        byReceipt.get(r.id) ?? [],
         r.posting_status_id === null ? undefined : states.get(r.posting_status_id),
       ),
     );
@@ -356,10 +367,10 @@ export class PurchasingService {
 
   async getReceipt(caller: PurchasingCaller, receiptId: string): Promise<Body> {
     return this.run(caller, async (client) => {
-      await this.access(client, caller);
+      const { scope } = await this.access(client, caller);
       const row = await loadReceipt(client, receiptId);
       if (row === null) throw notFound();
-      await this.requireStore(client, caller, row.store_id);
+      await this.requireStore(client, caller, row.store_id, scope);
       return (await this.receiptBodies(client, [row]))[0]!;
     });
   }

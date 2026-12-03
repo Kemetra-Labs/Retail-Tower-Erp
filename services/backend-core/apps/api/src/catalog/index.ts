@@ -33,7 +33,6 @@ export {
   purchasePostingStates,
   purchaseProductFacts,
   purchaseStoreWarehouseRef,
-  type PurchasePostingKind,
   type PurchasePostingRow,
   type PurchaseProductFacts,
 } from "./erpnext-posting/purchase-posting.port";

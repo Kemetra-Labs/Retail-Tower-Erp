@@ -17,6 +17,7 @@ import { BadRequestException } from '@nestjs/common';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
+import { markEffectsPending } from './effect-integration-link';
 import {
   CrossUnitError,
   assertUnitMatchesEstablished,
@@ -27,7 +28,7 @@ import {
   resolvePosition,
 } from './inventory-write.helpers';
 
-export type PurchaseMovementEvent = 'purchase_receipt' | 'purchase_return';
+type PurchaseMovementEvent = 'purchase_receipt' | 'purchase_return';
 
 export interface PurchaseMovementInput {
   readonly tenantId: string;
@@ -103,13 +104,7 @@ export async function appendPurchaseMovements(client: PoolClient, input: Purchas
 
 /** `not_posted -> pending` for the document's effects against its posting intent. Throws if any is not `not_posted`. */
 export async function linkPurchaseEffects(client: PoolClient, intentId: string, effectIds: readonly string[]): Promise<void> {
-  const r = await client.query(
-    `UPDATE inventory_effect_integration
-        SET state = 'pending', posting_status_id = $1, updated_at = now()
-      WHERE effect_id = ANY($2::uuid[]) AND state = 'not_posted'`,
-    [intentId, effectIds],
-  );
-  if ((r.rowCount ?? 0) !== effectIds.length) {
+  if (!(await markEffectsPending(client, intentId, effectIds))) {
     throw new Error('PurchaseMovements: a purchase effect is not in the not_posted state');
   }
 }

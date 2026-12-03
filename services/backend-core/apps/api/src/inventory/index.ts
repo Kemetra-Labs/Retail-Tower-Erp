@@ -81,6 +81,4 @@ export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/s
 export {
   appendPurchaseMovements,
   linkPurchaseEffects,
-  type PurchaseMovementEvent,
-  type PurchaseMovementInput,
 } from "./purchase-movements";

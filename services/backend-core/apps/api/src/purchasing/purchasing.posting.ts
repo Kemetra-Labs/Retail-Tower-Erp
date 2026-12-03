@@ -14,14 +14,14 @@ export const PURCHASE_SOURCE_SYSTEM = 'retail-tower';
 export const goodsReceiptExternalId = (receiptId: string): string => `goods_receipt:${receiptId}`;
 
 /** Contract `PurchaseSupplier`: the supplier frozen with the intent (the Connector's mirror key is `supplierRef`). */
-export interface PurchaseSupplierBody {
+interface PurchaseSupplierBody {
   readonly supplierRef: string;
   readonly name: string;
   readonly taxRegistrationNumber: string | null;
 }
 
 /** Contract `PurchaseLine`. */
-export interface PurchaseLineBody {
+interface PurchaseLineBody {
   readonly lineRef: string;
   readonly erpnextItemRef: string;
   readonly quantity: string;
