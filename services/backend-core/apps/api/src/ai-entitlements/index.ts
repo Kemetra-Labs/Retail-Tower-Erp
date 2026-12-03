@@ -10,6 +10,7 @@ import { MembershipRepository } from "../context";
 import { AiEntitlementGrants } from "./entitlement-grants";
 
 export { AiEntitlementGrants } from "./entitlement-grants";
+export type { CurrentRevision } from "./entitlement-grants";
 
 /** The revision service outside Nest (a CLI): same class, same repositories, the caller's pool. */
 export function platformEntitlementGrants(pool: Pool): AiEntitlementGrants {

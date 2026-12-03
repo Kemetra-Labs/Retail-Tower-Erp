@@ -18,6 +18,7 @@
  *
  * Output is JSON lines with ids, versions and instants only.
  */
+import type { CurrentRevision } from "../../ai-entitlements";
 import { assertStaticGuards, GuardRefusedError } from "./guards";
 
 export const AI_GRANT_PLAN = { planCode: "ai_preview", catalogVersion: 1 } as const;
@@ -33,19 +34,14 @@ export interface AiGrantArgs {
   readonly dryRun: boolean;
 }
 
-export interface EffectiveGrant {
-  readonly version: number;
-  readonly state: string;
-  readonly planCode: string | null;
-  readonly catalogVersion: number | null;
-  readonly effectiveUntil: Date | null;
-}
+/** The revision in force, as the RT-664 service reads it (one shape, owned by the service). */
+export type EffectiveGrant = NonNullable<CurrentRevision["effective"]>;
 
 /** The seam `runAiGrant` depends on (faked in unit tests). */
 export interface AiGrantDeps {
   /** The database guards (lab database, unprivileged role, synthetic tenant and its store). */
   assertGuards(): Promise<void>;
-  current(): Promise<{ headVersion: number; effective: EffectiveGrant | null }>;
+  current(): Promise<CurrentRevision>;
   publish(input: { expectedVersion: number; effectiveUntil: string }): Promise<{ entitlementVersion: number }>;
   now(): Date;
 }
