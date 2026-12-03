@@ -11,7 +11,7 @@ import { consoleGetTenantAiEntitlements } from "@/lib/ai-entitlements-queries";
 import { useQuery } from "@tanstack/react-query";
 import { isManagerSalesAvailable } from "./managerSalesAccess";
 
-export const managerSalesAvailabilityKey = (tenantId: string) =>
+const managerSalesAvailabilityKey = (tenantId: string) =>
   ["ai-manager-sales-availability", tenantId] as const;
 
 async function readAvailability(tenantId: string): Promise<boolean> {

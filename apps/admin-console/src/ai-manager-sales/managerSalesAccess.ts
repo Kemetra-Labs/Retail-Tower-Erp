@@ -21,7 +21,7 @@ import { isPlatformAdminRole } from "@/context/effectiveRole";
 export const MANAGER_SALES_ROLES: readonly string[] = ["owner", "tenant_admin", "store_manager"];
 
 /** The feature the panel asks for (RT-1526; Backend-Core `MSX_FEATURE_ID`). */
-export const MANAGER_SALES_FEATURE_ID = "ai.manager_sales.ask_explain";
+const MANAGER_SALES_FEATURE_ID = "ai.manager_sales.ask_explain";
 
 /** One feature row of either entitlements view (full or minimal): only these two fields are read. */
 interface FeatureRow {
