@@ -723,7 +723,7 @@ def observe_vat(company: str) -> vat.Observed:
 	account = frappe.db.get_value(
 		"Account",
 		{"company": company, "account_name": vat.ACCOUNT_NAME},
-		["name", "account_type", "tax_rate", "is_group", "disabled"],
+		["name", "parent_account", "account_type", "tax_rate", "is_group", "disabled"],
 		as_dict=True,
 	)
 	sales = frappe.db.get_value(
@@ -766,6 +766,7 @@ def observe_vat(company: str) -> vat.Observed:
 		company=company,
 		parent_account=parent,
 		account=account.name if account else None,
+		account_parent=account.parent_account if account else None,
 		account_is_tax=bool(
 			account
 			and account.account_type == "Tax"

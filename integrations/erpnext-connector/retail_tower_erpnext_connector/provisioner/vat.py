@@ -54,6 +54,7 @@ class Observed:
 	company: str
 	parent_account: str | None = None  # the Company's Duties and Taxes group, when it exists
 	account: str | None = None  # the Output VAT 14% account name, when it exists
+	account_parent: str | None = None  # that account's parent group (None: not read, or no account)
 	account_is_tax: bool = False  # account_type Tax, rate 14, not a group, not disabled
 	sales_template: str | None = None
 	sales_rows: tuple[TaxRow, ...] = ()
@@ -72,7 +73,8 @@ class Action:
 
 
 class VatPlanError(Exception):
-	"""The site cannot hold the VAT step as designed (no Duties and Taxes group): fail closed."""
+	"""The site cannot hold the VAT step as designed (no Duties and Taxes group, or an Output VAT 14%
+	account under another group): fail closed. Moving a ledger account is the accountant's call."""
 
 
 def normalise_rate(value: object) -> str:
@@ -93,14 +95,21 @@ def wanted_exempt_rows(account: str) -> tuple[tuple[str, str], ...]:
 	return ((account, "0"),)
 
 
+def _check_placement(o: Observed) -> None:
+	"""Fail closed when the Company has no Duties and Taxes group or the account sits elsewhere."""
+	if o.parent_account is None:
+		raise VatPlanError(f"company {o.company!r} has no {PARENT_ACCOUNT_NAME!r} account group")
+	if o.account is not None and o.account_parent not in (None, o.parent_account):
+		raise VatPlanError(f"account {o.account!r} sits under {o.account_parent!r}, not {o.parent_account!r}")
+
+
 def plan(o: Observed, registered: bool | None = None) -> list[Action]:
 	"""The changes that bring the site to this version, in apply order. Empty when nothing is missing.
 
 	``registered`` is the wanted switch: ``True`` / ``False`` sets it, ``None`` leaves it as it is
 	(``inspect`` uses ``None``: the structure is checked, the tenant's choice is not second-guessed).
 	"""
-	if o.parent_account is None:
-		raise VatPlanError(f"company {o.company!r} has no {PARENT_ACCOUNT_NAME!r} account group")
+	_check_placement(o)
 	out: list[Action] = []
 	if o.account is None:
 		out.append(Action("create_account", ACCOUNT_NAME))

@@ -112,6 +112,14 @@ def test_a_drifted_exempt_template_is_reset():
 	assert _kinds(vat.plan(drifted)) == [f"set_exempt_rows:{EXEMPT}"]
 
 
+def test_an_account_under_another_group_fails_closed():
+	elsewhere = replace(_complete(), account_parent="Current Liabilities - ETC")
+	with pytest.raises(vat.VatPlanError, match="Current Liabilities"):
+		vat.plan(elsewhere)
+	placed = replace(_complete(), account_parent=PARENT)
+	assert vat.plan(placed) == []
+
+
 def test_a_company_without_duties_and_taxes_fails_closed():
 	with pytest.raises(vat.VatPlanError, match="Duties and Taxes"):
 		vat.plan(vat.Observed(company=COMPANY))
