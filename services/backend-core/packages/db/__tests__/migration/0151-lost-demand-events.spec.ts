@@ -61,7 +61,7 @@ interface Ev {
 let seq = 0;
 function params(e: Ev): unknown[] {
   seq += 1;
-  const n = String(seq).padStart(5, "0");
+  const n = String(seq).padStart(4, "0");
   const kind = e.itemKind ?? "barcode";
   return [
     `16950000-0000-7000-8000-00000001${n}`,
