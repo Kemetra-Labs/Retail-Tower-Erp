@@ -42,6 +42,7 @@ import { SaleSyncOpsReadModelService } from "./sale-sync-ops.read-model.service"
   imports: [AuthModule, AuditModule, ContextModule, IdempotencyModule],
   controllers: [SaleSyncOpsController, SaleQuarantineOpsController],
   providers: [SaleSyncOpsReadModelService, SaleQuarantineOpsService, SaleQuarantineRepairService],
-  exports: [SaleSyncOpsReadModelService],
+  // RT-1667: the quarantine list is also read in process by the Manager Ops evidence builder (read only).
+  exports: [SaleSyncOpsReadModelService, SaleQuarantineOpsService],
 })
 export class SaleSyncOpsModule {}

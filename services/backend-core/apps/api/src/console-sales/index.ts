@@ -10,3 +10,9 @@ export { ConsoleSalesSummaryService } from "./console-sales-summary.service";
 export { BusinessDateSchema, refineBusinessRange } from "./console-sales.query";
 export type { ConsoleSalesByStore, StoreSalesByStore } from "./console-sales-by-store.projections";
 export type { ConsoleSalesSummary, MoneyFacts, SalesKpis, StoreSalesSummary } from "./console-sales-summary.projections";
+/**
+ * RT-1667 (Manager Ops Ask/Explain): the sale detail read in process for its `erpPosting` view only
+ * (the posting proof of OPS-03); nothing else of the detail enters the evidence pack.
+ */
+export { ConsoleSaleNotFoundError, ConsoleSalesReadService } from "./console-sales.service";
+export type { ConsoleSaleDetail } from "./console-sales.projections";

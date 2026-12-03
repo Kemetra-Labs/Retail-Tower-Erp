@@ -10,8 +10,9 @@ import "reflect-metadata";
 
 import request from "supertest";
 
-import { AiGateway } from "../../../src/ai/gateway/ai-gateway.service";
-import { AI_EVIDENCE_BUILDER, AI_FEATURES, AI_MODEL_PROVIDERS, AI_ROUTE_ALLOWLIST } from "../../../src/ai/ai.tokens";
+import type { AiGateway } from "../../../src/ai/gateway/ai-gateway.service";
+import { ManagerSalesController } from "../../../src/ai/manager-sales/manager-sales.controller";
+import { ManagerSalesModule } from "../../../src/ai/manager-sales/manager-sales.module";
 import { DisabledModelProvider } from "../../../src/ai/adapters/disabled/disabled-model-provider";
 import { ManagerSalesEvidenceBuilder } from "../../../src/ai/manager-sales/msx.evidence";
 import { MSX_FEATURE_ID } from "../../../src/ai/manager-sales/msx.constants";
@@ -39,26 +40,33 @@ describe("Manager Sales wiring in the real app", () => {
     else process.env["AI_GATEWAY_ENABLED"] = saved;
   });
 
+  /**
+   * RT-1667: Manager Ops registers a second `AiModule.withOverrides` instance, so a global token lookup
+   * may resolve either one. The Gateway the Manager Sales ROUTE was built with is the one that matters.
+   */
+  const routeGateway = (): AiGateway =>
+    (booted.app.select(ManagerSalesModule).get(ManagerSalesController, { strict: true }) as unknown as { gateway: AiGateway }).gateway;
+
   it("registers the feature and the Manager Sales evidence builder, and keeps the safe defaults", () => {
-    const get = <T>(token: symbol): T => booted.app.get<T>(token, { strict: false });
-    expect(get<unknown[]>(AI_FEATURES)).toEqual([managerSalesFeature]);
-    expect(get(AI_EVIDENCE_BUILDER)).toBeInstanceOf(ManagerSalesEvidenceBuilder);
-    expect(get<unknown[]>(AI_ROUTE_ALLOWLIST)).toEqual([]);
-    const providers = get<unknown[]>(AI_MODEL_PROVIDERS);
+    const deps = (routeGateway() as unknown as { deps: Record<string, unknown> }).deps;
+    expect(deps["features"]).toEqual([managerSalesFeature]);
+    expect(deps["evidence"]).toBeInstanceOf(ManagerSalesEvidenceBuilder);
+    expect(deps["routes"]).toEqual([]);
+    const providers = deps["providers"] as unknown[];
     expect(providers).toHaveLength(1);
     expect(providers[0]).toBeInstanceOf(DisabledModelProvider);
   });
 
   it("the Gateway of the route is off by default: feature_disabled_system", async () => {
     delete process.env["AI_GATEWAY_ENABLED"];
-    const gateway = booted.app.get(AiGateway, { strict: false });
+    const gateway = routeGateway();
     const result = await gateway.run(MSX_FEATURE_ID, { ctx: ownerCtx(), storeIds: [], correlationId: "c", idempotencyKey: "rt1539-wiring-key-0001", params: {} });
     expect(result).toEqual({ kind: "fallback", reason: "feature_disabled_system", providerRequested: false });
   });
 
   it("enabled, with no entitlement store, the registered feature fails closed: entitlement_unavailable (never unknown_feature)", async () => {
     process.env["AI_GATEWAY_ENABLED"] = "true";
-    const gateway = booted.app.get(AiGateway, { strict: false });
+    const gateway = routeGateway();
     const result = await gateway.run(MSX_FEATURE_ID, { ctx: ownerCtx(), storeIds: [STORE_A1], correlationId: "c", idempotencyKey: "rt1539-wiring-key-0002", params: {} });
     expect(result).toMatchObject({ kind: "fallback", reason: "entitlement_unavailable", providerRequested: false });
   });

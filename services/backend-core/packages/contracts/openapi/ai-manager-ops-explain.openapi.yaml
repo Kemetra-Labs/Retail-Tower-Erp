@@ -1,0 +1,768 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Manager Ops Ask/Explain API (sync doctor)
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1667 (RT-1642 slices b + c, `[GATED: OpenAPI]`), the approved
+    RT-1642 amendment (Confluence page 104824833). One operation:
+
+      `consoleExplainOps` — `POST /api/v1/ai/manager-ops/explain`: a
+      read-only, deterministic, routing-tier-0 answer (no model, no
+      provider, no tool call) to one of the sync-doctor questions `OPS-01`
+      .. `OPS-06` (`mox-templates/1`) over the caller's own sync-ops facts,
+      or a typed refusal, or a typed gateway `unavailable`.
+
+    A SIBLING of `ai-manager-sales-explain.openapi.yaml` (Manager Sales),
+    not an addition to its route: its own feature key
+    `ai.manager_ops.ask_explain`, skill `manager_ops.sync_doctor`, audit
+    action `ai.manager_ops.explain` and versions (`mox-templates/1`,
+    `mox-match/1`, `mox-pack/1`, output schema `manager_ops.answer/1`).
+
+
+    **Posture.** `1.0.0-draft`, served by the RT-1667 runtime. It adds NO
+    ledger outcome, NO migration and NO entitlement catalogue grant, and no
+    provider is called; the AI route allowlist is unchanged (empty) and the
+    kill switch defaults OFF. Production plan catalogues grant no AI feature
+    until a later gated migration, so a production caller receives
+    `unavailable` / `not_entitled`. No generated client or consumer PIN is
+    changed by this file; the Admin Console panel is a later slice.
+
+
+    **Auth.** The HUMAN `cookieAuth` session only (httpOnly `dp2_session`):
+    `SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`, roles
+    `owner` and `tenant_admin` (the roles of the sync-ops reads). A
+    `store_manager`, any other role, a session platform admin and a token
+    principal are refused: a token is 401, the others the non-disclosing 404
+    (the panel is hidden). The tenant comes ONLY from the session: there is
+    no tenant field, and `tenant_id` or any other unknown key is 400
+    `validation_error`. The only 403 is the RT-430 `origin_rejected` check.
+
+
+    **Denial ordering.** After the edge guards and strict validation:
+
+      0. kill switch (`feature_disabled_system`; default OFF), before any
+         scope check;
+      1. store scope (owner decision RT-1538): a `storeId` outside the
+         caller's scope or unknown in the tenant, or `storeId: null`
+         without tenant-wide access, is the non-disclosing 404 — nothing
+         read, nothing reserved;
+      2. tenant lifecycle and entitlement (`tenant_inactive`,
+         `not_entitled`, `trial_expired`, `grace_read_only`,
+         `feature_disabled_tenant`, `entitlement_unavailable`);
+      3. deterministic intent match (`mox-match/1`): a product refusal
+         (write, personal data, forecast, unsupported, a sale question
+         without a sale) ends here, with no read and no charge;
+      4. spend and quota pre-check, then ONE request-quota reservation
+         (`quota_exhausted`, `spend_cap_reached`, `free_credit_exhausted`);
+      5. the evidence reads (below), the deterministic render, the strict
+         output validation, then settle.
+
+
+    **Reads (in process, the caller's own session context, GET-equivalent
+    only).** `consoleGetSyncOpsSummary` (the only read with its own `asOf`),
+    `consoleGetSaleSyncStatus`, `consoleGetSale` (its `erpPosting` view only,
+    the posting proof), `consoleGetSaleAuditTimeline`,
+    `consoleListQuarantinedSales` (state `open`, the first page of at most
+    200 rows) and `consoleListPostingBacklog` (walked only when
+    `erpPosting.sale` is `failed`, at most 10 pages of 200). OPS-03 reads in
+    the E1 order: status → sale → timeline → backlog walk. Never called: any
+    repair, write-off or other POST. A sale the status read cannot find in
+    the caller's scope (absent, in another store, in another tenant) is the
+    refusal `sale_not_found`, identical in the three cases, with the
+    reservation released. Any other failed read is `unavailable` /
+    `evidence_unavailable`, with no partial answer and the reservation
+    released.
+
+
+    **Tier-0 economics.** A validated `answer` commits exactly ONE AI
+    request-quota unit with zero provider cost, zero provider calls and zero
+    tokens. A `refusal`, an `unavailable`, an invalid request or a failed run
+    is never charged.
+
+
+    **Numbers and states.** Every count, time and money value is a pack
+    field copied as the read returned it, with its citation ref: no
+    `headlineCount` is summed, no row is counted, no time is subtracted
+    (`oldestPendingAgeSeconds` is shown as returned). Every state maps 1:1
+    from its source enum; a value the enum does not hold is labelled
+    `unknown_state`. "Posted to ERPNext" is stated only when
+    `erpPosting.sale` is `posted` AND `saleDocumentRef` is non-null, both
+    cited; `unknown` is never "not posted". `connector_health` (a
+    tenant-level fact) is shown only for `storeId: null`, with the notice
+    `tenant_level_fact`; for one store it is omitted with the gap
+    `tenant_level_fact`. `product_master` is `not_available`.
+
+
+    **Never in an answer.** Operator, cashier or customer names, device
+    labels, tender refs, sale lines or their names,
+    `erpPostingFailure.reason`, a quarantine write-off note, a summary
+    domain's `detail` text and the question text. `externalId` and an ERP
+    document ref are untrusted identifiers: bidi controls are stripped and
+    the cell is marked `untrusted` so the client fences it.
+
+
+    **Copy.** Server codes and typed slots only (O-7): the Admin Console
+    renders the copy from its i18n catalogue. Reference copy for the slice
+    that adds it: `posting_not_proven` — ar «لا يمكن تأكيد ترحيل هذه
+    الفاتورة إلى ERPNext من البيانات الحالية.», en "This data can't confirm
+    that the sale was posted to ERPNext."; `write_action_not_supported` — ar
+    «المساعد لا ينفّذ إعادة المحاولة أو الإصلاح. افتح شاشة عمليات المزامنة
+    لتنفيذ ذلك بنفسك.»; `sale_not_found` has one text for an absent sale, a
+    sale of another store and a sale of another tenant.
+
+
+    **Audit and limits.** One `ai.manager_ops.explain` event per 200 answer
+    (metadata: template id, scope mode, whether a sale was named, the first
+    failing boundary; never a sale ref, a figure, a name or the question).
+    Console rate-limit class `expensiveRead`. `Cache-Control: no-store` on
+    every 200.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: ai-manager-ops
+    description: >
+      Manager Ops Ask/Explain (sync doctor), a read-only deterministic
+      experience over the console sync-ops reads (RT-1642, RT-1667).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/ai/manager-ops/explain:
+    post:
+      summary: Explain the caller's sync and ERP posting state with a deterministic, cited, tier-0 answer.
+      operationId: consoleExplainOps
+      x-audit-action: ai.manager_ops.explain
+      x-idempotency: required
+      tags: [ai-manager-ops]
+      security:
+        - cookieAuth: []
+      description: >
+        Answers one sync-doctor question over the caller's authorized stores
+        and the CURRENT state only, from the read-only sync-ops reads, without
+        any model. Read only: it writes only the Gateway usage reservation and
+        the audit event. See the API description for the denial ordering, the
+        reads, the number rule and the store-scope 404.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ManagerOpsExplainRequest"
+      responses:
+        "200":
+          description: >
+            An answer, a refusal or a gateway-unavailable outcome. A
+            same-`Idempotency-Key` retry replays this 200 with
+            `Idempotent-Replayed: true`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagerOpsExplainResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`, the only accepted credential. `RolesGuard`
+        + `@Roles("owner", "tenant_admin")` gate the route (default deny →
+        404).
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 200."
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: Present and `true` on a same-`Idempotency-Key` replay.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It
+        is also the Gateway quota reservation key. After a 5xx the client
+        MUST mint a new key.
+
+  schemas:
+    TemplateId:
+      type: string
+      enum: [OPS-01, OPS-02, OPS-03, OPS-04, OPS-05, OPS-06]
+      description: >
+        The closed catalogue `mox-templates/1`: `OPS-01` sync_attention,
+        `OPS-02` posting_freshness, `OPS-03` sale_not_in_erp, `OPS-04`
+        sale_timeline, `OPS-05` quarantine_open, `OPS-06` why_unknown. A
+        question that matches several is resolved OPS-06 > OPS-03 > OPS-04 >
+        OPS-05 > OPS-02 > OPS-01.
+    Uuid:
+      type: string
+      format: uuid
+    NullableUuid:
+      type: [string, "null"]
+      format: uuid
+
+    PreviousIntent:
+      type: object
+      additionalProperties: false
+      required: [templateId, storeId]
+      description: The intent of the answer OPS-06 explains. Nothing is read for it.
+      properties:
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        saleRef:
+          $ref: "#/components/schemas/Uuid"
+        storeId:
+          $ref: "#/components/schemas/NullableUuid"
+
+    ManagerOpsExplainRequest:
+      type: object
+      additionalProperties: false
+      required: [storeId, period, locale]
+      description: >
+        Strict request. At least one of `templateId` and `question`. There is
+        no tenant field: `tenant_id` or any other unknown key is 400
+        `validation_error`. Every parameter comes from the panel's controls,
+        never from the question text.
+      anyOf:
+        - required: [templateId]
+        - required: [question]
+      properties:
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        question:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: >
+            Untrusted text. It selects a template only, through the closed
+            `mox-match/1` lexicon; it is never executed or echoed. A write
+            request, a request for a name, or a forecast is refused before
+            any read.
+        saleRef:
+          allOf:
+            - $ref: "#/components/schemas/Uuid"
+          description: The sale of `OPS-03` / `OPS-04`; without it those templates answer `sale_selection_required`.
+        storeId:
+          allOf:
+            - $ref: "#/components/schemas/NullableUuid"
+          description: >
+            One store, or `null` for every store of the caller's scope (needs
+            tenant-wide authority). Outside the scope, unknown in the tenant,
+            or `null` without tenant-wide access: the non-disclosing 404.
+        period:
+          type: string
+          const: current
+          description: The current state only. A past period named in the question is flagged, never obeyed.
+        locale:
+          type: string
+          enum: [ar, en]
+        previousIntent:
+          $ref: "#/components/schemas/PreviousIntent"
+
+    ManagerOpsExplainResponse:
+      description: Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`.
+      oneOf:
+        - $ref: "#/components/schemas/ManagerOpsAnswer"
+        - $ref: "#/components/schemas/ManagerOpsRefusal"
+        - $ref: "#/components/schemas/ManagerOpsUnavailable"
+      discriminator:
+        propertyName: kind
+        mapping:
+          answer: "#/components/schemas/ManagerOpsAnswer"
+          refusal: "#/components/schemas/ManagerOpsRefusal"
+          unavailable: "#/components/schemas/ManagerOpsUnavailable"
+
+    ManagerOpsAnswer:
+      type: object
+      additionalProperties: false
+      required: [kind, templateId, templateVersion, outputSchemaId, sources, blocks, citations, notices, declined, gaps, ledger]
+      description: >
+        A deterministic tier-0 answer. Every value in `blocks` is a pack
+        field copied as the read returned it and carries its citation `ref`.
+        Charged: one request-quota unit, zero provider cost.
+      properties:
+        kind:
+          type: string
+          const: answer
+        templateId:
+          $ref: "#/components/schemas/TemplateId"
+        templateVersion:
+          type: string
+          const: mox-templates/1
+        outputSchemaId:
+          type: string
+          const: manager_ops.answer/1
+        sources:
+          type: array
+          description: >
+            The reads behind the answer, in read order, each with its OWN
+            `asOf` (null when the read has none: then `readAt` is shown with
+            the notice `read_time_not_source_asof`). Empty for `OPS-06`.
+          items:
+            $ref: "#/components/schemas/AnswerSource"
+        diagnosis:
+          $ref: "#/components/schemas/Diagnosis"
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerBlock"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citation"
+        notices:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/AnswerNotice"
+        declined:
+          type: array
+          uniqueItems: true
+          description: Declines inside a successful answer; the facts are still shown.
+          items:
+            $ref: "#/components/schemas/AnswerDecline"
+        gaps:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/SourceGap"
+        ledger:
+          $ref: "#/components/schemas/AnswerLedger"
+
+    ManagerOpsRefusal:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A product refusal (a successful outcome, not a gateway fallback). Never charged.
+      properties:
+        kind:
+          type: string
+          const: refusal
+        family:
+          type: string
+          const: answer
+        code:
+          $ref: "#/components/schemas/AnswerRefusalCode"
+
+    ManagerOpsUnavailable:
+      type: object
+      additionalProperties: false
+      required: [kind, family, code]
+      description: A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged.
+      properties:
+        kind:
+          type: string
+          const: unavailable
+        family:
+          type: string
+          const: gateway
+        code:
+          $ref: "#/components/schemas/GatewayUnavailableCode"
+
+    AnswerRefusalCode:
+      type: string
+      enum:
+        - sale_not_found
+        - sale_selection_required
+        - write_action_not_supported
+        - personal_data_not_supported
+        - forecast_not_supported
+        - unsupported_question
+      description: >
+        The `mox-answer-codes/1` that refuse. `sale_not_found`: the sale is
+        absent, of another store or of another tenant (one text for all
+        three; decided by the first read, reservation released).
+        `sale_selection_required`: `OPS-03` / `OPS-04` without a `saleRef`
+        (the panel asks the caller to choose a sale; nothing is read).
+        `write_action_not_supported`: retry, repair, re-post, force close,
+        dismiss, write off, resolve or mark as posted (nothing is read).
+        `personal_data_not_supported`: a cashier or customer name.
+        `forecast_not_supported`: when a backlog will clear.
+        `unsupported_question`: no template match.
+    GatewayUnavailableCode:
+      type: string
+      enum:
+        - feature_disabled_system
+        - tenant_inactive
+        - not_entitled
+        - trial_expired
+        - grace_read_only
+        - feature_disabled_tenant
+        - entitlement_unavailable
+        - quota_exhausted
+        - spend_cap_reached
+        - free_credit_exhausted
+        - evidence_unavailable
+      description: >
+        The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach
+        as a 200 (the Manager Sales set). `store_out_of_scope` and
+        `not_authorized` are the 404, never a body.
+
+    OperationId:
+      type: string
+      enum:
+        - consoleGetSyncOpsSummary
+        - consoleGetSaleSyncStatus
+        - consoleGetSaleAuditTimeline
+        - consoleListQuarantinedSales
+        - consoleGetSale
+        - consoleListPostingBacklog
+    Completeness:
+      type: string
+      enum: [snapshot_at_asof, read_time_only, page_only]
+      description: >
+        `snapshot_at_asof`: one statement with its own `asOf` (the sync-ops
+        summary). `read_time_only`: the read has no instant of its own; it is
+        what the server returned at `readAt`. `page_only`: complete for the
+        page(s) read only.
+
+    AnswerSource:
+      type: object
+      additionalProperties: false
+      required: [operationId, contractVersion, asOf, readAt, completeness]
+      properties:
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        contractVersion:
+          type: string
+          minLength: 1
+        asOf:
+          type: [string, "null"]
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+        completeness:
+          $ref: "#/components/schemas/Completeness"
+
+    Diagnosis:
+      type: object
+      additionalProperties: false
+      required: [syncState, erpPostingState, firstFailingBoundary, rule]
+      description: >
+        `OPS-03` only: the first failing boundary of the sale, from enum
+        values only (the E1 vocabulary and rule ids; `U1` is a value this
+        build does not know).
+      properties:
+        syncState:
+          type: string
+          enum: [captured, synced, failed-retryable, failed-needs-repair, unknown, not_read]
+        erpPostingState:
+          type: string
+          enum: [posted, pending, failed, unknown, not_read]
+        firstFailingBoundary:
+          type: string
+          enum: [none_failed, bc_sale_processing, erp_sale_posting, erp_reversal_posting, undetermined, not_applicable]
+        rule:
+          type: string
+          enum: [A2, A3, A4, B1, B2, B3, B4, B5, B7, C3, C4, U1]
+
+    AnswerBlock:
+      oneOf:
+        - $ref: "#/components/schemas/StatementBlock"
+        - $ref: "#/components/schemas/TableBlock"
+      discriminator:
+        propertyName: type
+        mapping:
+          statement: "#/components/schemas/StatementBlock"
+          table: "#/components/schemas/TableBlock"
+    StatementBlock:
+      type: object
+      additionalProperties: false
+      required: [type, key, slots]
+      properties:
+        type:
+          type: string
+          const: statement
+        key:
+          type: string
+          minLength: 1
+          description: >
+            A message key (`mox.ops03.posted_to_erpnext`,
+            `mox.ops03.posting_pending`, `mox.ops03.bc_sale_processing`,
+            `mox.ops03.erp_sale_posting`, `mox.ops03.erp_reversal_posting`,
+            `mox.ops03.undetermined`, `mox.ops05.none_on_first_page`).
+        slots:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/FigureRef"
+    TableBlock:
+      type: object
+      additionalProperties: false
+      required: [type, columns, rows]
+      properties:
+        type:
+          type: string
+          const: table
+        columns:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+        rows:
+          type: array
+          items:
+            type: array
+            minItems: 1
+            items:
+              $ref: "#/components/schemas/TableCell"
+    FigureRef:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+    TableCell:
+      type: object
+      additionalProperties: false
+      required: [ref, value]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        value:
+          description: The pack field as the read returned it (null when the read returned null).
+          oneOf:
+            - type: string
+            - type: integer
+            - type: "null"
+        label:
+          type: string
+          minLength: 1
+          description: For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold.
+        untrusted:
+          type: boolean
+          const: true
+          description: An untrusted identifier (`externalId`, an ERP document ref); the client fences and isolates it.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    EvidenceRef:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: >
+        A `mox-pack/1` ref, grammar `<ns>:<scope|store:<storeRef>|sale:<saleRef>|q:<quarantineRef>>:<fieldPath>`,
+        `ns` one of `so`, `sss`, `sat`, `sq`, `sg`, `spb`, or `cat` (OPS-06: the
+        read catalogue, no read made).
+    Citation:
+      type: object
+      additionalProperties: false
+      required: [ref, operationId, fieldPath]
+      properties:
+        ref:
+          $ref: "#/components/schemas/EvidenceRef"
+        operationId:
+          $ref: "#/components/schemas/OperationId"
+        fieldPath:
+          type: string
+          minLength: 1
+
+    AnswerNotice:
+      type: string
+      enum:
+        - current_state_only
+        - read_time_not_source_asof
+        - page_truncated
+        - tenant_level_fact
+        - processing_pending
+        - posting_pending
+        - state_unknown
+        - domain_not_available
+        - parameters_from_controls_only
+    AnswerDecline:
+      type: string
+      enum: [posting_not_proven, causal_not_supported, partial_data_not_conclusive]
+      description: >
+        `posting_not_proven`: the data cannot confirm the sale was posted (an
+        `unknown` state, or `posted` without a document ref); never "not
+        posted". `causal_not_supported`: "who is to blame" beyond the data.
+        `partial_data_not_conclusive`: "so everything is posted?" asked as
+        conclusive.
+    SourceGap:
+      type: string
+      enum: [tenant_level_fact, timeline_no_erp_events, quarantine_open_only, backlog_no_match, backlog_walk_capped]
+      description: >
+        `tenant_level_fact`: connector health omitted for one store.
+        `timeline_no_erp_events`: the audit timeline holds no ERP posting
+        events. `quarantine_open_only`: v1 lists the `open` state only.
+        `backlog_no_match`: the backlog walk ended without the sale's row.
+        `backlog_walk_capped`: the walk stopped at 10 pages.
+    AnswerLedger:
+      type: object
+      additionalProperties: false
+      required: [routeKey, routing_tier, task_class, classifier_version, catalogue_version, latency_ms]
+      properties:
+        routeKey:
+          type: string
+          const: deterministic_no_model
+        routing_tier:
+          type: integer
+          const: 0
+        task_class:
+          type: string
+          const: manager_ops_deterministic_answer
+        classifier_version:
+          type: string
+          const: mox-match/1
+        catalogue_version:
+          type: string
+          const: mox-templates/1
+        latency_ms:
+          type: integer
+          minimum: 0
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed, unknown (including `tenant_id`)
+        or missing request key, a `period` other than `current`, a
+        `templateId` outside the catalogue, neither `templateId` nor
+        `question`; also `idempotency_key_required` /
+        `idempotency_key_malformed`. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Unauthenticated (401), including any token principal. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a role outside
+        `owner` / `tenant_admin` (a `store_manager` included); a session
+        platform admin; a `storeId` outside the caller's scope or unknown in
+        the tenant; `storeId: null` without tenant-wide access. Decided
+        before any read and any reservation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: "409 `idempotency_key_conflict`: the same key with a different body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: 425 `idempotency_in_progress`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: system_failure (500). A reservation taken for the call is released.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: 429 `rate_limited` (RT-574). Honour `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
