@@ -42,6 +42,7 @@ export const ERP_STOCK_IMPORT_FINDING_KINDS = [
   "quantity_precision",
   "duplicate_effect_key",
   "tracking_mismatch",
+  "anchor_boundary",
 ] as const;
 export type ErpStockImportFindingKind = (typeof ERP_STOCK_IMPORT_FINDING_KINDS)[number];
 

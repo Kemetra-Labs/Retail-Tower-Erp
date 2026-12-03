@@ -20,8 +20,13 @@
  *      PAIRING, DC-6) takes that original's key plus `cancel`. Every outcome
  *      below records that key.
  *   1. Retail provenance → `retail_provenance` (899; Retail Tower already knows it).
- *   2. `creation` at or before the anchor's `snapshot_read_at` → `covered`: the
- *      anchor's Bin already contains it (DC-8; otherwise it would count twice).
+ *   2. `creation` at or before the anchor's `snapshot_read_at` minus the run's
+ *      `settleSeconds` → `covered`: the anchor's Bin already contains it (DC-8;
+ *      otherwise it would count twice). `creation` in (`snapshot_read_at` −
+ *      `settleSeconds`, `snapshot_read_at`] → finding `anchor_boundary` (RT-1630,
+ *      RT-1384 Option B): commit order is not creation order, so such a row may
+ *      have committed after the Bin read and be missing from it. It is left for
+ *      manual review: no effect, and the anchor is unchanged.
  *   3. No `voucherDetailNo` → finding `unkeyable_row` (no DC-4 key).
  *   4. Not an ERP-owned family → finding `unattributed_erp_movement` (901).
  *   5. The Item maps to no single confirmed product → finding `unknown_item`.
@@ -50,8 +55,9 @@
  *
  * Before the page's rows (RT-453): every `awaiting_identity` row of this store
  * and warehouse whose Batch now has an identity of its product is resolved, in
- * the order it was recorded: covered by the store's current anchor, imported
- * (steps 9 and 10 at that identity), or a finding. Its resolution is recorded
+ * the order it was recorded: covered by the store's current anchor (the same
+ * settle margin as step 2), imported (steps 9 and 10 at that identity), or a
+ * finding. Its resolution is recorded
  * once (`erp_stock_import_row_resolutions`); the 0096 row record stays as it
  * was. Identity births of the tenant serialize on `lockIdentityBirth`, taken
  * here (when the page can birth or resolve) after the settings lock and before
@@ -91,7 +97,8 @@ type FindingKind =
   | "unkeyable_row"
   | "quantity_precision"
   | "duplicate_effect_key"
-  | "tracking_mismatch";
+  | "tracking_mismatch"
+  | "anchor_boundary";
 
 export interface IngestContext {
   readonly tenantId: string;
@@ -100,6 +107,12 @@ export interface IngestContext {
   readonly erpnextWarehouseRef: string;
   /** The anchor's `snapshot_read_at`, as Postgres text (exact microseconds). */
   readonly anchorReadAt: string;
+  /**
+   * The run's `settle_seconds` (RT-1630): a row created less than this before
+   * `anchorReadAt` may have committed after the Bin read, so it is never
+   * `covered` (an `anchor_boundary` finding instead).
+   */
+  readonly settleSeconds: number;
   readonly primaryLocationId: string;
   /** `stock_movements.created_by`: the connector registration that reported. */
   readonly actorId: string;
@@ -154,7 +167,7 @@ export async function ingestRows(
     await lockIdentityBirth(client, ctx.tenantId);
   }
   const redrive = await resolveAwaitingRows(client, ctx);
-  const covered = await coveredFlags(client, ctx.anchorReadAt, rows);
+  const watermarks = await watermarkOf(client, ctx, rows);
   const imported: string[] = [...redrive.imported];
   let replayed = 0;
   let findings = redrive.findings;
@@ -165,7 +178,10 @@ export async function ingestRows(
       continue;
     }
     const rowId = newId();
-    const decision = await decide(client, ctx, row, covered[i] === true);
+    const watermark = watermarks[i];
+    // One watermark per row by construction; a missing one must never fall through to an import.
+    if (watermark === undefined) throw new Error(`stock import: no anchor watermark for row ${i}`);
+    const decision = await decide(client, ctx, row, watermark);
     let final = decision;
     let effectId: string | null = null;
     if (decision.outcome === "imported") {
@@ -209,21 +225,44 @@ export async function ingestRows(
   return { recorded: rows.length - replayed, replayed, imported, findings, resolved: redrive.resolved };
 }
 
-/** For each row, whether its `creation` is at or before the anchor snapshot (exact, in SQL). */
-async function coveredFlags(
+/**
+ * Where a row's `creation` falls against the store anchor (DC-8, RT-1630):
+ * `covered` at or before `snapshot_read_at` − `settleSeconds`, `boundary` in
+ * (`snapshot_read_at` − `settleSeconds`, `snapshot_read_at`], `after` later.
+ */
+type Watermark = "covered" | "boundary" | "after";
+
+/**
+ * The settled anchor watermark in SQL: `$anchor` minus `$settle` seconds. A row
+ * at or before it is in the anchor's Bin whatever its commit order.
+ */
+const settledWatermark = (anchorParam: string, settleParam: string): string =>
+  `(${anchorParam}::timestamptz - ${settleParam}::int * interval '1 second')`;
+
+/** For each row, where its `creation` falls against the anchor (exact, in SQL). */
+async function watermarkOf(
   client: PoolClient,
-  anchorReadAt: string,
+  ctx: Pick<IngestContext, "anchorReadAt" | "settleSeconds">,
   rows: readonly StockImportRowInput[],
-): Promise<boolean[]> {
+): Promise<Watermark[]> {
   if (rows.length === 0) return [];
-  const r = await client.query<{ covered: boolean }>(
-    `SELECT (c::timestamptz <= $2::timestamptz) AS covered
+  const r = await client.query<{ watermark: Watermark }>(
+    `SELECT CASE WHEN c::timestamptz <= ${settledWatermark("$2", "$3")} THEN 'covered'
+                 WHEN c::timestamptz <= $2::timestamptz THEN 'boundary'
+                 ELSE 'after' END AS watermark
        FROM unnest($1::text[]) WITH ORDINALITY AS t(c, ord)
       ORDER BY ord`,
-    [rows.map((row) => row.creation), anchorReadAt],
+    [rows.map((row) => row.creation), ctx.anchorReadAt, ctx.settleSeconds],
   );
-  return r.rows.map((x) => x.covered);
+  return r.rows.map((x) => x.watermark);
 }
+
+/** The `anchor_boundary` finding's detail: what a reviewer needs to place the row against the anchor. */
+const boundaryDetail = (ctx: Pick<IngestContext, "anchorReadAt" | "settleSeconds">, creation: string) => ({
+  creation,
+  snapshotReadAt: ctx.anchorReadAt,
+  settleSeconds: ctx.settleSeconds,
+});
 
 async function alreadyRecorded(client: PoolClient, ctx: IngestContext, row: StockImportRowInput): Promise<boolean> {
   const r = await client.query(
@@ -253,7 +292,7 @@ async function decide(
   client: PoolClient,
   ctx: IngestContext,
   row: StockImportRowInput,
-  covered: boolean,
+  watermark: Watermark,
 ): Promise<Decision> {
   const own = ownKey(ctx, row);
   // Percent-encoded non-ASCII names can exceed the journal's key bound: such a
@@ -264,7 +303,8 @@ async function decide(
   const key = paired === null ? null : paired.key;
   const none = { effectKey: key, productId: null, identityId: null };
   if (row.hasRetailProvenance) return { outcome: "retail_provenance", ...none };
-  if (covered) return { outcome: "covered", ...none };
+  if (watermark === "covered") return { outcome: "covered", ...none };
+  if (watermark === "boundary") return finding("anchor_boundary", none, boundaryDetail(ctx, row.creation));
   if (own === null) return finding("unkeyable_row");
   if (tooLong) return finding("unkeyable_row", {}, { reason: "key_too_long", length: own.length });
   const eventType = erpOwnedEventType(row);
@@ -408,7 +448,7 @@ async function birthFromRow(
 interface RecordedOriginal {
   readonly outcome: string;
   readonly effectId: string | null;
-  /** Whether the row's `creation` is at or before the store's CURRENT anchor snapshot. */
+  /** Whether the row's `creation` is at or before the store's CURRENT settled anchor watermark (RT-1630). */
   readonly inAnchor: boolean;
 }
 
@@ -449,7 +489,7 @@ async function pairKey(client: PoolClient, ctx: IngestContext, row: StockImportR
     `SELECT row.ledger_entry_ref, row.entry_index, row.effect_key,
             COALESCE(res.outcome, row.outcome) AS outcome,
             COALESCE(res.effect_id, row.effect_id) AS effect_id,
-            (row.creation <= $8::timestamptz) AS in_anchor
+            (row.creation <= ${settledWatermark("$8", "$10")}) AS in_anchor
        FROM erp_stock_import_rows row
        LEFT JOIN erp_stock_import_row_resolutions res ON res.row_id = row.id
       WHERE row.tenant_id = $1
@@ -469,6 +509,7 @@ async function pairKey(client: PoolClient, ctx: IngestContext, row: StockImportR
       row.creation,
       ctx.anchorReadAt,
       row.actualQty,
+      ctx.settleSeconds,
     ],
   );
   // (a): a row that keyed itself; a paired reverse row holds its original's `cancel` key instead.
@@ -520,13 +561,13 @@ async function recordedOriginal(client: PoolClient, ctx: IngestContext, original
   const r = await client.query<{ outcome: string; effect_id: string | null; in_anchor: boolean }>(
     `SELECT COALESCE(res.outcome, row.outcome) AS outcome,
             COALESCE(res.effect_id, row.effect_id) AS effect_id,
-            (row.creation <= $3::timestamptz) AS in_anchor
+            (row.creation <= ${settledWatermark("$3", "$4")}) AS in_anchor
        FROM erp_stock_import_rows row
        LEFT JOIN erp_stock_import_row_resolutions res ON res.row_id = row.id
       WHERE row.tenant_id = $1 AND row.effect_key = $2
       ORDER BY row.recorded_at, row.id
       LIMIT 1`,
-    [ctx.tenantId, originalKey, ctx.anchorReadAt],
+    [ctx.tenantId, originalKey, ctx.anchorReadAt, ctx.settleSeconds],
   );
   const x = r.rows[0];
   return x === undefined ? null : { outcome: x.outcome, effectId: x.effect_id, inAnchor: x.in_anchor };
@@ -549,7 +590,7 @@ interface AwaitingRow {
   tenant_product_ref: string;
   identity_id: string;
   event_type: ErpInventoryEventType;
-  covered: boolean;
+  watermark: Watermark;
 }
 
 /** Whether the page's store and warehouse has an unresolved `awaiting_identity` row. */
@@ -574,7 +615,8 @@ interface RedriveSummary {
  * Resolve, in recording order, every unresolved `awaiting_identity` row of the
  * page's store and warehouse whose Batch now maps to an identity of the row's
  * product: `covered` when the store's current anchor snapshot holds it (DC-8),
- * else imported at that identity under the key it was recorded with (DC-4 /
+ * an `anchor_boundary` finding when it was created within the settle margin
+ * before that snapshot (RT-1630), else imported at that identity under the key it was recorded with (DC-4 /
  * DC-6), else a finding (a repeated key, or a reverse row whose original moved
  * nothing).
  */
@@ -583,7 +625,9 @@ async function resolveAwaitingRows(client: PoolClient, ctx: IngestContext): Prom
     `SELECT row.id, row.page_id, row.voucher_type, row.voucher_no, row.creation::text AS creation,
             row.is_cancelled, row.actual_qty::text AS actual_qty, row.stock_uom, row.effect_key,
             row.tenant_product_ref, i.id AS identity_id, row.event_type,
-            (row.creation <= $3::timestamptz) AS covered
+            CASE WHEN row.creation <= ${settledWatermark("$3", "$4")} THEN 'covered'
+                 WHEN row.creation <= $3::timestamptz THEN 'boundary'
+                 ELSE 'after' END AS watermark
        FROM erp_stock_import_rows row
        JOIN erpnext_tracking_map m ON m.kind = 'batch' AND m.erpnext_ref = row.erpnext_batch_ref
        JOIN tracking_identities i
@@ -596,7 +640,7 @@ async function resolveAwaitingRows(client: PoolClient, ctx: IngestContext): Prom
         AND row.store_id = $1 AND row.erpnext_warehouse_ref = $2
         AND NOT EXISTS (SELECT 1 FROM erp_stock_import_row_resolutions res WHERE res.row_id = row.id)
       ORDER BY row.recorded_at, row.id`,
-    [ctx.storeId, ctx.erpnextWarehouseRef, ctx.anchorReadAt],
+    [ctx.storeId, ctx.erpnextWarehouseRef, ctx.anchorReadAt, ctx.settleSeconds],
   );
   const imported: string[] = [];
   let findings = 0;
@@ -621,15 +665,8 @@ async function resolveOne(
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [newId(), ctx.tenantId, row.id, row.identity_id, row.tenant_product_ref, outcome, effectKey, effectId],
     );
-  const quantity = journalQuantity(row.actual_qty);
-  if (row.covered || row.effect_key === null || quantity === null) {
-    // An awaiting row passed the key and precision checks when it was recorded;
-    // only the anchor can have moved since.
-    await record("covered", null, null);
-    return { outcome: "covered", effectId: null };
-  }
   const findingOf = async (
-    kind: "duplicate_effect_key" | "uom_mismatch",
+    kind: "duplicate_effect_key" | "uom_mismatch" | "anchor_boundary",
     detail: Record<string, unknown>,
   ): Promise<{ outcome: "finding"; effectId: null }> => {
     await record("finding", null, null);
@@ -641,6 +678,15 @@ async function resolveOne(
     });
     return { outcome: "finding", effectId: null };
   };
+  const quantity = journalQuantity(row.actual_qty);
+  if (row.watermark === "covered" || row.effect_key === null || quantity === null) {
+    // An awaiting row passed the key and precision checks when it was recorded;
+    // only the anchor can have moved since.
+    await record("covered", null, null);
+    return { outcome: "covered", effectId: null };
+  }
+  // A newer anchor whose Bin read may or may not hold it (RT-1630): left for review, never imported.
+  if (row.watermark === "boundary") return findingOf("anchor_boundary", boundaryDetail(ctx, row.creation));
   // The unit may have been established since the row was recorded (step 7 again).
   const unit = await establishedUnit(client, ctx.storeId, row.tenant_product_ref);
   if (unit !== null && unit !== row.stock_uom) {
