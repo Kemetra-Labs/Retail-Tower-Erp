@@ -1,0 +1,104 @@
+/**
+ * RT-1667 — the parts of a Tier-0 "explain" answer that Manager Sales (`msx`) and Manager Ops
+ * (`mox`) share: the block schemas (statement / table), the tier-0 ledger schema, the block type the
+ * templates build, the refs an answer cites, the request rule both contracts state and the mapping
+ * of a Gateway result to the contract's 200 body, the non-disclosing 404 or a fault. Each feature
+ * keeps its own strict answer schema; only these pieces are common. Pure.
+ */
+import { z } from "zod";
+
+import type { AiGatewayResult } from "../gateway/ai-gateway.types";
+
+export const AnswerRef = z.string().min(1).max(256);
+
+export const StatementBlockSchema = z
+  .object({ type: z.literal("statement"), key: z.string().min(1), slots: z.record(z.string(), z.object({ ref: AnswerRef }).strict()) })
+  .strict();
+
+/** A strict table block over the feature's own (strict) cell schema. */
+export function tableBlockSchema<C extends z.ZodTypeAny>(cell: C) {
+  return z.object({ type: z.literal("table"), columns: z.array(z.string().min(1)).min(1), rows: z.array(z.array(cell).min(1)) }).strict();
+}
+
+/** The ledger metadata of a deterministic, model-free answer (routing tier 0). */
+export const Tier0LedgerSchema = z
+  .object({
+    routeKey: z.literal("deterministic_no_model"),
+    routing_tier: z.literal(0),
+    task_class: z.string().min(1),
+    classifier_version: z.string().min(1),
+    catalogue_version: z.string().min(1),
+    latency_ms: z.number().int().min(0),
+  })
+  .strict();
+
+/** A rendered block: a keyed statement whose slots cite refs, or a table of cited cells. */
+export type Tier0Block<C extends { readonly ref: string }> =
+  | { readonly type: "statement"; readonly key: string; readonly slots: Readonly<Record<string, { readonly ref: string }>> }
+  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly C[])[] };
+
+/** Every ref the blocks cite (each table cell and each statement slot), in first-seen order. */
+export function refsOfBlocks(blocks: readonly Tier0Block<{ readonly ref: string }>[]): string[] {
+  const refs = new Set<string>();
+  for (const block of blocks) {
+    if (block.type === "table") for (const row of block.rows) for (const cell of row) refs.add(cell.ref);
+    else for (const slot of Object.values(block.slots)) refs.add(slot.ref);
+  }
+  return [...refs];
+}
+
+/** Every ref an answer cites: its citations, then each cell and each statement slot. */
+export function citedRefsOfAnswer(answer: {
+  readonly citations: readonly { readonly ref: string }[];
+  readonly blocks: readonly Tier0Block<{ readonly ref: string }>[];
+}): string[] {
+  return [...new Set([...answer.citations.map((c) => c.ref), ...refsOfBlocks(answer.blocks)])];
+}
+
+export type Tier0Body<A, R extends string, U extends string> =
+  | A
+  | { readonly kind: "refusal"; readonly family: "answer"; readonly code: R }
+  | { readonly kind: "unavailable"; readonly family: "gateway"; readonly code: U };
+
+export type Tier0Mapped<A, R extends string, U extends string> =
+  | { readonly kind: "body"; readonly body: Tier0Body<A, R, U> }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "fault"; readonly reason: string };
+
+/**
+ *   ok                                   -> the validated answer
+ *   declined (a known preflight refusal) -> `refusal`, family `answer`
+ *   evidence_unavailable + a refusal the evidence build recorded -> that `refusal`
+ *   fallback not_authorized / store_out_of_scope -> the non-disclosing 404 (never a 200 body)
+ *   fallback in the contract's unavailable set -> `unavailable`, family `gateway`
+ *   anything else                        -> a server fault (500)
+ */
+export function mapTier0Result<A, R extends string, U extends string>(
+  result: AiGatewayResult<A>,
+  codes: { readonly refusals: readonly R[]; readonly unavailable: readonly U[] },
+  recordedRefusal: R | null = null,
+): Tier0Mapped<A, R, U> {
+  switch (result.kind) {
+    case "ok":
+      return { kind: "body", body: result.output };
+    case "declined":
+      return (codes.refusals as readonly string[]).includes(result.decline.code)
+        ? { kind: "body", body: { kind: "refusal", family: "answer", code: result.decline.code as R } }
+        : { kind: "fault", reason: "unknown_decline" };
+    case "fallback":
+      if (result.reason === "not_authorized" || result.reason === "store_out_of_scope") return { kind: "not_found" };
+      if (result.reason === "evidence_unavailable" && recordedRefusal !== null) {
+        return { kind: "body", body: { kind: "refusal", family: "answer", code: recordedRefusal } };
+      }
+      return (codes.unavailable as readonly string[]).includes(result.reason)
+        ? { kind: "body", body: { kind: "unavailable", family: "gateway", code: result.reason as U } }
+        : { kind: "fault", reason: result.reason };
+  }
+}
+
+/** Both contracts: a request names a template (a chip) or asks a question. */
+export function requireTemplateOrQuestion(request: { readonly templateId?: unknown; readonly question?: unknown }, ctx: z.RefinementCtx): void {
+  if (request.templateId === undefined && request.question === undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["templateId"], message: "templateId or question is required" });
+  }
+}

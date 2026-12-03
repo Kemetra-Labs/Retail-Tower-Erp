@@ -62,16 +62,24 @@ export class ManagerSalesScope {
    * that is `specific` stays specific (the role never widens it), and every other role (a
    * `store_manager`) keeps the active-store narrowing.
    */
-  async assertAllowed(ctx: ResolvedContext, tenantId: string, storeIds: readonly string[]): Promise<ResolvedContext> {
+  async assertAllowed(
+    ctx: ResolvedContext,
+    tenantId: string,
+    storeIds: readonly string[],
+    // RT-1667: Manager Ops reads no per-store aggregate, so it passes `null` (no store-count bound).
+    options: { readonly maxStores: number | null } = { maxStores: SCOPE_MAX_STORES },
+  ): Promise<ResolvedContext> {
     return await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
       const role = await findCallerRoleCode(this.memberships, client, { tenantId, context: ctx });
       const effective: ResolvedContext = role !== null && TENANT_WIDE_ROLES.has(role) ? { ...ctx, storeId: null } : ctx;
       const scope = resolveStoreScope(effective);
       if (storeIds.length === 0) {
         if (scope.kind !== "tenant") throw new NotFoundException(NOT_FOUND_BODY);
-        const live = await liveStoreIdsAfter(client, tenantId, { after: null, storeIds: null, limit: SCOPE_MAX_STORES + 1 });
-        if (live.length > SCOPE_MAX_STORES) {
-          throw new BadRequestException({ code: "scope_too_large", message: `the scope holds more than ${SCOPE_MAX_STORES} stores` });
+        const max = options.maxStores;
+        if (max === null) return effective;
+        const live = await liveStoreIdsAfter(client, tenantId, { after: null, storeIds: null, limit: max + 1 });
+        if (live.length > max) {
+          throw new BadRequestException({ code: "scope_too_large", message: `the scope holds more than ${max} stores` });
         }
         return effective;
       }

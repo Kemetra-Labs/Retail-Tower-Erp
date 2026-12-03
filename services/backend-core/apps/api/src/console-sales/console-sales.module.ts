@@ -37,6 +37,7 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
     { provide: CONSOLE_SALES_SCAN_LIMIT, useValue: SCAN_LIMIT_DEFAULT },
   ],
   // RT-1539: Manager Sales Ask/Explain reads both aggregates in-process (through `index.ts`).
-  exports: [ConsoleSalesSummaryService, ConsoleSalesByStoreService],
+  // RT-1667: the sale detail is also read in process by the Manager Ops evidence builder (its erpPosting view only).
+  exports: [ConsoleSalesSummaryService, ConsoleSalesByStoreService, ConsoleSalesReadService],
 })
 export class ConsoleSalesModule {}

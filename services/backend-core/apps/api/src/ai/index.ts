@@ -3,3 +3,4 @@
  * files inside. RT-1539: the Manager Sales Ask/Explain module, for the composition root.
  */
 export { ManagerSalesModule } from "./manager-sales/manager-sales.module";
+export { ManagerOpsModule } from "./manager-ops/manager-ops.module";

@@ -4,6 +4,7 @@
  * `EvidencePack` port unchanged. No tenant id, no question text and no PII is ever put in it.
  */
 import type { EvidenceFieldValue, EvidenceItem, EvidencePack } from "../ports/model-provider.port";
+import { csv, manyOf, META_REF, metaFieldsOf, oneOf, unCsv } from "../tier0/pack";
 import {
   MSX_DECLINES,
   MSX_FEATURE_ID,
@@ -20,8 +21,6 @@ import {
 } from "./msx.constants";
 import { SRC_ITEM_REF, SRC_OPERATION, SRC_ROUTE, type FigureSource, type FigureValue, type SrcKey, type Unit, refOf } from "./msx.figures";
 import type { TemplateCtx } from "./msx.templates";
-
-const META_REF = "pack.meta";
 
 export interface PackMeta {
   readonly templateId: MsxTemplateId;
@@ -42,8 +41,6 @@ export interface PackMeta {
   readonly sources: readonly SrcKey[];
 }
 
-const csv = (values: readonly string[]): string => values.join(",");
-const unCsv = (text: EvidenceFieldValue | undefined): string[] => (typeof text === "string" && text.length > 0 ? text.split(",") : []);
 
 export function metaItem(meta: PackMeta): EvidenceItem {
   return {
@@ -78,14 +75,6 @@ export function metaItem(meta: PackMeta): EvidenceItem {
   };
 }
 
-function oneOf<T extends string>(allowed: readonly T[], value: EvidenceFieldValue | undefined, what: string): T {
-  if (typeof value === "string" && (allowed as readonly string[]).includes(value)) return value as T;
-  throw new Error(`pack.meta: invalid ${what}`);
-}
-
-const manyOf = <T extends string>(allowed: readonly T[], value: EvidenceFieldValue | undefined, what: string): T[] =>
-  unCsv(value).map((v) => oneOf(allowed, v, what));
-
 const text = (value: EvidenceFieldValue | undefined, what: string): string => {
   if (typeof value === "string" && value.length > 0) return value;
   throw new Error(`pack.meta: missing ${what}`);
@@ -94,9 +83,7 @@ const text = (value: EvidenceFieldValue | undefined, what: string): string => {
 const SRC_KEYS: readonly SrcKey[] = ["ss", "sbs", "ssb"];
 
 export function parseMeta(pack: EvidencePack): PackMeta {
-  const fields = pack.items.find((item) => item.ref === META_REF)?.fields;
-  if (fields === undefined) throw new Error("pack has no pack.meta");
-  if (fields["packVersion"] !== MSX_PACK_VERSION || fields["featureId"] !== MSX_FEATURE_ID) throw new Error("pack.meta: not an msx pack");
+  const fields = metaFieldsOf(pack, MSX_PACK_VERSION, MSX_FEATURE_ID);
   const baselineFrom = fields["baselineFrom"];
   return {
     templateId: oneOf(MSX_TEMPLATE_IDS, fields["templateId"], "templateId"),

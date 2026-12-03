@@ -6,6 +6,7 @@
  * route, not here (this function has no clock), so it leaves the field at zero.
  */
 import type { EvidencePack } from "../ports/model-provider.port";
+import { refsOfBlocks } from "../tier0/answer";
 import {
   MSX_OUTPUT_SCHEMA_ID,
   MSX_TASK_CLASS,
@@ -34,15 +35,6 @@ function cleaned(blocks: readonly Block[]): Block[] {
   );
 }
 
-function refsOf(blocks: readonly Block[]): string[] {
-  const refs = new Set<string>();
-  for (const block of blocks) {
-    if (block.type === "table") for (const row of block.rows) for (const cell of row) refs.add(cell.ref);
-    else for (const slot of Object.values(block.slots)) refs.add(slot.ref);
-  }
-  return [...refs];
-}
-
 export function renderAnswer(pack: EvidencePack): ManagerSalesAnswer {
   const meta = parseMeta(pack);
   const blocks = cleaned(renderBlocks(ctxOfMeta(meta), packSource(pack)));
@@ -59,7 +51,7 @@ export function renderAnswer(pack: EvidencePack): ManagerSalesAnswer {
     };
   });
 
-  const citations = refsOf(blocks).map((ref) => {
+  const citations = refsOfBlocks(blocks).map((ref) => {
     const parsed = parseRef(ref);
     if (parsed === null) throw new Error("a cited ref is not in the msx ref grammar");
     return { ref, operationId: SRC_OPERATION[parsed.src], fieldPath: fieldPathOf(ref) };

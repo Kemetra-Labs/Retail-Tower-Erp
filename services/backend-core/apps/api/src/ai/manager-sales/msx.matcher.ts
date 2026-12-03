@@ -140,12 +140,14 @@ const LEXICON: Readonly<Record<MsxTemplateId, readonly string[]>> = {
 /** M-8, highest priority first. */
 const PRIORITY: readonly MsxTemplateId[] = ["T-10", "T-07", "T-06", "T-05", "T-12", "T-04", "T-08", "T-09", "T-03", "T-02", "T-01"];
 
+/** A compiled lexicon: whole-word phrases (space-padded) and `~` stems, both normalized. */
 interface Compiled {
   readonly words: readonly string[];
   readonly stems: readonly string[];
 }
 
-function compile(entries: readonly string[]): Compiled {
+/** Also used by `mox-match/1` (RT-1667): an entry is a whole-word phrase, or a `~` substring stem. */
+export function compile(entries: readonly string[]): Compiled {
   const words: string[] = [];
   const stems: string[] = [];
   for (const entry of entries) {
@@ -164,7 +166,7 @@ const COMPILED = {
   templates: new Map(PRIORITY.map((id) => [id, compile(LEXICON[id])] as const)),
 };
 
-function hits(text: string, lexicon: Compiled): boolean {
+export function hits(text: string, lexicon: Compiled): boolean {
   const padded = ` ${text} `;
   return lexicon.words.some((w) => padded.includes(w)) || lexicon.stems.some((s) => text.includes(s));
 }

@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/ai-manager-ops-explain.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RT-1667 (RT-1642 slices b + c): a validated tier-0 answer reads up to ten 200-row backlog pages, or the sync-ops summary aggregates.
+consoleExplainOps: expensiveRead

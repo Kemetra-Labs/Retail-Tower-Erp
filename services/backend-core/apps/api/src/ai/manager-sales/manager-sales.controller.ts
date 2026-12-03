@@ -30,40 +30,17 @@
  *
  * Logging: nothing here logs the question, a name or a figure.
  */
-import { randomUUID } from "node:crypto";
+import { Body, Headers, Req } from "@nestjs/common";
 
-import {
-  Body,
-  Controller,
-  Header,
-  Headers,
-  HttpCode,
-  HttpStatus,
-  Inject,
-  NotFoundException,
-  Optional,
-  Post,
-  Req,
-  UnauthorizedException,
-  UseGuards,
-} from "@nestjs/common";
-import type { Logger } from "@data-pulse-2/shared";
-
-import { AUDIT_JOB_ENQUEUER, type AuditJobEnqueuer } from "../../audit";
-import { Roles, RolesGuard, SessionOnlyAdminGuard } from "../../auth";
-import { ROOT_LOGGER } from "../../common/logging.interceptor";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
-import { ConsoleRateLimit } from "../../console-rate-limit";
-import { TenantContextGuard, type TenantContextRequest } from "../../context";
-import { Idempotent } from "../../idempotency";
-import { AI_GATEWAY_RUNTIME } from "../ai.tokens";
+import type { TenantContextRequest } from "../../context";
 import { AiGateway } from "../gateway/ai-gateway.service";
-import type { AiGatewayRuntime } from "../gateway/ai-gateway.types";
+import { Tier0ExplainController, Tier0ExplainRoute, Tier0RouteKit } from "../tier0/route";
 import { MSX_FEATURE_ID } from "./msx.constants";
 import type { ManagerSalesAnswer } from "./msx.output";
 import { ManagerSalesExplainRequestSchema, type ManagerSalesExplainRequest } from "./msx.request";
 import { mapResult, type ExplainBody } from "./msx.response";
-import { ManagerSalesScope, NOT_FOUND_BODY, NoPlatformAdminGuard } from "./msx.scope";
+import { ManagerSalesScope } from "./msx.scope";
 
 const MSX_AUDIT_ACTION = "ai.manager_sales.explain";
 
@@ -78,86 +55,47 @@ function auditMetadataOf(answer: ManagerSalesAnswer): Record<string, unknown> {
   };
 }
 
-@Controller()
-@UseGuards(SessionOnlyAdminGuard, TenantContextGuard)
+@Tier0ExplainController()
 export class ManagerSalesController {
   constructor(
     private readonly gateway: AiGateway,
     private readonly scope: ManagerSalesScope,
-    @Inject(AI_GATEWAY_RUNTIME) private readonly runtime: AiGatewayRuntime,
-    @Optional() @Inject(AUDIT_JOB_ENQUEUER) private readonly audit?: AuditJobEnqueuer,
-    @Optional() @Inject(ROOT_LOGGER) private readonly logger?: Logger,
+    private readonly kit: Tier0RouteKit,
   ) {}
 
   /** POST — a deterministic, cited, tier-0 answer, a typed refusal, or a typed gateway `unavailable`. */
-  @Post("api/v1/ai/manager-sales/explain")
-  @UseGuards(RolesGuard, NoPlatformAdminGuard)
-  @Roles("owner", "tenant_admin", "store_manager")
-  @Idempotent("required")
-  @HttpCode(HttpStatus.OK)
-  @Header("Cache-Control", "no-store")
-  // RT-1526 §7: an aggregate over up to 31 business days of every store in scope.
-  @ConsoleRateLimit("expensiveRead")
+  // RT-1526 §7: an aggregate over up to 31 business days of every store in scope (`expensiveRead`).
+  @Tier0ExplainRoute("api/v1/ai/manager-sales/explain", "owner", "tenant_admin", "store_manager")
   async explain(
     @Req() request: TenantContextRequest,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Body(new ZodValidationPipe(ManagerSalesExplainRequestSchema)) body: ManagerSalesExplainRequest,
   ): Promise<ExplainBody> {
-    const ctx = request.context;
-    if (!ctx || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
+    const { ctx, tenantId } = this.kit.sessionOf(request);
     // The kill switch comes first (the contract's step 0): with AI off, a caller learns nothing about
     // stores, so the scope 404 never fires. The Gateway checks it again.
-    if (!this.runtime.isEnabled()) return { kind: "unavailable", family: "gateway", code: "feature_disabled_system" };
-    const effective = await this.scope.assertAllowed(ctx, ctx.tenantId, body.storeIds);
+    const disabled = this.kit.killSwitchBody();
+    if (disabled !== null) return disabled;
+    const effective = await this.scope.assertAllowed(ctx, tenantId, body.storeIds);
 
     const started = Date.now();
     const result = await this.gateway.run<ManagerSalesAnswer>(MSX_FEATURE_ID, {
       ctx: effective,
       storeIds: body.storeIds,
-      correlationId: request.requestId ?? randomUUID(),
+      correlationId: this.kit.correlationIdOf(request),
       params: { ...body },
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
 
-    const mapped = mapResult(result);
-    if (mapped.kind === "not_found") throw new NotFoundException(NOT_FOUND_BODY);
-    if (mapped.kind === "fault") throw new Error(`manager sales run failed: ${mapped.reason}`);
-    if (mapped.body.kind !== "answer") return mapped.body;
-
-    const answer: ManagerSalesAnswer = {
-      ...mapped.body,
-      ledger: { ...mapped.body.ledger, latency_ms: Math.max(0, Date.now() - started) },
-    };
-    this.emitAudit(request, ctx.tenantId, answer);
-    return answer;
-  }
-
-  /** Fire-and-forget: the response never waits for, or fails on, the audit queue. */
-  private emitAudit(request: TenantContextRequest, tenantId: string, answer: ManagerSalesAnswer): void {
-    if (this.audit === undefined) return;
-    const logFailure = (err: unknown): void => {
-      // Class only, never the payload: an audit failure is visible but never rejects the request.
-      this.logger?.error(
-        { component: "manager_sales.audit", action: MSX_AUDIT_ACTION, request_id: request.requestId ?? null, err_class: err instanceof Error ? err.name : typeof err },
-        "ManagerSales: audit enqueue failed",
-      );
-    };
-    try {
-      this.audit
-        .enqueue({
-          actor_user_id: request.principal?.userId ?? null,
-          actor_label: null,
-          tenant_id: tenantId,
-          store_id: request.context?.storeId ?? null,
-          action: MSX_AUDIT_ACTION,
-          target_type: null,
-          target_id: null,
-          request_id: request.requestId ?? null,
-          metadata: auditMetadataOf(answer),
-        })
-        .catch(logFailure);
-    } catch (err) {
-      logFailure(err);
-    }
+    return this.kit.respond(mapResult(result), started, "manager sales", (answer) =>
+      this.kit.emitAudit(request, {
+        tenantId,
+        storeId: request.context?.storeId ?? null,
+        action: MSX_AUDIT_ACTION,
+        component: "manager_sales.audit",
+        failureMessage: "ManagerSales: audit enqueue failed",
+        metadata: auditMetadataOf(answer),
+      }),
+    );
   }
 }

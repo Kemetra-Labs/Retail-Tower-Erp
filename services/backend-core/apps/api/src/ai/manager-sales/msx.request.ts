@@ -7,6 +7,7 @@
 import { z } from "zod";
 
 import { BusinessDateSchema, refineBusinessRange } from "../../console-sales";
+import { requireTemplateOrQuestion } from "../tier0/answer";
 import { MSX_CURRENCY_TEMPLATES, MSX_TEMPLATE_IDS } from "./msx.constants";
 
 const QUESTION_MAX = 500;
@@ -29,9 +30,7 @@ export const ManagerSalesExplainRequestSchema = z
   .strict()
   .superRefine(refineBusinessRange)
   .superRefine((request, ctx) => {
-    if (request.templateId === undefined && request.question === undefined) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["templateId"], message: "templateId or question is required" });
-    }
+    requireTemplateOrQuestion(request, ctx);
     if (
       request.templateId !== undefined &&
       MSX_CURRENCY_TEMPLATES.includes(request.templateId) &&

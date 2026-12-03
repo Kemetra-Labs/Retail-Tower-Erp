@@ -9,6 +9,7 @@
  * `baseline_total`, `delta_ratio`, `voids`, `returns`, `legacy_refunds`, `total`); every statement
  * slot ref also appears as a table cell, because the panel looks the value up there.
  */
+import type { Tier0Block } from "../tier0/answer";
 import type { MsxTemplateId } from "./msx.constants";
 import { decimal4Key, RANGE, refOf, SCOPE, type FigureSource, type SrcKey } from "./msx.figures";
 
@@ -18,9 +19,7 @@ interface Cell {
   readonly currency?: string;
 }
 
-export type Block =
-  | { readonly type: "statement"; readonly key: string; readonly slots: Readonly<Record<string, { readonly ref: string }>> }
-  | { readonly type: "table"; readonly columns: readonly string[]; readonly rows: readonly (readonly Cell[])[] };
+export type Block = Tier0Block<Cell>;
 
 /** What a template needs to know about the request and the pack's shape (all of it is in `pack.meta`). */
 export interface TemplateCtx {
