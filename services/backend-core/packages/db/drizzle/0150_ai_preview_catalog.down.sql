@@ -1,6 +1,6 @@
--- 0149_ai_preview_catalog.down.sql
+-- 0150_ai_preview_catalog.down.sql
 --
--- Reverses 0149 (RT-1641): removes ONLY the catalogue version `ai_preview@1`,
+-- Reverses 0150 (RT-1641): removes ONLY the catalogue version `ai_preview@1`,
 -- its one feature and its one meter. Every other catalogue row stays.
 --
 -- REFUSES while any entitlement revision names `ai_preview@1`: the revision's
@@ -31,20 +31,20 @@ ALTER TABLE ai_plan_catalog_meters DISABLE TRIGGER ai_plan_catalog_meters_append
 ALTER TABLE ai_plan_catalog_features DISABLE TRIGGER ai_plan_catalog_features_append_only_row;
 ALTER TABLE ai_plan_catalog DISABLE TRIGGER ai_plan_catalog_append_only_row;
 
-CREATE POLICY ai_plan_catalog_meters_0149_down ON ai_plan_catalog_meters
+CREATE POLICY ai_plan_catalog_meters_0150_down ON ai_plan_catalog_meters
   FOR DELETE USING (plan_code = 'ai_preview');
-CREATE POLICY ai_plan_catalog_features_0149_down ON ai_plan_catalog_features
+CREATE POLICY ai_plan_catalog_features_0150_down ON ai_plan_catalog_features
   FOR DELETE USING (plan_code = 'ai_preview');
-CREATE POLICY ai_plan_catalog_0149_down ON ai_plan_catalog
+CREATE POLICY ai_plan_catalog_0150_down ON ai_plan_catalog
   FOR DELETE USING (plan_code = 'ai_preview');
 
 DELETE FROM ai_plan_catalog_meters WHERE plan_code = 'ai_preview' AND catalog_version = 1;
 DELETE FROM ai_plan_catalog_features WHERE plan_code = 'ai_preview' AND catalog_version = 1;
 DELETE FROM ai_plan_catalog WHERE plan_code = 'ai_preview' AND catalog_version = 1;
 
-DROP POLICY ai_plan_catalog_meters_0149_down ON ai_plan_catalog_meters;
-DROP POLICY ai_plan_catalog_features_0149_down ON ai_plan_catalog_features;
-DROP POLICY ai_plan_catalog_0149_down ON ai_plan_catalog;
+DROP POLICY ai_plan_catalog_meters_0150_down ON ai_plan_catalog_meters;
+DROP POLICY ai_plan_catalog_features_0150_down ON ai_plan_catalog_features;
+DROP POLICY ai_plan_catalog_0150_down ON ai_plan_catalog;
 
 ALTER TABLE ai_plan_catalog_meters ENABLE TRIGGER ai_plan_catalog_meters_append_only_row;
 ALTER TABLE ai_plan_catalog_features ENABLE TRIGGER ai_plan_catalog_features_append_only_row;

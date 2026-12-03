@@ -1,4 +1,4 @@
--- 0149_ai_preview_catalog.sql
+-- 0150_ai_preview_catalog.sql
 --
 -- RT-1641 (W8): publishes the AI plan catalogue version `ai_preview@1`, the
 -- first version that includes an AI feature: `ai.manager_sales.ask_explain`
@@ -30,7 +30,7 @@
 -- Source-of-truth artifacts:
 --   - services/backend-core/apps/api/src/ai/manager-sales/msx.constants.ts
 --     (MSX_FEATURE_ID)
---   - packages/db/__tests__/migration/0149-ai-preview-catalog.spec.ts
+--   - packages/db/__tests__/migration/0150-ai-preview-catalog.spec.ts
 --
 -- ---------------------------------------------------------------------------
 -- DATA-LIFECYCLE CLASSIFICATION (SI-012 / §XIV)

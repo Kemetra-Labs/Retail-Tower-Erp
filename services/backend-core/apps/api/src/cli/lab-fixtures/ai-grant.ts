@@ -2,7 +2,7 @@
  * `lab-fixtures ai-grant` — RT-1641 (W8 lab enablement for the RT-1638 verification).
  *
  * Publishes ONE trial AI entitlement revision on the preview catalogue version `ai_preview@1`
- * (migration 0149) for an allow-listed synthetic lab tenant, so the Manager Sales Ask/Explain
+ * (migration 0150) for an allow-listed synthetic lab tenant, so the Manager Sales Ask/Explain
  * route (RT-1539) can be exercised in the lab on synthetic data. Nothing else:
  *   - the same lab guards as `provision`, all before any write: the `RT_LAB_FIXTURES` flag, the
  *     lab identity project, the code allowlist of synthetic tenants, then the database's own name

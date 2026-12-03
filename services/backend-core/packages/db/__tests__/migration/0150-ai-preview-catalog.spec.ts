@@ -1,7 +1,7 @@
 /**
- * RT-1641 (W8): `0149_ai_preview_catalog` migration test.
+ * RT-1641 (W8): `0150_ai_preview_catalog` migration test.
  *
- * Validates `packages/db/drizzle/0149_ai_preview_catalog.sql` (+ `.down.sql`):
+ * Validates `packages/db/drizzle/0150_ai_preview_catalog.sql` (+ `.down.sql`):
  *   - up publishes `ai_preview@1` with exactly one feature
  *     (`ai.manager_sales.ask_explain`) and one request meter;
  *   - it grants nothing: no entitlement revision is written and `core@1` still
@@ -23,12 +23,12 @@ import { applyMigrationsBefore, asMigrationOwner, runSqlFile } from "../_helpers
 import { startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0149_ai_preview_catalog.sql";
+const UP_NAME = "0150_ai_preview_catalog.sql";
 const UP_PATH = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0149_ai_preview_catalog.down.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0150_ai_preview_catalog.down.sql");
 
-const TENANT = "01490000-0000-7000-8000-00000000a001";
-const ADMIN_USER = "01490000-0000-7000-8000-00000000a0a1";
+const TENANT = "01500000-0000-7000-8000-00000000a001";
+const ADMIN_USER = "01500000-0000-7000-8000-00000000a0a1";
 const FEATURE = "ai.manager_sales.ask_explain";
 const CATALOG_TABLES = ["ai_plan_catalog", "ai_plan_catalog_features", "ai_plan_catalog_meters"];
 
@@ -52,10 +52,10 @@ async function previewCounts(): Promise<number[]> {
   return counts;
 }
 
-/** The 0149 down's temporary policies and the catalogue's disabled user triggers (both must be none). */
+/** The 0150 down's temporary policies and the catalogue's disabled user triggers (both must be none). */
 async function leftovers(): Promise<{ policies: number; disabledTriggers: number }> {
   const a = guard().admin;
-  const p = await a.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_policies WHERE policyname LIKE '%_0149_down'`);
+  const p = await a.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_policies WHERE policyname LIKE '%_0150_down'`);
   const t = await a.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM pg_trigger
       WHERE tgrelid = ANY (ARRAY['ai_plan_catalog'::regclass, 'ai_plan_catalog_features'::regclass, 'ai_plan_catalog_meters'::regclass])
@@ -72,7 +72,7 @@ beforeAll(async () => {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
       // eslint-disable-next-line no-console
-      console.warn(`\n[0149-ai-preview-catalog.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
+      console.warn(`\n[0150-ai-preview-catalog.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
       return;
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
@@ -87,14 +87,14 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-describe("0149: files exist", () => {
+describe("0150: files exist", () => {
   it("up + down migration files are present", () => {
     expect(existsSync(UP_PATH)).toBe(true);
     expect(existsSync(DOWN_PATH)).toBe(true);
   });
 });
 
-describe("0149: up", () => {
+describe("0150: up", () => {
   it("publishes ai_preview@1 with exactly one feature and one request meter", async () => {
     if (skip()) return;
     const a = guard().admin;
@@ -138,7 +138,7 @@ describe("0149: up", () => {
   });
 });
 
-describe("0149: down", () => {
+describe("0150: down", () => {
   const owner = {
     role: "rt1641_down_owner",
     tables: [...CATALOG_TABLES, "tenant_ai_entitlements"],

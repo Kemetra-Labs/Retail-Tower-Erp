@@ -131,7 +131,7 @@ const PROBES: Readonly<Record<string, MigrationProbe>> = {
     rolledBack: zeros(4),
   },
   // RT-663: seven AI entitlement tables (15 policies), four trigger functions,
-  // the one default-deny catalog seed row (only `core`: RT-1641's 0149 adds its own plan).
+  // the one default-deny catalog seed row (only `core`: RT-1641's 0150 adds its own plan).
   "0055_ai_entitlements_usage": {
     measure: async (db) => {
       const tables = await countTables(db, AI_ENTITLEMENT_TABLES);
