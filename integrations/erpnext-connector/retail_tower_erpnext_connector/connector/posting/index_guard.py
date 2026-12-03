@@ -51,7 +51,7 @@ PURCHASE_INDEXES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 	("Purchase Receipt", "unique_rt_pr_provenance", ("rt_source_system", "rt_external_id")),
 	("Purchase Invoice", "unique_rt_pi_provenance", ("rt_source_system", "rt_external_id")),
 	("Payment Entry", "unique_rt_pe_provenance", ("rt_source_system", "rt_external_id")),
-	("Supplier", "unique_rt_supplier_ref", ("rt_supplier_ref",)),
+	("Supplier", "rt_supplier_ref", ("rt_supplier_ref",)),
 )
 
 

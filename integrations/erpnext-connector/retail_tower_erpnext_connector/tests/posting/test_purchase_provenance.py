@@ -107,7 +107,7 @@ class TestFieldsAndIndexes:
 			("Purchase Receipt", "unique_rt_pr_provenance", ("rt_source_system", "rt_external_id")),
 			("Purchase Invoice", "unique_rt_pi_provenance", ("rt_source_system", "rt_external_id")),
 			("Payment Entry", "unique_rt_pe_provenance", ("rt_source_system", "rt_external_id")),
-			("Supplier", "unique_rt_supplier_ref", ("rt_supplier_ref",)),
+			("Supplier", "rt_supplier_ref", ("rt_supplier_ref",)),
 		)
 		for other in (ig.G5_INDEXES, ig.COUNT_INDEXES, ig.TRANSFER_INDEXES):
 			assert not set(ig.PURCHASE_INDEXES) & set(other)
@@ -139,6 +139,14 @@ class TestPatchAndInstall:
 				"translatable",
 			):
 				assert spec[key] == shipped[key], (name, key)
+			assert spec.get("unique", 0) == shipped.get("unique", 0), (name, "unique")
+
+	def test_the_supplier_ref_is_a_frappe_unique_field_so_schema_sync_keeps_its_index(self, frappe_standin):
+		# Frappe's schema sync drops a single-column unique index on a field not marked unique (bench, PR #994).
+		patch = importlib.import_module(_PATCH)
+		(spec,) = patch._INDEXED_FIELDS["Supplier"]
+		assert spec["unique"] == 1 and _fixture()["Supplier-rt_supplier_ref"]["unique"] == 1
+		assert ("Supplier", "rt_supplier_ref", ("rt_supplier_ref",)) in patch.INDEXES
 
 	def test_every_indexed_column_is_a_field_the_patch_creates(self, frappe_standin):
 		patch = importlib.import_module(_PATCH)

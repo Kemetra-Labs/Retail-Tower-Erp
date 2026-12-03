@@ -13,7 +13,8 @@ is never silently re-posted under it.
   return is a Purchase Receipt (``is_return``) and its debit note a Purchase Invoice (``is_return``), so they
   share these indexes under their own ``supplier_return:`` keys.
 * Supplier: ``(rt_supplier_ref)``, the Retail Tower supplier the ERPNext Supplier mirrors. One Retail Tower
-  supplier never maps to two ERPNext Suppliers.
+  supplier never maps to two ERPNext Suppliers. The field is a Frappe ``unique`` field, so its index is Frappe's own
+  (named ``rt_supplier_ref``) and schema sync keeps it.
 * Purchase Receipt Item and Purchase Invoice Item carry ``rt_line_ref`` (no index): the Retail Tower line a
   row belongs to, which an invoice or a return finds its receipt row by.
 
@@ -22,7 +23,7 @@ duplicate makes the patch raise with the offending keys and create nothing, so a
 connector never edits or cancels an ERP document to hide a mismatch). The columns are NULL on every document
 made by hand, and MariaDB allows many NULLs in a unique index, so those are unaffected.
 
-Rollback note: DROP each ``unique_rt_*`` index named in ``INDEXES`` (additive).
+Rollback note: DROP each index named in ``INDEXES`` (additive); for Supplier, clear the field's ``unique`` flag.
 """
 
 import frappe
@@ -35,7 +36,10 @@ INDEXES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 	("Purchase Receipt", "unique_rt_pr_provenance", _PROVENANCE),
 	("Purchase Invoice", "unique_rt_pi_provenance", _PROVENANCE),
 	("Payment Entry", "unique_rt_pe_provenance", _PROVENANCE),
-	("Supplier", "unique_rt_supplier_ref", ("rt_supplier_ref",)),
+	# Frappe's own unique index on a ``unique`` field (named after the field). A single-column unique index on a field
+	# that is NOT marked unique is dropped by Frappe's schema sync (``frappe.database.mariadb.schema``), so the
+	# field carries ``unique: 1`` and the index is the one Frappe makes and keeps.
+	("Supplier", "rt_supplier_ref", ("rt_supplier_ref",)),
 )
 
 
@@ -96,6 +100,7 @@ _INDEXED_FIELDS = {
 			"label": "RT Supplier Ref",
 			"fieldtype": "Data",
 			"length": 36,
+			"unique": 1,
 			"insert_after": "supplier_name",
 			"read_only": 1,
 			"no_copy": 1,
