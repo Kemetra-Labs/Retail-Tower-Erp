@@ -4,13 +4,14 @@
  * RT-1690 (W10 I-10a) — structural and instance conformance of the purchasing
  * contracts (owner decision RT-1686, Mediate; plan Confluence 105381890):
  *
- *   * `packages/contracts/openapi/console-purchasing.openapi.yaml` (contract-only)
+ *   * `packages/contracts/openapi/console-purchasing.openapi.yaml` (RT-1691 serves the supplier,
+ *     goods-receipt, supplier-invoice and supplier-payment operations; the returns are contract-only)
  *   * the RESERVED purchase kinds of
  *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml` 1.18.0-draft (RT-1692
  *     adopts the four kinds on PostingWorkItem in 1.19.0-draft)
  *     (loaded with an explicit `dir`: the production loader is non-recursive)
  *
- * It proves what a schema can carry: every console operation is contract-only,
+ * It proves what a schema can carry: every console operation not yet served is contract-only,
  * cookieAuth, non-disclosing and idempotent on writes; money and quantities are
  * exact-decimal strings; a client tenant, an ad-hoc product or a float is
  * refused; the reserved feed kinds are flat, strict and NOT on the feed
@@ -53,6 +54,21 @@ const WRITES = [
   "consoleCreateSupplierPayment",
   "consoleCreateSupplierReturn",
 ] as const;
+/** RT-1691 serves these in its first two slices (suppliers, goods receipts, invoices, payments); returns stay contract-only. */
+const SERVED: ReadonlySet<string> = new Set([
+  "consoleListSuppliers",
+  "consoleCreateSupplier",
+  "consoleGetSupplier",
+  "consoleUpdateSupplier",
+  "consoleListGoodsReceipts",
+  "consoleCreateGoodsReceipt",
+  "consoleGetGoodsReceipt",
+  "consoleListSupplierInvoices",
+  "consoleCreateSupplierInvoice",
+  "consoleGetSupplierInvoice",
+  "consoleListSupplierPayments",
+  "consoleCreateSupplierPayment",
+]);
 const RESERVED = {
   purchase_receipt: "PurchaseReceiptWorkItem",
   purchase_invoice: "PurchaseInvoiceWorkItem",
@@ -109,14 +125,19 @@ beforeAll(() => {
 // 1. Console contract: loadability, operations, security
 // ===========================================================================
 describe("RT-1690 console purchasing contract — operations and security", () => {
-  it("is an OpenAPI 3.1 draft with exactly the planned operations, all contract-only", () => {
+  it("is an OpenAPI 3.1 draft with exactly the planned operations; only the RT-1691 slice is served", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     expect(asNode(consoleDoc.info).version).toBe("1.0.0-draft");
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...READS, ...WRITES].sort());
     for (const { op } of all) {
-      expect(op["x-runtime-status"]).toBe("contract-only");
-      expect(String(op["x-runtime-note"])).toMatch(/RT-1691/);
+      if (SERVED.has(String(op.operationId))) {
+        expect(op["x-runtime-status"]).toBeUndefined();
+        expect(op["x-runtime-note"]).toBeUndefined();
+      } else {
+        expect(op["x-runtime-status"]).toBe("contract-only");
+        expect(String(op["x-runtime-note"])).toMatch(/RT-1691/);
+      }
     }
   });
 

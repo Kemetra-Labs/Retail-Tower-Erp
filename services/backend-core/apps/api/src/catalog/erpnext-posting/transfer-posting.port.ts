@@ -8,6 +8,7 @@ import { newId } from "@data-pulse-2/shared";
 import type { PoolClient } from "pg";
 
 import type { TransferWarehouseRefs } from "../../inventory";
+import { insertPostingIntentOnce } from "./posting-intent-insert";
 
 /** The active ERP warehouse references of a Transfer's two stores and of the tenant transit warehouse. */
 export async function transferWarehouseRefs(
@@ -76,23 +77,10 @@ export async function insertTransferLeg(
     readonly payloadHash: string;
   },
 ): Promise<{ readonly id: string; readonly fresh: boolean }> {
-  const inserted = await client.query<{ id: string }>(
-    `INSERT INTO erpnext_posting_status
-       (id, tenant_id, store_id, sale_id, kind, source_ref_id, source_system, external_id, payload_hash, status)
-     VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, 'pending')
-     ON CONFLICT (tenant_id, external_id) WHERE kind IN ('transfer_dispatch', 'transfer_receive') DO NOTHING
-     RETURNING id`,
-    [newId(), input.tenantId, input.storeId, input.kind, newId(), input.sourceSystem, input.externalId, input.payloadHash],
-  );
-  if (inserted.rows[0]) return { id: inserted.rows[0].id, fresh: true };
-  const existing = await client.query<{ id: string }>(
-    `SELECT id FROM erpnext_posting_status
-      WHERE tenant_id = $1 AND external_id = $2 AND kind IN ('transfer_dispatch', 'transfer_receive')`,
-    [input.tenantId, input.externalId],
-  );
-  const found = existing.rows[0]?.id;
-  if (!found) throw new Error("TransferPosting: the leg neither inserted nor exists");
-  return { id: found, fresh: false };
+  return insertPostingIntentOnce(client, "('transfer_dispatch', 'transfer_receive')", "TransferPosting", {
+    ...input,
+    sourceRefId: newId(),
+  });
 }
 
 /** The status and the ERPNext document reference (`{doctype, name}` JSON text, once posted) of a posting row. */

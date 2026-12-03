@@ -74,6 +74,9 @@ export const RETAIL_INVENTORY_EVENT_TYPES = [
   "transfer",
   "count",
   "adjustment",
+  // RT-1691 (0154): goods received from a supplier and goods returned to it (W10 I-10b).
+  "purchase_receipt",
+  "purchase_return",
 ] as const;
 
 /** ERP-origin Inventory Business Event types (RT-289 G2-1; 894–897, 910–913). */
@@ -308,7 +311,7 @@ export const stockMovements = pgTable(
     // Values mirror INVENTORY_EVENT_TYPES (asserted by the schema-shape test).
     check(
       "stock_movements_event_type_allowed",
-      sql`${t.eventType} IS NULL OR ${t.eventType} IN ('sale', 'sale_void', 'sale_return', 'transfer', 'count', 'adjustment', 'erp_procurement_receipt', 'erp_manufacturing', 'erp_opening_stock', 'erp_correction')`,
+      sql`${t.eventType} IS NULL OR ${t.eventType} IN ('sale', 'sale_void', 'sale_return', 'transfer', 'count', 'adjustment', 'purchase_receipt', 'purchase_return', 'erp_procurement_receipt', 'erp_manufacturing', 'erp_opening_stock', 'erp_correction')`,
     ),
     check(
       "stock_movements_event_pair",
@@ -317,7 +320,7 @@ export const stockMovements = pgTable(
     // An event type belongs to exactly one origin (768, 905–913).
     check(
       "stock_movements_event_origin_consistent",
-      sql`${t.eventType} IS NULL OR (${t.origin} = 'retail') = (${t.eventType} IN ('sale', 'sale_void', 'sale_return', 'transfer', 'count', 'adjustment'))`,
+      sql`${t.eventType} IS NULL OR (${t.origin} = 'retail') = (${t.eventType} IN ('sale', 'sale_void', 'sale_return', 'transfer', 'count', 'adjustment', 'purchase_receipt', 'purchase_return'))`,
     ),
     check(
       "stock_movements_compensates_not_self",

@@ -250,6 +250,20 @@
         "tenant_pricing_authority"
       ]
     },
+    "purchasing": {
+      "tables": [
+        "goods_receipt_lines",
+        "goods_receipts",
+        "supplier_invoice_lines",
+        "supplier_invoices",
+        "supplier_payment_allocations",
+        "supplier_payments",
+        "supplier_return_lines",
+        "supplier_returns",
+        "suppliers",
+        "tenant_purchasing_settings"
+      ]
+    },
     "settlement": {
       "tables": [
         "payer_account"
