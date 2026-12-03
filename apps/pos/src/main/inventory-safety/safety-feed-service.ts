@@ -72,6 +72,8 @@ interface SafetyState {
   readonly scopeKey: string;
   readonly revision: number;
   readonly holds: ReadonlyMap<string, SafetyHold>;
+  /** The same holds by tracking identity, built once when the state is swapped in. */
+  readonly holdsByIdentity: ReadonlyMap<string, readonly SafetyHold[]>;
   readonly ttlSeconds: number;
   readonly trackedSellingEnabled: boolean;
   readonly syncedAtMs: number;
@@ -106,6 +108,18 @@ const NOT_SYNCED: SafetyView = {
 
 function scopeKeyOf(scope: SafetyScope): string {
   return `${scope.tenantId}|${scope.branchId}|${String(scope.pairedAt)}`;
+}
+
+function indexByIdentity(
+  holds: ReadonlyMap<string, SafetyHold>,
+): Map<string, readonly SafetyHold[]> {
+  const index = new Map<string, SafetyHold[]>();
+  for (const hold of holds.values()) {
+    const list = index.get(hold.trackingIdentityId);
+    if (list === undefined) index.set(hold.trackingIdentityId, [hold]);
+    else list.push(hold);
+  }
+  return index;
 }
 
 function applyDelta(
@@ -215,6 +229,7 @@ export function createSafetyFeedService(deps: SafetyFeedServiceDeps): SafetyFeed
       scopeKey: scopeKeyOf(scope),
       revision: pulled.revision,
       holds: pulled.holds,
+      holdsByIdentity: indexByIdentity(pulled.holds),
       ttlSeconds: pulled.ttlSeconds,
       trackedSellingEnabled: pulled.trackedSellingEnabled,
       syncedAtMs: deps.now().getTime(),
@@ -258,9 +273,7 @@ export function createSafetyFeedService(deps: SafetyFeedServiceDeps): SafetyFeed
     async holdsOn(trackingIdentityId) {
       const current = stateUnder(await deps.readScope());
       if (current === null) return [];
-      return [...current.holds.values()].filter(
-        (hold) => hold.trackingIdentityId === trackingIdentityId,
-      );
+      return current.holdsByIdentity.get(trackingIdentityId) ?? [];
     },
     start() {
       let stopped = false;
