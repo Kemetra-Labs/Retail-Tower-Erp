@@ -48,6 +48,10 @@ import { createBackendTransport } from '../../../src/main/http/transport.js';
 import { createTelemetryConfigClient } from '../../../src/main/observability/telemetry-config.js';
 import { createAvailabilityClient } from '../../../src/main/availability/availability-client.js';
 import { createSafetyFeedClient } from '../../../src/main/inventory-safety/safety-feed-client.js';
+import {
+  createTrackedLinesClient,
+  type TrackedLineCredential,
+} from '../../../src/main/tracked-lines/tracked-lines-client.js';
 import { createHeartbeatClient } from '../../../src/main/device-health/heartbeat-client.js';
 import { createBackendRotationClient } from '../../../src/main/device-token-rotation/rotation-client.js';
 import { createUnknownItemCaptureClient } from '../../../src/main/unknown-items/capture-client.js';
@@ -225,6 +229,21 @@ const safetyFeedClient = (fetch: FetchLike): ReturnType<typeof createSafetyFeedC
     readToken: () => Promise.resolve(SENTINEL.device),
   });
 const SAFETY_FEED_MODULE = 'src/main/inventory-safety/safety-feed-client.ts';
+const trackedLinesClient = (fetch: FetchLike): ReturnType<typeof createTrackedLinesClient> =>
+  createTrackedLinesClient({ baseUrl: BASE_URL, fetch });
+const TRACKED_LINES_MODULE = 'src/main/tracked-lines/tracked-lines-client.ts';
+/** RT-454 S3: both credential paths of every tracked-lines call (as on captureSale). */
+const TRACKED_LINE_CREDENTIALS: readonly TrackedLineCredential[] = [
+  { kind: 'envelope', token: SENTINEL['operator-envelope'] },
+  { kind: 'device', token: SENTINEL.device, operatorUserId: UUID },
+];
+const TRACKED_LINES_WIRING =
+  'bootstrap/tracked-lines.ts, tracked-line-credential.ts: manager/admin = the session envelope (operatorEnvelopeHolder); cashier = readSendableDeviceToken + the session user as operatorUserId; only while the safety feed says tracked selling is on';
+async function eachTrackedLineCredential(
+  call: (credential: TrackedLineCredential) => Promise<unknown>,
+): Promise<void> {
+  await Promise.all(TRACKED_LINE_CREDENTIALS.map((credential) => call(credential)));
+}
 const policyClient = (fetch: FetchLike): ReturnType<typeof createPolicyClient> =>
   createPolicyClient({ baseUrl: BASE_URL, fetch });
 const POLICY_MODULE = 'src/main/cash-variance-policy/policy-client.ts';
@@ -379,6 +398,8 @@ export const CLIENT_MODULES: readonly ClientModule[] = [
   { module: AVAILABILITY_MODULE, fetchCallSites: 0, surface: availabilityClient },
   // RT-454 S2: the inventory safety feed (device token, on the shared transport; GET only).
   { module: SAFETY_FEED_MODULE, fetchCallSites: 0, surface: safetyFeedClient },
+  // RT-454 S3: the lot list and the Tracked Line Validation (envelope or device + operatorUserId).
+  { module: TRACKED_LINES_MODULE, fetchCallSites: 0, surface: trackedLinesClient },
   // RT-388: the shift variance policy read (device token, ETag / 304, on the shared transport).
   { module: POLICY_MODULE, fetchCallSites: 0, surface: policyClient },
   // RT-1339: the store's Offer Pack read-down (device token, ETag / 304, on the shared transport).
@@ -779,6 +800,37 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
     wiring:
       'bootstrap/inventory-safety.ts worker: `readToken` = readSendableDeviceToken (paired only; never once revoked, RT-215), on the shared backendFetch; not observed by the device-401 detector (like availability)',
     invoke: (fetch) => safetyFeedClient(fetch).fetchDeltas(UUID, 7),
+  },
+  {
+    id: 'trackedLinesClient.listLots',
+    module: TRACKED_LINES_MODULE,
+    method: 'get',
+    pathTemplate: '/api/pos/v1/products/{productId}/tracked-lots',
+    wiring: TRACKED_LINES_WIRING,
+    invoke: (fetch) =>
+      eachTrackedLineCredential((credential) =>
+        trackedLinesClient(fetch).listLots(UUID, credential),
+      ),
+  },
+  {
+    id: 'trackedLinesClient.validate',
+    module: TRACKED_LINES_MODULE,
+    method: 'post',
+    pathTemplate: '/api/pos/v1/tracked-line-validations',
+    wiring: TRACKED_LINES_WIRING,
+    invoke: (fetch) =>
+      eachTrackedLineCredential((credential) =>
+        trackedLinesClient(fetch).validate(
+          {
+            productId: UUID,
+            identity: { code: 'LOT-42', expiryDate: '2027-05-31' },
+            quantity: '1',
+            selection: 'scanned',
+            draftLineRef: 'line-1',
+          },
+          credential,
+        ),
+      ),
   },
   {
     id: 'policyClient.read',

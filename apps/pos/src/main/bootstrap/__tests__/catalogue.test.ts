@@ -59,6 +59,8 @@ vi.mock('../offers.js', () => ({ registerOffers: vi.fn() }));
 vi.mock('../availability.js', () => ({ registerAvailability: vi.fn() }));
 // RT-454 S2: the inventory safety feed rides this wiring too; its service has its own tests.
 vi.mock('../inventory-safety.js', () => ({ registerInventorySafety: vi.fn() }));
+// RT-454 S3: the tracked-lines bridge rides this wiring too; it has its own test.
+vi.mock('../tracked-lines.js', () => ({ registerTrackedLines: vi.fn() }));
 // RT-1490: the unknown-item capture has its own test (`unknown-item-capture.test.ts`).
 const reportUnknown = vi.hoisted(() => vi.fn());
 const registerUnknownItemCapture = vi.hoisted(() => vi.fn());
