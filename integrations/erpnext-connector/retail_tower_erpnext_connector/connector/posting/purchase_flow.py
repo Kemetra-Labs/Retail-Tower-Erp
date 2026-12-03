@@ -7,8 +7,8 @@ exactly once, verified, never faked.
 Pure orchestration over an injected :class:`PurchaseErpPort` (the Frappe-backed adapter is
 ``frappe_purchase_port``; nothing here imports frappe, so every branch is unit-tested locally). This module holds
 the ``purchase_receipt`` leg and the rules the other purchase legs share; ``purchase_invoice_flow`` holds the invoice
-leg and ``purchase_posting`` routes a work item to its leg. The payment and return kinds are deferred by the glue
-until their legs ship (``failed_transient``; every purchase kind stays held back from the heartbeat).
+leg, ``supplier_payment_flow`` the payment, ``purchase_return_flow`` the return pair, and ``purchase_posting`` routes
+a work item to its leg. Every purchase kind stays held back from the heartbeat until Backend-Core emits them.
 
 What the receipt leg guarantees (plan Confluence page 105381890, sections 3 and 6):
 

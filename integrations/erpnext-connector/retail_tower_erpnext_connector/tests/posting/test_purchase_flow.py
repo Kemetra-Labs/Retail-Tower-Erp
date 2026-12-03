@@ -377,12 +377,12 @@ class TestRules:
 			"2026-12-02", "23:59:59.000000"
 		)
 
-	def test_the_return_kind_is_not_handled_by_this_build(self):
-		from .test_purchase_contracts import return_wire
+	def test_a_kind_that_is_not_a_purchase_kind_is_a_programming_error(self):
+		import dataclasses
 
 		with pytest.raises(ValueError):
 			pp.post_purchase_work_item(
-				c.PostingWorkItem.from_wire(return_wire()),
+				dataclasses.replace(_work_item(), kind="sale_post"),
 				client=_Client(),
 				store=_Store(),
 				port=_Port(),

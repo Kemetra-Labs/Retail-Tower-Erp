@@ -39,6 +39,7 @@ from .purchase_flow import (
 	StockLedgerRow,
 )
 from .purchase_invoice_flow import PURCHASE_INVOICE, InvoiceTotals, ReceiptLine
+from .purchase_return_flow import InvoiceLine
 from .supplier_payment_flow import PAYMENT_ENTRY, ExistingPayment, PostedInvoice
 from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
 
@@ -264,6 +265,48 @@ class FrappePurchasePort:
 				order_by="idx asc",
 			)
 		]
+
+	# -- Returns -------------------------------------------------------------------------------------
+
+	@_reads
+	def invoice_lines(self, name: str) -> list[InvoiceLine]:
+		return [
+			InvoiceLine(r["name"], r["pr_detail"] or None)
+			for r in frappe.get_all(
+				_ITEM_TABLE[PURCHASE_INVOICE],
+				filters={"parent": name},
+				fields=["name", "pr_detail"],
+				order_by="idx asc",
+			)
+		]
+
+	@_reads
+	def make_return(self, doctype: str, against: str, qty_by_row: dict[str, str], header: dict) -> dict:
+		"""ERPNext's own return of ``against`` (rows, rates and taxes mapped by ``make_return_doc``), keeping only
+		the returned rows at the returned quantity. Nothing is written here."""
+		from erpnext.controllers.sales_and_purchase_return import make_return_doc
+
+		link = "purchase_receipt_item" if doctype == PURCHASE_RECEIPT else "purchase_invoice_item"
+		doc = make_return_doc(doctype, against)
+		kept = []
+		for item in doc.items:
+			qty = qty_by_row.get(item.get(link))
+			if qty is None:
+				continue
+			returned = -float(qty)
+			item.qty = returned
+			item.stock_qty = returned * float(item.conversion_factor or 1)
+			if doctype == PURCHASE_RECEIPT:
+				item.received_qty = returned
+				item.rejected_qty = 0
+			kept.append(item)
+		if len(kept) != len(qty_by_row):
+			raise PurchaseRefused(
+				"return_not_allowed", f"{against} has no returnable row for every returned line"
+			)
+		doc.set("items", kept)
+		doc.update(header)
+		return doc.as_dict()
 
 	# -- Supplier payments -----------------------------------------------------------------------------
 

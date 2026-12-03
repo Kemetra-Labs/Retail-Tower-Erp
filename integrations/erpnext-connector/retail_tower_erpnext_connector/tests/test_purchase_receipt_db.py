@@ -15,7 +15,9 @@ module runs the leg with the real :class:`FrappePurchasePort`, so ERPNext itself
   Invoice linked row by row to the receipt, with ERPNext's Input VAT 14% row, and credits the Supplier with the
   supplier's total (net plus 14%);
 * a cash supplier payment allocated to that invoice posts one Payment Entry (Pay) from the Mode of Payment Cash
-  account and leaves the invoice with nothing outstanding.
+  account and leaves the invoice with nothing outstanding;
+* a return of 2 of the 12 billed units posts a Purchase Receipt return (minus 2 at the warehouse) and a debit note
+  against the invoice, both built by ERPNext's own ``make_return_doc``.
 
 Isolation as in ``test_rt1285_stock_ledger_db``: the test transaction with ``frappe.db.commit`` patched to a no-op,
 rolled back in cleanup. Runs only on a bench (``bench --site <site> run-tests``); without a connected site it skips.
@@ -35,6 +37,7 @@ SUPPLIER_REF = "0d169200-0000-7000-8000-000000000006"
 RECEIPT_REF = "0d169200-0000-7000-8000-000000000002"
 INVOICE_REF = "0d169200-0000-7000-8000-000000000003"
 PAYMENT_REF = "0d169200-0000-7000-8000-00000000000c"
+RETURN_REF = "0d169200-0000-7000-8000-00000000000d"
 LINE_REF = "0d169200-0000-7000-8000-000000000004"
 
 
@@ -320,3 +323,64 @@ class TestPurchaseReceiptOnBench(unittest.TestCase):
 				},
 			}
 		)
+
+	def test_a_billed_return_posts_a_receipt_return_and_a_debit_note(self):
+		from retail_tower_erpnext_connector.connector.posting import contracts as c
+		from retail_tower_erpnext_connector.provisioner import site_ops
+
+		site_ops.ensure_vat({"company": self.company, "registered": True})
+		store = _Store()
+		self.assertEqual(self._post(store)[0], "posted")
+		self.assertEqual(self._post(store, self._invoice_item())[0], "posted")
+		item = c.PostingWorkItem.from_wire(
+			{
+				"workItemRef": "0d169200-0000-7000-8000-00000000000e",
+				"kind": "purchase_return",
+				"sourceSystem": "rt1692-bench-test",
+				"externalId": f"supplier_return:{RETURN_REF}",
+				"payloadHash": "e" * 64,
+				"businessDate": "2026-12-03",
+				"itemCursor": "c-4",
+				"purchaseReturn": {
+					"returnRef": RETURN_REF,
+					"storeId": "0d169200-0000-7000-8000-000000000005",
+					"supplier": {
+						"supplierRef": SUPPLIER_REF,
+						"name": "RT1692 Bench Supplier",
+						"taxRegistrationNumber": "100-200-300",
+					},
+					"recordedAt": "2026-12-03T13:00:00Z",
+					"reason": "damaged",
+					"receiptExternalId": f"goods_receipt:{RECEIPT_REF}",
+					"invoiceExternalId": f"supplier_invoice:{INVOICE_REF}",
+					"warehouseRef": {"doctype": "Warehouse", "name": self.warehouse},
+					"lines": [
+						{
+							"lineRef": "0d169200-0000-7000-8000-00000000000f",
+							"receiptLineRef": LINE_REF,
+							"erpnextItemRef": {"doctype": "Item", "name": ITEM},
+							"quantity": "2",
+							"unit": "Nos",
+						}
+					],
+				},
+			}
+		)
+		outcome, ack = self._post(store, item)
+		self.assertEqual(outcome, "posted", ack)
+		receipt_return = frappe.get_doc("Purchase Receipt", ack["documentRef"]["name"])
+		self.assertEqual((receipt_return.is_return, receipt_return.docstatus), (1, 1))
+		(sle,) = frappe.get_all(
+			"Stock Ledger Entry",
+			filters={"voucher_no": receipt_return.name, "is_cancelled": 0},
+			fields=["actual_qty"],
+		)
+		self.assertEqual(Decimal(str(sle["actual_qty"])), Decimal("-2"))
+		(debit_note,) = frappe.get_all(
+			"Purchase Invoice",
+			filters={"rt_external_id": f"supplier_return:{RETURN_REF}", "docstatus": 1},
+			fields=["name", "is_return", "grand_total"],
+		)
+		print(f"RT-1692 bench debit note: {debit_note}")
+		self.assertEqual(debit_note["is_return"], 1)
+		self.assertEqual(Decimal(str(debit_note["grand_total"])), Decimal("-19.95"))  # 2 x 8.75 + 14% VAT

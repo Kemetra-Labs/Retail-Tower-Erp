@@ -10,13 +10,19 @@ from .contracts import PostingWorkItem
 from .idempotency import IdempotencyStore
 from .purchase_flow import _ACK_CATEGORY, PurchaseErpPort, PurchaseRefused, PurchaseTransient, post_receipt
 from .purchase_invoice_flow import post_invoice
+from .purchase_return_flow import post_return
 from .supplier_payment_flow import post_payment
 from .transfer_flow import _Acker
 from .transport import PostingFeedClient
 from .uom import UomMap
 
-# The kinds this build posts; the glue defers the other purchase kinds (``failed_transient``).
-_LEGS = {"purchase_receipt": post_receipt, "purchase_invoice": post_invoice, "supplier_payment": post_payment}
+# The four purchase kinds of posting feed 1.19.0-draft, each to its leg.
+_LEGS = {
+	"purchase_receipt": post_receipt,
+	"purchase_invoice": post_invoice,
+	"supplier_payment": post_payment,
+	"purchase_return": post_return,
+}
 
 
 def post_purchase_work_item(
