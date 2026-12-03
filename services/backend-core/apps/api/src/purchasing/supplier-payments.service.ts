@@ -16,11 +16,11 @@ import { z } from 'zod';
 
 import { insertPurchasePosting } from '../catalog';
 import type { StoreScope } from '../context';
-import { liveStoreTimezone } from '../stores';
 import { tenantCurrencyCode } from '../tenants';
 import {
   PurchasingBase,
   badToken,
+  groupBy,
   invalid,
   isSettled,
   notFound,
@@ -88,8 +88,7 @@ export class SupplierPaymentService extends PurchasingBase {
       client,
       rows.map((r) => r.posting_status_id),
     );
-    const byPayment = new Map<string, typeof allocations>();
-    for (const a of allocations) byPayment.set(a.payment_id, [...(byPayment.get(a.payment_id) ?? []), a]);
+    const byPayment = groupBy(allocations, (a) => a.payment_id);
     return rows.map((r) =>
       paymentBody(r, byPayment.get(r.id) ?? [], r.posting_status_id === null ? undefined : states.get(r.posting_status_id)),
     );
@@ -163,9 +162,7 @@ export class SupplierPaymentService extends PurchasingBase {
       if (await isFutureAnywhere(client, date)) throw invalid('businessDate must not be in the future.');
       return;
     }
-    await this.requireStore(client, caller, store, scope);
-    const timezone = await liveStoreTimezone(client, caller.tenantId, store);
-    if (timezone === null) throw notFound();
+    const timezone = await this.liveStore(client, caller, store, scope);
     if (await isFutureBusinessDate(client, timezone, date)) throw invalid('businessDate must not be in the future.');
   }
 

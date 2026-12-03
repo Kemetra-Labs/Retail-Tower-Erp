@@ -20,11 +20,11 @@ import { z } from 'zod';
 import { insertPurchasePosting } from '../catalog';
 import type { StoreScope } from '../context';
 import { linkPurchaseEffects } from '../inventory';
-import { liveStoreTimezone } from '../stores';
 import { tenantCurrencyCode } from '../tenants';
 import {
   PurchasingBase,
   badToken,
+  groupBy,
   conflict,
   goodsLineFields,
   invalid,
@@ -119,8 +119,7 @@ export class SupplierInvoiceService extends PurchasingBase {
       client,
       rows.map((r) => r.posting_status_id),
     );
-    const byInvoice = new Map<string, typeof lines>();
-    for (const l of lines) byInvoice.set(l.invoice_id, [...(byInvoice.get(l.invoice_id) ?? []), l]);
+    const byInvoice = groupBy(lines, (l) => l.invoice_id);
     return rows.map((r) =>
       invoiceBody(r, byInvoice.get(r.id) ?? [], r.posting_status_id === null ? undefined : states.get(r.posting_status_id)),
     );
@@ -242,9 +241,7 @@ export class SupplierInvoiceService extends PurchasingBase {
     invoiceDate: string,
     on: boolean,
   ): Promise<InvoicePlan> {
-    await this.requireStore(client, caller, store, scope);
-    const timezone = await liveStoreTimezone(client, caller.tenantId, store);
-    if (timezone === null) throw notFound();
+    const timezone = await this.liveStore(client, caller, store, scope);
     const productIds = [...new Set(goods.map((l) => l.tenantProductRef))];
     const products = await this.receivableProducts(client, caller.tenantId, productIds);
     if (await isFutureBusinessDate(client, timezone, invoiceDate)) throw invalid('invoiceDate must not be in the future.');
@@ -290,7 +287,7 @@ export class SupplierInvoiceService extends PurchasingBase {
       note: input.note ?? null,
       createdBy: caller.userId,
     });
-    const movementIds = plan.direct === null ? [] : await this.receiveGoods(client, caller, plan.storeId!, invoiceId, plan.direct.goods);
+    const movementIds = plan.direct === null ? [] : await this.moveGoods(client, caller, plan.storeId!, 'purchase_receipt', invoiceId, plan.direct.goods);
     await insertInvoiceLines(
       client,
       caller.tenantId,

@@ -24,7 +24,6 @@ import { z } from 'zod';
 import { insertPurchasePosting } from '../catalog';
 import { UUID_RE_I } from '../common/ids';
 import { linkPurchaseEffects } from '../inventory';
-import { liveStoreTimezone } from '../stores';
 import { tenantCurrencyCode } from '../tenants';
 import {
   DEFAULT_PAGE_SIZE,
@@ -254,8 +253,7 @@ export class PurchasingService extends PurchasingBase {
     if (after !== null && (after.s !== store || after.sp !== supplier || after.b !== query.billing)) throw badToken();
     const limit = query.pageSize ?? DEFAULT_PAGE_SIZE;
     return this.run(caller, async (client) => {
-      await this.requireStore(client, caller, store);
-      if ((await liveStoreTimezone(client, caller.tenantId, store)) === null) throw notFound();
+      await this.liveStore(client, caller, store);
       const rows = await listReceipts(client, {
         storeId: store,
         supplierId: supplier,
@@ -287,9 +285,7 @@ export class PurchasingService extends PurchasingBase {
     const priced = priceLines(input.lines);
 
     return this.run(caller, async (client) => {
-      await this.requireStore(client, caller, store);
-      const timezone = await liveStoreTimezone(client, caller.tenantId, store);
-      if (timezone === null) throw notFound();
+      const timezone = await this.liveStore(client, caller, store);
       const supplier = await loadSupplier(client, input.supplierId);
       if (supplier === null) throw notFound();
       if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
@@ -318,7 +314,7 @@ export class PurchasingService extends PurchasingBase {
         totalCost: totalOf(priced),
         createdBy: caller.userId,
       });
-      const movementIds = await this.receiveGoods(client, caller, store, receiptId, priced);
+      const movementIds = await this.moveGoods(client, caller, store, 'purchase_receipt', receiptId, priced);
       await insertReceiptLines(
         client,
         caller.tenantId,

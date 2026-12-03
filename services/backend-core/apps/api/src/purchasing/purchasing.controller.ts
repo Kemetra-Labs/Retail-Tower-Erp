@@ -1,6 +1,5 @@
 /**
- * PurchasingController — Jira RT-1691 (W10 I-10b): the supplier, goods-receipt, supplier-invoice and supplier-payment
- * operations of the RT-1690 contract
+ * PurchasingController — Jira RT-1691 (W10 I-10b): every operation of the RT-1690 contract
  * `console-purchasing.openapi.yaml` under `/api/v1/purchasing`.
  *
  *   GET   /suppliers                             consoleListSuppliers       owner, tenant_admin, store_manager  cheapRead
@@ -15,6 +14,8 @@
  *   GET   /supplier-invoices/{invoiceId}         consoleGetSupplierInvoice     owner, tenant_admin             cheapRead
  *   GET   /supplier-payments                     consoleListSupplierPayments   owner, tenant_admin             cheapRead
  *   POST  /supplier-payments                     consoleCreateSupplierPayment  owner, tenant_admin             write
+ *   GET   /stores/{storeId}/supplier-returns     consoleListSupplierReturns    + store scope                   cheapRead
+ *   POST  /stores/{storeId}/supplier-returns     consoleCreateSupplierReturn   + store scope                   write
  *
  * Guards, in order: the human cookie session (any bearer is 401), the tenant context, the role (any other role is the
  * non-disclosing 404, the `RolesGuard` default; a session platform admin decides as owner, RT-1470). The service adds
@@ -56,6 +57,7 @@ import {
 import { PurchasingService } from './purchasing.service';
 import { SupplierInvoiceService } from './supplier-invoices.service';
 import { SupplierPaymentService } from './supplier-payments.service';
+import { SupplierReturnService } from './supplier-returns.service';
 
 /** Contract `SupplierFields`. */
 const SupplierFieldShape = {
@@ -161,6 +163,21 @@ const CreatePaymentSchema = z
   })
   .strict();
 
+/** Contract `CreateSupplierReturnRequest`. */
+const CreateReturnSchema = z
+  .object({
+    receiptId: Uuid,
+    businessDate: z.string().date(),
+    reason: z.enum(['damaged', 'expired', 'wrong_item', 'excess', 'recall', 'other']),
+    note: Note.optional(),
+    lines: z
+      .array(z.object({ receiptLineRef: Uuid, quantity: PositiveDecimal }).strict())
+      .min(1)
+      .max(200),
+  })
+  .strict();
+const ListReturnsQuery = z.object({ ...PageShape }).strict();
+
 const ListInvoicesQuery = z
   .object({ supplierId: Uuid.optional(), payment: z.enum(['unpaid', 'partly_paid', 'paid']).optional(), ...PageShape })
   .strict();
@@ -173,6 +190,7 @@ export class PurchasingController {
     private readonly service: PurchasingService,
     private readonly invoices: SupplierInvoiceService,
     private readonly payments: SupplierPaymentService,
+    private readonly returns: SupplierReturnService,
   ) {}
 
   @Get(`${BASE}/suppliers`)
@@ -336,5 +354,31 @@ export class PurchasingController {
     @Body(new ZodValidationPipe(CreatePaymentSchema)) body: z.infer<typeof CreatePaymentSchema>,
   ): Promise<Record<string, unknown>> {
     return this.payments.createPayment(sessionCaller(request), body);
+  }
+
+  @Get(`${BASE}/stores/:storeId/supplier-returns`)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin', 'store_manager')
+  @ConsoleRateLimit('cheapRead')
+  async consoleListSupplierReturns(
+    @Req() request: TenantContextRequest,
+    @IdParam('storeId') storeId: string,
+    @Query(new ZodValidationPipe(ListReturnsQuery)) query: z.infer<typeof ListReturnsQuery>,
+  ): Promise<Record<string, unknown>> {
+    return this.returns.listReturns(sessionCaller(request), storeId, { pageToken: query.pageToken ?? null, pageSize: query.pageSize ?? null });
+  }
+
+  @Post(`${BASE}/stores/:storeId/supplier-returns`)
+  @HttpCode(HttpStatus.CREATED)
+  @Header('Cache-Control', 'no-store')
+  @Roles('owner', 'tenant_admin', 'store_manager')
+  @ConsoleRateLimit('write')
+  @Idempotent('required')
+  async consoleCreateSupplierReturn(
+    @Req() request: TenantContextRequest,
+    @IdParam('storeId') storeId: string,
+    @Body(new ZodValidationPipe(CreateReturnSchema)) body: z.infer<typeof CreateReturnSchema>,
+  ): Promise<Record<string, unknown>> {
+    return this.returns.createReturn(sessionCaller(request), storeId, body);
   }
 }
