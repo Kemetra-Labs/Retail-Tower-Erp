@@ -82,6 +82,18 @@ export interface PlatformActor {
   readonly requestId: string | null;
 }
 
+/** RT-1641: a tenant's chain head and its effective revision (null when none is in effect). */
+export interface CurrentRevision {
+  readonly headVersion: number;
+  readonly effective: {
+    readonly version: number;
+    readonly state: string;
+    readonly planCode: string | null;
+    readonly catalogVersion: number | null;
+    readonly effectiveUntil: Date | null;
+  } | null;
+}
+
 /** The slice of `MembershipRepository` the service needs. */
 export interface PlatformAdminLookup {
   isPlatformAdmin(userId: string): Promise<boolean>;
@@ -185,6 +197,32 @@ export class AiEntitlementGrants {
       await this.requireWithinCap(write, committed, input.units);
       const id = await this.insertAdjustment(write, committed, input);
       return { adjustmentId: id, replayed: false };
+    });
+  }
+
+  /**
+   * RT-1641: the tenant's chain head and its effective revision, read by a platform admin (the
+   * `lab-fixtures ai-grant` command reads it to pass `expectedVersion` and to skip a grant that
+   * is already in force). Read-only.
+   */
+  async currentRevision(actor: PlatformActor, tenantId: string): Promise<CurrentRevision> {
+    await this.requirePlatformAdmin(actor);
+    return this.asPlatform(tenantId, async (client) => {
+      const headVersion = await this.entitlements.headVersion(client, tenantId);
+      const effective = await this.entitlements.effectiveRevision(client, tenantId);
+      return {
+        headVersion,
+        effective:
+          effective === null
+            ? null
+            : {
+                version: effective.version,
+                state: effective.state,
+                planCode: effective.planCode,
+                catalogVersion: effective.catalogVersion,
+                effectiveUntil: effective.effectiveUntil,
+              },
+      };
     });
   }
 

@@ -11,6 +11,9 @@
  *
  *   node dist/cli/lab-fixtures.js status    --tenant <uuid> --store <uuid> --count <n>
  *   node dist/cli/lab-fixtures.js provision --tenant <uuid> --store <uuid> --count <n> [--dry-run]
+ *   node dist/cli/lab-fixtures.js ai-grant  --tenant <uuid> --store <uuid> --actor <uuid> --days <1-30> [--dry-run]
+ *     (RT-1641: a trial AI entitlement on `ai_preview@1` for the synthetic tenant; needs only
+ *      RT_LAB_FIXTURES, DATABASE_URL and DESCOPE_PROJECT_ID; see lab-fixtures/ai-grant.ts)
  *
  * Environment: RT_LAB_FIXTURES=enabled (passed per invocation, e.g.
  * `docker exec -e RT_LAB_FIXTURES=enabled`; never set in compose), DATABASE_URL
@@ -20,8 +23,13 @@
  */
 import { Pool } from "pg";
 
+import { runWithTenantContext } from "@data-pulse-2/db";
+
+import { platformEntitlementGrants } from "../ai-entitlements";
 import { configuredDescopeIssuer, DESCOPE_PROVIDER_KEY } from "../pos-operators/descope-verifier";
+import { AI_GRANT_PLAN, AI_GRANT_REASON, type AiGrantDeps, type AiGrantIo } from "./lab-fixtures/ai-grant";
 import { runCli, type CliIo } from "./lab-fixtures/cli";
+import { assertDatabaseGuards } from "./lab-fixtures/guards";
 import { DescopeTestUsers } from "./lab-fixtures/descope-test-users";
 import { PgFixtureStore } from "./lab-fixtures/fixture-store";
 
@@ -71,6 +79,36 @@ export const connectFromEnv =
     };
   };
 
+/**
+ * RT-1641: the `ai-grant` dependencies. One domain pool (no identity provider): the database
+ * guards run in the tenant's RLS context, and the write is the RT-664 platform revision service.
+ */
+const connectAiGrantFromEnv =
+  (env: NodeJS.ProcessEnv): AiGrantIo["connect"] =>
+  async (args) => {
+    const domain = new Pool({ connectionString: required(env["DATABASE_URL"], "DATABASE_URL"), max: 2 });
+    const grants = platformEntitlementGrants(domain);
+    const actor = { actorUserId: args.actorUserId, requestId: null };
+    const deps: AiGrantDeps = {
+      assertGuards: () =>
+        runWithTenantContext(domain, { tenantId: args.tenantId, isPlatformAdmin: false }, (client) =>
+          assertDatabaseGuards(client, args.tenantId, args.storeId),
+        ),
+      current: () => grants.currentRevision(actor, args.tenantId),
+      publish: ({ expectedVersion, effectiveUntil }) =>
+        grants.publishRevision(actor, args.tenantId, {
+          expectedVersion,
+          state: "trial",
+          planCode: AI_GRANT_PLAN.planCode,
+          catalogVersion: AI_GRANT_PLAN.catalogVersion,
+          effectiveUntil,
+          reason: AI_GRANT_REASON,
+        }),
+      now: () => new Date(),
+    };
+    return { deps, close: () => domain.end() };
+  };
+
 /* istanbul ignore next -- process wiring only; runCli and connectFromEnv carry the logic */
 if (require.main === module) {
   runCli(process.argv.slice(2), {
@@ -78,6 +116,7 @@ if (require.main === module) {
     out: (line) => process.stdout.write(`${line}\n`),
     providerProjectId: providerProjectIdFrom(process.env),
     connect: connectFromEnv(process.env),
+    connectAiGrant: connectAiGrantFromEnv(process.env),
   })
     .then((code) => {
       process.exitCode = code;

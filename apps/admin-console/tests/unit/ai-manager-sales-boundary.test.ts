@@ -72,7 +72,7 @@ describe("no arithmetic on figures (AI-13)", () => {
   });
 });
 
-describe("default OFF in every committed config", () => {
+describe("default OFF in every committed config (RT-1641: the old flag name stays unused)", () => {
   const appRoot = process.cwd();
   const repoRoot = join(appRoot, "..", "..");
   const NAME = "VITE_AI_MANAGER_SALES_PANEL";
@@ -93,8 +93,9 @@ describe("default OFF in every committed config", () => {
     }
   });
 
-  test("only the exact string 'true' is ON", () => {
-    const src = readSource("src/ai-manager-sales/managerSalesAccess.ts");
-    expect(src).toContain(`import.meta.env.${NAME} === "true"`);
+  test("RT-1641: no build-time switch at all; availability is the server's answer", () => {
+    for (const { file, src } of feature) expect(src, file).not.toContain("import.meta.env");
+    const hook = readSource("src/ai-manager-sales/useManagerSalesAvailable.ts");
+    expect(hook).toContain("consoleGetTenantAiEntitlements");
   });
 });

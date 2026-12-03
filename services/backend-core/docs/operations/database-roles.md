@@ -635,6 +635,16 @@ A script without the marker, such as the owner-gated
   privilege on it (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). The two new
   `device_health` columns need no grant.
 
+- **Migration `0150_ai_preview_catalog` (RT-1641).** Needs no grant and no
+  superuser step: it only inserts the catalogue version `ai_preview@1` (one
+  feature, one meter) under the platform-admin GUC, as 0055 prescribes, and
+  the domain role already reads the catalogue
+  ([`sql/ai-entitlements-domain-grants.sql`](sql/ai-entitlements-domain-grants.sql)).
+  It grants no tenant anything. Its down refuses (23503) while any
+  entitlement revision names `ai_preview@1`. The lab-only
+  `lab-fixtures ai-grant` command writes such a revision through the domain
+  role, so it needs that grants file applied on the lab database.
+
 - **Migration `0070_shift_forced_closes` (RT-742).** Run
   [`sql/shift-forced-closes-domain-grants.sql`](sql/shift-forced-closes-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
