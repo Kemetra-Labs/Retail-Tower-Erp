@@ -11,8 +11,11 @@ import { consoleGetTenantAiEntitlements } from "@/lib/ai-entitlements-queries";
 import { useQuery } from "@tanstack/react-query";
 import { isManagerSalesAvailable } from "./managerSalesAccess";
 
+// Under the same `ai-entitlements` tenant prefix as the AI plan read (`useAiPlan`), so one
+// invalidation of a tenant's entitlements reaches both. The app's query defaults apply
+// (30 s staleTime, no refetch on window focus).
 const managerSalesAvailabilityKey = (tenantId: string) =>
-  ["ai-manager-sales-availability", tenantId] as const;
+  ["ai-entitlements", tenantId, "manager-sales-availability"] as const;
 
 async function readAvailability(tenantId: string): Promise<boolean> {
   try {
