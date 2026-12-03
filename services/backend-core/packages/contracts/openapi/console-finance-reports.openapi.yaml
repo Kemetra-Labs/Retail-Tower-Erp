@@ -1,0 +1,1152 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Console Financial Reports API
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1658 (W10 I-1, Epic RT-1653, `[GATED: OpenAPI]`), contract-first.
+    The Admin Console side of the financial statements read, as designed in the
+    signed-off RT-1448 blueprint (Confluence page 80805889, section 4, owner
+    decisions D2, D5, D6, D7, D8 and D9) and the W10 plan (page 104792065).
+    The Connector side is `erpnext-connector/finance-report-feed.yaml`.
+
+
+    **Shape (D5, pull-job).** Backend-Core never calls ERPNext. The Console
+    creates a report request; the Connector pulls it, runs the official
+    ERPNext report as the read-only report identity (D4) and acks an
+    immutable snapshot or a typed failure; the Console polls the request and
+    reads the stored snapshot in pages, or downloads it as CSV. ERPNext stays
+    the accounting engine: Backend-Core stores the snapshot as a cache, never
+    re-totals it, and the totals come from ERPNext.
+
+
+    **Report kinds.** Closed set. This version (W10 wave 1, slice 1) carries
+    `trial_balance` only. `profit_and_loss`, `balance_sheet` and
+    `general_ledger` are added later by W10 I-6 (RT-1664) as further
+    `oneOf` branches; any other `kind` is 400 `validation_error`. Each kind
+    has its own closed filter schema mapped 1:1 to the official ERPNext v16
+    report filters. There is no `company` field anywhere: the ERPNext Company
+    is resolved server-side from `legalEntityRef`, and a client `company`, an
+    unknown filter key or any other unknown key is 400 `validation_error`.
+
+
+    **Legal entity (D9).** Every operation carries `legalEntityRef`: in the
+    create body, as a required query parameter on every read, and in every
+    response. Today a tenant has exactly one legal entity (one ERPNext site
+    and one Company per tenant) and the client picks it from
+    `consoleListFinanceLegalEntities`, never by a free-form name. A
+    `legalEntityRef` the caller may not read, or that is not the one the
+    request was created under, is the non-disclosing 404.
+
+
+    **Store filter (D6).** `filters.storeRef` is reserved. A store's ERPNext
+    Cost Center attribution is W10 A-3 (RT-1656) and does not exist yet, so
+    any `storeRef` is refused with 422 `store_not_attributed` and the request
+    is not created. It never falls back to company-wide figures. The default
+    (no `storeRef`) is company-wide.
+
+
+    **Auth and `finance.read` (D2).** The HUMAN `cookieAuth` session only
+    (httpOnly `dp2_session`): `SessionOnlyAdminGuard` → `TenantContextGuard`
+    → the `finance.read` check for the tenant and the legal entity. In wave 1
+    `finance.read` is held by the tenant owner only (W10 A-1, RT-1654);
+    `tenant_admin`, `store_manager`, `store_staff` and a session platform
+    admin do not hold it. A caller without it gets the non-disclosing 404 on
+    every operation, for any input, identical to an unknown request or legal
+    entity. `finance.read` covers viewing and CSV export (D7); there is no
+    separate export permission. The tenant comes only from the session; a
+    `tenant_id` or any other unknown key is 400. The only 403 is the
+    repo-wide RT-430 `origin_rejected` check on a cookie-authenticated POST.
+
+
+    **Lifecycle.** `requested → claimed → (pending_in_erp) → completed |
+    failed | expired`. `pending_in_erp` is not a failure: an ERPNext Prepared
+    Report is still being produced and the Connector re-checks it. A request
+    that the Connector has not settled within the claim lease is `failed`
+    with `connector_offline` (set by Backend-Core). A completed snapshot is
+    kept for the retention TTL and then the request is `expired`. Typed
+    failure codes (closed): `erp_permission_denied`, `erp_report_unavailable`,
+    `result_too_large`, `unsupported_erp_version`, `connector_offline` (from
+    the blueprint), and `invalid_period` and `legal_entity_mismatch` (added by
+    RT-1658, see `FinanceReportFailureCode`).
+
+
+    **Freshness (D8).** Every snapshot carries `generatedAt` (when ERPNext
+    produced the data; for a Prepared Report its completion time, never the
+    request time), `periodState` (`open` or `closed`), the ERPNext and Frappe
+    versions, and the posting backlog Backend-Core stamped at ack time. An
+    open-period snapshot is stale 15 minutes after `generatedAt`
+    (`staleAfter`); a closed-period snapshot is never stale. The unposted
+    sales warning is computed live by `consoleGetFinancePostingBacklog`,
+    independent of the snapshot's age. ERPNext figures exclude the backlog.
+
+
+    **Money.** Every amount is an exact-decimal string (never a float) in the
+    legal entity's company currency, at the precision ERPNext returned.
+
+
+    **CSV (D7).** `consoleDownloadFinanceReportCsv` renders one stored
+    snapshot, so exported figures equal what was viewed. UTF-8 with a BOM; it
+    embeds kind, legal entity, store filter, period, timezone, `generatedAt`
+    and the backlog counts; text cells starting with `=`, `+`, `-`, `@`, a
+    tab or a carriage return are neutralised against formula injection, and
+    amount cells stay plain numbers. Every download writes an audit event. It
+    is never ERPNext `export_query`.
+
+
+    **Posture.** `1.0.0-draft`, contract only: every operation carries
+    `x-runtime-status: contract-only`. The runtime (table, RLS,
+    `finance.read`, CSV, audit) is W10 I-2 (RT-1659); the Console page is
+    W10 I-5 (RT-1662). No generated client or consumer PIN changes.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: console-finance-reports
+    description: >
+      Financial statements read from ERPNext through the pull-job report
+      request (W10, RT-1653).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/finance/legal-entities:
+    get:
+      summary: List the legal entities whose books the caller may read.
+      operationId: consoleListFinanceLegalEntities
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route.
+      tags: [console-finance-reports]
+      security:
+        - cookieAuth: []
+      description: >
+        The legal entities of the session's tenant for which the caller holds
+        `finance.read`. Exactly one today (D9). A caller without
+        `finance.read` gets the non-disclosing 404, not an empty list, so
+        the response never reveals whether finance is set up for the tenant.
+        Read only; no ERPNext call.
+      responses:
+        "200":
+          description: The readable legal entities.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceLegalEntityList"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/finance/report-requests:
+    post:
+      summary: Request a financial report snapshot from ERPNext.
+      operationId: consoleCreateFinanceReportRequest
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route.
+      x-audit-action: finance.report.requested
+      x-idempotency: required
+      tags: [console-finance-reports]
+      security:
+        - cookieAuth: []
+      description: >
+        Validates `kind` and its filters against the closed schema, checks
+        `finance.read` for the tenant and `legalEntityRef`, resolves the
+        legal entity to its ERPNext Company, writes the request in `requested`
+        and audits it. Returns 202 with the request; the Console then polls
+        `consoleGetFinanceReportRequest`. A `filters.storeRef` is 422
+        `store_not_attributed` until W10 A-3. Nothing is written for a 4xx.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFinanceReportRequest"
+      responses:
+        "200":
+          description: >
+            Idempotent replay: the same `Idempotency-Key` and body were
+            already accepted. Returns the request as it is now, with
+            `Idempotent-Replayed: true`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceReportRequest"
+        "202":
+          description: Accepted; the request is `requested`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceReportRequest"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/StoreNotAttributed"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/finance/report-requests/{requestRef}:
+    get:
+      summary: Read a financial report request's status.
+      operationId: consoleGetFinanceReportRequest
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route.
+      tags: [console-finance-reports]
+      security:
+        - cookieAuth: []
+      description: >
+        The request's lifecycle state and, once `failed`, its typed failure
+        code. Read only. A `requestRef` of another tenant, of another legal
+        entity, or unknown, and a caller without `finance.read`, all get the
+        same non-disclosing 404.
+      parameters:
+        - $ref: "#/components/parameters/RequestRef"
+        - $ref: "#/components/parameters/LegalEntityRefQuery"
+      responses:
+        "200":
+          description: The request.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceReportRequest"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/finance/report-requests/{requestRef}/snapshot:
+    get:
+      summary: Read one page of a completed request's stored snapshot.
+      operationId: consoleGetFinanceReportSnapshot
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route.
+      tags: [console-finance-reports]
+      security:
+        - cookieAuth: []
+      description: >
+        Pages through the immutable snapshot of a `completed` request. Every
+        page carries the same header (period, freshness, versions, backlog
+        at ack, ERPNext totals); only `rows` differ. Rows keep ERPNext's
+        order. Paging happens inside the one stored snapshot; nothing is
+        re-run or re-totalled. A request that is not `completed` (including
+        `expired`) is 409 `snapshot_not_available`; read its status for the
+        reason. Not audited per page (the create and the CSV are).
+      parameters:
+        - $ref: "#/components/parameters/RequestRef"
+        - $ref: "#/components/parameters/LegalEntityRefQuery"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of the snapshot.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinanceReportSnapshotPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SnapshotNotAvailable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/finance/report-requests/{requestRef}/snapshot/csv:
+    get:
+      summary: Download a completed request's stored snapshot as CSV.
+      operationId: consoleDownloadFinanceReportCsv
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route.
+      x-audit-action: finance.report.exported
+      tags: [console-finance-reports]
+      security:
+        - cookieAuth: []
+      description: >
+        The whole stored snapshot as one CSV file (D7; format in the API
+        description). Audited on every download with actor, kind, legal
+        entity, filters and row count, never with the figures. Same state
+        rule as the snapshot read.
+      parameters:
+        - $ref: "#/components/parameters/RequestRef"
+        - $ref: "#/components/parameters/LegalEntityRefQuery"
+      responses:
+        "200":
+          description: The CSV file.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            Content-Disposition:
+              $ref: "#/components/headers/ContentDispositionAttachment"
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/SnapshotNotAvailable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/finance/posting-backlog:
+    get:
+      summary: Read the live posting backlog for a legal entity and period.
+      operationId: consoleGetFinancePostingBacklog
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1659 (W10 I-2) serves this route.
+      tags: [console-finance-reports]
+      security:
+        - cookieAuth: []
+      description: >
+        Counts of the sales in the period that ERPNext figures do not yet
+        include: captured but not yet posted, held for responsibility, and
+        quarantined (D8). Computed live at call time from Backend-Core's own
+        posting state, independent of any snapshot's age; no ERPNext call.
+        Counts only, no amounts. The dates are business dates in the tenant
+        timezone, inclusive, at most 366 days apart.
+      parameters:
+        - $ref: "#/components/parameters/LegalEntityRefQuery"
+        - $ref: "#/components/parameters/FromDateQuery"
+        - $ref: "#/components/parameters/ToDateQuery"
+      responses:
+        "200":
+          description: The live backlog.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FinancePostingBacklog"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only accepted credential on this
+        surface: a machine bearer, a POS `device` token or an
+        `operatorAuthorization` envelope without a valid session cookie is
+        401. Access then needs `finance.read` for the tenant and the legal
+        entity (default deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: >
+        `no-store` on every 200: the body carries the tenant's books, so no
+        shared or browser cache keeps them.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    IdempotentReplayed:
+      description: >
+        Present and `true` on a same-`Idempotency-Key` replay. Absent on a
+        first-time call.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ContentDispositionAttachment:
+      description: >
+        `attachment` with a server-built ASCII file name (kind, period and
+        generation time; no tenant or company name).
+      required: true
+      schema:
+        type: string
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as
+        the shared `IdempotencyInterceptor` enforces. Keyed on the verified
+        actor. An identical retry replays with `Idempotent-Replayed: true`;
+        key reuse with a different body is 409 `idempotency_key_conflict`; a
+        key still being processed is 425.
+    RequestRef:
+      name: requestRef
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The server-issued `FinanceReportRequest.requestRef`.
+    LegalEntityRefQuery:
+      name: legalEntityRef
+      in: query
+      required: true
+      schema:
+        $ref: "#/components/schemas/LegalEntityRef"
+      description: >
+        The legal entity the caller reads (D9). Checked against `finance.read`
+        and, for a `requestRef`, against the legal entity the request was
+        created under; any mismatch is the non-disclosing 404.
+    PageToken:
+      name: pageToken
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+      description: >
+        The opaque `nextPageToken` of the previous page. Omit for the first
+        page. A token from another request or snapshot is 400.
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 200
+      description: Rows per page.
+    FromDateQuery:
+      name: fromDate
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+      description: First business date of the period, inclusive.
+    ToDateQuery:
+      name: toDate
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+      description: Last business date of the period, inclusive; not before `fromDate`.
+
+  schemas:
+    # -------------------------------------------------------------------
+    # Shared primitives
+    # -------------------------------------------------------------------
+    LegalEntityRef:
+      type: string
+      format: uuid
+      description: >
+        Server-issued reference of one legal entity of the tenant (D9),
+        resolved server-side to the ERPNext Company. Never a Company name.
+    Amount:
+      type: string
+      pattern: "^-?[0-9]{1,18}(\\.[0-9]{1,9})?$"
+      description: >
+        An exact-decimal amount in the company currency, as ERPNext returned
+        it (never a float, never re-rounded). Negative is allowed.
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      description: ISO 4217 code of the ERPNext Company's default currency.
+    FinanceReportKind:
+      type: string
+      enum: [trial_balance]
+      description: >
+        Closed set of report kinds. This version: `trial_balance` only. W10
+        I-6 (RT-1664) adds `profit_and_loss`, `balance_sheet` and
+        `general_ledger` additively.
+    FinanceReportStatus:
+      type: string
+      enum: [requested, claimed, pending_in_erp, completed, failed, expired]
+      description: >
+        `requested`: waiting for the Connector. `claimed`: the Connector
+        pulled it and is running the report. `pending_in_erp`: an ERPNext
+        Prepared Report is still being produced. `completed`: a snapshot is
+        stored. `failed`: see `failureCode`. `expired`: the snapshot passed
+        its retention TTL and was deleted.
+    FinanceReportFailureCode:
+      type: string
+      enum:
+        - erp_permission_denied
+        - erp_report_unavailable
+        - result_too_large
+        - unsupported_erp_version
+        - connector_offline
+        - invalid_period
+        - legal_entity_mismatch
+      description: >
+        Typed failure of a `failed` request.
+
+          * `erp_permission_denied`: the ERPNext read identity may not run
+            the report or read the Company (an ERP configuration problem for
+            the operator, not for the merchant to fix).
+          * `erp_report_unavailable`: ERPNext could not produce the report
+            (missing report, ERP error, or a Prepared Report that failed).
+          * `result_too_large`: the result is above the row cap for the kind;
+            narrow the period or filters.
+          * `unsupported_erp_version`: the site's ERPNext is not a version
+            this Connector supports for the kind.
+          * `connector_offline`: set by Backend-Core, never by the
+            Connector: the request was not settled within the claim lease.
+          * `invalid_period` (added by RT-1658): ERPNext refused the period,
+            for example a date range that is not inside one Fiscal Year of
+            the Company, or a Fiscal Year that does not exist.
+          * `legal_entity_mismatch` (added by RT-1658): the Company the
+            request resolved to is not the Connector site's Company; the
+            Connector refused it without running anything (fail closed).
+    PeriodState:
+      type: string
+      enum: [open, closed]
+      description: >
+        `closed` when ERPNext records the whole period as closed (Accounting
+        Period closed or a Period Closing Voucher); otherwise `open`.
+
+    # -------------------------------------------------------------------
+    # Legal entities
+    # -------------------------------------------------------------------
+    FinanceLegalEntityList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/FinanceLegalEntity"
+    FinanceLegalEntity:
+      type: object
+      additionalProperties: false
+      required: [legalEntityRef, displayName, currency]
+      properties:
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The legal entity's display name for the picker.
+        currency:
+          oneOf:
+            - $ref: "#/components/schemas/CurrencyCode"
+            - type: "null"
+          description: >
+            The company currency once Backend-Core knows it from a completed
+            snapshot; null before the first one.
+
+    # -------------------------------------------------------------------
+    # Create request (closed per-kind schema)
+    # -------------------------------------------------------------------
+    CreateFinanceReportRequest:
+      description: >
+        One branch per report kind, selected by `kind`. Every branch is
+        strict: an unknown key (including `company` and `tenant_id`) or an
+        unknown `kind` is 400 `validation_error`.
+      oneOf:
+        - $ref: "#/components/schemas/CreateTrialBalanceRequest"
+      discriminator:
+        propertyName: kind
+        mapping:
+          trial_balance: "#/components/schemas/CreateTrialBalanceRequest"
+    CreateTrialBalanceRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, legalEntityRef, period]
+      properties:
+        kind:
+          type: string
+          const: trial_balance
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        period:
+          $ref: "#/components/schemas/FinanceReportPeriod"
+        filters:
+          $ref: "#/components/schemas/TrialBalanceFilters"
+    FinanceReportPeriod:
+      description: >
+        Either a whole ERPNext Fiscal Year by name, or an inclusive date
+        range. For `trial_balance` (whose ERPNext filters require
+        `fiscal_year`) the Connector resolves a date range to the Fiscal
+        Year that contains `fromDate`; a range not inside one Fiscal Year
+        fails with `invalid_period`.
+      oneOf:
+        - $ref: "#/components/schemas/FiscalYearPeriod"
+        - $ref: "#/components/schemas/DateRangePeriod"
+      discriminator:
+        propertyName: basis
+        mapping:
+          fiscal_year: "#/components/schemas/FiscalYearPeriod"
+          date_range: "#/components/schemas/DateRangePeriod"
+    FiscalYearPeriod:
+      type: object
+      additionalProperties: false
+      required: [basis, fiscalYear]
+      properties:
+        basis:
+          type: string
+          const: fiscal_year
+        fiscalYear:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The ERPNext Fiscal Year name (for example "2026").
+    DateRangePeriod:
+      type: object
+      additionalProperties: false
+      required: [basis, fromDate, toDate]
+      description: Inclusive; `toDate` not before `fromDate`, at most 366 days apart.
+      properties:
+        basis:
+          type: string
+          const: date_range
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+    TrialBalanceFilters:
+      type: object
+      additionalProperties: false
+      description: >
+        The `trial_balance` filters, mapped 1:1 to the official ERPNext v16
+        Trial Balance filters. `company` and `fiscal_year` are never client
+        filters (resolved server-side and from `period`). `cost_center`,
+        `project`, `finance_book` and `presentation_currency` are not exposed
+        in this version.
+      properties:
+        storeRef:
+          type: string
+          format: uuid
+          description: >
+            Reserved (D6): maps to the official `cost_center` filter once a
+            store has an attributed ERPNext Cost Center (W10 A-3, RT-1656).
+            Until then any value is 422 `store_not_attributed`.
+        showZeroValues:
+          type: boolean
+          default: false
+          description: ERPNext `show_zero_values`.
+
+    # -------------------------------------------------------------------
+    # Request status
+    # -------------------------------------------------------------------
+    FinanceReportRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - requestRef
+        - kind
+        - legalEntityRef
+        - period
+        - filters
+        - status
+        - failureCode
+        - requestedAt
+        - updatedAt
+      properties:
+        requestRef:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/FinanceReportKind"
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        period:
+          $ref: "#/components/schemas/FinanceReportPeriod"
+        filters:
+          $ref: "#/components/schemas/TrialBalanceFilters"
+        status:
+          $ref: "#/components/schemas/FinanceReportStatus"
+        failureCode:
+          description: Set only when `status` is `failed`; null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/FinanceReportFailureCode"
+            - type: "null"
+        requestedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the snapshot was stored; null until `completed`.
+        expiresAt:
+          type: [string, "null"]
+          format: date-time
+          description: When a completed snapshot will be deleted (retention TTL); null until `completed`.
+
+    # -------------------------------------------------------------------
+    # Snapshot
+    # -------------------------------------------------------------------
+    FinanceReportSnapshotPage:
+      description: One page of a stored snapshot, one branch per kind.
+      oneOf:
+        - $ref: "#/components/schemas/TrialBalanceSnapshotPage"
+      discriminator:
+        propertyName: kind
+        mapping:
+          trial_balance: "#/components/schemas/TrialBalanceSnapshotPage"
+    TrialBalanceSnapshotPage:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - requestRef
+        - legalEntityRef
+        - period
+        - filters
+        - currency
+        - freshness
+        - erpVersion
+        - backlogAtAck
+        - totals
+        - rowCount
+        - rows
+        - nextPageToken
+      properties:
+        kind:
+          type: string
+          const: trial_balance
+        requestRef:
+          type: string
+          format: uuid
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        period:
+          $ref: "#/components/schemas/ResolvedFiscalPeriod"
+        filters:
+          $ref: "#/components/schemas/TrialBalanceFilters"
+        currency:
+          $ref: "#/components/schemas/CurrencyCode"
+        freshness:
+          $ref: "#/components/schemas/SnapshotFreshness"
+        erpVersion:
+          $ref: "#/components/schemas/ErpVersion"
+        backlogAtAck:
+          $ref: "#/components/schemas/PostingBacklogCounts"
+        totals:
+          $ref: "#/components/schemas/TrialBalanceTotals"
+        rowCount:
+          type: integer
+          minimum: 0
+          description: Rows in the whole snapshot (all pages).
+        rows:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/TrialBalanceRow"
+        nextPageToken:
+          type: [string, "null"]
+          description: Opaque token for the next page; null on the last page.
+    ResolvedFiscalPeriod:
+      type: object
+      additionalProperties: false
+      required: [fiscalYear, fromDate, toDate]
+      description: The period ERPNext actually reported on.
+      properties:
+        fiscalYear:
+          type: string
+          minLength: 1
+          maxLength: 140
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+    SnapshotFreshness:
+      type: object
+      additionalProperties: false
+      required: [generatedAt, periodState, staleAfter, preparedReport]
+      description: D8 freshness facts. The Console shows `generatedAt` always.
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+          description: >
+            When ERPNext produced the data. For a Prepared Report, its
+            completion time, never the request time.
+        periodState:
+          $ref: "#/components/schemas/PeriodState"
+        staleAfter:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            `generatedAt` + 15 minutes for an `open` period; null for a
+            `closed` period, which is never stale.
+        preparedReport:
+          type: boolean
+          description: True when the data came from an ERPNext Prepared Report.
+    ErpVersion:
+      type: object
+      additionalProperties: false
+      required: [erpnext, frappe]
+      properties:
+        erpnext:
+          type: string
+          minLength: 1
+          maxLength: 40
+        frappe:
+          type: string
+          minLength: 1
+          maxLength: 40
+    PostingBacklogCounts:
+      type: object
+      additionalProperties: false
+      required: [unpostedSales, heldSales, quarantinedSales, measuredAt]
+      description: >
+        Sales in the period that ERPNext figures exclude, measured by
+        Backend-Core. Counts only.
+      properties:
+        unpostedSales:
+          type: integer
+          minimum: 0
+          description: Captured but not yet posted to ERPNext.
+        heldSales:
+          type: integer
+          minimum: 0
+          description: Held for responsibility.
+        quarantinedSales:
+          type: integer
+          minimum: 0
+          description: Quarantined.
+        measuredAt:
+          type: string
+          format: date-time
+          description: Backend-Core server clock when the counts were taken.
+    TrialBalanceRow:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - accountName
+        - accountNumber
+        - parentAccount
+        - indent
+        - isGroup
+        - openingDebit
+        - openingCredit
+        - debit
+        - credit
+        - closingDebit
+        - closingCredit
+      description: >
+        One ERPNext Trial Balance row, in ERPNext order. Group rows carry
+        ERPNext's own group sums. Backend-Core never re-totals.
+      properties:
+        account:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The ERPNext Account name (its key).
+        accountName:
+          type: string
+          minLength: 1
+          maxLength: 140
+        accountNumber:
+          type: [string, "null"]
+          maxLength: 140
+        parentAccount:
+          type: [string, "null"]
+          maxLength: 140
+        indent:
+          type: integer
+          minimum: 0
+          maximum: 20
+        isGroup:
+          type: boolean
+        openingDebit:
+          $ref: "#/components/schemas/Amount"
+        openingCredit:
+          $ref: "#/components/schemas/Amount"
+        debit:
+          $ref: "#/components/schemas/Amount"
+        credit:
+          $ref: "#/components/schemas/Amount"
+        closingDebit:
+          $ref: "#/components/schemas/Amount"
+        closingCredit:
+          $ref: "#/components/schemas/Amount"
+    TrialBalanceTotals:
+      type: object
+      additionalProperties: false
+      required: [openingDebit, openingCredit, debit, credit, closingDebit, closingCredit]
+      description: ERPNext's own total row, never recomputed.
+      properties:
+        openingDebit:
+          $ref: "#/components/schemas/Amount"
+        openingCredit:
+          $ref: "#/components/schemas/Amount"
+        debit:
+          $ref: "#/components/schemas/Amount"
+        credit:
+          $ref: "#/components/schemas/Amount"
+        closingDebit:
+          $ref: "#/components/schemas/Amount"
+        closingCredit:
+          $ref: "#/components/schemas/Amount"
+
+    # -------------------------------------------------------------------
+    # Live backlog
+    # -------------------------------------------------------------------
+    FinancePostingBacklog:
+      type: object
+      additionalProperties: false
+      required: [legalEntityRef, fromDate, toDate, counts]
+      properties:
+        legalEntityRef:
+          $ref: "#/components/schemas/LegalEntityRef"
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        counts:
+          $ref: "#/components/schemas/PostingBacklogCounts"
+
+    # -------------------------------------------------------------------
+    # Errors
+    # -------------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Refusals for another tenant, another legal
+        entity, an unknown ref or a missing `finance.read` are
+        non-disclosing (§II, §XII) and never name the cause.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: >
+                Stable machine-readable error code. On this surface:
+                validation_error | origin_rejected | not_found |
+                idempotency_key_conflict | idempotency_key_required |
+                idempotency_key_malformed | store_not_attributed |
+                snapshot_not_available | rate_limited | system_failure
+                (plus the generic 401 refusal).
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id; the cause is recorded server-side.
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      description: The shared `IdempotencyInterceptor`'s 425 body.
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): an unknown `kind`, an unknown key in the body
+        or in `filters` (including `company` and `tenant_id`), a missing
+        required field, a malformed `legalEntityRef` or `requestRef`, a date
+        that is not a calendar date, `toDate` before `fromDate` or more than
+        366 days after it, a `pageSize` outside 1..500 or a foreign
+        `pageToken`. Also the `IdempotencyInterceptor`'s
+        `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
+        written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a
+        non-cookie credential without a valid session cookie.
+        Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: >
+        403 `origin_rejected` (RT-430): a cookie-authenticated POST whose
+        `Origin` is missing or not allowed. The only 403 on this surface.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing and identical for: a caller without
+        `finance.read` for the tenant and legal entity (every role except
+        the tenant owner in wave 1, and a session platform admin); a
+        `legalEntityRef` that is unknown, of another tenant, or not the one
+        the request was created under; an unknown `requestRef` or one of
+        another tenant. Decided before any read or write.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: >
+        409 `idempotency_key_conflict`: the same `Idempotency-Key` with a
+        different body. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: a request with the same
+        `Idempotency-Key` is still being processed. Retry after
+        `Retry-After` seconds with the same key and body.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    StoreNotAttributed:
+      description: >
+        422 `store_not_attributed` (D6): `filters.storeRef` was given, but the
+        store has no attributed ERPNext Cost Center. In this version every
+        store is unattributed (W10 A-3, RT-1656), so any `storeRef` gets
+        this. A `storeRef` the caller may not see gets the same 422, so it
+        does not disclose whether the store exists. Nothing is written; the
+        request is never widened to company-wide figures.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SnapshotNotAvailable:
+      description: >
+        409 `snapshot_not_available`: the request is not `completed` (still
+        running, failed, or expired). Read the request for its status.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: >
+        system_failure (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`. A 429 is not a 401: it never means the session ended.
+        The console limit is server-configured and may not be enforced, so a
+        client must handle a 429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
