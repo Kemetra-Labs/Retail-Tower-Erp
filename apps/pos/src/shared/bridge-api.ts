@@ -4,6 +4,7 @@ import type { LogRecord } from './log-record.js';
 import type { AppConfig } from './app-config.js';
 import type { RendererErrorReport } from './renderer-error-report.js';
 import type { AvailabilityBridgeAPI } from './availability/types.js';
+import type { TrackedLinesBridgeAPI } from './tracked-lines/types.js';
 import type { ReturnsBridgeAPI } from './returns/types.js';
 import type { ShiftCashupBridgeAPI } from './shift-cashup/types.js';
 import type { ManagerApprovalBridgeAPI } from './operator/manager-approval.js';
@@ -253,6 +254,11 @@ export interface PreloadBridgeAPI {
    * Band and freshness only; never a number, never a stock write. Session-gated main-side.
    */
   availability?: AvailabilityBridgeAPI;
+  /**
+   * RT-454 S3 (`pos-sales/tracked-lines.yaml`): `trackedLines.*` (status / lots / validate). Behind the
+   * tracked-selling gate and the operator session in main; the credential never crosses the bridge.
+   */
+  trackedLines?: TrackedLinesBridgeAPI;
 
   /**
    * 011-sale-sync-capture-up: READ-ONLY sale-sync status namespace. A single
