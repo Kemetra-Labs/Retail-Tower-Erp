@@ -6,7 +6,7 @@
  *   - posting off: a return writes its lines at the receipt line's cost, one outbound `purchase_return` movement per line
  *     with a `not_posted` effect, raises the receipt line's returned quantity, carries the billing invoice, is audited;
  *   - nothing is written for a 4xx: more than what is left to return (422 `return_exceeds_received`), a line named twice
- *     (400), a line of another receipt (404), a receipt of another store (404);
+ *     (400), a line of another receipt (404), a receipt of another store (404), an inactive supplier (422);
  *   - posting on: a pending receipt is 422 `receipt_not_posted`; once posted, the `purchase_return` intent
  *     (`supplier_return:<id>`) carries the hash of the body rebuilt from the frozen rows and the effects are linked;
  *   - the store's list pages newest first.
@@ -211,7 +211,7 @@ describe('RT-1691 supplier returns — posting off', () => {
     expect(await n(`SELECT count(*) FROM audit_events WHERE action = 'purchasing.supplier_return.recorded' AND target_id = $1`, [body['returnId']])).toBe(1);
   });
 
-  it('writes nothing for a 4xx (too much, twice, another receipt, another store)', async () => {
+  it('writes nothing for a 4xx (too much, twice, another receipt, another store, an inactive supplier)', async () => {
     if (skipped()) return;
     const supplierId = await newSupplier();
     const receiptId = await newReceipt(supplierId);
@@ -229,6 +229,12 @@ describe('RT-1691 supplier returns — posting off', () => {
     for (const [store, input, status, code] of cases) {
       expect(await errorOf(returns().createReturn(callerA(), store, input))).toEqual({ status, code });
     }
+    await admin.query(`UPDATE suppliers SET active = false WHERE id = $1`, [supplierId]);
+    expect(await errorOf(returns().createReturn(callerA(), STORE_A_X, ret(receiptId, [{ receiptLineRef: lineRef, quantity: '0.1' }])))).toEqual({
+      status: 422,
+      code: 'supplier_inactive',
+    });
+    await admin.query(`UPDATE suppliers SET active = true WHERE id = $1`, [supplierId]);
     expect(await n(DOC_COUNTS)).toBe(before);
     await returns().createReturn(callerA(), STORE_A_X, ret(receiptId, [{ receiptLineRef: lineRef, quantity: '0.5' }]));
   });

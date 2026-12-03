@@ -190,18 +190,18 @@ export abstract class PurchasingBase {
     };
   }
 
-  /** A tenant-wide list page: the role check, then `fetch` asked for one row more than the page. */
+  /** A list page: the role check, then `fetch` asked for one row more than the page, with the caller's store scope. */
   protected listPage<R>(
     caller: PurchasingCaller,
     pageSize: number | null,
-    fetch: (client: PoolClient, limit: number) => Promise<R[]>,
+    fetch: (client: PoolClient, limit: number, scope: StoreScope) => Promise<R[]>,
     bodies: (client: PoolClient, page: readonly R[]) => Promise<Body[]>,
     token: (last: R) => Record<string, unknown>,
   ): Promise<Body> {
     const limit = pageSize ?? DEFAULT_PAGE_SIZE;
     return this.run(caller, async (client) => {
-      await this.access(client, caller);
-      const rows = await fetch(client, limit + 1);
+      const { scope } = await this.access(client, caller);
+      const rows = await fetch(client, limit + 1, scope);
       return this.keysetPage(rows, limit, (page) => bodies(client, page), token);
     });
   }

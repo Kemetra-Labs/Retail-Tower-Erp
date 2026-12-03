@@ -30,7 +30,7 @@ import {
 } from './purchasing.base';
 import { CURRENCY_SCALE, QUANTITY_SCALE, COST_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
 import { returnBody } from './purchasing.projection';
-import { isFutureBusinessDate, loadReceiptLines, lockReceipts, postingEnabled, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
+import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, postingEnabled, type ReceiptLineRow, type ReceiptRow } from './purchasing.store';
 import {
   freezeReturnWarehouse,
   insertReturn,
@@ -95,8 +95,8 @@ export class SupplierReturnService extends PurchasingBase {
     return this.listPage(
       caller,
       query.pageSize,
-      async (client, limit) => {
-        await this.liveStore(client, caller, store);
+      async (client, limit, scope) => {
+        await this.liveStore(client, caller, store, scope);
         return listReturns(client, { storeId: store, after: after && { recordedAt: after.k, id: after.id }, limit });
       },
       (client, page) => this.bodies(client, page),
@@ -111,6 +111,8 @@ export class SupplierReturnService extends PurchasingBase {
       const timezone = await this.liveStore(client, caller, store);
       const [receipt] = await lockReceipts(client, [input.receiptId.toLowerCase()]);
       if (receipt === undefined || receipt.store_id !== store) throw notFound();
+      const supplier = await loadSupplier(client, receipt.supplier_id);
+      if (supplier === null || !supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) throw invalid('businessDate must not be in the future.');
       const on = await postingEnabled(client, caller.tenantId);
       const states = await this.postingStates(client, [receipt.posting_status_id]);
