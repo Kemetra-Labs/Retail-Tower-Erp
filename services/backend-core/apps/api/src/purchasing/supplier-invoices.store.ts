@@ -1,5 +1,5 @@
 /**
- * RT-1691 (W10 I-10b): the SQL of supplier invoices and supplier payments (migration 0152), on the caller's client and
+ * RT-1691 (W10 I-10b): the SQL of supplier invoices and supplier payments (migration 0154), on the caller's client and
  * tenant context. Nothing here opens a transaction; RLS scopes every statement to the caller's tenant.
  */
 import type { PoolClient } from 'pg';

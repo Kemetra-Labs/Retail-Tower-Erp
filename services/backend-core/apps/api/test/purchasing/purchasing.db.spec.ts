@@ -1,6 +1,6 @@
 /**
- * RT-1691 (W10 I-10b) — `PurchasingService` against real Postgres (Testcontainers, every migration including 0152 and
- * 0153, the NOBYPASSRLS `app_test` pool, so the FORCE RLS policies decide). Seeds the T340 catalog isolation fixture
+ * RT-1691 (W10 I-10b) — `PurchasingService` against real Postgres (Testcontainers, every migration including 0154 and
+ * 0155, the NOBYPASSRLS `app_test` pool, so the FORCE RLS policies decide). Seeds the T340 catalog isolation fixture
  * (two tenants x two stores, an active and a retired product each).
  *
  * What this proves:

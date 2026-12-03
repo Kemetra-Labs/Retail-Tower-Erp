@@ -60,7 +60,7 @@ export async function purchaseStoreWarehouseRef(client: Queryable, storeId: stri
 
 /**
  * Insert one purchase posting intent as a `pending` row whose `externalId` is the document's provenance key
- * (`goods_receipt:<id>`, ...). `ON CONFLICT DO NOTHING` on the unique purchase key (migration 0153): a replay returns the
+ * (`goods_receipt:<id>`, ...). `ON CONFLICT DO NOTHING` on the unique purchase key (migration 0155): a replay returns the
  * existing row with `fresh = false` and writes nothing.
  */
 export async function insertPurchasePosting(

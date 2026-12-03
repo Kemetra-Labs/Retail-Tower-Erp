@@ -658,7 +658,7 @@ A script without the marker, such as the owner-gated
   and needs no maintenance window; its foreign keys run under `lock_timeout`
   2s. Its down migration refuses while any event exists.
 
-- **Migrations `0152_purchasing` and `0153_purchase_posting_unique_idx` (RT-1691).** Run
+- **Migrations `0154_purchasing` and `0155_purchase_posting_unique_idx` (RT-1691).** Run
   [`sql/purchasing-domain-grants.sql`](sql/purchasing-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of
   [`deploy/README.md`](../../deploy/README.md#deploy), with the same
@@ -672,12 +672,12 @@ A script without the marker, such as the owner-gated
   frozen ERP references and the posting link). Never grant `DELETE` or
   `TRUNCATE`. Without the grants the API refuses to boot
   (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no privilege on
-  these tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0152 creates ten empty tables
+  these tables (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0154 creates ten empty tables
   and swaps CHECK constraints on `erpnext_posting_status` and
   `stock_movements` (added `NOT VALID` under `lock_timeout` 5s, then validated
   in a second transaction under `SHARE UPDATE EXCLUSIVE`); it needs no
-  maintenance window. 0153 builds one partial unique index `CONCURRENTLY`. The
-  down migration of 0152 refuses while any supplier, purchase posting row or
+  maintenance window. 0155 builds one partial unique index `CONCURRENTLY`. The
+  down migration of 0154 refuses while any supplier, purchase posting row or
   purchase stock movement exists.
 
 - **Migration `0070_shift_forced_closes` (RT-742).** Run

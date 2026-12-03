@@ -1,5 +1,5 @@
 /**
- * RT-1691 (0152): the purchasing domain (W10 I-10b). Documents are append-only facts, but their derived columns change
+ * RT-1691 (0154): the purchasing domain (W10 I-10b). Documents are append-only facts, but their derived columns change
  * after the insert (a receipt's billing link, a line's returned quantity, an invoice's paid amount, and the frozen ERP
  * references and posting link written when the posting intent is created), so every table except the payment
  * allocations holds SELECT, INSERT and UPDATE. Never DELETE or TRUNCATE (TRUNCATE is not subject to row security). The

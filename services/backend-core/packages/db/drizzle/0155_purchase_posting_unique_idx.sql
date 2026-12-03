@@ -1,4 +1,4 @@
--- 0153_purchase_posting_unique_idx — Jira RT-1691 (follows 0152): the unique key of a purchase work item,
+-- 0155_purchase_posting_unique_idx — Jira RT-1691 (follows 0154): the unique key of a purchase work item,
 -- UNIQUE (tenant, external_id) over the four purchase kinds. `external_id` is the document-level provenance key
 -- (`goods_receipt:<receiptId>`, `supplier_invoice:<invoiceId>`, `supplier_payment:<paymentId>` or
 -- `supplier_return:<returnId>`, posting-feed.yaml 1.18.0-draft), so this is the database backstop of replay-safe

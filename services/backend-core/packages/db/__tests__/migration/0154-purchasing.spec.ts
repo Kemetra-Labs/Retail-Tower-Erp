@@ -1,13 +1,13 @@
 /**
- * RT-1691: `0152_purchasing` + `0153_purchase_posting_unique_idx` migration test.
+ * RT-1691: `0154_purchasing` + `0155_purchase_posting_unique_idx` migration test.
  *
- * Validates `packages/db/drizzle/0152_purchasing.sql` (+ `.down.sql`) and `0153_purchase_posting_unique_idx.sql`
+ * Validates `packages/db/drizzle/0154_purchasing.sql` (+ `.down.sql`) and `0155_purchase_posting_unique_idx.sql`
  * (+ `.down.sql`) on a real PostgreSQL (Testcontainers), applied on top of every earlier migration with tenants,
  * stores, a user, products and an existing transfer posting row already present (the UPGRADE path):
  *   - the ten purchasing tables are FORCE RLS with exactly SELECT, INSERT and UPDATE policies (no DELETE);
  *   - the key CHECKs, same-tenant foreign keys and unique indexes;
  *   - erpnext_posting_status accepts the four purchase kinds, a null store only for an invoice or a payment, and one
- *     purchase row per (tenant, external_id) (0153); existing rows still validate;
+ *     purchase row per (tenant, external_id) (0155); existing rows still validate;
  *   - stock_movements accepts the two Retail purchase event types and refuses them with the ERP origin;
  *   - RLS as the NOBYPASSRLS app role: own tenant only, an empty GUC sees nothing (no 22P02), no delete;
  *   - a NOSUPERUSER owner under FORCE RLS with the GUC pre-set to '' reads without a cast error;
@@ -26,11 +26,11 @@ import { applyMigrationsBefore, asApp, asMigrationOwner, errorCode } from "../_h
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0152_purchasing.sql";
+const UP_NAME = "0154_purchasing.sql";
 const UP_PATH = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0152_purchasing.down.sql");
-const IDX_UP_PATH = resolve(DRIZZLE_DIR, "0153_purchase_posting_unique_idx.sql");
-const IDX_DOWN_PATH = resolve(DRIZZLE_DIR, "0153_purchase_posting_unique_idx.down.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0154_purchasing.down.sql");
+const IDX_UP_PATH = resolve(DRIZZLE_DIR, "0155_purchase_posting_unique_idx.sql");
+const IDX_DOWN_PATH = resolve(DRIZZLE_DIR, "0155_purchase_posting_unique_idx.down.sql");
 
 const id = (n: string): string => `16910000-0000-7000-8000-0000000${n}`;
 const TENANT_A = id("0a001");
@@ -94,7 +94,7 @@ async function seedBefore(pgEnv: PgTestEnv): Promise<void> {
      VALUES ($1, $3, 'Product A', 'standard', $5, $5), ($2, $4, 'Product B', 'standard', $5, $5)`,
     [PRODUCT_A, PRODUCT_B, TENANT_A, TENANT_B, ACTOR],
   );
-  // An existing (pre-0152) transfer leg: the new constraints must validate over it.
+  // An existing (pre-0154) transfer leg: the new constraints must validate over it.
   await a.query(
     `INSERT INTO erpnext_posting_status
        (id, tenant_id, store_id, kind, source_ref_id, source_system, external_id, payload_hash, status)
@@ -207,7 +207,7 @@ beforeAll(async () => {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
       // eslint-disable-next-line no-console
-      console.warn(`\n[0152-purchasing.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
+      console.warn(`\n[0154-purchasing.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
       return;
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
@@ -218,7 +218,7 @@ beforeAll(async () => {
   idxDownSql = readFileSync(IDX_DOWN_PATH, "utf8");
   await env.admin.query(upSql);
   await env.admin.query(idxUpSql);
-  // Re-grant AFTER 0152: ensureAppRole's GRANT ON ALL TABLES only covers tables that exist at grant time.
+  // Re-grant AFTER 0154: ensureAppRole's GRANT ON ALL TABLES only covers tables that exist at grant time.
   await ensureAppRole(env);
 }, 240_000);
 
@@ -231,18 +231,18 @@ afterEach(async () => {
   await cleanup();
 });
 
-describe("0152: files exist", () => {
-  it("up + down migration files are present for 0152 and 0153", () => {
+describe("0154: files exist", () => {
+  it("up + down migration files are present for 0154 and 0155", () => {
     for (const p of [UP_PATH, DOWN_PATH, IDX_UP_PATH, IDX_DOWN_PATH]) expect(existsSync(p)).toBe(true);
   });
 
-  it("0153 up and down are each one CONCURRENTLY statement (the runner wraps a multi-statement file)", () => {
+  it("0155 up and down are each one CONCURRENTLY statement (the runner wraps a multi-statement file)", () => {
     expectSingleConcurrentStatement(IDX_UP_PATH);
     expectSingleConcurrentStatement(IDX_DOWN_PATH);
   });
 });
 
-describe("0152: tables and policies", () => {
+describe("0154: tables and policies", () => {
   it("every table is RLS enabled + forced with exactly SELECT, INSERT and UPDATE policies", async () => {
     if (skip()) return;
     const a = guard().admin;
@@ -254,7 +254,7 @@ describe("0152: tables and policies", () => {
     }
   });
 
-  it("the constraints added NOT VALID are validated, and the 0153 index is valid", async () => {
+  it("the constraints added NOT VALID are validated, and the 0155 index is valid", async () => {
     if (skip()) return;
     const a = guard().admin;
     const r = await a.query<{ conname: string; convalidated: boolean }>(
@@ -273,7 +273,7 @@ describe("0152: tables and policies", () => {
   });
 });
 
-describe("0152: constraints", () => {
+describe("0154: constraints", () => {
   it("suppliers: trimmed name, 9-digit tax id, one active supplier per name (case-insensitive)", async () => {
     if (skip()) return;
     const a = guard().admin;
@@ -362,7 +362,7 @@ describe("0152: constraints", () => {
   });
 });
 
-describe("0152/0153: erpnext_posting_status and stock_movements", () => {
+describe("0154/0155: erpnext_posting_status and stock_movements", () => {
   it("accepts the four purchase kinds; only an invoice or a payment may lack a store (23514)", async () => {
     if (skip()) return;
     await insertPosting({ kind: "purchase_receipt" });
@@ -375,7 +375,7 @@ describe("0152/0153: erpnext_posting_status and stock_movements", () => {
     await expectCode(insertPosting({ kind: "purchase_order" }), "23514");
   });
 
-  it("one purchase posting row per tenant and external id (0153, 23505); another tenant may reuse it", async () => {
+  it("one purchase posting row per tenant and external id (0155, 23505); another tenant may reuse it", async () => {
     if (skip()) return;
     const external = `goods_receipt:${nextId()}`;
     await insertPosting({ external });
@@ -393,7 +393,7 @@ describe("0152/0153: erpnext_posting_status and stock_movements", () => {
   });
 });
 
-describe("0152: tenant isolation under FORCE RLS as the app role", () => {
+describe("0154: tenant isolation under FORCE RLS as the app role", () => {
   it("reads only the own tenant; an unset or empty GUC reads nothing (no 22P02)", async () => {
     if (skip()) return;
     await seedReceipt(TENANT_A, STORE_A, PRODUCT_A);
@@ -422,15 +422,15 @@ describe("0152: tenant isolation under FORCE RLS as the app role", () => {
   });
 });
 
-describe("0152: down and up again", () => {
+describe("0154: down and up again", () => {
   it("reads as a NOSUPERUSER owner under FORCE RLS with the GUC pre-set to ''", async () => {
     if (skip()) return;
     const e = guard();
-    await asMigrationOwner(e, { role: "mig_owner_0152", tables: [...TABLES], functions: [] }, async () => {
+    await asMigrationOwner(e, { role: "mig_owner_0154", tables: [...TABLES], functions: [] }, async () => {
       const client = await e.admin.connect();
       try {
         await client.query("BEGIN");
-        await client.query("SET LOCAL ROLE mig_owner_0152");
+        await client.query("SET LOCAL ROLE mig_owner_0154");
         await client.query("SELECT set_config('app.current_tenant', '', true)");
         for (const t of TABLES) {
           const r = await client.query(`SELECT count(*)::int AS n FROM ${t}`);

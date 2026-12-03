@@ -1,7 +1,7 @@
--- Domain-role grants for the purchasing domain (RT-1691, W10 I-10b, migration 0152).
+-- Domain-role grants for the purchasing domain (RT-1691, W10 I-10b, migration 0154).
 -- See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0152 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0154 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on these tables). This file holds NO credential. Give psql
 -- the connection through libpq environment variables

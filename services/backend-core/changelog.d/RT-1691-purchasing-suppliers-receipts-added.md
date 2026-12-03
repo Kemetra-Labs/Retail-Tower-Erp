@@ -1,10 +1,10 @@
 ### Added
 - RT-1691 `[GATED: migration, OpenAPI]` (W10 I-10b, owner decision on RT-1686, Mediate): the
-  first purchasing slice. Migration `0152_purchasing` adds the ten FORCE RLS purchasing tables
+  first purchasing slice. Migration `0154_purchasing` adds the ten FORCE RLS purchasing tables
   (suppliers, goods receipts, supplier invoices, supplier payments, returns to a supplier, the
   per-tenant purchase posting switch), the four purchase posting kinds on
   `erpnext_posting_status` (a null store only for an invoice or a payment) and the
-  `purchase_receipt` / `purchase_return` stock event types; `0153` adds the unique purchase
+  `purchase_receipt` / `purchase_return` stock event types; `0155` adds the unique purchase
   posting key (`CREATE INDEX CONCURRENTLY`). Run
   `docs/operations/sql/purchasing-domain-grants.sql` in deploy step 2. The Console now serves
   the supplier operations (list, read, create, edit with the optimistic version, one active
