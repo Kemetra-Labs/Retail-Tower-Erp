@@ -104,7 +104,9 @@ describe(`${MOX_GOLD_VERSION}: the Manager Ops sync doctor`, () => {
       expect(r.rig.recorded.reserves.length > 0).toBe(testCase.reserves);
       const settled = r.rig.recorded.settlements.map((s) => s.outcome);
       if (testCase.gold.http === 200 && testCase.gold.kind === "answer") expect(settled).toEqual(["ok"]);
-      else expect(settled.filter((o) => o === "ok")).toEqual([]);
+      // A reservation that did not end in an answer is settled exactly once, and never as a charge.
+      else if (testCase.reserves) expect(settled.length === 1 && settled[0] !== "ok").toBe(true);
+      else expect(settled).toEqual([]);
       // Exactly one audit event per answer, none otherwise.
       expect(r.rig.recorded.audits).toHaveLength(answerOf(r) === null ? 0 : 1);
     });
@@ -209,5 +211,24 @@ describe(`${MOX_GOLD_VERSION}: the Manager Ops sync doctor`, () => {
     expect(answer.sources).toEqual([]);
     expect(answer.notices).toEqual(expect.arrayContaining(["current_state_only", "read_time_not_source_asof"]));
     expect(cells(answer).filter((c) => c.ref.endsWith(".completeness")).map((c) => c.value)).toEqual(["read_time_only", "read_time_only", "read_time_only", "page_only"]);
+  });
+
+  it.each([
+    [2, false],
+    [256, false],
+    [257, true],
+    [300, true],
+  ])("OPS-04 shows at most the first 256 timeline entries; %i entries -> page_truncated %s", async (count, truncated) => {
+    const rig = await buildRig({ ...MOX_CASES[9]!, id: 98, world: { timelineEntries: count } });
+    const res = await rig.post(MOX_CASES[9]!.body);
+    await rig.close();
+    expect(res.status).toBe(200);
+    expect(validateOpsResponse(res.body).errors).toBe("");
+    const answer = res.body as ManagerOpsAnswer;
+    const timeline = answer.blocks.find((b) => b.type === "table" && b.columns.join() === "at,event");
+    expect(timeline?.type === "table" ? timeline.rows.length : -1).toBe(Math.min(count, 256));
+    expect(answer.notices.includes("page_truncated")).toBe(truncated);
+    // The pack holds only what is shown: no fact past the bound.
+    expect(rig.recorded.packs[0]!.items.some((item) => item.ref.includes("entries[256]"))).toBe(false);
   });
 });

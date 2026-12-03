@@ -10,7 +10,8 @@
  *                    -> consoleGetSaleAuditTimeline -> the posting backlog walk, only when
  *                    `erpPosting.sale = failed` (at most 10 pages of 200, matched on kind `sale_post`,
  *                    sourceSystem and externalId)
- *   OPS-04           consoleGetSaleSyncStatus -> consoleGetSaleAuditTimeline
+ *   OPS-04           consoleGetSaleSyncStatus -> consoleGetSaleAuditTimeline (the first
+ *                    `MOX_TIMELINE_MAX_ENTRIES` entries; more is the `page_truncated` notice)
  *   OPS-05           consoleListQuarantinedSales: state `open` (v1), the first page of at most 200
  *   OPS-06           no read: the completeness of the previous answer's reads, from the read catalogue
  *
@@ -43,6 +44,7 @@ import {
   MOX_BACKLOG_WALK_CAP,
   MOX_FEATURE_ID,
   MOX_QUARANTINE_PAGE_SIZE,
+  MOX_TIMELINE_MAX_ENTRIES,
   type MoxDecline,
   type MoxGap,
   type MoxNotice,
@@ -235,13 +237,15 @@ export class ManagerOpsEvidenceBuilder implements AiEvidencePackBuilder {
 
     const timeline: SaleAuditTimelineBody = await this.saleSync.getSaleAuditTimeline(scoped, saleRef);
     built.sources.push({ ns: "sat", asOf: null, readAt: this.now(), httpStatus: 200 });
-    timeline.entries.forEach((entry, i) => {
+    // Bounded: only the first entries enter the pack (OPS-04 shows them all; OPS-03 shows none).
+    timeline.entries.slice(0, MOX_TIMELINE_MAX_ENTRIES).forEach((entry, i) => {
       put("sat", `entries[${i}].at`, { value: entry.at, unit: "time" });
       put("sat", `entries[${i}].event`, { value: entry.event, unit: "state", enum: "timeline_event" });
     });
 
     if (!posting) {
       built.gaps.push("timeline_no_erp_events");
+      if (timeline.entries.length > MOX_TIMELINE_MAX_ENTRIES) built.notices.push("page_truncated");
       return;
     }
     const backlog = erp?.sale === "failed" ? await this.walkBacklog(status, scoped, built, subject) : "not_walked";

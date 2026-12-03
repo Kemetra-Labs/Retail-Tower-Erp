@@ -21,6 +21,9 @@ describe("mox diagnosis (E1 boundary vocabulary)", () => {
     ["posted without ref", { syncStatus: "synced", erpPosting: erp("posted", null), backlog: "not_walked" }, "undetermined", "B1", [], ["posting_not_proven"], false],
     ["posted, reversal unknown", { syncStatus: "synced", erpPosting: erp("posted", "SINV-1", "unknown"), backlog: "not_walked" }, "undetermined", "C4", ["state_unknown"], [], true],
     ["pending", { syncStatus: "synced", erpPosting: erp("pending"), backlog: "not_walked" }, "none_failed", "B2", ["posting_pending"], [], false],
+    ["pending, reversal pending", { syncStatus: "synced", erpPosting: erp("pending", null, "pending"), backlog: "not_walked" }, "none_failed", "B2", ["posting_pending"], [], false],
+    ["pending, reversal unknown", { syncStatus: "synced", erpPosting: erp("pending", null, "unknown"), backlog: "not_walked" }, "undetermined", "C4", ["state_unknown"], [], false],
+    ["pending, future reversal value", { syncStatus: "synced", erpPosting: erp("pending", null, "queued_v2"), backlog: "not_walked" }, "undetermined", "C4", ["state_unknown"], [], false],
     ["unknown", { syncStatus: "synced", erpPosting: erp("unknown"), backlog: "not_walked" }, "undetermined", "B7", ["state_unknown"], ["posting_not_proven"], false],
     ["future ERP value", { syncStatus: "synced", erpPosting: erp("queued_v2"), backlog: "not_walked" }, "undetermined", "B7", ["state_unknown"], ["posting_not_proven"], false],
   ])("%s", (_label, input, boundary, rule, notices, declined, postedProven) => {

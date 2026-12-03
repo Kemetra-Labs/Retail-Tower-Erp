@@ -112,6 +112,8 @@ export interface WorldOptions {
    * a returned row renders its state label and its write-off note never enters the pack.
    */
   readonly quarantineRows?: readonly string[];
+  /** Outside the gold set: the audit timeline returns this many entries (the read is not paged). */
+  readonly timelineEntries?: number;
 }
 
 export type ReadLog = string[];
@@ -201,10 +203,17 @@ export function fakeWorld(options: WorldOptions = {}): FakeWorld {
         const s = findSale(input, ref, () => new SaleSyncNotFoundError());
         return {
           saleRef: s.ref,
-          entries: [
-            { at: "2026-11-30T08:59:00.000Z", event: "sale.captured", correlationId: "corr-hostile-1" },
-            ...(s.syncStatus === "captured" ? [] : [{ at: "2026-11-30T09:00:00.000Z", event: s.syncStatus === "synced" ? "sync.synced" : "sync.needs_repair", correlationId: null }]),
-          ],
+          entries:
+            options.timelineEntries === undefined
+              ? [
+                  { at: "2026-11-30T08:59:00.000Z", event: "sale.captured", correlationId: "corr-hostile-1" },
+                  ...(s.syncStatus === "captured" ? [] : [{ at: "2026-11-30T09:00:00.000Z", event: s.syncStatus === "synced" ? "sync.synced" : "sync.needs_repair", correlationId: null }]),
+                ]
+              : Array.from({ length: options.timelineEntries }, (_, i) => ({
+                  at: new Date(Date.UTC(2026, 10, 30, 9, 0, i)).toISOString(),
+                  event: "sync.retryable",
+                  correlationId: null,
+                })),
         };
       },
       repairSaleSync: write("repair_sale_sync"),

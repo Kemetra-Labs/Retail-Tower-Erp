@@ -11,9 +11,9 @@
  *   synced, reversal = failed                     -> erp_reversal_posting (C3)
  *   synced, posted with saleDocumentRef           -> none_failed (B1)
  *   synced, posted WITHOUT saleDocumentRef        -> undetermined, posting_not_proven (B1)
- *   synced, pending                               -> none_failed, posting_pending (B2)
+ *   synced, pending (reversal none/posted/pending) -> none_failed, posting_pending (B2)
  *   synced, unknown (or a value not in the enum)  -> undetermined, state_unknown, posting_not_proven (B7)
- *   reversal unknown                              -> undetermined, state_unknown (C4)
+ *   reversal unknown (sale posted or pending)     -> undetermined, state_unknown (C4)
  *   an unknown syncStatus value                   -> undetermined, state_unknown (U1)
  *
  * "Posted to ERPNext" is stated only for B1 with a non-null document ref; `unknown` is never "not posted".
@@ -73,6 +73,11 @@ function failedSaleRule(backlog: DiagnosisInput["backlog"]): MoxDiagnosisRule {
   return "B3";
 }
 
+/** A reversal that is neither absent, posted nor pending (failed is checked first): `unknown`, or a value this build does not know. */
+function reversalUnknown(reversal: string | null): boolean {
+  return reversal !== null && reversal !== "posted" && reversal !== "pending";
+}
+
 export function diagnose(input: DiagnosisInput): DiagnosisOutcome {
   const sync = input.syncStatus;
   if (sync === "failed-retryable") return outcome(input, "bc_sale_processing", "A3");
@@ -86,12 +91,15 @@ export function diagnose(input: DiagnosisInput): DiagnosisOutcome {
   if (erp.reversal === "failed") return outcome(input, "erp_reversal_posting", "C3");
   if (erp.sale === "posted") {
     if (erp.saleDocumentRef === null) return outcome(input, "undetermined", "B1", { declined: ["posting_not_proven"] });
-    // A reversal that is neither absent, posted nor pending (failed is above) is `unknown` or a value this build does not know.
-    if (erp.reversal !== null && erp.reversal !== "posted" && erp.reversal !== "pending") {
+    if (reversalUnknown(erp.reversal)) {
       return outcome(input, "undetermined", "C4", { notices: ["state_unknown"], postedProven: true });
     }
     return outcome(input, "none_failed", "B1", { postedProven: true });
   }
-  if (erp.sale === "pending") return outcome(input, "none_failed", "B2", { notices: ["posting_pending"] });
+  if (erp.sale === "pending") {
+    // An unknown reversal is undetermined (C4), as on a posted sale; B2 only with none, posted or pending.
+    if (reversalUnknown(erp.reversal)) return outcome(input, "undetermined", "C4", { notices: ["state_unknown"] });
+    return outcome(input, "none_failed", "B2", { notices: ["posting_pending"] });
+  }
   return outcome(input, "undetermined", "B7", { notices: ["state_unknown"], declined: ["posting_not_proven"] });
 }

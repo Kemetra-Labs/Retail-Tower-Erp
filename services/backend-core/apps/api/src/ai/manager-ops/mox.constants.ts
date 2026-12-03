@@ -121,3 +121,9 @@ export const MOX_BACKLOG_PAGE_SIZE = 200;
 export const MOX_BACKLOG_WALK_CAP = 10;
 /** The quarantine list: the first page only, at most 200 rows, state `open` (v1). */
 export const MOX_QUARANTINE_PAGE_SIZE = 200;
+
+/**
+ * The audit-timeline entries an answer carries (the read is not paged): the first N, in read order.
+ * More than N is stated with the `page_truncated` notice; the answer never counts the rest.
+ */
+export const MOX_TIMELINE_MAX_ENTRIES = 256;

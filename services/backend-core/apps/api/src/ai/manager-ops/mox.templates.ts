@@ -12,7 +12,7 @@
  */
 import type { EvidencePack } from "../ports/model-provider.port";
 import type { Tier0Block } from "../tier0/answer";
-import type { MoxTemplateId } from "./mox.constants";
+import { MOX_TIMELINE_MAX_ENTRIES, type MoxTemplateId } from "./mox.constants";
 import { factIndexOf, stateLabel, type Diagnosis, type PackMeta } from "./mox.pack";
 import { SCOPE, refOf, saleSubject, storeSubject, type RefNs } from "./mox.refs";
 
@@ -156,7 +156,7 @@ function ops03(meta: PackMeta, r: Reader, diagnosis: Diagnosis | null): Block[] 
 function ops04(meta: PackMeta, r: Reader): Block[] {
   const subject = saleSubject(saleRefOf(meta));
   const sat = (path: string): string => refOf("sat", subject, path);
-  const entries = indices(r, (i) => sat(`entries[${i}].at`), 256);
+  const entries = indices(r, (i) => sat(`entries[${i}].at`), MOX_TIMELINE_MAX_ENTRIES);
   return [
     table(["sync_status"], [[r.cell(refOf("sss", subject, "syncStatus"))]]),
     table(["at", "event"], entries.map((i) => [r.cell(sat(`entries[${i}].at`)), r.cell(sat(`entries[${i}].event`))])),
