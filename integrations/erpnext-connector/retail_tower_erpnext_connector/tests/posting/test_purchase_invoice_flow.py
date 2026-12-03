@@ -18,7 +18,7 @@ from retail_tower_erpnext_connector.connector.posting import purchase_flow as pf
 from retail_tower_erpnext_connector.connector.posting import purchase_invoice_flow as pif
 from retail_tower_erpnext_connector.connector.posting import purchase_posting as pp
 
-from .test_purchase_contracts import INVOICE, LINE, invoice_wire
+from .test_purchase_contracts import INVOICE, LINE, RECEIPT, invoice_wire
 from .test_purchase_flow import _CAIRO, _ITEM, _SUPPLIER, _UOMS, _WH, _Client, _Port, _Store
 
 _PR = "MAT-PRE-2026-00007"
@@ -170,6 +170,25 @@ class TestReceiptsBasis:
 		assert outcome == "permanently_rejected" and port.submitted == []
 		assert client.last["reason"]["message"].startswith("receipt_not_billable")
 		assert why in client.last["reason"]["message"]
+
+	def test_a_line_on_two_named_receipts_is_refused_never_last_wins(self):
+		class _TwoReceipts(_InvoicePort):
+			def existing_documents(self, doctype, source_system, external_id):
+				if doctype == pf.PURCHASE_RECEIPT:
+					name = _PR if external_id.endswith(RECEIPT) else "MAT-PRE-2026-00008"
+					return [_doc(name, 1)]
+				return list(self.invoices)
+
+			def receipt_lines(self, name):
+				return [pif.ReceiptLine(f"{name}-row-1", LINE, _ITEM)]
+
+		def mutate(b):
+			b["againstReceipts"].append("goods_receipt:0192f0aa-0000-7000-8000-0000000000bb")
+
+		port = _TwoReceipts()
+		outcome, client, _ = _run(port, _item(mutate=mutate))
+		assert outcome == "permanently_rejected" and port.submitted == []
+		assert "is on both" in client.last["reason"]["message"]
 
 
 class TestDirectBasis:

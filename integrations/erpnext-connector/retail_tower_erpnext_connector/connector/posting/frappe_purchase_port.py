@@ -180,7 +180,7 @@ class FrappePurchasePort:
 		heads = frappe.get_all(
 			doctype,
 			filters={"rt_source_system": source_system, "rt_external_id": external_id},
-			fields=["name", "docstatus", "supplier", "posting_date", "posting_time"],
+			fields=["name", "docstatus", "supplier", "posting_date", "posting_time", "return_against"],
 		)
 		return [self._existing(doctype, head) for head in heads]
 
@@ -203,6 +203,7 @@ class FrappePurchasePort:
 			),
 			in_flight=draft and bool(frappe.get_doc(doctype, head["name"]).is_locked),
 			failure=self._failure_comment(doctype, head["name"]) if draft else None,
+			return_against=head.get("return_against") or None,
 		)
 
 	def _failure_comment(self, doctype: str, name: str) -> str | None:
@@ -257,11 +258,11 @@ class FrappePurchasePort:
 	@_reads
 	def receipt_lines(self, name: str) -> list[ReceiptLine]:
 		return [
-			ReceiptLine(r["name"], r[_ROW_FIELD] or None, r["item_code"])
+			ReceiptLine(r["name"], r[_ROW_FIELD] or None, r["item_code"], r["warehouse"] or None)
 			for r in frappe.get_all(
 				_ITEM_TABLE[PURCHASE_RECEIPT],
 				filters={"parent": name},
-				fields=["name", "item_code", _ROW_FIELD],
+				fields=["name", "item_code", "warehouse", _ROW_FIELD],
 				order_by="idx asc",
 			)
 		]
@@ -383,16 +384,19 @@ class FrappePurchasePort:
 	# -- Write and read back -----------------------------------------------------------------------
 
 	def submit(self, payload: dict) -> str:
-		"""Insert and submit one buying document as a unit; any failure rolls it back."""
-		return self.submit_checked(payload, lambda _grand_total: None)
+		"""Insert and submit one document as a unit; any failure rolls it back.
+
+		No total is read: a Payment Entry has no ``grand_total``."""
+		return self.submit_checked(payload, None)
 
 	def submit_checked(self, payload: dict, check) -> str:
-		"""Insert the Draft, let ``check`` judge ERPNext's own grand total, then submit; any failure rolls back."""
+		"""Insert the Draft, let ``check`` (when given) judge ERPNext's own grand total, then submit; any failure
+		rolls back."""
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
 			doc = frappe.get_doc(payload)
 			doc.insert()
-			problem = check(str(doc.grand_total))
+			problem = check(str(doc.grand_total)) if check is not None else None
 			if not problem:
 				doc.submit()
 				return doc.name

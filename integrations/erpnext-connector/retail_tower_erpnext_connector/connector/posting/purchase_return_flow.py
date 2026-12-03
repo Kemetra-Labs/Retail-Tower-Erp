@@ -106,7 +106,7 @@ def ledger_qty_problem(expected: dict[tuple[str, str], Decimal], ledger: list[St
 	return None
 
 
-def _single_posted(docs: list[ExistingPurchase], what: str, supplier: str) -> str:
+def _single_posted(docs: list[ExistingPurchase], what: str, supplier: str) -> ExistingPurchase:
 	"""The one submitted document a return goes against; transient while not posted, refused otherwise."""
 	submitted = [d for d in docs if d.docstatus == 1]
 	if not docs or (not submitted and any(d.docstatus == 0 for d in docs)):
@@ -115,7 +115,25 @@ def _single_posted(docs: list[ExistingPurchase], what: str, supplier: str) -> st
 		raise _refuse("return_not_allowed", f"{what} is cancelled or posted more than once")
 	if submitted[0].supplier != supplier:
 		raise _refuse("return_not_allowed", f"{what} is from {submitted[0].supplier!r}, not {supplier!r}")
-	return submitted[0].name
+	return submitted[0]
+
+
+def _moment(posting_date: str, posting_time: str) -> tuple[str, Decimal]:
+	"""A comparable (date, seconds) for ERPNext's posting date and time (``9:00:00`` or ``09:00:00.000000``)."""
+	hours, minutes, seconds = posting_time.split(":")
+	return posting_date, Decimal(hours) * 3600 + Decimal(minutes) * 60 + Decimal(seconds)
+
+
+def _not_before(original: ExistingPurchase, stamp: SiteStamp) -> None:
+	"""ERPNext refuses a return dated before its original: refuse the WHOLE return before anything moves."""
+	if _moment(stamp.posting_date, stamp.posting_time) < _moment(
+		original.posting_date, original.posting_time
+	):
+		raise _refuse(
+			"return_not_allowed",
+			f"the return is dated {stamp.posting_date} {stamp.posting_time}, before {original.name} "
+			f"({original.posting_date} {original.posting_time})",
+		)
 
 
 def _existing_return(docs: list[ExistingPurchase]) -> tuple[str, ExistingPurchase | None, str]:
@@ -174,7 +192,7 @@ def post_return(
 	if not port.indexes_ready():
 		return acker.transient()
 	supplier = port.ensure_supplier(body.supplier)
-	plan = _plan(work_item, body, port, supplier)
+	plan = _plan(work_item, body, port, (supplier, stamp))
 	header = _header(work_item, stamp)
 	outcome = _post_one(
 		work_item, acker, port, (PURCHASE_RECEIPT, plan.receipt, plan.receipt_rows), header, plan
@@ -193,15 +211,21 @@ def post_return(
 
 
 def _plan(
-	work_item: PostingWorkItem, body: PurchaseReturnPosting, port: PurchaseReturnPort, supplier: str
+	work_item: PostingWorkItem,
+	body: PurchaseReturnPosting,
+	port: PurchaseReturnPort,
+	ctx: tuple[str, SiteStamp],
 ) -> _Plan:
 	"""Resolve the receipt, its returned rows and (when billed) the invoice rows; refuse before anything is written."""
+	supplier, stamp = ctx
 	source = work_item.source_system
-	receipt = _single_posted(
+	original = _single_posted(
 		port.existing_documents(PURCHASE_RECEIPT, source, body.receipt_external_id),
 		f"receipt {body.receipt_external_id}",
 		supplier,
 	)
+	_not_before(original, stamp)
+	receipt = original.name
 	rows = {row.line_ref: row for row in port.receipt_lines(receipt) if row.line_ref}
 	receipt_rows: dict[str, str] = {}
 	expected: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
@@ -214,16 +238,25 @@ def _plan(
 				"return_not_allowed",
 				f"receipt line {line.receipt_line_ref} is Item {row.item_code!r}, the return names {line.item_code!r}",
 			)
+		if row.warehouse is not None and row.warehouse != body.warehouse:
+			# ERPNext returns from the original row's warehouse: a different one would move the wrong stock.
+			raise _refuse(
+				"return_not_allowed",
+				f"receipt line {line.receipt_line_ref} was received into {row.warehouse!r}, "
+				f"the return names {body.warehouse!r}",
+			)
 		receipt_rows[row.row_name] = line.quantity
 		expected[(line.item_code, body.warehouse)] -= Decimal(line.quantity)
 	invoice = None
 	invoice_rows: dict[str, str] = {}
 	if body.invoice_external_id is not None:
-		invoice = _single_posted(
+		billed_doc = _single_posted(
 			port.existing_documents(PURCHASE_INVOICE, source, body.invoice_external_id),
 			f"invoice {body.invoice_external_id}",
 			supplier,
 		)
+		_not_before(billed_doc, stamp)
+		invoice = billed_doc.name
 		billed = {line.pr_detail: line.row_name for line in port.invoice_lines(invoice) if line.pr_detail}
 		for row_name, qty in receipt_rows.items():
 			if row_name not in billed:
@@ -259,8 +292,15 @@ def _post_one(
 	if action == "in_flight":
 		return acker.transient()
 	ref = ErpnextDocumentRef(doctype=doctype, name=doc.name)
+	if action == "echo" and doc.return_against != against:
+		# The ledger and totals alone cannot tell two like originals apart: the return must be against this one.
+		action, message = (
+			"reconcile",
+			f"{doc.name} is a return against {doc.return_against!r}, not {against!r}",
+		)
 	if action == "reconcile":
 		return acker.reconcile(ref, message)
+	acker.created = ref  # it exists: an unexpected read-back failure reconciles it, never rejects as unposted
 	return _verified(port, ref, plan, acker, " on the existing document")
 
 

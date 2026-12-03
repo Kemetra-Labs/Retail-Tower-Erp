@@ -61,6 +61,7 @@ class ReceiptLine:
 	row_name: str
 	line_ref: str | None
 	item_code: str
+	warehouse: str | None = None  # the row's receiving warehouse (read for a return)
 
 
 @dataclass(frozen=True)
@@ -286,9 +287,16 @@ def _receipt_links(
 	for external_id in body.against_receipts:
 		receipt = _posted_receipt(work_item, external_id, port, supplier)
 		for row in port.receipt_lines(receipt):
-			if row.line_ref:
-				by_line[row.line_ref] = _Link(receipt, row.row_name)
-				items[row.line_ref] = row.item_code
+			if not row.line_ref:
+				continue
+			if row.line_ref in by_line and by_line[row.line_ref].receipt != receipt:
+				# The last receipt must never silently win: the line's receipt is ambiguous.
+				raise _refuse(
+					"receipt_not_billable",
+					f"receipt line {row.line_ref} is on both {by_line[row.line_ref].receipt} and {receipt}",
+				)
+			by_line[row.line_ref] = _Link(receipt, row.row_name)
+			items[row.line_ref] = row.item_code
 	links: dict[str, _Link] = {}
 	for line in body.lines:
 		ref = line.receipt_line_ref or ""
@@ -350,6 +358,7 @@ def _existing(
 	ref = ErpnextDocumentRef(doctype=PURCHASE_INVOICE, name=doc.name)
 	if decision.action == "reconcile":
 		return acker.reconcile(ref, decision.message)
+	acker.created = ref  # it exists: an unexpected read-back failure reconciles it, never rejects as unposted
 	problem = _verification_problem(port, doc.name, body)
 	if problem:
 		return acker.reconcile(ref, f"verification failed on the existing document: {problem}")

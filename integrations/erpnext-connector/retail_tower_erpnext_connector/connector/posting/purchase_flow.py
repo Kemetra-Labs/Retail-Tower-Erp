@@ -97,6 +97,7 @@ class ExistingPurchase:
 	rows: tuple[PurchaseRow, ...]
 	in_flight: bool = False
 	failure: str | None = None
+	return_against: str | None = None  # a return document's original (None for any other document)
 
 
 @dataclass(frozen=True)
@@ -304,26 +305,25 @@ def classify_existing(
 
 
 def receipt_verification_problem(rows: tuple[PurchaseRow, ...], ledger: list[StockLedgerRow]) -> str | None:
-	"""The ledger shows exactly the intent: plus each quantity at its warehouse, at the unit cost."""
-	expected: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
-	rates: dict[tuple[str, str], set[Decimal]] = defaultdict(set)
+	"""The ledger shows exactly the intent: plus each quantity at its warehouse, at its unit cost.
+
+	Keyed by cost too, so a ledger that splits the same total quantity differently across the intent's costs
+	(``9 @ 10 + 1 @ 20`` for ``1 @ 10 + 9 @ 20``) is a mismatch."""
+	expected: dict[tuple[str, str, Decimal], Decimal] = defaultdict(Decimal)
 	for row in rows:
-		expected[(row.item_code, row.warehouse)] += Decimal(row.qty)
-		rates[(row.item_code, row.warehouse)].add(Decimal(row.rate))
-	actual: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+		expected[(row.item_code, row.warehouse, Decimal(row.rate))] += Decimal(row.qty)
+	actual: dict[tuple[str, str, Decimal], Decimal] = defaultdict(Decimal)
 	for entry in ledger:
-		key = (entry.item_code, entry.warehouse)
-		actual[key] += Decimal(entry.actual_qty)
-		if key in rates and Decimal(entry.incoming_rate) not in rates[key]:
-			return f"{key[0]} at {key[1]}: received at {entry.incoming_rate}, the intent's cost is {sorted(rates[key])}"
+		actual[(entry.item_code, entry.warehouse, Decimal(entry.incoming_rate))] += Decimal(entry.actual_qty)
 	for key in sorted(set(expected) | set(actual)):
+		item, warehouse, rate = key
 		want, got = expected.get(key), actual.get(key)
 		if want is None:
-			return f"unexpected Stock Ledger Entry for {key[0]} at {key[1]}"
+			return f"unexpected Stock Ledger Entry for {item} at {warehouse}: received {got} at {rate}"
 		if got is None:
-			return f"no Stock Ledger Entry read back for {key[0]} at {key[1]}"
+			return f"no Stock Ledger Entry read back for {item} at {warehouse} at {rate}"
 		if got != want:
-			return f"{key[0]} at {key[1]}: ledger moved {got}, expected {want}"
+			return f"{item} at {warehouse}: ledger moved {got} at {rate}, expected {want}"
 	return None
 
 
@@ -433,6 +433,7 @@ def _existing(
 	if decision.action == "reconcile":
 		return acker.reconcile(ref, decision.message)
 	# Echo only after the ledger is read back again (a crash may have hit between submit and verification).
+	acker.created = ref  # it exists: an unexpected read-back failure reconciles it, never rejects as unposted
 	problem = receipt_verification_problem(rows, port.read_back(PURCHASE_RECEIPT, doc.name))
 	if problem:
 		return acker.reconcile(ref, f"verification failed on the existing document: {problem}")

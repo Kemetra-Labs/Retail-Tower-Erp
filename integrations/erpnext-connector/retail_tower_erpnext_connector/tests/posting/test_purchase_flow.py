@@ -43,16 +43,18 @@ class _Client:
 
 
 class _Store:
+	"""The IdempotencyStore contract: the same ref again is a no-op, a different ref for the key conflicts."""
+
 	def __init__(self) -> None:
 		self.recorded: dict = {}
-		self.conflict = False
 
 	def get_document_ref(self, key):
 		return self.recorded.get(key)
 
 	def record_posted(self, key, ref):
-		if self.conflict:
-			raise IdempotencyConflict(key, ref, ref)
+		incumbent = self.recorded.get(key)
+		if incumbent is not None and incumbent != ref:
+			raise IdempotencyConflict(key, incumbent, ref)
 		self.recorded[key] = ref
 
 
@@ -182,9 +184,12 @@ class TestHappyPath:
 
 	def test_an_idempotency_conflict_on_record_still_acks_posted(self):
 		store = _Store()
-		store.conflict = True
-		outcome, _, _ = _run(_Port(), store=store)
+		item = _work_item()
+		incumbent = c.ErpnextDocumentRef(doctype="Purchase Receipt", name="MAT-PRE-2026-00001")
+		store.recorded[key_for(item)] = incumbent  # another worker recorded the key first
+		outcome, _, _ = _run(_Port(), item, store=store)
 		assert outcome == "posted"
+		assert store.recorded[key_for(item)] == incumbent  # never overwritten
 
 
 class TestRefusals:
@@ -334,7 +339,11 @@ class TestRaceAndVerification:
 		"ledger, why",
 		[
 			([pf.StockLedgerRow(_ITEM, _WH, "10", "8.75")], "moved 10"),
-			([pf.StockLedgerRow(_ITEM, _WH, "12", "8.70")], "received at 8.70"),
+			([pf.StockLedgerRow(_ITEM, _WH, "12", "8.70")], "12 at 8.70"),
+			(
+				[pf.StockLedgerRow(_ITEM, _WH, "10", "8.75"), pf.StockLedgerRow(_ITEM, _WH, "2", "9.00")],
+				"moved 10 at 8.75",
+			),
 			([], "no Stock Ledger Entry"),
 			(
 				[pf.StockLedgerRow(_ITEM, _WH, "12", "8.75"), pf.StockLedgerRow("X", _WH, "1", "1")],
@@ -393,3 +402,11 @@ class TestRules:
 	def test_the_purchase_kinds_key_on_their_external_id(self):
 		item = _work_item()
 		assert key_for(item) == ("retail-tower", f"goods_receipt:{RECEIPT}")
+
+
+def test_the_receipt_read_back_compares_quantity_at_each_cost():
+	rows = (pf.PurchaseRow(_ITEM, "1", "10", _WH), pf.PurchaseRow(_ITEM, "9", "20", _WH))
+	split = [pf.StockLedgerRow(_ITEM, _WH, "9", "10"), pf.StockLedgerRow(_ITEM, _WH, "1", "20")]
+	same = [pf.StockLedgerRow(_ITEM, _WH, "9", "20"), pf.StockLedgerRow(_ITEM, _WH, "1", "10")]
+	assert "moved 9 at 10" in pf.receipt_verification_problem(rows, split)
+	assert pf.receipt_verification_problem(rows, same) is None

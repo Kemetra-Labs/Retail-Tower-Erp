@@ -332,6 +332,7 @@ def _existing(
 	ref = ErpnextDocumentRef(doctype=PAYMENT_ENTRY, name=doc.name)
 	if decision.action == "reconcile":
 		return acker.reconcile(ref, decision.message)
+	acker.created = ref  # it exists: an unexpected read-back failure reconciles it, never rejects as unposted
 	problem = _verification_problem(port, doc.name, body)
 	if problem:
 		return acker.reconcile(ref, f"verification failed on the existing document: {problem}")

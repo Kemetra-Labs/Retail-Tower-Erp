@@ -203,3 +203,15 @@ class TestExactlyOnce:
 		port.submit_error = pf.PurchaseDuplicateProvenance("unique_rt_pe_provenance")
 		port.payments_after_duplicate = [_payment()]
 		assert _run(port)[0] == "posted"
+
+
+def test_an_existing_payment_whose_read_back_fails_is_reconciled_never_rejected_as_unposted():
+	class _Unreadable(_PaymentPort):
+		def supplier_debit(self, name):
+			raise RuntimeError("GL read failed")
+
+	port = _Unreadable()
+	port.payments = [_payment()]
+	outcome, client = _run(port)
+	assert outcome == "reconciliation_required" and port.submitted == []
+	assert client.last["documentRef"]["name"] == _PE

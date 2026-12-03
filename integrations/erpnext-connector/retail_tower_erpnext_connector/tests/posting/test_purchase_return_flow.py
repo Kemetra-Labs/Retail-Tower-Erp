@@ -74,7 +74,7 @@ class _ReturnPort(_Port):
 			raise pf.PurchaseTransient("lock wait")
 		self.submitted.append(payload)
 		name = _PR_RET if doctype == pf.PURCHASE_RECEIPT else _PI_RET
-		self.by_key[(doctype, _KEY)] = [_doc(name)]
+		self.by_key[(doctype, _KEY)] = [_doc(name, return_against=payload["return_against"])]
 		return name
 
 	def invoice_totals(self, name):
@@ -145,10 +145,34 @@ class TestReceiptReturn:
 
 	def test_an_existing_receipt_return_is_echoed_after_a_fresh_read_back(self):
 		port = _ReturnPort()
-		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET)]
+		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET, return_against=_PR)]
 		outcome, client = _run(port)
 		assert outcome == "posted" and port.made == []
 		assert client.last["documentRef"]["name"] == _PR_RET
+
+	def test_an_existing_return_against_another_receipt_is_reconciled_never_echoed(self):
+		port = _ReturnPort()
+		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET, return_against="MAT-PRE-2026-00099")]
+		outcome, client = _run(port)
+		assert outcome == "reconciliation_required" and port.made == []
+		assert "MAT-PRE-2026-00099" in client.last["reason"]["message"]
+
+	def test_a_return_from_another_warehouse_is_refused_before_anything_is_written(self):
+		port = _ReturnPort()
+		port.lines = [pif.ReceiptLine("pr-row-1", LINE, _ITEM, "Store 2 - RT")]
+		outcome, client = _run(port)
+		assert outcome == "permanently_rejected" and port.made == []
+		assert "Store 2 - RT" in client.last["reason"]["message"]
+
+	@pytest.mark.parametrize("billed", [False, True])
+	def test_a_return_dated_before_an_original_is_refused_before_anything_is_written(self, billed):
+		port = _ReturnPort()
+		key = (pif.PURCHASE_INVOICE, f"supplier_invoice:{INVOICE}") if billed else None
+		late = _doc(_PI if billed else _PR, posting_date="2027-01-01")
+		port.by_key[key or (pf.PURCHASE_RECEIPT, f"goods_receipt:{RECEIPT}")] = [late]
+		outcome, client = _run(port, _item(invoice=billed))
+		assert outcome == "permanently_rejected" and port.made == []
+		assert "before" in client.last["reason"]["message"]
 
 	@pytest.mark.parametrize(
 		"doc, why", [(_doc(_PR_RET, 2), "cancelled"), (_doc(_PR_RET, 0, failure="negative stock"), "Draft")]
