@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.18.0-draft"
+  version: "1.19.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -636,6 +636,22 @@ info:
     payment, price variance between a receipt and its invoice, supplier
     advances, and a non-default bank account.
 
+    RT-1692 (1.19.0-draft; [GATED: OpenAPI], W10 I-10c, step (1) of the
+    RT-1690 rollout order): the feed ADOPTS the four purchase kinds.
+    `PostingWorkItem.kind` gains `purchase_receipt`, `purchase_invoice`,
+    `supplier_payment` and `purchase_return`, and each kind carries exactly
+    one OPTIONAL body, `purchaseReceipt`, `purchaseInvoice`,
+    `supplierPayment` or `purchaseReturn` (the flat RT-1690 shapes; `sale`,
+    `reversalOf` and every other body absent), with its `externalId` the
+    RT-1690 provenance key. The Connector accepts the four kinds in
+    `WORK_ITEM_KINDS` in the same change but does NOT advertise them in its
+    heartbeat until the build that posts all four (a kind that arrives
+    before that is `failed_transient`, re-offered, never rejected). So
+    Backend-Core still MUST NOT emit them: it emits a purchase kind only for
+    a tenant whose Connector heartbeat lists all four (step 2) and only
+    once RT-1691 has deployed and activated that tenant (step 3). The
+    reserved `*WorkItem` schemas stay as the flat shapes of each kind.
+
 servers:
   - url: https://api.example.com
 
@@ -896,8 +912,12 @@ components:
             outcome ack to identify which posting this outcome resolves.
         kind:
           type: string
-          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive]
+          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return]
           description: >
+            `purchase_receipt`, `purchase_invoice`, `supplier_payment` and `purchase_return` (RT-1692) —
+            post one purchase document (or a return and its debit note) as described in the RT-1690 note,
+            carried in `purchaseReceipt`, `purchaseInvoice`, `supplierPayment` or `purchaseReturn`. None
+            carries a `sale`. Backend-Core emits them only to a Connector whose heartbeat lists all four.
             `transfer_dispatch` (RT-1514) — post the dispatch leg of one shipment Transfer as ONE
             ERPNext Stock Entry (Material Transfer, add to transit), carried in `transfer`.
             `transfer_receive` (RT-1514) — post one receipt of a Transfer as ONE Stock Entry from the
@@ -955,6 +975,14 @@ components:
           $ref: "#/components/schemas/TransferDispatchPosting"
         receipt:
           $ref: "#/components/schemas/TransferReceivePosting"
+        purchaseReceipt:
+          $ref: "#/components/schemas/PurchaseReceiptPosting"
+        purchaseInvoice:
+          $ref: "#/components/schemas/PurchaseInvoicePosting"
+        supplierPayment:
+          $ref: "#/components/schemas/SupplierPaymentPosting"
+        purchaseReturn:
+          $ref: "#/components/schemas/PurchaseReturnPosting"
         itemCursor:
           type: string
           minLength: 1
@@ -980,6 +1008,10 @@ components:
                 - required: [count]
                 - required: [transfer]
                 - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
         - if:
             properties:
               kind:
@@ -992,6 +1024,10 @@ components:
                 - required: [reversalOf]
                 - required: [transfer]
                 - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
         - if:
             properties:
               kind:
@@ -1007,6 +1043,10 @@ components:
                 - required: [reversalOf]
                 - required: [count]
                 - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
         - if:
             properties:
               kind:
@@ -1022,6 +1062,86 @@ components:
                 - required: [reversalOf]
                 - required: [count]
                 - required: [transfer]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+        - if:
+            properties:
+              kind:
+                const: purchase_receipt
+          then:
+            required: [purchaseReceipt]
+            properties:
+              externalId:
+                pattern: '^goods_receipt:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+        - if:
+            properties:
+              kind:
+                const: purchase_invoice
+          then:
+            required: [purchaseInvoice]
+            properties:
+              externalId:
+                pattern: '^supplier_invoice:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+        - if:
+            properties:
+              kind:
+                const: supplier_payment
+          then:
+            required: [supplierPayment]
+            properties:
+              externalId:
+                pattern: '^supplier_payment:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [purchaseReturn]
+        - if:
+            properties:
+              kind:
+                const: purchase_return
+          then:
+            required: [purchaseReturn]
+            properties:
+              externalId:
+                pattern: '^supplier_return:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
 
     ReversalRef:
       type: object
@@ -2497,9 +2617,10 @@ components:
           maxLength: 140
 
     # -----------------------------------------------------------------------
-    # RT-1690 (1.18.0-draft) — RESERVED purchase kinds. Referenced by no
-    # operation and no other schema; never emitted in this version (see the
-    # info note).
+    # RT-1690 (1.18.0-draft) — purchase kinds, RESERVED there. RT-1692
+    # (1.19.0-draft) adopts the four `*Posting` bodies on PostingWorkItem;
+    # the `*WorkItem` schemas stay the flat shapes and are referenced by
+    # nothing. Not emitted until the Connector heartbeat lists all four.
     # -----------------------------------------------------------------------
     PurchaseSupplier:
       type: object
