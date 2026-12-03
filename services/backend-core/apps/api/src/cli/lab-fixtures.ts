@@ -83,7 +83,7 @@ export const connectFromEnv =
  * RT-1641: the `ai-grant` dependencies. One domain pool (no identity provider): the database
  * guards run in the tenant's RLS context, and the write is the RT-664 platform revision service.
  */
-export const connectAiGrantFromEnv =
+const connectAiGrantFromEnv =
   (env: NodeJS.ProcessEnv): AiGrantIo["connect"] =>
   async (args) => {
     const domain = new Pool({ connectionString: required(env["DATABASE_URL"], "DATABASE_URL"), max: 2 });

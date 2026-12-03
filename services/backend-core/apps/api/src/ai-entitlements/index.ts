@@ -9,13 +9,7 @@ import type { Pool } from "pg";
 import { MembershipRepository } from "../context";
 import { AiEntitlementGrants } from "./entitlement-grants";
 
-export {
-  AiEntitlementGrants,
-  EntitlementRevisionConflictError,
-  InvalidEntitlementRevisionError,
-  NotPlatformAdminError,
-} from "./entitlement-grants";
-export type { CurrentRevision, PlatformActor, RevisionInput } from "./entitlement-grants";
+export { AiEntitlementGrants } from "./entitlement-grants";
 
 /** The revision service outside Nest (a CLI): same class, same repositories, the caller's pool. */
 export function platformEntitlementGrants(pool: Pool): AiEntitlementGrants {

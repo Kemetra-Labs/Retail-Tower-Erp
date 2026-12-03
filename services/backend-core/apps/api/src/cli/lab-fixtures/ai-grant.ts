@@ -21,7 +21,7 @@
 import { assertStaticGuards, GuardRefusedError } from "./guards";
 
 export const AI_GRANT_PLAN = { planCode: "ai_preview", catalogVersion: 1 } as const;
-export const AI_GRANT_MAX_DAYS = 30;
+const AI_GRANT_MAX_DAYS = 30;
 export const AI_GRANT_REASON = "RT-1641 lab-only trial on a synthetic tenant for the RT-1638 Manager Sales verification";
 const DAY_MS = 86_400_000;
 
