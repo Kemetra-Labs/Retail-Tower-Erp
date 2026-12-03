@@ -76,7 +76,7 @@ export const aiOperatorSessions = pgTable(
     ),
     check(
       "ai_operator_sessions_end_reason_valid",
-      sql`${t.endReason} IS NULL OR ${t.endReason} IN ('expired', 'client_end', 'superseded', 'admission_ended', 'authorization_revoked', 'cashier_ineligible', 'cashier_suspended', 'device_revoked')`,
+      sql`${t.endReason} IS NULL OR ${t.endReason} IN (${sql.raw(AI_OPERATOR_SESSION_END_REASONS.map((r) => `'${r}'`).join(", "))})`,
     ),
     check("ai_operator_sessions_ended_has_reason", sql`(${t.endedAt} IS NULL) = (${t.endReason} IS NULL)`),
     check("ai_operator_sessions_ended_after_created", sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.createdAt}`),
