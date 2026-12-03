@@ -63,6 +63,27 @@ describe('mapSellableRow — Tracking Profile', () => {
     expect(r.ok && r.value.product.expiry_required).toBe(0);
   });
 
+  it.each([
+    { name: 'a missing mode', tracking: { expiry_required: false } },
+    { name: 'a null mode', tracking: { mode: null, expiry_required: false } },
+  ])('rejects $name instead of treating it as untracked', ({ tracking }) => {
+    const r = mapSellableRow(
+      row({ tracking: tracking as unknown as NonNullable<SellableCatalogRow['tracking']> }),
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it('rejects a non-boolean expiry_required instead of defaulting it', () => {
+    const tracking = {
+      mode: 'batch',
+      expiry_required: 'yes',
+    } as unknown as NonNullable<SellableCatalogRow['tracking']>;
+    expect(mapSellableRow(row({ tracking }))).toEqual({
+      ok: false,
+      reason: 'tracking_expiry_required_invalid',
+    });
+  });
+
   it('rejects an unknown mode as malformed instead of treating it as untracked', () => {
     const r = mapSellableRow(row({ tracking: { mode: 'lot', expiry_required: false } }));
     expect(r).toEqual({ ok: false, reason: 'tracking_mode_unknown: mode="lot"' });

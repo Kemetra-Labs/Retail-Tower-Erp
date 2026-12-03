@@ -48,8 +48,13 @@ export interface SellableCatalogRow {
 }
 
 /** The Tracking Profile modes the till understands (catalog/read-down.yaml `SellableRowTracking`). */
-type TrackingMode = 'none' | 'batch' | 'serial';
-const TRACKING_MODES: ReadonlySet<string> = new Set<TrackingMode>(['none', 'batch', 'serial']);
+export type TrackingMode = 'none' | 'batch' | 'serial';
+const TRACKING_MODES: ReadonlySet<unknown> = new Set<TrackingMode>(['none', 'batch', 'serial']);
+
+/** True when `mode` is one of the Tracking Profile modes the till understands. */
+export function isTrackingMode(mode: unknown): mode is TrackingMode {
+  return TRACKING_MODES.has(mode);
+}
 
 /**
  * The internal product record (pre-fold). Fold columns (`name_fold`,
@@ -172,12 +177,18 @@ export function mapSellableRow(row: SellableCatalogRow): MapResult {
 
   // RT-454 S1: Tracking Profile. An unknown mode is a malformed row (FR-9), never guessed:
   // treating it as untracked could sell a tracked product without a lot.
-  const trackingMode = row.tracking?.mode ?? 'none';
-  if (!TRACKING_MODES.has(trackingMode)) {
+  // Only an ABSENT `tracking` means untracked; a present but malformed one (missing or
+  // non-string mode, non-boolean `expiry_required`) is rejected, never defaulted.
+  const tracking = row.tracking;
+  const trackingMode: unknown = tracking === undefined ? 'none' : tracking.mode;
+  if (!isTrackingMode(trackingMode)) {
     return { ok: false, reason: `tracking_mode_unknown: mode=${JSON.stringify(trackingMode)}` };
   }
+  if (tracking !== undefined && typeof tracking.expiry_required !== 'boolean') {
+    return { ok: false, reason: 'tracking_expiry_required_invalid' };
+  }
   const expiryRequired: 0 | 1 =
-    trackingMode === 'batch' && row.tracking?.expiry_required === true ? 1 : 0;
+    trackingMode === 'batch' && tracking?.expiry_required === true ? 1 : 0;
 
   const aliases = row.aliases ?? [];
 
@@ -194,7 +205,7 @@ export function mapSellableRow(row: SellableCatalogRow): MapResult {
     active: row.active ? 1 : 0,
     controlled_substance: 0, // not in backend v1 — defaults
     prescription_required: 0, // not in backend v1
-    tracking_mode: trackingMode as TrackingMode,
+    tracking_mode: trackingMode,
     expiry_required: expiryRequired,
     row_version: row.row_cursor, // opaque provenance token
     created_at: row.row_cursor, // no backend timestamps in v1; carry the cursor as provenance
