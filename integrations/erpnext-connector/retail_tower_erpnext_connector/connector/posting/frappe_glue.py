@@ -115,8 +115,10 @@ _VAT_TEMPLATE_TITLE = "RT VAT 14% included"
 _TAX_ROW_FIELDS = ["charge_type", "account_head", "rate", "included_in_print_rate"]
 _SIGNAL_RECOVERED = "posting.recovered"
 
-# RT-1692: the purchase kinds (posting feed 1.19.0-draft), parsed but not posted by this build yet.
+# RT-1692: the purchase kinds (posting feed 1.19.0-draft). This build posts the goods receipt; the other three
+# parse but are not posted yet.
 PURCHASE_KINDS = frozenset({"purchase_receipt", "purchase_invoice", "supplier_payment", "purchase_return"})
+POSTED_PURCHASE_KINDS = frozenset({"purchase_receipt"})
 
 
 def _ack_key(work_item: PostingWorkItem, outcome: str) -> str:
@@ -645,9 +647,14 @@ def post_work_item(
 			work_item, client=client, store=store, uom_map=uom_map, correlation_id=correlation_id
 		)
 
-	# RT-1692: the purchase kinds parse (posting feed 1.19.0-draft) but this build does not post them yet. The
-	# heartbeat holds them back, so Backend-Core does not emit them; one that arrives anyway is re-offered later
-	# (``failed_transient``), never rejected, so a Connector build that posts them picks it up.
+	# RT-1692: a `purchase_receipt` posts a native Purchase Receipt through its own leg, which does its own
+	# Draft-aware provenance lookup. The other purchase kinds parse (posting feed 1.19.0-draft) but this build does
+	# not post them yet. The heartbeat holds every purchase kind back, so Backend-Core does not emit them; one that
+	# arrives anyway is re-offered later (``failed_transient``), never rejected.
+	if work_item.kind in POSTED_PURCHASE_KINDS:
+		return _post_purchase(
+			work_item, client=client, store=store, uom_map=uom_map, correlation_id=correlation_id
+		)
 	if work_item.kind in PURCHASE_KINDS:
 		return _defer_unposted_kind(client, work_item, correlation_id)
 
@@ -760,6 +767,30 @@ def _post_transfer(
 		uom_map=uom_map,
 	)
 	_log_signal("posting.transfer", work_item, correlation_id, outcome=outcome)
+	return outcome
+
+
+def _post_purchase(
+	work_item: PostingWorkItem,
+	*,
+	client: PostingFeedClient,
+	store: IdempotencyStore,
+	uom_map: UomMap,
+	correlation_id: str,
+) -> str:
+	"""RT-1692 — post one purchase document (⏳ BENCH-VALIDATION: the port reads and writes ERPNext)."""
+	from .frappe_purchase_port import FrappePurchasePort
+	from .purchase_flow import post_purchase_work_item
+
+	outcome = post_purchase_work_item(
+		work_item,
+		client=client,
+		store=store,
+		port=FrappePurchasePort(),
+		site_tz=frappe.utils.get_system_timezone(),
+		uom_map=uom_map,
+	)
+	_log_signal("posting.purchase", work_item, correlation_id, outcome=outcome)
 	return outcome
 
 

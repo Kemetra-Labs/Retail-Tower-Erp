@@ -1,0 +1,247 @@
+# Copyright (c) 2026, Retail Tower OS and contributors
+# For license information, please see license.txt
+
+"""Frappe-backed :class:`~.purchase_flow.PurchaseErpPort` (RT-1692) — ⏳ BENCH-VALIDATION.
+
+The ONLY purchase module that imports ``frappe``. A thin adapter: every decision (a refusal, an echo, a duplicate,
+a failed Draft, a verification failure) lives in the pure ``purchase_flow``. It reads and writes the NATIVE ERPNext
+v16 buying documents and the Supplier master through the ORM; it never writes the ledger, the Bin or the GL, never
+edits or cancels a buying document, and never sets a valuation rate.
+
+The Supplier mirror (plan section 3.2): the ERPNext Supplier whose ``rt_supplier_ref`` is the Retail Tower
+``supplierRef`` (unique index). Missing: created in the Buying Settings default Supplier Group with the Retail Tower
+name and tax id. Present: its ``supplier_name`` and ``tax_id`` follow Retail Tower. A Supplier with the same name
+made by hand is never adopted (fail closed): linking it is an operator's call.
+
+Proven by the bench test ``test_purchase_receipt_db`` in CI; the behaviours read from the ERPNext v16 source are a
+Purchase Receipt row's ``rate`` becoming the Stock Ledger Entry ``incoming_rate`` when the document has no taxes and
+no landed cost, and a Draft being locked while it is submitted.
+"""
+
+from __future__ import annotations
+
+import frappe
+
+from ..schema import index_present
+from .frappe_count_port import _reads, classify_submit_failure
+from .frappe_exceptions import _dup_provenance_exceptions, _transient_exceptions
+from .index_guard import PURCHASE_INDEXES
+from .purchase_flow import (
+	ExistingPurchase,
+	PurchaseDuplicateProvenance,
+	PurchaseItemFacts,
+	PurchaseRefused,
+	PurchaseRow,
+	PurchaseTransient,
+	StockLedgerRow,
+)
+from .warehouse_policy import FrozenWarehouseRejected, assert_postable_warehouse
+
+_SAVEPOINT = "rt_purchase_submit"
+_ROW_FIELD = "rt_line_ref"
+_ITEM_TABLE = {"Purchase Receipt": "Purchase Receipt Item", "Purchase Invoice": "Purchase Invoice Item"}
+_DEFAULT_SUPPLIER_GROUP = "All Supplier Groups"
+
+__all__ = ["FrappePurchasePort"]
+
+
+class FrappePurchasePort:
+	"""``PurchaseErpPort`` over the live site."""
+
+	@_reads
+	def indexes_ready(self) -> bool:
+		"""Every purchase unique index and the row field must exist, or nothing is posted."""
+		for doctype, name, columns in PURCHASE_INDEXES:
+			if not index_present(doctype, name, columns):
+				return False
+		return all(frappe.db.has_column(table, _ROW_FIELD) for table in _ITEM_TABLE.values())
+
+	@_reads
+	def company(self) -> str:
+		company = frappe.db.get_single_value("Global Defaults", "default_company")
+		if not company:
+			raise PurchaseRefused("invalid_shape", "the site has no default Company")
+		return company
+
+	@_reads
+	def company_currency(self, company: str) -> str:
+		return frappe.db.get_value("Company", company, "default_currency")
+
+	@_reads
+	def rate_precision(self, currency: str) -> int:
+		"""The decimal places the site keeps for a buying row's ``rate`` in ``currency``."""
+		from frappe.model.meta import get_field_precision
+
+		field = frappe.get_meta("Purchase Receipt Item").get_field("rate")
+		return int(get_field_precision(field, currency=currency))
+
+	@_reads
+	def item_facts(self, item_codes: list[str]) -> dict[str, PurchaseItemFacts]:
+		rows = frappe.get_all(
+			"Item",
+			filters={"name": ["in", item_codes]},
+			fields=["name", "stock_uom", "is_stock_item", "has_batch_no", "has_serial_no", "disabled"],
+		)
+		return {
+			r["name"]: PurchaseItemFacts(
+				exists=not int(r["disabled"] or 0),
+				stock_uom=r["stock_uom"],
+				is_stock_item=bool(int(r["is_stock_item"] or 0)),
+				has_batch_no=bool(int(r["has_batch_no"] or 0)),
+				has_serial_no=bool(int(r["has_serial_no"] or 0)),
+			)
+			for r in rows
+		}
+
+	@_reads
+	def warehouse_problem(self, warehouse: str, company: str) -> str | None:
+		row = frappe.db.get_value("Warehouse", warehouse, ["company", "is_group", "disabled"], as_dict=True)
+		try:
+			assert_postable_warehouse(warehouse, row, company)
+		except FrozenWarehouseRejected as exc:
+			return str(exc)
+		if row is not None and int(row.get("disabled") or 0):
+			return f"warehouse {warehouse!r} is disabled"
+		return None
+
+	# -- Supplier mirror ---------------------------------------------------------------------------
+
+	def ensure_supplier(self, supplier) -> str:
+		"""The ERPNext Supplier mirroring ``supplier.supplier_ref``: found and kept current, or created."""
+		try:
+			return self._ensure_supplier(supplier)
+		except _transient_exceptions() as exc:
+			raise PurchaseTransient(f"{type(exc).__name__}: {exc}") from exc
+		except _dup_provenance_exceptions() as exc:
+			# Two workers created the mirror at once (unique rt_supplier_ref): the next tick finds it.
+			raise PurchaseTransient(f"supplier mirror race: {exc}") from exc
+
+	def _ensure_supplier(self, supplier) -> str:
+		name = frappe.db.get_value("Supplier", {"rt_supplier_ref": supplier.supplier_ref}, "name")
+		if name:
+			self._refresh_supplier(name, supplier)
+			return name
+		if frappe.db.exists("Supplier", supplier.name):
+			raise PurchaseRefused(
+				"supplier_conflict",
+				f"a Supplier named {supplier.name!r} exists and is not linked to this Retail Tower supplier; "
+				"an operator links or renames it",
+			)
+		doc = frappe.get_doc(
+			{
+				"doctype": "Supplier",
+				"supplier_name": supplier.name,
+				"supplier_group": self._supplier_group(),
+				"supplier_type": "Company",
+				"tax_id": supplier.tax_registration_number or None,
+				"rt_supplier_ref": supplier.supplier_ref,
+			}
+		)
+		doc.insert(ignore_permissions=True)
+		return doc.name
+
+	def _refresh_supplier(self, name: str, supplier) -> None:
+		current = frappe.db.get_value("Supplier", name, ["supplier_name", "tax_id"], as_dict=True)
+		wanted = {"supplier_name": supplier.name, "tax_id": supplier.tax_registration_number or None}
+		changed = {k: v for k, v in wanted.items() if (current.get(k) or None) != v}
+		if changed:
+			doc = frappe.get_doc("Supplier", name)
+			doc.update(changed)
+			doc.save(ignore_permissions=True)
+
+	def _supplier_group(self) -> str:
+		return frappe.db.get_single_value("Buying Settings", "supplier_group") or _DEFAULT_SUPPLIER_GROUP
+
+	# -- Provenance lookup -------------------------------------------------------------------------
+
+	@_reads
+	def existing_documents(
+		self, doctype: str, source_system: str, external_id: str
+	) -> list[ExistingPurchase]:
+		"""Draft, submitted AND cancelled documents carrying the provenance key (never submitted only)."""
+		heads = frappe.get_all(
+			doctype,
+			filters={"rt_source_system": source_system, "rt_external_id": external_id},
+			fields=["name", "docstatus", "supplier", "posting_date", "posting_time"],
+		)
+		return [self._existing(doctype, head) for head in heads]
+
+	def _existing(self, doctype: str, head: dict) -> ExistingPurchase:
+		draft = int(head["docstatus"]) == 0
+		rows = frappe.get_all(
+			_ITEM_TABLE[doctype],
+			filters={"parent": head["name"]},
+			fields=["item_code", "qty", "rate", "warehouse"],
+			order_by="idx asc",
+		)
+		return ExistingPurchase(
+			name=head["name"],
+			docstatus=int(head["docstatus"]),
+			supplier=head["supplier"],
+			posting_date=str(head["posting_date"]),
+			posting_time=str(head["posting_time"]),
+			rows=tuple(
+				PurchaseRow(r["item_code"], str(r["qty"]), str(r["rate"]), r["warehouse"] or "") for r in rows
+			),
+			in_flight=draft and bool(frappe.get_doc(doctype, head["name"]).is_locked),
+			failure=self._failure_comment(doctype, head["name"]) if draft else None,
+		)
+
+	def _failure_comment(self, doctype: str, name: str) -> str | None:
+		rows = frappe.get_all(
+			"Comment",
+			filters={
+				"reference_doctype": doctype,
+				"reference_name": name,
+				"content": ["like", "%Action Failed%"],
+			},
+			fields=["content"],
+			order_by="creation desc",
+			limit=1,
+		)
+		return rows[0]["content"] if rows else None
+
+	# -- Write and read back -----------------------------------------------------------------------
+
+	def submit(self, payload: dict) -> str:
+		"""Insert and submit one buying document as a unit; any failure rolls it back."""
+		frappe.db.savepoint(_SAVEPOINT)
+		try:
+			doc = frappe.get_doc(payload)
+			doc.insert()
+			doc.submit()
+			return doc.name
+		except BaseException as exc:
+			self._rollback()
+			raise self._typed(exc) from exc
+
+	def _rollback(self) -> None:
+		try:
+			frappe.db.rollback(save_point=_SAVEPOINT)
+		except Exception:
+			frappe.db.rollback()  # a deadlock victim loses the savepoint with its transaction
+
+	def _typed(self, exc: BaseException) -> BaseException:
+		if isinstance(exc, _transient_exceptions()):
+			return PurchaseTransient(str(exc))
+		if isinstance(exc, _dup_provenance_exceptions()):
+			return PurchaseDuplicateProvenance(str(exc))
+		if isinstance(exc, Exception):
+			return classify_submit_failure(exc)
+		return exc
+
+	@_reads
+	def read_back(self, doctype: str, name: str) -> list[StockLedgerRow]:
+		"""The document's live Stock Ledger Entries with their incoming rate."""
+		entries = frappe.get_all(
+			"Stock Ledger Entry",
+			filters={"voucher_type": doctype, "voucher_no": name, "is_cancelled": 0},
+			fields=["item_code", "warehouse", "actual_qty", "incoming_rate"],
+		)
+		return [
+			StockLedgerRow(e["item_code"], e["warehouse"], str(e["actual_qty"]), str(e["incoming_rate"]))
+			for e in entries
+		]
+
+	def commit(self) -> None:
+		frappe.db.commit()
