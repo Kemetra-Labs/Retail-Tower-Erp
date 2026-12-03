@@ -1026,3 +1026,25 @@ export function isRt1636DeviceSeqRepinExemptFile(branch: string, file: string): 
     (RT_1636_DEVICE_SEQ_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RT-454 S1 (tracked selling, POS): the repin of the POS contract PIN to the `main` commit 1a4c3e4f5 (#965),
+ * adding `pos-sales/tracked-lines.yaml` and `inventory/inventory-safety-feed.yaml`, regenerates
+ * `src/shared/api-types.ts`.
+ *
+ * Authority: the owner approved S1's gated POS contract re-pin on a decision card in the Claude Code chat on
+ * 2026-12-02 (RT-454 comment 19474). Exactly ONE file on exactly ONE branch (exact name, no `startsWith`).
+ * Narrowness is asserted by `source-scope-guard-rt454-repin.test.ts`.
+ */
+export const RT_454_TRACKED_SELLING_REPIN_BRANCH = 'claude/project-thread-qxm052' as const;
+export const RT_454_TRACKED_SELLING_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RT-454 repin exemption allows on `branch`. */
+export function isRt454TrackedSellingRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RT_454_TRACKED_SELLING_REPIN_BRANCH &&
+    (RT_454_TRACKED_SELLING_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}
