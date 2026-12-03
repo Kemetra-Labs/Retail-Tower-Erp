@@ -1,0 +1,527 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 POS Cashier AI Sessions API
+  version: "1.0.0-draft"
+  description: >
+    RT-1698 (slice a of the RT-1645 split; `[GATED: contract]`). The design
+    is the RT-1645 Confluence page 104988673 (W8, cashier AI operator
+    session), approved by the owner on 2026-12-03 with its defaults: a TTL of
+    300 s (O-1), a persisted `ai_operator_sessions` table (O-2), cashier AI
+    features for the `store_staff` role only (O-3), and no PIN re-entry at
+    mint (O-4). It implements RT-1528 C-01 Option 1: an admission-bound,
+    short-lived, online-only cashier operator session whose audience is AI
+    only.
+
+
+    **Why this surface exists.** A cashier holds no provider identity on the
+    POS. The PIN is checked locally, and the server trusts the device's
+    attestation (`pos-cashier-admissions.openapi.yaml`). The device token
+    alone must never reach an AI feature, and no existing credential has an
+    AI audience. This contract adds one: a short-lived `ai_session_token`
+    that the terminal mints for a cashier who holds a LIVE server admission
+    on this device. Every Cashier Copilot call then carries BOTH the device
+    token and the AI session token.
+
+
+    **Authentication.** Both operations use the role-named `device` security
+    scheme only, exactly as admissions do. `tenant_id`, `store_id` and
+    `device_id` come ONLY from the authenticated, non-revoked `devices` row.
+    No request carries a tenant, store, terminal or device identifier.
+
+
+    **Binding to the admission (RT-1619).** The session lives no longer than
+    its admission: `expires_at` is the earlier of `now + ttl` and the
+    admission's `expires_at`. On every later AI call the server re-reads,
+    live:
+      - the AI session, which must not be ended or expired and must belong to
+        the calling device;
+      - its admission (`ended_at IS NULL AND expires_at > now`, same device);
+      - the cashier's eligibility and suspension;
+      - the device.
+    Any end of the admission (sign-out, takeover, expiry, loss of
+    authorization) therefore ends the AI session at the next call, and no
+    new signal is needed. A suspension ends no admission, so it is checked
+    live. Mint runs under the admission's own serialisation, so a concurrent
+    loss of authorization either commits first (the mint is refused) or ends
+    the new session at its first call. A valid session never survives a
+    committed revoke.
+
+
+    **Using the session on an AI route.** Every future Cashier Copilot route
+    (`/api/pos/v1/ai/cashier-*`, specified by its own contract) requires
+    `Authorization: Bearer <device_token>` AND the `X-RT-AI-Session` header
+    (`components.parameters.AiSessionToken`); either alone is a 401. A dead
+    session answers the 401 `ai_session_invalid`
+    (`components.responses.AiSessionInvalid`). These two components are
+    defined here so that every Cashier Copilot contract reuses one shape.
+
+
+    **Secrets and PII.** The raw `ai_session_token` appears only in the
+    `minted` response and in the `X-RT-AI-Session` request header. The
+    server stores only its SHA-256 hash and never logs, audits, stores or
+    echoes it raw. No request or response carries a PIN, a device token, a
+    provider JWT, a display name or an email. Refusal causes are never
+    returned: they are logged and audited server-side under `request_id`.
+
+
+    **Audit.** Every mint, refusal, end and supersession is audited
+    server-side with the calling `device_id`, the `user_id`, the
+    `admission_id` and the `ai_session_id`. Audit payloads carry no token.
+
+
+    **Runtime status.** Contract-only: both operations carry
+    `x-runtime-status: contract-only`. The table is RT-1645 slice b, the
+    ledger columns are slice c, the Backend-Core runtime (mint/end service,
+    `AiOperatorAuthGuard`, the `ai_operator` principal in the Gateway) is
+    slice d, and the POS keeper is slice e. Each is its own gated item.
+    Whether these routes also carry the RT-639 rotate-soon headers and the
+    RT-719 build identity headers is decided with slice d's guard; this
+    draft documents neither.
+
+
+    Cross-cutting conventions live in
+    `specs/001-foundation-auth-tenant-store/contracts/README.md`.
+servers:
+  - url: https://api.example.com
+tags:
+  - name: pos-cashier-ai-sessions
+    description: Device-authenticated, admission-bound cashier AI operator sessions (RT-1645).
+paths:
+  /api/pos/v1/cashier-ai-sessions:
+    post:
+      summary: Mint a short-lived AI session for a cashier admitted on this device.
+      description: >
+        Mints an AI session for the cashier `user_id` who holds the live
+        server admission `admission_id` on the authenticated device. The
+        terminal calls it only when it is online, the operator session holds
+        a server admission (never for an unreconciled offline grant), the
+        session is neither latched nor locked, and the AI panel is open.
+
+
+        **Outcome order.** Device authentication `401`, then validation `400`,
+        then `409` (idempotency key reuse), then `429` (mint rate limit), then
+        the system kill switch (`unavailable feature_disabled_system`, before
+        any read), then the admission, eligibility and suspension checks
+        (`403 refused`), then the tenant entitlement (`unavailable`), then
+        `minted`.
+
+
+        **Admission checks.** The admission must exist in the device's tenant
+        and store, be held by THIS device, belong to `user_id` (a consistency
+        check, not authority), and be live (`ended_at IS NULL AND expires_at
+        > now`). The cashier must still be eligible (active membership, the
+        `store_staff` role, access to the store, not deleted) and not
+        suspended at the store. Any failure is the same generic `403
+        refused`.
+
+
+        **One live session per admission.** A new mint for an admission ends
+        any earlier live AI session of that admission with `end_reason
+        superseded`, so the earlier token answers `ai_session_invalid ended`
+        from then on.
+
+
+        **Idempotency** (Constitution §XI): `idempotency_key` is the dedup
+        key, scoped to the authenticated device. A retry with the same key and
+        the same body returns the original `200` while that AI session is
+        still live; nothing is minted again. Otherwise the retry is evaluated
+        as new. Reusing a key with a different body is a `409`. Only `200`
+        outcomes are recorded. The replay window never exceeds the session
+        TTL.
+      operationId: posMintCashierAiSession
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1645 slice d (Backend-Core runtime) serves this route.
+      x-idempotency: required
+      tags: [pos-cashier-ai-sessions]
+      security:
+        - device: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PosCashierAiSessionMintRequest"
+      responses:
+        "200":
+          description: >
+            Either `minted` or `unavailable`. The body is a tagged union on
+            `kind`; clients MUST switch on `kind` first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PosCashierAiSessionMintResponse"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "429":
+          $ref: "#/components/responses/MintRateLimited"
+  /api/pos/v1/cashier-ai-sessions/{ai_session_id}/end:
+    post:
+      summary: End an AI session held by this device.
+      description: >
+        Ends the AI session when the panel closes, or on lock, sign-out,
+        inactivity, a latch or going offline. The terminal sends it
+        fire-and-forget; it never blocks a sale.
+
+
+        Idempotent and non-disclosing: an unknown `ai_session_id`, a session
+        that is already ended or expired, and a session held by another
+        device, store or tenant all return the same `200 { kind: ended }`.
+        Only a session held by this device changes state (`end_reason
+        client_end`), so a device cannot end another device's session. Ending
+        an AI session never ends the admission.
+      operationId: posEndCashierAiSession
+      x-runtime-status: contract-only
+      x-runtime-note: RT-1645 slice d (Backend-Core runtime) serves this route.
+      tags: [pos-cashier-ai-sessions]
+      security:
+        - device: []
+      parameters:
+        - name: ai_session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The `ai_session_id` from the `minted` response.
+      responses:
+        "200":
+          description: The AI session is not live on this device (any of the cases above).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PosCashierAiSessionEnded"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  parameters:
+    AiSessionToken:
+      name: X-RT-AI-Session
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 43
+        maxLength: 43
+        pattern: "^[A-Za-z0-9_-]{43}$"
+      description: >
+        The `ai_session_token` from `posMintCashierAiSession`, sent with the
+        device bearer on every Cashier Copilot route. The server hashes it
+        (SHA-256) and matches it to a live session of the SAME device; a
+        token presented with another device's bearer is refused and does not
+        end that session. Never logged, stored or echoed raw.
+  securitySchemes:
+    # The same role-named POS device-credential scheme as
+    # pos-cashier-admissions.openapi.yaml and catalog/read-down.yaml. Reused,
+    # not a new mechanism.
+    device:
+      type: http
+      scheme: bearer
+      description: >
+        Opaque, device-scoped bearer token (spec 030 / 028 §6 CM-2): the
+        paired terminal's `devices` pairing token as
+        `Authorization: Bearer <device_token>`, NOT a JWT. The token is
+        hashed and matched against an active (non-revoked) `devices` row,
+        which supplies the authoritative `(tenant_id, store_id)` scope and
+        the `device_id`. Fail-closed: a missing, malformed, unknown or
+        revoked token, or a non-device credential, is a generic 401.
+  responses:
+    ValidationFailure:
+      description: >
+        `validation_error`: a malformed body or path parameter, an unknown
+        field or a malformed `idempotency_key`. Nothing is recorded.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Generic 401: the device credential is missing, malformed, unknown or
+        revoked, or a non-device credential was presented. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Refused:
+      description: >
+        Generic 403 `refused`: the device is valid, but no AI session may be
+        minted for this admission and cashier. The body does not distinguish
+        an unknown admission, an admission of another device, a user
+        mismatch, an admission that is not live, an ineligible or a suspended
+        cashier. The cause is logged and audited server-side under
+        `request_id` (`admission_not_found`, `admission_not_on_device`,
+        `admission_not_live`, `user_mismatch`, `cashier_ineligible`,
+        `cashier_suspended`). The body MAY carry `error.admission_ended`
+        (`authorization_revoked`) under exactly the
+        `pos-cashier-admissions` 1.3.0-draft rule: only when this device's own
+        latest admission of the claimed cashier ended because the cashier
+        lost their authorization (RT-1619). The terminal hides AI; the
+        admissions heartbeat stays the definitive cashier signal.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RefusedError"
+    IdempotencyConflict:
+      description: >
+        `idempotency_key_conflict`: this device already used the
+        `idempotency_key` with a different body. Nothing is applied.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    MintRateLimited:
+      description: >
+        `rate_limited`: this device exceeded the per-device mint rate limit
+        (server policy, set with the runtime). Nothing is minted or ended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AiSessionInvalid:
+      description: >
+        For reuse by every Cashier Copilot route. `ai_session_invalid`: the
+        device bearer is valid, but the `X-RT-AI-Session` token is missing,
+        unknown, of another device, expired or ended. `ai_session_state`
+        tells the terminal what to do and nothing more: `expired` means the
+        terminal may mint once more; `ended` means it must not, and it hides
+        AI until its next admissions heartbeat answers `admitted`. The finer
+        cause (`PosCashierAiSessionEndReason`) stays server-side, so this
+        answer never discloses a suspension versus a revocation. Nothing is
+        reserved, read or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AiSessionInvalidError"
+  schemas:
+    # -------------------------------------------------------------------
+    # Mint request
+    # -------------------------------------------------------------------
+    PosCashierAiSessionMintRequest:
+      type: object
+      required: [admission_id, user_id, idempotency_key]
+      additionalProperties: false
+      description: >
+        There is no `tenant_id`, `store_id`, `device_id` or `terminal_id`
+        field: scope comes from the device credential. An unknown field is a
+        400.
+      properties:
+        admission_id:
+          type: string
+          format: uuid
+          description: >
+            The live admission's id from the latest `admitted` response of
+            `posCreateCashierAdmission` on this device.
+        user_id:
+          type: string
+          format: uuid
+          description: >
+            The cashier's `users.id`. It must equal the admission's user; it
+            is a consistency check, never authority.
+        idempotency_key:
+          type: string
+          minLength: 16
+          maxLength: 128
+          pattern: "^[\\x21-\\x7E]{16,128}$"
+          description: >
+            Client-generated dedup key, unique per mint attempt: the same 16
+            to 128 printable-ASCII rule as admissions. It carries no secret
+            and is never logged raw.
+    # -------------------------------------------------------------------
+    # Mint 200: tagged union on `kind`
+    # -------------------------------------------------------------------
+    PosCashierAiSessionMintResponse:
+      oneOf:
+        - $ref: "#/components/schemas/PosCashierAiSessionMinted"
+        - $ref: "#/components/schemas/PosCashierAiSessionUnavailable"
+      discriminator:
+        propertyName: kind
+        mapping:
+          minted: "#/components/schemas/PosCashierAiSessionMinted"
+          unavailable: "#/components/schemas/PosCashierAiSessionUnavailable"
+    PosCashierAiSessionMinted:
+      type: object
+      required: [kind, ai_session_id, ai_session_token, audience, expires_at, ttl_seconds, server_time]
+      additionalProperties: false
+      description: A live AI session for this admission on this device.
+      properties:
+        kind:
+          type: string
+          enum: [minted]
+        ai_session_id:
+          type: string
+          format: uuid
+          description: The session's id, for `posEndCashierAiSession`, the audit and the ledger.
+        ai_session_token:
+          type: string
+          minLength: 43
+          maxLength: 43
+          pattern: "^[A-Za-z0-9_-]{43}$"
+          description: >
+            Opaque 256-bit random token, base64url without padding. Sent as
+            `X-RT-AI-Session` on Cashier Copilot routes. The terminal keeps it
+            in the main process only; it never reaches the renderer, a log or
+            disk.
+        audience:
+          type: string
+          enum: [rt.pos.cashier_ai]
+          description: The only audience this token is valid for.
+        expires_at:
+          type: string
+          format: date-time
+          description: >
+            The earlier of `server_time + ttl_seconds` and the admission's own
+            `expires_at`. The token is never renewed; the terminal mints again
+            silently while the panel stays open.
+        ttl_seconds:
+          type: integer
+          minimum: 1
+          maximum: 900
+          description: >
+            The lifetime the server applied, in seconds: server policy, 300 by
+            default (RT-1645 O-1, range 60 to 900), or less when the admission
+            ends sooner.
+        server_time:
+          type: string
+          format: date-time
+          description: The server's clock at mint.
+    PosCashierAiSessionUnavailable:
+      type: object
+      required: [kind, code]
+      additionalProperties: false
+      description: >
+        AI is off for this system or tenant. Nothing was minted, and the
+        terminal hides AI. The codes are the AI Gateway's own.
+      properties:
+        kind:
+          type: string
+          enum: [unavailable]
+        code:
+          type: string
+          enum:
+            - feature_disabled_system
+            - not_entitled
+            - feature_disabled_tenant
+            - tenant_inactive
+            - entitlement_unavailable
+    # -------------------------------------------------------------------
+    # End 200
+    # -------------------------------------------------------------------
+    PosCashierAiSessionEnded:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [ended]
+    # -------------------------------------------------------------------
+    # Server-side reason, closed set (never on the wire of an AI route)
+    # -------------------------------------------------------------------
+    PosCashierAiSessionEndReason:
+      type: string
+      enum:
+        - expired
+        - client_end
+        - superseded
+        - admission_ended
+        - authorization_revoked
+        - cashier_ineligible
+        - cashier_suspended
+        - device_revoked
+      description: >
+        Why an AI session ended, as stored and audited server-side (RT-1645
+        §3.4): `expired` (its `expires_at` passed), `client_end`
+        (`posEndCashierAiSession`), `superseded` (a newer mint for the same
+        admission), `admission_ended` (the admission ended as `device_end`,
+        `takeover` or `expired`, or is past its `expires_at`),
+        `authorization_revoked` (the admission ended as
+        `authorization_revoked`, RT-1619), `cashier_ineligible` (a live
+        eligibility check failed with no admission end), `cashier_suspended`
+        (a suspension found at call time) and `device_revoked`. Documented
+        for the ledger, the audit and support tooling. No response of this
+        contract or of a Cashier Copilot route returns it.
+    # -------------------------------------------------------------------
+    # Error envelopes (Constitution §III canonical envelope)
+    # -------------------------------------------------------------------
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              description: >
+                Stable error code: `validation_error` (400), `unauthorized`
+                (401), `idempotency_key_conflict` (409), `rate_limited` (429).
+            message:
+              type: string
+              description: Generic human-readable string. Never enumerates causes.
+            request_id:
+              type: string
+              description: Server-side correlation id of the logged cause.
+            details:
+              description: Validation detail, present only on a 400.
+    RefusedError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum: [refused]
+            message:
+              type: string
+              description: Generic human-readable string. Never names the cause.
+            request_id:
+              type: string
+              description: Server-side correlation id for the logged cause.
+            admission_ended:
+              type: string
+              enum: [authorization_revoked]
+              description: >
+                Optional, closed set, under the `pos-cashier-admissions`
+                1.3.0-draft rule (RT-1619). Absent on every other refusal.
+    AiSessionInvalidError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id, ai_session_state]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum: [ai_session_invalid]
+            message:
+              type: string
+              description: Generic human-readable string. Never names the cause.
+            request_id:
+              type: string
+              description: Server-side correlation id for the logged cause.
+            ai_session_state:
+              type: string
+              enum: [expired, ended]
+              description: >
+                `expired`: the session's `expires_at` passed and nothing else
+                ended it; the terminal may mint once more. `ended`: any other
+                cause (or no session at all); the terminal does not mint again
+                until its admissions heartbeat answers `admitted`.
