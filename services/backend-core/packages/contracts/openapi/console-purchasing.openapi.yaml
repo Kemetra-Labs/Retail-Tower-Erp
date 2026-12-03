@@ -117,9 +117,7 @@ info:
 
 
     **Posture.** `1.0.0-draft`. The runtime is W10 I-10b (RT-1691), served
-    in slices: the supplier, goods-receipt, supplier-invoice and
-    supplier-payment operations are served; the return operations still
-    carry `x-runtime-status: contract-only` until their slice lands. The Console
+    in slices; every operation is served. The Console
     pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
     (RT-1692). No generated client or consumer PIN changes. Landed cost
     (plan section 7.2) is not modelled.
@@ -174,6 +172,13 @@ info:
         not returned by the payment operation).
       * The supplier invoice and payment operations read tenant-wide for
         owner and `tenant_admin`; they are not narrowed by store.
+      * A return's receipt must be of the path's store (404 otherwise) and
+        settled as above (422 `receipt_not_posted` otherwise); a
+        `receiptLineRef` of another receipt is 404, and one named twice is
+        400. The goods leave at the receipt line's unit and cost, and each
+        line raises the receipt line's `returnedQuantity`. While purchase
+        posting is on, the return's posting intent carries the receipt's
+        frozen warehouse and items.
 
 servers:
   - url: https://api.example.com
@@ -757,8 +762,6 @@ paths:
     get:
       summary: List a store's returns to suppliers, newest first.
       operationId: consoleListSupplierReturns
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -790,8 +793,6 @@ paths:
     post:
       summary: Return received goods to their supplier.
       operationId: consoleCreateSupplierReturn
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       x-audit-action: purchasing.supplier_return.recorded
       x-idempotency: required
       tags: [console-purchasing]

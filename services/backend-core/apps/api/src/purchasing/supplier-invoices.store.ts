@@ -174,8 +174,8 @@ export async function freezeInvoicePosting(client: Q, invoiceId: string, warehou
   ]);
 }
 
-export async function loadInvoice(client: Q, id: string, forUpdate = false): Promise<InvoiceRow | null> {
-  const r = await client.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM supplier_invoices WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [id]);
+export async function loadInvoice(client: Q, id: string): Promise<InvoiceRow | null> {
+  const r = await client.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM supplier_invoices WHERE id = $1`, [id]);
   return r.rows[0] ?? null;
 }
 
