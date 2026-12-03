@@ -116,12 +116,43 @@ info:
     corrected by a return to the supplier or (later) a cancellation event.
 
 
-    **Posture.** `1.0.0-draft`, contract only: every operation carries
-    `x-runtime-status: contract-only`. The runtime (tables, RLS, audit,
-    stock move, posting intents) is W10 I-10b (RT-1691); the Console pages
-    are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c (RT-1692). No
-    generated client or consumer PIN changes. Landed cost (plan section 7.2)
-    is not modelled.
+    **Posture.** `1.0.0-draft`. The runtime is W10 I-10b (RT-1691), served
+    in slices: the supplier and goods-receipt operations are served; the
+    invoice, payment and return operations still carry
+    `x-runtime-status: contract-only` until their slice lands. The Console
+    pages are W10 I-10d (RT-1693); the ERPNext posting is W10 I-10c
+    (RT-1692). No generated client or consumer PIN changes. Landed cost
+    (plan section 7.2) is not modelled.
+
+
+    **Runtime notes (RT-1691).** These describe the served behaviour where
+    the text above is less precise:
+
+      * A session platform admin decides as the tenant owner (RT-1470, the
+        shared `RolesGuard` rule), not a 404.
+      * A quantity is stored at the stock ledger's four decimal places: a
+        quantity with more than four fractional digits is 400, never
+        rounded. A batch- or serial-tracked product cannot be received in
+        this version (400).
+      * `lineCost` is `quantity` x `unitCost` rounded half up to two
+        decimals; `totalCost` is the sum of the line costs.
+      * `businessDate` after today in the store's time zone is 400. Closed
+        accounting periods are not modelled yet, so `closed_period` is not
+        returned by Backend-Core (the Connector still refuses one).
+      * `item_not_mapped` (422) is decided only while purchase posting is
+        on for the tenant, when the posting intent is written: a product
+        without a confirmed ERPNext Item, or a store without an ERPNext
+        stock warehouse, refuses the document. While posting is off the
+        document is recorded with `posting: not_enabled` and no ERP
+        reference is read.
+      * There is no separate Supplier mirror intent: the Connector creates
+        or updates the ERPNext Supplier from the `PurchaseSupplier` frozen
+        in the first posted document that names it. `erpMirror` is
+        `not_enabled` while purchase posting is off and `pending`
+        otherwise.
+      * An idempotent replay answers with the original status (201 for a
+        create) and `Idempotent-Replayed: true`, as the shared
+        `IdempotencyInterceptor` does on every route.
 
 servers:
   - url: https://api.example.com
@@ -140,8 +171,6 @@ paths:
     get:
       summary: List the tenant's suppliers.
       operationId: consoleListSuppliers
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -181,8 +210,6 @@ paths:
     post:
       summary: Create a supplier.
       operationId: consoleCreateSupplier
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       x-audit-action: purchasing.supplier.created
       x-idempotency: required
       tags: [console-purchasing]
@@ -244,8 +271,6 @@ paths:
     get:
       summary: Read one supplier.
       operationId: consoleGetSupplier
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -275,8 +300,6 @@ paths:
     patch:
       summary: Edit a supplier's details or mark it inactive.
       operationId: consoleUpdateSupplier
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       x-audit-action: purchasing.supplier.updated
       x-idempotency: required
       tags: [console-purchasing]
@@ -331,8 +354,6 @@ paths:
     get:
       summary: List a store's goods receipts, newest first.
       operationId: consoleListGoodsReceipts
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []
@@ -379,8 +400,6 @@ paths:
     post:
       summary: Record goods received from a supplier at a store.
       operationId: consoleCreateGoodsReceipt
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       x-audit-action: purchasing.goods_receipt.recorded
       x-idempotency: required
       tags: [console-purchasing]
@@ -446,8 +465,6 @@ paths:
     get:
       summary: Read one goods receipt with its lines, billing and posting state.
       operationId: consoleGetGoodsReceipt
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1691 (W10 I-10b) serves this route.
       tags: [console-purchasing]
       security:
         - cookieAuth: []

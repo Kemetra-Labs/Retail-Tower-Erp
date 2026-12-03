@@ -18,6 +18,7 @@ import type { PoolClient } from 'pg';
 
 import type { TransferErpPort } from './transfer-erp.port';
 import { payloadHash } from '../count-sessions/count-emission';
+import { markEffectsPending } from '../effect-integration-link';
 import {
   TRANSFER_SOURCE_SYSTEM,
   TransferRuleError,
@@ -104,13 +105,7 @@ interface PostingLineRow {
 
 /** `not_posted -> pending` for the leg's effects. Refuses (rolls back) if any is not a fresh `not_posted` effect. */
 async function linkEffects(client: PoolClient, intentId: string, effectIds: readonly string[]): Promise<void> {
-  const r = await client.query(
-    `UPDATE inventory_effect_integration
-        SET state = 'pending', posting_status_id = $1, updated_at = now()
-      WHERE effect_id = ANY($2::uuid[]) AND state = 'not_posted'`,
-    [intentId, effectIds],
-  );
-  if ((r.rowCount ?? 0) !== effectIds.length) {
+  if (!(await markEffectsPending(client, intentId, effectIds))) {
     throw new TransferRuleError('shipment_transfer_effect_not_postable', 'A transfer effect is not in the not_posted state.');
   }
 }

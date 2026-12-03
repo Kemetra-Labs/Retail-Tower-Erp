@@ -22,3 +22,17 @@ export { PRODUCT_SALE_LINES_PORT, type ProductSaleLinesPort } from "./tracking-p
  * RT-1600: `readStoreSellableProducts` applies the same rule to a few named products (the W9 accept re-check).
  */
 export { readStoreSellablePage, readStoreSellableProducts } from "./store-resolution/store-sellable-page";
+/**
+ * RT-1691 (W10 I-10b): what the purchasing module needs from the catalog and the ERP posting side, on the caller's
+ * client: product facts, the confirmed ERPNext Item and store warehouse references frozen at intent creation, the
+ * purchase posting intent write and the posting state read.
+ */
+export {
+  insertPurchasePosting,
+  purchaseItemRefs,
+  purchasePostingStates,
+  purchaseProductFacts,
+  purchaseStoreWarehouseRef,
+  type PurchasePostingRow,
+  type PurchaseProductFacts,
+} from "./erpnext-posting/purchase-posting.port";
