@@ -42,13 +42,13 @@ function checkPeriod(request: PeriodFields, ctx: z.RefinementCtx): void {
   if (days < 1 || days > MCX_PERIOD_MAX_DAYS) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["to"], message: `the period is 1 to ${MCX_PERIOD_MAX_DAYS} days` });
 }
 
-export const ManagerCatalogExplainRequestSchema = z
-  .object(fields)
-  .strict()
-  .superRefine((request, ctx) => {
-    requireTemplateOrQuestion(request, ctx);
-    checkPeriod(request, ctx);
-  });
+/** The cross-field rules of the request and of the run params: a chip or a question, and the period. */
+function refineRequest(request: PeriodFields & { readonly templateId?: string | undefined; readonly question?: string | undefined }, ctx: z.RefinementCtx): void {
+  requireTemplateOrQuestion(request, ctx);
+  checkPeriod(request, ctx);
+}
+
+export const ManagerCatalogExplainRequestSchema = z.object(fields).strict().superRefine(refineRequest);
 
 export type ManagerCatalogExplainRequest = z.infer<typeof ManagerCatalogExplainRequestSchema>;
 
@@ -56,9 +56,6 @@ export type ManagerCatalogExplainRequest = z.infer<typeof ManagerCatalogExplainR
 export const McxRunParamsSchema = z
   .object({ ...fields, callerRole: z.enum(MCX_ROLES) })
   .strict()
-  .superRefine((request, ctx) => {
-    requireTemplateOrQuestion(request, ctx);
-    checkPeriod(request, ctx);
-  });
+  .superRefine(refineRequest);
 
 export type McxRunParams = z.infer<typeof McxRunParamsSchema>;

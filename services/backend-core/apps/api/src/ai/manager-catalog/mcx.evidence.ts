@@ -27,6 +27,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { CatalogImportService, ErpnextProductReconciliationService, UnknownItemsService } from "../../catalog/catalog-quality-reads.module";
 import type { AiEvidenceBuildInput, AiEvidencePackBuilder } from "../gateway/ai-gateway.types";
 import type { EvidencePack } from "../ports/model-provider.port";
+import { ALL_IN_SCOPE } from "../tier0/pack";
 import { contextSources, linkFor } from "./mcx.access";
 import { putLink, type Built, type ReadCtx } from "./mcx.built";
 import { MCX_FEATURE_ID, type McxNotice, type McxTemplateId } from "./mcx.constants";
@@ -130,7 +131,7 @@ function assemble(templateId: McxTemplateId, request: McxRunParams, tenantId: st
     templateId,
     tenantRef: tenantId,
     callerRole: request.callerRole,
-    scopeMode: request.storeIds.length === 0 ? "tenant" : "stores",
+    scopeMode: request.storeIds.length === 0 ? ALL_IN_SCOPE : "stores",
     storeRefs: request.storeIds,
     batchRef: request.batchId ?? null,
     runRef: request.runId ?? null,
