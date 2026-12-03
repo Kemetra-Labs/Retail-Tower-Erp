@@ -63,6 +63,8 @@ const LIVE_READ_CODES = [
   // RT-449 PR 2: the POS inventory safety feed.
   "inventory_safety.deltas.read",
   "inventory_safety.snapshot.read",
+  // RT-1695: the Console lost-demand summary (the POS capture is a change).
+  "lost_demand.summary_read",
   // RT-1337: the Console offer reads (the preview is a POST and is not a read).
   "offers.listed",
   "offers.read",

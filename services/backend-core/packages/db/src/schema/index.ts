@@ -32,6 +32,7 @@ export * from "./catalog/store-product-overrides";
 export * from "./catalog/product-aliases";
 export * from "./catalog/price-history";
 export * from "./catalog/unknown-items";
+export * from "./catalog/lost-demand-events";
 export * from "./catalog/catalog-change-log";
 export * from "./catalog/erpnext-item-map";
 export * from "./catalog/erpnext-warehouse-map";

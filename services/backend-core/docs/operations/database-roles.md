@@ -645,6 +645,19 @@ A script without the marker, such as the owner-gated
   `lab-fixtures ai-grant` command writes such a revision through the domain
   role, so it needs that grants file applied on the lab database.
 
+- **Migration `0151_lost_demand_events` (RT-1695).** Run
+  [`sql/lost-demand-events-domain-grants.sql`](sql/lost-demand-events-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `lost_demand_events`: `posCaptureLostDemand` inserts one event per cashier
+  action and the Console summary counts them. Append-only: never grant
+  `UPDATE`, `DELETE` or `TRUNCATE`. Without the grants the API refuses to boot
+  (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no privilege on
+  the table (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0151 creates one new, empty table
+  and needs no maintenance window; its foreign keys run under `lock_timeout`
+  2s. Its down migration refuses while any event exists.
+
 - **Migration `0070_shift_forced_closes` (RT-742).** Run
   [`sql/shift-forced-closes-domain-grants.sql`](sql/shift-forced-closes-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

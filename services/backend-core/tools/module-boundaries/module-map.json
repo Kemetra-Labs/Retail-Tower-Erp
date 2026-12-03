@@ -66,6 +66,7 @@
         "global_products",
         "inventory_anchor_lines",
         "inventory_anchors",
+        "lost_demand_events",
         "price_history",
         "product_aliases",
         "product_stock_levels",

@@ -1,0 +1,647 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 Catalog — Lost Demand API
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1695 (decision record RT-1646, owner-approved; open questions
+    settled at the record's defaults): the W1 lost-demand record. A customer
+    asked for an item the store could not sell, because it was out of stock or
+    because the store does not carry it, and the cashier recorded that by an
+    explicit action. Two operations:
+
+      1. `posCaptureLostDemand` — the POS sends one lost-demand event. The
+         record is append-only and counted; it is NOT an unknown-item capture
+         (`catalog/unknown-items.yaml`) and writes nothing there (Q1: no
+         cross-write).
+      2. `consoleGetLostDemandSummary` — the Console reads aggregate counts
+         over a business-date range (Q4: aggregates only; there is no
+         per-event read).
+
+
+    **Posture.** `1.0.0-draft`. `[GATED]` contract authorized by RT-1695.
+    Both operations are served by the Backend-Core runtime.
+
+
+    **The event.** `reason` is `out_of_stock` (the store carries the item and
+    has none on hand) or `not_carried` (the store does not sell it); adding a
+    value is a contract MINOR (Q2). The subject is exactly one of a tenant
+    product (`item_kind: product`, `product_id`), a barcode (`item_kind:
+    barcode`, `barcode`) or a short description (`item_kind: text`,
+    `description`). Tenant, store, terminal and operator come from the
+    authenticated principal, never from the body (Constitution §III); the
+    terminal and operator are kept for audit only and are never returned by
+    any read. No customer name, phone, email, loyalty or card id, receipt id,
+    price or money is stored.
+
+
+    **Description screen (PII, record §4).** The server is authoritative. After
+    Unicode NFC normalisation, trimming and collapsing inner whitespace, a
+    `description` is refused with 422 `pii_suspected` when it holds a run of 7
+    or more digits once spaces, dashes and dots are removed (Western digits
+    and Arabic-Indic digits U+0660–U+0669 and U+06F0–U+06F9 count alike), an
+    `@`, `http`, `www.` or a `+` followed by a digit, an honorific from a short
+    closed list followed by another word (for example `Mr`, `Mrs`, `أستاذ`,
+    `مدام`, `السيد`), more than 60 characters, or a control character. The
+    refused value is never logged, stored or echoed: the error names the code
+    only.
+
+
+    **Idempotency and durable dedup.** `Idempotency-Key` is REQUIRED and MUST
+    equal `client_event_id` (any other value is 400 `validation_error`). The
+    shared `IdempotencyInterceptor` replays a same-key, same-body retry with
+    its original status and `Idempotent-Replayed: true`, and answers a
+    same-key, different-body request 409 `idempotency_key_conflict`, for its
+    replay TTL (72 hours by default). After that TTL the database key
+    `(tenant, store, client_event_id)` still holds: a resend answers 200 with
+    the event already recorded, never a second event.
+
+
+    **Daily cap (Q3).** At most 500 accepted events per store per business day
+    (`business_day`). Beyond that the capture is 429 `daily_cap_reached`; the
+    POS treats it as refused for good, not as a retry. A durable replay of an
+    event already recorded is answered 200 even when the day is full.
+
+
+    **The summary.** Counts only: events and requested quantity, grouped by
+    item, reason, store or day. No operator, terminal, price or value is ever
+    returned. `completeness` is always `received_only` and `gaps` always lists
+    `terminals_may_hold_unsent_events`: offline terminals may still hold
+    events, so a reader never presents the figures as complete. `asOf` is the
+    server time after the one database snapshot the figures come from.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: catalog-lost-demand
+    description: >
+      The lost-demand record (RT-1695): POS capture and the Console summary.
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/pos/v1/catalog/lost-demand:
+    post:
+      summary: POS records one lost-demand event (customer asked, not available).
+      operationId: posCaptureLostDemand
+      x-idempotency: required
+      x-audit-action: lost_demand.captured
+      tags: [catalog-lost-demand]
+      security:
+        - operatorAuthorization: []
+      description: >
+        Records one event from an explicit cashier action. The principal's
+        tenant, store, terminal and operator are recorded; the body never
+        names them. Checks, in order: the body shape (400), the description
+        screen (422 `pii_suspected`), an event already recorded at the store
+        under the same `client_event_id` (200, returned as recorded), the
+        product (422 `product_not_available` unless it is an active product
+        of the tenant that the store resolves as active), then the daily cap
+        (429 `daily_cap_reached`).
+
+        Audit: one `lost_demand.captured` event per 2xx, with the reason, the
+        item kind, the quantity, the business day and whether the event was
+        already recorded; never the description or the barcode.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: >
+            Equal to the body's `client_event_id` (a POS-minted UUIDv7). A
+            missing key is 400 `idempotency_key_required`; a key that differs
+            from `client_event_id` is 400 `validation_error`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PosCaptureLostDemandRequest"
+      responses:
+        "201":
+          description: >
+            The event was recorded. An idempotent replay of this answer
+            carries `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              schema:
+                type: string
+                enum: ["true"]
+              description: Present with value "true" on an idempotent replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LostDemandEvent"
+        "200":
+          description: >
+            An event with this `client_event_id` was already recorded at this
+            store (durable dedup after the replay TTL); nothing new was
+            written and the recorded event is returned.
+          headers:
+            Idempotent-Replayed:
+              schema:
+                type: string
+                enum: ["true"]
+              description: Present with value "true" on an idempotent replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LostDemandEvent"
+        "400":
+          description: >
+            `validation_error` (a missing, malformed or unknown field, a
+            subject field that does not match `item_kind`, or an
+            `Idempotency-Key` different from `client_event_id`),
+            `idempotency_key_required` or `idempotency_key_malformed`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: The operator authorization is missing, invalid or no longer live.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >
+            `idempotency_key_conflict`: the `Idempotency-Key` was used with a
+            different body within the replay TTL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: >
+            `pii_suspected` (the description failed the screen; the value is
+            not echoed) or `product_not_available` (the `product_id` is not an
+            active product of the tenant that the store resolves as active).
+            The POS never resends a refused event.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "425":
+          description: >
+            Too Early: the first request with this `Idempotency-Key` is still
+            being processed. Retry after `Retry-After` seconds with the same
+            key and body.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: Seconds to wait before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: >
+            `daily_cap_reached`: the store already holds 500 accepted events
+            for this business day. Refused for good; not a retry signal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/catalog/lost-demand/summary:
+    get:
+      summary: Aggregate lost-demand counts over a business-date range.
+      operationId: consoleGetLostDemandSummary
+      x-audit-action: lost_demand.summary_read
+      tags: [catalog-lost-demand]
+      description: >
+        Counts of the events the server had received by `asOf`, over an
+        inclusive business-date range of at most 92 days, in the caller's
+        store scope, grouped by one dimension. Roles `owner`, `tenant_admin`
+        and `store_manager`; any other role, and a `store_id` outside the
+        caller's scope or not of the tenant, is the non-disclosing 404.
+        `owner` and `tenant_admin` read their membership's store scope;
+        `store_manager` is narrowed to the active store.
+
+        Audit: one `lost_demand.summary_read` event per 200, with the range,
+        the filters, `group_by` and the number of rows; never a figure.
+      parameters:
+        - $ref: "#/components/parameters/BusinessDateFrom"
+        - $ref: "#/components/parameters/BusinessDateTo"
+        - in: query
+          name: store_id
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: One store of the caller's scope; omitted means every store of the scope.
+        - in: query
+          name: reason
+          required: false
+          schema:
+            $ref: "#/components/schemas/LostDemandReason"
+        - in: query
+          name: group_by
+          required: false
+          schema:
+            type: string
+            enum: [item, reason, store, day]
+            default: item
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: The most rows returned; `truncated` says whether more groups exist.
+      responses:
+        "200":
+          description: The summary of the caller's scope and range.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LostDemandSummary"
+        "400":
+          description: >
+            `validation_error`: a malformed, repeated or unknown query key, a
+            missing `from` or `to`, a date that is not a calendar date, `to`
+            before `from`, a range wider than 92 days, or a `group_by`,
+            `reason` or `limit` outside its values.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthenticated (no valid session cookie). Non-disclosing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: >
+            not_found, non-disclosing: a role outside `owner` /
+            `tenant_admin` / `store_manager`, or a `store_id` outside the
+            caller's scope or not of the tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), the only
+        accepted credential on this operation (`SessionOnlyAdminGuard`: a
+        bearer without a valid session cookie is 401) → `TenantContextGuard`
+        → `RolesGuard` +
+        `@Roles("owner", "tenant_admin", "store_manager")` (default deny →
+        404).
+    operatorAuthorization:
+      type: http
+      scheme: bearer
+      description: >
+        The operator-authorization envelope: an opaque, revocable,
+        `pos_operator`-scoped bearer, verified by `PosOperatorAuthGuard` as on
+        `posCaptureItem` (`catalog/unknown-items.yaml`). The guard re-checks
+        live that the user, the bound terminal, the membership, the role and
+        the store access are still valid; any refusal is the same generic
+        401. The principal supplies the tenant, the store, the terminal and
+        the operator.
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 200: the body carries the tenant's commercial figures."
+      required: true
+      schema:
+        type: string
+        const: no-store
+    ConsoleRetryAfter:
+      description: Whole seconds the caller should wait before retrying (RT-574 D5), 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    BusinessDateFrom:
+      name: from
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+      description: First business date of the range, inclusive.
+    BusinessDateTo:
+      name: to
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+      description: >
+        Last business date of the range, inclusive. `to >= from` and
+        `to - from <= 91` (92 days), else 400 `validation_error`.
+
+  schemas:
+    LostDemandReason:
+      type: string
+      enum: [out_of_stock, not_carried]
+      description: >
+        `out_of_stock`: the store carries the item and has none on hand.
+        `not_carried`: the store does not sell it.
+
+    LostDemandItemKind:
+      type: string
+      enum: [product, barcode, text]
+
+    BusinessDate:
+      type: string
+      format: date
+      description: A store business date, `YYYY-MM-DD`.
+
+    PosCaptureLostDemandRequest:
+      type: object
+      additionalProperties: false
+      required: [client_event_id, reason, item_kind, business_day, captured_at]
+      description: >
+        Exactly one subject field, the one `item_kind` names; the other two
+        are absent or null. No tenant, store, terminal or operator field.
+      properties:
+        client_event_id:
+          type: string
+          format: uuid
+          description: POS-minted UUIDv7; also the `Idempotency-Key`.
+        reason:
+          $ref: "#/components/schemas/LostDemandReason"
+        item_kind:
+          $ref: "#/components/schemas/LostDemandItemKind"
+        product_id:
+          type: [string, "null"]
+          format: uuid
+          description: Required for `product`.
+        barcode:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+          description: Required for `barcode`; the scanned or typed code, as `identifier_value` in unknown-items.
+        description:
+          type: [string, "null"]
+          minLength: 2
+          maxLength: 240
+          description: >
+            Required for `text`. Normalised (NFC, trimmed, inner whitespace
+            collapsed) it must hold 2 to 60 characters and pass the
+            description screen, else 422 `pii_suspected`. Never a barcode,
+            a name or a phone number.
+        quantity_requested:
+          type: integer
+          minimum: 1
+          maximum: 99
+          default: 1
+        business_day:
+          $ref: "#/components/schemas/BusinessDate"
+        captured_at:
+          type: string
+          format: date-time
+          description: The terminal's instant of the cashier action.
+        source:
+          type: string
+          enum: [cashier_manual]
+          default: cashier_manual
+          description: v1 accepts `cashier_manual` only.
+
+    LostDemandEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - client_event_id
+        - store_id
+        - reason
+        - item_kind
+        - product_id
+        - quantity_requested
+        - business_day
+        - captured_at
+        - received_at
+        - source
+      description: >
+        The recorded event. The barcode and the description are not echoed,
+        and the terminal and operator are never returned.
+      properties:
+        id:
+          type: string
+          format: uuid
+        client_event_id:
+          type: string
+          format: uuid
+        store_id:
+          type: string
+          format: uuid
+        reason:
+          $ref: "#/components/schemas/LostDemandReason"
+        item_kind:
+          $ref: "#/components/schemas/LostDemandItemKind"
+        product_id:
+          type: [string, "null"]
+          format: uuid
+        quantity_requested:
+          type: integer
+          minimum: 1
+          maximum: 99
+        business_day:
+          $ref: "#/components/schemas/BusinessDate"
+        captured_at:
+          type: string
+          format: date-time
+        received_at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [cashier_manual]
+
+    Count:
+      type: integer
+      minimum: 0
+      description: An exact count over received events. Zero is a real zero.
+
+    LostDemandGroupKey:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      description: >
+        The group of the row: with `group_by=item` exactly one of `productId`,
+        `barcode` or `descriptionNormalized` (an unverified description,
+        lower-cased; shown as such); with `reason`, `store` or `day` that
+        field alone.
+      properties:
+        productId:
+          type: string
+          format: uuid
+        barcode:
+          type: string
+        descriptionNormalized:
+          type: string
+        reason:
+          $ref: "#/components/schemas/LostDemandReason"
+        storeId:
+          type: string
+          format: uuid
+        day:
+          $ref: "#/components/schemas/BusinessDate"
+
+    LostDemandSummaryRow:
+      type: object
+      additionalProperties: false
+      required: [key, events, quantity, firstSeenDay, lastSeenDay]
+      properties:
+        key:
+          $ref: "#/components/schemas/LostDemandGroupKey"
+        events:
+          type: integer
+          minimum: 1
+        quantity:
+          type: integer
+          minimum: 1
+          description: The sum of `quantity_requested` over the group's events.
+        firstSeenDay:
+          $ref: "#/components/schemas/BusinessDate"
+        lastSeenDay:
+          $ref: "#/components/schemas/BusinessDate"
+
+    LostDemandSummary:
+      type: object
+      additionalProperties: false
+      required: [from, to, groupBy, asOf, completeness, scope, totals, rows, truncated, gaps]
+      properties:
+        from:
+          $ref: "#/components/schemas/BusinessDate"
+        to:
+          $ref: "#/components/schemas/BusinessDate"
+        groupBy:
+          type: string
+          enum: [item, reason, store, day]
+        asOf:
+          type: string
+          format: date-time
+          description: Server time after the read's one snapshot.
+        completeness:
+          type: string
+          const: received_only
+          description: Always `received_only`; never present the figures as complete.
+        scope:
+          type: object
+          additionalProperties: false
+          required: [storeCount]
+          properties:
+            storeCount:
+              type: integer
+              minimum: 0
+              description: The distinct stores (in scope, after `store_id`) that hold at least one matching event.
+        totals:
+          type: object
+          additionalProperties: false
+          required: [events, quantity]
+          description: Over every matching event, also those of rows cut by `limit`.
+          properties:
+            events:
+              $ref: "#/components/schemas/Count"
+            quantity:
+              $ref: "#/components/schemas/Count"
+        rows:
+          type: array
+          maxItems: 100
+          description: >
+            `group_by=day`: by day ascending. Otherwise by `events`
+            descending, then `quantity` descending, then the key ascending.
+          items:
+            $ref: "#/components/schemas/LostDemandSummaryRow"
+        truncated:
+          type: boolean
+          description: True when more groups exist than `limit`.
+        gaps:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [terminals_may_hold_unsent_events]
+
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope refusals are non-disclosing;
+        a refused description is never echoed.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data.
+            request_id:
+              type: string
+              format: uuid
+            details:
+              description: Validation issues of a 400 `validation_error`; never a submitted value.
+
+  responses:
+    SystemFailure:
+      description: >
+        system_failure (500): unexpected server error; the cause is recorded
+        server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error envelope
+        with a non-disclosing message; its `request_id` equals the
+        `X-Request-Id` response header. Honour `Retry-After`. The console limit
+        may not be enforced, so a client must handle a 429 but must not expect
+        one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
