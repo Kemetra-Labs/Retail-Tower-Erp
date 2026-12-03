@@ -14,9 +14,9 @@
  *   M-5 no match is `unsupported_question`; T-S1 needs the shift of the page, T-S2..T-S4 a day and
  *       at least one store, T-S6 exactly one store; T-S7 (the current limit) stays disabled until
  *       D-W6-2 and is `unsupported_question`;
- *   M-6 a family is resolved by the controls: a shortage or a forced close on a shift page is
- *       T-S1, otherwise the day's list (T-S2 / T-S4); open shifts of one store are T-S6, otherwise
- *       the tenant summary T-S5;
+ *   M-6 a family is resolved by the controls: a shortage, a forced close or "over the limit" on a
+ *       shift page is T-S1, otherwise the day's list (T-S2 / T-S4 / T-S3); open shifts of one store
+ *       are T-S6, otherwise the tenant summary T-S5;
  *   M-7 declines inside an answer: "why" (`causal_not_supported`), "who was the cashier"
  *       (`person_not_named`) and a conclusive "so no shortage, final?" (`partial_data_not_conclusive`).
  *
@@ -141,7 +141,7 @@ function templateOfFamily(family: Family, input: MshMatchInput): MshTemplateId {
     case "policy_now":
       return "T-S7";
     case "over_band":
-      return "T-S3";
+      return input.shiftId !== undefined ? "T-S1" : "T-S3";
     case "forced":
       return input.shiftId !== undefined ? "T-S1" : "T-S4";
     case "close":

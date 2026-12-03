@@ -83,6 +83,7 @@ describe("the runtime and the Manager Shift contract", () => {
       ["neither a chip nor a question", { ...base }, false],
       ["no storeIds", { locale: "en", templateId: "T-S5" }, false],
       ["21 stores", { ...base, templateId: "T-S2", dateRef: "today", storeIds: Array.from({ length: 21 }, (_, i) => `0191e540-0000-7000-8000-${String(i).padStart(12, "0")}`) }, false],
+      ["a store twice", { ...base, templateId: "T-S2", dateRef: "today", storeIds: [STORE, STORE] }, false],
       ["an unknown template", { ...base, templateId: "T-S9" }, false],
       ["another day word", { ...base, templateId: "T-S2", dateRef: "tomorrow" }, false],
       ["a bad date", { ...base, templateId: "T-S2", dateRef: { date: "2026-12" } }, false],
@@ -96,6 +97,10 @@ describe("the runtime and the Manager Shift contract", () => {
 
     it("the runtime also refuses an impossible calendar date (a rule the schema format cannot state everywhere)", () => {
       expect(ManagerShiftExplainRequestSchema.safeParse({ ...base, templateId: "T-S2", dateRef: { date: "2026-02-30" } }).success).toBe(false);
+    });
+
+    it("the runtime also refuses one store in two letter cases (ids compare lower-cased)", () => {
+      expect(ManagerShiftExplainRequestSchema.safeParse({ ...base, templateId: "T-S2", dateRef: "today", storeIds: [STORE, STORE.toUpperCase()] }).success).toBe(false);
     });
   });
 

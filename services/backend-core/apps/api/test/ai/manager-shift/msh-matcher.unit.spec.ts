@@ -72,6 +72,7 @@ describe("msh-match/1 rules", () => {
     ["a list needs a store", owner({ templateId: "T-S3", dateRef: "today", storeIds: [] }), { kind: "refusal", code: "unsupported_question" }],
     ["forced without a shift is the day's forced closes", owner({ dateRef: "today", question: "forced closes" }), { kind: "template", templateId: "T-S4" }],
     ["forced on a shift page is the close", owner({ shiftId: SHIFT, question: "was it forced" }), { kind: "template", templateId: "T-S1" }],
+    ["over the limit on a shift page is the close", owner({ shiftId: SHIFT, question: "did this shift go over the limit" }), { kind: "template", templateId: "T-S1" }],
     ["missing approval", owner({ dateRef: "yesterday", question: "which closes lack an approval" }), { kind: "template", templateId: "T-S3" }],
     ["freshness", owner({ question: "is this final?" }), { kind: "template", templateId: "T-S8" }],
     ["no match", owner({ question: "hello there" }), { kind: "refusal", code: "unsupported_question" }],

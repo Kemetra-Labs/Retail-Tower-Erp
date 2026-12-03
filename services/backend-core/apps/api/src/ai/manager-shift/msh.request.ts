@@ -30,7 +30,10 @@ export type DateRef = z.infer<typeof DateRefSchema>;
 const fields = {
   templateId: z.enum(MSH_TEMPLATE_IDS).optional(),
   question: z.string().min(1).max(QUESTION_MAX).optional(),
-  storeIds: z.array(Uuid).max(MSH_STORES_MAX),
+  storeIds: z
+    .array(Uuid)
+    .max(MSH_STORES_MAX)
+    .refine((ids) => new Set(ids).size === ids.length, "storeIds must be unique"),
   dateRef: DateRefSchema.optional(),
   shiftId: Uuid.optional(),
   locale: z.enum(["ar", "en"]),

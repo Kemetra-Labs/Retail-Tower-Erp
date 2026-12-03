@@ -305,6 +305,7 @@ components:
         storeIds:
           type: array
           maxItems: 20
+          uniqueItems: true
           items:
             $ref: "#/components/schemas/Uuid"
           description: >
