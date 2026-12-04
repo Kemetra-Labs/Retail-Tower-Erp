@@ -114,6 +114,15 @@
   box-shadow: none;
 }
 
+/* ---- The sale's related link: the sage role, not the browser blue ------------------------------------ */
+/* It was drawn in the browser link colours (light violet on the night canvas). It keeps its underline. */
+.pl-scope.pl-ops .sale-related a {
+  color: var(--pl-primary);
+}
+.pl-scope.pl-ops .sale-related a:hover {
+  color: var(--pl-primary-hover);
+}
+
 /* ---- Compact (768px and below): 44px touch targets (§14.7) --------------------------------------- */
 /* The buttons and the control height are set for every .pl-scope by premium-living.css; the links
  * and the segmented switches of these screens are the rest. */
@@ -125,6 +134,7 @@
       .overview-rail__links a,
       .surface__back,
       .data-table a,
+      .sale-related a,
       .glance-table a,
       .segmented__btn
     ) {

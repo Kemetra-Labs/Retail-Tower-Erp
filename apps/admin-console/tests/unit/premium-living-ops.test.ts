@@ -166,6 +166,12 @@ describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged
     expect(compact).toMatch(/min-block-size: var\(--target-touch\)/);
     expect(compact).toMatch(/\.ledger__link/);
     expect(compact).toMatch(/\.segmented__btn/);
+    expect(compact).toMatch(/\.sale-related a/);
+  });
+
+  test("the related link of a sale takes the sage role, not the browser link colour", () => {
+    expect(layer).toMatch(/\.pl-scope\.pl-ops \.sale-related a \{[^}]*color: var\(--pl-primary\)/);
+    expect(layer).toMatch(/\.sale-related a:hover \{[^}]*color: var\(--pl-primary-hover\)/);
   });
 
   test("forced colours keep a system edge on the panels and emphasis surfaces", () => {
