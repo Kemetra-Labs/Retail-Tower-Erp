@@ -1,4 +1,4 @@
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 /**
  * RT-725 — ERPNext item and warehouse mappings, for owner / tenant_admin, under
  * the ERP connection area (`/erp-connection/mappings`, spec 016). Two panels
@@ -50,7 +50,7 @@ function MappingsContent({
   const t = useT();
   const stores = useMappingStores(tenantId);
   return (
-    <div className="surface erp-surface">
+    <div className="surface erp-surface pl-scope pl-ops">
       <PageHeader
         title={t("erp.map.title")}
         subtitle={t.rich("erp.map.sub", { tenant: <bdi>{tenantName ?? ""}</bdi> })}
@@ -71,10 +71,10 @@ export function ErpMappings(): React.JSX.Element {
   const t = useT();
   const scope = useErpScope();
   const signOut = useSignOut();
-  if (!canManageMappings(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canManageMappings(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("erp.map.scopePrompt")}</p>
       </div>
     );

@@ -1,0 +1,120 @@
+/* RT-1708 phase 4 Premium Living, Reports and Accounting (DESIGN.md §14.3, §14.5 to §14.7;
+ * §13.5 areas التقارير and المحاسبة).
+ *
+ * The reports index, posting health, the ERP connection and sync status, the ERPNext mappings, the
+ * sales-needing-repair and quarantine queues (list and item) and product reconciliation (list and
+ * run results) carry `pl-scope pl-ops` on their page surface in every state, so they take the
+ * sixteen roles of tokens.css, the ivory header band of premium-living.css and the hairline panels
+ * of premium-living-ops.css. This file adds only what those layers cannot reach on these screens:
+ * the resting shadow of the three panel kinds, the 3 and 4px info strips, the links that had no
+ * colour of their own, the unknown values that were drawn in a plain or danger role, the filter
+ * switch and link sizes at compact widths.
+ *
+ * Every rule needs `.pl-scope.pl-ops`. A screen's own marker class (`erp-surface`,
+ * `sale-sync-surface`, `posting-surface`, `quarantine-surface`) sits on the same element as the
+ * pair, so those rules are written `.pl-scope.pl-ops:is(...)`; a legacy screen, Products, Home,
+ * Sales, Inventory, the platform shell and the public pages are unchanged. No hex, no rgb(), no
+ * font file or remote font (RT-994 owns the face), no new package, no image. No size under 13px.
+ * Logical properties throughout. Nothing here changes what a screen reads, shows or allows: the
+ * markup order, copy, gates, data, states and metrics of every screen are as they were. Not touched
+ * on purpose: the status pills of known states (their tone is the state), the strip tables (the
+ * same decision as Sales and Inventory), the proposed report cards (dashed means "proposed", in
+ * words), and the pipeline rail (its unknown dot is already the muted role). */
+
+/* ---- Panels: one quiet surface with a hairline edge, no shadow (§14.2 no repeated card chrome) ----- */
+/* The edge is already the hairline role (`--color-border` points at it inside the scope); only the
+ * resting shadow of the three panel kinds is dropped. */
+.pl-scope.pl-ops :is(.erp-panel, .sale-sync__panel, .reports-card) {
+  box-shadow: none;
+}
+
+/* ---- The info strips: the 3 and 4px accent edge is retired (§14.6) -------------------------------- */
+/* The link-down note and the two explanatory lines keep their words and their link; they are quiet
+ * sunken notes with a hairline edge, as the insight notes of Home, Sales and Inventory. */
+.pl-scope.pl-ops :is(.erp-linkdown, .sale-sync__intro) {
+  border-inline-start: 1px solid var(--pl-hairline);
+  background: var(--pl-surface-sunken);
+}
+
+/* ---- Links without a colour of their own: the sage role, not the browser blue ----------------------- */
+/* A link with no class was drawn in the browser link colours (blue on the ivory canvas, light violet
+ * on the night one). In these screens it keeps its underline and takes the primary role; hover takes
+ * the emphasis one. A link that has a class (a button, a card, a back link) is not matched. */
+.pl-scope.pl-ops:is(.erp-surface, .sale-sync-surface, .posting-surface, .quarantine-surface)
+  a:not([class]) {
+  color: var(--pl-primary);
+}
+.pl-scope.pl-ops:is(.erp-surface, .sale-sync-surface, .posting-surface, .quarantine-surface)
+  a:not([class]):hover {
+  color: var(--pl-primary-hover);
+}
+
+/* ---- The posting-health back links: the quiet back-link look of every other back link ---------------- */
+/* `back-links` and `back-links__link` had no rule at all (two links in the browser blue, side by
+ * side with no gap). They now read like `.surface__back`: muted, no underline, ink on hover, with a
+ * gap between the two. */
+.pl-scope.pl-ops .back-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+.pl-scope.pl-ops .back-links__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--pl-muted);
+  text-decoration: none;
+  font-size: var(--text-control);
+}
+.pl-scope.pl-ops .back-links__link:hover {
+  color: var(--pl-ink);
+}
+
+/* ---- Unknown: the UX-02 dashed style, never danger and never a plain note (§13.7 rule 4, §14.3) ------- */
+/* A 1px dashed outline and the plain text role. The words are unchanged («Unknown» / «غير معروف»);
+ * the outline is the cue besides colour, and forced colours turn both roles to CanvasText.
+ * - the posting-health cell of a day the read does not carry (was italic muted);
+ * - the connection cells with no connector report (were a muted line);
+ * - the pills «Unknown status» of a domain and of a run (were danger with a hollow dot: a failed
+ *   run has a solid dot, so a danger pill with a hollow dot is the unknown one);
+ * - the badge of a quarantine state this build does not know (was danger; every known state has
+ *   another tone, so a danger badge on the item page is the unknown one). */
+.pl-scope.pl-ops :is(.posting-table__unknown, .erp-unknown) {
+  padding-inline: 0.4em;
+  border: 1px dashed var(--color-unknown-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-unknown-text);
+  font-style: normal;
+}
+.pl-scope.pl-ops .erp-pill--danger:has(> .erp-dot--hollow),
+.pl-scope.pl-ops.quarantine-surface .badge--danger {
+  border: 1px dashed var(--color-unknown-border);
+  background-color: transparent;
+  color: var(--color-unknown-text);
+}
+
+/* ---- Compact (768px and below): 44px touch targets (§14.7) ------------------------------------------ */
+/* The buttons and the control height are set for every .pl-scope by premium-living.css and the table
+ * and back links by premium-living-ops.css; the report filter switch, the plain links and the
+ * posting-health back links are the rest. */
+@media (max-width: 768px) {
+  .pl-scope.pl-ops .reports-filter__btn {
+    min-block-size: var(--target-touch);
+  }
+  .pl-scope.pl-ops:is(.erp-surface, .sale-sync-surface, .posting-surface, .quarantine-surface)
+    a:not([class]),
+  .pl-scope.pl-ops .back-links__link {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target-touch);
+  }
+}
+
+/* ---- Forced colours ------------------------------------------------------------------------------------
+ * Fills are forced to Canvas, so the quiet notes keep a system edge (the fill and the strip that drew
+ * them are dropped). */
+@media (forced-colors: active) {
+  .pl-scope.pl-ops :is(.erp-linkdown, .sale-sync__intro) {
+    border: 1px solid CanvasText;
+  }
+}

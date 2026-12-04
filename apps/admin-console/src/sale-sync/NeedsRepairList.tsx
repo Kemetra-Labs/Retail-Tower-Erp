@@ -140,7 +140,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
   const nameOf = (id: string) => stores.find((s) => s.id === id)?.name;
 
   return (
-    <div className="surface sale-sync-surface">
+    <div className="surface sale-sync-surface pl-scope pl-ops">
       {/* RT-1011 (D-V9 amendment 2026-10-31): the band holds the group, title, scope and the
           refresh; it serves no whole-set fact (the queue is paged), so it carries none. */}
       <ListHeaderBand

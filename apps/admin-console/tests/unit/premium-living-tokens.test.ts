@@ -274,9 +274,23 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
     "tracking/TrackingIdentityDetail.tsx",
   ];
 
-  test("only the Products pages and the RT-1708 Home, Sales and Inventory screens carry the scope class", () => {
+  // RT-1708 phase 4: the Reports and Accounting screens opt in too (premium-living-accounting.test.ts).
+  const ACCOUNTING_PAGES = [
+    "erp-mappings/ErpMappings.tsx",
+    "erp-status/ErpStatus.tsx",
+    "posting-health/PostingHealth.tsx",
+    "product-reconciliation/ProductReconciliation.tsx",
+    "product-reconciliation/RunResults.tsx",
+    "reports/ReportsIndex.tsx",
+    "sale-quarantine/QuarantineDetail.tsx",
+    "sale-quarantine/QuarantineList.tsx",
+    "sale-sync/NeedsRepairList.tsx",
+    "sale-sync/SyncOpsGate.tsx",
+  ];
+
+  test("only the Products pages and the RT-1708 Home, Sales, Inventory, Reports and Accounting screens carry the scope class", () => {
     expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(
-      [...CATALOG_PAGES, ...OPS_PAGES, ...INVENTORY_PAGES].sort(),
+      [...CATALOG_PAGES, ...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES].sort(),
     );
   });
 
