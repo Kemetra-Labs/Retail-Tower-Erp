@@ -22,6 +22,10 @@ import { Banner } from "@/components/Banner";
  * (`catalog-v4`) and numbers its sections 01 to 03; behaviour,
  * reads and copy are unchanged.
  *
+ * RT-1707 (Premium Living, DESIGN.md §14): every state of this page opts into the scoped
+ * theme (`pl-scope`); the store override drawer takes it from the page. No read, gate
+ * or copy changes.
+ *
  * RT-1074 adds section 04, the product's stock levels (`src/stock-levels/`).
  */
 import { DetailGrid, HeaderStatus } from "@/components/DetailPanel";
@@ -66,7 +70,7 @@ function BackLink(): React.JSX.Element {
 function NotAvailable(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope">
       <BackLink />
       <Notice
         message={t("catalog.detail.unavailable")}
@@ -89,7 +93,7 @@ function ReadFailure({
     </GatedButton>
   );
   return (
-    <div className="surface">
+    <div className="surface pl-scope">
       <BackLink />
       {error.kind === "session" ? (
         <Banner
@@ -159,7 +163,7 @@ function Loaded({
     setEditingStore(storeId);
   }
   return (
-    <div className="surface catalog-v4">
+    <div className="surface catalog-v4 pl-scope">
       <BackLink />
       <PageHeader
         title={<bdi dir="auto">{summary.name}</bdi>}
@@ -306,7 +310,7 @@ function DetailContent({
   if (productId === null) return <NotAvailable />;
   if (isLoading) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope">
         <BackLink />
         <ListState state="loading" label={t("catalog.detail.loadingNoun")} />
       </div>
@@ -315,7 +319,7 @@ function DetailContent({
   // A failed re-read keeps the item on screen (its Retire section says the reload failed).
   if (product) return <Loaded product={product} scope={scope} reload={reload} />;
   if (error) return <ReadFailure error={error} onRetry={retry} />;
-  return <div className="surface" />;
+  return <div className="surface pl-scope" />;
 }
 
 export function CatalogProductDetail(): React.JSX.Element {
@@ -324,7 +328,7 @@ export function CatalogProductDetail(): React.JSX.Element {
   const scope = useCatalogScope();
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope">
         <p className="content__sub">{t("catalog.detail.scopePrompt")}</p>
       </div>
     );

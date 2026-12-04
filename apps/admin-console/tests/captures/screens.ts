@@ -15,6 +15,7 @@ import {
   mockErp,
   mockMembers,
   mockOverview,
+  mockProducts,
   mockSalesDaily,
   repairItem,
   rows,
@@ -191,6 +192,16 @@ export const SCREENS: Screen[] = [
           }),
         ),
     },
+  },
+  {
+    // RT-1707: the Premium Living Products list (G2 evidence). The detail page and its override
+    // drawer are the existing RT-974 `detail-product` capture.
+    ticket: "RT-1707",
+    slug: "products-list",
+    route: "/catalog/products",
+    mock: (page) => mockProducts(page),
+    failRead: "**/api/v1/catalog/products?**",
+    dense: { mock: (page) => mockProducts(page, DENSE) },
   },
   ...detailScreens,
   {

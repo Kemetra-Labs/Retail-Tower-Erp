@@ -44,6 +44,14 @@ export const catalog: MessagesOf<typeof ar> = {
   "catalog.list.loadMore": "Load more",
   "catalog.list.cardMore": "More details",
 
+  // --- Contextual inspector (RT-1707; reads the list row only) ------------------
+  "catalog.inspector.open": "Inspect",
+  "catalog.inspector.openFor": "Inspect {name}",
+  "catalog.inspector.title": "Item preview",
+  "catalog.inspector.priceTenant": "Tenant price",
+  "catalog.inspector.priceStore": "Price in this store",
+  "catalog.inspector.fullPage": "Open the full item page",
+
   // --- Values ----------------------------------------------------------------
   "catalog.value.noPrice": "No price",
   "catalog.value.noBrand": "No brand",

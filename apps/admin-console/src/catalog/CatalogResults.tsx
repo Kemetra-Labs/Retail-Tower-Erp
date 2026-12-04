@@ -37,7 +37,7 @@ import { availabilityKey, statusBadgeClass, statusKey, trackingKey } from "./cat
 import type { CatalogError, CatalogListState } from "./useCatalog";
 
 /** A machine value (SKU, barcode, tax category): isolated LTR, "—" when absent. */
-function Code({ value }: Readonly<{ value: string | null }>): React.JSX.Element {
+export function Code({ value }: Readonly<{ value: string | null }>): React.JSX.Element {
   if (value === null) return <>—</>;
   return (
     <bdi dir="ltr" className="catalog-nowrap">
@@ -106,12 +106,19 @@ function Codes({ product }: Readonly<{ product: CatalogProduct }>): React.JSX.El
 function ProductCard({
   product,
   storeInScope,
-}: Readonly<{ product: CatalogProduct; storeInScope: boolean }>): React.JSX.Element {
+  inspected,
+  onInspect,
+}: Readonly<{
+  product: CatalogProduct;
+  storeInScope: boolean;
+  inspected: boolean;
+  onInspect: (productId: string) => void;
+}>): React.JSX.Element {
   const t = useT();
   const [open, setOpen] = useState(false);
   const factsId = useId();
   return (
-    <li className="section-panel catalog-card">
+    <li className={`section-panel catalog-card${inspected ? " is-selected" : ""}`}>
       <div className="catalog-card__main">
         <span className="catalog-card__thumb" aria-hidden="true">
           {product.name.charAt(0)}
@@ -135,6 +142,16 @@ function ProductCard({
         </span>
         <Codes product={product} />
       </p>
+      {/* RT-1707: opens the contextual inspector, which reads this row only (no request). */}
+      <button
+        type="button"
+        className="btn-ghost catalog-card__inspect"
+        aria-pressed={inspected}
+        aria-label={t("catalog.inspector.openFor", { name: product.name })}
+        onClick={() => onInspect(product.productId)}
+      >
+        {t("catalog.inspector.open")}
+      </button>
       <div className="catalog-card__more">
         <button
           type="button"
@@ -269,6 +286,10 @@ export interface CatalogResultsProps {
   /** The search text is set: exact code matches are listed first (stated in the caption). */
   searching: boolean;
   onClearFilters: () => void;
+  /** RT-1707: the product the inspector shows, if any. */
+  inspectedId: string | null;
+  /** Toggles the inspector for a row (opens it, or closes it for the open row). */
+  onInspect: (productId: string) => void;
 }
 
 /** Only `items: []` with `nextCursor: null` is "no items". */
@@ -291,6 +312,8 @@ function ResultState({
   summary,
   searching,
   onClearFilters,
+  inspectedId,
+  onInspect,
 }: Readonly<CatalogResultsProps>): React.JSX.Element {
   const t = useT();
   const captionId = useId();
@@ -319,7 +342,13 @@ function ResultState({
       {list.rows.length > 0 ? (
         <ul className="catalog-grid" aria-labelledby={captionId}>
           {list.rows.map((product) => (
-            <ProductCard key={product.productId} product={product} storeInScope={storeInScope} />
+            <ProductCard
+              key={product.productId}
+              product={product}
+              storeInScope={storeInScope}
+              inspected={product.productId === inspectedId}
+              onInspect={onInspect}
+            />
           ))}
         </ul>
       ) : (

@@ -382,3 +382,135 @@ body {
 small {
   font-size: var(--text-meta);
 }
+
+/* ---------------------------------------------------------------------------
+ * Premium Living, scoped roles (RT-1707 checkpoint A; DESIGN.md §14.3, owner
+ * decision 2026-12-04, RT-1608; Gate G1 approved). Opt-in by the `pl-scope`
+ * class, and by the content area that holds one (`.content:has(.pl-scope)`), so
+ * a legacy route keeps the v4.0 / v5.0 roles above, unchanged, and nothing here
+ * touches :root. The block restates, inside the scope, the sixteen target roles
+ * (`--pl-*`) and then points the existing role names at them, so every shipped
+ * component (buttons, inputs, badges, banners, drawers, tables) re-themes
+ * without changing what it means. Ink, Mint, the data-visualisation roles, the
+ * dashed unknown style and the Ink public night frame (DESIGN.md §12.1) are not
+ * remapped. Fonts are RT-994's: `--font-sans` is not set here, so the face still
+ * changes in one place. tests/unit/premium-living-tokens.test.ts pins every
+ * value and the contrast pairs that occur on the real surfaces.
+ * ------------------------------------------------------------------------- */
+:is(.pl-scope, .content:has(.pl-scope)) {
+  /* The sixteen roles, light (§14.3). */
+  --pl-canvas: #f8f5ee;
+  --pl-surface: #fffcf7;
+  --pl-ink: #22352b;
+  --pl-muted: #506356;
+  --pl-primary: #275d43;
+  --pl-on-primary: #ffffff;
+  --pl-sidebar: #123b29;
+  --pl-on-sidebar: #f8f5ee;
+  --pl-selected: #dde8d7;
+  --pl-bronze: #92532d;
+  --pl-control-border: #778478;
+  --pl-success: #21663d;
+  --pl-warning: #855000;
+  --pl-danger: #a12b31;
+  --pl-info: #285d87;
+  --pl-unknown: #506356;
+  /* Derived on the same hues (the G1 board): recessed surface, hairline, the
+   * deeper primary for hover and press, the soft fills of the status pills. */
+  --pl-surface-sunken: #f0ece2;
+  --pl-hairline: #d9dfd3;
+  --pl-primary-hover: #1d4934;
+  --pl-success-soft: #e4f1e8;
+  --pl-warning-soft: #faf0de;
+  --pl-danger-soft: #fbeaea;
+  --pl-info-soft: #e7f1f8;
+  --pl-sidebar-focus: #a7d3b0; /* P-2: the focus ring on the forest sidebar, both themes */
+
+  /* The existing role names, pointed at the Premium Living roles. */
+  --color-canvas: var(--pl-canvas);
+  --color-background: var(--pl-canvas);
+  --color-surface: var(--pl-surface);
+  --color-surface-sunken: var(--pl-surface-sunken);
+  --color-text: var(--pl-ink);
+  --color-text-muted: var(--pl-muted);
+  --color-border: var(--pl-hairline);
+  --color-primary: var(--pl-primary);
+  --color-primary-emphasis: var(--pl-primary-hover);
+  --color-primary-soft: var(--pl-selected);
+  --color-selection: var(--pl-selected);
+  --color-success: var(--pl-success);
+  --color-success-soft: var(--pl-success-soft);
+  --color-warning: var(--pl-warning);
+  --color-warning-soft: var(--pl-warning-soft);
+  --color-danger: var(--pl-danger);
+  --color-danger-soft: var(--pl-danger-soft);
+  --color-info: var(--pl-info);
+  --color-unknown-border: var(--pl-unknown);
+  --color-unknown-text: var(--pl-ink);
+  --color-on-primary: var(--pl-on-primary);
+  --color-control-border: var(--pl-control-border);
+  --color-focus-ring: var(--pl-primary);
+  /* The primary action is the Premium Living primary with its own text colour. */
+  --color-action-fill: var(--pl-primary);
+  --color-on-action-fill: var(--pl-on-primary);
+  --shadow-resting: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 20px -14px rgb(0 0 0 / 0.14);
+  --shadow-overlay: 0 14px 32px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.08);
+
+  /* Shape (the G1 board): controls 9px, panels and overlays 12px. */
+  --radius-control: 9px;
+  --radius-field: 9px;
+  --radius-field-lg: 12px;
+  --radius-object: 12px;
+  --radius-panel: 12px;
+  --radius-overlay: 12px;
+
+  /* Arabic UI text floor 13px (DESIGN.md §14.9, §13.9b): the 12px meta role is
+   * 13px here. Machine codes keep --text-kbd. */
+  --text-meta: 0.8125rem;
+}
+
+[data-theme="dark"] :is(.pl-scope, .content:has(.pl-scope)) {
+  /* The sixteen roles, dark. Control border is #92a697 (P-2, 3.61:1 on Selected). */
+  --pl-canvas: #101d16;
+  --pl-surface: #1b2a21;
+  --pl-ink: #f4f0e6;
+  --pl-muted: #bac9ba;
+  --pl-primary: #a7d3b0;
+  --pl-on-primary: #112f21;
+  --pl-sidebar: #123b29;
+  --pl-on-sidebar: #f8f5ee;
+  --pl-selected: #304d3a;
+  --pl-bronze: #e7b780;
+  --pl-control-border: #92a697;
+  --pl-success: #a5d9ab;
+  --pl-warning: #ffd08c;
+  --pl-danger: #ffb1ab;
+  --pl-info: #a8d5f9;
+  --pl-unknown: #bac9ba;
+  --pl-surface-sunken: #15231b;
+  --pl-hairline: #2d4235;
+  --pl-primary-hover: #bfe2c6;
+  --pl-success-soft: #213b2a;
+  --pl-warning-soft: #3a2d18;
+  --pl-danger-soft: #422224;
+  --pl-info-soft: #1d3446;
+  --pl-sidebar-focus: #a7d3b0;
+
+  /* A depth cue only: the 1px hairline carries the edge on dark. */
+  --shadow-resting: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 20px -14px rgb(0 0 0 / 0.65);
+  --shadow-overlay: 0 16px 36px rgb(0 0 0 / 0.65), 0 2px 8px rgb(0 0 0 / 0.45);
+}
+
+/* Forced colours: the same system-colour mapping the v5.0 roles use, restated
+ * for the roles this scope points elsewhere. After both blocks above. */
+@media (forced-colors: active) {
+  :is(.pl-scope, .content:has(.pl-scope)) {
+    --color-selection: Canvas;
+    --color-primary-soft: Canvas;
+    --color-success-soft: Canvas;
+    --color-warning-soft: Canvas;
+    --color-danger-soft: Canvas;
+    --color-unknown-border: CanvasText;
+    --color-unknown-text: CanvasText;
+  }
+}
