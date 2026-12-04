@@ -68,8 +68,12 @@ describe("RT-1708 Sales list: the scoped surface, per role", () => {
     async (role) => {
       activeContext.mockReturnValue(ctx(role));
       const c = renderAt(`/sales?${RANGE}`);
-      expect(scoped(c)).not.toBeNull();
       await waitFor(() => expect(consoleListSales).toHaveBeenCalled());
+      // The loaded page, not the loading skeleton, is what is judged.
+      await waitFor(() =>
+        expect(screen.getByRole("table").getAttribute("aria-busy")).not.toBe("true"),
+      );
+      expect(scoped(c)).not.toBeNull();
       expect(c.querySelector(".list-band")).not.toBeNull();
       expect(screen.getByRole("heading", { level: 1 })).toBeDefined();
     },
@@ -78,8 +82,9 @@ describe("RT-1708 Sales list: the scoped surface, per role", () => {
   test("store_staff has no Console read access: the page says so, on the scoped surface, with no data request", async () => {
     activeContext.mockReturnValue(ctx("store_staff"));
     const c = renderAt(`/sales?${RANGE}`);
+    // The non-disclosing no-access state is what renders, then the scope is judged.
+    expect(await screen.findByText("These sales are not available to you.")).toBeDefined();
     expect(scoped(c)).not.toBeNull();
-    await screen.findByRole("heading", { level: 1 });
     expect(consoleListSales).not.toHaveBeenCalled();
     expect(listStores).not.toHaveBeenCalled();
     expect(c.querySelector("table")).toBeNull();
@@ -88,6 +93,7 @@ describe("RT-1708 Sales list: the scoped surface, per role", () => {
   test("no active tenant: the scope prompt is on the scoped surface and nothing is read", () => {
     activeContext.mockReturnValue(ctx("owner", null));
     const c = renderAt("/sales");
+    expect(screen.getByText("Select a tenant to view sales.")).toBeDefined();
     expect(scoped(c)).not.toBeNull();
     expect(consoleListSales).not.toHaveBeenCalled();
   });
@@ -97,13 +103,14 @@ describe("RT-1708 Sales list: the scoped surface, per role", () => {
     const c = renderAt(`/sales?${RANGE}`);
     expect(await screen.findByText(/req-1708/)).toBeDefined();
     expect(scoped(c)).not.toBeNull();
-    expect(screen.queryByText(/no sales/i)).toBeNull();
+    expect(screen.queryByText(/No sales received by the server/)).toBeNull();
   });
 
   test("an empty page says so on the scoped surface", async () => {
     consoleListSales.mockResolvedValue(page([]));
     const c = renderAt(`/sales?${RANGE}`);
-    await waitFor(() => expect(consoleListSales).toHaveBeenCalled());
+    // The empty-state message, not the loading skeleton, is what is judged.
+    expect(await screen.findByText(/No sales received by the server for this store/)).toBeDefined();
     expect(scoped(c)).not.toBeNull();
   });
 });
@@ -117,7 +124,10 @@ describe("RT-1708 Sale detail: every state is on the scoped surface; D10 rows st
   test("not found (404) and a failed read", async () => {
     consoleGetSale.mockResolvedValue(failure(404));
     const c = renderAt(`/sales/${SALE_1}`);
-    await waitFor(() => expect(consoleGetSale).toHaveBeenCalled());
+    // The not-found view, not the loading surface, is what is judged.
+    expect(
+      await screen.findByText("This sale was not found or is not available to you."),
+    ).toBeDefined();
     expect(scoped(c)).not.toBeNull();
     cleanup();
     consoleGetSale.mockResolvedValue(failure(500, "req-1708"));

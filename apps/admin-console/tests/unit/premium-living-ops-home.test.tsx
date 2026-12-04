@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -163,7 +163,13 @@ describe("RT-1708 Home: D10 plumbing stays system-audience only after the restyl
     async (role) => {
       activeContext.mockReturnValue(ctx(role));
       const c = renderHome();
+      // Judge the settled page: the receipt row for a role that reads it, the settled reads otherwise.
       if (role === "store_manager") await within(c).findByRole("region", { name: "Today so far" });
+      // store_staff has no Console read access: no figure is requested at all.
+      else expect(consoleGetSalesSummary).not.toHaveBeenCalled();
+      await act(async () => {
+        await Promise.resolve();
+      });
       expect(screen.queryByRole("group", { name: "Sale pipeline" })).toBeNull();
       expect(screen.queryByRole("region", { name: "Today's sales in ERPNext" })).toBeNull();
       expect(screen.queryByRole("link", { name: /Repair sales|Sales needing repair/i })).toBeNull();
@@ -179,6 +185,7 @@ describe("RT-1708 Home: states keep the scope and the truth rules", () => {
     const c = renderHome();
     expect(surface(c)).not.toBeNull();
     expect(c.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(screen.queryByRole("article")).toBeNull();
   });
 
   test("error: an in-panel error with its request id and a retry, never zeros", async () => {
