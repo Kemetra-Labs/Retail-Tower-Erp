@@ -45,6 +45,14 @@ export const catalog = {
   "catalog.list.loadMore": "تحميل المزيد",
   "catalog.list.cardMore": "تفاصيل أكثر",
 
+  // --- Contextual inspector (RT-1707; reads the list row only) ------------------
+  "catalog.inspector.open": "معاينة",
+  "catalog.inspector.openFor": "معاينة {name}",
+  "catalog.inspector.title": "معاينة الصنف",
+  "catalog.inspector.priceTenant": "سعر المؤسسة",
+  "catalog.inspector.priceStore": "السعر في هذا المتجر",
+  "catalog.inspector.fullPage": "فتح صفحة الصنف الكاملة",
+
   // --- Values ----------------------------------------------------------------
   "catalog.value.noPrice": "بلا سعر",
   "catalog.value.noBrand": "بدون علامة تجارية",

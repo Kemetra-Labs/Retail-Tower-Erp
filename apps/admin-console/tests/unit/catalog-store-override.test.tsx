@@ -112,6 +112,17 @@ describe("store overrides on the item detail (RT-770, CAT-C2c)", () => {
     expect(within(drawer()).getByText(/The store's price is not changed here/)).toBeDefined();
   });
 
+  test("RT-1707: the detail and its override drawer sit inside the Premium Living scope, price still never editable", async () => {
+    const { container } = renderDetail();
+    await openChange();
+    expect(container.querySelector(".surface.catalog-v4.pl-scope")).not.toBeNull();
+    // The drawer is rendered inside the scoped surface, so it takes the scoped roles.
+    expect(drawer().closest(".pl-scope")).not.toBeNull();
+    // Price has no control of its own: no price field, and the kept-price note is the only mention.
+    expect(within(drawer()).queryByRole("spinbutton")).toBeNull();
+    expect(within(drawer()).queryByLabelText(/^price/i)).toBeNull();
+  });
+
   test("the store in scope without a deviation gets Set values; with All stores, a hint", async () => {
     consoleGetCatalogProduct.mockResolvedValue(one(detail()));
     const first = renderDetail();

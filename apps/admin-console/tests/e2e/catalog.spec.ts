@@ -15,6 +15,9 @@ import { type Page, expect, test } from "./fixtures";
  * RT-399: runs in both locales; copy comes from the catalog (`t`). axe (WCAG
  * 2.1 A/AA) runs on the loaded list, an empty list and an error state.
  *
+ * RT-1707 (Premium Living): S8 covers the contextual inspector. It reads the list row
+ * only, so opening it makes no request, beside the list from 1280px and a dialog below.
+ *
  * Modern concept 2/6 (Catalog): the list is a card grid, not a table — the
  * old column-drop tests (S5/S7, RT-1236) are replaced by card-layout checks.
  */
@@ -311,10 +314,10 @@ for (const forced of [false, true]) {
     await expect(p.locator(".catalog-grid")).toBeVisible();
 
     // Filter form (search, status, More filters, Clear, Apply), the category
-    // chips, both cards (name link, then details), then Load more.
+    // chips, both cards (name link, Inspect (RT-1707), then details), then Load more.
     await p.getByLabel(t("catalog.filter.q")).focus();
     const stops: { label: string; outlineStyle: string; outlineWidth: number }[] = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 14; i++) {
       stops.push(
         await p.evaluate(() => {
           const el = document.activeElement as HTMLElement;
@@ -501,4 +504,47 @@ test("S7c: a store in scope at 1024 keeps item, status and price and never clips
   expect(m.wrappedPrices).toBe(0);
   expect(m.gridInsidePanel).toBe(true);
   expect(m.pageScrolls).toBe(false);
+});
+
+test("S8: Inspect opens the inspector from the row alone: no request, beside the list or a dialog", async ({
+  page: p,
+  t,
+}) => {
+  await mockBase(p, "owner");
+  const queries = await mockList(p, [{ items: [product()], nextCursor: null }]);
+  const detailReads: string[] = [];
+  p.on("request", (r) => {
+    const { pathname } = new URL(r.url());
+    if (pathname.startsWith("/api/v1/catalog/products/")) detailReads.push(pathname);
+  });
+  const inspect = p.getByRole("button", {
+    name: t("catalog.inspector.openFor", { name: "Mineral water 1.5L" }),
+  });
+
+  // From 1280px the inspector sits beside the list; closed, there is no panel.
+  await p.setViewportSize({ width: 1400, height: 900 });
+  await p.goto("/catalog/products");
+  await expect(p.locator(".catalog-grid").getByText("Mineral water 1.5L")).toBeVisible();
+  await expect(p.locator(".catalog-inspector")).toHaveCount(0);
+  await inspect.click();
+  await expect(p.locator(".catalog-inspector")).toBeVisible();
+  await expect(
+    p.locator(".catalog-inspector").getByRole("link", { name: t("catalog.inspector.fullPage") }),
+  ).toBeVisible();
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await p.evaluate(() => document.documentElement.clientWidth),
+  );
+  await inspect.click();
+  await expect(p.locator(".catalog-inspector")).toHaveCount(0);
+
+  // Below 1280px it is a dialog that Escape closes.
+  await p.setViewportSize({ width: 1000, height: 900 });
+  await inspect.click();
+  await expect(p.getByRole("dialog")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(p.getByRole("dialog")).toHaveCount(0);
+
+  // Opening and closing it asked for nothing: one list read, no product read.
+  expect(queries).toHaveLength(1);
+  expect(detailReads).toEqual([]);
 });

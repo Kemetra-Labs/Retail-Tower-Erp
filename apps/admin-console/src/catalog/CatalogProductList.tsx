@@ -17,14 +17,20 @@
  * category chips sit between the filter bar and the results
  * (`CatalogCategoryChips`). The band's one action stays the import link — there
  * is no "new item" flow to promote (RT-752 D9).
+ *
+ * RT-1707 (Premium Living, DESIGN.md §14): the surface opts into the scoped
+ * theme (`pl-scope`) and gains an optional contextual inspector for one loaded
+ * row (`CatalogInspector`). The reads, the URL filters, the cursor and every
+ * server value are unchanged.
  */
 import { type BrandListState, useCatalogBrands } from "@/brands/useBrands";
 import { CatalogImportLink } from "@/catalog-import/CatalogImportLink";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { useT } from "@/i18n";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { CatalogFilterBar } from "./CatalogFilterBar";
+import { CatalogInspector } from "./CatalogInspector";
 import { Unavailable } from "./CatalogPager";
 import { Results } from "./CatalogResults";
 import {
@@ -45,6 +51,7 @@ import {
   useCatalogScope,
 } from "./useCatalog";
 import "../shell/surface.css";
+import "../styles/premium-living.css";
 import "./catalog.css";
 
 interface TenantStamp {
@@ -82,7 +89,7 @@ function Shell({
 }: Readonly<{ scope: CatalogScope; children: React.ReactNode }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface catalog-v4">
+    <div className="surface catalog-v4 pl-scope">
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
         title={t("catalog.list.title")}
@@ -205,6 +212,12 @@ function CatalogContent({
   const categories = useCatalogCategories(tenantId, true);
   const brands = useCatalogBrands(tenantId, true);
   const stamp = stampFor(tenantId);
+  // RT-1707: the inspector shows one loaded row. It is closed by default, reads nothing of its
+  // own, and closes by itself when its row leaves the list (a filter or scope change).
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const inspected = query ? (list.rows.find((p) => p.productId === inspectedId) ?? null) : null;
+  const toggleInspect = (productId: string) =>
+    setInspectedId((current) => (current === productId ? null : productId));
   const clearFilters = () => setSearch(new URLSearchParams(), stamp);
   const applyFilters = (next: CatalogFilters) => setSearch(filtersToSearch(next), stamp);
   return (
@@ -222,19 +235,32 @@ function CatalogContent({
         onClear={clearFilters}
       />
       {query ? (
-        <Results
-          list={list}
-          storeInScope={Boolean(scope.activeStoreId)}
-          filtered={!isDefaultFilters(filters)}
-          summary={describeFilters(
-            filters,
-            categoryLabelOf(categories, filters.categoryId, t),
-            brandLabelOf(brands, filters.brandId, t),
-            t,
-          )}
-          searching={filters.q !== ""}
-          onClearFilters={clearFilters}
-        />
+        <div className={`catalog-split${inspected ? " catalog-split--inspecting" : ""}`}>
+          <div className="catalog-split__list">
+            <Results
+              list={list}
+              storeInScope={Boolean(scope.activeStoreId)}
+              filtered={!isDefaultFilters(filters)}
+              summary={describeFilters(
+                filters,
+                categoryLabelOf(categories, filters.categoryId, t),
+                brandLabelOf(brands, filters.brandId, t),
+                t,
+              )}
+              searching={filters.q !== ""}
+              onClearFilters={clearFilters}
+              inspectedId={inspected?.productId ?? null}
+              onInspect={toggleInspect}
+            />
+          </div>
+          {inspected ? (
+            <CatalogInspector
+              product={inspected}
+              storeInScope={Boolean(scope.activeStoreId)}
+              onClose={() => setInspectedId(null)}
+            />
+          ) : null}
+        </div>
       ) : null}
     </Shell>
   );
@@ -247,7 +273,7 @@ export function CatalogProductList(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope">
         <p className="content__sub">{t("catalog.list.scopePrompt")}</p>
       </div>
     );
