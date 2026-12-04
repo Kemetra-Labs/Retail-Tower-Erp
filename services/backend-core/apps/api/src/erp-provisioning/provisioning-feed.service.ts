@@ -122,9 +122,6 @@ async function heartbeatSeen(client: PoolClient, registrationId: string | null):
   return (r.rowCount ?? 0) > 0;
 }
 
-/** RT-1694: at most this many offer pages are read in one pull to get past withheld rows. */
-const MAX_PULL_SCAN_PAGES = 10;
-
 /** The error's class and Postgres code, never its message (it can carry row values). */
 function errorClass(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
@@ -209,8 +206,9 @@ export class ProvisioningFeedService {
       let from = after;
       let lastRead: RequestRow | undefined;
       // A withheld row (an unbound `tenant.vat.apply`) is skipped, and the scan reads on until it has an item or the
-      // feed ends, because the provisioner takes an empty page as "caught up" (bounded: a few pages per pull).
-      for (let read = 0; read < MAX_PULL_SCAN_PAGES; read += 1) {
+      // feed ends, because the provisioner takes an empty page as "caught up". It ends: every page moves the cursor
+      // strictly forward over the open requests, which hold at most one `tenant.vat.apply` per tenant.
+      for (;;) {
         const offered = await pullOfferable(client, {
           now,
           after: from,
@@ -223,8 +221,10 @@ export class ProvisioningFeedService {
           const item = await this.offerRow(client, row, siteRefs);
           if (item !== null) stamped.push(item);
         }
-        lastRead = offered.rows[offered.rows.length - 1] ?? lastRead;
-        if (stamped.length > 0 || offered.rows.length < query.limit || lastRead === undefined) break;
+        const pageLast = offered.rows[offered.rows.length - 1];
+        if (pageLast === undefined) break;
+        lastRead = pageLast;
+        if (stamped.length > 0 || offered.rows.length < query.limit) break;
         from = { createdAt: lastRead.createdAt, id: lastRead.id };
       }
       // The cursor follows the last row read, not the last row offered, so withheld rows are passed once.
