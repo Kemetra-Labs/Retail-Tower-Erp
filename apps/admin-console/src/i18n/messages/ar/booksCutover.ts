@@ -132,7 +132,8 @@ export const booksCutover = {
   "booksCutover.block.signedOn": "اختر تاريخ توقيع المحاسب.",
   "booksCutover.block.signedFile": "اختر الملف الذي وقّعه المحاسب.",
 
-  "booksCutover.submit.saved": "أُرسلت الأرصدة الافتتاحية. يرحّلها نظام المحاسبة الآن، متجرًا بعد متجر.",
+  "booksCutover.submit.saved":
+    "أُرسلت الأرصدة الافتتاحية. يرحّلها نظام المحاسبة الآن، متجرًا بعد متجر.",
   "booksCutover.submit.changed":
     "تغيّرت الأرصدة الافتتاحية من جلسة أخرى. حُمّلت الحالة الحالية؛ لم يُسجَّل شيء.",
   "booksCutover.submit.alreadyPosted":
