@@ -143,6 +143,20 @@ describe('import boundaries: shrink-only exceptions', () => {
     const allowed = `import { r } from '${up(3)}main/returns/returns-resolve-approval.js';`;
     expect(await violations(file, allowed)).toEqual([]);
     expect(
+      await violations(
+        file,
+        `export const f = () => import('${up(3)}main/returns/returns-resolve-approval.js');`,
+      ),
+    ).toEqual([]);
+    expect(
+      (
+        await violations(
+          file,
+          `export const f = () => import('${up(3)}main/returns/returns-wire.js');`,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
       (await violations(file, `import { r } from '${up(3)}main/returns/returns-wire.js';`)).length,
     ).toBeGreaterThan(0);
     expect(

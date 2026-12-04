@@ -54,7 +54,10 @@ export const BOUNDARY_EXCEPTIONS = {
   ],
 };
 
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A `/` becomes `\x2F` so the same regex source is safe inside an esquery `/…/` literal (see the
+// dynamic-import selector below) without a second, backslash-unaware replace.
+const escapeRegex = (text) =>
+  text.replace(/[.*+?^${}()|[\]\\/]/g, (char) => (char === '/' ? '\\x2F' : `\\${char}`));
 
 /**
  * Regex (as a string, for ESLint) matching an import specifier that points into `target`:
@@ -65,8 +68,8 @@ const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * `.` or `@main`).
  */
 function specifierRegex(target, allowedSpecifiers = []) {
-  const relative = `\\.{1,2}/(?:[^'"]*/)?${target}(?:/|$)`;
-  const alias = `@${target}(?:/|$)`;
+  const relative = `\\.{1,2}\\x2F(?:[^'"]*\\x2F)?${target}(?:\\x2F|$)`;
+  const alias = `@${target}(?:\\x2F|$)`;
   const allow = allowedSpecifiers.map((s) => `${escapeRegex(s)}$`).join('|');
   const guard = allow === '' ? '' : `(?!(?:${allow}))`;
   return `^${guard}(?:${relative}|${alias})`;
@@ -93,7 +96,7 @@ function restrictedDynamicImportRule(layer, allowedSpecifiers = []) {
   return [
     'error',
     ...FORBIDDEN_TARGETS[layer].map((target) => ({
-      selector: `ImportExpression > Literal.source[value=/${specifierRegex(target, allowedSpecifiers).replace(/\//g, '\\/')}/]`,
+      selector: `ImportExpression > Literal.source[value=/${specifierRegex(target, allowedSpecifiers)}/]`,
       message: `RT-1712: src/${layer} must not dynamically import src/${target}.`,
     })),
   ];
