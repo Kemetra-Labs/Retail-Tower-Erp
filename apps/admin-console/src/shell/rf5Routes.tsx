@@ -6,9 +6,14 @@
  *
  * One reviewable seam per slice (sibling of rf2Routes).
  */
+import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
 const MemberList = lazyPage(() => import("@/operators/MemberList"), "MemberList");
 
-export const rf5Routes = <Route path="operators" element={<MemberList />} />;
+export const rf5Routes = (
+  <Route element={<PlOpsPage />}>
+    <Route path="operators" element={<MemberList />} />
+  </Route>
+);

@@ -9,6 +9,7 @@
  * Kept as a single fragment so route registration is one reviewable seam, not
  * scattered edits across App.tsx per surface.
  */
+import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
@@ -24,7 +25,7 @@ const TenantFormRoute = lazyPage(() => import("@/tenants/TenantFormRoute"), "Ten
 const TenantList = lazyPage(() => import("@/tenants/TenantList"), "TenantList");
 
 export const rf2Routes = (
-  <>
+  <Route element={<PlOpsPage />}>
     <Route path="tenants" element={<TenantList />} />
     <Route path="tenants/new" element={<TenantFormRoute mode="create" />} />
     <Route path="tenants/:tenantId" element={<TenantDetail />} />
@@ -35,5 +36,5 @@ export const rf2Routes = (
     <Route path="stores/new" element={<StoreFormRoute mode="create" />} />
     <Route path="stores/:storeId" element={<StoreDetail />} />
     <Route path="stores/:storeId/edit" element={<StoreFormRoute mode="edit" />} />
-  </>
+  </Route>
 );

@@ -8,6 +8,7 @@
  * seam for this slice. RF-4b (link / create-product) is a later slice and adds
  * no route here.
  */
+import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
@@ -16,4 +17,8 @@ const UnknownItemList = lazyPage(
   "UnknownItemList",
 );
 
-export const rf4aRoutes = <Route path="unknown-items" element={<UnknownItemList />} />;
+export const rf4aRoutes = (
+  <Route element={<PlOpsPage />}>
+    <Route path="unknown-items" element={<UnknownItemList />} />
+  </Route>
+);

@@ -9,6 +9,7 @@
  * (RT-484 / RT-485). «الأصناف» stays selected on every child route (NavLink prefix
  * match).
  */
+import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
@@ -36,10 +37,13 @@ const CatalogProductList = lazyPage(
 export const catalogRoutes = (
   <>
     <Route path="catalog/products" element={<CatalogProductList />} />
-    {/* RT-1509 (spec 049 S7): the product import workspace; the route carries the batch id (D2). */}
-    <Route path="catalog/import" element={<CatalogImportUpload />} />
-    <Route path="catalog/import/:batchId/:step?" element={<CatalogImportWorkspace />} />
     <Route path="catalog/products/:productId" element={<CatalogProductDetail />} />
-    <Route path="catalog/products/:productId/edit" element={<CatalogProductEdit />} />
+    {/* RT-1708 phase 5: the import workspace and the edit form sit on the scoped pair. */}
+    <Route element={<PlOpsPage />}>
+      {/* RT-1509 (spec 049 S7): the product import workspace; the route carries the batch id (D2). */}
+      <Route path="catalog/import" element={<CatalogImportUpload />} />
+      <Route path="catalog/import/:batchId/:step?" element={<CatalogImportWorkspace />} />
+      <Route path="catalog/products/:productId/edit" element={<CatalogProductEdit />} />
+    </Route>
   </>
 );

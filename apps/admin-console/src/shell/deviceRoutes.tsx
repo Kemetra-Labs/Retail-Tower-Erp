@@ -4,6 +4,7 @@
  * gate. Pure additive registration. The API is the authority on who may read
  * (non-disclosing 404 otherwise); the sidebar entry mirrors its roles.
  */
+import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
@@ -13,10 +14,10 @@ const DownloadPos = lazyPage(() => import("@/devices/DownloadPos"), "DownloadPos
 const PairingCodes = lazyPage(() => import("@/devices/PairingCodes"), "PairingCodes");
 
 export const deviceRoutes = (
-  <>
+  <Route element={<PlOpsPage />}>
     <Route path="devices" element={<DeviceList />} />
     <Route path="devices/pairing-codes" element={<PairingCodes />} />
     <Route path="devices/download-pos" element={<DownloadPos />} />
     <Route path="devices/:deviceId" element={<DeviceDetail />} />
-  </>
+  </Route>
 );
