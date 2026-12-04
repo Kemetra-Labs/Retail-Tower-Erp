@@ -243,7 +243,10 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
     expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(CATALOG_PAGES);
   });
 
-  test("only the catalog list and detail import the component layer", () => {
-    expect(sourcesMatching(/^import "[^"]*premium-living\.css";/m)).toEqual(CATALOG_PAGES);
+  // RT-1713: a feature folder may not import src/styles (it holds no source files, so the boundary
+  // check files it under the root). The app entry loads the layer once, next to the other global
+  // sheets; every rule in it needs .pl-scope, so loading it there changes no unscoped route.
+  test("only the app entry imports the component layer", () => {
+    expect(sourcesMatching(/^import "[^"]*premium-living\.css";/m)).toEqual(["App.tsx"]);
   });
 });

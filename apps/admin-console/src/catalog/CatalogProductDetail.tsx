@@ -55,7 +55,6 @@ import {
   useStoreLabels,
 } from "./useCatalogProduct";
 import "../shell/surface.css";
-import "../styles/premium-living.css";
 import "./catalog.css";
 
 function BackLink(): React.JSX.Element {

@@ -51,7 +51,6 @@ import {
   useCatalogScope,
 } from "./useCatalog";
 import "../shell/surface.css";
-import "../styles/premium-living.css";
 import "./catalog.css";
 
 interface TenantStamp {
