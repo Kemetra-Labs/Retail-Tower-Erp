@@ -39,7 +39,9 @@ import {
   PostingResolutionIncompleteError,
   ReturnTendersNotVisibleError,
   SaleTendersNotVisibleError,
+  PurchaseWorkItemNotBuildableError,
   TrackedLineNotPostableError,
+  buildPurchaseWorkItem,
   buildWorkItem,
   buildCountWorkItem,
   buildTransferWorkItem,
@@ -47,6 +49,12 @@ import {
   type PostingWorkItem,
 } from "./posting-work-item.projection";
 import { PostingFeedReporter } from "./posting-feed-reporter";
+import {
+  PURCHASE_FEED_PORT,
+  isPurchasePostingKind,
+  type PurchaseFeedPort,
+  type PurchasePostingKind,
+} from "./purchase-posting.port";
 import { sanitizeRejectionMessage } from "./rejection-message";
 import { isFeedResponsibilitiesEnabled } from "./responsibilities-feed-gate";
 
@@ -302,6 +310,7 @@ const ROW_BUILD_FAILURES = [
   ReturnTendersNotVisibleError,
   PostingResolutionIncompleteError,
   TrackedLineNotPostableError,
+  PurchaseWorkItemNotBuildableError,
 ] as const;
 
 function isRowBuildFailure(err: unknown): err is Error {
@@ -333,7 +342,7 @@ interface FeedRowReport {
 /** A feed row as the pull query returns it. */
 interface FeedRow {
   readonly id: string;
-  readonly kind: "sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive";
+  readonly kind: "sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | PurchasePostingKind;
   readonly sale_id: string | null;
   readonly source_ref_id: string;
   readonly source_system: string;
@@ -370,6 +379,9 @@ export class ErpnextPostingService {
     // RT-1325: this file reads the rejection message, so it writes to no log
     // itself (RT-410 G4); the feed's unbuildable-row signals go through here.
     @Optional() private readonly feedReport?: PostingFeedReporter,
+    // RT-1691: the purchasing side's inverted port; absent in a test module without purchasing, where a purchase row
+    // is re-offered and dead-lettered (never offered, never silently passed).
+    @Optional() @Inject(PURCHASE_FEED_PORT) private readonly purchases?: PurchaseFeedPort,
   ) {}
 
   /**
@@ -539,6 +551,21 @@ export class ErpnextPostingService {
           });
           if (leg) items.push(leg);
           else omitted.push({ kind: "omitted", id: row.id, detail: row.kind, retryCount: 0 });
+          continue;
+        }
+        if (isPurchasePostingKind(row.kind)) {
+          // RT-1691: a purchase document is built from its frozen rows only, never from a sale.
+          items.push(
+            await buildPurchaseWorkItem(this.purchases, client, {
+              id: row.id,
+              kind: row.kind,
+              sourceRefId: row.source_ref_id,
+              sourceSystem: row.source_system,
+              externalId: row.external_id,
+              payloadHash: row.payload_hash,
+              sequence: row.sequence,
+            }),
+          );
           continue;
         }
         if (row.sale_id === null) throw new Error("a sale or reversal posting row without a sale");

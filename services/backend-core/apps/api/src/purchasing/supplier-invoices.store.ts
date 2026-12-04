@@ -165,17 +165,13 @@ export async function markReceiptsBilled(client: Q, invoiceId: string, receiptId
   await client.query(`UPDATE goods_receipts SET invoice_id = $1 WHERE id = ANY($2::uuid[]) AND invoice_id IS NULL`, [invoiceId, receiptIds]);
 }
 
-/** Freeze the warehouse of a `direct` invoice and link its posting intent (written once). */
-export async function freezeInvoicePosting(client: Q, invoiceId: string, warehouseRef: string | null, intentId: string): Promise<void> {
-  await client.query(`UPDATE supplier_invoices SET erpnext_warehouse_ref = $2, posting_status_id = $3 WHERE id = $1`, [
-    invoiceId,
-    warehouseRef,
-    intentId,
-  ]);
+/** Freeze the warehouse of a `direct` invoice (written once, just before its posting intent). */
+export async function freezeInvoiceWarehouse(client: Q, invoiceId: string, warehouseRef: string): Promise<void> {
+  await client.query(`UPDATE supplier_invoices SET erpnext_warehouse_ref = $2 WHERE id = $1`, [invoiceId, warehouseRef]);
 }
 
-export async function loadInvoice(client: Q, id: string, forUpdate = false): Promise<InvoiceRow | null> {
-  const r = await client.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM supplier_invoices WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [id]);
+export async function loadInvoice(client: Q, id: string): Promise<InvoiceRow | null> {
+  const r = await client.query<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM supplier_invoices WHERE id = $1`, [id]);
   return r.rows[0] ?? null;
 }
 
@@ -302,10 +298,6 @@ export async function insertAllocations(
     );
     await client.query(`UPDATE supplier_invoices SET paid_amount = paid_amount + $2::numeric(19,6) WHERE id = $1`, [a.invoiceId, a.amount]);
   }
-}
-
-export async function linkPaymentPosting(client: Q, paymentId: string, intentId: string): Promise<void> {
-  await client.query(`UPDATE supplier_payments SET posting_status_id = $2 WHERE id = $1`, [paymentId, intentId]);
 }
 
 export async function loadPayment(client: Q, id: string): Promise<PaymentRow | null> {

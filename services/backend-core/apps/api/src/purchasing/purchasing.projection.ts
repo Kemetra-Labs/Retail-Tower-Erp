@@ -5,6 +5,7 @@
 import type { PurchasePostingRow } from '../catalog';
 import type { ReceiptLineRow, ReceiptRow, SupplierRow } from './purchasing.store';
 import type { AllocationRow, InvoiceLineRow, InvoiceRow, PaymentRow } from './supplier-invoices.store';
+import type { ReturnLineRow, ReturnRow } from './supplier-returns.store';
 import { COST_SCALE, fromScaled, toScaled } from './purchasing.money';
 
 type Body = Record<string, unknown>;
@@ -161,5 +162,34 @@ export function paymentBody(row: PaymentRow, allocations: readonly AllocationRow
     allocations: allocations.map((a) => ({ invoiceId: a.invoice_id, amount: a.amount })),
     note: row.note,
     posting: postingStateBody(posting, 'Payment Entry'),
+  };
+}
+
+/** Contract `SupplierReturn`. */
+export function returnBody(row: ReturnRow, lines: readonly ReturnLineRow[], posting: PurchasePostingRow | undefined): Body {
+  return {
+    returnId: row.id,
+    storeId: row.store_id,
+    receiptId: row.receipt_id,
+    invoiceId: row.invoice_id,
+    supplierId: row.supplier_id,
+    supplierName: row.supplier_name,
+    businessDate: row.business_date,
+    recordedAt: row.recorded_at,
+    reason: row.reason,
+    note: row.note,
+    currencyCode: row.currency_code,
+    lines: lines.map((l) => ({
+      lineRef: l.id,
+      receiptLineRef: l.receipt_line_id,
+      tenantProductRef: l.tenant_product_ref,
+      productName: l.product_name,
+      quantity: l.quantity,
+      stockingUnit: l.stocking_unit,
+      unitCost: l.unit_cost,
+      lineCost: l.line_cost,
+    })),
+    totalCost: row.total_cost,
+    posting: postingStateBody(posting, 'Purchase Receipt'),
   };
 }

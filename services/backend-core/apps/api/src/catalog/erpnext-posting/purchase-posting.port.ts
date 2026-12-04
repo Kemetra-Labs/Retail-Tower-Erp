@@ -102,3 +102,35 @@ export async function purchasePostingStates(
     ),
   );
 }
+
+/** The frozen posting body of a purchase document, its hash and the business date its work item carries. */
+export interface PurchasePostingSource {
+  readonly businessDate: string;
+  readonly body: object;
+  readonly payloadHash: string;
+}
+
+/**
+ * The inverted port the posting feed builds a purchase work item through (RT-1463 shape, as `TRANSFER_ERP_PORT`):
+ * purchasing owns the documents and their frozen rows, and the catalog may not import purchasing (purchasing imports
+ * the catalog). Purchasing provides it globally (`PurchaseFeedPortModule`, imported once by the composition root).
+ */
+export interface PurchaseFeedPort {
+  /** The document's frozen body and business date, or null when it is not visible or not frozen. */
+  postingSource(client: Queryable, kind: PurchasePostingKind, sourceRefId: string): Promise<PurchasePostingSource | null>;
+}
+
+export const PURCHASE_FEED_PORT = Symbol("PURCHASE_FEED_PORT");
+
+/** Whether a posting row kind is one of the four purchase kinds. */
+export const isPurchasePostingKind = (kind: string): kind is PurchasePostingKind =>
+  kind === "purchase_receipt" || kind === "purchase_invoice" || kind === "supplier_payment" || kind === "purchase_return";
+
+/** The tenant's purchase posting rows that are not terminal yet (neither posted, verified nor dead-lettered). */
+export async function countOpenPurchasePostings(client: Queryable): Promise<number> {
+  const r = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM erpnext_posting_status
+      WHERE kind IN ${PURCHASE_KINDS_SQL} AND status NOT IN ('posted', 'verified_noop', 'permanently_rejected')`,
+  );
+  return Number(r.rows[0]?.n ?? "0");
+}

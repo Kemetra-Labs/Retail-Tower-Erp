@@ -17,16 +17,14 @@ import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
-import { insertPurchasePosting } from '../catalog';
 import type { StoreScope } from '../context';
-import { linkPurchaseEffects } from '../inventory';
-import { liveStoreTimezone } from '../stores';
 import { tenantCurrencyCode } from '../tenants';
 import {
   PurchasingBase,
   badToken,
   conflict,
   goodsLineFields,
+  groupBy,
   invalid,
   isSettled,
   isUniqueViolation,
@@ -40,17 +38,10 @@ import {
   type PurchasingCaller,
 } from './purchasing.base';
 import { COST_SCALE, CURRENCY_SCALE, fromScaled, toScaled } from './purchasing.money';
-import {
-  PURCHASE_SOURCE_SYSTEM,
-  goodsReceiptExternalId,
-  purchaseInvoiceBody,
-  purchasePayloadHash,
-  supplierInvoiceExternalId,
-} from './purchasing.posting';
 import { invoiceBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadReceiptLines, loadSupplier, lockReceipts, postingEnabled, type SupplierRow } from './purchasing.store';
 import {
-  freezeInvoicePosting,
+  freezeInvoiceWarehouse,
   insertInvoice,
   insertInvoiceLines,
   invoiceNumberTaken,
@@ -119,8 +110,7 @@ export class SupplierInvoiceService extends PurchasingBase {
       client,
       rows.map((r) => r.posting_status_id),
     );
-    const byInvoice = new Map<string, typeof lines>();
-    for (const l of lines) byInvoice.set(l.invoice_id, [...(byInvoice.get(l.invoice_id) ?? []), l]);
+    const byInvoice = groupBy(lines, (l) => l.invoice_id);
     return rows.map((r) =>
       invoiceBody(r, byInvoice.get(r.id) ?? [], r.posting_status_id === null ? undefined : states.get(r.posting_status_id)),
     );
@@ -242,9 +232,7 @@ export class SupplierInvoiceService extends PurchasingBase {
     invoiceDate: string,
     on: boolean,
   ): Promise<InvoicePlan> {
-    await this.requireStore(client, caller, store, scope);
-    const timezone = await liveStoreTimezone(client, caller.tenantId, store);
-    if (timezone === null) throw notFound();
+    const timezone = await this.liveStore(client, caller, store, scope);
     const productIds = [...new Set(goods.map((l) => l.tenantProductRef))];
     const products = await this.receivableProducts(client, caller.tenantId, productIds);
     if (await isFutureBusinessDate(client, timezone, invoiceDate)) throw invalid('invoiceDate must not be in the future.');
@@ -290,7 +278,7 @@ export class SupplierInvoiceService extends PurchasingBase {
       note: input.note ?? null,
       createdBy: caller.userId,
     });
-    const movementIds = plan.direct === null ? [] : await this.receiveGoods(client, caller, plan.storeId!, invoiceId, plan.direct.goods);
+    const movementIds = plan.direct === null ? [] : await this.moveGoods(client, caller, plan.storeId!, 'purchase_receipt', invoiceId, plan.direct.goods);
     await insertInvoiceLines(
       client,
       caller.tenantId,
@@ -298,7 +286,10 @@ export class SupplierInvoiceService extends PurchasingBase {
       plan.lines.map((l, i) => ({ ...l, id: newId(), lineSeq: i + 1, movementId: movementIds[i] ?? null })),
     );
     if (plan.receiptIds.length > 0) await markReceiptsBilled(client, invoiceId, plan.receiptIds);
-    if (on) await this.emitIntent(client, caller.tenantId, invoiceId, plan, movementIds);
+    if (on) {
+      if (plan.direct?.warehouse) await freezeInvoiceWarehouse(client, invoiceId, plan.direct.warehouse);
+      await this.emitPosting(client, caller.tenantId, { kind: 'purchase_invoice', id: invoiceId, storeId: plan.storeId }, movementIds);
+    }
     await this.audit(client, caller, {
       action: 'purchasing.supplier_invoice.recorded',
       targetType: 'supplier_invoice',
@@ -316,48 +307,4 @@ export class SupplierInvoiceService extends PurchasingBase {
     return (await this.bodies(client, [(await loadInvoice(client, invoiceId))!]))[0]!;
   }
 
-  /** Write the `purchase_invoice` intent over the frozen body, freeze the warehouse, link a `direct` invoice's effects. */
-  private async emitIntent(
-    client: PoolClient,
-    tenantId: string,
-    invoiceId: string,
-    plan: InvoicePlan,
-    movementIds: readonly string[],
-  ): Promise<void> {
-    const head = (await loadInvoice(client, invoiceId))!;
-    const lines = await loadInvoiceLines(client, [invoiceId]);
-    const warehouse = plan.direct?.warehouse ?? null;
-    const body = purchaseInvoiceBody({
-      invoiceRef: head.id,
-      basis: head.basis,
-      supplier: { supplierRef: head.supplier_id, name: head.supplier_name, taxRegistrationNumber: head.supplier_tax_registration_number },
-      supplierInvoiceNumber: head.supplier_invoice_number,
-      dueDate: head.due_date,
-      recordedAt: head.recorded_at,
-      currencyCode: head.currency_code,
-      vatApplies: head.vat_applies,
-      supplierTotal: head.supplier_total,
-      againstReceipts: plan.receiptIds.map(goodsReceiptExternalId),
-      ...(warehouse === null ? {} : { warehouseRef: warehouse }),
-      lines: lines.map((l) => ({
-        lineRef: l.id,
-        receiptLineRef: l.receipt_line_id,
-        erpnextItemRef: l.erpnext_item_ref!,
-        quantity: l.quantity,
-        unit: l.stocking_unit,
-        unitCost: l.unit_cost,
-      })),
-    });
-    const intent = await insertPurchasePosting(client, {
-      tenantId,
-      storeId: head.store_id,
-      kind: 'purchase_invoice',
-      sourceRefId: invoiceId,
-      sourceSystem: PURCHASE_SOURCE_SYSTEM,
-      externalId: supplierInvoiceExternalId(invoiceId),
-      payloadHash: purchasePayloadHash(body),
-    });
-    await freezeInvoicePosting(client, invoiceId, warehouse, intent.id);
-    if (movementIds.length > 0) await linkPurchaseEffects(client, intent.id, movementIds);
-  }
 }

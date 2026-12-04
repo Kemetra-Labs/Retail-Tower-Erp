@@ -1,5 +1,5 @@
 /**
- * PurchasingModule — RT-1691 (W10 I-10b): suppliers, goods received, supplier invoices and supplier payments
+ * PurchasingModule — RT-1691 (W10 I-10b): suppliers, goods received, supplier invoices, supplier payments and returns
  * (console-purchasing.openapi.yaml, RT-1690;
  * tables of migration 0154).
  *
@@ -13,13 +13,16 @@ import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ContextModule } from "../context/context.module";
 import { PurchasingController } from "./purchasing.controller";
+import { PurchasePostingActivationService } from "./purchase-posting-activation.service";
 import { PurchasingService } from "./purchasing.service";
 import { SupplierInvoiceService } from "./supplier-invoices.service";
 import { SupplierPaymentService } from "./supplier-payments.service";
+import { SupplierReturnService } from "./supplier-returns.service";
 
 @Module({
   imports: [AuthModule, ContextModule],
   controllers: [PurchasingController],
-  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService],
+  providers: [PurchasingService, SupplierInvoiceService, SupplierPaymentService, SupplierReturnService, PurchasePostingActivationService],
+  exports: [PurchasePostingActivationService],
 })
 export class PurchasingModule {}

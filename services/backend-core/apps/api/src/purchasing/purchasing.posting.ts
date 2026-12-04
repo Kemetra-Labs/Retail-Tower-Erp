@@ -14,6 +14,7 @@ export const PURCHASE_SOURCE_SYSTEM = 'retail-tower';
 export const goodsReceiptExternalId = (receiptId: string): string => `goods_receipt:${receiptId}`;
 export const supplierInvoiceExternalId = (invoiceId: string): string => `supplier_invoice:${invoiceId}`;
 export const supplierPaymentExternalId = (paymentId: string): string => `supplier_payment:${paymentId}`;
+export const supplierReturnExternalId = (returnId: string): string => `supplier_return:${returnId}`;
 
 /** Contract `PurchaseSupplier`: the supplier frozen with the intent (the Connector's mirror key is `supplierRef`). */
 interface PurchaseSupplierBody {
@@ -139,6 +140,46 @@ export function supplierPaymentBody(input: SupplierPaymentBody): SupplierPayment
     currencyCode: input.currencyCode,
     amount: input.amount,
     allocations: input.allocations.map((a) => ({ invoiceExternalId: a.invoiceExternalId, amount: a.amount })),
+  };
+}
+
+/** Contract `PurchaseReturnPosting`. */
+export interface PurchaseReturnBody {
+  readonly returnRef: string;
+  readonly storeId: string;
+  readonly supplier: PurchaseSupplierBody;
+  readonly recordedAt: string;
+  readonly reason: string;
+  readonly receiptExternalId: string;
+  readonly invoiceExternalId: string | null;
+  readonly warehouseRef: string;
+  readonly lines: readonly {
+    readonly lineRef: string;
+    readonly receiptLineRef: string;
+    readonly erpnextItemRef: string;
+    readonly quantity: string;
+    readonly unit: string;
+  }[];
+}
+
+/** The `purchaseReturn` body of a return to a supplier, from its frozen head and lines (lines in `line_seq` order). */
+export function purchaseReturnBody(input: PurchaseReturnBody): PurchaseReturnBody {
+  return {
+    returnRef: input.returnRef,
+    storeId: input.storeId,
+    supplier: supplierOf(input.supplier),
+    recordedAt: input.recordedAt,
+    reason: input.reason,
+    receiptExternalId: input.receiptExternalId,
+    invoiceExternalId: input.invoiceExternalId,
+    warehouseRef: input.warehouseRef,
+    lines: input.lines.map((l) => ({
+      lineRef: l.lineRef,
+      receiptLineRef: l.receiptLineRef,
+      erpnextItemRef: l.erpnextItemRef,
+      quantity: l.quantity,
+      unit: l.unit,
+    })),
   };
 }
 

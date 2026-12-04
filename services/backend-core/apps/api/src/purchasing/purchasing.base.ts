@@ -15,7 +15,15 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
 import { insertAuditRowInTransaction } from '../audit';
-import { purchaseItemRefs, purchasePostingStates, purchaseProductFacts, purchaseStoreWarehouseRef, type PurchaseProductFacts } from '../catalog';
+import {
+  insertPurchasePosting,
+  purchaseItemRefs,
+  purchasePostingStates,
+  purchaseProductFacts,
+  purchaseStoreWarehouseRef,
+  type PurchasePostingKind,
+  type PurchaseProductFacts,
+} from '../catalog';
 import { decodeOpaque, encodeOpaque } from '../common/cursor/opaque-cursor';
 import { UUID_RE_I } from '../common/ids';
 import {
@@ -26,8 +34,18 @@ import {
   type TenantContextRequest,
 } from '../context';
 import { PG_POOL } from '../database';
-import { appendPurchaseMovements } from '../inventory';
+import { appendPurchaseMovements, linkPurchaseEffects } from '../inventory';
+import { liveStoreTimezone } from '../stores';
+import { purchasePostingSource } from './purchase-posting.bodies';
 import { CURRENCY_SCALE, COST_SCALE, QUANTITY_SCALE, fromScaled, lineCostOf, toScaled } from './purchasing.money';
+import {
+  PURCHASE_SOURCE_SYSTEM,
+  goodsReceiptExternalId,
+  supplierInvoiceExternalId,
+  supplierPaymentExternalId,
+  supplierReturnExternalId,
+} from './purchasing.posting';
+import { linkPostingIntent } from './purchasing.store';
 
 export type Body = Record<string, unknown>;
 
@@ -85,6 +103,24 @@ export function goodsLineFields(
     lineCost: fromScaled(l.lineCost, CURRENCY_SCALE),
   };
 }
+
+/** The items grouped by `key`, each group in input order. */
+export function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group === undefined) groups.set(key(item), [item]);
+    else group.push(item);
+  }
+  return groups;
+}
+
+const EXTERNAL_ID: Readonly<Record<PurchasePostingKind, (id: string) => string>> = {
+  purchase_receipt: goodsReceiptExternalId,
+  purchase_invoice: supplierInvoiceExternalId,
+  supplier_payment: supplierPaymentExternalId,
+  purchase_return: supplierReturnExternalId,
+};
 
 /** A unique violation of the named index. */
 export function isUniqueViolation(err: unknown, index: string): boolean {
@@ -154,38 +190,32 @@ export abstract class PurchasingBase {
     };
   }
 
-  /** A tenant-wide list page: the role check, then `fetch` asked for one row more than the page. */
+  /** A list page: the role check, then `fetch` asked for one row more than the page, with the caller's store scope. */
   protected listPage<R>(
     caller: PurchasingCaller,
     pageSize: number | null,
-    fetch: (client: PoolClient, limit: number) => Promise<R[]>,
+    fetch: (client: PoolClient, limit: number, scope: StoreScope) => Promise<R[]>,
     bodies: (client: PoolClient, page: readonly R[]) => Promise<Body[]>,
     token: (last: R) => Record<string, unknown>,
   ): Promise<Body> {
     const limit = pageSize ?? DEFAULT_PAGE_SIZE;
     return this.run(caller, async (client) => {
-      await this.access(client, caller);
-      const rows = await fetch(client, limit + 1);
+      const { scope } = await this.access(client, caller);
+      const rows = await fetch(client, limit + 1, scope);
       return this.keysetPage(rows, limit, (page) => bodies(client, page), token);
     });
   }
 
-  /** One inbound `purchase_receipt` movement per goods line at the store, keyed to the receiving document. */
-  protected receiveGoods(
+  /** One stock movement per goods line at the store (`purchase_receipt` in, `purchase_return` out), keyed to the document. */
+  protected moveGoods(
     client: PoolClient,
     caller: PurchasingCaller,
     storeId: string,
+    eventType: 'purchase_receipt' | 'purchase_return',
     eventRefId: string,
-    goods: readonly PricedLine[],
+    goods: readonly { readonly tenantProductRef: string; readonly quantity: string; readonly stockingUnit: string }[],
   ): Promise<string[]> {
-    return appendPurchaseMovements(client, {
-      tenantId: caller.tenantId,
-      storeId,
-      actorUserId: caller.userId,
-      eventType: 'purchase_receipt',
-      eventRefId,
-      lines: goods,
-    });
+    return appendPurchaseMovements(client, { tenantId: caller.tenantId, storeId, actorUserId: caller.userId, eventType, eventRefId, lines: goods });
   }
 
   protected run<T>(caller: PurchasingCaller, work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -207,6 +237,14 @@ export abstract class PurchasingBase {
   protected async requireStore(client: PoolClient, caller: PurchasingCaller, storeId: string, known?: StoreScope): Promise<void> {
     const scope = known ?? (await this.access(client, caller)).scope;
     if (scope.kind !== 'tenant' && !scope.storeIds.includes(storeId.toLowerCase())) throw notFound();
+  }
+
+  /** A store in the caller's scope that is live (404 otherwise), and its timezone. */
+  protected async liveStore(client: PoolClient, caller: PurchasingCaller, storeId: string, known?: StoreScope): Promise<string> {
+    await this.requireStore(client, caller, storeId, known);
+    const timezone = await liveStoreTimezone(client, caller.tenantId, storeId);
+    if (timezone === null) throw notFound();
+    return timezone;
   }
 
   protected audit(
@@ -253,6 +291,32 @@ export abstract class PurchasingBase {
       throw unprocessable('item_not_mapped', 'A product has no ERPNext Item, or the store has no ERPNext warehouse.');
     }
     return { warehouse, items };
+  }
+
+  /**
+   * Write a document's posting intent over its frozen body, read back from its rows once its ERP references are
+   * frozen (so the intent's `payloadHash` is exactly what the posting feed offers), link the document to it and,
+   * when the document moved stock, its effects. 422 `item_not_mapped` when a frozen reference is missing.
+   */
+  protected async emitPosting(
+    client: PoolClient,
+    tenantId: string,
+    doc: { readonly kind: PurchasePostingKind; readonly id: string; readonly storeId: string | null },
+    movementIds: readonly string[] = [],
+  ): Promise<void> {
+    const source = await purchasePostingSource(client, doc.kind, doc.id);
+    if (source === null) throw unprocessable('item_not_mapped', 'The document has no frozen ERPNext references.');
+    const intent = await insertPurchasePosting(client, {
+      tenantId,
+      storeId: doc.storeId,
+      kind: doc.kind,
+      sourceRefId: doc.id,
+      sourceSystem: PURCHASE_SOURCE_SYSTEM,
+      externalId: EXTERNAL_ID[doc.kind](doc.id),
+      payloadHash: source.payloadHash,
+    });
+    await linkPostingIntent(client, doc.kind, doc.id, intent.id);
+    if (movementIds.length > 0) await linkPurchaseEffects(client, intent.id, movementIds);
   }
 
   /** The posting states of the given intents (null ids skipped). */

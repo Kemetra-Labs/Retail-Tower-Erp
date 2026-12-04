@@ -4,8 +4,7 @@
  * RT-1690 (W10 I-10a) — structural and instance conformance of the purchasing
  * contracts (owner decision RT-1686, Mediate; plan Confluence 105381890):
  *
- *   * `packages/contracts/openapi/console-purchasing.openapi.yaml` (RT-1691 serves the supplier,
- *     goods-receipt, supplier-invoice and supplier-payment operations; the returns are contract-only)
+ *   * `packages/contracts/openapi/console-purchasing.openapi.yaml` (RT-1691 serves every operation)
  *   * the RESERVED purchase kinds of
  *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml` 1.18.0-draft (RT-1692
  *     adopts the four kinds on PostingWorkItem in 1.19.0-draft)
@@ -54,7 +53,7 @@ const WRITES = [
   "consoleCreateSupplierPayment",
   "consoleCreateSupplierReturn",
 ] as const;
-/** RT-1691 serves these in its first two slices (suppliers, goods receipts, invoices, payments); returns stay contract-only. */
+/** RT-1691 serves every console purchasing operation (suppliers, goods receipts, invoices, payments, returns). */
 const SERVED: ReadonlySet<string> = new Set([
   "consoleListSuppliers",
   "consoleCreateSupplier",
@@ -68,6 +67,8 @@ const SERVED: ReadonlySet<string> = new Set([
   "consoleGetSupplierInvoice",
   "consoleListSupplierPayments",
   "consoleCreateSupplierPayment",
+  "consoleListSupplierReturns",
+  "consoleCreateSupplierReturn",
 ]);
 const RESERVED = {
   purchase_receipt: "PurchaseReceiptWorkItem",
