@@ -204,7 +204,8 @@ describe("RT-1362 S1 connectorIssueProvisionedCredential keeps its shape", () =>
     expect(text).toMatch(/revokes the OLD credential server-side in the same transaction that first accepts a request authenticated with the pending one/);
     expect(text).toMatch(/at most two unrevoked credentials/);
     expect(text).not.toMatch(/exactly one unrevoked credential/);
-    expect(schema("RequestKind").enum).toEqual(["tenant.provision", "store.provision", "credential.rotate"]);
+    // RT-1694 (1.3.0-draft) adds tenant.vat.apply, which issues no credential.
+    expect(schema("RequestKind").enum).toEqual(["tenant.provision", "store.provision", "credential.rotate", "tenant.vat.apply"]);
   });
 
   it("states in the file description that posting never pauses and a failed rotation keeps the current credential", () => {

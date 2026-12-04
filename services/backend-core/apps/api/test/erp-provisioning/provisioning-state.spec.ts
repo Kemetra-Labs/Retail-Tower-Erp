@@ -172,3 +172,52 @@ describe("transition table (the repository refuses anything else)", () => {
     expect(transitionAllowed("failed_retryable", "claimed")).toBe(true);
   });
 });
+
+describe("RT-1694 tenant.vat.apply", () => {
+  const vat = (status: RequestStatus, over: Partial<RequestState> = {}): RequestState => leased(status, { kind: "tenant.vat.apply", ...over });
+
+  it("runs claimed, erp_configured, verified; verified finishes it through verifying", () => {
+    expect(decideStepAck(state({ kind: "tenant.vat.apply" }), ack({ step: "claimed", attempt: 1 }))).toMatchObject({
+      kind: "apply",
+      patch: { status: "claimed", lease: "take" },
+    });
+    expect(decideStepAck(vat("claimed"), ack({ step: "erp_configured", attempt: 2 }))).toMatchObject({
+      kind: "apply",
+      patch: { status: "erp_configured", lease: "renew" },
+    });
+    const done = decideStepAck(vat("erp_configured", { attemptFloor: 2 }), ack({ step: "verified", attempt: 3 }));
+    expect(done).toMatchObject({ kind: "apply", patch: { status: "verifying", lease: "renew", finish: true } });
+    expect(transitionAllowed("erp_configured", "verifying") && transitionAllowed("verifying", "succeeded")).toBe(true);
+  });
+
+  it("refuses the site, install and credential steps, and verified before erp_configured", () => {
+    for (const step of ["site_created", "connector_installed", "credential_bound"] as const) {
+      expect(decideStepAck(vat("claimed"), ack({ step, attempt: 2, credentialIssued: true })).kind).toBe("invalid_transition");
+    }
+    expect(decideStepAck(vat("claimed"), ack({ step: "verified", attempt: 2 })).kind).toBe("invalid_transition");
+  });
+
+  it("a repeated erp_configured keeps the status; a failure outcome is recorded as on the other kinds", () => {
+    expect(decideStepAck(vat("erp_configured", { attemptFloor: 2 }), ack({ step: "erp_configured", attempt: 3 }))).toMatchObject({
+      kind: "apply",
+      patch: { lease: "renew" },
+    });
+    expect(decideStepAck(vat("claimed"), ack({ step: "erp_configured", outcome: "conflict", attempt: 2 }))).toMatchObject({
+      kind: "apply",
+      patch: { lease: "renew", lastErrorClass: "conflict" },
+    });
+  });
+
+  it("a succeeded outcome is lease_lost; a conflict outcome still fails it", () => {
+    expect(decideOutcome(vat("verifying"), { host: "lab-03", outcome: "succeeded", reason: null, now: NOW, heartbeatSeen: true })).toEqual({ kind: "lease_lost" });
+    expect(decideOutcome(vat("erp_configured"), { host: "lab-03", outcome: "conflict", reason: "marker", now: NOW, heartbeatSeen: false })).toEqual({
+      kind: "fail_permanent",
+      errorClass: "conflict",
+      reason: "marker",
+    });
+  });
+
+  it("a cancelled (superseded) request refuses every step", () => {
+    expect(decideStepAck(vat("cancelled"), ack({ step: "erp_configured", attempt: 2 })).kind).toBe("lease_lost");
+  });
+});

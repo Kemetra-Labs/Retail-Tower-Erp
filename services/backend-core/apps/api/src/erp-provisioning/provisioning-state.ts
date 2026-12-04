@@ -72,6 +72,8 @@ export const SITE_CEILING_PER_HOST = 20;
 
 /** The stored columns the decisions read. */
 export interface RequestState {
+  /** The request kind; absent in the pure state tests, which decide as for `tenant.provision`. */
+  readonly kind?: string;
   readonly status: RequestStatus;
   readonly attemptFloor: number;
   readonly leaseHolder: string | null;
@@ -120,6 +122,11 @@ export interface RequestPatch {
   readonly terminal: boolean;
   /** Alert-worthy (retry cap spent): the service audits `erp.provisioning.failed`. */
   readonly alert: boolean;
+  /**
+   * RT-1694: a `tenant.vat.apply` request's `verified` acknowledgement. The patch moves it to `verifying` and the
+   * service records `succeeded` in the same transaction (the kind sends no `succeeded` outcome).
+   */
+  readonly finish?: boolean;
 }
 
 export interface StepAckInput {
@@ -208,7 +215,29 @@ export function decideStepAck(state: RequestState, ack: StepAckInput): StepDecis
   }
 }
 
+/** RT-1694 (provisioning-feed.yaml 1.3.0-draft "VAT switch"): the only steps of a `tenant.vat.apply` request. */
+export const VAT_APPLY_KIND = "tenant.vat.apply";
+const VAT_APPLY_STEPS: readonly StepName[] = ["claimed", "erp_configured", "verified"];
+
+/**
+ * A `tenant.vat.apply` request runs `claimed` → `erp_configured` → `verified`; `verified` finishes it. No site, no
+ * Connector install and no credential: every other step is refused.
+ */
+function vatApplyDone(state: RequestState, ack: StepAckInput, base: PatchBase): StepDecision | null {
+  if (state.kind !== VAT_APPLY_KIND || ack.step === "claimed") return null;
+  if (!VAT_APPLY_STEPS.includes(ack.step)) return { kind: "invalid_transition", reason: `${ack.step} is not a tenant.vat.apply step` };
+  if (rank(state.status) < rank("claimed")) return { kind: "invalid_transition", reason: "step before claimed" };
+  if (ack.step === "erp_configured") {
+    const forward = rank("erp_configured") > rank(state.status);
+    return { kind: "apply", patch: { ...base, ...(forward ? { status: "erp_configured" as const } : {}), lease: "renew" } };
+  }
+  if (rank(state.status) < rank("erp_configured")) return { kind: "invalid_transition", reason: "verified before erp_configured" };
+  return { kind: "apply", patch: { ...base, status: "verifying", lease: "renew", finish: true } };
+}
+
 function doneDecision(state: RequestState, ack: StepAckInput, base: PatchBase): StepDecision {
+  const vat = vatApplyDone(state, ack, base);
+  if (vat !== null) return vat;
   const target = STEP_STATUS[ack.step];
   if (ack.step === "claimed") {
     // A fresh claim starts at `claimed`; taking over a stale lease keeps the recorded progress.
@@ -262,6 +291,8 @@ export function decideOutcome(
     readonly reportedBy?: string | null;
   },
 ): OutcomeDecision {
+  // RT-1694: a `tenant.vat.apply` request finishes on `verified`; a `succeeded` outcome changes nothing.
+  if (state.kind === VAT_APPLY_KIND && input.outcome === "succeeded") return { kind: "lease_lost" };
   if (isOutcomeReplay(state, input.host, input.outcome, input.reportedBy ?? null)) return { kind: "replay" };
   if (isTerminal(state.status) || state.status === "compensating") return { kind: "lease_lost" };
   if (!holdsLease(state, input.host, input.now)) return { kind: "lease_lost" };

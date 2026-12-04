@@ -15,8 +15,8 @@ info:
 
     **Posture.** `1.0.0-draft`, `[GATED: contract]`. The RT-1694 Backend-Core
     slice (migration 0156 and its service) serves every operation. A change to
-    an existing site stays `pending` until the `tenant.vat.apply` kind is
-    switched on. The other half of this contract is
+    an existing site stays `pending` until the deployment switches the
+    `tenant.vat.apply` kind on (`RT_VAT_APPLY_ENABLED`, off by default). The other half of this contract is
     `erpnext-connector/provisioning-feed.yaml` 1.3.0-draft: the
     `vatRegistered` field on `tenant.provision` and the `tenant.vat.apply`
     request kind that carries a change to an existing site.
@@ -191,10 +191,12 @@ paths:
         under a lock on the tenant's setting, `expectedRevisionId` (`409
         vat_setting_changed_concurrently`), then the value (`422
         vat_setting_unchanged`); (6) in one transaction: write the revision,
-        its `tenant_vat_setting.changed` audit row and, when the tenant has a
-        provisioned site, its `tenant.vat.apply` provisioning request (which
-        supersedes an open one); answer `201` with the updated read, whose
-        `apply.status` is `pending` (or `not_provisioned`).
+        and its `tenant_vat_setting.changed` audit row; answer `201` with the
+        updated read, whose `apply.status` is `pending` (or
+        `not_provisioned`). When the tenant has a provisioned site, the
+        provisioning feed then creates its `tenant.vat.apply` request (which
+        supersedes an open one) before its next pull, once the VAT apply is
+        switched on (`provisioning-feed.yaml`, "VAT switch").
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:

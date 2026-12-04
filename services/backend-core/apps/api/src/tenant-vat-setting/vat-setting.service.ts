@@ -6,8 +6,9 @@
  * A publish takes the tenant's advisory lock, checks `expectedRevisionId` (409) and the value (422), then writes the
  * revision and its `tenant_vat_setting.changed` audit row in the same transaction. Carrying the value to the site is
  * the provisioning feed's: a `tenant.provision` request is stamped with the latest revision when it is offered
- * (`provisioning-feed.service.ts`). `tenant.vat.apply` is reserved (provisioning-feed.yaml 1.3.0-draft), so this
- * slice creates none: a change to an existing site stays `pending` until that kind is switched on.
+ * (`provisioning-feed.service.ts`); a change to an existing site is carried by a `tenant.vat.apply` request that the
+ * feed's reconcile creates after this transaction commits (`erp-provisioning/vat-apply-reconcile.ts`), only where the
+ * deployment switches the kind on. Until then it stays `pending`.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { TENANT_VAT_REGISTERED_DEFAULT, runWithTenantContext } from "@data-pulse-2/db";

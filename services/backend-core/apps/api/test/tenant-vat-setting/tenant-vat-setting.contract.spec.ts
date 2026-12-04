@@ -140,18 +140,18 @@ describe('RT-1694 tenant-vat-setting.openapi.yaml', () => {
 });
 
 describe('RT-1694 provisioning-feed.yaml 1.3.0-draft', () => {
-  it('reserves tenant.vat.apply and leaves RequestKind unchanged, so the pinned Connector stays green', () => {
+  it('adds tenant.vat.apply to RequestKind (the reserved schema is gone) behind the deployment switch', () => {
     expect(feed.info?.version).toBe('1.3.0-draft');
     expect(schema(feed, 'RequestKind').enum).toEqual([
       'tenant.provision',
       'store.provision',
       'credential.rotate',
+      'tenant.vat.apply',
     ]);
-    expect(schema(feed, 'ReservedRequestKind').enum).toEqual(['tenant.vat.apply']);
-    expect(JSON.stringify(feed.paths)).not.toContain('ReservedRequestKind');
-    expect(JSON.stringify(feed.components?.schemas?.['ProvisioningRequest'])).not.toContain(
-      'ReservedRequestKind',
-    );
+    expect(feed.components?.schemas?.['ReservedRequestKind']).toBeUndefined();
+    const info = (feed.info?.description ?? '').replace(/\s+/g, ' ');
+    expect(info).toContain('`RT_VAT_APPLY_ENABLED=true`; off when unset');
+    expect(info).toContain('a `claimed` acknowledgement from another host is the non-disclosing `404`');
   });
 
   it('adds vatRegistered and vatRevisionId as optional request fields', () => {

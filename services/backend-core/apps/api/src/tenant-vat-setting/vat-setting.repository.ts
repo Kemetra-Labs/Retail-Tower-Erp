@@ -9,7 +9,13 @@ import type { PoolClient } from "pg";
 import { TENANT_VAT_REGISTERED_DEFAULT } from "@data-pulse-2/db";
 
 import { hasAdoptedProvisionerRegistration } from "../connector";
-import { readProvisionedSite, readVatCarriers, type TenantVatSource, type TenantVatValue } from "../erp-provisioning";
+import {
+  readProvisionedSite,
+  readVatCarriers,
+  type TenantLatestRevision,
+  type TenantVatSource,
+  type TenantVatValue,
+} from "../erp-provisioning";
 import type { VatSiteFacts } from "./vat-apply-status";
 
 
@@ -55,7 +61,7 @@ function toRevision(r: RevisionDbRow): StoredVatRevision {
 }
 
 /** Serialises the publishes of one tenant (a transaction-scoped advisory lock: no table lock, no extra grant). */
-export async function lockTenantVatSetting(client: PoolClient, tenantId: string): Promise<void> {
+export async function lockTenantVatSetting(client: Pick<PoolClient, "query">, tenantId: string): Promise<void> {
   await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`tenant_vat_setting:${tenantId}`]);
 }
 
@@ -138,5 +144,17 @@ export class TenantVatSourceAdapter implements TenantVatSource {
     return latest === null
       ? { vatRegistered: TENANT_VAT_REGISTERED_DEFAULT, revisionId: null }
       : { vatRegistered: latest.vatRegistered, revisionId: latest.id };
+  }
+
+  lock(client: Pick<PoolClient, "query">, tenantId: string): Promise<void> {
+    return lockTenantVatSetting(client, tenantId);
+  }
+
+  async latestPerTenant(client: Pick<PoolClient, "query">): Promise<TenantLatestRevision[]> {
+    const r = await client.query<{ tenant_id: string; id: string; vat_registered: boolean }>(
+      `SELECT DISTINCT ON (tenant_id) tenant_id, id, vat_registered FROM tenant_vat_setting_revisions
+        ORDER BY tenant_id, created_at DESC, id DESC`,
+    );
+    return r.rows.map((x) => ({ tenantId: x.tenant_id, revisionId: x.id, vatRegistered: x.vat_registered }));
   }
 }
