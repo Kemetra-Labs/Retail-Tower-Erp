@@ -58,7 +58,9 @@ async function open(page: Page, theme: (typeof THEMES)[number], width: number): 
   await page.setViewportSize({ width, height: width === 1280 ? 1400 : 800 });
   await page.goto("/");
   await page.locator("main").first().waitFor({ state: "visible", timeout: 20_000 });
-  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  // Dark is `data-theme="dark"` on <html>; light is the absence of the attribute (src/theme/theme.ts).
+  if (theme === "dark") await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  else await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
   await settle(page);
 }
 
@@ -73,7 +75,7 @@ async function save(page: Page, base: string): Promise<void> {
     const text = (e: Element) => e.textContent?.trim() ?? "";
     return {
       path: location.pathname,
-      theme: document.documentElement.dataset.theme,
+      theme: document.documentElement.dataset.theme ?? "light",
       shellClass: document.querySelector(".shell")?.className ?? null,
       navSections: [...document.querySelectorAll(".nav-section")].map(text),
       navEntries: [...document.querySelectorAll(".nav-entry__label")].map(text),
@@ -101,10 +103,23 @@ async function save(page: Page, base: string): Promise<void> {
 
 for (const theme of THEMES) {
   test.describe(`${TICKET} shell ${theme}`, () => {
-    test("sidebar, scope menu and Ctrl K at 1280", async ({ page, appLocale }) => {
+    test("sidebar, scope menu and Ctrl K at 1280", async ({ page, t, appLocale }) => {
       await mockRealisticApi(page);
       await open(page, theme, 1280);
-      await expect(page.locator(".sidebar .nav-section")).toHaveCount(8);
+      // The seven areas of DESIGN.md 13.5 in order, then the held-back Management group. The mocked
+      // user can add further groups after them (the platform return group), so no total is asserted.
+      const headings = page.locator(".sidebar .nav-section");
+      const expected = [
+        "shell.nav.area.home",
+        "shell.nav.area.sales",
+        "shell.nav.area.items",
+        "shell.nav.area.stock",
+        "shell.nav.area.reports",
+        "shell.nav.area.accounting",
+        "shell.nav.area.settings",
+        "shell.nav.section.management",
+      ] as const;
+      for (const [i, key] of expected.entries()) await expect(headings.nth(i)).toHaveText(t(key));
       await save(page, stem("sidebar", appLocale, theme, 1280));
 
       await page.locator(".scope__btn").click();
