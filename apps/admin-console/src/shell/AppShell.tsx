@@ -72,7 +72,9 @@ export function AppShell({ onSignOut, children }: Readonly<AppShellProps>): Reac
   const navigator = useShellNavigator();
 
   return (
-    <div className={inSession ? "shell shell--session" : "shell"}>
+    // RT-1708 phase 1: `pl-shell` opts the tenant shell (not the platform shell) into the scoped
+    // Premium Living chrome (src/styles/premium-living-shell.css).
+    <div className={inSession ? "shell shell--session pl-shell" : "shell pl-shell"}>
       <SkipLink />
       <ShellTopBar
         menu={menu}

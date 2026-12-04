@@ -2,9 +2,12 @@ import { navigatorNav, tenantNav } from "@/shell/nav-model";
 import { describe, expect, test } from "vitest";
 
 /**
- * RT-1291 (from RT-1289 F1): the first sidebar group was ten entries with no
- * heading. It is now two headed groups, "Daily" and "Stock and items". Only the
- * grouping changes: every role sees the same entries, in the same relative order.
+ * RT-1708 phase 1 (RT-1291 before it): the sidebar groups are the seven areas of DESIGN.md §13.5,
+ * in the approved order, then the held-back Management group (tenants, payer accounts, vouchers
+ * and offers: their §13.5 placement is INVENTED, so the owner decides). Only the grouping and the
+ * headings changed: every role sees the same entries as on `main` (nav-inventory-rt1708.test.ts
+ * pins that against the pre-change inventory), with the entries of an area in their old relative
+ * order.
  */
 
 // RT-455 part 1: the tracking entry needs the tracked-selling switch on too.
@@ -14,64 +17,56 @@ const paths = (
   signals: { hasTrackedProducts?: boolean; trackedSellingOn?: boolean } = SIGNALS,
 ) => tenantNav(role, signals).flatMap((g) => g.entries.map((e) => e.to));
 
-describe("tenant navigation groups (RT-1291)", () => {
-  test("an owner sees four groups, the first two with the new headings", () => {
+describe("tenant navigation groups (RT-1708 phase 1)", () => {
+  test("an owner sees the seven areas in the approved order, then the held-back Management group", () => {
     const groups = tenantNav("owner", SIGNALS);
-    expect(groups.map((g) => g.id)).toEqual(["daily", "stock", "integration", "management"]);
+    expect(groups.map((g) => g.id)).toEqual([
+      "home",
+      "sales",
+      "items",
+      "stock",
+      "reports",
+      "accounting",
+      "settings",
+      "management",
+    ]);
     expect(groups.map((g) => g.heading)).toEqual([
-      "shell.nav.section.daily",
-      "shell.nav.section.stock",
-      "erp.nav.section",
+      "shell.nav.area.home",
+      "shell.nav.area.sales",
+      "shell.nav.area.items",
+      "shell.nav.area.stock",
+      "shell.nav.area.reports",
+      "shell.nav.area.accounting",
+      "shell.nav.area.settings",
       "shell.nav.section.management",
     ]);
   });
 
-  test("Daily and Stock and items hold the approved entries, in their old relative order", () => {
+  test("each area holds the §13.5 destinations, in their old relative order", () => {
     const groups = tenantNav("owner", SIGNALS);
     const entries = (id: string) => groups.find((g) => g.id === id)?.entries.map((e) => e.to);
-    // Alerts and Search join the daily group right after Overview; the rest
-    // keeps its old relative order.
-    expect(entries("daily")).toEqual([
-      "/",
-      "/alerts",
-      "/search",
-      "/sales",
-      "/shift-closes",
-      "/reports",
-      "/devices",
-    ]);
-    expect(entries("stock")).toEqual([
-      "/catalog/products",
-      "/unknown-items",
-      "/catalog/brands",
-      "/inventory",
-      "/tracking",
-      "/stock-discrepancies",
-    ]);
-  });
-
-  test("Integration and Management are unchanged", () => {
-    const groups = tenantNav("owner", SIGNALS);
-    const entries = (id: string) => groups.find((g) => g.id === id)?.entries.map((e) => e.to);
-    expect(entries("integration")).toEqual([
+    expect(entries("home")).toEqual(["/", "/alerts", "/search"]);
+    expect(entries("sales")).toEqual(["/sales", "/shift-closes"]);
+    expect(entries("items")).toEqual(["/catalog/products", "/unknown-items", "/catalog/brands"]);
+    expect(entries("stock")).toEqual(["/inventory", "/tracking", "/stock-discrepancies"]);
+    expect(entries("reports")).toEqual(["/reports"]);
+    expect(entries("accounting")).toEqual([
       "/erp-connection",
       "/sales-needing-repair",
       "/quarantined-sales",
       "/product-reconciliation",
-      "/audit",
     ]);
-    expect(entries("management")).toEqual([
+    expect(entries("settings")).toEqual([
       "/stores",
       "/operators",
-      "/tenants",
-      "/payer-accounts",
-      "/vouchers",
-      "/offers",
+      "/devices",
+      "/audit",
       "/settings",
     ]);
+    expect(entries("management")).toEqual(["/tenants", "/payer-accounts", "/vouchers", "/offers"]);
   });
 
-  test("Alerts and Search join every role's daily group; D10 hides system routes from non-system roles", () => {
+  test("Alerts and Search join every role's Home area; D10 hides system routes from non-system roles", () => {
     // RT-1109 added Vouchers for owner and tenant_admin; RT-1338 added Brands and Offers;
     // RT-1312 added the sale quarantine queue; RT-1612 (D10) hides /audit and /stock-discrepancies
     // from non-system roles.
@@ -80,15 +75,10 @@ describe("tenant navigation groups (RT-1291)", () => {
     expect(paths("store_manager")).toHaveLength(16);
     expect(paths("store_manager")).not.toContain("/audit");
     expect(paths("store_manager")).not.toContain("/stock-discrepancies");
-    // Cashier keeps Overview, Alerts, Search and the three always-gated management entries.
-    expect(paths("cashier")).toEqual([
-      "/",
-      "/alerts",
-      "/search",
-      "/stores",
-      "/operators",
-      "/tenants",
-    ]);
+    // Cashier keeps Overview, Alerts, Search and the three always-gated entries.
+    expect([...paths("cashier")].sort()).toEqual(
+      ["/", "/alerts", "/search", "/stores", "/operators", "/tenants"].sort(),
+    );
   });
 
   test("tracking stays hidden until the tenant has tracked products", () => {
@@ -109,18 +99,29 @@ describe("tenant navigation groups (RT-1291)", () => {
 
   test("a group left with no entry is dropped", () => {
     const groupIds = (role: string) => tenantNav(role, SIGNALS).map((g) => g.id);
-    // A role with no daily-operations entry still has Overview, so Daily stays; Stock and Integration go.
-    expect(groupIds("cashier")).toEqual(["daily", "management"]);
+    // A role with only the ungated entries keeps Home, Settings (Stores, Operators) and the held-back
+    // Management group (Tenants); every gated area goes.
+    expect(groupIds("cashier")).toEqual(["home", "settings", "management"]);
+    // A store manager loses Accounting entirely (D10) and keeps the others.
+    expect(groupIds("store_manager")).toEqual([
+      "home",
+      "sales",
+      "items",
+      "stock",
+      "reports",
+      "settings",
+      "management",
+    ]);
   });
 });
 
 /** RF-7 (spec 016): the Settings destination, for the tenant's admins only. */
 describe("settings destination (RF-7)", () => {
-  test("owner and tenant_admin see Settings last in Management", () => {
+  test("owner and tenant_admin see Settings last in the Settings area", () => {
     for (const role of ["owner", "tenant_admin"]) {
       const groups = tenantNav(role, SIGNALS);
-      const management = groups.find((g) => g.id === "management")?.entries.map((e) => e.to);
-      expect(management?.at(-1)).toBe("/settings");
+      const settings = groups.find((g) => g.id === "settings")?.entries.map((e) => e.to);
+      expect(settings?.at(-1)).toBe("/settings");
     }
   });
 
@@ -165,12 +166,8 @@ describe("navigator-only destinations", () => {
       "/search",
       "/sales",
       "/shift-closes",
-      "/reports",
       "/sales-daily",
       "/sales-by-store",
-      "/devices",
-      "/devices/pairing-codes",
-      "/devices/download-pos",
       "/catalog/products",
       "/catalog/import",
       "/unknown-items",
@@ -180,18 +177,22 @@ describe("navigator-only destinations", () => {
       "/inventory/redistribution",
       "/tracking",
       "/stock-discrepancies",
+      "/reports",
       "/erp-connection",
       "/sales-needing-repair",
       "/quarantined-sales",
       "/product-reconciliation",
-      "/audit",
       "/stores",
       "/operators",
+      "/devices",
+      "/devices/pairing-codes",
+      "/devices/download-pos",
+      "/audit",
+      "/settings",
       "/tenants",
       "/payer-accounts",
       "/vouchers",
       "/offers",
-      "/settings",
     ]);
   });
 

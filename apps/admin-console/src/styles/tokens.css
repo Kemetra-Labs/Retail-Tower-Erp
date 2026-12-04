@@ -514,3 +514,58 @@ small {
     --color-unknown-text: CanvasText;
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Premium Living, shell chrome roles (RT-1708 phase 1; DESIGN.md §14.3 and §14.5).
+ * Opt-in by the `pl-shell` class, which only the tenant AppShell carries (the platform
+ * shell, the public pages and the night frame do not). Unlike the page scope above, this
+ * block only DECLARES the target roles (`--pl-*`): it does not point the existing
+ * `--color-*` names at them, so a legacy page rendered inside the shell keeps the v4.0 /
+ * v5.0 roles. src/styles/premium-living-shell.css reads these roles for the sidebar,
+ * the top bar, the scope controls, the Ctrl K navigator and the compact drawer only. The
+ * values repeat the §14.3 roles of the scope block (a unit test pins that they match) and
+ * add five sidebar roles, derived on the same hues and checked on the forest sidebar:
+ * muted text, the bronze accent (the dark-theme bronze, because the light bronze fails on
+ * forest), the sage selection with its forest text, and the control edge.
+ * ------------------------------------------------------------------------- */
+.pl-shell {
+  --pl-canvas: #f8f5ee;
+  --pl-surface: #fffcf7;
+  --pl-ink: #22352b;
+  --pl-muted: #506356;
+  --pl-primary: #275d43;
+  --pl-on-primary: #ffffff;
+  --pl-sidebar: #123b29;
+  --pl-on-sidebar: #f8f5ee;
+  --pl-selected: #dde8d7;
+  --pl-bronze: #92532d;
+  --pl-control-border: #778478;
+  --pl-surface-sunken: #f0ece2;
+  --pl-hairline: #d9dfd3;
+  --pl-primary-hover: #1d4934;
+  --pl-sidebar-focus: #a7d3b0;
+  /* On the forest sidebar, the same in both themes (the sidebar is forest in both). */
+  --pl-sidebar-muted: #c3d2c6;
+  --pl-sidebar-accent: #e7b780;
+  --pl-sidebar-selected: #dde8d7;
+  --pl-on-sidebar-selected: #123b29;
+  --pl-sidebar-control: #8aa592;
+}
+
+[data-theme="dark"] .pl-shell {
+  --pl-canvas: #101d16;
+  --pl-surface: #1b2a21;
+  --pl-ink: #f4f0e6;
+  --pl-muted: #bac9ba;
+  --pl-primary: #a7d3b0;
+  --pl-on-primary: #112f21;
+  --pl-sidebar: #123b29;
+  --pl-on-sidebar: #f8f5ee;
+  --pl-selected: #304d3a;
+  --pl-bronze: #e7b780;
+  --pl-control-border: #92a697;
+  --pl-surface-sunken: #15231b;
+  --pl-hairline: #2d4235;
+  --pl-primary-hover: #bfe2c6;
+  --pl-sidebar-focus: #a7d3b0;
+}
