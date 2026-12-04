@@ -57,6 +57,15 @@ export const shell = {
   "shell.nav.section.stock": "المخزون والأصناف",
   "shell.nav.section.management": "الإدارة",
   "shell.nav.section.platform": "المنصة",
+  // RT-1708 phase 1: the seven areas of DESIGN.md §13.5 (sidebar headings). The page bands keep the
+  // older `shell.nav.section.*` names until their screens migrate (phases 2 to 5). UX-12 review pending.
+  "shell.nav.area.home": "الرئيسية",
+  "shell.nav.area.sales": "المبيعات",
+  "shell.nav.area.items": "الأصناف",
+  "shell.nav.area.stock": "المخزون",
+  "shell.nav.area.reports": "التقارير",
+  "shell.nav.area.accounting": "المحاسبة",
+  "shell.nav.area.settings": "الإعدادات",
   "shell.nav.tenants": "المؤسسات",
   "shell.nav.stores": "المتاجر",
   "shell.nav.operators": "المستخدمون",

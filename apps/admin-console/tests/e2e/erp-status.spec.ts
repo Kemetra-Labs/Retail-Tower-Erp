@@ -112,7 +112,8 @@ test("S1: owner sees no signal on today's main, separate domains, and a Backend-
   await mockBase(page, "owner");
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: t("shell.nav.label") });
-  await expect(nav.getByText(t("erp.nav.section"))).toBeVisible();
+  // RT-1708 phase 1: Integration is now the Accounting area (DESIGN.md §13.5).
+  await expect(nav.getByText(t("shell.nav.area.accounting"))).toBeVisible();
   await nav.getByRole("link", { name: t("erp.nav.label") }).click();
   await expect(page.getByRole("heading", { name: t("erp.title"), level: 1 })).toBeVisible();
 
