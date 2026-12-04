@@ -1,0 +1,68 @@
+/**
+ * Zod schemas for `console-books-cutover.openapi.yaml` 1.1.0-draft (RT-1702). Strict: the tenant comes from the path
+ * and the session, never the body (§XII), so an unknown key is a 400 `validation_error` before any read. The rules the
+ * schema cannot express (duplicates, dates, the zero-cost confirmation) are `books-cutover.rules.ts`.
+ */
+import { z } from "zod";
+
+import { codePointLength, hasNoNul, maxCodePoints, NO_NUL_MESSAGE, wellFormedText } from "../common/text-validation";
+
+export const PathIdSchema = z
+  .string()
+  .uuid()
+  .transform((id) => id.toLowerCase());
+
+const Id = PathIdSchema;
+const IsoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), "must be a calendar date");
+const PositiveDecimal = z.string().regex(/^(?!0+(?:\.0+)?$)[0-9]{1,15}(\.[0-9]{1,4})?$/);
+const NonNegativeDecimal = z.string().regex(/^[0-9]{1,15}(\.[0-9]{1,4})?$/);
+const Quantity = z.string().regex(/^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$/);
+
+/** 1 to `max` code points, no NUL, well formed (the shared RT-611 text rules). */
+const Text = (max: number) =>
+  z
+    .string()
+    .refine((text) => codePointLength(text) >= 1, "must not be empty")
+    .superRefine(maxCodePoints(max))
+    .refine(hasNoNul, NO_NUL_MESSAGE)
+    .superRefine(wellFormedText);
+
+const StockLine = z
+  .object({ productId: Id, quantity: Quantity, unit: Text(32), unitCost: NonNegativeDecimal, zeroCostConfirmed: z.boolean() })
+  .strict();
+
+const StoreStock = z.object({ storeId: Id, lines: z.array(StockLine).min(1).max(5000) }).strict();
+
+const Invoice = z
+  .object({
+    partyId: Id,
+    legacyInvoiceNumber: Text(140),
+    postingDate: IsoDate,
+    dueDate: IsoDate,
+    outstandingAmount: PositiveDecimal,
+  })
+  .strict();
+
+const JournalLine = z.object({ accountRef: Text(140), debit: NonNegativeDecimal, credit: NonNegativeDecimal }).strict();
+
+const Accountant = z
+  .object({ name: Text(140), signedOn: IsoDate, fileSha256: z.string().regex(/^[0-9a-f]{64}$/) })
+  .strict();
+
+export const SubmitBooksCutoverSchema = z
+  .object({
+    expectedBatchId: Id.nullable(),
+    cutoverDate: IsoDate,
+    currencyCode: z.string().regex(/^[A-Z]{3}$/),
+    stock: z.array(StoreStock).max(200),
+    receivables: z.array(Invoice).max(1000),
+    payables: z.array(Invoice).max(1000),
+    journalLines: z.array(JournalLine).max(500),
+    accountant: Accountant,
+  })
+  .strict();
+
+export type SubmitBooksCutoverBody = z.infer<typeof SubmitBooksCutoverSchema>;

@@ -48,6 +48,8 @@ import {
   type FeedWorkItem,
   type PostingWorkItem,
 } from "./posting-work-item.projection";
+import { buildOpeningWorkItem, OpeningWorkItemNotBuildableError } from "../books-cutover/opening-work-item";
+import { isOpeningPostingKind, releaseAfterOpeningPosted, type OpeningPostingKind } from "../books-cutover/books-cutover.store";
 import { PostingFeedReporter } from "./posting-feed-reporter";
 import {
   PURCHASE_FEED_PORT,
@@ -86,6 +88,10 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
              SELECT ($4::boolean AND COALESCE(
                        (SELECT tracked_selling_enabled FROM tenant_inventory_settings
                          WHERE tenant_id = $5::uuid), false)) AS on_
+           ), cb AS (
+             SELECT b.id, b.cutover_date FROM books_cutover_batches b
+              WHERE b.tenant_id = $5::uuid
+                AND NOT EXISTS (SELECT 1 FROM books_cutover_batches n WHERE n.replaces_batch_id = b.id)
            )
            SELECT id, kind, sale_id, source_ref_id, source_system, external_id,
                   payload_hash, sequence::text AS sequence,
@@ -130,6 +136,24 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                          AND (tr.erp_hold_cause IS NOT NULL OR NOT (SELECT on_ FROM ts)))
                         OR (erpnext_posting_status.kind = 'sale_post'
                             AND tr.tracking_mode IS NULL AND tsl.tracking_class IS NOT NULL)))
+              AND NOT EXISTS (
+                SELECT 1 FROM cb JOIN sales cs ON cs.id = erpnext_posting_status.sale_id
+                 WHERE cs.business_date < cb.cutover_date)
+              AND NOT (erpnext_posting_status.kind NOT IN ('opening_stock', 'opening_ledger') AND EXISTS (
+                SELECT 1 FROM cb
+                  JOIN books_cutover_parts hp ON hp.batch_id = cb.id AND hp.kind = 'opening_stock'
+                   AND hp.store_id = erpnext_posting_status.store_id
+                  JOIN erpnext_posting_status hs ON hs.id = hp.posting_status_id
+                 WHERE hs.status NOT IN ('posted', 'verified_noop')))
+              AND NOT (erpnext_posting_status.kind IN ('opening_stock', 'opening_ledger') AND NOT EXISTS (
+                SELECT 1 FROM books_cutover_parts op JOIN cb ON cb.id = op.batch_id
+                 WHERE op.posting_status_id = erpnext_posting_status.id))
+              AND NOT (erpnext_posting_status.kind = 'opening_ledger' AND EXISTS (
+                SELECT 1 FROM books_cutover_parts lp
+                  JOIN books_cutover_parts sp ON sp.batch_id = lp.batch_id AND sp.kind = 'opening_stock'
+                  JOIN erpnext_posting_status sps ON sps.id = sp.posting_status_id
+                 WHERE lp.posting_status_id = erpnext_posting_status.id
+                   AND sps.status NOT IN ('posted', 'verified_noop')))
             ORDER BY erpnext_posting_status.sequence
             LIMIT $2`;
 
@@ -311,6 +335,7 @@ const ROW_BUILD_FAILURES = [
   PostingResolutionIncompleteError,
   TrackedLineNotPostableError,
   PurchaseWorkItemNotBuildableError,
+  OpeningWorkItemNotBuildableError,
 ] as const;
 
 function isRowBuildFailure(err: unknown): err is Error {
@@ -342,7 +367,14 @@ interface FeedRowReport {
 /** A feed row as the pull query returns it. */
 interface FeedRow {
   readonly id: string;
-  readonly kind: "sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | PurchasePostingKind;
+  readonly kind:
+    | "sale_post"
+    | "reversal"
+    | "inventory_count"
+    | "transfer_dispatch"
+    | "transfer_receive"
+    | PurchasePostingKind
+    | OpeningPostingKind;
   readonly sale_id: string | null;
   readonly source_ref_id: string;
   readonly source_system: string;
@@ -568,6 +600,20 @@ export class ErpnextPostingService {
           );
           continue;
         }
+        if (isOpeningPostingKind(row.kind)) {
+          // RT-1702: an opening part is built from its frozen batch part only; the feed SQL holds it until it may go.
+          items.push(
+            await buildOpeningWorkItem(client, {
+              id: row.id,
+              kind: row.kind,
+              sourceSystem: row.source_system,
+              externalId: row.external_id,
+              payloadHash: row.payload_hash,
+              sequence: row.sequence,
+            }),
+          );
+          continue;
+        }
         if (row.sale_id === null) throw new Error("a sale or reversal posting row without a sale");
         const item = await buildWorkItem(client, {
           id: row.id,
@@ -722,6 +768,11 @@ export class ErpnextPostingService {
         // tenant's feed sequence lock is held), so a new leg's sequence is past the Connector's cursor.
         if (row.kind === "transfer_dispatch" && recorded.outcome === "posted") {
           await releaseTransferReceiptLegs(transferErpAdapter, client, input.tenantId, input.workItemRef);
+        }
+        // RT-1702: a posted opening stock part releases its store's held rows and, once the batch's stock is all
+        // posted, its ledger, in this same transaction under the feed sequence lock.
+        if (row.kind === "opening_stock" && recorded.outcome === "posted") {
+          await releaseAfterOpeningPosted(client, input.workItemRef);
         }
         return { replayed: false, outcome: recorded };
       },

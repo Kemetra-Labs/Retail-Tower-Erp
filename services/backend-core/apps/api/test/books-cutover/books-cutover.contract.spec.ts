@@ -5,7 +5,7 @@
  * the opening balance contracts:
  *
  *   * `packages/contracts/openapi/console-books-cutover.openapi.yaml`
- *     (1.0.0-draft, contract only; runtime RT-1702)
+ *     (1.0.0-draft contract only; 1.1.0-draft served by RT-1702 behind the lab tenant allowlist)
  *   * the `opening_stock` / `opening_ledger` kinds of
  *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml`,
  *     reserved in 1.20.0-draft and adopted on `PostingWorkItem` in
@@ -76,17 +76,18 @@ describe("RT-1701 books cutover console contract — structure", () => {
   it("is an OpenAPI 3.1 draft citing the lab-only owner decision", () => {
     expect(consoleDoc.openapi).toBe("3.1.0");
     const info = asNode(consoleDoc.info);
-    expect(info.version).toBe("1.0.0-draft");
+    expect(info.version).toBe("1.1.0-draft");
+    expect(String(info.description)).toContain("RT_BOOKS_CUTOVER_TENANT_ALLOWLIST");
     expect(String(info.description)).toContain("comment 19798");
     expect(String(info.description)).toContain("LAB AND SYNTHETIC TENANTS ONLY");
   });
 
-  it("declares exactly the planned operations, contract-only with the RT-1702 runtime note", () => {
+  it("declares exactly the planned operations, all served since RT-1702 (no contract-only marker)", () => {
     const all = ops(consoleDoc);
     expect(all.map((o) => o.op.operationId).sort()).toEqual([...CONSOLE_OPS].sort());
     for (const { op } of all) {
-      expect(op["x-runtime-status"]).toBe("contract-only");
-      expect(String(op["x-runtime-note"])).toMatch(/RT-1702/);
+      expect(op["x-runtime-status"]).toBeUndefined();
+      expect(op["x-runtime-note"]).toBeUndefined();
     }
   });
 
@@ -121,6 +122,7 @@ describe("RT-1701 books cutover console contract — structure", () => {
     const responses = asNode(asNode(consoleDoc.components).responses);
     expect(String(asNode(responses.Conflict).description)).toContain("books_cutover_already_posted");
     expect(String(asNode(responses.Unprocessable).description)).toContain("opening_batch_unbalanced");
+    expect(String(asNode(responses.Unprocessable).description)).toContain("opening_connector_not_ready");
     expect(String(asNode(responses.WriteForbidden).description)).toContain("owner_required");
   });
 });
@@ -195,7 +197,7 @@ describe("RT-1701 instances", () => {
     stock: [
       {
         storeId: U1,
-        lines: [{ productId: U2, quantity: "10", unitCost: "12.50", zeroCostConfirmed: false }],
+        lines: [{ productId: U2, quantity: "10", unit: "Nos", unitCost: "12.50", zeroCostConfirmed: false }],
       },
     ],
     receivables: [
