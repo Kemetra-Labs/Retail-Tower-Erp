@@ -1,6 +1,6 @@
 # RT-1706 Phase A — Premium Living Controlled Products Design Baseline & Gate G1 Package
 
-**Status:** Phase A Complete (v0.4 Owner Refinement Pass) — **Stopped for Renewed Owner Visual Review / Gate G1** (Non-Production Design Evidence Only)  
+**Status:** Phase A complete (v0.4). **Gate G1 approved by the owner on 2026-12-04; Phase B delivered** in [`phase-b/`](phase-b/migration-plan.md) and `DESIGN.md` §14 (docs only). Non-production design evidence.  
 **Jira Issue:** `RT-1706` (Parent: `RT-5` | Origin: `RT-1608` | Blocks: `RT-1707` | Relates: `RT-994`)  
 **Decision Authority:** Confluence `106790913` (*RT-1608 — Premium Living visual direction | Owner decision and design gates*, 2026-12-04)  
 **Verified `origin/main` Baseline:** `0cf50f2543932f5901ce4f59427b329676532255`  
@@ -171,10 +171,20 @@ All 16 Light and 16 Dark candidate roles from `DESIGN-REFERENCE.md` were checked
 - [x] Approve composite Dark `ControlBorder` (`#92A697`, 3.61:1 on `#304D3A`) and Sidebar focus ring (`#A7D3B0`, 7.48:1 on `#123B29`) contrast corrections (Owner decision 2026-12-04).
 - [x] Retain `§12.1` public authentication "night frame" (`sign-in`, `accept-invitation`) unchanged (Owner decision 2026-12-04).
 - [x] Confirm `RT-994` retains sole ownership of self-hosted font bundling & A/B testing (`IBM Plex Sans Arabic` / `Readex Pro` vs `Dubai`) (Owner decision 2026-12-04).
-- [ ] Approve the refined v0.4 Products design baseline (`products-baseline-board.html`, `rt1706-products-owner-review.html`) after renewed owner visual review.
-- [ ] Issue final Gate G1 sign-off and authorize **Phase B** (docs-only PR updating `apps/admin-console/DESIGN.md`, bounded migration plan, component/state inventory, and route matrix).
+- [x] Approve the refined v0.4 Products design baseline (`products-baseline-board.html`, `rt1706-products-owner-review.html`) after renewed owner visual review (Owner decision 2026-12-04).
+- [x] Issue final Gate G1 sign-off and authorize **Phase B** (Owner decision 2026-12-04) (docs-only PR updating `apps/admin-console/DESIGN.md`, bounded migration plan, component/state inventory, and route matrix).
 
 ---
 
 > **Repository note:** The 15 MB reference ZIP, the 2.6 MB Design Book HTML and the nine large workshop PNG mockups are intentionally **not committed**; they remain attached to Confluence page 106790913. SHA-256 values are recorded in `reference-v0.1/CHECKSUMS.sha256` and §1 above **for the ZIP and the Design Book only**; the nine individual PNGs have no recorded hash (they are covered only through the ZIP's hash). Only `DESIGN-REFERENCE.md` and the four owner `.webp` images are committed.
 
+---
+
+## Erratum (Phase B reconciliation against `origin/main` 01e2ce663)
+
+These corrections are recorded in [`phase-b/route-role-matrix.md`](phase-b/route-role-matrix.md). The Phase A board and owner review page are unchanged static evidence; where they differ from this erratum, `main` and `DESIGN.md` win.
+
+1. **`store_staff` has no Console read access on `main`.** Section 4's route table and the board's `store_staff` read-only view show catalog read as allowed. The shipped gates (`canReadCatalog` and its siblings) allow only `owner`, `tenant_admin` and `store_manager`. Treat the `store_staff` view as the no-access state; it adds no permission.
+2. **`/payers` is `/payer-accounts`** on `main`.
+3. **Area placement:** `DESIGN.md` §13.5 (normative route-mapping table) places offers, vouchers and payer accounts under Sales and `/audit` under Settings. Section 4's seven-area list is superseded by that table.
+4. **The `nav-model.ts` reconciliation in section 4 describes the target.** `main` still has four navigation groups; the seven-area shell is delivered by RT-1708 phase 1.
