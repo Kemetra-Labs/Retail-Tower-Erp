@@ -601,6 +601,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "TenantVatSetting",
     path: "services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml",
   },
+  // Books cutover (RT-1704): the owner's opening balance batch (cutover date, opening stock with cost,
+  // the accountant's opening Trial Balance, AR and AP) and its status per store, wrapped in
+  // src/lib/books-cutover-queries.ts for src/books-cutover/. Consume-only; no YAML authored here.
+  // NEW SOURCE at the repin to the RT-1702 runtime merge commit (0cf50f254, #1019).
+  {
+    name: "BooksCutover",
+    path: "services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */

@@ -99,6 +99,8 @@ const BASELINE: readonly Baseline[] = [
   { to: "/devices/pairing-codes", roles: MANAGER_UP, sidebar: false, area: "settings" },
   { to: "/devices/download-pos", roles: MANAGER_UP, sidebar: false, area: "settings" },
   { to: "/audit", roles: OWNER, sidebar: true, area: "settings" },
+  // RT-1704: the books cutover joined after phase 1, navigator-only (lab and synthetic tenants).
+  { to: "/books-cutover", roles: OWNER, sidebar: false, area: "settings" },
   { to: "/settings", roles: OWNER, sidebar: true, area: "settings" },
   { to: "/tenants", roles: EVERYONE, sidebar: true, area: "management" },
   { to: "/payer-accounts", roles: OWNER, sidebar: true, area: "management" },
@@ -189,6 +191,7 @@ describe("RT-1708 phase 1: every pre-existing destination is still reachable, pe
       "/vouchers",
       "/catalog/import",
       "/inventory/redistribution",
+      "/books-cutover",
     ]) {
       expect(manager, to).not.toContain(to);
     }

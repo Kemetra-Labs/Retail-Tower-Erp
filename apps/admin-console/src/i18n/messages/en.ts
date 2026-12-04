@@ -9,6 +9,7 @@ import { aiPlan } from "./en/aiPlan";
 import { alerts } from "./en/alerts";
 import { audit } from "./en/audit";
 import { auth } from "./en/auth";
+import { booksCutover } from "./en/booksCutover";
 import { branding } from "./en/branding";
 import { brands } from "./en/brands";
 import { cashPolicy } from "./en/cashPolicy";
@@ -95,6 +96,7 @@ export const EN_MODULES = {
   tracking,
   trackedSelling,
   vatSetting,
+  booksCutover,
   vouchers,
   brands,
   offers,
@@ -144,6 +146,7 @@ export const en: MessagesOf<typeof ar> = {
   ...tracking,
   ...trackedSelling,
   ...vatSetting,
+  ...booksCutover,
   ...vouchers,
   ...brands,
   ...offers,
