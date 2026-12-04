@@ -63,6 +63,7 @@ export const booksCutover = {
   "booksCutover.file.payables": "الذمم الدائنة: فواتير الموردين المفتوحة (CSV)",
   "booksCutover.file.journal": "ميزان المراجعة الافتتاحي (CSV)",
   "booksCutover.file.columns": "الأعمدة: {columns}",
+  "booksCutover.file.readFailed": "تعذّرت قراءة الملف. اختره مرة أخرى.",
   "booksCutover.file.read": {
     zero: "لم يُقرأ أي سطر صالح.",
     one: "قُرئ سطر صالح واحد.",

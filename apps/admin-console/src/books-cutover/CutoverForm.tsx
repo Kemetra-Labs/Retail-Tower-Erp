@@ -14,7 +14,7 @@ import { FormField } from "@/components/FormField";
 import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, formatMoney, useT } from "@/i18n";
 import type { SubmitBooksCutoverBody } from "@/lib/books-cutover-queries";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NAME_MAX, readText, sha256Hex, todayIso } from "./booksCutoverLogic";
 import {
   type BatchTotals,
@@ -33,6 +33,7 @@ import {
   parseJournal,
   parseStock,
 } from "./cutoverCsv";
+import { useLatestRead } from "./useLatestRead";
 
 const SHOWN_ERRORS = 10;
 type Section = "stock" | "receivables" | "payables" | "journal";
@@ -65,6 +66,15 @@ function RowErrors({ errors }: Readonly<{ errors: readonly RowError[] }>) {
   );
 }
 
+function ReadFailed() {
+  const t = useT();
+  return (
+    <p className="field__error" role="alert" data-testid="books-cutover-read-failed">
+      {t("booksCutover.file.readFailed")}
+    </p>
+  );
+}
+
 /** One CSV file: the picker, the columns it needs, and the preview of what it read. */
 function CsvField({
   section,
@@ -79,6 +89,7 @@ function CsvField({
 }>) {
   const t = useT();
   const id = `books-cutover-${section}`;
+  const { read, failed } = useLatestRead(onText);
   return (
     <FormField
       id={id}
@@ -93,11 +104,11 @@ function CsvField({
             accept=".csv,text/csv"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (!file) onText(undefined);
-              else void readText(file).then(onText);
+              read(file ? () => readText(file) : undefined);
             }}
             {...aria}
           />
+          {failed ? <ReadFailed /> : null}
           {parsed ? (
             <p className="books-cutover__read" data-testid={`${id}-read`}>
               {t("booksCutover.file.read", { count })}
@@ -239,6 +250,11 @@ function AccountantFields({
   update,
 }: Readonly<{ draft: Draft; update: (patch: Partial<Draft>) => void }>) {
   const t = useT();
+  const applySha = useCallback(
+    (fileSha256: string | undefined) => update({ fileSha256: fileSha256 ?? null }),
+    [update],
+  );
+  const { read: readSha, failed } = useLatestRead(applySha);
   return (
     <fieldset className="books-cutover__accountant">
       <legend>{t("booksCutover.accountant.legend")}</legend>
@@ -282,16 +298,18 @@ function AccountantFields({
         required
       >
         {(aria) => (
-          <input
-            id="books-cutover-signed-file"
-            type="file"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              update({ fileSha256: null });
-              if (file) void sha256Hex(file).then((fileSha256) => update({ fileSha256 }));
-            }}
-            {...aria}
-          />
+          <>
+            <input
+              id="books-cutover-signed-file"
+              type="file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                readSha(file ? () => sha256Hex(file) : undefined);
+              }}
+              {...aria}
+            />
+            {failed ? <ReadFailed /> : null}
+          </>
         )}
       </FormField>
     </fieldset>

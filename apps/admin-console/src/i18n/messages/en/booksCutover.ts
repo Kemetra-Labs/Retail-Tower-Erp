@@ -58,6 +58,7 @@ export const booksCutover: MessagesOf<typeof ar> = {
   "booksCutover.file.payables": "Payables: open supplier invoices (CSV)",
   "booksCutover.file.journal": "Opening Trial Balance (CSV)",
   "booksCutover.file.columns": "Columns: {columns}",
+  "booksCutover.file.readFailed": "The file could not be read. Choose it again.",
   "booksCutover.file.read": {
     one: "{count} valid row read.",
     other: "{count} valid rows read.",
