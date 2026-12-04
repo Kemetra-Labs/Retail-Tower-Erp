@@ -69,6 +69,20 @@ describe("HeartbeatReportSchema count activation evidence (RT-1427)", () => {
     }
   });
 
+  it("accepts the four purchase kinds (RT-1691)", () => {
+    const purchase = ["purchase_receipt", "purchase_invoice", "supplier_payment", "purchase_return"];
+    const parsed = HeartbeatReportSchema.parse({ acceptedWorkItemKinds: ["sale_post", ...purchase] });
+    expect(parsed.acceptedWorkItemKinds).toEqual(expect.arrayContaining(purchase));
+  });
+
+  it("still rejects a purchase-like kind that is not in the contract", () => {
+    for (const kind of ["purchase", "supplier_invoice", "goods_receipt", "purchase_receipt "]) {
+      expect(HeartbeatReportSchema.safeParse({ acceptedWorkItemKinds: [kind] }).success).toBe(
+        false,
+      );
+    }
+  });
+
   it("rejects an unknown work-item kind", () => {
     expect(HeartbeatReportSchema.safeParse({ acceptedWorkItemKinds: ["refund"] }).success).toBe(
       false,
