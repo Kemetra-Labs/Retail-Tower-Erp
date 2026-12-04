@@ -744,7 +744,7 @@
 
         return `
           <div class="pl-app ${isCompactNav ? "is-compact-nav" : ""} ${isOverlayActive ? "is-overlay-inspector" : ""}"
-               lang="${lang}" dir="${dir}" data-theme="${theme}" data-font-mode="${font}"
+               lang="${lang}" dir="${dir}" data-ns="${esc(ns)}" data-theme="${theme}" data-font-mode="${font}"
                data-compact="${width}" data-width="${width}" data-reduced-motion="${reducedMotion ? "true" : "false"}">
             <button type="button" class="pl-drawer-backdrop" aria-label="${esc(c.closeMenuAria)}"></button>
             <button type="button" class="pl-inspector-backdrop" data-close-inspector="1" ${ovLocked ? "disabled" : ""} aria-label="${esc(c.closeInspector)}"></button>
@@ -862,13 +862,26 @@
       }
       window.addEventListener("resize", fitMatrix);
 
+      // In 4-Up Matrix mode every card is a full app instance. Focus restoration must stay inside the
+      // instance the user acted in, so remember it before any handler re-renders.
+      let activeNs = null;
+      ["click", "change", "input"].forEach((type) => {
+        document.addEventListener(type, (e) => {
+          const app = e.target && e.target.closest ? e.target.closest(".pl-app") : null;
+          activeNs = app ? app.getAttribute("data-ns") : null;
+        }, true);
+      });
+
       function render(focusSelector) {
         const hadOverlay = overlayOpen();
+        const originNs = activeNs;
+        activeNs = null;
         syncControlBar();
         const frame = document.getElementById("viewport-frame");
         const matrix = document.getElementById("lab-matrix");
         if (state.matrix) {
           frame.hidden = true;
+          frame.innerHTML = "";
           matrix.hidden = false;
           const quads = [
             { id: "q1", locale: "ar", theme: "light", label: "AR RTL · Light (1280)" },
@@ -885,13 +898,17 @@
             .join("");
         } else {
           matrix.hidden = true;
+          matrix.innerHTML = "";
           frame.hidden = false;
           frame.setAttribute("data-width", state.width);
           frame.innerHTML = renderAppInstance(state, "single");
         }
         wireInnerEvents();
         if (state.matrix) fitMatrix();
-        const focusEl = focusSelector ? document.querySelector(focusSelector) : null;
+        const scope = originNs
+          ? Array.from(document.querySelectorAll(".pl-app")).find((a) => a.getAttribute("data-ns") === originNs)
+          : null;
+        const focusEl = focusSelector ? (scope || document).querySelector(focusSelector) : null;
         if (overlayOpen() && (!hadOverlay || (focusEl && !focusEl.closest(".pl-inspector")))) {
           // A modal overlay just opened, or the requested target sits behind its scrim: focus must
           // move inside the dialog (APG modal dialog).

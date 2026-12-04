@@ -199,6 +199,24 @@ for (const S of SURFACES) {
     p.close();
   });
 
+  test(`${S.name}: 4-Up Matrix keeps focus inside the preview the user acted in`, async () => {
+    const p = await open(S.file);
+    p.preset("matrix");
+    p.setCtl("#ctl-state", "override");
+    const cards = p.$$(".lab-matrix-stage > .viewport-frame");
+    assert.equal(cards.length, 4);
+    assert.equal(p.$("#viewport-frame").children.length, 0, "no stale hidden single preview is left in the DOM");
+    const card = p.$$(".lab-matrix-stage > .viewport-frame")[2];
+    const nsBefore = card.querySelector(".pl-app").getAttribute("data-ns");
+    const radio = card.querySelector('[data-ov-radio="unavailable"]');
+    radio.checked = true;
+    p.fire(radio, "change");
+    const active = p.d.activeElement;
+    assert.equal(active.getAttribute("data-ov-radio"), "unavailable");
+    assert.equal(active.closest(".pl-app").getAttribute("data-ns"), nsBefore, "focus stays in the originating card");
+    p.close();
+  });
+
   test(`${S.name}: Tab trap ignores hidden controls and recovers focus from outside`, async () => {
     const p = await open(S.file);
     p.preset("mobile_sheet_390");
