@@ -144,8 +144,9 @@ paths:
         `Idempotency-Key` (a same-key retry replays the stored response with
         `Idempotent-Replayed: true`); (4) the body (`400 validation_error`);
         (5) under a lock on the tenant's cutover, `expectedBatchId` (`409
-        books_cutover_changed_concurrently`) and a batch already posting or
-        posted (`409 books_cutover_already_posted`); (6) the mappings and
+        books_cutover_changed_concurrently`) and a batch already submitted,
+        posting or posted (`409 books_cutover_already_posted`; one live
+        batch per tenant, RT-1703 review); (6) the mappings and
         the balance (`422`); (7) in one transaction: write the batch, its
         work items and its audit row; answer `201` with the updated read,
         status `submitted`. A batch that ended `failed` before any document
@@ -563,8 +564,8 @@ components:
       description: >
         409, `error.code` one of: `books_cutover_changed_concurrently`
         (`expectedBatchId` is not the latest batch; reload and retry);
-        `books_cutover_already_posted` (a batch of this tenant is posting or
-        posted; corrections are an adjusting Journal Entry in ERPNext, not a
+        `books_cutover_already_posted` (a batch of this tenant is submitted,
+        posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a
         new batch); `idempotency_key_conflict` (the same `Idempotency-Key`
         with a different body). Nothing is written.
       content:

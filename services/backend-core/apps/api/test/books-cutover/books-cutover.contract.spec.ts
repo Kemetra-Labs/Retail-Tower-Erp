@@ -6,9 +6,10 @@
  *
  *   * `packages/contracts/openapi/console-books-cutover.openapi.yaml`
  *     (1.0.0-draft, contract only; runtime RT-1702)
- *   * the RESERVED `opening_stock` / `opening_ledger` kinds of
- *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml`
- *     1.20.0-draft (no wire change; adopted with RT-1703)
+ *   * the `opening_stock` / `opening_ledger` kinds of
+ *     `packages/contracts/openapi/erpnext-connector/posting-feed.yaml`,
+ *     reserved in 1.20.0-draft and adopted on `PostingWorkItem` in
+ *     1.21.0-draft (RT-1703, W10 RT-1684 slice I-b)
  *
  * Load-only: no app boot, no HTTP, no Docker.
  */
@@ -124,30 +125,43 @@ describe("RT-1701 books cutover console contract — structure", () => {
   });
 });
 
-describe("RT-1701 posting feed — reserved opening kinds", () => {
+describe("RT-1701 / RT-1703 posting feed — opening kinds", () => {
   const schemas = (): Node => asNode(asNode(feedDoc.components).schemas);
+  const ADOPTED_BODIES: Record<string, [string, string]> = {
+    opening_stock: ["openingStock", "OpeningStockPosting"],
+    opening_ledger: ["openingLedger", "OpeningLedgerPosting"],
+  };
 
-  it("bumps the feed to 1.20.0-draft with the RT-1701 note and the Connector-first order", () => {
+  it("bumps the feed to 1.21.0-draft with the RT-1701 and RT-1703 notes and the Connector-first order", () => {
     const info = asNode(feedDoc.info);
-    expect(info.version).toBe("1.20.0-draft");
+    expect(info.version).toBe("1.21.0-draft");
     const text = String(info.description);
     expect(text).toContain("RT-1701 (1.20.0-draft");
-    expect(text).toContain("Backend-Core MUST NOT emit");
+    expect(text).toContain("RT-1703 (1.21.0-draft");
+    expect(text).toContain("Backend-Core still MUST NOT emit them");
     expect(text).toContain("temporary_opening_not_zero");
+    expect(text).toContain("CORRECTIONS TO THE RT-1701 NOTE");
   });
 
-  it("reserves the schemas without adopting the kinds on PostingWorkItem", () => {
+  it("RT-1703 adopts both kinds on PostingWorkItem, one optional body each; only the bodies are referenced", () => {
     for (const name of RESERVED) expect([name, schemas()[name] !== undefined]).toEqual([name, true]);
-    const kinds = asNode(asNode(schemas().PostingWorkItem).properties).kind;
-    expect(asNode(kinds).enum).not.toContain("opening_stock");
-    expect(asNode(kinds).enum).not.toContain("opening_ledger");
+    const item = asNode(schemas().PostingWorkItem);
+    const props = asNode(item.properties);
+    for (const [kind, [body, schema]] of Object.entries(ADOPTED_BODIES)) {
+      expect(asNode(props.kind).enum).toContain(kind);
+      expect(asNode(props[body]).$ref).toBe(`#/components/schemas/${schema}`);
+      expect(item.required).not.toContain(body);
+    }
     const outside = JSON.stringify([
       feedDoc.paths,
       ...Object.entries(schemas())
         .filter(([name]) => !(RESERVED as readonly string[]).includes(name))
         .map(([, s]) => s),
     ]);
-    for (const name of RESERVED) expect([name, outside.includes(`/schemas/${name}"`)]).toEqual([name, false]);
+    const referenced = new Set(Object.values(ADOPTED_BODIES).map(([, schema]) => schema));
+    for (const name of RESERVED) {
+      expect([name, outside.includes(`/schemas/${name}"`)]).toEqual([name, referenced.has(name)]);
+    }
   });
 });
 
@@ -157,6 +171,7 @@ describe("RT-1701 instances", () => {
   let stockItem: ValidateFunction;
   let ledgerItem: ValidateFunction;
   let journalLine: ValidateFunction;
+  let postingItem: ValidateFunction;
 
   beforeAll(() => {
     const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -170,6 +185,7 @@ describe("RT-1701 instances", () => {
     stockItem = c("posting-feed", "OpeningStockWorkItem");
     ledgerItem = c("posting-feed", "OpeningLedgerWorkItem");
     journalLine = c("posting-feed", "OpeningJournalLine");
+    postingItem = c("posting-feed", "PostingWorkItem");
   });
 
   const batch = {
@@ -215,7 +231,7 @@ describe("RT-1701 instances", () => {
     expect(read({ ...value, status: "done" })).toBe(false);
   });
 
-  it("the reserved work items carry their provenance key and exact-decimal money", () => {
+  it("the opening work items carry their provenance key and exact-decimal money, flat and on PostingWorkItem", () => {
     const stock = {
       workItemRef: U1,
       kind: "opening_stock",
@@ -239,6 +255,8 @@ describe("RT-1701 instances", () => {
     };
     expect(stockItem(stock)).toBe(true);
     expect(stockItem({ ...stock, externalId: `opening_ledger:${U2}` })).toBe(false);
+    expect(postingItem(stock)).toBe(true);
+    expect(postingItem({ ...stock, externalId: `opening_ledger:${U2}` })).toBe(false);
 
     const ledger = {
       workItemRef: U2,
@@ -262,6 +280,9 @@ describe("RT-1701 instances", () => {
     };
     expect(ledgerItem(ledger)).toBe(true);
     expect(ledgerItem({ ...ledger, kind: "opening_stock" })).toBe(false);
+    expect(postingItem(ledger)).toBe(true);
+    expect(postingItem({ ...ledger, openingStock: stock.openingStock })).toBe(false);
+    expect(postingItem({ ...ledger, kind: "opening_stock" })).toBe(false);
     expect(journalLine({ lineRef: U1, accountRef: "Cash - RT", debit: "5.00", credit: "5.00" })).toBe(false);
   });
 });
