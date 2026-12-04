@@ -13,8 +13,9 @@
  * owns the face), no new package, no image. No size under 13px. Logical properties throughout.
  * Nothing here changes what a screen reads, shows or allows: the markup, copy, gates, data and the
  * order of every screen are as they were. Not touched on purpose: the physical, sellable and
- * availability labels and the unknown style (UX-02), the status pills, the strip tables and the
- * 3px danger edge of the tracking consistency note (a status surface, not an accent). */
+ * availability labels, the status pills, the strip tables and the 3px danger edge of the tracking
+ * consistency note (a status surface, not an accent). The unknown value takes the UX-02 dashed style
+ * (§13.7 rule 4, §14.3) and the store links of the stores list take the sage role, below. */
 
 /* ---- The read-only note strip: one quiet band under the header ------------------------------------ */
 .pl-scope.pl-ops .inventory__strip {
@@ -37,6 +38,27 @@
 }
 .pl-scope.pl-ops .desk-guidance {
   background: var(--pl-surface);
+}
+
+/* ---- The unknown value: the UX-02 dashed style, not danger (§13.7 rule 4, §14.3) ------------------- */
+/* A 1px dashed outline and the plain text role. The words are unchanged («Unknown» / «غير معروف»);
+ * the outline is the cue besides colour, and forced colours turn both roles to CanvasText. */
+.pl-scope.pl-ops .inventory__unknown {
+  padding-inline: 0.4em;
+  border: 1px dashed var(--color-unknown-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-unknown-text);
+  font-weight: var(--weight-regular, 400);
+}
+
+/* ---- The store links of the stores list: the sage role, not the browser blue ----------------------- */
+/* The names were drawn in the browser link colours (blue on the ivory canvas, light violet on the
+ * night one). They keep their underline and take the primary role; hover takes the emphasis one. */
+.pl-scope.pl-ops .inventory--v4 .data-table--strips tbody a {
+  color: var(--pl-primary);
+}
+.pl-scope.pl-ops .inventory--v4 .data-table--strips tbody a:hover {
+  color: var(--pl-primary-hover);
 }
 
 /* ---- Ink tiles: the store initials and the numbered Desk steps read from the sage role ------------ */
