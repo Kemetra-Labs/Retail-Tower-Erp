@@ -37,6 +37,7 @@ Checkpoint B — catalog list and product detail
 - Contextual inspector only on existing reads, collapsible, with the full detail route kept.
 - `StoreOverrideDrawer`: price stays read-only; stale write keeps the entered choice.
 - Add `/catalog/products` to `tests/captures/screens.ts` (a screen-list change, not a workflow change).
+- Decision for the owner before G2: extend `tests/captures/v4-evidence.capture.ts` to a compact (390) dark capture (a test-spec change, not a workflow change), or accept compact dark as `NOT VERIFIED` at G2 (validation contract, rule 2).
 - Images: monogram default. A thumbnail only with a verified contract and provenance.
 
 Stop at G2. The owner compares side-by-side screenshots (AR and EN, light and dark, desktop and compact) with the approved reference.

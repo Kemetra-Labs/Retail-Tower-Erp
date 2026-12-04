@@ -5,8 +5,8 @@
 
 ## Evidence rules
 
-1. **Exact head.** Evidence names the source SHA. A capture from another SHA is reused only when its criteria match exactly and the PR says so.
-2. **CI-only browsers.** Rendering, screenshots and axe come from the existing `admin-captures` workflow and the existing Playwright and Vitest suites. No browser runs on a developer laptop (rule of 2026-11-04). Adding a screen to `tests/captures/screens.ts` is allowed; editing a workflow is not.
+1. **Exact head.** Evidence names the source SHA. **V1 screenshots for G2 and for every RT-1708 phase come from the exact head being approved.** Another SHA's capture is reused only for a criterion that does not depend on the rendered UI, and only when the PR shows that the implementation files and fixtures the capture reads are unchanged between the two SHAs. The PR states which captures are reused and why.
+2. **CI-only browsers.** Rendering, screenshots and axe come from the existing `admin-captures` workflow and the existing Playwright and Vitest suites. No browser runs on a developer laptop (rule of 2026-11-04). Adding a screen to `tests/captures/screens.ts` is allowed; editing a workflow is not. **Known gap:** `tests/captures/v4-evidence.capture.ts` captures light at 1280 and 390 but dark only at 1280, so `/catalog/products` and the product detail get no compact dark capture even after the screen is added. Extending that spec to a compact dark capture changes a test file, not a workflow, but this contract does not authorise it: RT-1707 asks the owner. Until the owner approves it, compact dark is `NOT VERIFIED` for G2 and the PR and the G2 evidence say so (rule 4).
 3. **Synthetic data only.** One fixture set, identical across languages and themes. No real tenant data, no secrets, no real writes.
 4. **No waiver.** Missing evidence is `NOT VERIFIED`. It is never rounded up to PASS, and it is never waived by an agent.
 5. **Honest numbers.** Targets such as 95 percent task success and zero critical errors are proposals. They are reported as measured only when approved participants and results exist.
@@ -56,3 +56,4 @@ A slice may cover a subset only if its PR names what is out of scope and why.
 3. A product image contract and licensed artwork.
 4. Representative owner and store-manager usability.
 5. Whether `store_staff` reaches the Console at all.
+6. Compact (390) dark captures of the Products list and product detail, until the owner approves extending `v4-evidence.capture.ts` (see rule 2).

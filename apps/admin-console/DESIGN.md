@@ -1404,14 +1404,14 @@ item 0). The owner approved all four on 2026-11-26 (Confluence 62816260 v10).
 | V3-1 | This section, the v3 board sources, and the supersession record on 62816260 (Docs) | RT-1609 |
 | V3-2 | v3 role tokens, light and dark — **shipped** | RT-1610 (merged, #920) |
 | V3-3 | Typeface A/B, self-hosted | re-scope RT-994 |
-| V3-4 | Shell: top bar, light sidebar with 7 areas, area band, tabs, redirects | not created |
-| V3-5 | Home v3 on existing reads | not created (amends RT-1406 F4, RT-975) |
+| V3-4 | Shell: top bar, light sidebar with 7 areas, area band, tabs, redirects | not created (look delivered by RT-1708 phase 1, §14.11) |
+| V3-5 | Home v3 on existing reads | not created (amends RT-1406 F4, RT-975; look delivered by RT-1708 phase 2) |
 | V3-6 | D2 glossary copy pass | not created (after RT-965) |
-| V3-7 | Accounting area | not created |
-| V3-8 | Reports list | not created |
-| V3-9 | Sales list + side drawer | not created |
+| V3-7 | Accounting area | not created (look delivered by RT-1708 phase 4) |
+| V3-8 | Reports list | not created (look delivered by RT-1708 phase 4) |
+| V3-9 | Sales list + side drawer | not created (look delivered by RT-1708 phase 2) |
 | V3-10 | Usability baseline, today vs v3 (Verification) | not created |
-| V3-11 | D10 visibility gate on today's Console: one predicate and the *new* rows of §13.5a, including D10a and D10b, with tests for both audiences. It can ship before V3-4/V3-5, which then keep the gate. | not created |
+| V3-11 | D10 visibility gate on today's Console: one predicate and the *new* rows of §13.5a, including D10a and D10b, with tests for both audiences. It can ship before V3-4/V3-5, which then keep the gate. | **shipped** (RT-1612) |
 
 **v6.0 reconciliation (2026-12-04).** The visual part of V3-4, V3-5, V3-7, V3-8 and V3-9 is now
 delivered by the Premium Living slices (§14.11), which supersede only the look: the Jira owners
