@@ -60,6 +60,24 @@ function sourcesMatching(pattern: RegExp): string[] {
   return hits.sort();
 }
 
+/** A selector list split at its top-level commas; commas inside (...) or [...] stay in their branch. */
+function topLevelBranches(selector: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const c = selector[i];
+    if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    else if (c === "," && depth === 0) {
+      out.push(selector.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(selector.slice(start).trim());
+  return out.filter((b) => b !== "");
+}
+
 const OPS_PAGES = [
   "overview/OverviewPanels.tsx",
   "sales-by-store/SalesByStore.tsx",
@@ -72,14 +90,21 @@ const OPS_PAGES = [
 ];
 
 describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged", () => {
-  test("every rule of the layer needs .pl-scope.pl-ops", () => {
+  test("every selector branch of every rule of the layer needs .pl-scope.pl-ops", () => {
     const outer = layer
       .replace(/@media[^{]+\{/g, "")
       .split("}")
       .map((chunk) => chunk.split("{")[0]?.trim() ?? "")
       .filter((sel) => sel !== "");
-    expect(outer.length).toBeGreaterThan(10);
-    expect(outer.filter((sel) => !/\.pl-scope\.pl-ops/.test(sel))).toEqual([]);
+    const branches = outer.flatMap(topLevelBranches);
+    expect(branches.length).toBeGreaterThan(10);
+    expect(branches.filter((sel) => !/\.pl-scope\.pl-ops/.test(sel))).toEqual([]);
+  });
+
+  test("the branch splitter keeps commas inside :is() and catches an unscoped branch", () => {
+    expect(topLevelBranches(".a :is(.b, .c) .d, .e")).toEqual([".a :is(.b, .c) .d", ".e"]);
+    const bad = topLevelBranches(".pl-scope.pl-ops .page-header, .legacy-page");
+    expect(bad.filter((sel) => !/\.pl-scope\.pl-ops/.test(sel))).toEqual([".legacy-page"]);
   });
 
   test("no hex, no rgb(), no font file, no remote call, no image", () => {

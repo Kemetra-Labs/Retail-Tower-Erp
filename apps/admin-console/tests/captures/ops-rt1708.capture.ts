@@ -57,15 +57,18 @@ const chain =
     for (const step of steps) await step(page);
   };
 
+/** The base mocks answer as a tenant_admin; the states that are not about another role run as the owner. */
+const asOwner = (mock: (page: Page) => Promise<void>) => chain(mock, asRole("owner"));
+
 const STATES: State[] = [
-  { slug: "home-owner", route: "/", mock: mockOverview },
+  { slug: "home-owner", route: "/", mock: asOwner(mockOverview) },
   { slug: "home-store-manager", route: "/", mock: chain(mockOverview, asRole("store_manager")) },
   {
     slug: "home-error",
     route: "/",
-    mock: chain(mockOverview, fail("**/api/v1/sales-summary**")),
+    mock: chain(asOwner(mockOverview), fail("**/api/v1/sales-summary**")),
   },
-  { slug: "sales-owner", route: "/sales", mock: mockRealisticApi },
+  { slug: "sales-owner", route: "/sales", mock: asOwner(mockRealisticApi) },
   {
     slug: "sales-store-manager",
     route: "/sales",
@@ -79,12 +82,12 @@ const STATES: State[] = [
   {
     slug: "sales-error",
     route: "/sales",
-    mock: chain(mockRealisticApi, fail("**/api/v1/sales?**")),
+    mock: chain(asOwner(mockRealisticApi), fail("**/api/v1/sales?**")),
   },
   {
     slug: "sales-empty",
     route: "/sales",
-    mock: chain(mockRealisticApi, async (page) => {
+    mock: chain(asOwner(mockRealisticApi), async (page) => {
       await page.route("**/api/v1/sales?**", (r) =>
         r.fulfill(
           json({
@@ -98,7 +101,7 @@ const STATES: State[] = [
       );
     }),
   },
-  { slug: "sale-detail-owner", route: `/sales/${SALE}`, mock: mockDetailTemplate },
+  { slug: "sale-detail-owner", route: `/sales/${SALE}`, mock: asOwner(mockDetailTemplate) },
   {
     slug: "sale-detail-store-manager",
     route: `/sales/${SALE}`,
@@ -107,18 +110,22 @@ const STATES: State[] = [
   {
     slug: "sale-detail-error",
     route: `/sales/${SALE}`,
-    mock: chain(mockDetailTemplate, fail(`**/api/v1/sales/${SALE}`)),
+    mock: chain(asOwner(mockDetailTemplate), fail(`**/api/v1/sales/${SALE}`)),
   },
-  { slug: "sales-daily", route: "/sales-daily", mock: (page) => mockSalesDaily(page) },
+  { slug: "sales-daily", route: "/sales-daily", mock: asOwner((page) => mockSalesDaily(page)) },
   {
     slug: "sales-by-store",
     route: "/sales-by-store",
-    mock: chain(mockRealisticApi, async (page) => {
+    mock: chain(asOwner(mockRealisticApi), async (page) => {
       await page.route("**/api/v1/sales-by-store?**", (r) => r.fulfill(json(report())));
     }),
   },
-  { slug: "shift-closes", route: "/shift-closes", mock: mockRealisticApi },
-  { slug: "shift-close-detail", route: `/shift-closes/${SHIFT}`, mock: mockDetailTemplate },
+  { slug: "shift-closes", route: "/shift-closes", mock: asOwner(mockRealisticApi) },
+  {
+    slug: "shift-close-detail",
+    route: `/shift-closes/${SHIFT}`,
+    mock: asOwner(mockDetailTemplate),
+  },
 ];
 
 const stem = (slug: string, locale: string, theme: string, width: number) =>
