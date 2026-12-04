@@ -9,16 +9,7 @@
  *
  * The role is read in the caller's own tenant context (RLS on memberships and roles).
  */
-import {
-  type CanActivate,
-  type ExecutionContext,
-  ForbiddenException,
-  Inject,
-  Injectable,
-  NotFoundException,
-  Optional,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { type CanActivate, type ExecutionContext, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import type { Pool } from "pg";
 
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -28,32 +19,39 @@ import { MembershipRepository, type TenantContextRequest } from "../context";
 
 export const VAT_NOT_FOUND = { code: "not_found", message: "Not Found" } as const;
 
+const OWNER_REQUIRED = {
+  code: "owner_required",
+  message: "Only the tenant owner can change the VAT registration.",
+} as const;
+
+/** Owner admitted; tenant_admin 403; any other role (or none) the non-disclosing 404. */
+function admitByRole(role: string | null): true {
+  switch (role) {
+    case "owner":
+      return true;
+    case "tenant_admin":
+      throw new ForbiddenException(OWNER_REQUIRED);
+    default:
+      throw new NotFoundException(VAT_NOT_FOUND);
+  }
+}
+
 @Injectable()
 export class VatSettingOwnerGuard implements CanActivate {
   constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
-    @Optional() @Inject(PG_POOL) private readonly pool?: Pool,
   ) {}
 
   async canActivate(execCtx: ExecutionContext): Promise<boolean> {
-    const request = execCtx.switchToHttp().getRequest<TenantContextRequest>();
-    const ctx = request.context;
-    if (!ctx || ctx.tenantId === null || ctx.userId === null) throw new UnauthorizedException("Unauthorized");
-    if (ctx.isPlatformAdmin) return true;
-    const tenantId = ctx.tenantId;
-    const userId = ctx.userId;
-    const role = this.pool
-      ? await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>
-          this.memberships.findRoleCodeForUserInTenant(userId, tenantId, client),
-        )
-      : await this.memberships.findRoleCodeForUserInTenant(userId, tenantId);
-    if (role === "owner") return true;
-    if (role === "tenant_admin") {
-      throw new ForbiddenException({
-        code: "owner_required",
-        message: "Only the tenant owner can change the VAT registration.",
-      });
-    }
-    throw new NotFoundException(VAT_NOT_FOUND);
+    const { context } = execCtx.switchToHttp().getRequest<TenantContextRequest>();
+    const userId = context?.userId ?? null;
+    const tenantId = context?.tenantId ?? null;
+    if (userId === null || tenantId === null) throw new UnauthorizedException("Unauthorized");
+    if (context?.isPlatformAdmin) return true;
+    const role = await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>
+      this.memberships.findRoleCodeForUserInTenant(userId, tenantId, client),
+    );
+    return admitByRole(role);
   }
 }

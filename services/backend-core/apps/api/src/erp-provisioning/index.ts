@@ -6,6 +6,6 @@
  * `tenant.provision` offer carries the tenant's VAT value.
  */
 export { readProvisionedSite, readVatCarriers } from "./vat-site-facts.port";
-export type { ProvisionedSite, VatCarrier } from "./vat-site-facts.port";
+export type { VatCarrier } from "./vat-site-facts.port";
 export { TENANT_VAT_SOURCE } from "./tenant-vat-source.port";
 export type { TenantVatSource, TenantVatValue } from "./tenant-vat-source.port";

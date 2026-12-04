@@ -8,8 +8,8 @@ import type { PoolClient } from "pg";
 import { insertAuditRowInTransaction } from "../audit";
 import type { StoredVatRevision } from "./vat-setting.repository";
 
-export const VAT_SETTING_CHANGED_ACTION = "tenant_vat_setting.changed";
-export const VAT_SETTING_REVISION_TARGET = "tenant_vat_setting_revision";
+const VAT_SETTING_CHANGED_ACTION = "tenant_vat_setting.changed";
+const VAT_SETTING_REVISION_TARGET = "tenant_vat_setting_revision";
 
 export interface VatSettingChangedAudit {
   readonly tenantId: string;

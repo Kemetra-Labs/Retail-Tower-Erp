@@ -13,10 +13,11 @@
  *                                                    `tenant.vat.apply` is switched on, a change to an existing site
  *                                                    stays pending).
  */
-export const VAT_APPLY_STATUSES = ["not_provisioned", "pending", "applied", "failed"] as const;
-export type VatApplyStatus = (typeof VAT_APPLY_STATUSES)[number];
+import type { VatCarrier } from "../erp-provisioning";
 
-export const VAT_FAILURE_CODES = [
+type VatApplyStatus = "not_provisioned" | "pending" | "applied" | "failed";
+
+const VAT_FAILURE_CODES = [
   "failed_transient",
   "permanently_rejected",
   "conflict",
@@ -24,20 +25,12 @@ export const VAT_FAILURE_CODES = [
   "compatibility",
   "dependency",
 ] as const;
-export type VatFailureCode = (typeof VAT_FAILURE_CODES)[number];
+type VatFailureCode = (typeof VAT_FAILURE_CODES)[number];
 
 export interface VatApply {
   readonly status: VatApplyStatus;
   readonly appliedAt: string | null;
   readonly failureCode: VatFailureCode | null;
-}
-
-/** A provisioning request that carried the latest revision (`vat_revision_id` = it). */
-export interface VatCarrier {
-  readonly status: string;
-  readonly terminalAt: Date | null;
-  readonly lastErrorClass: string | null;
-  readonly createdAt: Date;
 }
 
 export interface VatSiteFacts {

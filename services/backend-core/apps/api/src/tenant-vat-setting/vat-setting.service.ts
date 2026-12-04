@@ -72,25 +72,41 @@ export function revisionIdAfter(latestId: string | null, draw: () => string = ne
   throw new Error("revisionIdAfter: no id after the latest revision");
 }
 
+/** The setting as the contract returns it, with the site's apply status. */
+async function settingBody(client: PoolClient, tenantId: string): Promise<TenantVatSettingBody> {
+  const latest = await latestVatRevision(client, tenantId);
+  const facts = await readVatSiteFacts(client, tenantId, latest?.id ?? null);
+  return {
+    tenantId,
+    vatRegistered: latest?.vatRegistered ?? TENANT_VAT_REGISTERED_DEFAULT,
+    latestRevisionId: latest?.id ?? null,
+    latestRevision: latest === null ? null : toRevisionBody(latest),
+    apply: vatApplyStatus(facts),
+  };
+}
+
+/** The caller's own tenant context (RLS), never a platform-admin one. */
+const ownTenant = (tenantId: string) => ({ tenantId, isPlatformAdmin: false }) as const;
+
 @Injectable()
 export class TenantVatSettingService {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
 
   read(tenantId: string): Promise<TenantVatSettingBody> {
-    return this.inTenant(tenantId, (client) => this.body(client, tenantId));
+    return this.inTenant(tenantId, (client) => settingBody(client, tenantId));
   }
 
   revisions(input: { readonly tenantId: string; readonly cursor: string | null; readonly limit: number }): Promise<RevisionPageBody> {
     const keyset = input.cursor === null ? null : decodeVatCursor(input.tenantId, input.cursor);
     return this.inTenant(input.tenantId, async (client) => {
       const rows = await vatRevisionPage(client, { tenantId: input.tenantId, keyset, limit: input.limit });
-      const items = rows.slice(0, input.limit);
-      const last = items.at(-1);
-      const nextCursor =
-        rows.length > input.limit && last !== undefined
-          ? encodeVatCursor(input.tenantId, { createdAtKey: last.createdAtKey, id: last.id })
-          : null;
-      return { items: items.map(toRevisionBody), nextCursor };
+      const hasMore = rows.length > input.limit;
+      const items = hasMore ? rows.slice(0, input.limit) : rows;
+      const tail = hasMore ? items[items.length - 1] : undefined;
+      return {
+        items: items.map(toRevisionBody),
+        nextCursor: tail ? encodeVatCursor(input.tenantId, { createdAtKey: tail.createdAtKey, id: tail.id }) : null,
+      };
     });
   }
 
@@ -117,23 +133,11 @@ export class TenantVatSettingService {
         oldValue: current,
         revision,
       });
-      return this.body(client, input.tenantId);
+      return settingBody(client, input.tenantId);
     });
   }
 
   private inTenant<T>(tenantId: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
-    return runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, work);
-  }
-
-  private async body(client: PoolClient, tenantId: string): Promise<TenantVatSettingBody> {
-    const latest = await latestVatRevision(client, tenantId);
-    const facts = await readVatSiteFacts(client, tenantId, latest?.id ?? null);
-    return {
-      tenantId,
-      vatRegistered: latest?.vatRegistered ?? TENANT_VAT_REGISTERED_DEFAULT,
-      latestRevisionId: latest?.id ?? null,
-      latestRevision: latest === null ? null : toRevisionBody(latest),
-      apply: vatApplyStatus(facts),
-    };
+    return runWithTenantContext(this.pool, ownTenant(tenantId), work);
   }
 }

@@ -2,7 +2,8 @@
  * RT-1694 slice 2 — the apply status of the latest VAT revision (`tenant-vat-setting.openapi.yaml` 1.0.0-draft,
  * "Apply status"), decided from the provisioning facts. Pure, no database.
  */
-import { vatApplyStatus, type VatCarrier, type VatSiteFacts } from "../../src/tenant-vat-setting/vat-apply-status";
+import type { VatCarrier } from "../../src/erp-provisioning";
+import { vatApplyStatus, type VatSiteFacts } from "../../src/tenant-vat-setting/vat-apply-status";
 
 const REV = "0190f0a0-0000-7000-8000-000000000001";
 const T0 = new Date("2026-12-01T10:00:00.000Z");

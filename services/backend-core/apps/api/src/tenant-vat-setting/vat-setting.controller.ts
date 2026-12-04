@@ -107,16 +107,16 @@ export class TenantVatSettingController {
   }
 }
 
+const INVALID_TENANT_ID = { code: "validation_error", message: "tenant_id must be a valid UUID." } as const;
+
 /** The session tenant, when `{tenant_id}` names it; any other tenant is the 404 (a malformed id is a 400). */
 function sessionTenant(request: TenantContextRequest, tenantId: string): string {
-  const ctx = request.context;
-  if (!ctx || ctx.tenantId === null) throw new UnauthorizedException("Unauthorized");
-  const parsed = PathIdSchema.safeParse(tenantId);
-  if (!parsed.success) {
-    throw new BadRequestException({ code: "validation_error", message: "tenant_id must be a valid UUID." });
-  }
-  if (parsed.data !== ctx.tenantId.toLowerCase()) throw new NotFoundException(VAT_NOT_FOUND);
-  return ctx.tenantId;
+  const sessionTenantId = request.context?.tenantId ?? null;
+  if (sessionTenantId === null) throw new UnauthorizedException("Unauthorized");
+  const named = PathIdSchema.safeParse(tenantId);
+  if (!named.success) throw new BadRequestException(INVALID_TENANT_ID);
+  if (named.data === sessionTenantId.toLowerCase()) return sessionTenantId;
+  throw new NotFoundException(VAT_NOT_FOUND);
 }
 
 /** Maps the service's refusals to the contract's 4xx; anything else propagates (500). */
