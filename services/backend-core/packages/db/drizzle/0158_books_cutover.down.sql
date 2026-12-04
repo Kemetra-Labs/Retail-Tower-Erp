@@ -7,12 +7,17 @@
 -- The tables are FORCE ROW LEVEL SECURITY and the production migration owner is not a superuser, so the guard reads
 -- under app.is_platform_admin and each tenant's app.current_tenant (the 0154 pattern); a bare SELECT would see no rows.
 -- Re-runnable: a second run (the tables already gone) only re-asserts the 0154 CHECKs.
+--
+-- Three transactions, so the ACCESS EXCLUSIVE lock is never held for a scan of the posting history (0159's down has
+-- already dropped the opening index, so the opening-row count reads every tenant's posting rows):
+--   1. the full guard (batches and opening posting rows), under ordinary row locks only: posting keeps running;
+--   2. under ACCESS EXCLUSIVE, the batch count alone (a small table) closes the race with a submit made after step 1,
+--      because a submit writes its batch and its opening posting rows in one transaction; then the drops and the old
+--      CHECKs, NOT VALID;
+--   3. the CHECKs are validated under SHARE UPDATE EXCLUSIVE. An opening row written by hand, without a batch, after
+--      step 1 fails this validation (23514), so the rollback still fails closed.
 
 BEGIN;
-
-SET LOCAL lock_timeout = '5s';
-
-LOCK TABLE erpnext_posting_status IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -23,7 +28,6 @@ BEGIN
   PERFORM set_config('app.is_platform_admin', 'true', true);
   PERFORM set_config('app.current_tenant', '00000000-0000-0000-0000-000000000000', true);
   IF to_regclass('books_cutover_batches') IS NOT NULL THEN
-    LOCK TABLE books_cutover_batches IN ACCESS EXCLUSIVE MODE;
     EXECUTE 'SELECT count(*) FROM books_cutover_batches' INTO n;
     rows_found := rows_found + n;
   END IF;
@@ -37,6 +41,31 @@ BEGIN
     RAISE EXCEPTION '0158 down refused: % opening balance batch or opening posting row(s) exist; back up and delete them explicitly first', rows_found;
   END IF;
   PERFORM set_config('app.is_platform_admin', 'false', true);
+END
+$$;
+
+COMMIT;
+
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+
+LOCK TABLE erpnext_posting_status IN ACCESS EXCLUSIVE MODE;
+
+DO $$
+DECLARE
+  n bigint;
+BEGIN
+  IF to_regclass('books_cutover_batches') IS NOT NULL THEN
+    PERFORM set_config('app.is_platform_admin', 'true', true);
+    PERFORM set_config('app.current_tenant', '00000000-0000-0000-0000-000000000000', true);
+    LOCK TABLE books_cutover_batches IN ACCESS EXCLUSIVE MODE;
+    EXECUTE 'SELECT count(*) FROM books_cutover_batches' INTO n;
+    IF n > 0 THEN
+      RAISE EXCEPTION '0158 down refused: % opening balance batch(es) were submitted during the rollback', n;
+    END IF;
+    PERFORM set_config('app.is_platform_admin', 'false', true);
+  END IF;
 END
 $$;
 
