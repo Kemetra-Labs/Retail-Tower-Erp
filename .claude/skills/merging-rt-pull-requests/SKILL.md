@@ -7,9 +7,10 @@ description: Use when pushing to, preflighting, waiting on, merging or confirmin
 
 ## Overview
 
-Repo `CLAUDE.md` section 11 holds the rules: batch one push per review round, preflight heavy
-suites on CircleCI, merge only on a completed green `required` on the exact head with
-`--match-head-commit`, check `main` after the merge. Follow it; this skill does not restate it.
+Repo `CLAUDE.md` section 11 holds the rules: batch one push per review round, merge only on a
+completed green `required` on the exact head with `--match-head-commit`, check `main` after the
+merge. The mandatory CircleCI preflight was retired on 2026-12-04 (ENG-14, RT-1555); the
+`remote_suite` and Depot sections below apply only when the owner asks for such a run. Follow it; this skill does not restate it.
 It adds the RT facts those rules depend on, where agents go wrong.
 
 **Related:** `handling-git-and-prs-safely` (signing, commit and merge mechanics on this machine),
@@ -32,14 +33,22 @@ specs whose hand-written `jest.mock("@data-pulse-2/shared", ...)` partials lack 
 Run them from `services/backend-core/apps/api`:
 `npx jest --testPathPattern "unit\.spec|test/observability"`.
 
-Trigger rules are in RT-981 comment 14612. The remote-dev workflows share one CircleCI
+Trigger rules (RT-981 comment 14612; moved here from repo `CLAUDE.md` when the mandatory
+preflight was retired on 2026-12-04): pass the full 40-character expected SHA from
+`git ls-remote`; `.circleci/` must equal `origin/main`; skip a SHA that already has a result;
+one run at a time and at most 30 triggers per Cairo day; never `rerun_workflow` and never the
+TIA parameters (`advisory_enabled`, `full_tia_analysis`, `tia_probe`); push to the
+`<pr-branch>-preflight` branch; log each run on the Jira issue. The remote-dev workflows share one CircleCI
 `serial-group`, so CircleCI runs them one at a time: with parallel sessions, queue your run
 instead of waiting for "no run in progress" (you would keep losing that race; expect a 6 to 15
 minute wait). The 30-per-Cairo-day cap still counts every trigger.
 
 ## Depot CI pre-push preflight (RT-1366, ACTIVE since 2026-11-12)
 
-Provider selection lives in repo `CLAUDE.md` section 11 step 5 ("Provider selection"); read it there.
+Provider selection (moved here from repo `CLAUDE.md` section 11 step 5 on 2026-12-04): Depot only
+for uncommitted Backend-Core db + worker work, with the owner's per-run authorization; CircleCI
+`remote_suite` for everything else. Never run both providers for the same change, and neither
+replaces GitHub `required`.
 This is only the how. It covers one family:
 Backend-Core db + worker, on **uncommitted** work, before a push. Everything else stays on CircleCI.
 
@@ -184,9 +193,8 @@ terminal session, check once later or ask the owner to ping. A head pushed secon
   preflight is not possible through the tool.
   **Owner-approved fallback:** Depot for db and worker work on uncommitted changes (see the Depot section above),
   plus the PR's own CircleCI pipeline, which runs the api-jest shards on the pushed head. Record the exception
-  (the failed trigger, the slug tried and the exact message) on the Jira issue and in the PR body. GitHub
-  `required` and the local light checks never replace a preflight on their own (repo `CLAUDE.md` section 11,
-  step 5): do not merge on the strength of GitHub CI alone without that recorded exception.
+  (the failed trigger, the slug tried and the exact message) on the Jira issue and in the PR body. (Since
+  2026-12-04 a preflight is optional, so this fallback matters only for an owner-requested run.)
   **The `circleci.exe` CLI does trigger it (RT-1312, 2026-11-19, runs #2310 and #2311, #2310 green):** `circleci pipeline run --project circleci/XUuruzngh1JYidtrRaWDLy/5VLFtkZC7SB3XYRpJiZZt4 --definition-id 60d3b1e0-e12c-443c-a1a8-a58c5c638894 --branch <pr-branch>-preflight --param remote_suite=admin --param remote_expected_sha=<40-char sha> --json` (the CLI is under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\CircleCI.CLI_*`). Push the `-preflight` branch first and take the sha from `git ls-remote`; two suites on one commit need two branches (`-preflight`, `-preflight-e2e`), and the shared serial group queues the second behind the first. The CLI has no status command: read the result with the MCP `list_run_workflows`, `list_workflow_jobs` and `list_job_tests` (`all=true`, `filter=["classname=<path>"]`). Use this first; the exception above applies only if the CLI trigger fails too, and then record its exact message.
 
 ## Red checks from GitHub release downloads

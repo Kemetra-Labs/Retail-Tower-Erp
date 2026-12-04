@@ -7,7 +7,8 @@
 # the graph always selects this job, and a selected job that is skipped fails the gate.
 # `dependency-review` (RT-850, owner decision on RT-748 NV-4) is a fail-closed osv-scanner
 # lockfile diff audit: GitHub's dependency-review action needs the dependency graph plus
-# GitHub Code Security, which a private repo on a personal account does not have. It fails on
+# GitHub Code Security, which this repo lacked when it was private on a personal account (it is
+# now public and organization-owned; switching to the GitHub action is not decided). It fails on
 # any advisory that head has and base does not, and on every unprovable result (see
 # .github/scripts/dependency_review.py). Not covered, unlike the GitHub action: license policy,
 # severity thresholds and any ignore mechanism.
