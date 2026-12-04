@@ -13,9 +13,10 @@ info:
     arithmetic.
 
 
-    **Posture.** `1.0.0-draft`, `[GATED: contract]`. Every operation is
-    `x-runtime-status: contract-only` until the RT-1694 Backend-Core slice
-    (its migration and service) ships. The other half of this contract is
+    **Posture.** `1.0.0-draft`, `[GATED: contract]`. The RT-1694 Backend-Core
+    slice (migration 0156 and its service) serves every operation. A change to
+    an existing site stays `pending` until the `tenant.vat.apply` kind is
+    switched on. The other half of this contract is
     `erpnext-connector/provisioning-feed.yaml` 1.3.0-draft: the
     `vatRegistered` field on `tenant.provision` and the `tenant.vat.apply`
     request kind that carries a change to an existing site.
@@ -77,9 +78,11 @@ info:
       - `not_provisioned`: the tenant has no provisioned ERP site yet. The value
         is carried by the tenant's `tenant.provision` request when the site is
         made; nothing else is needed.
-      - `pending`: a `tenant.vat.apply` request (or the open `tenant.provision`
-        request) carries the latest revision and the site has not confirmed it
-        yet. Until the provisioner that handles `tenant.vat.apply` is deployed
+      - `pending`: the site has not confirmed the latest revision yet: a
+        `tenant.vat.apply` request carries it, or none does yet. A
+        `tenant.provision` request records the revision it was offered with
+        until it is claimed, then keeps it; a revision published after the
+        claim is carried by a `tenant.vat.apply` request once the site exists. Until the provisioner that handles `tenant.vat.apply` is deployed
         and the kind is switched on, a change stays `pending`.
       - `applied`: the site confirmed the latest revision at `appliedAt`.
       - `failed`: the request that carried the latest revision ended
@@ -109,8 +112,6 @@ paths:
     get:
       summary: Read the tenant's VAT registration switch and its apply status.
       operationId: consoleGetTenantVatSetting
-      x-runtime-status: contract-only
-      x-runtime-note: The RT-1694 Backend-Core slice serves this route.
       tags: [tenant-vat-setting-console]
       security:
         - cookieAuth: []
@@ -143,8 +144,6 @@ paths:
     get:
       summary: List the VAT setting's revisions (newest first).
       operationId: consoleListTenantVatSettingRevisions
-      x-runtime-status: contract-only
-      x-runtime-note: The RT-1694 Backend-Core slice serves this route.
       tags: [tenant-vat-setting-console]
       security:
         - cookieAuth: []
@@ -174,8 +173,6 @@ paths:
     post:
       summary: Turn the VAT registration switch on or off (owner only).
       operationId: consolePublishTenantVatSetting
-      x-runtime-status: contract-only
-      x-runtime-note: The RT-1694 Backend-Core slice serves this route.
       x-idempotency: required
       tags: [tenant-vat-setting-console]
       security:

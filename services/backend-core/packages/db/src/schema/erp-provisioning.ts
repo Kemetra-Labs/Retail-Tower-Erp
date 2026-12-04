@@ -18,6 +18,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -32,13 +33,21 @@ import {
 
 import { authTokens } from "./auth_tokens";
 import { connectorRegistration } from "./connector_registration";
+import { tenantVatSettingRevisions } from "./tenant-vat-setting";
 import { tenants } from "./tenants";
 import { users } from "./users";
 
 /** The seeded system actor (a `users` row that cannot sign in): the user of every provisioner token. */
 export const ERP_SYSTEM_ACTOR_USER_ID = "00000000-0000-7000-8000-000000001357";
 
-export const ERP_PROVISIONING_REQUEST_KINDS = ["tenant.provision", "store.provision", "credential.rotate"] as const;
+// RT-1694 (0156): `tenant.vat.apply` carries the tenant's VAT switch to an existing site. Reserved in the contract
+// (provisioning-feed.yaml 1.3.0-draft `ReservedRequestKind`): nothing creates such a row until it is switched on.
+export const ERP_PROVISIONING_REQUEST_KINDS = [
+  "tenant.provision",
+  "store.provision",
+  "credential.rotate",
+  "tenant.vat.apply",
+] as const;
 export type ErpProvisioningRequestKind = (typeof ERP_PROVISIONING_REQUEST_KINDS)[number];
 
 /** RT-1362 S2 (0136): what created a `credential.rotate` request (contract `ConnectorRotationRequest.trigger`). */
@@ -120,6 +129,10 @@ export const erpProvisioningRequest = pgTable(
     // audited correction of a provisional adopted binding) and what created it. Both set exactly on that kind.
     routedHostLabel: text("routed_host_label"),
     rotationTrigger: text("rotation_trigger").$type<ErpCredentialRotationTrigger>(),
+    // RT-1694 (0156): the VAT switch a `tenant.provision` or `tenant.vat.apply` request carries to the site, and the
+    // revision it comes from (NULL with a value: the never-set default `false`). Both NULL on every other kind.
+    vatRegistered: boolean("vat_registered"),
+    vatRevisionId: uuid("vat_revision_id"),
   },
   (t) => [
     // RT-1362 S2 (0137, CONCURRENTLY): at most one OPEN `credential.rotate` request per registration.
@@ -128,9 +141,16 @@ export const erpProvisioningRequest = pgTable(
       .where(
         sql`${t.kind} = 'credential.rotate' AND ${t.status} NOT IN ('succeeded', 'failed_permanent', 'compensated', 'cancelled')`,
       ),
+    // RT-1694 (0157, CONCURRENTLY): at most one OPEN `tenant.vat.apply` request per tenant.
+    uniqueIndex("uq_erp_provisioning_request_open_vat_apply")
+      .on(t.tenantId)
+      .where(
+        sql`${t.kind} = 'tenant.vat.apply' AND ${t.status} NOT IN ('succeeded', 'failed_permanent', 'compensated', 'cancelled')`,
+      ),
+    // RT-1694 (0156): a `tenant.vat.apply` request is routed like a `credential.rotate` one; the trigger stays rotate-only.
     check(
       "erp_provisioning_request_rotation_shape",
-      sql`(${t.kind} = 'credential.rotate') = (${t.routedHostLabel} IS NOT NULL) AND (${t.kind} = 'credential.rotate') = (${t.rotationTrigger} IS NOT NULL) AND (${t.kind} <> 'credential.rotate' OR ${t.connectorRegistrationId} IS NOT NULL) AND (${t.routedHostLabel} IS NULL OR (${t.routedHostLabel} ~ '^[a-z0-9][a-z0-9-]*$' AND length(${t.routedHostLabel}) <= 64)) AND (${t.rotationTrigger} IS NULL OR ${t.rotationTrigger} IN ('forced', 'scheduled'))`,
+      sql`(${t.kind} IN ('credential.rotate', 'tenant.vat.apply')) = (${t.routedHostLabel} IS NOT NULL) AND (${t.kind} = 'credential.rotate') = (${t.rotationTrigger} IS NOT NULL) AND (${t.kind} NOT IN ('credential.rotate', 'tenant.vat.apply') OR ${t.connectorRegistrationId} IS NOT NULL) AND (${t.routedHostLabel} IS NULL OR (${t.routedHostLabel} ~ '^[a-z0-9][a-z0-9-]*$' AND length(${t.routedHostLabel}) <= 64)) AND (${t.rotationTrigger} IS NULL OR ${t.rotationTrigger} IN ('forced', 'scheduled'))`,
     ),
     uniqueIndex("uq_erp_provisioning_request_active_tenant_provision")
       .on(t.tenantId)
@@ -151,8 +171,18 @@ export const erpProvisioningRequest = pgTable(
     uniqueIndex("uq_erp_provisioning_request_rotation_key").on(t.id, t.tenantId, t.connectorRegistrationId, t.kind),
     check(
       "erp_provisioning_request_kind_valid",
-      sql`${t.kind} IN ('tenant.provision', 'store.provision', 'credential.rotate')`,
+      sql`${t.kind} IN ('tenant.provision', 'store.provision', 'credential.rotate', 'tenant.vat.apply')`,
     ),
+    check(
+      "erp_provisioning_request_vat_shape",
+      sql`(${t.kind} <> 'tenant.vat.apply' OR ${t.vatRegistered} IS NOT NULL) AND (${t.kind} IN ('tenant.provision', 'tenant.vat.apply') OR ${t.vatRegistered} IS NULL) AND (${t.vatRevisionId} IS NULL OR ${t.vatRegistered} IS NOT NULL)`,
+    ),
+    // RT-1694 (0156): the revision is the tenant's own.
+    foreignKey({
+      name: "fk_erp_provisioning_request_vat_revision",
+      columns: [t.vatRevisionId, t.tenantId],
+      foreignColumns: [tenantVatSettingRevisions.id, tenantVatSettingRevisions.tenantId],
+    }).onDelete("restrict"),
     check(
       "erp_provisioning_request_status_valid",
       sql`${t.status} IN ('requested', 'claimed', 'site_created', 'erp_configured', 'connector_installed', 'credential_bound', 'verifying', 'succeeded', 'failed_retryable', 'failed_permanent', 'compensating', 'compensated', 'cancelled')`,

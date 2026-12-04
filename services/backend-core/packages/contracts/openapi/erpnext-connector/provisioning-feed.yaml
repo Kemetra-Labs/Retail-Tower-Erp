@@ -365,8 +365,21 @@ info:
       - **The fields.** `vatRegistered` (boolean) and `vatRevisionId` (the
         tenant's latest VAT setting revision, or `null` for the never-set
         default `false`) are present on `tenant.provision` and
-        `tenant.vat.apply` and absent on the other kinds. Backend-Core sets them
-        when the request is offered, from the tenant's latest revision.
+        `tenant.vat.apply` and absent on the other kinds. On `tenant.provision`
+        Backend-Core sets them from the tenant's latest revision each time the
+        request is offered while it is still `requested`; from the claim on
+        they are fixed, so the value the provisioner applies is the value the
+        request records. On `tenant.vat.apply` they are set when the request is
+        created and never change.
+      - **Revision order and the site fence.** Revision ids of one tenant
+        strictly increase in publish order (UUIDv7, compared as lowercase
+        text); `null`, the never-set default, comes first. The site records
+        the revision it holds next to the switch. `ensure_vat` writes the
+        switch and that revision id in one site transaction, and only when the
+        request's `vatRevisionId` comes after the recorded one; otherwise it
+        changes nothing and the step is still `done`. A write that stalls past
+        its lease and commits late therefore can never put an older value
+        back, and `verified` re-reads the switch and the recorded revision.
       - **On `tenant.provision`.** The provisioner runs `ensure_vat` with
         `registered = vatRegistered` inside the `erp_configured` step, after the
         company template, so every new site has the VAT accounts and templates,
@@ -387,9 +400,11 @@ info:
           2. `erp_configured`: the site named by `erpnextSiteRef` carries this
              tenant's marker (otherwise `conflict`), then `ensure_vat` with
              `registered = vatRegistered`. Repeating it changes nothing.
-          3. `verified`: the provisioner re-reads the site and the switch
-             equals `vatRegistered`. Backend-Core records `succeeded` on this
-             acknowledgement and marks the revision applied at its time.
+          3. `verified`: the provisioner re-reads the site: the recorded
+             revision is this request's `vatRevisionId` (or a later one) and
+             the switch equals the value of the recorded revision.
+             Backend-Core records `succeeded` on this acknowledgement and marks
+             the revision applied at its time.
         No `succeeded` outcome is sent for this kind (an adopted site cannot
         supply `ProvisioningResult`): a `succeeded` outcome on an open
         `tenant.vat.apply` request is refused with `409 lease_lost` and
@@ -402,12 +417,13 @@ info:
         cancels it (`cancelled`) and creates a new one in the same
         transaction. A step acknowledgement on the cancelled request is `409
         lease_lost`, and the provisioner stops and re-pulls. The new request is
-        not offered while the cancelled one still holds a live lease, so two
-        values are never applied at once and the last one applied is the
-        latest. A revision while the tenant's `tenant.provision` request is
-        open creates no `tenant.vat.apply` request: when that request
-        `succeeded`, Backend-Core compares the revision it carried with the
-        latest and creates one only if they differ.
+        not offered while the cancelled one still holds a live lease, and the
+        site fence above keeps a late write of the cancelled request from
+        replacing a newer value. A revision while the tenant's
+        `tenant.provision` request is open creates no `tenant.vat.apply`
+        request: when that request `succeeded`, Backend-Core compares the
+        revision the request recorded (fixed at its claim) with the latest and
+        creates one only if they differ.
       - **Effect on sales.** The switch applies to every sale posted to
         ERPNext after the site confirms it. Nothing is re-posted. A credit
         note copies its original invoice's taxes.

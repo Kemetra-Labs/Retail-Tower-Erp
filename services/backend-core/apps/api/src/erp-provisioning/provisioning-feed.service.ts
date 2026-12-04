@@ -25,6 +25,7 @@ import type { OutcomeBody, ProvisioningRequestItem, PullQuery, StepAckBody } fro
 import { AUDIT, insertProvisioningAudit } from "./provisioning-audit";
 import { DEFAULT_LANGUAGE, LOCALE_V1, LEASE_TTL_MS, MANAGED_CREDENTIAL_EXPIRY_DAYS, SYSTEM_ACTOR_USER_ID } from "./provisioning.config";
 import { pointAtTenant, runAsProvisioner } from "./provisioner-context";
+import { TENANT_VAT_SOURCE, type TenantVatSource } from "./tenant-vat-source.port";
 import {
   appendStep,
   countSitesForHost,
@@ -33,6 +34,7 @@ import {
   hasOtherLiveLease,
   lockRequest,
   pullOfferable,
+  stampRequestVat,
   type RequestRow,
   writeFromPatch,
   writeRequest,
@@ -121,7 +123,10 @@ async function heartbeatSeen(client: PoolClient, registrationId: string | null):
 export class ProvisioningFeedService {
   private clock: Clock = () => new Date();
 
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(TENANT_VAT_SOURCE) private readonly vat: TenantVatSource,
+  ) {}
 
   /** Test seam: a fixed clock. */
   useClock(clock: Clock): void {
@@ -134,7 +139,21 @@ export class ProvisioningFeedService {
     const environment = resolveDeploymentEnvironment();
     const page = await runAsProvisioner(this.pool, async (client) => {
       const sites = await countSitesForHost(client, host);
-      return await pullOfferable(client, { now, after, limit: query.limit, withholdNewTenants: sites >= SITE_CEILING_PER_HOST });
+      const offered = await pullOfferable(client, { now, after, limit: query.limit, withholdNewTenants: sites >= SITE_CEILING_PER_HOST });
+      // RT-1694: a `tenant.provision` request carries the tenant's VAT value as it is now (provisioning-feed.yaml
+      // 1.3.0-draft "VAT switch"), so the new site starts with it. The row records what was offered. Only a request
+      // that is not claimed yet is (re)stamped: once claimed, the site may already hold the value it was offered, so
+      // a later revision is never recorded as carried by it (the apply status stays `pending` instead).
+      const stamped: RequestRow[] = [];
+      for (const row of offered.rows) {
+        if (row.kind !== "tenant.provision" || row.status !== "requested") {
+          stamped.push(row);
+          continue;
+        }
+        await pointAtTenant(client, row.tenantId);
+        stamped.push(await stampRequestVat(client, row, await this.vat.latest(client, row.tenantId)));
+      }
+      return { rows: stamped };
     });
     const rows = page.rows.map((row) => ({ row }));
     const details = await this.tenantDetails(rows.map((r) => r.row.tenantId));
@@ -149,6 +168,9 @@ export class ProvisioningFeedService {
         template: { templateId: row.templateId, templateVersion: row.templateVersion },
         locale: { ...LOCALE_V1, language: detail?.language ?? DEFAULT_LANGUAGE },
         ...(row.kind === "tenant.provision" && detail?.legalName ? { legalName: detail.legalName.slice(0, MAX_LEGAL_NAME) } : {}),
+        ...(row.kind === "tenant.provision" && row.vatRegistered !== null
+          ? { vatRegistered: row.vatRegistered, vatRevisionId: row.vatRevisionId }
+          : {}),
         connectorRegistrationId: row.connectorRegistrationId ?? NIL_UUID,
         environment: environment ?? "dev",
         attemptFloor: row.attemptFloor,

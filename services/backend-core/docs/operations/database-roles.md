@@ -680,6 +680,23 @@ A script without the marker, such as the owner-gated
   down migration of 0154 refuses while any supplier, purchase posting row or
   purchase stock movement exists.
 
+- **Migrations `0156_tenant_vat_setting` and `0157_vat_apply_open_idx` (RT-1694).** Run
+  [`sql/tenant-vat-setting-domain-grants.sql`](sql/tenant-vat-setting-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `tenant_vat_setting_revisions` (append-only: never `UPDATE`, `DELETE` or
+  `TRUNCATE`). The new `vat_registered` and `vat_revision_id` columns of
+  `erp_provisioning_request` use that table's existing grants. Without the grants
+  the API refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must
+  hold no privilege on the table (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0156 creates
+  one empty table and swaps two CHECK constraints and adds a foreign key on
+  `erp_provisioning_request` (added `NOT VALID` under `lock_timeout` 2s, each
+  validated in its own transaction under `SHARE UPDATE EXCLUSIVE`); it needs no
+  maintenance window. 0157 builds one partial unique index `CONCURRENTLY`. The
+  down migration of 0156 refuses while any revision or any request carrying a
+  VAT value exists.
+
 - **Migration `0070_shift_forced_closes` (RT-742).** Run
   [`sql/shift-forced-closes-domain-grants.sql`](sql/shift-forced-closes-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

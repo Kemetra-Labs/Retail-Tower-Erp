@@ -4,7 +4,7 @@
  * 1.3.0-draft. No app boot, no HTTP.
  *
  * Pins what the contract slice promises:
- *  - three contract-only Console operations on the HUMAN `cookieAuth` session, a publish that is
+ *  - three Console operations on the HUMAN `cookieAuth` session (served since RT-1694 slice 2), a publish that is
  *    idempotent, owner-only (`403 owner_required`), concurrency-checked and needs the accountant
  *    confirmation (`accountantConfirmed: const true`), and an apply status that names the site's state;
  *  - the provisioning feed RESERVES the `tenant.vat.apply` kind (`RequestKind` unchanged) and adds the optional `vatRegistered` /
@@ -70,7 +70,7 @@ describe('RT-1694 tenant-vat-setting.openapi.yaml', () => {
     [REVISIONS, 'post', 'consolePublishTenantVatSetting'],
   ];
 
-  it('is 1.0.0-draft with three new, unique, contract-only cookieAuth operations', () => {
+  it('is 1.0.0-draft with three new, unique, served cookieAuth operations', () => {
     expect(setting.info?.version).toBe('1.0.0-draft');
     const others = operationIdsExcept(contracts, 'tenant-vat-setting.openapi');
     for (const [route, method, id] of operations) {
@@ -78,8 +78,8 @@ describe('RT-1694 tenant-vat-setting.openapi.yaml', () => {
       expect(o.operationId).toBe(id);
       expect(others.has(id)).toBe(false);
       expect(o.security).toEqual([{ cookieAuth: [] }]);
-      expect(o['x-runtime-status']).toBe('contract-only');
-      expect(o['x-runtime-note']).toMatch(/RT-1694/);
+      // RT-1694 slice 2 serves every operation: no contract-only marker is left.
+      expect(o['x-runtime-status']).toBeUndefined();
     }
     expect(Object.keys(setting.paths ?? {}).sort()).toEqual([SETTING, REVISIONS]);
   });
