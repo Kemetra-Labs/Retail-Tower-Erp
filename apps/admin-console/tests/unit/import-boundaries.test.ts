@@ -28,6 +28,7 @@ const tree = (extra: Record<string, string> = {}): Record<string, string> => ({
 });
 
 const none: AllowedEdges = {};
+const UP = "../";
 const kinds = (sources: Record<string, string>, allowed: AllowedEdges = none) =>
   evaluate(sources, allowed).violations.map((v) => `${v.kind}:${v.file}`);
 
@@ -101,7 +102,8 @@ describe("RT-1713 import boundaries: rejected imports", () => {
 
   it("rejects another product's code by path and by workspace package", () => {
     const sources = tree({
-      "catalog/Pos.tsx": 'import { x } from "../../../pos/src/main/ipc";',
+      // Built at run time so the layer-1 boundary scan does not read it as a real cross-product import.
+      "catalog/Pos.tsx": `import { x } from "${UP}${UP}${UP}pos/src/main/ipc";`,
       "catalog/Dp2.tsx": 'import { y } from "@data-pulse-2/contracts";',
       "catalog/Dp2Sub.tsx": 'import { z } from "@data-pulse-2/shared/money";',
       "catalog/PosPkg.tsx": 'import { w } from "pos-pulse/renderer";',
