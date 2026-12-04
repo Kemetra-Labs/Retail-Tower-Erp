@@ -162,6 +162,8 @@ export async function pullOfferable(
     readonly limit: number;
     readonly withholdNewTenants: boolean;
     readonly host: string;
+    /** RT-1694: the deployment switch is off, so no `tenant.vat.apply` request is offered (an open one waits). */
+    readonly withholdVatApply: boolean;
   },
 ): Promise<PullPage> {
   const r = await client.query<DbRow>(
@@ -171,11 +173,12 @@ export async function pullOfferable(
         AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
         AND (not_before IS NULL OR not_before <= $1)
         AND NOT ($5::boolean AND kind = 'tenant.provision' AND status = 'requested')
+        AND NOT ($7::boolean AND kind = 'tenant.vat.apply')
         AND (routed_host_label IS NULL OR routed_host_label = $6)
         AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
       ORDER BY created_at, id
       LIMIT $4`,
-    [input.now, input.after?.createdAt ?? null, input.after?.id ?? null, input.limit, input.withholdNewTenants, input.host],
+    [input.now, input.after?.createdAt ?? null, input.after?.id ?? null, input.limit, input.withholdNewTenants, input.host, input.withholdVatApply],
   );
   return { rows: r.rows.map(map) };
 }

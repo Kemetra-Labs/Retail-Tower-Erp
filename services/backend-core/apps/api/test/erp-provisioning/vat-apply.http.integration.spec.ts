@@ -38,6 +38,7 @@ const PROVISIONED_REG = "0a000000-0000-7000-8000-000016940202";
 const PROVISION_ROW = "0a000000-0000-7000-8000-000016940203";
 const REV_1 = "01900000-0000-7000-8000-000016940001";
 const REV_2 = "01900000-0000-7000-8000-000016940002";
+const REV_3 = "01900000-0000-7000-8000-000016940003";
 const VAT_APPLY = "tenant.vat.apply";
 
 interface Item {
@@ -222,5 +223,54 @@ describe("the sequence", () => {
     const items = await pull(tok);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ vatRegistered: false, vatRevisionId: REV_2 });
+  });
+
+  it("a second supersession keeps the wait for the first cancelled lease", async () => {
+    if (skip()) return;
+    const tok = await issueProvisioner("lab-03");
+    await seedAdoptedSite();
+    await publishRevision(REV_1, true, 2);
+    const first = (await pull(tok))[0]!.provisioningRequestId;
+    await ack(tok, first, "claimed", 1).expect(200);
+    await publishRevision(REV_2, false, 1);
+    await pull(tok);
+    await publishRevision(REV_3, true);
+    expect(await pull(tok)).toEqual([]); // still held: the first lease is live
+    const rows = await vatApplyRows();
+    expect(rows.map((r) => [r["vat_revision_id"], r["status"]])).toEqual([
+      [REV_1, "cancelled"],
+      [REV_2, "cancelled"],
+      [REV_3, "requested"],
+    ]);
+    expect(rows[2]!["not_before"]).toEqual(rows[1]!["not_before"]);
+  });
+});
+
+describe("the deployment switch and the cursor", () => {
+  it("an open request is withheld while the switch is off, and offered again once it is on", async () => {
+    if (skip()) return;
+    const tok = await issueProvisioner("lab-03");
+    await seedAdoptedSite();
+    await publishRevision(REV_1, true);
+    expect(await pull(tok)).toHaveLength(1);
+    delete process.env["RT_VAT_APPLY_ENABLED"];
+    expect(await pull(tok)).toEqual([]);
+    process.env["RT_VAT_APPLY_ENABLED"] = "true";
+    expect(await pull(tok)).toHaveLength(1);
+  });
+
+  it("a withheld unbound request does not hold the cursor", async () => {
+    if (skip()) return;
+    const tok = await issueProvisioner("lab-03");
+    const page = async (): Promise<{ items: Item[]; cursor: string }> =>
+      (await bearer(h.get(FEED, null, { limit: 1 }), tok).expect(200)).body as { items: Item[]; cursor: string };
+    const start = (await page()).cursor; // no request: the start cursor
+    await seedAdoptedSite();
+    await publishRevision(REV_1, true);
+    expect((await page()).items).toHaveLength(1);
+    await h.env().admin.query(`UPDATE connector_registration SET disabled_at = now() WHERE id = $1`, [ADOPTED_REG]);
+    const withheld = await page();
+    expect(withheld.items).toEqual([]);
+    expect(withheld.cursor).not.toBe(start); // the cursor moved past the withheld row
   });
 });

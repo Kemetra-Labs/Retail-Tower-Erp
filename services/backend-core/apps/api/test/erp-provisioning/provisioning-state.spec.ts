@@ -197,6 +197,16 @@ describe("RT-1694 tenant.vat.apply", () => {
     expect(decideStepAck(vat("claimed"), ack({ step: "verified", attempt: 2 })).kind).toBe("invalid_transition");
   });
 
+  it("refuses a step it does not run whatever the outcome, and keeps retry for its own steps", () => {
+    for (const outcome of ["failed_transient", "capacity", "conflict"] as const) {
+      expect(decideStepAck(vat("claimed"), ack({ step: "site_created", outcome, attempt: 2 })).kind).toBe("invalid_transition");
+    }
+    expect(decideStepAck(vat("claimed"), ack({ step: "erp_configured", outcome: "failed_transient", attempt: 2 }))).toMatchObject({
+      kind: "apply",
+      patch: { status: "failed_retryable", lease: "clear" },
+    });
+  });
+
   it("a repeated erp_configured keeps the status; a failure outcome is recorded as on the other kinds", () => {
     expect(decideStepAck(vat("erp_configured", { attemptFloor: 2 }), ack({ step: "erp_configured", attempt: 3 }))).toMatchObject({
       kind: "apply",

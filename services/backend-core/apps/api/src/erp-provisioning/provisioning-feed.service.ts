@@ -181,7 +181,14 @@ export class ProvisioningFeedService {
     const siteRefs = new Map<string, string>();
     const page = await runAsProvisioner(this.pool, async (client) => {
       const sites = await countSitesForHost(client, host);
-      const offered = await pullOfferable(client, { now, after, limit: query.limit, withholdNewTenants: sites >= SITE_CEILING_PER_HOST, host });
+      const offered = await pullOfferable(client, {
+        now,
+        after,
+        limit: query.limit,
+        withholdNewTenants: sites >= SITE_CEILING_PER_HOST,
+        host,
+        withholdVatApply: !vatApplyEnabled(),
+      });
       // RT-1694: a `tenant.provision` request carries the tenant's VAT value as it is now (provisioning-feed.yaml
       // 1.3.0-draft "VAT switch"), so the new site starts with it. The row records what was offered. Only a request
       // that is not claimed yet is (re)stamped: once claimed, the site may already hold the value it was offered, so
@@ -204,12 +211,14 @@ export class ProvisioningFeedService {
         await pointAtTenant(client, row.tenantId);
         stamped.push(await stampRequestVat(client, row, await this.vat.latest(client, row.tenantId)));
       }
-      return { rows: stamped };
+      // The cursor follows the last row read, not the last row offered, so a page whose rows were all withheld still
+      // moves the feed past them instead of returning the same empty page at every pull.
+      return { rows: stamped, lastRead: offered.rows[offered.rows.length - 1] };
     });
     const rows = page.rows.map((row) => ({ row }));
     const details = await this.tenantDetails(rows.map((r) => r.row.tenantId));
     const items = rows.map(({ row }) => toItem(row, details.get(row.tenantId), environment, siteRefs.get(row.id)));
-    const last = rows[rows.length - 1]?.row;
+    const last = page.lastRead;
     const cursor = last ? encodeCursor(last.createdAt, last.id) : encodeCursor((after ?? START_CURSOR).createdAt, (after ?? START_CURSOR).id);
     return { items, cursor };
   }

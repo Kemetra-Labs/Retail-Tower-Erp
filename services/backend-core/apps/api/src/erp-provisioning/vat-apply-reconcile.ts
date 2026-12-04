@@ -66,6 +66,15 @@ async function resolveVatApplySite(client: PoolClient, tenantId: string): Promis
 
 type Outcome = "created" | "skipped";
 
+/**
+ * When the replacement of an open request may be offered: after the later of the open request's live lease and its
+ * own wait (a replacement that was itself waiting for an earlier cancelled lease passes that wait on), or now.
+ */
+function laterPending(open: { readonly leaseExpiresAt: Date | null; readonly notBefore: Date | null }, now: Date): Date | null {
+  const pending = [open.leaseExpiresAt, open.notBefore].filter((d): d is Date => d !== null && d.getTime() > now.getTime());
+  return pending.reduce<Date | null>((a, b) => (a === null || b.getTime() > a.getTime() ? b : a), null);
+}
+
 /** One tenant, under its revision lock. */
 async function reconcileTenant(
   client: PoolClient,
@@ -87,8 +96,7 @@ async function reconcileTenant(
   const open = await lockOpenVatApply(client, tenantId);
   let notBefore: Date | null = null;
   if (open !== null) {
-    const leaseLive = open.leaseExpiresAt !== null && open.leaseExpiresAt.getTime() > input.now.getTime();
-    notBefore = leaseLive ? open.leaseExpiresAt : null;
+    notBefore = laterPending(open, input.now);
     await writeRequest(
       client,
       open,
