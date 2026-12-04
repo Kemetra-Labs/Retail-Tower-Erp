@@ -586,6 +586,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "RedistributionProposals",
     path: "services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml",
   },
+  // Purchasing (RT-1690 contract, RT-1691 runtime #1003/#1004; RT-1693): suppliers, goods
+  // receipts, supplier invoices, supplier payments and returns to supplier, wrapped in
+  // src/lib/purchasing-queries.ts for the pages in src/purchasing/. Consume-only; no YAML authored
+  // here. NEW SOURCE at the repin to the RT-1691 merge commit (19d064d1b, #1005).
+  {
+    name: "Purchasing",
+    path: "services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */

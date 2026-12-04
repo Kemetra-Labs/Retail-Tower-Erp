@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: 67eaa4a5db9b373a458067a4a98c1b903590c539
+commit: 19d064d1b9bea648e15e800e9f3e7e95ff80750e
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-sales-explain.openapi.yaml dec6e3b9ced827b8f69e8a898118f859bdfa4ed0
@@ -20,6 +20,7 @@ file: catalog/unknown-items.yaml 9efb256d61440b31401a0aaba63b6ee427269462
 file: connector/connector-admin.yaml 39496d0b0c6fcde87870d057cbe1d2837bb581f0
 file: console-force-actions.openapi.yaml b56b8e836cc23b2365f6da139862edcf5626f1cf
 file: console-people.openapi.yaml e99a36ce1279a0fd0437feeca0a45c694a5a9444
+file: console-purchasing.openapi.yaml 87f51a2b18017393cd2713df0bf7157efa8dee44
 file: console-sales-by-store.openapi.yaml f49e6dfad81c252092be7c7e73790ecd63e65331
 file: console-sales-summary.openapi.yaml 97999c8a5412144dd83034865e2841843bd3fd73
 file: console-sales.openapi.yaml 2fedaaae2226144c57a4a38c7b530fde2998a645
