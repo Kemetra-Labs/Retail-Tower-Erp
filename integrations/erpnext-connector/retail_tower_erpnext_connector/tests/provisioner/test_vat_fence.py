@@ -46,7 +46,13 @@ def test_the_vat_fields_are_read_from_the_wire():
 @pytest.mark.parametrize("over", [{"vatRegistered": "true"}, {"vatRegistered": 1}, {"vatRevisionId": "x"}])
 def test_a_malformed_vat_field_is_refused(over):
 	with pytest.raises(ValueError):
-		ProvisioningRequest.from_wire(make_wire(**{"vatRegistered": True, **over}))
+		ProvisioningRequest.from_wire(make_wire(**{"vatRegistered": True, "vatRevisionId": None, **over}))
+
+
+@pytest.mark.parametrize("over", [{"vatRegistered": True}, {"vatRevisionId": REV_1}, {"vatRevisionId": None}])
+def test_one_vat_field_without_the_other_is_refused(over):
+	with pytest.raises(ValueError):
+		ProvisioningRequest.from_wire(make_wire(**over))
 
 
 # --- the fence ------------------------------------------------------------------------------------

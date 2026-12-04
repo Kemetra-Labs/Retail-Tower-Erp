@@ -848,14 +848,21 @@ def _vat_state(company: str) -> dict:
 	}
 
 
-def _vat_recorded() -> vat.Recorded | None:
+def _vat_recorded(*, for_update: bool = False) -> vat.Recorded | None:
 	"""Read from ``tabDefaultValue`` itself, never ``frappe.db.get_default``: that reads the cached
 	``defaults`` hash, which a concurrent worker can refill with the old record between another
-	writer's cache clear and its commit, so the fence would compare against a stale value."""
+	writer's cache clear and its commit, so the fence would compare against a stale value.
+
+	``for_update`` makes it a locking (current) read: under REPEATABLE READ a plain read returns the
+	transaction's snapshot, taken before the template lock, and could miss a record committed since."""
 	import frappe
 
 	raw = frappe.db.get_value(
-		"DefaultValue", {"parent": "__default", "defkey": vat.RECORD_KEY}, "defvalue", cache=False
+		"DefaultValue",
+		{"parent": "__default", "defkey": vat.RECORD_KEY},
+		"defvalue",
+		cache=False,
+		for_update=for_update,
 	)
 	return vat.parse_recorded(raw)
 
@@ -903,9 +910,10 @@ def _vat_fenced_switch(company: str, registered: bool, revision_id: str | None) 
 
 	o = observe_vat(company)
 	# The row lock serialises two writers of this tenant (a late write of a cancelled request and its
-	# successor): the second reads the first one's record after it commits.
+	# successor); the record is then read with a locking read, so the second sees the first one's
+	# committed record, not its own older snapshot.
 	template = frappe.get_doc(_SALES_TEMPLATE, o.sales_template, for_update=True)
-	if not vat.comes_after(revision_id, _vat_recorded()):
+	if not vat.comes_after(revision_id, _vat_recorded(for_update=True)):
 		return ["fenced:older_revision"]
 	out = []
 	want_disabled = 0 if registered else 1

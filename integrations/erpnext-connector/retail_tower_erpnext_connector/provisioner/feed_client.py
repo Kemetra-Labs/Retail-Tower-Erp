@@ -112,7 +112,10 @@ class ProvisioningRequest:
 
 
 def _vat_registered(wire: dict) -> bool | None:
-	"""``vatRegistered`` when present (it must be a boolean: fail closed), else ``None``."""
+	"""``vatRegistered`` when present (a boolean, with ``vatRevisionId`` beside it: fail closed), else
+	``None``."""
+	if ("vatRegistered" in wire) != ("vatRevisionId" in wire):
+		raise ValueError("vatRegistered and vatRevisionId must come together")
 	if "vatRegistered" not in wire:
 		return None
 	value = wire["vatRegistered"]
