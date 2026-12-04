@@ -359,7 +359,7 @@ async function save(page: Page, base: string, role: string): Promise<void> {
 for (const theme of THEMES) {
   for (const state of STATES) {
     test.describe(`${TICKET} settings ${state.slug} (${theme})`, () => {
-      test("1280 and 390", async ({ page, appLocale }) => {
+      test("1280 and 390", async ({ page, appLocale, t }) => {
         test.setTimeout(90_000);
         const errors: string[] = [];
         page.on("pageerror", (e) => errors.push(e.message));
@@ -370,10 +370,21 @@ for (const theme of THEMES) {
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: HEIGHT });
           await page.goto(state.route);
-          // A page whose read failed shows its banner or panel error, not necessarily an h1.
+          // The requested screen's own marker: the layout route's pair holds the page, so only a
+          // screen that rendered fills it. A page whose read failed shows its banner or panel error,
+          // not necessarily an h1, but always inside the pair. The shell's route error fallback
+          // renders outside it (and carries a role=alert of its own), so it can never satisfy this.
           await expect(
-            page.locator("main h1, main .rtc-alert, main .glance-error").first(),
+            page
+              .locator("main .pl-scope.pl-ops.pl-page")
+              .locator("h1, .rtc-alert, .glance-error")
+              .first(),
           ).toBeVisible({ timeout: 20_000 });
+          // A crashed route is a failed state, never a screenshot of the fallback.
+          await expect(
+            page.locator("main h1").filter({ hasText: t("app.routeError.title") }),
+            `${state.route} ${theme} ${width}: the route error fallback rendered`,
+          ).toHaveCount(0);
           await settle(page);
           expect(errors, `${state.route} ${theme} ${width}`).toEqual([]);
           await save(page, stem(state.slug, appLocale, theme, width), state.role);
