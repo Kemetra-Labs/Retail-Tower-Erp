@@ -219,7 +219,7 @@ function Shell({
 }: Readonly<{ facts?: BandFacts; children: React.ReactNode }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface surface--v4 sbs-surface">
+    <div className="surface surface--v4 sbs-surface pl-scope pl-ops">
       <div className="sbs-crumbs">
         <Link to="/reports" className="surface__back">
           <BackArrow /> {t("salesDaily.back.reports")}
@@ -256,7 +256,7 @@ export function SalesByStore(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );

@@ -549,7 +549,7 @@ function backTo(identity: TrackingIdentity | undefined, storeId: string | null):
 function NotAvailable({ back }: Readonly<{ back: string }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface" data-testid="tracking-identity-unavailable">
+    <div className="surface pl-scope pl-ops" data-testid="tracking-identity-unavailable">
       <BackLink to={back} label={t("tracking.identity.back")} />
       <Banner variant="warning" message={t("tracking.identity.notFound")} />
     </div>
@@ -580,7 +580,7 @@ function IdentityView({
   if (identity.error?.kind === "not-found") return <NotAvailable back={back} />;
   return (
     <TrackingNamesProvider value={names}>
-      <div className="surface inventory--v4 tracking">
+      <div className="surface inventory--v4 tracking pl-scope pl-ops">
         <BackLink to={back} label={t("tracking.identity.back")} />
         <ListHeaderBand
           group={t("shell.nav.section.stock")}
@@ -626,7 +626,7 @@ export function TrackingIdentityDetail(): React.JSX.Element {
   const storeId = search.get("store");
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("inventory.scopePrompt")}</p>
       </div>
     );

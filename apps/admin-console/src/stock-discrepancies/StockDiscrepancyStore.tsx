@@ -6,7 +6,6 @@ import { GatedButton } from "@/components/GatedButton";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { ListState } from "@/components/ListState";
 import { PageHeader } from "@/components/PageHeader";
-import { SystemDetailNoAccess } from "@/components/SystemDetailNoAccess";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type MessageKey, useT } from "@/i18n";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
@@ -33,7 +32,13 @@ import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { SnapshotStatusPanel } from "./SnapshotStatusPanel";
-import { InlineLoadError, LoadMoreButton, TenantScopePrompt, useDiscrepancyScope } from "./shared";
+import {
+  InlineLoadError,
+  LoadMoreButton,
+  ScopedSystemNoAccess,
+  TenantScopePrompt,
+  useDiscrepancyScope,
+} from "./shared";
 import {
   type TriggerOutcome,
   canRequestSnapshot,
@@ -228,7 +233,7 @@ function NoNegativeItems({
 function StoreErrorView({ error }: Readonly<{ error: StockDiscrepancyError }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <BackLink />
       {error.kind === "not-found" ? (
         <>
@@ -249,7 +254,7 @@ function StoreErrorView({ error }: Readonly<{ error: StockDiscrepancyError }>): 
 function LoadingView(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <ListState state="loading" label={t("stock.store.loadingNoun")} />
     </div>
   );
@@ -310,7 +315,7 @@ function StoreView({
   const t = useT();
   const refresh = useSnapshotRequest(storeId);
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 pl-scope pl-ops">
       <BackLink />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
@@ -341,7 +346,7 @@ export function StockDiscrepancyStore(): React.JSX.Element {
   const { storeId } = useParams();
   const { scope, role } = useDiscrepancyScope();
   if (!scope.tenantId) return <TenantScopePrompt />;
-  if (!canSeeSystemDetail(role)) return <SystemDetailNoAccess />;
+  if (!canSeeSystemDetail(role)) return <ScopedSystemNoAccess />;
   return (
     <>
       {/* A deep link to another store's view never switches scope (RT-268). */}
@@ -365,7 +370,7 @@ function StoreBody({
   if (!scope.tenantId) return <TenantScopePrompt />;
   if (data.isLoading) return <LoadingView />;
   if (data.error) return <StoreErrorView error={data.error} />;
-  if (!data.snapshot) return <div className="surface" />;
+  if (!data.snapshot) return <div className="surface pl-scope pl-ops" />;
   return (
     <StoreView
       storeId={storeId}

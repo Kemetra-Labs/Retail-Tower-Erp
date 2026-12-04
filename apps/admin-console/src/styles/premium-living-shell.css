@@ -1,0 +1,236 @@
+/* RT-1708 phase 1: Premium Living shell chrome (DESIGN.md §14.3, §14.5).
+ *
+ * Everything here is scoped by `.pl-shell`, the class only the tenant AppShell carries, so the
+ * platform shell, the public pages (the §12.1 night frame, P-3) and every route's own content are
+ * unchanged. The roles come from the `.pl-shell` block of tokens.css (`--pl-*`); this file reads
+ * them for the chrome only: the forest sidebar, the ivory canvas and top bar, the scope controls,
+ * the Ctrl K navigator, the user menu and the compact navigation drawer. It does NOT point the
+ * existing `--color-*` names at the target roles for the page area, so a legacy page inside the
+ * shell keeps its v4.0 / v5.0 roles; only the chrome subtrees are re-pointed, because their
+ * shipped components (buttons, menus, the navigator) read those names.
+ *
+ * No hex, no rgb(), no font file or remote font (RT-994 owns the face), no new package, no image:
+ * the botanical motif needs licensed assets (§14.8) and is not drawn. The approved TowerMark /
+ * BrandMark is not touched. Logical properties throughout, so Arabic RTL follows by structure.
+ * Each selector carries `.pl-shell` plus a class of the shipped rule it adjusts, so it outranks
+ * that rule whatever the load order. */
+
+/* ---- Frame (§14.5): ivory canvas, a 236px sidebar (220 to 240) --------------------------- */
+.shell.pl-shell {
+  --shell-sidebar-w: 236px;
+  background-color: var(--pl-canvas);
+}
+
+/* ---- The chrome that is a light surface: the top bar and the scope menu ------------------ */
+/* The shipped top bar, user menu, navigator and scope menu read the existing role names, so
+ * those names are pointed at the target roles inside these subtrees only. */
+.pl-shell :is(.topbar, .scope-menu) {
+  --color-canvas: var(--pl-canvas);
+  --color-background: var(--pl-canvas);
+  --color-surface: var(--pl-surface);
+  --color-surface-sunken: var(--pl-surface-sunken);
+  --color-text: var(--pl-ink);
+  --color-text-muted: var(--pl-muted);
+  --color-border: var(--pl-hairline);
+  --color-control-border: var(--pl-control-border);
+  --color-primary: var(--pl-primary);
+  --color-primary-emphasis: var(--pl-primary-hover);
+  --color-primary-soft: var(--pl-selected);
+  --color-selection: var(--pl-selected);
+  --color-on-primary: var(--pl-on-primary);
+  --color-focus-ring: var(--pl-primary);
+  --color-action-fill: var(--pl-primary);
+  --color-on-action-fill: var(--pl-on-primary);
+  --radius-control: 9px;
+  --radius-overlay: 12px;
+  /* Arabic UI text floor 13px (§14.9): the 12px meta role is 13px in the chrome. */
+  --text-meta: 0.8125rem;
+}
+.pl-shell .topbar {
+  background-color: var(--pl-canvas);
+  border-block-end: 1px solid var(--pl-hairline);
+}
+/* The search field: a surface with a control edge (3:1), not an edgeless recessed well. */
+.pl-shell .navigator-trigger {
+  border-color: var(--pl-control-border);
+  background-color: var(--pl-surface);
+}
+.pl-shell .navigator-trigger:hover {
+  background-color: var(--pl-surface-sunken);
+  color: var(--pl-ink);
+}
+.pl-shell .navigator__option--active {
+  background-color: var(--pl-selected);
+  color: var(--pl-ink);
+}
+.pl-shell .navigator__option--active .navigator__icon {
+  color: var(--pl-primary);
+}
+
+/* ---- The forest chrome: the sidebar and the compact navigation drawer --------------------- */
+.pl-shell :is(.sidebar, .drawer--start) {
+  --text-meta: 0.8125rem;
+  --color-focus-ring: var(--pl-sidebar-focus);
+  color: var(--pl-on-sidebar);
+  background-color: var(--pl-sidebar);
+}
+/* The Ink sidebar's Tower grid and glow are not drawn on forest. */
+.pl-shell .sidebar {
+  background-image: none;
+}
+/* The drawer holds shipped controls (the language and theme switches, the close button) that
+ * read the existing role names, so inside it those names are the on-forest roles. */
+.pl-shell .drawer--start {
+  --color-surface: var(--pl-sidebar);
+  --color-surface-sunken: color-mix(in srgb, var(--pl-on-sidebar) 8%, var(--pl-sidebar));
+  --color-text: var(--pl-on-sidebar);
+  --color-text-muted: var(--pl-sidebar-muted);
+  --color-border: color-mix(in srgb, var(--pl-on-sidebar) 20%, transparent);
+  --color-control-border: var(--pl-sidebar-control);
+  --color-primary: var(--pl-sidebar-selected);
+  --color-primary-emphasis: var(--pl-on-sidebar-selected);
+  --color-primary-soft: var(--pl-sidebar-selected);
+}
+.pl-shell .drawer--start .btn-secondary[aria-pressed="true"]:not(:disabled) {
+  border-color: var(--pl-sidebar-selected);
+  background-color: var(--pl-sidebar-selected);
+  color: var(--pl-on-sidebar-selected);
+  box-shadow: none;
+}
+
+/* Brand lockup text: the mark itself is untouched. The product label is the bronze accent. */
+.pl-shell .sidebar .tower-lockup__word {
+  color: var(--pl-on-sidebar);
+}
+.pl-shell .sidebar .tower-lockup__tag {
+  color: var(--pl-sidebar-accent);
+}
+
+/* Area headings (the seven areas of §13.5): small, bronze, never a status colour. */
+.pl-shell :is(.sidebar, .drawer--start) .nav-section {
+  color: var(--pl-sidebar-accent);
+}
+.pl-shell :is(.sidebar, .drawer--start) .nav-group + .nav-group {
+  padding-block-start: var(--space-2);
+}
+
+/* An entry: quiet on forest, a faint wash on hover, the sage fill when selected. */
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry {
+  border-radius: 9px;
+  color: var(--pl-sidebar-muted);
+}
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry__icon {
+  color: inherit;
+}
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry--link:hover,
+.pl-shell :is(.sidebar, .drawer--start) .nav-signout:hover {
+  background-color: color-mix(in srgb, var(--pl-on-sidebar) 8%, transparent);
+  color: var(--pl-on-sidebar);
+}
+/* aria-current="page" comes from NavLink. The 3px bar is retired (§14.6): the sage fill, the
+ * forest text and the heavier weight carry "you are here", and forced colours get an outline. */
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry--active {
+  background-color: var(--pl-sidebar-selected);
+  color: var(--pl-on-sidebar-selected);
+  font-weight: var(--weight-strong);
+}
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry--active .nav-entry__icon {
+  color: var(--pl-on-sidebar-selected);
+}
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry--active::before {
+  display: none;
+}
+/* The ring is on forest everywhere but on the sage fill, where it would be 1.3:1: forest there. */
+.pl-shell :is(.sidebar, .drawer--start) .nav-entry--active:focus-visible {
+  outline-color: var(--pl-on-sidebar-selected);
+}
+.pl-shell :is(.sidebar, .drawer--start) .nav-signout {
+  color: var(--pl-sidebar-muted);
+}
+
+/* ---- Scope controls (§14.5): the tenant and store switcher, in place ----------------------- */
+.pl-shell .sidebar .scope__btn {
+  border-color: var(--pl-sidebar-control);
+  border-radius: 9px;
+  background-color: color-mix(in srgb, var(--pl-on-sidebar) 6%, transparent);
+  color: var(--pl-on-sidebar);
+}
+.pl-shell .sidebar .scope__btn:hover {
+  background-color: color-mix(in srgb, var(--pl-on-sidebar) 12%, transparent);
+}
+.pl-shell .sidebar .scope__tile {
+  background-color: var(--pl-sidebar-selected);
+  color: var(--pl-on-sidebar-selected);
+}
+.pl-shell .sidebar :is(.scope__crumb, .scope__caret) {
+  color: var(--pl-sidebar-muted);
+}
+.pl-shell .scope-menu {
+  border-radius: 12px;
+}
+.pl-shell .scope-menu__item {
+  border-radius: 9px;
+}
+.pl-shell .scope-menu__item--active {
+  background-color: var(--pl-selected);
+  color: var(--pl-ink);
+}
+
+/* ---- Compact (768px and below): the scope row stays visible under the top bar ------------- */
+@media (max-width: 768px) {
+  .pl-shell .sidebar {
+    border-block-end: 1px solid color-mix(in srgb, var(--pl-on-sidebar) 14%, transparent);
+  }
+  .pl-shell .sidebar .scope__btn {
+    border: 0;
+    background-color: transparent;
+  }
+  .pl-shell .sidebar .scope__btn:hover {
+    background-color: color-mix(in srgb, var(--pl-on-sidebar) 12%, transparent);
+  }
+}
+
+/* ---- Motion (§14.7): 120 to 180ms for hover and press, none under reduced motion ----------- */
+@media (prefers-reduced-motion: reduce) {
+  .pl-shell :is(.sidebar, .drawer--start) .nav-entry,
+  .pl-shell :is(.sidebar, .drawer--start) .nav-entry__icon {
+    transition: none;
+  }
+}
+
+/* ---- Forced colours ---------------------------------------------------------------------------
+ * Fills are forced to Canvas, so the selected entry keeps a system outline (its fill and the bar
+ * that drew it are gone), and the chrome text is named as a system colour. */
+@media (forced-colors: active) {
+  .shell.pl-shell {
+    background-color: Canvas;
+  }
+  .pl-shell :is(.sidebar, .drawer--start) {
+    color: CanvasText;
+  }
+  .pl-shell .topbar {
+    border-block-end-color: CanvasText;
+  }
+  .pl-shell :is(.sidebar, .drawer--start) .nav-entry,
+  .pl-shell :is(.sidebar, .drawer--start) .nav-section,
+  .pl-shell :is(.sidebar, .drawer--start) .nav-signout,
+  .pl-shell :is(.sidebar, .drawer--start) .nav-entry--link:hover,
+  .pl-shell :is(.sidebar, .drawer--start) .nav-entry--active,
+  .pl-shell .sidebar .tower-lockup__word,
+  .pl-shell .sidebar .tower-lockup__tag,
+  .pl-shell .sidebar .scope__btn,
+  .pl-shell .sidebar .scope__tile,
+  .pl-shell .sidebar :is(.scope__crumb, .scope__caret) {
+    color: CanvasText;
+  }
+  .pl-shell :is(.sidebar, .drawer--start) .nav-entry--active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .pl-shell .sidebar .scope__btn {
+    border-color: CanvasText;
+  }
+  .pl-shell .navigator-trigger {
+    border-color: CanvasText;
+  }
+}

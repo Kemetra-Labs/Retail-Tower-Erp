@@ -11,8 +11,8 @@ import { SCREENS, type Screen } from "./screens";
  * browser on the owner's laptop). For every screen in `screens.ts`, in the
  * locale of the Playwright project, light theme, at 1280x800 and 390 wide:
  * normal, a banner under the band (its primary read fails), a long Arabic
- * tenant name and a dense table; plus forced colours at 1280 (C2), dark at 1280
- * (RT-1610) and the axe results as JSON, light and dark. Reduced motion is on for every capture (the config), so
+ * tenant name and a dense table; plus forced colours at 1280 (C2), dark at 1280 and 390
+ * (RT-1610, RT-1707) and the axe results as JSON, light and dark. Reduced motion is on for every capture (the config), so
  * nothing that pulses is caught mid-frame.
  *
  * A capture never fails on what it shows. It fails only when the route does
@@ -175,6 +175,8 @@ for (const s of SCREENS) {
     // requires the listed ones). The user's stored choice is seeded before load, as the
     // top-bar switch stores it (src/theme/theme.ts); the shell re-applies the stored
     // choice on mount, so setting data-theme after load is reverted.
+    // RT-1707 (owner decision 2026-12-04): the same dark capture at 390 wide, with its own
+    // axe results, so a compact dark frame exists for G2 (Premium Living validation contract).
     test("dark (RT-1610)", async ({ page, t, appLocale }) => {
       const errors = watchErrors(page);
       const route = await prepare(page, s, "normal");
@@ -182,12 +184,20 @@ for (const s of SCREENS) {
         localStorage.setItem(`rt.theme.v1:user:${userId}`, "dark");
         localStorage.setItem("rt.theme.v1:last", "dark");
       }, context.user.id);
-      await page.setViewportSize({ width: 1280, height: HEIGHT });
-      await page.goto(route);
-      await expectRendered(page, t, errors, `${route} dark`);
-      await expect(page.locator("html"), `${route} dark`).toHaveAttribute("data-theme", "dark");
-      await shoot(page, `${base(s, appLocale)}__1280__dark`);
-      await saveAxe(page, `${base(s, appLocale)}__dark-axe.json`);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: HEIGHT });
+        await page.goto(route);
+        await expectRendered(page, t, errors, `${route} dark ${width}`);
+        await expect(page.locator("html"), `${route} dark ${width}`).toHaveAttribute(
+          "data-theme",
+          "dark",
+        );
+        await shoot(page, `${base(s, appLocale)}__${width}__dark`);
+        await saveAxe(
+          page,
+          `${base(s, appLocale)}__${width === 1280 ? "dark-axe" : `dark-${width}-axe`}.json`,
+        );
+      }
     });
   });
 }

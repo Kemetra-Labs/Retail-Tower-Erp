@@ -15,7 +15,7 @@
     "test": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:agent": "e2e run",
-    "lint": "biome check .",
+    "lint": "biome check . && node scripts/import-boundaries/check.ts",
     "code-health": "node scripts/code-health/check.ts",
     "code-health:update": "node scripts/code-health/check.ts --update",
     "format": "biome format --write .",

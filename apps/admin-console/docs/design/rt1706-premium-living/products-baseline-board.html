@@ -1,0 +1,1285 @@
+<!doctype html>
+<html lang="ar-EG" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RT-1706 Phase A — Premium Living Controlled Products Design Baseline (v0.4)</title>
+  <link rel="stylesheet" href="./products-baseline.css" />
+</head>
+<body class="lab-shell">
+  <header class="lab-bar" aria-label="Design baseline inspection controls">
+    <div class="lab-bar__top">
+      <div class="lab-bar__title">
+        <span>RT-1706 Phase A · Controlled Products Design Baseline (v0.4 Refinement)</span>
+        <span class="lab-pill">NON-PRODUCTION DESIGN EVIDENCE</span>
+        <span class="lab-pill">Same Fixture Dataset · Offline Verified</span>
+      </div>
+      <div class="lab-presets" role="group" aria-label="Quick review presets">
+        <span class="lab-group__label">Presets:</span>
+        <button type="button" class="lab-preset-btn is-active" data-preset="ar_light_1440">AR Light 1440</button>
+        <button type="button" class="lab-preset-btn" data-preset="ar_dark_1440">AR Dark 1440</button>
+        <button type="button" class="lab-preset-btn" data-preset="en_ltr_1440">EN LTR 1440</button>
+        <button type="button" class="lab-preset-btn" data-preset="split_1280">1280 Split</button>
+        <button type="button" class="lab-preset-btn" data-preset="mobile_sheet_390">390 Mobile Sheet</button>
+        <button type="button" class="lab-preset-btn" data-preset="store_override">Store Override</button>
+        <button type="button" class="lab-preset-btn" data-preset="conflict_409">409 Conflict</button>
+        <button type="button" class="lab-preset-btn" data-preset="filtered_empty">Filtered Empty</button>
+        <button type="button" class="lab-preset-btn" data-preset="matrix">4-Up Matrix</button>
+      </div>
+      <div class="lab-bar__controls">
+        <div class="lab-group">
+          <span class="lab-group__label">Locale / Dir</span>
+          <button type="button" class="lab-btn" data-ctl="locale" data-val="ar" aria-pressed="true">العربية RTL</button>
+          <button type="button" class="lab-btn" data-ctl="locale" data-val="en" aria-pressed="false">English LTR</button>
+        </div>
+        <div class="lab-group">
+          <span class="lab-group__label">Theme</span>
+          <button type="button" class="lab-btn" data-ctl="theme" data-val="light" aria-pressed="true">Light</button>
+          <button type="button" class="lab-btn" data-ctl="theme" data-val="dark" aria-pressed="false">Dark</button>
+        </div>
+        <div class="lab-group">
+          <span class="lab-group__label">Viewport</span>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="1440" aria-pressed="true">1440</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="1280" aria-pressed="false">1280</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="1024" aria-pressed="false">1024</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="768" aria-pressed="false">768</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="390" aria-pressed="false">390</button>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-state">State</label>
+          <select id="ctl-state" class="lab-select">
+            <option value="ready">Ready + Inspector</option>
+            <option value="override">Store override drawer</option>
+            <option value="conflict">Conflict (409 stale_write)</option>
+            <option value="busy">Busy (GatedButton in-flight)</option>
+            <option value="disabled">Disabled / Retired item</option>
+            <option value="unknown">Unknown server code (UX-02)</option>
+            <option value="loading">Loading skeleton</option>
+            <option value="partial">Partial + Continuation error</option>
+            <option value="filtered-empty">Filtered empty</option>
+            <option value="empty">Empty catalog</option>
+            <option value="stale">Stale store scope (404)</option>
+            <option value="error">Read error (500 + req_id)</option>
+            <option value="no-access">No access (non-disclosing)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-role">Role</label>
+          <select id="ctl-role" class="lab-select">
+            <option value="owner">owner</option>
+            <option value="tenant_admin">tenant_admin</option>
+            <option value="store_manager">store_manager (D10)</option>
+            <option value="store_staff">store_staff (D10 read-only)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-scope">Scope</label>
+          <select id="ctl-scope" class="lab-select">
+            <option value="store">Store (متجر المعادي)</option>
+            <option value="all">All stores (كل المتاجر)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-font">Font (RT-994)</label>
+          <select id="ctl-font" class="lab-select">
+            <option value="plex">IBM Plex Sans Arabic (Candidate)</option>
+            <option value="readex">Readex Pro Display + Plex (RT-994)</option>
+            <option value="dubai">Dubai (Current Shipped)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <button type="button" class="lab-btn" id="ctl-layers" aria-pressed="false">Layer Tags: OFF</button>
+          <button type="button" class="lab-btn" id="ctl-thumbs" aria-pressed="false">CONCEPT Image Slot: OFF</button>
+          <button type="button" class="lab-btn" id="ctl-motion" aria-pressed="false">Reduced Motion</button>
+          <button type="button" class="lab-btn" id="ctl-matrix" aria-pressed="false">4-Up Matrix</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="lab-stage" id="lab-stage">
+    <div class="viewport-frame" id="viewport-frame" data-width="1440"></div>
+    <div class="lab-matrix" id="lab-matrix" hidden></div>
+
+    <section class="lab-notes" aria-label="Controlled baseline design annotations">
+      <h2>Design &amp; Contract Annotations (RT-1706 Phase A · v0.4 Refinement)</h2>
+      <div class="lab-notes-grid">
+        <article class="lab-note-item">
+          <h3>1. Distilled Action Hierarchy</h3>
+          <p>Clean topbar scope group and quiet borderless actions reduce outlined button noise. Each row carries a single lightweight Inspect trigger, while the inspector promotes one primary action and keeps secondary deep links inline.</p>
+        </article>
+        <article class="lab-note-item">
+          <h3>2. Readable Table Density (1440 &amp; 1280)</h3>
+          <p>5 prioritized columns (Product, Category &amp; Brand, Price, Status &amp; Availability, Inspect) stay visible at 1280px alongside the inspector with 2-line product wrapping and single status badges.</p>
+        </article>
+        <article class="lab-note-item">
+          <h3>3. Collapsible &amp; Responsive Inspector</h3>
+          <p>Desktop inspector genuinely collapses/re-opens cleanly. At 1024px and 768px it opens as a slide-over drawer; at 390px it opens as a top-aligned sheet over a dismissible scrim without scrolling past the list.</p>
+        </article>
+        <article class="lab-note-item">
+          <h3>4. Store Override &amp; Contract Parity</h3>
+          <p>Store Override preserves the actually inspected product (never hardcoded), adds a two-step RetireOverride confirmation, localizes tax/tracking labels, and honors real filter counts across Ready and Filtered Empty states.</p>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <script src="./products-fixtures.js"></script>
+  <script>
+    (function () {
+      const F = window.RT1706_FIXTURES;
+      const state = {
+        locale: "ar",
+        theme: "light",
+        width: "1440",
+        uiState: "ready",
+        role: "owner",
+        scope: "store",
+        font: "plex",
+        layers: false,
+        thumbs: false,
+        reducedMotion: false,
+        matrix: false,
+        selectedId: F.products[0].productId,
+        inspectorOpen: true,
+        extraFiltersOpen: false,
+        retireConfirming: false,
+        draftFilters: { q: "", status: "any", categoryId: "", brandId: "" },
+        appliedFilters: { q: "", status: "any", categoryId: "", brandId: "" },
+        overrideDraft: { availability: "inherit", taxCategory: "" },
+        // Preview-only record of confirmed RetireOverride clicks; the shared fixture is never mutated.
+        removedOverrides: {},
+      };
+
+      const ICONS = {
+        tower: '<svg class="pl-brand__mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.4 8 9 4.8-1.6 8-4.5 8-9V6l-8-3Z"/><path d="M12 7.5v9"/><path d="M8.5 12h7"/></svg>',
+        home: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9.5 10 3l7 6.5V17a1 1 0 0 1-1 1h-4v-5H8v5H4a1 1 0 0 1-1-1V9.5Z"/></svg>',
+        sales: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 8h14"/><path d="M7 12h3"/></svg>',
+        box: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6L10 2.5Z"/><path d="M3.5 6 10 9.5 16.5 6"/><path d="M10 9.5v8"/></svg>',
+        layers: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m10 3 7 3.5-7 3.5-7-3.5L10 3Z"/><path d="m3 10 7 3.5L17 10"/><path d="m3 13.5 7 3.5 7-3.5"/></svg>',
+        chart: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 16V10"/><path d="M10 16V4"/><path d="M16 16V7"/></svg>',
+        ledger: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 7h6M7 10.5h6M7 14h4"/></svg>',
+        settings: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>',
+        leaf: '<svg viewBox="0 0 200 120" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M180 10C120 15 80 55 55 110"/><path d="M118 42c-22-4-40 6-46 26 20 3 38-6 46-26Z"/><path d="M148 22c-16-14-38-12-50 4 15 13 36 12 50-4Z"/><path d="M90 74c-20-6-40 2-48 20 19 6 38-1 48-20Z"/></svg>',
+        packConcept: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/><path d="M8 14h5"/></svg>',
+      };
+
+      function esc(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      // Every value read back from the DOM (button data-*, select/radio values, filter inputs)
+      // is normalised against a constant allowlist before it enters `state`. The returned
+      // value is the allowlist member, never the DOM string, so DOM text cannot reach the
+      // innerHTML templates below except free-text `q`, which is always passed through esc().
+      const ALLOWED = {
+        locale: ["ar", "en"],
+        theme: ["light", "dark"],
+        width: ["1440", "1280", "1024", "768", "390"],
+        font: ["plex", "readex", "dubai"],
+        role: ["owner", "tenant_admin", "store_manager", "store_staff"],
+        scope: ["store", "all"],
+        uiState: [
+          "ready", "override", "conflict", "busy", "disabled", "unknown", "loading",
+          "partial", "filtered-empty", "empty", "stale", "error", "no-access",
+        ],
+        status: ["any", "active", "inactive", "retired"],
+        availability: ["inherit", "available", "unavailable"],
+        taxCategory: ["", "standard", "zero_rated", "exempt"],
+        ctl: ["locale", "theme", "width"],
+        filterKey: ["q", "status", "categoryId", "brandId"],
+      };
+
+      function allow(kind, val, fallback) {
+        const i = ALLOWED[kind].indexOf(String(val));
+        return i === -1 ? fallback : ALLOWED[kind][i];
+      }
+
+      function allowFrom(list, val, fallback) {
+        const i = list.indexOf(String(val));
+        return i === -1 ? fallback : list[i];
+      }
+
+      function renderBadge(kind, text) {
+        return `<span class="pl-badge pl-badge--${kind}"><span class="pl-badge__dot" aria-hidden="true"></span>${esc(text)}</span>`;
+      }
+
+      function layerTag(kind, text) {
+        if (!state.layers) return "";
+        return `<span class="pl-layer-tag pl-layer-tag--${kind}">${esc(text)}</span>`;
+      }
+
+      // A removed override falls back to the tenant default for availability; price is untouched
+      // (price is locked in this drawer).
+      function withLocal(p, removed) {
+        if (!p || !removed || !removed[p.productId]) return p;
+        return { ...p, storeView: { ...p.storeView, hasOverride: false, effectiveActive: p.status === "active" } };
+      }
+
+      function allProducts() {
+        return F.products.map((p) => withLocal(p, state.removedOverrides));
+      }
+
+      function visibleProducts(s) {
+        if (s.uiState === "empty") return [];
+        return filterProducts(allProducts(), s.appliedFilters);
+      }
+
+      function canOverrideRole(role) {
+        return role === "owner" || role === "tenant_admin" || role === "store_manager";
+      }
+
+      // The in-flight lock exists only where the editable override (and its Save) is rendered.
+      function busyLocked(s) {
+        return s.uiState === "busy" && canOverrideRole(s.role) && s.scope === "store";
+      }
+
+      function resolveSelected() {
+        const v = visibleProducts(state);
+        return v.find((p) => p.productId === state.selectedId) || v[0] || null;
+      }
+
+      function pickOverrideTarget() {
+        const v = visibleProducts(state);
+        const all = allProducts();
+        const cur = v.find((p) => p.productId === state.selectedId) || v[0]
+          || all.find((p) => p.productId === state.selectedId) || all[0];
+        if (cur.status !== "retired") return cur;
+        return v.find((p) => p.productId === all[1].productId) || v.find((p) => p.status !== "retired") || all[1];
+      }
+
+      // Keep the selection inside the filtered list; close an override drawer whose product left it.
+      function reconcileSelection() {
+        const v = visibleProducts(state);
+        if (!v.length || v.some((p) => p.productId === state.selectedId)) return;
+        state.selectedId = v[0].productId;
+        if (state.uiState === "override" || state.uiState === "conflict") {
+          state.uiState = "ready";
+          state.retireConfirming = false;
+        }
+      }
+
+      function syncOverrideDraft(item, forceUnavailable) {
+        if (!item) return;
+        const avail = forceUnavailable
+          ? "unavailable"
+          : !item.storeView.hasOverride
+            ? "inherit"
+            : item.storeView.effectiveActive
+              ? "available"
+              : "unavailable";
+        state.overrideDraft = {
+          availability: avail,
+          taxCategory: "",
+        };
+        state.retireConfirming = false;
+      }
+
+      function filterProducts(items, filters) {
+        const q = (filters.q || "").trim().toLowerCase();
+        return items.filter((p) => {
+          if (filters.status && filters.status !== "any" && p.status !== filters.status) return false;
+          if (filters.categoryId && p.categoryId !== filters.categoryId) return false;
+          if (filters.brandId && p.brandId !== filters.brandId) return false;
+          if (q) {
+            const hay = `${p.nameAr} ${p.nameEn} ${p.primarySku} ${p.primaryBarcode}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderAppInstance(opts, ns) {
+        const {
+          locale, theme, width, uiState, role, scope, font, thumbs, reducedMotion,
+          selectedId, inspectorOpen, extraFiltersOpen, retireConfirming,
+          draftFilters, appliedFilters, overrideDraft,
+        } = opts;
+        const c = F.copy[locale];
+        const dir = locale === "ar" ? "rtl" : "ltr";
+        const lang = locale === "ar" ? "ar-EG" : "en";
+        const tenantName = locale === "ar" ? F.tenant.ar : F.tenant.en;
+        const storeName = scope === "store" ? (locale === "ar" ? F.store.ar : F.store.en) : c.allStores;
+        const isCompactNav = width === "768" || width === "390";
+        const isOverlayViewport = width === "1024" || width === "768" || width === "390";
+        const isOverrideMode = uiState === "override" || uiState === "conflict" || uiState === "busy";
+        const canSystem = role === "owner" || role === "tenant_admin";
+        const canImport = role === "owner" || role === "tenant_admin";
+        const canEditCatalog = role === "owner" || role === "tenant_admin";
+        const canOverride = role === "owner" || role === "tenant_admin" || role === "store_manager";
+
+        const allItems = F.products.map((p, idx) => ({
+          ...withLocal(p, opts.removedOverrides),
+          thumbClass: `pl-thumb--t${idx % 5}`,
+          forceUnknown: uiState === "unknown" && idx === 1,
+        }));
+
+        const visibleItems = uiState === "empty" ? [] : filterProducts(allItems, appliedFilters);
+        const visibleById = (id) => visibleItems.find((p) => p.productId === id);
+        const rawSelected = visibleById(selectedId) || visibleItems[0] || null;
+        let effectiveSelected = rawSelected;
+        if (uiState === "disabled") {
+          effectiveSelected = visibleById(allItems[4].productId) || rawSelected;
+        } else if (isOverrideMode && rawSelected && rawSelected.status === "retired") {
+          effectiveSelected = visibleById(allItems[1].productId)
+            || visibleItems.find((p) => p.status !== "retired") || rawSelected;
+        }
+        const ovLocked = busyLocked({ uiState, role, scope });
+
+        const listBlocksInspector = ["loading", "empty", "filtered-empty", "stale", "error", "no-access"].includes(uiState) || visibleItems.length === 0;
+        const showInspector = !listBlocksInspector && inspectorOpen;
+        const isOverlayActive = showInspector && isOverlayViewport;
+
+        // D10/D10a (origin/main nav-model.ts): only Accounting is hidden for store roles. Settings keeps
+        // /stores and /operators for every role and /devices (till management) for store_manager.
+        const navItems = [
+          { group: c.navGroups.operations, id: "home", label: c.nav.home, icon: ICONS.home, show: true },
+          { group: c.navGroups.operations, id: "sales", label: c.nav.sales, icon: ICONS.sales, show: true },
+          { group: c.navGroups.catalog, id: "products", label: c.nav.products, icon: ICONS.box, active: true, show: true },
+          { group: c.navGroups.catalog, id: "inventory", label: c.nav.inventory, icon: ICONS.layers, show: true },
+          { group: c.navGroups.catalog, id: "reports", label: c.nav.reports, icon: ICONS.chart, show: true },
+          { group: c.navGroups.system, id: "accounting", label: c.nav.accounting, icon: ICONS.ledger, show: canSystem },
+          { group: c.navGroups.system, id: "settings", label: c.nav.settings, icon: ICONS.settings, show: true },
+        ].filter((n) => n.show);
+
+        let lastGroup = "";
+        const navHtml = navItems
+          .map((n) => {
+            const gHtml = n.group !== lastGroup ? `<div class="pl-nav__group-label">${esc(n.group)}</div>` : "";
+            lastGroup = n.group;
+            return `${gHtml}<a href="#nav-${esc(n.id)}" class="pl-nav__item ${n.active ? "is-active" : ""}" ${n.active ? 'aria-current="page"' : ""}>${n.icon}<span>${esc(n.label)}</span></a>`;
+          })
+          .join("");
+
+        function priceOf(p) {
+          return scope === "store" ? p.storeView.effectivePrice : p.defaultPrice;
+        }
+
+        function localizedTax(code) {
+          return (c.tax && c.tax[code]) || code;
+        }
+
+        function localizedTracking(code) {
+          return (c.tracking && c.tracking[code]) || code;
+        }
+
+        function statusCell(p) {
+          if (p.forceUnknown) {
+            return `<span class="pl-badge pl-badge--unknown">${esc(c.status.unknown)}</span>`;
+          }
+          if (scope !== "store") {
+            const stKind = p.status === "active" ? "success" : p.status === "retired" ? "danger" : "neutral";
+            return renderBadge(stKind, c.status[p.status]);
+          }
+          let primaryPill = "";
+          if (p.status === "retired") {
+            primaryPill = renderBadge("danger", c.status.retired);
+          } else if (p.status === "inactive") {
+            primaryPill = renderBadge("neutral", c.status.inactive);
+          } else if (p.storeView.effectiveActive) {
+            primaryPill = renderBadge("success", c.avail.yes);
+          } else {
+            primaryPill = renderBadge("warning", c.avail.no);
+          }
+          const overrideNote = p.storeView.hasOverride ? `<span class="pl-override-note">${esc(c.avail.override)}</span>` : "";
+          return `<div>${primaryPill}${overrideNote}</div>`;
+        }
+
+        let mainContent = "";
+        if (uiState === "no-access") {
+          mainContent = `
+            <section class="pl-work-surface">
+              <div class="pl-state-box">
+                <h2>${esc(c.states.noAccessTitle)}</h2>
+                <p>${esc(c.states.noAccessBody)}</p>
+                ${layerTag("shipped", c.layerTags.shipped)}
+              </div>
+            </section>`;
+        } else if (uiState === "error") {
+          mainContent = `
+            <section class="pl-work-surface">
+              <div class="pl-banner pl-banner--danger" role="alert">
+                <div class="pl-banner__title">${esc(c.states.errorTitle)} ${layerTag("shipped", c.layerTags.shipped)}</div>
+                <p style="margin:0">${esc(c.states.errorBody)}</p>
+                <div class="pl-banner__ref">${esc(c.refLabel)} <bdi dir="ltr">req_019391f4_500e</bdi></div>
+                <div><button type="button" class="pl-btn pl-btn--secondary" data-reset-ready="1">${esc(c.states.retry)}</button></div>
+              </div>
+            </section>`;
+        } else if (uiState === "stale") {
+          mainContent = `
+            <section class="pl-work-surface">
+              <div class="pl-banner pl-banner--warning" role="status">
+                <div class="pl-banner__title">${esc(locale === "ar" ? F.store.ar : F.store.en)} ${layerTag("shipped", c.layerTags.shipped)}</div>
+                <p style="margin:0">${esc(c.states.staleBanner)}</p>
+                <div><button type="button" class="pl-btn pl-btn--secondary" data-reset-ready="1">${esc(c.states.refreshScope)}</button></div>
+              </div>
+            </section>`;
+        } else {
+          const idQ = `${ns}_cf_q`;
+          const idStatus = `${ns}_cf_status`;
+          const idCat = `${ns}_cf_cat`;
+          const idBrand = `${ns}_cf_brand`;
+          const extraFilterHtml = `
+            <div class="pl-field">
+              <label class="pl-field__label" for="${idCat}">${esc(c.filterCategoryLabel)}</label>
+              <select id="${idCat}" class="pl-select" data-filter-input="categoryId">
+                <option value="">${esc(c.allCategories)}</option>
+                ${F.categories.map((cat) => `<option value="${esc(cat.id)}" ${draftFilters.categoryId === cat.id ? "selected" : ""}>${esc(locale === "ar" ? cat.ar : cat.en)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="pl-field">
+              <label class="pl-field__label" for="${idBrand}">${esc(c.filterBrandLabel)}</label>
+              <select id="${idBrand}" class="pl-select" data-filter-input="brandId">
+                <option value="">${esc(c.allBrands)}</option>
+                ${F.brands.map((br) => `<option value="${esc(br.id)}" ${draftFilters.brandId === br.id ? "selected" : ""}>${esc(br.name)}</option>`).join("")}
+              </select>
+            </div>`;
+
+          const activeChips = [];
+          const activeSummaryParts = [];
+          if (appliedFilters.q.trim()) {
+            const val = appliedFilters.q.trim();
+            activeChips.push(`<span class="pl-chip">${esc(c.filterChipQuery)}: <bdi dir="auto">${esc(val)}</bdi> <button type="button" class="pl-chip__remove" data-clear-chip="q" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipQuery))}">×</button></span>`);
+            activeSummaryParts.push(`${esc(c.filterChipQuery)}: <bdi dir="auto">${esc(val)}</bdi>`);
+          }
+          if (appliedFilters.status !== "any") {
+            const val = c.status[appliedFilters.status];
+            activeChips.push(`<span class="pl-chip">${esc(c.filterChipStatus)}: ${esc(val)} <button type="button" class="pl-chip__remove" data-clear-chip="status" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipStatus))}">×</button></span>`);
+            activeSummaryParts.push(`${esc(c.filterChipStatus)}: ${esc(val)}`);
+          }
+          if (appliedFilters.categoryId) {
+            const cat = F.categories.find((x) => x.id === appliedFilters.categoryId);
+            if (cat) {
+              const val = locale === "ar" ? cat.ar : cat.en;
+              activeChips.push(`<span class="pl-chip">${esc(c.filterChipCategory)}: ${esc(val)} <button type="button" class="pl-chip__remove" data-clear-chip="categoryId" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipCategory))}">×</button></span>`);
+              activeSummaryParts.push(`${esc(c.filterChipCategory)}: ${esc(val)}`);
+            }
+          }
+          if (appliedFilters.brandId) {
+            const br = F.brands.find((x) => x.id === appliedFilters.brandId);
+            if (br) {
+              activeChips.push(`<span class="pl-chip">${esc(c.filterChipBrand)}: <bdi dir="ltr">${esc(br.name)}</bdi> <button type="button" class="pl-chip__remove" data-clear-chip="brandId" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipBrand))}">×</button></span>`);
+              activeSummaryParts.push(`${esc(c.filterChipBrand)}: <bdi dir="ltr">${esc(br.name)}</bdi>`);
+            }
+          }
+
+          const hasAppliedFilters = activeChips.length > 0;
+          const loadedLabel = c.loadedCountTemplate.replace("{n}", String(visibleItems.length));
+
+          const filterBarHtml = `
+            <div class="pl-filter-bar">
+              <div class="pl-filter-row">
+                <div class="pl-field pl-field--grow">
+                  <label class="pl-field__label" for="${idQ}">${esc(c.filterQueryLabel)}</label>
+                  <input id="${idQ}" type="text" class="pl-input" dir="auto" data-filter-input="q" value="${esc(draftFilters.q)}" placeholder="${esc(c.filterQueryPlaceholder)}" />
+                </div>
+                <div class="pl-field">
+                  <label class="pl-field__label" for="${idStatus}">${esc(c.filterStatusLabel)}</label>
+                  <select id="${idStatus}" class="pl-select" data-filter-input="status">
+                    <option value="any" ${draftFilters.status === "any" ? "selected" : ""}>${esc(c.anyStatus)}</option>
+                    <option value="active" ${draftFilters.status === "active" ? "selected" : ""}>${esc(c.status.active)}</option>
+                    <option value="inactive" ${draftFilters.status === "inactive" ? "selected" : ""}>${esc(c.status.inactive)}</option>
+                    <option value="retired" ${draftFilters.status === "retired" ? "selected" : ""}>${esc(c.status.retired)}</option>
+                  </select>
+                </div>
+                ${!isOverlayViewport ? extraFilterHtml : ""}
+                <button type="button" class="pl-btn pl-btn--secondary" data-apply-filters="1">${esc(c.applyBtn)}</button>
+                ${isOverlayViewport ? `<button type="button" class="pl-btn pl-btn--ghost" data-toggle-extra-filters="1" aria-expanded="${extraFiltersOpen}">${esc(extraFiltersOpen ? c.extraFiltersHide : c.extraFilters)}</button>` : ""}
+                ${hasAppliedFilters ? `<button type="button" class="pl-btn pl-btn--ghost" data-clear-filters="1">${esc(c.clearBtn)}</button>` : ""}
+              </div>
+              ${isOverlayViewport && extraFiltersOpen ? `<div class="pl-extra-filters">${extraFilterHtml}</div>` : ""}
+              ${uiState === "partial" ? `<div class="pl-banner pl-banner--info" role="status">${esc(c.states.partialLookupNote)}</div>` : ""}
+              ${uiState !== "empty" && uiState !== "loading" ? `
+                <div class="pl-chips-row">
+                  <div class="pl-chips">
+                    <span class="pl-chip">${esc(c.scopeLabel)}: <bdi dir="auto">${esc(storeName)}</bdi></span>
+                    ${activeChips.join("")}
+                    ${layerTag("shipped", c.layerTags.shipped)}
+                  </div>
+                  <span class="pl-loaded-count" style="font-size:0.8125rem;color:var(--pl-muted)">${esc(loadedLabel)} · ${esc(c.serverOrderNote)}</span>
+                </div>` : ""}
+            </div>`;
+
+          let bodyHtml = "";
+          if (uiState === "loading") {
+            bodyHtml = `<div aria-busy="true" aria-label="${esc(c.states.loading)}">
+              ${[1, 2, 3, 4].map(() => `<div class="pl-skel-row"><div class="pl-skel-bar"></div><div class="pl-skel-bar"></div>${width !== "390" ? '<div class="pl-skel-bar"></div><div class="pl-skel-bar"></div><div class="pl-skel-bar"></div>' : ""}</div>`).join("")}
+              <div class="pl-pager"><span>${esc(c.states.loading)}</span></div>
+            </div>`;
+          } else if (uiState === "empty") {
+            bodyHtml = `<div class="pl-state-box"><h2>${esc(c.states.emptyTitle)}</h2><p>${esc(c.states.emptyBody)}</p>${canImport ? `<button type="button" class="pl-btn pl-btn--primary">${esc(c.importBtn)}</button>` : ""}</div>`;
+          } else if (uiState === "filtered-empty" || visibleItems.length === 0) {
+            const summaryLine = activeSummaryParts.length
+              ? `<p><strong>${esc(c.states.filteredEmptySummaryPrefix)}</strong> ${activeSummaryParts.join(" · ")}</p>`
+              : "";
+            bodyHtml = `<div class="pl-state-box"><h2>${esc(c.states.filteredEmptyTitle)}</h2>${summaryLine}<p>${esc(c.states.filteredEmptyBody)}</p><button type="button" class="pl-btn pl-btn--secondary" data-clear-filters="1">${esc(c.clearBtn)}</button></div>`;
+          } else {
+            const rowsHtml = width === "390"
+              ? `<div class="pl-compact-list">${visibleItems.map((p) => {
+                  const isSel = showInspector && p.productId === effectiveSelected.productId;
+                  const pName = locale === "ar" ? p.nameAr : p.nameEn;
+                  return `<article class="pl-compact-row ${isSel ? "is-selected" : ""}">
+                    <div class="pl-compact-row__top">
+                      <div class="pl-item-cell">
+                        <span class="pl-thumb ${p.thumbClass}" aria-hidden="true">${thumbs ? ICONS.packConcept : esc(p.monogram)}</span>
+                        <div class="pl-item-meta">
+                          <a href="#detail-${esc(p.primarySku)}" class="pl-item-link">${esc(pName)}</a>
+                          <span class="pl-subcode"><bdi dir="ltr">${esc(p.primarySku)}</bdi> · <bdi dir="ltr">${esc(p.primaryBarcode)}</bdi></span>
+                        </div>
+                      </div>
+                      <span class="num-ltr pl-compact-price">${esc(priceOf(p))} EGP</span>
+                    </div>
+                    <div class="pl-compact-row__meta">
+                      ${statusCell(p)}
+                      <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}" ${ovLocked ? "disabled" : ""}>${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
+                    </div>
+                  </article>`;
+                }).join("")}</div>`
+              : `<div class="pl-table-wrap"><table class="pl-table">
+                  <thead>
+                    <tr>
+                      <th>${esc(c.colItem)} ${layerTag("proposed", c.layerTags.proposed)}</th>
+                      ${width !== "1024" ? `<th>${esc(c.colCatBrand)}</th>` : ""}
+                      <th class="is-num">${esc(scope === "store" ? c.colPriceStore : c.colPriceTenant)}</th>
+                      <th>${esc(c.colStatus)}</th>
+                      <th>${esc(c.colAction)}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${visibleItems.map((p) => {
+                      const isSel = showInspector && p.productId === effectiveSelected.productId;
+                      const pName = locale === "ar" ? p.nameAr : p.nameEn;
+                      const catName = locale === "ar" ? p.categoryAr : p.categoryEn;
+                      return `<tr class="${isSel ? "is-selected" : ""}">
+                        <td>
+                          <div class="pl-item-cell">
+                            <span class="pl-thumb ${p.thumbClass}" aria-hidden="true">${thumbs ? ICONS.packConcept : esc(p.monogram)}</span>
+                            <div class="pl-item-meta">
+                              <a href="#detail-${esc(p.primarySku)}" class="pl-item-link">${esc(pName)}</a>
+                              <span class="pl-subcode"><bdi dir="ltr">${esc(p.primarySku)}</bdi> · <bdi dir="ltr">${esc(p.primaryBarcode)}</bdi></span>
+                              ${width === "1024" ? `<span class="pl-subbrand">${esc(catName)} · <bdi dir="ltr">${esc(p.brandName)}</bdi></span>` : ""}
+                            </div>
+                          </div>
+                        </td>
+                        ${width !== "1024" ? `<td><div>${esc(catName)}</div><span class="pl-subbrand"><bdi dir="ltr">${esc(p.brandName)}</bdi></span></td>` : ""}
+                        <td class="is-num"><bdi dir="ltr">${esc(priceOf(p))} EGP</bdi></td>
+                        <td>${statusCell(p)}</td>
+                        <td>
+                          <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}" ${ovLocked ? "disabled" : ""}>${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
+                        </td>
+                      </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table></div>`;
+
+            const pagerHtml = uiState === "partial"
+              ? `<div class="pl-pager">
+                  <div class="pl-banner pl-banner--danger" style="width:100%" role="alert">
+                    <div class="pl-banner__title">${esc(c.states.partialBanner)}</div>
+                    <div><button type="button" class="pl-btn pl-btn--secondary">${esc(c.states.retryMore)}</button></div>
+                  </div>
+                </div>`
+              : `<div class="pl-pager">
+                  <span style="font-size:0.8125rem;color:var(--pl-muted)">${esc(loadedLabel)} ${layerTag("shipped", c.layerTags.shipped)}</span>
+                  <button type="button" class="pl-btn pl-btn--secondary">${esc(c.loadMore)}</button>
+                </div>`;
+
+            bodyHtml = rowsHtml + pagerHtml;
+          }
+
+          let inspectorHtml = "";
+          if (showInspector) {
+            const targetItem = effectiveSelected;
+            const tName = locale === "ar" ? targetItem.nameAr : targetItem.nameEn;
+            const inspectorRoleAttrs = isOverlayActive ? 'role="dialog" aria-modal="true"' : "";
+
+            if (isOverrideMode) {
+              if (!canOverride || scope !== "store") {
+                inspectorHtml = `
+                  <aside class="pl-inspector" tabindex="-1" ${inspectorRoleAttrs} aria-label="${esc(c.overrideHeading)}">
+                    <div class="pl-inspector__head">
+                      <h2 class="pl-inspector__title">${esc(c.overrideHeading)}</h2>
+                      <button type="button" class="pl-icon-btn" data-close-inspector="1" aria-label="${esc(c.closeInspector)}">×</button>
+                    </div>
+                    <div class="pl-banner pl-banner--info" role="status">${esc(c.overrideScopeGuard)}</div>
+                  </aside>`;
+              } else {
+                const taxSelectId = `${ns}_ov_tax`;
+                const ovBusy = uiState === "busy";
+                const ovConflict = uiState === "conflict";
+                inspectorHtml = `
+                  <aside class="pl-inspector" tabindex="-1" ${inspectorRoleAttrs} aria-label="${esc(c.overrideHeading)}" data-override-sku="${esc(targetItem.primarySku)}">
+                    <div class="pl-inspector__head">
+                      <div>
+                        <h2 class="pl-inspector__title">${esc(c.overrideHeading)}</h2>
+                        <div class="pl-layer-strip" style="margin-block-start:4px">${layerTag("shipped", c.layerTags.shipped)}</div>
+                        <div style="font-size:0.8125rem;color:var(--pl-muted);margin-block-start:4px"><bdi dir="auto">${esc(tName)}</bdi> (<bdi dir="ltr">${esc(targetItem.primarySku)}</bdi>) · <bdi dir="auto">${esc(storeName)}</bdi></div>
+                      </div>
+                      <button type="button" class="pl-icon-btn" data-close-inspector="1" ${ovBusy ? "disabled" : ""} aria-label="${esc(c.closeInspector)}">×</button>
+                    </div>
+                    ${ovConflict ? `
+                      <div class="pl-banner pl-banner--warning" role="alert">
+                        <div class="pl-banner__title">${esc(c.conflictTitle)}</div>
+                        <p style="margin:0;font-size:0.8125rem">${esc(c.conflictBody)}</p>
+                        <div class="pl-banner__ref">${esc(c.refLabel)} <bdi dir="ltr">req_019391f4_9c2a</bdi></div>
+                        <div><button type="button" class="pl-btn pl-btn--secondary" data-reload-override="1">${esc(c.reloadDataBtn)}</button></div>
+                      </div>` : ""}
+                    <p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.overrideTenantHintPrefix)} <strong>${esc(c.status[targetItem.status])}</strong></p>
+                    <div class="pl-radio-list" role="radiogroup" aria-label="${esc(c.overrideHeading)}">
+                      ${c.overrideOptions.map((opt) => {
+                        const checked = overrideDraft.availability === opt.val;
+                        return `<label class="pl-radio-card ${checked ? "is-checked" : ""}">
+                          <input type="radio" name="${ns}_ov_${esc(locale)}" value="${esc(opt.val)}" data-ov-radio="${esc(opt.val)}" ${checked ? "checked" : ""} ${ovBusy ? "disabled" : ""} />
+                          <span>
+                            <strong style="display:block;font-size:0.875rem">${esc(opt.title)}</strong>
+                            <span style="font-size:0.8125rem;color:var(--pl-muted)">${esc(opt.desc)}</span>
+                          </span>
+                        </label>`;
+                      }).join("")}
+                    </div>
+                    ${canEditCatalog ? `
+                      <div class="pl-field">
+                        <label class="pl-field__label" for="${taxSelectId}">${esc(c.overrideTaxLabel)}</label>
+                        <select id="${taxSelectId}" class="pl-select" data-ov-tax="1" ${ovBusy ? "disabled" : ""}>
+                          <option value="" ${overrideDraft.taxCategory === "" ? "selected" : ""}>${esc(c.taxOptionFollowTenant)} (${esc(localizedTax(targetItem.taxCategory))})</option>
+                          <option value="standard" ${overrideDraft.taxCategory === "standard" ? "selected" : ""}>${esc(localizedTax("standard"))}</option>
+                          <option value="zero_rated" ${overrideDraft.taxCategory === "zero_rated" ? "selected" : ""}>${esc(localizedTax("zero_rated"))}</option>
+                          <option value="exempt" ${overrideDraft.taxCategory === "exempt" ? "selected" : ""}>${esc(localizedTax("exempt"))}</option>
+                        </select>
+                        <span style="font-size:0.8125rem;color:var(--pl-muted)">${esc(c.overrideTaxHint)} ${esc(localizedTax(targetItem.taxCategory))}</span>
+                      </div>` : `
+                      <p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.taxReadOnlyStaff)} <strong>${esc(localizedTax(targetItem.taxCategory))}</strong></p>`}
+                    <p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.overridePriceLock)}</p>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <button type="button" class="pl-btn ${ovConflict ? "pl-btn--secondary" : "pl-btn--primary"}" ${ovBusy ? 'disabled aria-busy="true"' : ""}>${esc(ovBusy ? c.savingBusyBtn : c.saveOverrideBtn)}</button>
+                      <button type="button" class="pl-btn pl-btn--ghost" data-cancel-override="1" ${ovBusy ? "disabled" : ""}>${esc(c.cancelBtn)}</button>
+                    </div>
+                    ${targetItem.storeView.hasOverride && !ovConflict && (canEditCatalog || (canOverride && !overrideDraft.taxCategory)) ? `
+                      <div class="pl-retire-zone">
+                        ${!retireConfirming ? `
+                          <button type="button" class="pl-btn pl-btn--secondary" data-retire-start="1" ${ovBusy ? "disabled" : ""}>${esc(c.overrideRetireBtn)}</button>
+                        ` : `
+                          <div class="pl-retire-confirm-box" role="alert">
+                            <span style="font-size:0.8125rem;font-weight:600">${esc(c.overrideRetireConfirm)}</span>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                              <button type="button" class="pl-btn pl-btn--secondary" data-retire-cancel="1">${esc(c.cancelBtn)}</button>
+                              <button type="button" class="pl-btn pl-btn--danger" data-retire-confirm="1">${esc(c.overrideRetireConfirmYes)}</button>
+                            </div>
+                          </div>
+                        `}
+                      </div>` : ""}
+                  </aside>`;
+              }
+            } else {
+              const isRetired = targetItem.status === "retired";
+              inspectorHtml = `
+                <aside class="pl-inspector" tabindex="-1" ${inspectorRoleAttrs} aria-label="${esc(c.inspectorTitle)}">
+                  <div class="pl-inspector__head">
+                    <div>
+                      <h2 class="pl-inspector__title">${esc(c.inspectorTitle)}</h2>
+                      <div class="pl-layer-strip" style="margin-block-start:4px">${layerTag("proposed", c.layerTags.proposed)}</div>
+                      <div class="pl-subcode" style="margin-block-start:4px"><bdi dir="ltr">${esc(targetItem.primarySku)}</bdi> · <bdi dir="ltr">${esc(targetItem.primaryBarcode)}</bdi></div>
+                    </div>
+                    <button type="button" class="pl-icon-btn" data-close-inspector="1" aria-label="${esc(c.closeInspector)}">×</button>
+                  </div>
+                  <div class="pl-inspector__identity">
+                    <span class="pl-thumb ${targetItem.thumbClass}" style="width:44px;height:44px;font-size:1rem" aria-hidden="true">${thumbs ? ICONS.packConcept : esc(targetItem.monogram)}</span>
+                    <div style="min-width:0">
+                      <strong style="display:block">${esc(tName)}</strong>
+                      <div style="margin-block-start:4px">${statusCell(targetItem)}</div>
+                      ${thumbs ? `<div class="pl-layer-strip" style="margin-block-start:4px">${layerTag("unverified", c.layerTags.unverified)}</div>` : ""}
+                    </div>
+                  </div>
+                  <div class="pl-kv-group-title">${esc(c.groupPricing)}</div>
+                  <div class="pl-price-strip">
+                    ${scope === "store" ? `
+                      <div class="pl-price-cell">
+                        <span class="pl-price-cell__label">${esc(c.storePriceLabel)}</span>
+                        <span class="pl-price-cell__val num-ltr">${esc(targetItem.storeView.effectivePrice)} EGP</span>
+                      </div>` : ""}
+                    <div class="pl-price-cell">
+                      <span class="pl-price-cell__label">${esc(c.basePriceLabel)}</span>
+                      <span class="pl-price-cell__val num-ltr">${esc(targetItem.defaultPrice)} EGP</span>
+                    </div>
+                  </div>
+                  <dl class="pl-kv-list">
+                    <div class="pl-kv-row"><dt>${esc(c.scopeLabel)}</dt><dd>${esc(storeName)}</dd></div>
+                  </dl>
+                  <div class="pl-kv-group-title">${esc(c.groupDetails)}</div>
+                  <dl class="pl-kv-list">
+                    <div class="pl-kv-row"><dt>${esc(c.colCategory)}</dt><dd>${esc(locale === "ar" ? targetItem.categoryAr : targetItem.categoryEn)}</dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.colBrand)}</dt><dd><bdi dir="ltr">${esc(targetItem.brandName)}</bdi></dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.taxLabel)}</dt><dd>${esc(localizedTax(targetItem.taxCategory))}</dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.trackingLabel)}</dt><dd>${esc(localizedTracking(targetItem.trackingMode))}</dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.updatedLabel)}</dt><dd style="font-variant-numeric:tabular-nums"><bdi dir="${locale === "ar" ? "rtl" : "ltr"}">${esc(locale === "ar" ? targetItem.updatedAtAr : targetItem.updatedAtEn)}</bdi></dd></div>
+                  </dl>
+                  ${isRetired ? `<div class="pl-banner pl-banner--info">${esc(c.retiredLockedNote)}</div>` : ""}
+                  ${role === "store_staff" && !isRetired ? `<p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.staffReadOnlyNote)}</p>` : ""}
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    ${canEditCatalog && !isRetired ? `<button type="button" class="pl-btn pl-btn--primary">${esc(c.editProductBtn)}</button>` : ""}
+                    ${canOverride && scope === "store" && !isRetired ? `<button type="button" class="pl-btn ${canEditCatalog ? "pl-btn--secondary" : "pl-btn--primary"}" data-open-override="1">${esc(c.overrideBtn)}</button>` : ""}
+                    <div class="pl-inline-links">
+                      <a href="#detail-${esc(targetItem.primarySku)}" class="pl-text-link">${esc(c.fullDetailBtn)}</a>
+                      <a href="#inventory-${esc(targetItem.primarySku)}" class="pl-text-link">${esc(c.viewStockBtn)}</a>
+                    </div>
+                  </div>
+                </aside>`;
+            }
+          }
+
+          mainContent = `
+            <div class="pl-split ${showInspector ? "" : "is-no-inspector"}">
+              <section class="pl-work-surface" aria-label="${esc(c.title)}">
+                ${filterBarHtml}
+                ${bodyHtml}
+              </section>
+              ${inspectorHtml}
+            </div>`;
+        }
+
+        return `
+          <div class="pl-app ${isCompactNav ? "is-compact-nav" : ""} ${isOverlayActive ? "is-overlay-inspector" : ""}"
+               lang="${lang}" dir="${dir}" data-ns="${esc(ns)}" data-theme="${theme}" data-font-mode="${font}"
+               data-compact="${width}" data-width="${width}" data-reduced-motion="${reducedMotion ? "true" : "false"}">
+            <button type="button" class="pl-drawer-backdrop" aria-label="${esc(c.closeMenuAria)}"></button>
+            <button type="button" class="pl-inspector-backdrop" data-close-inspector="1" ${ovLocked ? "disabled" : ""} aria-label="${esc(c.closeInspector)}"></button>
+            <aside class="pl-sidebar" aria-label="${esc(c.navAria)}">
+              <div>
+                <div class="pl-brand">
+                  ${ICONS.tower}
+                  <div>
+                    <div class="pl-brand__name">Retail Tower</div>
+                    <div class="pl-brand__sub">${esc(c.brandSub)}</div>
+                  </div>
+                </div>
+                <div class="pl-layer-strip" style="margin-block:8px">${layerTag("proposed", c.layerTags.proposed)}</div>
+                <nav class="pl-nav" aria-label="${esc(c.navAria)}">${navHtml}</nav>
+              </div>
+              <div class="pl-sidebar__foot">
+                <strong>${esc(c.roles[role])}</strong>
+                <span><bdi dir="auto">${esc(tenantName)}</bdi></span>
+                ${layerTag("shipped", c.layerTags.shipped)}
+              </div>
+              <div class="pl-sidebar__botanical">${ICONS.leaf}</div>
+            </aside>
+            <div class="pl-main-wrap">
+              <header class="pl-topbar">
+                <div class="pl-topbar__start">
+                  <button type="button" class="pl-icon-btn pl-menu-toggle" aria-expanded="false" aria-label="${esc(c.menuAria)}"><span aria-hidden="true">☰</span></button>
+                  <div class="pl-scope-group" role="group" aria-label="${esc(c.scopeLabel)}">
+                    <button type="button" class="pl-scope-chip pl-scope-chip--tenant"><bdi dir="auto">${esc(tenantName)}</bdi></button>
+                    <span class="pl-scope-sep" aria-hidden="true">›</span>
+                    <button type="button" class="pl-scope-chip"><bdi dir="auto">${esc(storeName)}</bdi> <span aria-hidden="true">▾</span></button>
+                  </div>
+                </div>
+                <div class="pl-topbar__end">
+                  ${!listBlocksInspector && !showInspector ? `<button type="button" class="pl-topbar-btn pl-topbar-btn--inspector" data-open-inspector="1">${esc(c.inspectorToggleShow)}</button>` : ""}
+                  <button type="button" class="pl-search-btn">
+                    <span>${esc(c.searchPlaceholder)}</span>
+                    <kbd class="pl-kbd"><bdi dir="ltr">Ctrl+K</bdi></kbd>
+                  </button>
+                  <button type="button" class="pl-topbar-btn" data-app-toggle="theme">${esc(theme === "dark" ? c.themeBtnLight : c.themeBtnDark)}</button>
+                  <button type="button" class="pl-topbar-btn" data-app-toggle="locale">${esc(c.localeBtn)}</button>
+                </div>
+              </header>
+              <main class="pl-workspace">
+                <section class="pl-hero">
+                  <div class="pl-hero__copy">
+                    <div class="pl-breadcrumb">${esc(c.breadcrumb)}</div>
+                    <h1 class="pl-hero__title">${esc(c.title)}</h1>
+                    <p class="pl-hero__sub">${esc(c.subtitleTenant)}<bdi dir="auto">${esc(tenantName)}</bdi></p>
+                    <div class="pl-layer-strip">
+                      ${layerTag("proposed", c.layerTags.proposed)}
+                      ${font !== "dubai" ? layerTag("unverified", c.layerTags.unverified) : ""}
+                    </div>
+                  </div>
+                  <div class="pl-hero__actions">
+                    ${canImport ? `<button type="button" class="pl-btn pl-btn--secondary">${esc(c.importBtn)}</button>` : ""}
+                  </div>
+                  <div class="pl-hero__botanical">${ICONS.leaf}</div>
+                </section>
+                ${scope === "store" ? `<p class="pl-store-note"><span>${esc(c.storeNotePrefix)}<bdi dir="auto">${esc(storeName)}</bdi>.</span> ${layerTag("shipped", c.layerTags.shipped)}</p>` : ""}
+                ${mainContent}
+              </main>
+            </div>
+          </div>`;
+      }
+
+      function syncControlBar() {
+        ["locale", "theme", "width"].forEach((ctl) => {
+          document.querySelectorAll(`[data-ctl="${ctl}"]`).forEach((b) => {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-val") === state[ctl]));
+          });
+        });
+        document.getElementById("ctl-state").value = state.uiState;
+        document.getElementById("ctl-role").value = state.role;
+        document.getElementById("ctl-scope").value = state.scope;
+        document.getElementById("ctl-font").value = state.font;
+        const layersBtn = document.getElementById("ctl-layers");
+        layersBtn.setAttribute("aria-pressed", String(state.layers));
+        layersBtn.textContent = state.layers ? "Layer Tags: ON" : "Layer Tags: OFF";
+        const matrixBtn = document.getElementById("ctl-matrix");
+        matrixBtn.setAttribute("aria-pressed", String(state.matrix));
+      }
+
+      function overlayOpen() {
+        return !!document.querySelector(".pl-app.is-overlay-inspector");
+      }
+
+      function isTabbable(el) {
+        return el.offsetParent !== null || el.getClientRects().length > 0;
+      }
+
+      const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+      function tabbables(root) {
+        return Array.from(root.querySelectorAll(FOCUSABLE)).filter(isTabbable);
+      }
+
+      function focusInspector() {
+        const dlg = document.querySelector(".pl-app.is-overlay-inspector .pl-inspector");
+        if (!dlg) return;
+        (tabbables(dlg)[0] || dlg).focus();
+      }
+
+      // The matrix frames keep a real 1280px layout; only the transform scales them to the card.
+      function fitMatrix() {
+        document.querySelectorAll(".lab-matrix-stage").forEach((stage) => {
+          const frame = stage.firstElementChild;
+          const label = stage.parentElement.querySelector(".lab-matrix-scale");
+          const w = stage.clientWidth;
+          if (!frame || !w) return;
+          const s = Math.min(1, w / 1280);
+          frame.style.transform = s < 1 ? `scale(${s})` : "";
+          if (frame.offsetHeight) stage.style.height = `${Math.ceil(frame.offsetHeight * s)}px`;
+          if (label) label.textContent = s < 1 ? `1280px layout · scaled to ${Math.round(s * 100)}%` : "1280px layout · 100%";
+        });
+      }
+      window.addEventListener("resize", fitMatrix);
+
+      // In 4-Up Matrix mode every card is a full app instance. Focus restoration must stay inside the
+      // instance the user acted in, so remember it before any handler re-renders.
+      let activeNs = null;
+      ["click", "change", "input"].forEach((type) => {
+        document.addEventListener(type, (e) => {
+          const app = e.target && e.target.closest ? e.target.closest(".pl-app") : null;
+          activeNs = app ? app.getAttribute("data-ns") : null;
+        }, true);
+      });
+
+      function render(focusSelector) {
+        const hadOverlay = overlayOpen();
+        const originNs = activeNs;
+        activeNs = null;
+        syncControlBar();
+        const frame = document.getElementById("viewport-frame");
+        const matrix = document.getElementById("lab-matrix");
+        if (state.matrix) {
+          frame.hidden = true;
+          frame.innerHTML = "";
+          matrix.hidden = false;
+          const quads = [
+            { id: "q1", locale: "ar", theme: "light", label: "AR RTL · Light (1280)" },
+            { id: "q2", locale: "ar", theme: "dark", label: "AR RTL · Dark (1280)" },
+            { id: "q3", locale: "en", theme: "light", label: "EN LTR · Light (1280)" },
+            { id: "q4", locale: "en", theme: "dark", label: "EN LTR · Dark (1280)" },
+          ];
+          matrix.innerHTML = quads
+            .map((q) => `
+              <div class="lab-matrix-card">
+                <div class="lab-matrix-card__head"><strong>${esc(q.label)}</strong><span>Same 5-item fixture · ${esc(state.role)} · ${esc(state.uiState)} · <span class="lab-matrix-scale">1280px layout</span></span></div>
+                <div class="lab-matrix-stage"><div class="viewport-frame" data-width="1280">${renderAppInstance({ ...state, locale: q.locale, theme: q.theme, width: "1280" }, q.id)}</div></div>
+              </div>`)
+            .join("");
+        } else {
+          matrix.hidden = true;
+          matrix.innerHTML = "";
+          frame.hidden = false;
+          frame.setAttribute("data-width", state.width);
+          frame.innerHTML = renderAppInstance(state, "single");
+        }
+        wireInnerEvents();
+        if (state.matrix) fitMatrix();
+        const scope = originNs
+          ? Array.from(document.querySelectorAll(".pl-app")).find((a) => a.getAttribute("data-ns") === originNs)
+          : null;
+        const focusEl = focusSelector ? (scope || document).querySelector(focusSelector) : null;
+        if (overlayOpen() && (!hadOverlay || (focusEl && !focusEl.closest(".pl-inspector")))) {
+          // A modal overlay just opened, or the requested target sits behind its scrim: focus must
+          // move inside the dialog (APG modal dialog).
+          focusInspector();
+        } else if (focusEl) {
+          focusEl.focus();
+        }
+      }
+
+      function clearAllFilters(nextUiState) {
+        state.draftFilters = { q: "", status: "any", categoryId: "", brandId: "" };
+        state.appliedFilters = { q: "", status: "any", categoryId: "", brandId: "" };
+        if (nextUiState) state.uiState = nextUiState;
+      }
+
+      function wireInnerEvents() {
+        document.querySelectorAll("[data-select-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
+            const id = allowFrom(F.products.map((p) => p.productId), btn.getAttribute("data-select-id"), null);
+            if (!id) return;
+            state.selectedId = id;
+            state.inspectorOpen = true;
+            if (state.uiState === "override" || state.uiState === "conflict" || state.uiState === "busy" || state.uiState === "disabled") {
+              state.uiState = "ready";
+            }
+            render(state.width === "390" ? ".pl-inspector" : `[data-select-id="${id}"]`);
+          });
+        });
+
+        document.querySelectorAll("[data-close-inspector]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
+            if (state.uiState === "override" || state.uiState === "conflict") {
+              state.uiState = "ready";
+              state.retireConfirming = false;
+            }
+            state.inspectorOpen = false;
+            render('[data-open-inspector="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-open-inspector]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.inspectorOpen = true;
+            render(state.width === "390" ? ".pl-inspector" : '[data-close-inspector="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-open-override]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const target = pickOverrideTarget();
+            state.selectedId = target.productId;
+            state.inspectorOpen = true;
+            syncOverrideDraft(target, false);
+            state.uiState = "override";
+            render(".pl-inspector");
+          });
+        });
+
+        document.querySelectorAll("[data-cancel-override]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.uiState = "ready";
+            state.retireConfirming = false;
+            render('[data-open-override="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-reload-override]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            // Reload refreshes the (simulated) server baseline only; the reviewer's draft is kept,
+            // as the conflict banner promises.
+            state.uiState = "override";
+            render(".pl-inspector");
+          });
+        });
+
+        document.querySelectorAll("[data-ov-radio]").forEach((inp) => {
+          inp.addEventListener("change", (e) => {
+            state.overrideDraft.availability = allow("availability", e.target.value, state.overrideDraft.availability);
+            render(`[data-ov-radio="${state.overrideDraft.availability}"]`);
+          });
+        });
+
+        document.querySelectorAll("[data-ov-tax]").forEach((sel) => {
+          sel.addEventListener("change", (e) => {
+            state.overrideDraft.taxCategory = allow("taxCategory", e.target.value, state.overrideDraft.taxCategory);
+            render('[data-ov-tax="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-retire-start]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.retireConfirming = true;
+            render('[data-retire-cancel="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-retire-cancel]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.retireConfirming = false;
+            render('[data-retire-start="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-retire-confirm]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const host = btn.closest("[data-override-sku]");
+            const sku = host ? host.getAttribute("data-override-sku") : null;
+            const prod = F.products.find((p) => p.primarySku === sku);
+            if (prod) state.removedOverrides = { ...state.removedOverrides, [prod.productId]: true };
+            state.retireConfirming = false;
+            state.uiState = "ready";
+            render(".pl-inspector");
+          });
+        });
+
+        function normaliseFilter(key, raw) {
+          if (key === "status") return allow("status", raw, "any");
+          if (key === "categoryId") return allowFrom(F.categories.map((x) => x.id), raw, "");
+          if (key === "brandId") return allowFrom(F.brands.map((x) => x.id), raw, "");
+          return String(raw);
+        }
+
+        document.querySelectorAll("[data-filter-input]").forEach((inp) => {
+          const key = allow("filterKey", inp.getAttribute("data-filter-input"), null);
+          if (!key) return;
+          const set = (e) => { state.draftFilters[key] = normaliseFilter(key, e.target.value); };
+          inp.addEventListener("input", set);
+          inp.addEventListener("change", set);
+        });
+
+        document.querySelectorAll("[data-apply-filters]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
+            state.appliedFilters = { ...state.draftFilters };
+            if (state.uiState === "filtered-empty") state.uiState = "ready";
+            reconcileSelection();
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-clear-filters]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
+            clearAllFilters(state.uiState === "filtered-empty" ? "ready" : null);
+            reconcileSelection();
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-clear-chip]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
+            const key = allow("filterKey", btn.getAttribute("data-clear-chip"), null);
+            if (!key) return;
+            const emptyVal = key === "status" ? "any" : "";
+            state.draftFilters[key] = emptyVal;
+            state.appliedFilters[key] = emptyVal;
+            if (state.uiState === "filtered-empty") state.uiState = "ready";
+            reconcileSelection();
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-toggle-extra-filters]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.extraFiltersOpen = !state.extraFiltersOpen;
+            render("[data-toggle-extra-filters]");
+          });
+        });
+
+        document.querySelectorAll("[data-reset-ready]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            clearAllFilters("ready");
+            state.inspectorOpen = state.width !== "390";
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-app-toggle]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const kind = btn.getAttribute("data-app-toggle");
+            if (kind === "theme") state.theme = state.theme === "dark" ? "light" : "dark";
+            if (kind === "locale") {
+              state.locale = state.locale === "ar" ? "en" : "ar";
+              if (state.uiState === "filtered-empty" || state.appliedFilters.q === "أنسولين" || state.appliedFilters.q === "Insulin") {
+                const qVal = state.locale === "ar" ? "أنسولين" : "Insulin";
+                state.draftFilters.q = qVal;
+                state.appliedFilters.q = qVal;
+              }
+            }
+            render();
+          });
+        });
+
+        document.querySelectorAll(".pl-menu-toggle").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const app = btn.closest(".pl-app");
+            if (app) {
+              const open = app.classList.toggle("is-drawer-open");
+              btn.setAttribute("aria-expanded", String(open));
+              if (open) {
+                const side = app.querySelector(".pl-sidebar");
+                const first = side ? tabbables(side)[0] : null;
+                if (first) first.focus();
+              }
+            }
+          });
+        });
+
+        document.querySelectorAll(".pl-drawer-backdrop").forEach((bd) => {
+          bd.addEventListener("click", () => {
+            const app = bd.closest(".pl-app");
+            if (app) {
+              app.classList.remove("is-drawer-open");
+              const t = app.querySelector(".pl-menu-toggle");
+              if (t) {
+                t.setAttribute("aria-expanded", "false");
+                t.focus();
+              }
+            }
+          });
+        });
+      }
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          const navOpen = document.querySelector(".pl-app.is-drawer-open");
+          if (navOpen) {
+            navOpen.classList.remove("is-drawer-open");
+            const t = navOpen.querySelector(".pl-menu-toggle");
+            if (t) {
+              t.setAttribute("aria-expanded", "false");
+              t.focus();
+            }
+            return;
+          }
+          if (state.inspectorOpen && (state.width === "1024" || state.width === "768" || state.width === "390")) {
+            if (busyLocked(state)) return;
+            state.inspectorOpen = false;
+            if (state.uiState === "override" || state.uiState === "conflict") state.uiState = "ready";
+            render('[data-open-inspector="1"]');
+          }
+          return;
+        }
+        if (e.key === "Tab") {
+          const modalEl = document.querySelector(".pl-app.is-drawer-open .pl-sidebar")
+            || document.querySelector(".pl-app.is-overlay-inspector .pl-inspector[role='dialog']");
+          if (!modalEl) return;
+          const focusables = tabbables(modalEl);
+          if (!focusables.length) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (!modalEl.contains(document.activeElement)) {
+            // Focus escaped the modal (e.g. a lab control): bring it back in.
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          } else if (e.shiftKey && (document.activeElement === first || document.activeElement === modalEl)) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      });
+
+      function applyStateMode(val) {
+        state.uiState = val;
+        if (val === "filtered-empty") {
+          const qVal = state.locale === "ar" ? "أنسولين" : "Insulin";
+          state.draftFilters = { q: qVal, status: "active", categoryId: "", brandId: "" };
+          state.appliedFilters = { q: qVal, status: "active", categoryId: "", brandId: "" };
+        } else {
+          if (state.appliedFilters.q === "أنسولين" || state.appliedFilters.q === "Insulin") {
+            clearAllFilters();
+          }
+        }
+        if (val === "disabled") {
+          state.selectedId = F.products[4].productId;
+          state.inspectorOpen = true;
+        } else if (val === "override" || val === "conflict" || val === "busy") {
+          const target = pickOverrideTarget();
+          state.selectedId = target.productId;
+          state.inspectorOpen = true;
+          syncOverrideDraft(target, val === "conflict");
+        } else if (val === "ready") {
+          state.retireConfirming = false;
+          state.inspectorOpen = state.width !== "390";
+        }
+      }
+
+      const PRESETS = {
+        ar_light_1440: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[0].productId; state.inspectorOpen = true; },
+        ar_dark_1440: () => { state.locale = "ar"; state.theme = "dark"; state.width = "1440"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[0].productId; state.inspectorOpen = true; },
+        en_ltr_1440: () => { state.locale = "en"; state.theme = "light"; state.width = "1440"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[0].productId; state.inspectorOpen = true; },
+        split_1280: () => { state.locale = "ar"; state.theme = "light"; state.width = "1280"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[1].productId; state.inspectorOpen = true; },
+        mobile_sheet_390: () => { state.locale = "ar"; state.theme = "light"; state.width = "390"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[1].productId; state.inspectorOpen = true; },
+        store_override: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; state.scope = "store"; state.role = "owner"; clearAllFilters(); state.selectedId = F.products[2].productId; applyStateMode("override"); },
+        conflict_409: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; state.scope = "store"; state.role = "owner"; clearAllFilters(); state.selectedId = F.products[1].productId; applyStateMode("conflict"); },
+        filtered_empty: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; applyStateMode("filtered-empty"); },
+        matrix: () => { state.matrix = true; clearAllFilters("ready"); state.inspectorOpen = true; },
+      };
+
+      document.querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const name = Object.keys(PRESETS).find((k) => k === btn.getAttribute("data-preset"));
+          if (name) {
+            state.removedOverrides = {};
+            PRESETS[name]();
+          }
+          document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("is-active", b === btn));
+          render();
+        });
+      });
+
+      document.querySelectorAll("[data-ctl]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ctl = allow("ctl", btn.getAttribute("data-ctl"), null);
+          if (!ctl) return;
+          const val = allow(ctl, btn.getAttribute("data-val"), state[ctl]);
+          state[ctl] = val;
+          if (ctl === "width" && state.uiState === "ready") {
+            state.inspectorOpen = val !== "390";
+          }
+          if (ctl === "locale" && state.uiState === "filtered-empty") {
+            applyStateMode("filtered-empty");
+          }
+          render();
+        });
+      });
+
+      document.getElementById("ctl-state").addEventListener("change", (e) => {
+        applyStateMode(allow("uiState", e.target.value, state.uiState));
+        render();
+      });
+      document.getElementById("ctl-role").addEventListener("change", (e) => {
+        state.role = allow("role", e.target.value, state.role);
+        render();
+      });
+      document.getElementById("ctl-scope").addEventListener("change", (e) => {
+        state.scope = allow("scope", e.target.value, state.scope);
+        render();
+      });
+      document.getElementById("ctl-font").addEventListener("change", (e) => {
+        state.font = allow("font", e.target.value, state.font);
+        render();
+      });
+      document.getElementById("ctl-layers").addEventListener("click", (e) => {
+        state.layers = !state.layers;
+        render();
+      });
+      document.getElementById("ctl-thumbs").addEventListener("click", (e) => {
+        state.thumbs = !state.thumbs;
+        e.currentTarget.setAttribute("aria-pressed", String(state.thumbs));
+        e.currentTarget.textContent = state.thumbs ? "CONCEPT Image Slot: ON" : "CONCEPT Image Slot: OFF";
+        render();
+      });
+      document.getElementById("ctl-motion").addEventListener("click", (e) => {
+        state.reducedMotion = !state.reducedMotion;
+        e.currentTarget.setAttribute("aria-pressed", String(state.reducedMotion));
+        render();
+      });
+      document.getElementById("ctl-matrix").addEventListener("click", (e) => {
+        state.matrix = !state.matrix;
+        render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

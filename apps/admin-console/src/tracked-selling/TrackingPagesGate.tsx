@@ -20,7 +20,7 @@ import "../shell/surface.css";
 function GateFrame({ children }: Readonly<{ children: React.ReactNode }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <ListHeaderBand group={t("shell.nav.section.stock")} title={t("tracking.title")} />
       {children}
     </div>
@@ -39,7 +39,13 @@ export function TrackingPagesGate({
   const t = useT();
   const query = useTrackedSellingQuery(tenantId, role);
   const read = query.data;
-  if (!read) return <ListState state="loading" label={t("tracking.loadingNoun")} />;
+  if (!read) {
+    return (
+      <div className="surface pl-scope pl-ops">
+        <ListState state="loading" label={t("tracking.loadingNoun")} />
+      </div>
+    );
+  }
   if (trackedSellingOn(read)) return <>{children}</>;
   if (read.kind === "error") {
     return (

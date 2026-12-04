@@ -2,6 +2,7 @@
 import tsEslint from 'typescript-eslint';
 import reactPlugin from 'eslint-plugin-react';
 import reactHooksPlugin from 'eslint-plugin-react-hooks';
+import { boundaryConfigs } from './scripts/boundaries/rules.mjs';
 import { SIZE_RULE_FILES, SIZE_RULE_IGNORES, SIZE_RULES } from './scripts/code-health/rules.mjs';
 
 export default tsEslint.config(
@@ -71,10 +72,14 @@ export default tsEslint.config(
     ignores: SIZE_RULE_IGNORES,
     rules: SIZE_RULES,
   },
+  // RT-1712: renderer, preload and main must not import each other's internals (relative path
+  // or @main/@preload/@renderer alias); they share only src/shared. Shrink-only exceptions live
+  // in scripts/boundaries/rules.mjs. Fixtures: scripts/__tests__/import-boundaries.test.ts.
+  ...boundaryConfigs(),
   // RT-893: plain-Node CI scripts (scripts/*.mjs, e.g. check-index-size.mjs) are in no tsconfig
   // project, so the project service cannot type them. Lint them with the non-type-aware rules.
   {
-    files: ['scripts/*.mjs', 'scripts/code-health/*.mjs'],
+    files: ['scripts/*.mjs', 'scripts/code-health/*.mjs', 'scripts/boundaries/*.mjs'],
     ...tsEslint.configs.disableTypeChecked,
   },
   // Deferred: add electron-security ESLint plugin rules once package name is confirmed

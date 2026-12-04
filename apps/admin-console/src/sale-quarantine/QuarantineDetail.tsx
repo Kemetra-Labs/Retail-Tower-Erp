@@ -311,7 +311,7 @@ function Loaded({
   const { timeZone } = useStoreOf(item.storeId);
   const titleRef = useRef<HTMLHeadingElement>(null);
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 quarantine-surface pl-scope pl-ops">
       <BackLink />
       <PageHeader
         titleRef={titleRef}
@@ -347,7 +347,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
   const read = useQuarantinedSale({ scope, quarantineRef, enabled: valid });
   if (!valid) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <ReadError
           error={{ kind: "not-found" }}
           failedKey="saleQuarantine.detail.loadFailed"
@@ -360,7 +360,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
   }
   if (read.isLoading) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <ListState state="loading" label={t("saleQuarantine.detail.loadingNoun")} />
       </div>
     );
@@ -371,7 +371,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
     read.error ?? (read.inlineError?.kind === "not-found" ? read.inlineError : undefined);
   if (failure) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <ReadError
           error={failure}
           failedKey="saleQuarantine.detail.loadFailed"
@@ -382,7 +382,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
       </div>
     );
   }
-  if (!read.data) return <div className="surface" />;
+  if (!read.data) return <div className="surface pl-scope pl-ops" />;
   return (
     <Loaded item={read.data} scope={scope} readFailure={read.inlineError} onRetry={read.retry} />
   );

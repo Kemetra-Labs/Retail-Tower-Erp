@@ -1,0 +1,96 @@
+/* RT-1707 contextual inspector of the catalog list (DESIGN.md §14.6). Tokens
+ * only; logical properties. Inside `.pl-scope` the roles are the Premium Living
+ * ones. The split holds the list and, when open at 1280px or wider, the
+ * inspector beside it (296px, 336px from 1440px); below 1280px the inspector is
+ * the shared Drawer and the split is the list alone. */
+
+.catalog-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.catalog-split__list {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+@media (min-width: 1280px) {
+  .catalog-split--inspecting {
+    grid-template-columns: minmax(0, 1fr) 296px;
+    gap: var(--space-3);
+  }
+}
+@media (min-width: 1440px) {
+  .catalog-split--inspecting {
+    grid-template-columns: minmax(0, 1fr) 336px;
+    gap: var(--space-4);
+  }
+}
+
+.catalog-inspector {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  flex-direction: column;
+}
+.catalog-inspector__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-block-end: 1px solid var(--color-border);
+}
+.catalog-inspector__heading {
+  min-inline-size: 0;
+}
+.catalog-inspector__kicker {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+.catalog-inspector__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--weight-strong) var(--text-section-title) / var(--leading-title) var(--font-sans);
+}
+.catalog-inspector__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.drawer__body > .catalog-inspector__badges,
+.catalog-inspector__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+}
+.catalog-inspector__facts {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.catalog-inspector__fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+  font-size: var(--text-control);
+}
+.catalog-inspector__fact dt {
+  color: var(--color-text-muted);
+}
+.catalog-inspector__fact dd {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.catalog-inspector .btn-secondary,
+.drawer__body > .btn-secondary {
+  align-self: flex-start;
+}

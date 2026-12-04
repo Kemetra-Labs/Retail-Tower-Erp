@@ -139,7 +139,8 @@ test("S1: owner maps an unmapped product, starts a run and opens its results", a
 
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: t("shell.nav.label") });
-  await expect(nav.getByText(t("erp.nav.section"))).toHaveCount(1);
+  // RT-1708 phase 1: Integration is now the Accounting area (DESIGN.md §13.5).
+  await expect(nav.getByText(t("shell.nav.area.accounting"))).toHaveCount(1);
   await nav.getByRole("link", { name: t("productRecon.nav.label") }).click();
   await expect(
     page.getByRole("heading", { name: t("productRecon.title"), level: 1 }),

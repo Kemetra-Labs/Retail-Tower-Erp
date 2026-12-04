@@ -38,7 +38,7 @@ function Shell({
 }: Readonly<{ subtitle: string; children: React.ReactNode }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface surface--v4 posting-surface">
+    <div className="surface surface--v4 posting-surface pl-scope pl-ops">
       <nav className="back-links" aria-label={t("postingHealth.backLinks")}>
         <Link to="/reports" className="back-links__link">
           <BackArrow />
@@ -125,7 +125,7 @@ export function PostingHealth(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );

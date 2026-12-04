@@ -260,7 +260,7 @@ export function ShiftCloseList(): React.JSX.Element {
   if (!scope.tenantId) return <ShiftScopePrompt />;
 
   return (
-    <div className="surface surface--shifts">
+    <div className="surface surface--shifts pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.daily")}
         title={t("shift.list.title")}
