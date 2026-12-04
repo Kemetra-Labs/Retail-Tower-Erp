@@ -105,6 +105,25 @@ describe("opening stock", () => {
     expect(rows[0]?.lines).toHaveLength(1);
   });
 
+  test("a column repeated in the header is refused, whatever its case", () => {
+    expect(parseJournal("account,debit,DEBIT,credit\nCash,100,1,").errors).toEqual([
+      { line: 1, column: "debit", key: "booksCutover.csv.duplicateColumn" },
+    ]);
+  });
+
+  test("errors name the physical line, past blank lines and multi-line fields", () => {
+    const csv = [
+      "store_id,product_id,quantity,unit,unit_cost",
+      "",
+      `${STORE},${PRODUCT},1,"Nos`,
+      `x",1`,
+      `${STORE},${PRODUCT_2},0,Nos,1`,
+    ].join("\n");
+    expect(parseStock(csv).errors).toEqual([
+      { line: 5, column: "quantity", key: "booksCutover.csv.badQuantity" },
+    ]);
+  });
+
   test("a missing column and an empty file are named", () => {
     expect(parseStock("store_id,product_id,quantity,unit\nx").errors).toEqual([
       { line: 1, column: "unit_cost", key: "booksCutover.csv.missingColumn" },
@@ -186,10 +205,10 @@ describe("batchTotals", () => {
       receivables: "50.0000",
       payables: "20.0001",
       journal: "-30.9989",
-      difference: "0.0010",
+      difference: "0.000999",
       balanced: false,
     });
-    // 0.999999 + 50 − 20.0001 − 30.9989 = 0.000999: the stock shows as 1.0000, the check is exact.
+    // 0.999999 + 50 − 20.0001 − 30.9989 = 0.000999: the stock shows as 1.0000, the difference is exact.
   });
 
   test("a balanced batch", () => {
@@ -204,6 +223,14 @@ describe("batchTotals", () => {
     );
     expect(totals.balanced).toBe(true);
     expect(totals.difference).toBe("0.0000");
+  });
+
+  test("a remainder below four places still shows", () => {
+    const stock = parseStock(
+      `store_id,product_id,quantity,unit,unit_cost\n${STORE},${PRODUCT},0.333333,Kg,3`,
+    ).rows;
+    const totals = batchTotals(stock, [], [], [{ accountRef: "Capital", debit: "0", credit: "1" }]);
+    expect(totals).toMatchObject({ difference: "-0.000001", balanced: false });
   });
 });
 

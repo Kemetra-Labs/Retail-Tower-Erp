@@ -24,7 +24,11 @@ describe("useLatestRead", () => {
     act(() => result.current.read(() => second.promise));
     await act(async () => second.resolve("second"));
     await act(async () => first.resolve("first"));
-    expect(apply.mock.calls).toEqual([[undefined], [undefined], ["second"]]);
+    expect(apply.mock.calls).toEqual([
+      [undefined, true],
+      [undefined, true],
+      ["second", false],
+    ]);
   });
 
   test("a failed read is reported and clears on the next pick", async () => {
@@ -34,9 +38,11 @@ describe("useLatestRead", () => {
     act(() => result.current.read(() => bad.promise));
     await act(async () => bad.reject(new Error("unreadable")));
     expect(result.current.failed).toBe(true);
+    // The failed pick stays unsettled: nothing after (undefined, true).
+    expect(apply).toHaveBeenLastCalledWith(undefined, true);
     act(() => result.current.read(undefined));
     expect(result.current.failed).toBe(false);
-    expect(apply).toHaveBeenLastCalledWith(undefined);
+    expect(apply).toHaveBeenLastCalledWith(undefined, false);
   });
 
   test("a stale failure is ignored", async () => {
@@ -47,6 +53,6 @@ describe("useLatestRead", () => {
     act(() => result.current.read(() => Promise.resolve("fresh")));
     await act(async () => stale.reject(new Error("late")));
     expect(result.current.failed).toBe(false);
-    expect(apply).toHaveBeenLastCalledWith("fresh");
+    expect(apply).toHaveBeenLastCalledWith("fresh", false);
   });
 });

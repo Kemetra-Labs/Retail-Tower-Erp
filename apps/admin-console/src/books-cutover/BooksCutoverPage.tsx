@@ -145,6 +145,11 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
   const headingRef = useRef<HTMLHeadingElement>(null);
   const read = query.data;
   const retry = (): void => void query.refetch();
+  // A failed re-read keeps the last status on screen, so the owner's draft and
+  // a retained Idempotency-Key survive it; the server still checks the batch.
+  const lastOk = useRef<BooksCutover | undefined>(undefined);
+  if (read?.kind === "ok") lastOk.current = read.cutover;
+  const cutover = read?.kind === "ok" || read?.kind === "error" ? lastOk.current : undefined;
 
   function settle(result: SubmitOutcome): void {
     setOutcome(result);
@@ -168,10 +173,10 @@ function PageBody({ tenantId, view }: Readonly<{ tenantId: string; view: BooksCu
       <OutcomeNotice outcome={outcome} />
       {!read ? <ListState state="loading" label={t("booksCutover.loadingNoun")} /> : null}
       {read?.kind === "error" ? <ReadFailed read={read} onRetry={retry} /> : null}
-      {read?.kind === "ok" ? (
-        <PeopleNames ids={[read.cutover.submittedByUserId]}>
-          <CutoverStatus cutover={read.cutover} storeNames={storeNames} />
-          <ManageArea cutover={read.cutover} view={view} tenantId={tenantId} onOutcome={settle} />
+      {cutover ? (
+        <PeopleNames ids={[cutover.submittedByUserId]}>
+          <CutoverStatus cutover={cutover} storeNames={storeNames} />
+          <ManageArea cutover={cutover} view={view} tenantId={tenantId} onOutcome={settle} />
         </PeopleNames>
       ) : null}
     </section>

@@ -84,6 +84,7 @@ export const booksCutover = {
     other: "و{count} خطأ آخر.",
   },
   "booksCutover.csv.empty": "الملف لا يحتوي على أسطر.",
+  "booksCutover.csv.duplicateColumn": "هذا العمود مكرر في سطر العناوين؛ اتركه مرة واحدة.",
   "booksCutover.csv.missingColumn": "هذا العمود غير موجود في سطر العناوين.",
   "booksCutover.csv.badId": "ليس معرّفًا صالحًا.",
   "booksCutover.csv.badQuantity": "الكمية يجب أن تكون أكبر من صفر.",
@@ -131,6 +132,7 @@ export const booksCutover = {
   "booksCutover.block.unbalanced": "الدفعة غير متوازنة. راجع الملفات مع المحاسب.",
   "booksCutover.block.accountantName": "اكتب اسم المحاسب.",
   "booksCutover.block.signedOn": "اختر تاريخ توقيع المحاسب.",
+  "booksCutover.block.reading": "انتظر حتى تكتمل قراءة الملفات المختارة، أو اخترها مرة أخرى.",
   "booksCutover.block.signedFile": "اختر الملف الذي وقّعه المحاسب.",
 
   "booksCutover.submit.saved":

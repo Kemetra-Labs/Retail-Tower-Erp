@@ -39,10 +39,19 @@ export function isIsoDate(value: string): boolean {
 // --- CSV --------------------------------------------------------------------------
 
 interface CsvState {
-  rows: string[][];
+  rows: CsvRecord[];
   row: string[];
   field: string;
   quoted: boolean;
+  /** The physical line being read, and the one the current record started on. */
+  line: number;
+  start: number;
+}
+
+/** One record and the physical line it starts on (1-based). */
+interface CsvRecord {
+  line: number;
+  cells: string[];
 }
 
 function endField(st: CsvState): void {
@@ -52,12 +61,14 @@ function endField(st: CsvState): void {
 
 function endRow(st: CsvState): void {
   endField(st);
-  st.rows.push(st.row);
+  st.rows.push({ line: st.start, cells: st.row });
   st.row = [];
+  st.start = st.line + 1;
 }
 
 /** One character inside a quoted field; answers how many extra characters it consumed. */
 function quotedChar(st: CsvState, c: string, next: string | undefined): number {
+  if (c === "\n" || (c === "\r" && next !== "\n")) st.line += 1;
   if (c !== '"') st.field += c;
   else if (next === '"') {
     st.field += '"';
@@ -72,21 +83,31 @@ function plainChar(st: CsvState, c: string, next: string | undefined): number {
   else if (c === ",") endField(st);
   else if (c === "\n" || c === "\r") {
     endRow(st);
+    st.line += 1;
     return c === "\r" && next === "\n" ? 1 : 0;
   } else st.field += c;
   return 0;
 }
 
-/** RFC 4180 rows: quoted fields, doubled quotes, CRLF or LF; a leading BOM and blank lines are dropped. */
-export function parseCsv(text: string): string[][] {
-  const st: CsvState = { rows: [], row: [], field: "", quoted: false };
+/**
+ * RFC 4180 records with the physical line each starts on: quoted fields
+ * (which may span lines), doubled quotes, CRLF or LF; a leading BOM and
+ * blank lines are dropped.
+ */
+function parseCsvRecords(text: string): CsvRecord[] {
+  const st: CsvState = { rows: [], row: [], field: "", quoted: false, line: 1, start: 1 };
   const src = text.replace(/^\uFEFF/, "");
   for (let i = 0; i < src.length; i += 1) {
     const c = src[i] as string;
     i += st.quoted ? quotedChar(st, c, src[i + 1]) : plainChar(st, c, src[i + 1]);
   }
   endRow(st);
-  return st.rows.filter((r) => r.some((f) => f.trim() !== ""));
+  return st.rows.filter((r) => r.cells.some((f) => f.trim() !== ""));
+}
+
+/** The cells of each record of `parseCsvRecords`. */
+export function parseCsv(text: string): string[][] {
+  return parseCsvRecords(text).map((r) => r.cells);
 }
 
 /** One problem with one row (`line` is the line in the file, the header being line 1). */
@@ -105,23 +126,41 @@ type Row = Readonly<Record<string, string>>;
 
 /** The data rows keyed by header name (trimmed, lower case), with each row's line in the file. */
 function records(text: string, required: readonly string[]): Parsed<{ line: number; r: Row }> {
-  const [header, ...data] = parseCsv(text);
+  const [header, ...data] = parseCsvRecords(text);
   if (!header) return { rows: [], errors: [{ line: 1, key: "booksCutover.csv.empty" }] };
-  const names = header.map((h) => h.trim().toLowerCase());
+  const names = header.cells.map((h) => h.trim().toLowerCase());
+  // A repeated column would let one value silently replace another.
+  const repeated = [...new Set(names.filter((n, i) => n !== "" && names.indexOf(n) !== i))];
+  if (repeated.length > 0) {
+    return {
+      rows: [],
+      errors: repeated.map((column) => ({
+        line: header.line,
+        column,
+        key: "booksCutover.csv.duplicateColumn",
+      })),
+    };
+  }
   const missing = required.filter((c) => !names.includes(c));
   if (missing.length > 0) {
     return {
       rows: [],
-      errors: missing.map((column) => ({ line: 1, column, key: "booksCutover.csv.missingColumn" })),
+      errors: missing.map((column) => ({
+        line: header.line,
+        column,
+        key: "booksCutover.csv.missingColumn",
+      })),
     };
   }
-  if (data.length === 0) return { rows: [], errors: [{ line: 2, key: "booksCutover.csv.empty" }] };
-  const rows = data.map((cells, i) => {
+  if (data.length === 0) {
+    return { rows: [], errors: [{ line: header.line + 1, key: "booksCutover.csv.empty" }] };
+  }
+  const rows = data.map(({ line, cells }) => {
     const r: Record<string, string> = {};
     names.forEach((name, j) => {
       r[name] = (cells[j] ?? "").trim();
     });
-    return { line: i + 2, r };
+    return { line, r };
   });
   return { rows, errors: [] };
 }
@@ -348,12 +387,20 @@ function toAmount(value: bigint): string {
   return negative && rounded !== 0n ? `-${out}` : out;
 }
 
+/** A scale-10 integer exactly, with at least 4 places, so a tiny remainder never reads as zero. */
+function toExact(value: bigint): string {
+  const negative = value < 0n;
+  const text = (negative ? -value : value).toString().padStart(SCALE + 1, "0");
+  const frac = text.slice(-SCALE).replace(/0+$/, "").padEnd(4, "0");
+  return `${negative ? "-" : ""}${text.slice(0, -SCALE)}.${frac}`;
+}
+
 export interface BatchTotals {
   stock: string;
   receivables: string;
   payables: string;
   journal: string;
-  /** stock + receivables − payables + (debits − credits); the batch balances when it is zero. */
+  /** stock + receivables − payables + (debits − credits), exact; the batch balances when it is zero. */
   difference: string;
   balanced: boolean;
 }
@@ -379,7 +426,7 @@ export function batchTotals(
     receivables: toAmount(ar),
     payables: toAmount(ap),
     journal: toAmount(net),
-    difference: toAmount(difference),
+    difference: toExact(difference),
     balanced: difference === 0n,
   };
 }

@@ -327,6 +327,34 @@ describe("submit outcomes", () => {
   });
 });
 
+describe("file and read changes", () => {
+  beforeEach(() => getCutover.mockResolvedValue({ status: 200, data: notStarted }));
+
+  test("a new stock file needs its zero-cost lines confirmed again", async () => {
+    renderPage();
+    await fillBatch();
+    const box = () => screen.getByTestId("books-cutover-zero-cost") as HTMLInputElement;
+    expect(box().checked).toBe(true);
+    pick(/^Opening stock/, STOCK_CSV, "again.csv");
+    await waitFor(() => expect(box().checked).toBe(false));
+  });
+
+  test("a failed re-read keeps the draft and the retained key", async () => {
+    renderPage();
+    await fillBatch();
+    getCutover.mockResolvedValue({ status: 503, error: { error: { request_id: "req-1" } } });
+    submitBatch.mockRejectedValueOnce(new Error("network"));
+    send();
+    expect(await screen.findByText(/whether the batch was recorded is unknown/)).toBeTruthy();
+    await waitFor(() => expect(getCutover).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("books-cutover-form")).toBeTruthy();
+    submitBatch.mockResolvedValueOnce({ status: 201, data: submitted });
+    send();
+    await waitFor(() => expect(submitBatch).toHaveBeenCalledTimes(2));
+    expect(submitBatch.mock.calls[1]?.[2]).toBe(submitBatch.mock.calls[0]?.[2]);
+  });
+});
+
 describe("Arabic (RTL default copy)", () => {
   test("the status and the form read in Arabic", async () => {
     setLocale("ar");

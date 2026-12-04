@@ -71,6 +71,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
     other: "And {count} more problems.",
   },
   "booksCutover.csv.empty": "The file has no rows.",
+  "booksCutover.csv.duplicateColumn":
+    "This column appears more than once in the header row; keep it once.",
   "booksCutover.csv.missingColumn": "This column is missing from the header row.",
   "booksCutover.csv.badId": "Not a valid id.",
   "booksCutover.csv.badQuantity": "The quantity must be above zero.",
@@ -116,6 +118,8 @@ export const booksCutover: MessagesOf<typeof ar> = {
     "The batch does not balance. Review the files with the accountant.",
   "booksCutover.block.accountantName": "Enter the accountant's name.",
   "booksCutover.block.signedOn": "Choose the date the accountant signed.",
+  "booksCutover.block.reading":
+    "Wait for the chosen files to finish reading, or choose them again.",
   "booksCutover.block.signedFile": "Choose the file the accountant signed.",
 
   "booksCutover.submit.saved":

@@ -85,7 +85,7 @@ function CsvField({
   section: Section;
   parsed: Parsed<unknown> | undefined;
   count: number;
-  onText: (text: string | undefined) => void;
+  onText: (text: string | undefined, unsettled: boolean) => void;
 }>) {
   const t = useT();
   const id = `books-cutover-${section}`;
@@ -159,6 +159,8 @@ interface Draft {
   cutoverDate: string;
   currencyCode: string;
   texts: Partial<Record<Section, string>>;
+  /** Sections whose chosen file is still being read, or could not be read. */
+  reading: Partial<Record<Section, boolean>>;
   zeroConfirmed: boolean;
   accountantName: string;
   signedOn: string;
@@ -169,6 +171,7 @@ const EMPTY: Draft = {
   cutoverDate: "",
   currencyCode: "EGP",
   texts: {},
+  reading: {},
   zeroConfirmed: false,
   accountantName: "",
   signedOn: "",
@@ -199,6 +202,7 @@ function blockersFor(draft: Draft, parsed: ParsedBatch, totals: BatchTotals): Me
   const checks: [boolean, MessageKey][] = [
     [!isIsoDate(draft.cutoverDate) || draft.cutoverDate > todayIso(), "booksCutover.block.date"],
     [!/^[A-Z]{3}$/.test(draft.currencyCode), "booksCutover.block.currency"],
+    [SECTIONS.some((s) => draft.reading[s] === true), "booksCutover.block.reading"],
     [SECTIONS.some((s) => (parsed[s]?.errors.length ?? 0) > 0), "booksCutover.block.rows"],
     [SECTIONS.every((s) => (parsed[s]?.rows.length ?? 0) === 0), "booksCutover.block.empty"],
     [(parsed.stock?.zeroCostLines ?? 0) > 0 && !draft.zeroConfirmed, "booksCutover.block.zeroCost"],
@@ -411,7 +415,15 @@ export function CutoverForm({
           section={section}
           parsed={parsed[section]}
           count={counts[section]}
-          onText={(text) => setDraft((d) => ({ ...d, texts: { ...d.texts, [section]: text } }))}
+          onText={(text, unsettled) =>
+            setDraft((d) => ({
+              ...d,
+              texts: { ...d.texts, [section]: text },
+              reading: { ...d.reading, [section]: unsettled },
+              // A new stock file needs its zero-cost lines confirmed again.
+              zeroConfirmed: section === "stock" ? false : d.zeroConfirmed,
+            }))
+          }
         />
       ))}
       <ZeroCostConfirm lines={parsed.stock?.zeroCostLines ?? 0} draft={draft} update={update} />
