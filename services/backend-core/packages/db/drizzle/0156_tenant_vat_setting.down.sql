@@ -15,19 +15,30 @@ BEGIN;
 
 SET LOCAL lock_timeout = '2s';
 
-LOCK TABLE erp_provisioning_request, tenant_vat_setting_revisions IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE erp_provisioning_request IN ACCESS EXCLUSIVE MODE;
 
+-- Re-runnable: a second run (the table and columns already gone) only re-asserts the old CHECKs. PL/pgSQL plans a
+-- statement when it first runs, so a branch that names the dropped table or columns is never planned then.
 DO $$
 DECLARE
   n bigint;
 BEGIN
   PERFORM set_config('app.is_platform_admin', 'true', true);
-  SELECT count(*) INTO n FROM tenant_vat_setting_revisions;
-  IF n > 0 THEN
-    RAISE EXCEPTION '0156 down refused: % VAT setting revision(s) exist', n;
+  IF to_regclass('tenant_vat_setting_revisions') IS NOT NULL THEN
+    LOCK TABLE tenant_vat_setting_revisions IN ACCESS EXCLUSIVE MODE;
+    SELECT count(*) INTO n FROM tenant_vat_setting_revisions;
+    IF n > 0 THEN
+      RAISE EXCEPTION '0156 down refused: % VAT setting revision(s) exist', n;
+    END IF;
   END IF;
-  SELECT count(*) INTO n FROM erp_provisioning_request
-   WHERE kind = 'tenant.vat.apply' OR vat_registered IS NOT NULL OR vat_revision_id IS NOT NULL;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_name = 'erp_provisioning_request' AND column_name = 'vat_registered') THEN
+    EXECUTE 'SELECT count(*) FROM erp_provisioning_request
+              WHERE kind = ''tenant.vat.apply'' OR vat_registered IS NOT NULL OR vat_revision_id IS NOT NULL'
+       INTO n;
+  ELSE
+    SELECT count(*) INTO n FROM erp_provisioning_request WHERE kind = 'tenant.vat.apply';
+  END IF;
   IF n > 0 THEN
     RAISE EXCEPTION '0156 down refused: % provisioning request(s) carry a VAT value', n;
   END IF;
