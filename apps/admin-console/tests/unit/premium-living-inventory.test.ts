@@ -141,9 +141,21 @@ describe("RT-1708 phase 3 containment: legacy, Products, Home and Sales are unch
 
   test("the 3px accent strip of the insight note is retired; the danger edge of the consistency note is not touched", () => {
     expect(layer).toMatch(/\.inventory-insight \{[^}]*border-inline-start: 1px solid/);
-    expect(layer).not.toMatch(
-      /tracking__consistency|inventory__unknown|\.badge|data-table--strips/,
+    expect(layer).not.toMatch(/tracking__consistency|\.badge/);
+  });
+
+  test("the unknown value takes the UX-02 dashed style, never the danger role (DESIGN.md 13.7 rule 4)", () => {
+    const body = layer.match(/\.pl-scope\.pl-ops \.inventory__unknown \{([^}]*)\}/)?.[1] ?? "";
+    expect(body).toMatch(/border: 1px dashed var\(--color-unknown-border\)/);
+    expect(body).toMatch(/color: var\(--color-unknown-text\)/);
+    expect(body).not.toMatch(/danger/);
+  });
+
+  test("the store links of the stores list take the sage role in the scoped pair only", () => {
+    expect(layer).toMatch(
+      /\.pl-scope\.pl-ops \.inventory--v4 \.data-table--strips tbody a \{[^}]*color: var\(--pl-primary\)/,
     );
+    expect(layer).toMatch(/tbody a:hover \{[^}]*color: var\(--pl-primary-hover\)/);
   });
 
   test("the Ink tiles of the store initials and the Desk steps read from the sage role", () => {
