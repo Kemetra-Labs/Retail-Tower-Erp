@@ -303,6 +303,11 @@
         "tenant_logos"
       ]
     },
+    "tenant-vat-setting": {
+      "tables": [
+        "tenant_vat_setting_revisions"
+      ]
+    },
     "tenants": {
       "tables": [
         "tenants"
