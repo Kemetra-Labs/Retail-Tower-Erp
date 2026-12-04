@@ -138,6 +138,56 @@ supported:
     snapshot_sha256: e3e74e84af78cc0be24d6cf24eb6ce28aae69c692c6e0c9b68f05bf437e86a44
     status: supported
     added_by: RT-1312 (F2 fleet re-observation, RT-713)
+  - kind: build
+    build_id: 05098cbdcba59c5baaf87057dc58c0c996493243
+    device_label: lab release pos/v0.1.7
+    # RT-1465: the POS build the next lab manifest pins so RT-1443 can verify the 409 shift_force_closed
+    # handling (#637, #638) on the lab. It is the commit of pos-pilot/v0.1.7 (05098cb), released as the
+    # lab-signed pos/v0.1.7. Not observed on any till yet: it is registered for the release gate (G5)
+    # only, so no `installed` entry is added and the bootstrap_exception below still applies.
+    pos_pin:
+      repo: Kemetra-Labs/Retail-Tower-Erp
+      path: apps/pos/contracts/backend-core/PIN
+      blob: a8789173ae00a7a78c180d349da3d109494c6a3f
+      bc_commit: ecf050d5906a640a6c00470018a5892184ce7760
+    contract_ref:
+      repo: Kemetra-Labs/Retail-Tower-Erp
+      commit: ecf050d5906a640a6c00470018a5892184ce7760
+      root: services/backend-core/packages/contracts/openapi
+      files:
+        - path: cash-variance-policy.openapi.yaml
+          blob: 0af127c7d43cb5bc87306dae6367960a428cacfb
+        - path: catalog/read-down.yaml
+          blob: cfd32292389741428cfce18cda1a4fcb40944a67
+        - path: inventory/pos-availability.yaml
+          blob: 0a06e418fe67ca1ddab3f06fe92c2c6b93201f84
+        - path: offers.openapi.yaml
+          blob: 84af9bd90e35cc3893dc29f40ba8e3e2199a502c
+        - path: pos-audit-events.openapi.yaml
+          blob: ab45839a09fec3d64eac7cee53081216ee094905
+        - path: pos-cashier-admissions.openapi.yaml
+          blob: 861ae4eeda70f4dafd26106fee02de8d4d58f7de
+        - path: pos-device-health.openapi.yaml
+          blob: 0550e9652e35a4a1fea103041208e3f0b0e6c66f
+        - path: pos-operators.openapi.yaml
+          blob: b23920f90376a77705f595fd89c018cc0d048b92
+        - path: pos-payments/vouchers.yaml
+          blob: a75da3ef3c270c941210c56475e34f3b38051d8d
+        - path: pos-sales/sale-history.yaml
+          blob: e5eb3ab1f20a9741ccdd316b7f5cc5cdf94d76a5
+        - path: pos-sales/sale-quarantine.yaml
+          blob: 6cfdbb6b38b54fb4eef44f45694b3ad38f68ce79
+        - path: pos-sales/sales.yaml
+          blob: 385007a1c777428dda6b1fcc1dd4ef97218b9a4c
+        - path: pos-shifts.openapi.yaml
+          blob: 5e4a4c846a0cea2eabd3b6a7a2343a08519a03b7
+        - path: pos-telemetry.openapi.yaml
+          blob: a3a7cafbc673d88dfa8a5680c779885293aac783
+        - path: pos-terminal-pairing.openapi.yaml
+          blob: 19b7f8a6591fd0f52f1d622cd526a49a052b7bb6
+    snapshot_sha256: 825c218c80768fb620db366794d294fb83527325a44864b651635f16997d5fed
+    status: supported
+    added_by: RT-1465 (lab POS build with #637 and #638)
 # Test-only probes that prove the harness itself: they never count as real-client
 # compatibility. A deliberately breaking candidate must fail; a compatible one must pass.
 synthetic_snapshots:
