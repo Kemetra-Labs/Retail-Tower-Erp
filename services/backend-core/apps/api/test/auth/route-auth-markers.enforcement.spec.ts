@@ -178,6 +178,9 @@ describe("route auth markers are enforced at the route (RT-129 / A9)", () => {
       "CashierAdmissionsController.admit",
       "CashierAdmissionsController.end",
       "CashierAdmissionsController.roster",
+      // RT-1700: the cashier AI session mint and end (device bearer only).
+      "CashierAiSessionsController.end",
+      "CashierAiSessionsController.mint",
       // RT-327: the POS device heartbeat (device bearer only).
       "DeviceHeartbeatController.heartbeat",
       // RT-449 PR 2: the POS inventory safety feed (device bearer only).

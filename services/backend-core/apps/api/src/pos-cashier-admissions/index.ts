@@ -33,3 +33,12 @@ export {
   type TrackedLineCashierRefusal,
   type TrackedLineCashierVerifier,
 } from "./tracked-line-cashier";
+export { deviceScopeOf } from "./device-scope";
+export { CASHIER_AI_SESSIONS } from "./ai-sessions.factory";
+export {
+  CashierAiSessionsService,
+  type AiOperatorIdentity,
+  type AiUnavailableCode,
+  type MintGate,
+  type MintOutcome,
+} from "./ai-sessions.service";

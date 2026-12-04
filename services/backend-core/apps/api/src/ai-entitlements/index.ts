@@ -16,3 +16,14 @@ export type { CurrentRevision } from "./entitlement-grants";
 export function platformEntitlementGrants(pool: Pool): AiEntitlementGrants {
   return new AiEntitlementGrants(pool, new MembershipRepository(pool));
 }
+
+// RT-1700: the AI principal rule (session or `ai_operator`) shared by the AI Gateway, and the entitlement check the
+// cashier AI session mint runs for the POS cashier features.
+export {
+  aiPrincipalOf,
+  POS_CASHIER_AI_CAPABILITIES,
+  POS_CASHIER_AI_FEATURES,
+  type AiPrincipalKind,
+} from "./ai-principal";
+export { AiEntitlementChecker } from "./entitlement-checker";
+export type { AiCheckDenyReason } from "./entitlement.types";

@@ -82,16 +82,22 @@ export function ledgerTelemetry(t: AiRunTelemetry): AiUsageTelemetry {
   };
 }
 
-/** The principal the gateway already authorized (layers 2-4), as a context for layers 1 and 6. */
+/**
+ * The principal the gateway already authorized (layers 2-4), as a context for layers 1 and 6. RT-1700: it carries the
+ * real principal kind, so an `ai_operator` cashier is re-checked as one, for exactly its one store.
+ */
 function authorizedContext(input: AiPolicyInput): ResolvedContext {
-  return {
-    userId: input.userId,
-    tenantId: input.tenantId,
-    storeId: null,
-    isPlatformAdmin: false,
-    source: "session",
-    storeAccess: { kind: "all" },
-  };
+  const base = { userId: input.userId, tenantId: input.tenantId, isPlatformAdmin: false };
+  if (input.principalKind === "ai_operator") {
+    const storeId = input.storeIds.length === 1 ? input.storeIds[0]! : null;
+    return {
+      ...base,
+      storeId,
+      source: "ai_operator",
+      storeAccess: { kind: "specific", storeIds: storeId === null ? [] : [storeId] },
+    };
+  }
+  return { ...base, storeId: null, source: "session", storeAccess: { kind: "all" } };
 }
 
 function entitlementReason(reason: AiCheckDenyReason): AiEntitlementDenyReason {

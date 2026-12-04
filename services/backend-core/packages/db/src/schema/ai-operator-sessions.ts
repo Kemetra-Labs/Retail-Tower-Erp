@@ -55,6 +55,8 @@ export const aiOperatorSessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason").$type<AiOperatorSessionEndReason>(),
+    // 0156 (RT-1700): sha256(idempotency_key) of the mint that created the row; never the raw key.
+    mintKeyHash: sha256Digest("mint_key_hash"),
   },
   (t) => [
     unique("uq_ai_operator_sessions_token_hash").on(t.tokenHash),
@@ -79,6 +81,10 @@ export const aiOperatorSessions = pgTable(
       sql`${t.endReason} IS NULL OR ${t.endReason} IN (${sql.raw(AI_OPERATOR_SESSION_END_REASONS.map((r) => `'${r}'`).join(", "))})`,
     ),
     check("ai_operator_sessions_ended_has_reason", sql`(${t.endedAt} IS NULL) = (${t.endReason} IS NULL)`),
+    check(
+      "ai_operator_sessions_mint_key_hash_len",
+      sql`${t.mintKeyHash} IS NULL OR octet_length(${t.mintKeyHash}) = 32`,
+    ),
     check("ai_operator_sessions_ended_after_created", sql`${t.endedAt} IS NULL OR ${t.endedAt} >= ${t.createdAt}`),
     uniqueIndex("uq_ai_operator_sessions_live_admission")
       .on(t.tenantId, t.admissionId)
@@ -86,5 +92,8 @@ export const aiOperatorSessions = pgTable(
     index("idx_ai_operator_sessions_device_live")
       .on(t.tenantId, t.deviceId)
       .where(sql`${t.endedAt} IS NULL`),
+    index("idx_ai_operator_sessions_mint_key")
+      .on(t.tenantId, t.deviceId, t.mintKeyHash)
+      .where(sql`${t.mintKeyHash} IS NOT NULL`),
   ],
 );

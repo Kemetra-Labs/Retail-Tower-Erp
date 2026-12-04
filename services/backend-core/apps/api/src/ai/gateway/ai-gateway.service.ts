@@ -183,7 +183,7 @@ export class AiGateway {
 
   /** Steps 1-4: everything that must pass before any quota is reserved or evidence read. */
   private async gate(featureId: string, scope: AiRunScope, trace: RunTrace): Promise<Fallback | Declined | Gated> {
-    const principal = authorizeScope(scope);
+    const principal = authorizeScope(scope, featureId);
     if ("reason" in principal) return fallback(principal.reason);
     const feature = this.features.get(featureId);
     if (feature === undefined) return fallback("unknown_feature");
@@ -262,6 +262,7 @@ export class AiGateway {
       userId: principal.userId,
       featureId: feature.featureId,
       storeIds: scope.storeIds,
+      principalKind: principal.kind,
     };
   }
 

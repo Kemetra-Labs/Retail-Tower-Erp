@@ -35,8 +35,8 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 import { boundedArray } from "../common/bounded-array";
-import { resolveStoreScope } from "../context/store-scope";
 import type { ResolvedContext } from "../context/types";
+import { aiPrincipalOf } from "./ai-principal";
 import { resolveFeature, type CatalogMeter, type FeatureResolution } from "./entitlement-resolution";
 import { EntitlementRepository, NO_OPT_OUT } from "./entitlement.repository";
 import type { AiCheckDenyReason } from "./entitlement.types";
@@ -177,28 +177,13 @@ function versionsOf(layer6: Layer6): Versions {
   return { entitlementVersion: layer6.entitlementVersion, optOutVersion: layer6.optOutVersion };
 }
 
-/** A human session member (a platform admin never consumes tenant AI features, D-6). */
-function humanSession(ctx: ResolvedContext): boolean {
-  return ctx.source === "session" && !ctx.isPlatformAdmin;
-}
-
-function sessionPrincipal(ctx: ResolvedContext): Principal | null {
-  if (!humanSession(ctx)) return null;
-  const { userId, tenantId } = ctx;
-  return userId === null || tenantId === null ? null : { tenantId, userId };
-}
-
-/** D-4: every target store inside the scope; an empty request needs tenant-wide access. */
-function coversStores(ctx: ResolvedContext, targetStores: readonly string[]): boolean {
-  const scope = resolveStoreScope(ctx);
-  if (scope.kind === "tenant") return true;
-  return targetStores.length > 0 && targetStores.every((id) => scope.storeIds.includes(id));
-}
-
-/** Layers 2-4 that a resolved context proves. */
-function principalOf(ctx: ResolvedContext, targetStores: readonly string[]): Principal | null {
-  const principal = sessionPrincipal(ctx);
-  return principal !== null && coversStores(ctx, targetStores) ? principal : null;
+/**
+ * Layers 2-4 that a resolved context proves (`aiPrincipalOf`, shared with the gateway): a human session member for a
+ * non-cashier feature, or (RT-1700) an `ai_operator` cashier for a POS cashier feature and exactly its store.
+ */
+function principalOf(ctx: ResolvedContext, featureId: string, targetStores: readonly string[]): Principal | null {
+  const principal = aiPrincipalOf(ctx, featureId, targetStores);
+  return "refusal" in principal ? null : { tenantId: principal.tenantId, userId: principal.userId };
 }
 
 /** v1: a per-store meter needs exactly one target store. */
@@ -242,7 +227,7 @@ export class AiEntitlementChecker {
 
   /** Layers 1-6 for one feature, read-only. Fails closed. */
   async evaluate(ctx: ResolvedContext, featureId: string, targetStores: readonly string[] = []): Promise<EvaluateOutcome> {
-    const principal = principalOf(ctx, targetStores);
+    const principal = principalOf(ctx, featureId, targetStores);
     if (principal === null || !AI_FEATURE_ID_PATTERN.test(featureId)) return { allowed: false, reason: "not_authorized" };
     try {
       return await this.inTenant(principal.tenantId, (client) => this.evaluateIn(client, { principal, featureId, targetStores }));
@@ -257,7 +242,7 @@ export class AiEntitlementChecker {
     const evaluatedAt = new Date().toISOString();
     const parsed = AiEntitlementCheckInputSchema.safeParse(rawInput);
     if (!parsed.success) return { decision: denyBody("entitlement_unavailable", NO_VERSIONS, evaluatedAt), replay: null };
-    const principal = principalOf(ctx, parsed.data.targetStores);
+    const principal = principalOf(ctx, parsed.data.featureId, parsed.data.targetStores);
     if (principal === null) return { decision: denyBody("not_authorized", NO_VERSIONS, evaluatedAt), replay: null };
     try {
       return await this.inTenant(principal.tenantId, (client) => this.reserve(client, principal, parsed.data, meta));

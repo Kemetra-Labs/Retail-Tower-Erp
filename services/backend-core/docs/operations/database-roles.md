@@ -658,6 +658,21 @@ A script without the marker, such as the owner-gated
   and needs no maintenance window; its foreign keys run under `lock_timeout`
   2s. Its down migration refuses while any event exists.
 
+- **Migrations `0152_ai_operator_sessions` (RT-1699) and `0156_ai_operator_sessions_mint_key` (RT-1700).** Run
+  [`sql/ai-operator-sessions-domain-grants.sql`](sql/ai-operator-sessions-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT`, `INSERT` and
+  `UPDATE` on `ai_operator_sessions`: `posMintCashierAiSession` inserts a
+  session (and re-issues its token on an idempotent replay),
+  `posEndCashierAiSession` and the per-call live check of
+  `AiOperatorAuthGuard` end it. Rows are ended, never removed: never grant
+  `DELETE` or `TRUNCATE`. Without the grants the API refuses to boot
+  (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no privilege on
+  the table (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0152 creates one new, empty
+  table; 0156 adds one nullable column and one partial index to it. Neither
+  needs a maintenance window; both run under `lock_timeout` 2s.
+
 - **Migrations `0154_purchasing` and `0155_purchase_posting_unique_idx` (RT-1691).** Run
   [`sql/purchasing-domain-grants.sql`](sql/purchasing-domain-grants.sql)
   after `migrate up` and before the API starts, in the same step 2 of

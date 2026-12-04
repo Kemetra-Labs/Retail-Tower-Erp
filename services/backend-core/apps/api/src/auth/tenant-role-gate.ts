@@ -16,13 +16,16 @@
  *   4. the user's role in the tenant is one of `accepted` → allowed;
  *      otherwise → refused (`role`).
  *
+ * RT-1700: an `ai_operator` principal (a cashier acting through a POS AI session) never passes a `@Roles` gate: it is
+ * refused (`role`) before any lookup. Its only capabilities are the POS cashier AI features (`ai-principal.ts`).
+ *
  * Pure policy: the lookups are injected, so the guard keeps its bootstrap
  * context and a service can run them on its own tenant-scoped client.
  */
 import type { RoleCode } from "./roles.decorator";
 
 export interface TenantRoleGatePrincipal {
-  readonly kind: "session" | "token";
+  readonly kind: "session" | "token" | "ai_operator";
   readonly userId: string | null;
 }
 
@@ -64,6 +67,7 @@ export async function decideTenantRoleGate(
   input: TenantRoleGateInput,
   lookups: TenantRoleGateLookups,
 ): Promise<TenantRoleGateDecision> {
+  if (input.principal.kind === "ai_operator") return { allowed: false, reason: "role" };
   if (await isSessionPlatformAdmin(input.principal, input.contextIsPlatformAdmin, lookups)) {
     return { allowed: true, via: "platform_admin" };
   }
