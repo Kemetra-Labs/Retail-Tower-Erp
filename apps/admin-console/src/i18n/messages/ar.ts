@@ -10,6 +10,7 @@ import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
 import { audit } from "./ar/audit";
 import { auth } from "./ar/auth";
+import { booksCutover } from "./ar/booksCutover";
 import { branding } from "./ar/branding";
 import { brands } from "./ar/brands";
 import { cashPolicy } from "./ar/cashPolicy";
@@ -95,6 +96,7 @@ export const AR_MODULES = {
   tracking,
   trackedSelling,
   vatSetting,
+  booksCutover,
   vouchers,
   brands,
   offers,
@@ -144,6 +146,7 @@ export const ar = {
   ...tracking,
   ...trackedSelling,
   ...vatSetting,
+  ...booksCutover,
   ...vouchers,
   ...brands,
   ...offers,

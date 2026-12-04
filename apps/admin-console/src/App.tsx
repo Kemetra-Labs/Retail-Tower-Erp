@@ -27,6 +27,7 @@ import { SignInRoute } from "@/shell/SignInRoute";
  */
 import { accountRoutes } from "@/shell/accountRoutes";
 import { alertsRoutes } from "@/shell/alertsRoutes";
+import { booksCutoverRoutes } from "@/shell/booksCutoverRoutes";
 import { catalogRoutes } from "@/shell/catalogRoutes";
 import { countRoutes } from "@/shell/countRoutes";
 import { deviceRoutes } from "@/shell/deviceRoutes";
@@ -123,6 +124,7 @@ const router = createBrowserRouter(
           {saleRoutes}
           {saleSyncRoutes}
           {settingsRoutes}
+          {booksCutoverRoutes}
           {alertsRoutes}
           {searchRoutes}
           {postingHealthRoutes}

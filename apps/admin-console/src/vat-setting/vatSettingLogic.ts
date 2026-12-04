@@ -9,6 +9,7 @@
 import type { MessageKey } from "@/i18n";
 import { errorCodeStringOf, requestIdStringOf } from "@/lib/backend-envelope";
 import type { TenantVatSetting, VatApplyStatus } from "@/lib/vat-setting-queries";
+import { type CommonWriteAnswer, commonWriteAnswer, keepsWriteKey } from "@/lib/write-answer";
 
 // --- Roles ----------------------------------------------------------------------
 
@@ -82,12 +83,7 @@ export type PublishOutcome =
   | { kind: "unchanged"; requestId?: string }
   | { kind: "ownerRequired"; requestId?: string }
   | { kind: "forbidden"; requestId?: string }
-  | { kind: "unavailable" }
-  | { kind: "sessionExpired" }
-  | { kind: "inProgress" }
-  | { kind: "rateLimited"; retryAfter?: number }
-  | { kind: "rejected"; status: number; code?: string; requestId?: string }
-  | { kind: "failed" };
+  | CommonWriteAnswer;
 
 export function classifyPublish(res: {
   status: number;
@@ -102,23 +98,11 @@ export function classifyPublish(res: {
   if (res.status === 422 && code === UNCHANGED) return { kind: "unchanged", requestId };
   if (res.status === 403 && code === OWNER_REQUIRED) return { kind: "ownerRequired", requestId };
   if (res.status === 403) return { kind: "forbidden", requestId };
-  if (res.status === 404) return { kind: "unavailable" };
-  if (res.status === 401) return { kind: "sessionExpired" };
-  if (res.status === 425) return { kind: "inProgress" };
-  if (res.status === 429) return { kind: "rateLimited", retryAfter: res.retryAfter };
-  if (res.status >= 400 && res.status < 500) {
-    return { kind: "rejected", status: res.status, code, requestId };
-  }
-  // A 5xx, or a 201 without the contract's shape: the outcome is not known.
-  return { kind: "failed" };
+  return commonWriteAnswer(res, code, requestId);
 }
 
 /** Whether a retry of the same change must reuse the key (the first attempt may have landed). */
-export function keepsKey(outcome: PublishOutcome): boolean {
-  return (
-    outcome.kind === "failed" || outcome.kind === "inProgress" || outcome.kind === "rateLimited"
-  );
-}
+export const keepsKey: (outcome: PublishOutcome) => boolean = keepsWriteKey;
 
 /** A reason the contract accepts: 1 to 200 characters once trimmed. */
 export function reasonValid(reason: string): boolean {

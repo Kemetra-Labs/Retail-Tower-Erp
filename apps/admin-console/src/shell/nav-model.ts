@@ -1,3 +1,4 @@
+import { canReadBooksCutover } from "@/books-cutover/booksCutoverLogic";
 import { canReadBrands } from "@/brands/brandLogic";
 import { canImportCatalog } from "@/catalog-import/catalogImportLogic";
 import { canReadCatalog } from "@/catalog/catalogLogic";
@@ -251,6 +252,16 @@ const TENANT_NAV: readonly GatedGroup[] = [
         canRead: canUseProductReconciliation,
       },
       { label: "shell.nav.audit", to: "/audit", icon: "audit", canRead: canSeeSystemDetail },
+      // RT-1704: the books cutover (opening balances) is served for lab and synthetic tenants only
+      // (RT-1702 allowlist), so the sidebar omits it; navigator-only so Ctrl K finds it. Owner /
+      // tenant_admin only.
+      {
+        label: "booksCutover.nav.label",
+        to: "/books-cutover",
+        icon: "audit",
+        canRead: canReadBooksCutover,
+        navigatorOnly: true,
+      },
     ],
   },
   {
