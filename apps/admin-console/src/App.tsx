@@ -41,6 +41,7 @@ import { payerRoutes } from "@/shell/payerRoutes";
 import { platformRoutes } from "@/shell/platformRoutes";
 import { postingHealthRoutes } from "@/shell/postingHealthRoutes";
 import { productReconciliationRoutes } from "@/shell/productReconciliationRoutes";
+import { purchasingRoutes } from "@/shell/purchasingRoutes";
 import { redistributionRoutes } from "@/shell/redistributionRoutes";
 import { rf2Routes } from "@/shell/rf2Routes";
 import { rf4aRoutes } from "@/shell/rf4aRoutes";
@@ -111,6 +112,7 @@ const router = createBrowserRouter(
           {stockDiscrepancyRoutes}
           {inventoryRoutes}
           {redistributionRoutes}
+          {purchasingRoutes}
           {countRoutes}
           {trackingRoutes}
           {shiftCloseRoutes}

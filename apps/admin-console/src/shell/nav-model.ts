@@ -10,6 +10,7 @@ import { canReadInventory } from "@/inventory/inventoryLogic";
 import { canReadOffers } from "@/offers/offerLogic";
 import { canReadPayers } from "@/payers/payerAccess";
 import { canUseProductReconciliation } from "@/product-reconciliation/productReconLogic";
+import { canUseStorePurchasing } from "@/purchasing/purchasingLogic";
 import { canReadRedistribution } from "@/redistribution/redistributionLogic";
 import { canOpenAnyReport } from "@/reports/reportsLogic";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
@@ -178,6 +179,17 @@ const TENANT_NAV: readonly GatedGroup[] = [
         to: "/inventory",
         icon: "inventory",
         canRead: canReadInventory,
+      },
+      // RT-1693: suppliers, goods received, supplier invoices, payments and returns, one section
+      // with local tabs. Owner / tenant_admin see all five; a store_manager sees suppliers,
+      // receipts and returns (the contract's roles). Purchase posting is not live for any tenant
+      // yet, so the sidebar omits it; navigator-only so Ctrl K finds it.
+      {
+        label: "purchasing.nav.label",
+        to: "/purchasing",
+        icon: "inventory",
+        canRead: canUseStorePurchasing,
+        navigatorOnly: true,
       },
       // RT-1601: redistribution proposals ship dark (shadow / live allowlists, RT-1600), so the
       // sidebar omits them; navigator-only so Ctrl K finds them. Owner / tenant_admin only.
