@@ -594,6 +594,13 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "Purchasing",
     path: "services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml",
   },
+  // Tenant VAT switch (RT-1694): the owner's "VAT registered" setting, its revisions and its apply
+  // status, wrapped in src/lib/vat-setting-queries.ts for src/vat-setting/. Consume-only; no YAML
+  // authored here. NEW SOURCE at the repin to the RT-1694 activation merge commit (4fd1a7f85, #1013).
+  {
+    name: "TenantVatSetting",
+    path: "services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */
