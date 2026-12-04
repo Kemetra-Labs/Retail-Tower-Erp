@@ -122,6 +122,12 @@ async function heartbeatSeen(client: PoolClient, registrationId: string | null):
   return (r.rowCount ?? 0) > 0;
 }
 
+/** The error's class and Postgres code, never its message (it can carry row values). */
+function errorClass(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return `${error instanceof Error ? error.name : "unknown"}${typeof code === "string" ? ` ${code}` : ""}`;
+}
+
 /** The fields only some kinds carry (provisioning-feed.yaml `ProvisioningRequest`). */
 function kindFields(row: RequestRow, detail: TenantDetail | undefined, erpnextSiteRef: string | undefined): Partial<ProvisioningRequestItem> {
   if (row.kind === VAT_APPLY_KIND) {
@@ -210,18 +216,22 @@ export class ProvisioningFeedService {
 
   /**
    * RT-1694: create the missing `tenant.vat.apply` requests (`vat-apply-reconcile.ts`) in one platform-admin
-   * transaction, when this deployment has the VAT apply switched on. A failure rolls the reconcile back and is
-   * logged (error class only); it never fails the pull, and the next pull tries again.
+   * transaction, when this deployment has the VAT apply switched on. A failure for one tenant rolls back that tenant
+   * only; a failure of the whole reconcile rolls it back. Both are logged (tenant id and error class only); neither
+   * fails the pull, and the next pull tries again.
    */
   private async reconcileVatApply(now: Date, environment: string): Promise<void> {
     if (!vatApplyEnabled()) return;
     try {
       await runWithTenantContext(this.pool, { tenantId: null, isPlatformAdmin: true }, (client) =>
-        reconcileVatApply(client, this.vat, { now, environment }),
+        reconcileVatApply(client, this.vat, {
+          now,
+          environment,
+          onTenantError: (tenantId, error) => this.logger.warn(`tenant.vat.apply reconcile skipped tenant ${tenantId}: ${errorClass(error)}`),
+        }),
       );
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
-      this.logger.warn(`tenant.vat.apply reconcile failed: ${error instanceof Error ? error.name : "unknown"}${typeof code === "string" ? ` ${code}` : ""}`);
+      this.logger.warn(`tenant.vat.apply reconcile failed: ${errorClass(error)}`);
     }
   }
 

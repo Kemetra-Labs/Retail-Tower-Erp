@@ -133,14 +133,24 @@ async function reconcileTenant(
   return "created";
 }
 
+/** Each tenant runs under its own savepoint, so one tenant's error rolls back only that tenant. */
+const TENANT_SAVEPOINT = "vat_apply_tenant";
+
 /**
  * Create the missing `tenant.vat.apply` requests. The caller opens the platform-admin transaction and checks the
- * deployment switch. Returns the number created.
+ * deployment switch. Each tenant runs under a savepoint: an error for one tenant (a constraint, the 0157 backstop)
+ * rolls back that tenant only, is reported to `onTenantError`, and the reconcile moves on, so one tenant can never
+ * hold back the others at every pull. Returns the number created.
  */
 export async function reconcileVatApply(
   client: PoolClient,
   vat: TenantVatSource,
-  input: { readonly now: Date; readonly environment: string; readonly limit?: number },
+  input: {
+    readonly now: Date;
+    readonly environment: string;
+    readonly limit?: number;
+    readonly onTenantError?: (tenantId: string, error: unknown) => void;
+  },
 ): Promise<number> {
   const limit = input.limit ?? VAT_APPLY_RECONCILE_LIMIT;
   const latest = await vat.latestPerTenant(client);
@@ -149,7 +159,15 @@ export async function reconcileVatApply(
   for (const candidate of latest) {
     if (created >= limit) break;
     if (carried.has(candidate.revisionId)) continue;
-    if ((await reconcileTenant(client, vat, candidate, input)) === "created") created += 1;
+    await client.query(`SAVEPOINT ${TENANT_SAVEPOINT}`);
+    try {
+      const outcome = await reconcileTenant(client, vat, candidate, input);
+      await client.query(`RELEASE SAVEPOINT ${TENANT_SAVEPOINT}`);
+      if (outcome === "created") created += 1;
+    } catch (error) {
+      await client.query(`ROLLBACK TO SAVEPOINT ${TENANT_SAVEPOINT}`);
+      input.onTenantError?.(candidate.tenantId, error);
+    }
   }
   return created;
 }
