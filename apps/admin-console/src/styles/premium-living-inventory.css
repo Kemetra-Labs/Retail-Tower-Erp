@@ -1,0 +1,77 @@
+/* RT-1708 phase 3 Premium Living, Inventory (DESIGN.md §14.3, §14.5 to §14.7; §13.5 area المخزون).
+ *
+ * The Inventory area screens (stores and movements, one store, one product, transfers, count
+ * sessions, tracking, stock differences, redistribution and purchasing) carry `pl-scope pl-ops` on
+ * their page surface in every state, so they take the sixteen roles of tokens.css, the ivory header
+ * band of premium-living.css and the hairline panels of premium-living-ops.css. This file adds only
+ * what those layers cannot reach on these screens: the read-only note strip, the insight note, the
+ * stock-difference snapshot panel and Desk steps, the initials and step tiles that were Ink with
+ * Mint text, the refresh hint that sat on the Ink band, and the compact touch sizes of their links.
+ *
+ * Every rule needs `.pl-scope.pl-ops`, so a legacy screen, Products, Home and Sales, the platform
+ * shell and the public pages are unchanged. No hex, no rgb(), no font file or remote font (RT-994
+ * owns the face), no new package, no image. No size under 13px. Logical properties throughout.
+ * Nothing here changes what a screen reads, shows or allows: the markup, copy, gates, data and the
+ * order of every screen are as they were. Not touched on purpose: the physical, sellable and
+ * availability labels and the unknown style (UX-02), the status pills, the strip tables and the
+ * 3px danger edge of the tracking consistency note (a status surface, not an accent). */
+
+/* ---- The read-only note strip: one quiet band under the header ------------------------------------ */
+.pl-scope.pl-ops .inventory__strip {
+  border-color: var(--pl-hairline);
+  background: var(--pl-surface-sunken);
+  box-shadow: none;
+}
+
+/* ---- The insight note: the 3px accent strip is retired (§14.6), as on Home --------------------------- */
+.pl-scope.pl-ops .inventory-insight {
+  border-inline-start: 1px solid var(--pl-hairline);
+  background: var(--pl-surface-sunken);
+  box-shadow: none;
+}
+
+/* ---- Stock differences: the snapshot panel and the Desk steps are quiet panels -------------------- */
+.pl-scope.pl-ops :is(.snapshot-panel, .desk-guidance) {
+  border-color: var(--pl-hairline);
+  box-shadow: none;
+}
+.pl-scope.pl-ops .desk-guidance {
+  background: var(--pl-surface);
+}
+
+/* ---- Ink tiles: the store initials and the numbered Desk steps read from the sage role ------------ */
+/* Ink and Mint are not remapped by the scope, so a legacy screen keeps them. Here the four names
+ * are re-pointed inside these tiles only, so the rules that read them need no rewrite. The warning
+ * step (the last one) keeps its own danger pair. */
+.pl-scope.pl-ops :is(.stock-store__tile, .desk-guidance li) {
+  --color-ink: var(--pl-selected);
+  --color-on-ink: var(--pl-ink);
+  --color-ink-muted: var(--pl-muted);
+  --color-mint: var(--pl-primary);
+}
+
+/* ---- The refresh hint sat on the Ink band: on the ivory band it is a muted line -------------------- */
+.pl-scope.pl-ops .list-band .refresh-action small {
+  color: var(--pl-muted);
+}
+
+/* ---- Compact (768px and below): 44px touch targets (§14.7) ------------------------------------------ */
+/* The buttons and the control height are set for every .pl-scope by premium-living.css and the
+ * table and back links by premium-living-ops.css; the note links, the stock-difference links and the
+ * purchasing tabs' links are the rest. */
+@media (max-width: 768px) {
+  .pl-scope.pl-ops :is(.inventory__strip a, .stock-table a, .stock-store a, .purchasing__tabs a) {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target-touch);
+  }
+}
+
+/* ---- Forced colours ------------------------------------------------------------------------------------
+ * Fills are forced to Canvas, so the quiet surfaces keep a system edge (the shadow and the fill
+ * that drew them are dropped). */
+@media (forced-colors: active) {
+  .pl-scope.pl-ops :is(.inventory__strip, .inventory-insight, .snapshot-panel, .desk-guidance) {
+    border: 1px solid CanvasText;
+  }
+}
