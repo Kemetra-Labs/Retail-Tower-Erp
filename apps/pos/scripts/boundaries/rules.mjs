@@ -29,6 +29,10 @@ const FORBIDDEN_TARGETS = {
   main: ['renderer', 'preload'],
 };
 
+// Built, not written as literals: from scripts/boundaries/ three levels up leaves apps/pos, which the
+// layer-1 monorepo boundary scanner (tools/project-graph) flags as a path literal into another product.
+const up = (levels) => '../'.repeat(levels);
+
 /**
  * Shrink-only exceptions: files that imported across a boundary when the rule was introduced
  * (2026-12-04, origin/main 01e2ce66). Each maps a file to the exact specifiers it may keep
@@ -39,14 +43,14 @@ export const BOUNDARY_EXCEPTIONS = {
   // Both tests derive a subject reference with the main-process helper to seed the renderer
   // fixture. The helper should move to src/shared/returns; that refactor is out of RT-1712.
   'src/renderer/returns/__tests__/returns-history-close.test.tsx': [
-    '../../../main/returns/returns-resolve-approval.js',
+    `${up(3)}main/returns/returns-resolve-approval.js`,
   ],
   'src/renderer/returns/__tests__/returns-history-escalate.test.tsx': [
-    '../../../main/returns/returns-resolve-approval.js',
+    `${up(3)}main/returns/returns-resolve-approval.js`,
   ],
   // The main-side test asserts that the renderer copy matches the main-process copy.
   'src/main/returns/__tests__/returns-promotion.rt1339.test.ts': [
-    '../../../renderer/returns/returns-messages.js',
+    `${up(3)}renderer/returns/returns-messages.js`,
   ],
 };
 

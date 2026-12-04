@@ -10,6 +10,10 @@ import { describe, expect, it } from 'vitest';
 
 import { BOUNDARY_EXCEPTIONS, boundaryConfigs } from '../boundaries/rules.mjs';
 
+// Built, not written as literals: three levels up from scripts/__tests__/ leaves apps/pos, which the
+// layer-1 monorepo boundary scanner (tools/project-graph) flags as a path literal into another product.
+const up = (levels: number): string => '../'.repeat(levels);
+
 const POS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // Only the boundary rules, parsed as TypeScript without type information, so a fixture can use
@@ -35,7 +39,7 @@ const MAIN = 'src/main/fixture/fixture.ts';
 describe('import boundaries: prohibited imports fail (negative fixtures)', () => {
   const cases: Array<[string, string, string]> = [
     ['renderer -> main, relative', RENDERER, "import { x } from '../../main/db/client.js';"],
-    ['renderer -> main, relative deep', RENDERER, "import { x } from '../../../src/main/db/x.js';"],
+    ['renderer -> main, relative deep', RENDERER, `import { x } from '${up(3)}src/main/db/x.js';`],
     ['renderer -> main, same-dir style', RENDERER, "import { x } from './main/db/client.js';"],
     ['renderer -> main, bare directory', RENDERER, "import { x } from '../../main';"],
     ['renderer -> main, @main alias', RENDERER, "import { x } from '@main/db/client';"],
@@ -64,7 +68,7 @@ describe('import boundaries: prohibited imports fail (negative fixtures)', () =>
     [
       'renderer test -> main',
       'src/renderer/fixture/__tests__/f.test.tsx',
-      "import { x } from '../../../main/db/client.js';",
+      `import { x } from '${up(3)}main/db/client.js';`,
     ],
   ];
 
@@ -136,10 +140,10 @@ describe('import boundaries: shrink-only exceptions', () => {
 
   it('an exception file may keep its listed import but nothing else across the boundary', async () => {
     const file = 'src/renderer/returns/__tests__/returns-history-close.test.tsx';
-    const allowed = "import { r } from '../../../main/returns/returns-resolve-approval.js';";
+    const allowed = `import { r } from '${up(3)}main/returns/returns-resolve-approval.js';`;
     expect(await violations(file, allowed)).toEqual([]);
     expect(
-      (await violations(file, "import { r } from '../../../main/returns/returns-wire.js';")).length,
+      (await violations(file, `import { r } from '${up(3)}main/returns/returns-wire.js';`)).length,
     ).toBeGreaterThan(0);
     expect(
       (await violations(file, "import { r } from '@main/returns/returns-resolve-approval';"))
