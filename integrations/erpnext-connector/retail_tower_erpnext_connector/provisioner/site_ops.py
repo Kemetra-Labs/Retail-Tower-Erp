@@ -849,9 +849,15 @@ def _vat_state(company: str) -> dict:
 
 
 def _vat_recorded() -> vat.Recorded | None:
+	"""Read from ``tabDefaultValue`` itself, never ``frappe.db.get_default``: that reads the cached
+	``defaults`` hash, which a concurrent worker can refill with the old record between another
+	writer's cache clear and its commit, so the fence would compare against a stale value."""
 	import frappe
 
-	return vat.parse_recorded(frappe.db.get_default(vat.RECORD_KEY))
+	raw = frappe.db.get_value(
+		"DefaultValue", {"parent": "__default", "defkey": vat.RECORD_KEY}, "defvalue", cache=False
+	)
+	return vat.parse_recorded(raw)
 
 
 def ensure_vat(args: dict) -> dict:
