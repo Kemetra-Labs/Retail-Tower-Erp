@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 4fd1a7f85758c18669b64bc910235a0cf5e03007
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 54cb7b36a8a63a81a5ef7d227d3c40539b0a3a41
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -6005,7 +6005,7 @@ export namespace ConnectorHealthSchema {
                  */
                 sourceClockAt?: string;
                 /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
-                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return")[];
+                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
                 backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
             };
             /** @description RT-1427. Whether the Connector's ERP user may create and edit back-dated stock documents (read-only permission check; the Connector never changes ERP data to find out). `unknown` when the check itself could not run; a failed check is never reported as `verified`. */
@@ -6080,7 +6080,7 @@ export namespace ConnectorHealthSchema {
                  */
                 reportedFieldsAt?: string | null;
                 /** @description RT-1427. The posting work-item kinds the Connector last reported accepting; null until reported (no evidence). */
-                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return")[] | null;
+                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
                 /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
                 backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
             };
