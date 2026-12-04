@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.20.0-draft"
+  version: "1.21.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -696,6 +696,38 @@ info:
     RT-1702 emit them, for a lab or synthetic tenant whose Connector
     heartbeat lists both.
 
+    RT-1703 (1.21.0-draft; [GATED: OpenAPI], W10 RT-1684 slice I-b, step (1)
+    of the RT-1701 rollout order; lab and synthetic tenants only, as above):
+    the feed ADOPTS both opening kinds. `PostingWorkItem.kind` gains
+    `opening_stock` and `opening_ledger`, and each carries exactly one
+    OPTIONAL body, `openingStock` (`OpeningStockPosting`) or `openingLedger`
+    (`OpeningLedgerPosting`), with `sale`, `reversalOf` and every other body
+    absent, and its `externalId` the RT-1701 provenance key. The Connector
+    accepts both kinds in the same change but does NOT advertise them in its
+    heartbeat until its opening write identity lands (a kind that arrives
+    before that is `failed_transient`, re-offered, never rejected), so
+    Backend-Core still MUST NOT emit them. The reserved `*WorkItem` schemas
+    stay as the flat shapes of each kind.
+    CORRECTIONS TO THE RT-1701 NOTE (no wire change): (a) the refusal codes
+    are NOT added to the outcome enum: each rides at the start of
+    `reason.message` as `<code>: <text>` under an existing
+    `RejectionReason.category` (`unmapped_account` for `unmapped_account`,
+    `validation` for the others), as the purchase refusals do; (b) an
+    opening invoice posts on its own `postingDate` with its own `dueDate`,
+    as ERPNext's Opening Invoice Creation Tool posts it, so receivables and
+    payables keep their ageing; the Stock Reconciliations and the Journal
+    Entry post on `businessDate`; (c) the Temporary Opening ZERO CHECK runs
+    BEFORE anything new is submitted (live balance plus every document still
+    to post): a non-zero result is `permanently_rejected` with
+    `temporary_opening_not_zero` and nothing is written; a non-zero balance
+    read back AFTER the writes is `reconciliation_required` on the Journal
+    Entry (or the last document posted), never a rejection, because the
+    documents exist; (d) every document of a batch has its own provenance
+    key, `opening_ledger:<batchRef>#receivable:<rowRef>`,
+    `#payable:<rowRef>` or `#journal`, so a re-run creates only what is
+    missing; the ack's `documentRef` is the Journal Entry, else the last
+    opening invoice, else the first stock part.
+
 servers:
   - url: https://api.example.com
 
@@ -956,8 +988,13 @@ components:
             outcome ack to identify which posting this outcome resolves.
         kind:
           type: string
-          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return]
+          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return, opening_stock, opening_ledger]
           description: >
+            `opening_stock` and `opening_ledger` (RT-1703) — post one warehouse part of an opening balance
+            batch as one Stock Reconciliation "Opening Stock", or the batch's opening invoices and its
+            "Opening Entry" Journal Entry, as described in the RT-1701 and RT-1703 notes, carried in
+            `openingStock` or `openingLedger`. Neither carries a `sale`. Backend-Core emits them only for a
+            lab or synthetic tenant whose Connector heartbeat lists both.
             `purchase_receipt`, `purchase_invoice`, `supplier_payment` and `purchase_return` (RT-1692) —
             post one purchase document (or a return and its debit note) as described in the RT-1690 note,
             carried in `purchaseReceipt`, `purchaseInvoice`, `supplierPayment` or `purchaseReturn`. None
@@ -1027,6 +1064,10 @@ components:
           $ref: "#/components/schemas/SupplierPaymentPosting"
         purchaseReturn:
           $ref: "#/components/schemas/PurchaseReturnPosting"
+        openingStock:
+          $ref: "#/components/schemas/OpeningStockPosting"
+        openingLedger:
+          $ref: "#/components/schemas/OpeningLedgerPosting"
         itemCursor:
           type: string
           minLength: 1
@@ -1056,6 +1097,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1072,6 +1115,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1091,6 +1136,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1110,6 +1157,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1129,6 +1178,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1148,6 +1199,8 @@ components:
                 - required: [purchaseReceipt]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1167,6 +1220,8 @@ components:
                 - required: [purchaseReceipt]
                 - required: [purchaseInvoice]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1186,6 +1241,50 @@ components:
                 - required: [purchaseReceipt]
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
+                - required: [openingStock]
+                - required: [openingLedger]
+        - if:
+            properties:
+              kind:
+                const: opening_stock
+          then:
+            required: [openingStock]
+            properties:
+              externalId:
+                pattern: '^opening_stock:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+                - required: [openingLedger]
+        - if:
+            properties:
+              kind:
+                const: opening_ledger
+          then:
+            required: [openingLedger]
+            properties:
+              externalId:
+                pattern: '^opening_ledger:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+                - required: [openingStock]
 
     ReversalRef:
       type: object
@@ -3215,11 +3314,13 @@ components:
           $ref: "#/components/schemas/CurrencyCode"
         stockParts:
           type: array
-          maxItems: 200
+          maxItems: 2000
           uniqueItems: true
           description: >
             The `externalId` of every `opening_stock` part of this batch. Any
-            part not posted yet makes this item `failed_transient`.
+            part not posted yet makes this item `failed_transient`. RT-1703:
+            2000, the most parts a Console batch can produce (200 stores of
+            up to 5000 lines, 500 lines per part).
           items:
             type: string
             pattern: "^opening_stock:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
