@@ -1,0 +1,278 @@
+/**
+ * RT-1702 (W10 RT-1684 slice II): the books cutover tables (`books_cutover_batches`, `books_cutover_parts`, migration
+ * 0158) and their opening posting rows, as a public port of `catalog`. The Console module (`books-cutover`) owns the
+ * HTTP surface, the validation and the audit; every statement on these tables lives here, on the caller's client, so
+ * the caller's transaction and RLS context stay in force (the purchasing precedent, `purchase-posting.port.ts`).
+ *
+ * The posting feed's holds that read these tables are in `POSTING_FEED_PAGE_SQL`; the release after an opening part
+ * posts is `releaseAfterOpeningPosted` below.
+ */
+import type { PoolClient } from "pg";
+
+import { insertPostingIntentOnce } from "../erpnext-posting/posting-intent-insert";
+
+type Queryable = Pick<PoolClient, "query">;
+
+/** The two opening posting kinds (posting-feed.yaml 1.21.0-draft, RT-1703). */
+export type OpeningPostingKind = "opening_stock" | "opening_ledger";
+
+/** The exact list of the partial unique index of migration 0159. A code constant, never caller input. */
+const OPENING_KINDS_SQL = "('opening_stock', 'opening_ledger')";
+
+/** Statuses that count as done for a hold: the document exists in ERPNext. */
+const DONE_SQL = "('posted', 'verified_noop')";
+
+export const isOpeningPostingKind = (kind: string): kind is OpeningPostingKind =>
+  kind === "opening_stock" || kind === "opening_ledger";
+
+/** The tenant's latest batch: the head of its (linear) replacement chain. */
+interface CutoverBatchRow {
+  readonly id: string;
+  readonly cutoverDate: string;
+  readonly submittedAt: Date;
+  readonly submittedByUserId: string;
+}
+
+export async function latestCutoverBatch(client: Queryable, tenantId: string): Promise<CutoverBatchRow | null> {
+  const r = await client.query<{ id: string; cutover_date: string; submitted_at: Date; submitted_by_user_id: string }>(
+    `SELECT b.id::text AS id, to_char(b.cutover_date, 'YYYY-MM-DD') AS cutover_date, b.submitted_at,
+            b.submitted_by_user_id::text AS submitted_by_user_id
+       FROM books_cutover_batches b
+      WHERE b.tenant_id = $1
+        AND NOT EXISTS (SELECT 1 FROM books_cutover_batches n WHERE n.replaces_batch_id = b.id)
+      ORDER BY b.submitted_at DESC, b.id DESC
+      LIMIT 1`,
+    [tenantId],
+  );
+  const b = r.rows[0];
+  return b ? { id: b.id, cutoverDate: b.cutover_date, submittedAt: b.submitted_at, submittedByUserId: b.submitted_by_user_id } : null;
+}
+
+/** The posting state of one work item of a batch. */
+export interface CutoverPartState {
+  readonly kind: OpeningPostingKind;
+  readonly storeId: string | null;
+  readonly status: string;
+  readonly rejectionCategory: string | null;
+  readonly rejectionMessage: string | null;
+}
+
+export async function cutoverPartStates(client: Queryable, batchId: string): Promise<CutoverPartState[]> {
+  const r = await client.query<{
+    kind: OpeningPostingKind;
+    store_id: string | null;
+    status: string;
+    rejection_category: string | null;
+    rejection_message: string | null;
+  }>(
+    `SELECT p.kind, p.store_id::text AS store_id, s.status, s.rejection_category, s.rejection_message
+       FROM books_cutover_parts p
+       JOIN erpnext_posting_status s ON s.id = p.posting_status_id
+      WHERE p.batch_id = $1
+      ORDER BY p.kind DESC, p.part_index`,
+    [batchId],
+  );
+  return r.rows.map((x) => ({
+    kind: x.kind,
+    storeId: x.store_id,
+    status: x.status,
+    rejectionCategory: x.rejection_category,
+    rejectionMessage: x.rejection_message,
+  }));
+}
+
+/** storeId -> the pending sale and reversal rows of that store from the cutover date on (held until it is posted). */
+export async function cutoverHeldSales(client: Queryable, cutoverDate: string): Promise<Map<string, number>> {
+  const r = await client.query<{ store_id: string; n: string }>(
+    `SELECT s.store_id::text AS store_id, count(*)::text AS n
+       FROM erpnext_posting_status s
+       JOIN sales sa ON sa.id = s.sale_id
+      WHERE s.status = 'pending' AND s.kind IN ('sale_post', 'reversal') AND sa.business_date >= $1::date
+      GROUP BY s.store_id`,
+    [cutoverDate],
+  );
+  return new Map(r.rows.map((x) => [x.store_id, Number(x.n)] as const));
+}
+
+/** The tenant's sales captured before the cutover date (never posted to ERPNext once a batch names that date). */
+export async function preCutoverSalesCount(client: Queryable, cutoverDate: string): Promise<number> {
+  const r = await client.query<{ n: string }>(`SELECT count(*)::text AS n FROM sales WHERE business_date < $1::date`, [
+    cutoverDate,
+  ]);
+  return Number(r.rows[0]?.n ?? "0");
+}
+
+/** The batch row as the submit writes it. */
+interface CutoverBatchInsert {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly cutoverDate: string;
+  readonly currencyCode: string;
+  readonly replacesBatchId: string | null;
+  readonly stockPartCount: number;
+  readonly receivableCount: number;
+  readonly payableCount: number;
+  readonly journalLineCount: number;
+  readonly accountantName: string;
+  readonly accountantSignedOn: string;
+  readonly accountantFileSha256: string;
+  readonly submittedByUserId: string;
+}
+
+/** Insert a batch. A concurrent first batch or a second replacement of one batch hits a 0158 unique index (23505). */
+export async function insertCutoverBatch(client: Queryable, b: CutoverBatchInsert): Promise<void> {
+  await client.query(
+    `INSERT INTO books_cutover_batches
+       (id, tenant_id, cutover_date, currency_code, replaces_batch_id, stock_part_count, receivable_count,
+        payable_count, journal_line_count, accountant_name, accountant_signed_on, accountant_file_sha256,
+        submitted_by_user_id)
+     VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11::date, $12, $13)`,
+    [
+      b.id,
+      b.tenantId,
+      b.cutoverDate,
+      b.currencyCode,
+      b.replacesBatchId,
+      b.stockPartCount,
+      b.receivableCount,
+      b.payableCount,
+      b.journalLineCount,
+      b.accountantName,
+      b.accountantSignedOn,
+      b.accountantFileSha256,
+      b.submittedByUserId,
+    ],
+  );
+}
+
+/** One work item of a batch: its frozen body, written with its `pending` posting row. */
+interface OpeningPartInsert {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly batchId: string;
+  readonly kind: OpeningPostingKind;
+  readonly storeId: string | null;
+  readonly partIndex: number | null;
+  readonly externalId: string;
+  readonly sourceSystem: string;
+  readonly body: object;
+  readonly payloadHash: string;
+}
+
+/** Write the posting row (once, by its provenance key, migration 0159), then the frozen part that feeds it. */
+export async function insertOpeningPart(client: Queryable, p: OpeningPartInsert): Promise<string> {
+  const intent = await insertPostingIntentOnce(client, OPENING_KINDS_SQL, "OpeningPosting", {
+    tenantId: p.tenantId,
+    storeId: p.storeId,
+    kind: p.kind,
+    sourceRefId: p.id,
+    sourceSystem: p.sourceSystem,
+    externalId: p.externalId,
+    payloadHash: p.payloadHash,
+  });
+  // A part id is fresh per submit, so a replay of its key is a defect, never a retry: fail rather than reuse it.
+  if (!intent.fresh) throw new Error(`OpeningPosting: ${p.externalId} already has a posting intent`);
+  await client.query(
+    `INSERT INTO books_cutover_parts (id, tenant_id, batch_id, kind, store_id, part_index, body, payload_hash,
+                                      posting_status_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
+    [p.id, p.tenantId, p.batchId, p.kind, p.storeId, p.partIndex, JSON.stringify(p.body), p.payloadHash, intent.id],
+  );
+  return intent.id;
+}
+
+/** The rejection category of an opening part whose batch was replaced: closed, never re-offered. */
+export const OPENING_SUPERSEDED_CATEGORY = "superseded";
+
+/**
+ * After a replacement batch is written (the caller holds the tenant's feed sequence lock):
+ *   - the replaced batch's parts that are still open (its held ledger) are closed as `permanently_rejected` /
+ *     `superseded`, so no pending row lingers that the feed will never offer (posting freshness counts every pending
+ *     row);
+ *   - the replacement can move the cutover date, so a sale the old date held may now be offered: the tenant's pending
+ *     sale and reversal rows are re-headed past the Connector's cursor.
+ */
+export async function settleReplacedBatch(client: Queryable, replacedBatchId: string): Promise<void> {
+  await client.query(
+    `UPDATE erpnext_posting_status
+        SET status = 'permanently_rejected', rejection_category = $2, rejection_message = NULL, updated_at = now()
+      WHERE status IN ('pending', 'failed_transient')
+        AND id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
+    [replacedBatchId, OPENING_SUPERSEDED_CATEGORY],
+  );
+  await client.query(
+    `UPDATE erpnext_posting_status SET sequence = DEFAULT
+      WHERE status = 'pending' AND kind IN ('sale_post', 'reversal')`,
+  );
+}
+
+/**
+ * True when the opening posting row belongs to a batch that a later batch replaced. Such a part is closed for good,
+ * whatever its own rejection category: the feed never offers a replaced batch's parts, so a repair must not re-open it.
+ */
+export async function openingPartReplaced(client: Queryable, postingStatusId: string): Promise<boolean> {
+  const r = await client.query<{ replaced: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM books_cutover_parts p
+                      JOIN books_cutover_batches n ON n.replaces_batch_id = p.batch_id
+                     WHERE p.posting_status_id = $1) AS replaced`,
+    [postingStatusId],
+  );
+  return r.rows[0]?.replaced === true;
+}
+
+/** The frozen part behind an opening posting row, with its batch's cutover date. */
+export interface OpeningPartSource {
+  readonly cutoverDate: string;
+  readonly body: object;
+  readonly payloadHash: string;
+}
+
+export async function openingPartSource(client: Queryable, postingStatusId: string): Promise<OpeningPartSource | null> {
+  const r = await client.query<{ cutover_date: string; body: object; payload_hash: string }>(
+    `SELECT to_char(b.cutover_date, 'YYYY-MM-DD') AS cutover_date, p.body, p.payload_hash
+       FROM books_cutover_parts p
+       JOIN books_cutover_batches b ON b.id = p.batch_id
+      WHERE p.posting_status_id = $1`,
+    [postingStatusId],
+  );
+  const s = r.rows[0];
+  return s ? { cutoverDate: s.cutover_date, body: s.body, payloadHash: s.payload_hash } : null;
+}
+
+/**
+ * After an `opening_stock` part posts (in the ack's transaction, under the tenant's feed sequence lock): once every
+ * part of that store in the batch is done, re-head the store's held pending rows; once every stock part of the batch
+ * is done, re-head its `opening_ledger` row. Re-heading draws a fresh `sequence`, past the Connector's cursor, so the
+ * rows the feed held are offered, in their order, on the next pull.
+ */
+export async function releaseAfterOpeningPosted(client: Queryable, postingStatusId: string): Promise<void> {
+  const r = await client.query<{ batch_id: string; store_id: string; store_open: boolean; batch_open: boolean }>(
+    `SELECT p.batch_id::text AS batch_id, p.store_id::text AS store_id,
+            EXISTS (SELECT 1 FROM books_cutover_parts o JOIN erpnext_posting_status os ON os.id = o.posting_status_id
+                     WHERE o.batch_id = p.batch_id AND o.kind = 'opening_stock' AND o.store_id = p.store_id
+                       AND os.status NOT IN ${DONE_SQL}) AS store_open,
+            EXISTS (SELECT 1 FROM books_cutover_parts o JOIN erpnext_posting_status os ON os.id = o.posting_status_id
+                     WHERE o.batch_id = p.batch_id AND o.kind = 'opening_stock'
+                       AND os.status NOT IN ${DONE_SQL}) AS batch_open
+       FROM books_cutover_parts p
+      WHERE p.posting_status_id = $1 AND p.kind = 'opening_stock'`,
+    [postingStatusId],
+  );
+  const part = r.rows[0];
+  if (!part) return;
+  if (!part.store_open) {
+    await client.query(
+      `UPDATE erpnext_posting_status SET sequence = DEFAULT
+        WHERE status = 'pending' AND store_id = $1 AND kind NOT IN ${OPENING_KINDS_SQL}`,
+      [part.store_id],
+    );
+  }
+  if (!part.batch_open) {
+    await client.query(
+      `UPDATE erpnext_posting_status SET sequence = DEFAULT
+        WHERE status = 'pending' AND id = (SELECT posting_status_id FROM books_cutover_parts
+                                            WHERE batch_id = $1 AND kind = 'opening_ledger')`,
+      [part.batch_id],
+    );
+  }
+}

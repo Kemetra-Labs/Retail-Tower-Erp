@@ -28,6 +28,12 @@ const REVIEWED_READERS = [
   // readers as the 017 backlog (owner, tenant_admin, a platform-admin session),
   // returned as stored, never logged or audited.
   "apps/api/src/console-sales/console-sales.posting-failure.ts",
+  // RT-1702: the books cutover read selects the opening parts' message only to
+  // take its leading `<code>:` refusal code (at most 100 characters) for the
+  // owner's consoleGetBooksCutover; the text itself is never returned, logged
+  // or audited.
+  "apps/api/src/books-cutover/books-cutover.status.ts",
+  "apps/api/src/catalog/books-cutover/books-cutover.store.ts",
 ].sort();
 
 /** A write to a log, the console, Sentry, audit metadata or a labelled metric. */

@@ -91,6 +91,8 @@ const LIVE_READ_CODES = [
   // RT-473 S2: the tenant logo reads (Console and POS).
   "tenant.branding.device_read",
   "tenant.logo.read",
+  // RT-1702: the books cutover read.
+  "books_cutover.read",
   // RT-1694: the tenant VAT registration switch.
   "tenant_vat_setting.read",
   "tenant_vat_setting.revisions_listed",

@@ -43,6 +43,8 @@
     },
     "catalog": {
       "tables": [
+        "books_cutover_batches",
+        "books_cutover_parts",
         "catalog_change_log",
         "catalog_import_batches",
         "catalog_import_mapping_profiles",

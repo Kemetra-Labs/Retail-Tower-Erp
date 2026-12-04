@@ -1,0 +1,127 @@
+/**
+ * RT-1702: the pure rules of an opening balance batch (`console-books-cutover.openapi.yaml` 1.1.0-draft): the checks
+ * the body schema cannot express (400), the balance (422 `opening_batch_unbalanced`), and the split of each store's
+ * lines into the `opening_stock` parts of the posting feed. Exact decimals on scaled BigInts, never a float.
+ */
+import type { SubmitBooksCutoverBody } from "./books-cutover.query";
+
+/** A store's lines go to ERPNext in Stock Reconciliations of at most this many rows (the posting-feed part size). */
+export const PART_LINES = 500;
+
+/** A rule the body broke; the controller answers 400 `validation_error` with `message`. */
+export class OpeningBatchInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OpeningBatchInvalidError";
+  }
+}
+
+const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
+
+/** A non-negative decimal string (already schema-checked) as a BigInt at `scale`; more digits than `scale` throw. */
+export function scaled(value: string, scale: number): bigint {
+  const m = DECIMAL.exec(value);
+  if (!m || (m[2] ?? "").length > scale) throw new Error(`not a decimal at scale ${scale}: ${value}`);
+  return BigInt(m[1]! + (m[2] ?? "").padEnd(scale, "0"));
+}
+
+const QTY_SCALE = 6;
+const COST_SCALE = 4;
+const AMOUNT_SCALE = 4;
+/** Σ quantity x unitCost is at scale 10; every other amount is lifted to it. */
+const LIFT = 10n ** BigInt(QTY_SCALE + COST_SCALE - AMOUNT_SCALE);
+
+/**
+ * Stock value + receivables - payables + Σ(debit - credit), exactly, at scale 10. The batch balances when it is zero:
+ * every opening document posts against Temporary Opening, which must end at zero.
+ */
+export function batchImbalance(body: SubmitBooksCutoverBody): bigint {
+  let total = 0n;
+  for (const store of body.stock) {
+    for (const line of store.lines) total += scaled(line.quantity, QTY_SCALE) * scaled(line.unitCost, COST_SCALE);
+  }
+  for (const r of body.receivables) total += scaled(r.outstandingAmount, AMOUNT_SCALE) * LIFT;
+  for (const p of body.payables) total -= scaled(p.outstandingAmount, AMOUNT_SCALE) * LIFT;
+  for (const j of body.journalLines) {
+    total += (scaled(j.debit, AMOUNT_SCALE) - scaled(j.credit, AMOUNT_SCALE)) * LIFT;
+  }
+  return total;
+}
+
+/**
+ * The latest calendar date anywhere (UTC+14). The contract's "today or earlier" is the merchant's today, and
+ * Backend-Core keeps no tenant time zone, so a date that is today somewhere on Earth is accepted, a later one never.
+ */
+export function latestToday(now: Date): string {
+  return new Date(now.getTime() + 14 * 3_600_000).toISOString().slice(0, 10);
+}
+
+function firstDuplicate(values: readonly string[]): string | null {
+  const seen = new Set<string>();
+  for (const v of values) {
+    if (seen.has(v)) return v;
+    seen.add(v);
+  }
+  return null;
+}
+
+function checkStock(body: SubmitBooksCutoverBody): void {
+  if (firstDuplicate(body.stock.map((s) => s.storeId)) !== null) {
+    throw new OpeningBatchInvalidError("A store appears twice in stock.");
+  }
+  for (const store of body.stock) {
+    if (firstDuplicate(store.lines.map((l) => l.productId)) !== null) {
+      throw new OpeningBatchInvalidError("A product appears twice in one store's stock.");
+    }
+    for (const line of store.lines) {
+      const zero = scaled(line.unitCost, COST_SCALE) === 0n;
+      if (zero !== line.zeroCostConfirmed) {
+        throw new OpeningBatchInvalidError("zeroCostConfirmed must be true exactly when unitCost is zero.");
+      }
+    }
+  }
+}
+
+function checkInvoices(body: SubmitBooksCutoverBody): void {
+  for (const row of [...body.receivables, ...body.payables]) {
+    if (row.postingDate > body.cutoverDate) {
+      throw new OpeningBatchInvalidError("An opening invoice's postingDate is after cutoverDate.");
+    }
+  }
+}
+
+function checkJournal(body: SubmitBooksCutoverBody): void {
+  for (const j of body.journalLines) {
+    const debit = scaled(j.debit, AMOUNT_SCALE) > 0n;
+    const credit = scaled(j.credit, AMOUNT_SCALE) > 0n;
+    if (debit === credit) throw new OpeningBatchInvalidError("A journal line needs exactly one of debit and credit.");
+  }
+}
+
+/** Every 400 rule the schema cannot express, in contract order. Nothing is read from the database here. */
+export function checkBatchRules(body: SubmitBooksCutoverBody, now: Date): void {
+  if (body.cutoverDate > latestToday(now)) throw new OpeningBatchInvalidError("cutoverDate is in the future.");
+  const empty =
+    body.stock.length === 0 && body.receivables.length === 0 && body.payables.length === 0 && body.journalLines.length === 0;
+  if (empty) throw new OpeningBatchInvalidError("The batch has nothing in it.");
+  checkStock(body);
+  checkInvoices(body);
+  checkJournal(body);
+}
+
+/** One `opening_stock` part before ids and references are attached: a store and up to `PART_LINES` of its lines. */
+export interface StockPartPlan<L> {
+  readonly storeId: string;
+  readonly lines: readonly L[];
+}
+
+/** Each store's lines in order, cut into parts of at most `PART_LINES`; the batch order is the stores' order. */
+export function planStockParts<L>(stock: ReadonlyArray<{ readonly storeId: string; readonly lines: readonly L[] }>): StockPartPlan<L>[] {
+  const parts: StockPartPlan<L>[] = [];
+  for (const store of stock) {
+    for (let i = 0; i < store.lines.length; i += PART_LINES) {
+      parts.push({ storeId: store.storeId, lines: store.lines.slice(i, i + PART_LINES) });
+    }
+  }
+  return parts;
+}

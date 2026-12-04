@@ -27,6 +27,7 @@ import type { PoolClient } from "pg";
 
 import { loadTransferLeg, transferDispatchBody, transferReceiveBody } from "../../inventory";
 import { SaleTendersNotVisibleError } from "../sales";
+import type { OpeningWorkItem } from "../books-cutover/opening-work-item";
 import type { PurchaseFeedPort, PurchasePostingKind } from "./purchase-posting.port";
 import { loadReturnPromotionShares } from "./return-promotion-shares";
 import { SaleResponsibilitiesNotVisibleError } from "../sales";
@@ -765,7 +766,13 @@ export async function buildPurchaseWorkItem(
   };
 }
 
-export type FeedWorkItem = PostingWorkItem | CountWorkItem | TransferDispatchWorkItem | TransferReceiveWorkItem | PurchaseWorkItem;
+export type FeedWorkItem =
+  | PostingWorkItem
+  | CountWorkItem
+  | TransferDispatchWorkItem
+  | TransferReceiveWorkItem
+  | PurchaseWorkItem
+  | OpeningWorkItem;
 
 /**
  * Build the work item of a transfer leg from its FROZEN rows only (`transfer_postings`, `transfer_posting_lines`): the live
