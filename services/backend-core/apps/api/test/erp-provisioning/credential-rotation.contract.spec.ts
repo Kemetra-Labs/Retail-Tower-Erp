@@ -70,7 +70,7 @@ describe("RT-1362 S1 platformRequestConnectorCredentialRotation contract", () =>
   it("is a new additive operation with a unique operationId and a bumped info.version", () => {
     expect(post(ROUTE).operationId).toBe(OPERATION_ID);
     expect(operationIdsExcept(contracts, CONTRACT_ID).has(OPERATION_ID)).toBe(false);
-    expect(doc.info?.version).toBe("1.2.0-draft");
+    expect(doc.info?.version).toBe("1.3.0-draft");
   });
 
   it("is marked contract-only with a runtime note naming RT-1362 S2", () => {

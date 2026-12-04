@@ -1,0 +1,583 @@
+openapi: 3.1.0
+info:
+  title: Backend-Core — Tenant VAT registration setting API
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1694 (W10 I-9b). The per-tenant "VAT registered" switch: the owner
+    decision of RT-1685 (comment 19678), plan Confluence page 105807873,
+    section 3 item 6. Shelf prices are VAT-inclusive at 14%; the switch decides
+    whether the VAT inside each sale is posted to ERPNext. ERPNext computes the
+    tax itself with the site's `RT VAT 14% included` Sales Taxes and Charges
+    Template (RT-1688, the Connector's `ensure_vat` step); the template's
+    `disabled` flag on the site IS the switch. Retail Tower does no tax
+    arithmetic.
+
+
+    **Posture.** `1.0.0-draft`, `[GATED: contract]`. Every operation is
+    `x-runtime-status: contract-only` until the RT-1694 Backend-Core slice
+    (its migration and service) ships. The other half of this contract is
+    `erpnext-connector/provisioning-feed.yaml` 1.3.0-draft: the
+    `vatRegistered` field on `tenant.provision` and the `tenant.vat.apply`
+    request kind that carries a change to an existing site.
+
+
+    **Surfaces.** `consoleGetTenantVatSetting`,
+    `consoleListTenantVatSettingRevisions` and
+    `consolePublishTenantVatSetting`. They accept the human `cookieAuth`
+    session only (`SessionOnlyAdminGuard` → `TenantContextGuard` →
+    `RolesGuard`, as in `cash-variance-policy`): a bearer-only request,
+    `dashboard_api` included, is `401`. The tenant comes from the session; a
+    `{tenant_id}` that is not the session's tenant and a role outside an
+    operation's list are the same non-disclosing `404`. Every unsafe request is
+    subject to the RT-430 `Origin` check (`403 origin_rejected`). No POS
+    surface: the POS shows VAT-inclusive shelf prices whatever the switch
+    says, and the receipt makes no tax claim (the Fiscal & Tax domain owns
+    that).
+
+
+    **Who.** Reading is `owner` and `tenant_admin`. Changing the switch is
+    `owner` ONLY (RT-1694 scope): a `tenant_admin` gets `403 owner_required`
+    and nothing is written. The Console shows the accountant warning before a
+    change, and the request must carry `accountantConfirmed: true`: the owner
+    confirms that the tenant's accountant has reviewed the change. Retail Tower
+    does not decide whether a tenant must register for VAT.
+
+
+    **The value.** `vatRegistered`, a boolean. The never-set default is
+    `false` (RT-1685: default off), a constant of Backend-Core, not a
+    revision: `latestRevisionId = null`.
+
+
+    **Revisions and audit.** Every change is an immutable revision, never
+    edited or deleted; turning the switch back is a new revision. Writes take
+    `expectedRevisionId`, the latest revision the caller saw (`null` when the
+    tenant has none): a stale one is `409 vat_setting_changed_concurrently`. A
+    publish of the value already in force is `422 vat_setting_unchanged`.
+    Each revision writes one `audit_events` row, `tenant_vat_setting.changed`,
+    in the same transaction, with the actor, the tenant, the old and new value,
+    `reason`, the revision id and the time. No PII beyond actor ids; `reason`
+    is short free text documented "no PII".
+
+
+    **When it takes effect.** The switch takes effect on the ERP site, not at
+    publish. Backend-Core carries each revision to the site through the
+    provisioning feed (a `tenant.vat.apply` request; see
+    `provisioning-feed.yaml`), and the Connector reads the site's switch each
+    time it builds a Sales Invoice. So the new value applies to every sale
+    POSTED to ERPNext after the site confirms it (`apply.appliedAt`). A sale
+    already posted is never re-posted or amended (plan section 3, item 6), and
+    a credit note copies the taxes of its original invoice, whatever the switch
+    says when the return is posted. A sale captured before the change and
+    posted after it follows the new value; that rule is an accountant sign-off
+    item of plan section 7.
+
+
+    **Apply status.** The read returns `apply`, Backend-Core's view of the
+    latest revision on the site:
+      - `not_provisioned`: the tenant has no provisioned ERP site yet. The value
+        is carried by the tenant's `tenant.provision` request when the site is
+        made; nothing else is needed.
+      - `pending`: a `tenant.vat.apply` request (or the open `tenant.provision`
+        request) carries the latest revision and the site has not confirmed it
+        yet. Until the provisioner that handles `tenant.vat.apply` is deployed
+        and the kind is switched on, a change stays `pending`.
+      - `applied`: the site confirmed the latest revision at `appliedAt`.
+      - `failed`: the request that carried the latest revision ended
+        `failed_permanent`, `permanently_rejected` or `conflict`. `failureCode`
+        is the step outcome class; the platform operator retries it from the
+        provisioning tools. The site keeps its previous switch value.
+    The status always refers to the LATEST revision: a newer publish
+    supersedes an open request (see the provisioning feed).
+
+
+    **Error envelope.** The canonical `{ error: { code, message, request_id }
+    }` shape. The `425` is the shared `IdempotencyInterceptor`'s own body.
+    Every operation may return `429 rate_limited` from the console rate limit
+    (RT-574, RT-619).
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: tenant-vat-setting-console
+    description: Admin-Console tenant VAT registration switch (RT-1694).
+
+paths:
+  /api/v1/tenants/{tenant_id}/vat-setting:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: Read the tenant's VAT registration switch and its apply status.
+      operationId: consoleGetTenantVatSetting
+      x-runtime-status: contract-only
+      x-runtime-note: The RT-1694 Backend-Core slice serves this route.
+      tags: [tenant-vat-setting-console]
+      security:
+        - cookieAuth: []
+      description: >
+        The tenant's current value (the latest revision, or the default
+        `false`), the latest revision (actor, time, reason), the concurrency
+        token for the next publish, and the apply status of the latest
+        revision on the ERP site. Roles `owner` / `tenant_admin`.
+      responses:
+        "200":
+          description: The tenant's VAT setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantVatSetting"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/vat-setting/revisions:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: List the VAT setting's revisions (newest first).
+      operationId: consoleListTenantVatSettingRevisions
+      x-runtime-status: contract-only
+      x-runtime-note: The RT-1694 Backend-Core slice serves this route.
+      tags: [tenant-vat-setting-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Every revision, newest first by (`createdAt`, `revisionId`), keyset
+        paginated. Roles `owner` / `tenant_admin`.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: A page of revisions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantVatSettingRevisionPage"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+    post:
+      summary: Turn the VAT registration switch on or off (owner only).
+      operationId: consolePublishTenantVatSetting
+      x-runtime-status: contract-only
+      x-runtime-note: The RT-1694 Backend-Core slice serves this route.
+      x-idempotency: required
+      tags: [tenant-vat-setting-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Appends a revision with the given value and `reason`, and carries it to
+        the ERP site. Role `owner` only.
+
+
+        Order of checks, each stopping the call: (1) session, `Origin`, tenant
+        and role (`401` / `403 origin_rejected` / `404` for a role outside
+        `owner` and `tenant_admin`); (2) a `tenant_admin` (`403
+        owner_required`); (3) the `Idempotency-Key` (a same-key retry replays
+        the stored response with `Idempotent-Replayed: true`); (4) the body
+        (`400 validation_error`; `accountantConfirmed` must be `true`); (5)
+        under a lock on the tenant's setting, `expectedRevisionId` (`409
+        vat_setting_changed_concurrently`), then the value (`422
+        vat_setting_unchanged`); (6) in one transaction: write the revision,
+        its `tenant_vat_setting.changed` audit row and, when the tenant has a
+        provisioned site, its `tenant.vat.apply` provisioning request (which
+        supersedes an open one); answer `201` with the updated read, whose
+        `apply.status` is `pending` (or `not_provisioned`).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishTenantVatSettingRequest"
+      responses:
+        "201":
+          description: >
+            Published. A same-key retry replays this `201` with
+            `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantVatSetting"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only credential accepted: a machine
+        bearer (`dashboard_api` included) or a POS `device` token is 401.
+
+  headers:
+    IdempotentReplayed:
+      description: >
+        Present and `true` on a same-`Idempotency-Key` replay, which carries
+        the stored status (`201`). Absent on a first-time publish.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        Must be the session's tenant; another tenant, or a role outside the
+        operation's list, is the non-disclosing 404.
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+        pattern: "^[A-Za-z0-9_-]+$"
+      description: >
+        Opaque keyset cursor from a prior page's `nextCursor`; omit it for the
+        first page. A value the server did not issue is 400 `validation_error`.
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+      description: Maximum revisions per page. The server MAY return fewer.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED on every publish: 16 to 128 printable ASCII characters with no
+        whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on
+        the verified actor. An identical retry replays the stored response
+        with `Idempotent-Replayed: true`; key reuse with a different body is
+        409 `idempotency_key_conflict`; a key still being processed is 425
+        `idempotency_in_progress`. A missing key is 400
+        `idempotency_key_required`, a malformed one 400
+        `idempotency_key_malformed`.
+
+  schemas:
+    Reason:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: Why the switch changed, 1 to 200 characters. No PII. Required on every publish.
+
+    VatApplyStatus:
+      type: string
+      enum: [not_provisioned, pending, applied, failed]
+      description: The latest revision's state on the ERP site (see the info description).
+
+    VatApply:
+      type: object
+      additionalProperties: false
+      required: [status, appliedAt, failureCode]
+      description: >
+        Backend-Core's view of the latest revision on the ERP site. With no
+        revision yet, the site holds the default (`false`): `applied` once the
+        site exists, else `not_provisioned`.
+      properties:
+        status:
+          $ref: "#/components/schemas/VatApplyStatus"
+        appliedAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            When the site confirmed the latest revision; `null` unless
+            `status` is `applied`. Sales posted to ERPNext after this time
+            follow the value.
+        failureCode:
+          type: [string, "null"]
+          enum: [failed_transient, permanently_rejected, conflict, capacity, compatibility, dependency, null]
+          description: The step outcome class that ended the request; `null` unless `status` is `failed`.
+
+    TenantVatSettingRevision:
+      type: object
+      additionalProperties: false
+      required: [revisionId, vatRegistered, reason, createdAt, createdByUserId]
+      description: One immutable revision.
+      properties:
+        revisionId:
+          type: string
+          format: uuid
+        vatRegistered:
+          type: boolean
+        reason:
+          $ref: "#/components/schemas/Reason"
+        createdAt:
+          type: string
+          format: date-time
+          description: The server time at publish.
+        createdByUserId:
+          type: string
+          format: uuid
+          description: The owner who published it.
+
+    TenantVatSetting:
+      type: object
+      additionalProperties: false
+      required: [tenantId, vatRegistered, latestRevisionId, latestRevision, apply]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        vatRegistered:
+          type: boolean
+          description: The value in force in Retail Tower (the latest revision, or `false`).
+        latestRevisionId:
+          type: [string, "null"]
+          format: uuid
+          description: The concurrency token for the next publish; `null` when the tenant has no revision.
+        latestRevision:
+          description: The latest revision, or `null` when the tenant never changed the switch.
+          oneOf:
+            - $ref: "#/components/schemas/TenantVatSettingRevision"
+            - type: "null"
+        apply:
+          $ref: "#/components/schemas/VatApply"
+
+    TenantVatSettingRevisionPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      description: A keyset page of revisions, newest first.
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/TenantVatSettingRevision"
+        nextCursor:
+          type: [string, "null"]
+          description: Opaque cursor for the next page; `null` on the last page.
+
+    PublishTenantVatSettingRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevisionId, vatRegistered, reason, accountantConfirmed]
+      description: A new value. The tenant comes from the path and the session, never the body.
+      properties:
+        expectedRevisionId:
+          type: [string, "null"]
+          format: uuid
+          description: The read's `latestRevisionId` (`null` when the tenant has no revision yet).
+        vatRegistered:
+          type: boolean
+        reason:
+          $ref: "#/components/schemas/Reason"
+        accountantConfirmed:
+          type: boolean
+          const: true
+          description: >
+            The owner confirms that the tenant's accountant reviewed the
+            change (the Console's accountant warning). Anything but `true` is
+            400 `validation_error`.
+
+    Error:
+      type: object
+      required: [error]
+      description: Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error, retryAfterSec]
+      description: The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope).
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+        retryAfterSec:
+          type: integer
+          minimum: 1
+
+  responses:
+    ReadValidationFailure:
+      description: >
+        400 `validation_error`: a malformed path id, an unknown or malformed
+        query parameter, or a cursor the server cannot decode. Checked before
+        any database read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteValidationFailure:
+      description: >
+        400: `validation_error` (a malformed path id or body, an unknown key,
+        `accountantConfirmed` not `true`), or the `IdempotencyInterceptor`'s
+        `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
+        written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        401 `unauthorized`: no human dashboard session. A bearer-only request
+        (`dashboard_api` included) is refused. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteForbidden:
+      description: >
+        403, `error.code` one of: `origin_rejected` (RT-430: a missing or
+        disallowed `Origin`); `owner_required` (the caller is a
+        `tenant_admin`; only an `owner` may change the switch). Nothing is
+        written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        404 `not_found`, non-disclosing: identical for another tenant and a
+        role outside the operation's list.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        409, `error.code` one of: `vat_setting_changed_concurrently`
+        (`expectedRevisionId` is not the latest revision; reload and retry);
+        `idempotency_key_conflict` (the same `Idempotency-Key` with a
+        different body). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: >
+        422 `vat_setting_unchanged`: the value is already in force. Nothing is
+        written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: the first request with this
+        `Idempotency-Key` is still being processed. Retry after `Retry-After`
+        seconds with the same key and body. Nothing is written by this
+        request.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: >
+        500 `internal_error`: an unexpected server error, recorded server-side
+        under `request_id` and never returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. Honour `Retry-After`; never auto-retry a
+        mutation. A 429 is not a 401.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
