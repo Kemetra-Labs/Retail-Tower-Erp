@@ -418,9 +418,13 @@ components:
           maxLength: 140
           description: ERPNext Account name in the tenant's chart; not a receivable, payable or stock account.
         debit:
-          $ref: "#/components/schemas/NonNegativeDecimal"
+          type: string
+          description: >
+            A decimal string; the `oneOf` below fixes its shape (a PositiveDecimal or `"0"`). Declared here as a
+            plain string so request generators do not have to intersect two decimal patterns (RT-1702).
         credit:
-          $ref: "#/components/schemas/NonNegativeDecimal"
+          type: string
+          description: A decimal string; the `oneOf` below fixes its shape (a PositiveDecimal or `"0"`).
       oneOf:
         - properties:
             debit:
