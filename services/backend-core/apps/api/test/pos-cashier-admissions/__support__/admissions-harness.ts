@@ -176,7 +176,16 @@ export function skipped(): boolean {
   return true;
 }
 
-export async function startHarness(label: string): Promise<void> {
+/**
+ * RT-1700: what a spec adds to the admissions app — more imported modules (the cashier AI sessions) and provider
+ * overrides — on the same seeded database.
+ */
+export interface HarnessExtension {
+  readonly imports?: NonNullable<Parameters<typeof Test.createTestingModule>[0]["imports"]>;
+  readonly overrides?: ReadonlyArray<{ readonly token: unknown; readonly value: unknown }>;
+}
+
+export async function startHarness(label: string, extension: HarnessExtension = {}): Promise<void> {
   let env: PgTestEnv;
   try {
     env = await startPgEnv();
@@ -194,14 +203,17 @@ export async function startHarness(label: string): Promise<void> {
   await seed(admin);
   const redis = new MemoryRedis();
 
-  const moduleRef = await Test.createTestingModule({ imports: [CashierAdmissionsModule] })
+  let builder = Test.createTestingModule({ imports: [CashierAdmissionsModule, ...(extension.imports ?? [])] })
     .overrideProvider(PG_POOL)
     .useValue(env.app)
     .overrideProvider(AUTH_LOOKUP_POOL)
     .useValue(admin)
     .overrideProvider(REDIS_CLIENT)
-    .useValue(redis)
-    .compile();
+    .useValue(redis);
+  for (const { token, value } of extension.overrides ?? []) {
+    builder = builder.overrideProvider(token).useValue(value);
+  }
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ bufferLogs: true, logger: false });
   app.useGlobalInterceptors(new RequestIdInterceptor());
   app.useGlobalFilters(new GlobalExceptionFilter());
@@ -230,6 +242,8 @@ export async function resetState(): Promise<void> {
   if (!harness) return;
   const { admin } = harness;
   await admin.query("DELETE FROM cashier_admission_requests");
+  // RT-1700: AI sessions reference their admission.
+  await admin.query("DELETE FROM ai_operator_sessions");
   await admin.query("DELETE FROM cashier_admissions");
   // RT-1621: the loss markers are append-only for the app role; the superuser clears them between tests.
   await admin.query("DELETE FROM cashier_authorization_losses");

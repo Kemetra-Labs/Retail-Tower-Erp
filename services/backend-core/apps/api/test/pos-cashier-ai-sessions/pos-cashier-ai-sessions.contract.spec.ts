@@ -1,10 +1,11 @@
 /**
  * RT-1698 (RT-1645 slice a, `[GATED: contract]`): the device-authenticated, admission-bound
- * cashier AI operator session contract `pos-cashier-ai-sessions.openapi.yaml` 1.0.0-draft
- * (RT-1645 page 104988673, owner-approved 2026-12-03).
+ * cashier AI operator session contract `pos-cashier-ai-sessions.openapi.yaml`, 1.1.0-draft since
+ * RT-1700 (slice d) serves it (RT-1645 page 104988673, owner-approved 2026-12-03).
  *
  * Structural and AJV only; no app boot. It pins:
- *   1. the two operations, their paths, and that both are contract-only until slice d;
+ *   1. the two operations and their paths, both served since RT-1700 (no contract-only marker), and the
+ *      re-issued token of an idempotent replay;
  *   2. the `device` scheme only, and no client-supplied scope in any request;
  *   3. the strict mint request and the `minted` / `unavailable` union (Gateway codes);
  *   4. the generic 403 `refused` with the optional RT-1619 `admission_ended`;
@@ -76,18 +77,24 @@ const ID = "0191e540-0000-7000-8000-000000000001";
 const TOKEN = "A".repeat(42) + "_";
 const KEY = "mint-0191e540-0000-7000";
 
-describe("pos-cashier-ai-sessions 1.0.0-draft (RT-1698)", () => {
-  it("declares the two operations, unique across contracts, both contract-only until slice d", () => {
-    expect(doc.info.version).toBe("1.0.0-draft");
+describe("pos-cashier-ai-sessions 1.1.0-draft (RT-1698, RT-1700)", () => {
+  it("declares the two operations, unique across contracts, both served since RT-1700", () => {
+    expect(doc.info.version).toBe("1.1.0-draft");
     expect(Object.keys(doc.paths).sort()).toEqual([MINT.path, END.path].sort());
     const ops = [op(MINT), op(END)];
     expect(ops.map((o) => o.operationId)).toEqual(["posMintCashierAiSession", "posEndCashierAiSession"]);
     for (const o of ops) {
       expect(otherOperationIds.has(o.operationId)).toBe(false);
-      expect(o["x-runtime-status"]).toBe("contract-only");
-      expect(o["x-runtime-note"]).toMatch(/RT-1645 slice d/);
+      expect(o["x-runtime-status"]).toBeUndefined();
+      expect(o["x-runtime-note"]).toBeUndefined();
     }
     expect(op(MINT)["x-idempotency"]).toBe("required");
+  });
+
+  it("says an idempotent replay re-issues the token of the same session (only its digest is stored)", () => {
+    const text = JSON.stringify(op(MINT));
+    expect(text).toContain("RE-ISSUED `ai_session_token`");
+    expect(text).not.toContain("returns the original");
   });
 
   it("uses the device scheme only, and no request names a scope", () => {

@@ -43,6 +43,35 @@ function statusToCode(status: number): string {
 }
 
 /**
+ * The fields a payload carries into `error` for ONE code only; any other code, or any other value, drops them.
+ *
+ *   - RT-1505: `import_batch_open` names the open batch (`catalog-import.yaml` `UploadConflictError`:
+ *     `error.openBatchId`).
+ *   - RT-1619 (D5): the `refused` 403 of the cashier-admissions contract names the closed-set reason
+ *     `authorization_revoked` in `error.admission_ended`.
+ *   - RT-1700: the 401 `ai_session_invalid` of the cashier AI session contract names `error.ai_session_state`
+ *     (`expired` or `ended`).
+ */
+function fieldsForCode(
+  code: string | undefined,
+  r: Record<string, unknown>,
+): {
+  openBatch: { openBatchId?: string };
+  admissionEnded: { admissionEnded?: string };
+  aiSessionState: { aiSessionState?: string };
+} {
+  const batchId = r["openBatchId"];
+  const aiState = r["ai_session_state"];
+  return {
+    openBatch: code === "import_batch_open" && typeof batchId === "string" ? { openBatchId: batchId } : {},
+    admissionEnded:
+      code === "refused" && r["admission_ended"] === "authorization_revoked" ? { admissionEnded: "authorization_revoked" } : {},
+    aiSessionState:
+      code === "ai_session_invalid" && (aiState === "expired" || aiState === "ended") ? { aiSessionState: aiState } : {},
+  };
+}
+
+/**
  * Pull usable envelope fields (code, message, details) from an
  * HttpException's response payload. Nest stores the response as either
  * a string or an object. When callers supply a structured object —
@@ -65,6 +94,7 @@ function extractEnvelopeFields(
   blockingRevisionNos?: unknown[];
   openBatchId?: string;
   admissionEnded?: string;
+  aiSessionState?: string;
 } {
   const response = exception.getResponse();
   if (typeof response === "string") {
@@ -84,18 +114,18 @@ function extractEnvelopeFields(
     // that carries it as an array gets it at the envelope's top level, so no other payload may use
     // the name for something else.
     const blocking = Array.isArray(r["blockingRevisionNos"]) ? { blockingRevisionNos: r["blockingRevisionNos"] as unknown[] } : {};
-    // RT-1505: `import_batch_open` names the open batch inside `error` (`catalog-import.yaml` `UploadConflictError`:
-    // `error.openBatchId`, and only on that code). Only that code carries it through, whatever else a payload holds.
-    const openBatch =
-      code === "import_batch_open" && typeof r["openBatchId"] === "string" ? { openBatchId: r["openBatchId"] } : {};
-    // RT-1619 (D5): the `refused` 403 of the cashier-admissions contract names the closed-set reason
-    // `authorization_revoked` in `error.admission_ended`, and only on that code. Any other value is dropped.
-    const admissionEnded =
-      code === "refused" && r["admission_ended"] === "authorization_revoked"
-        ? { admissionEnded: "authorization_revoked" }
-        : {};
+    const { openBatch, admissionEnded, aiSessionState } = fieldsForCode(code, r);
     if (typeof msg === "string") {
-      return { code, message: msg, details: r["details"], ...conflicts, ...blocking, ...openBatch, ...admissionEnded };
+      return {
+        code,
+        message: msg,
+        details: r["details"],
+        ...conflicts,
+        ...blocking,
+        ...openBatch,
+        ...admissionEnded,
+        ...aiSessionState,
+      };
     }
     if (Array.isArray(msg)) {
       return {
@@ -165,6 +195,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         blockingRevisionNos,
         openBatchId,
         admissionEnded,
+        aiSessionState,
       } = extractEnvelopeFields(exception, statusDefaultMessage(status));
       // Honor user-supplied fine-grained code (e.g., "alias_conflict") when
       // present; fall back to the canonical status-derived code otherwise.
@@ -187,6 +218,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (conflicts !== undefined) (envelope.error as unknown as Record<string, unknown>)["conflicts"] = conflicts;
       if (openBatchId !== undefined) (envelope.error as unknown as Record<string, unknown>)["openBatchId"] = openBatchId;
       if (admissionEnded !== undefined) (envelope.error as unknown as Record<string, unknown>)["admission_ended"] = admissionEnded;
+      if (aiSessionState !== undefined) (envelope.error as unknown as Record<string, unknown>)["ai_session_state"] = aiSessionState;
       response.status(status).json(blockingRevisionNos === undefined ? envelope : { ...envelope, blockingRevisionNos });
       return;
     }

@@ -33,7 +33,7 @@ export interface ResolvedContext {
   readonly tenantId: string | null;
   readonly storeId: string | null;
   readonly isPlatformAdmin: boolean;
-  readonly source: "session" | "token";
+  readonly source: "session" | "token" | "ai_operator";
   /**
    * The caller's store authority from its membership, independent of the
    * active store. Set by `TenantContextGuard` for session principals
@@ -48,6 +48,12 @@ export interface ResolvedContext {
    * already read, so no new platform-admin database context is opened to learn it.
    */
   readonly supportSession?: { readonly id: string; readonly ticketRef: string | null };
+  /**
+   * RT-1700 (RT-1645 §8): set ONLY by `AiOperatorAuthGuard`, together with `source: "ai_operator"`, on a POS cashier AI
+   * route. The cashier acts through a live AI session on this device and its live admission. `AuthGuard` and
+   * `TenantContextGuard` never produce it, so no other route accepts this principal.
+   */
+  readonly aiOperator?: { readonly aiSessionId: string; readonly admissionId: string; readonly deviceId: string };
 }
 
 /**

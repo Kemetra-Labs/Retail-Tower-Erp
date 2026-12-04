@@ -26,6 +26,8 @@ export const TAKEOVER_BUCKET_NAME = "cashierAdmissionTakeover";
 export interface TakeoverRateLimitOptions {
   /** Max wait for the limiter's store before failing open. */
   readonly timeoutMs: number;
+  /** RT-1700: the limiter bucket; the takeover bucket when omitted (the AI session mint has its own). */
+  readonly bucketName?: string;
 }
 
 class TakeoverLimiterTimeout extends Error {
@@ -54,14 +56,18 @@ export class TakeoverRateLimit implements TakeoverLimit {
   async allow(deviceId: string, bucket: RateLimitBucket): Promise<boolean> {
     try {
       const decision = await Promise.race([
-        this.limiter.check(TAKEOVER_BUCKET_NAME, deviceId, bucket),
+        this.limiter.check(this.options.bucketName ?? TAKEOVER_BUCKET_NAME, deviceId, bucket),
         timeout(this.options.timeoutMs),
       ]);
       return decision.allowed;
     } catch (err) {
       this.logger?.warn(
-        { device_id: deviceId, err_class: err instanceof Error ? err.name : typeof err },
-        "cashier admission takeover limiter unavailable; failing open (request allowed)",
+        {
+          device_id: deviceId,
+          bucket: this.options.bucketName ?? TAKEOVER_BUCKET_NAME,
+          err_class: err instanceof Error ? err.name : typeof err,
+        },
+        "cashier admission rate limiter unavailable; failing open (request allowed)",
       );
       return true;
     }

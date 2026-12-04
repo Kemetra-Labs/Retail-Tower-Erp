@@ -243,7 +243,7 @@ describe("AiGateway — deny before any provider request", () => {
     });
     await gateway.run(FEATURE_ID, scope({ storeIds: [STORE_A] }));
     expect(seen).toEqual([
-      { tenantId: TENANT_ID, userId: USER_ID, featureId: FEATURE_ID, storeIds: [STORE_A] },
+      { tenantId: TENANT_ID, userId: USER_ID, featureId: FEATURE_ID, storeIds: [STORE_A], principalKind: "session" },
     ]);
   });
 });

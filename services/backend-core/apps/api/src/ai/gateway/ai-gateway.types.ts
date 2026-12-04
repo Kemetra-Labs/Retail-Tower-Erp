@@ -128,6 +128,11 @@ export interface AiPolicyInput {
   readonly userId: string;
   readonly featureId: string;
   readonly storeIds: readonly string[];
+  /**
+   * RT-1700: the kind of principal the gateway authorized. The entitlement port rebuilds the context with it, so an
+   * `ai_operator` cashier is re-checked as one (layers 1 and 6). Absent means a human `session`.
+   */
+  readonly principalKind?: "session" | "ai_operator";
 }
 
 export type AiEntitlementDecision =

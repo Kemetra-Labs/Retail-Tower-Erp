@@ -46,6 +46,7 @@ import { OutboxAdminModule } from "./outbox/admin.module";
 import { PosApproversModule } from "./pos-approvers/pos-approvers.module";
 import { PosAuditEventsModule } from "./pos-audit-events/pos-audit-events.module";
 import { CashierAdmissionsModule } from "./pos-cashier-admissions/cashier-admissions.module";
+import { CashierAiSessionsModule } from "./ai/cashier-sessions/cashier-ai-sessions.module";
 import { PosOperatorsModule } from "./pos-operators/pos-operators.module";
 import { PosShiftsModule } from "./pos-shifts/pos-shifts.module";
 import { PayerAccountsModule } from "./settlement/payer-accounts.module";
@@ -249,6 +250,7 @@ class ApiDbMigrationStatusGaugeRegistrar extends GaugeHandleOwner implements OnM
  *   - `OutboxAdminModule`   — outbox dead-letter triage (T591, 1C-C1)
  *   - `PosOperatorsModule`  — POS operator sign-in (Wave 1, PR-5)
  *   - `CashierAdmissionsModule` — POS cashier admissions (RT-113 BC2)
+ *   - `CashierAiSessionsModule` — POS cashier AI operator sessions (RT-1700)
  *   - `PosApproversModule` — POS approver eligibility (RT-788, RT-114 MA-BC2)
  *   - `DeviceHealthModule` — POS device heartbeat, device health reads and the
  *                             platform version policy (RT-327)
@@ -261,7 +263,7 @@ class ApiDbMigrationStatusGaugeRegistrar extends GaugeHandleOwner implements OnM
  * pipe are registered in `main.ts`.
  */
 @Module({
-  imports: [RootLoggerModule, DatabaseModule, AuditModule, AuthModule, ContextModule, TenantsModule, PlatformSupportSessionsModule, StoresModule, MembershipsModule, SignupsModule, OutboxAdminModule, PosOperatorsModule, CashierAdmissionsModule, CashierSuspensionsModule, PosApproversModule, DeviceHealthModule, PosPilotReleasesModule, PosAuditEventsModule, PosShiftsModule, ConsoleForceActionsModule, ShiftClosesModule, CashVariancePolicyModule, OffersModule, TenantBrandingModule, AiEntitlementsModule, TenantAccessEntitlementModule, ErpProvisioningModule, ConsoleSalesModule, ManagerSalesModule, ManagerOpsModule, ManagerCatalogModule, ManagerShiftModule, ConsoleSystemStatusModule, ConsolePeopleModule, ConsoleCatalogModule, CatalogImportModule, PriceStructureModule, PricingStoreLifecycleModule, InventoryStoreDirectoryModule, TransferErpPortModule, PriceInquiryModule, PriceChangeSetsModule, StockLevelsModule, ConsoleLowStockModule, DevicesModule, UnknownItemsModule, LostDemandModule, PurchasingModule, ReconciliationModule, SalesModule, InventoryModule, ReadDownModule, ErpnextItemMapModule, ErpnextWarehouseMapModule, TrackingProfileModule, ProductSaleLinesPortModule, ShiftRefundSettlementsModule, ErpnextPostingModule, ErpnextReconciliationModule, ErpnextProductReconciliationModule, ErpnextBinViewModule, ErpnextStockImportModule, ErpnextSyncOpsModule, SaleSyncOpsModule, PayerAccountsModule, VouchersAdminModule, VouchersPosModule, ConnectorModule, ConnectorHealthModule, PairingModule, DeviceRotationModule, HealthModule, ConsoleTelemetryModule, PosTelemetryModule, ConsoleRateLimitModule, PreAuthRateLimitModule],
+  imports: [RootLoggerModule, DatabaseModule, AuditModule, AuthModule, ContextModule, TenantsModule, PlatformSupportSessionsModule, StoresModule, MembershipsModule, SignupsModule, OutboxAdminModule, PosOperatorsModule, CashierAdmissionsModule, CashierAiSessionsModule, CashierSuspensionsModule, PosApproversModule, DeviceHealthModule, PosPilotReleasesModule, PosAuditEventsModule, PosShiftsModule, ConsoleForceActionsModule, ShiftClosesModule, CashVariancePolicyModule, OffersModule, TenantBrandingModule, AiEntitlementsModule, TenantAccessEntitlementModule, ErpProvisioningModule, ConsoleSalesModule, ManagerSalesModule, ManagerOpsModule, ManagerCatalogModule, ManagerShiftModule, ConsoleSystemStatusModule, ConsolePeopleModule, ConsoleCatalogModule, CatalogImportModule, PriceStructureModule, PricingStoreLifecycleModule, InventoryStoreDirectoryModule, TransferErpPortModule, PriceInquiryModule, PriceChangeSetsModule, StockLevelsModule, ConsoleLowStockModule, DevicesModule, UnknownItemsModule, LostDemandModule, PurchasingModule, ReconciliationModule, SalesModule, InventoryModule, ReadDownModule, ErpnextItemMapModule, ErpnextWarehouseMapModule, TrackingProfileModule, ProductSaleLinesPortModule, ShiftRefundSettlementsModule, ErpnextPostingModule, ErpnextReconciliationModule, ErpnextProductReconciliationModule, ErpnextBinViewModule, ErpnextStockImportModule, ErpnextSyncOpsModule, SaleSyncOpsModule, PayerAccountsModule, VouchersAdminModule, VouchersPosModule, ConnectorModule, ConnectorHealthModule, PairingModule, DeviceRotationModule, HealthModule, ConsoleTelemetryModule, PosTelemetryModule, ConsoleRateLimitModule, PreAuthRateLimitModule],
   controllers: [],
   providers: [
     ApiDbPoolGaugeRegistrar,
