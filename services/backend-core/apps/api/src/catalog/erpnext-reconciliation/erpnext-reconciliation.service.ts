@@ -51,6 +51,7 @@ import { binViewReportDefaults } from "../erpnext-bin-view/erpnext-bin-view.serv
 import {
   isOpeningPostingKind,
   OPENING_SUPERSEDED_CATEGORY,
+  openingPartReplaced,
   type OpeningPostingKind,
 } from "../books-cutover/books-cutover.store";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
@@ -324,7 +325,8 @@ export class ErpnextReconciliationService {
    * ERPNext (a closed period, a unit, an account), the operator re-offers it and the Connector posts the same body.
    * This is the recovery for a rejected stock part after another store's part posted, when the batch can no longer be
    * replaced and the store's other postings wait on it. The ledger has no store, so only a tenant-wide scope repairs
-   * it. A `reconciliation_required` part (RT-332) and a part of a replaced batch (`superseded`) are never re-offered.
+   * it. A `reconciliation_required` part (RT-332) and any part of a replaced batch (closed as `superseded`, or rejected
+   * before the replacement with its own category) are never re-offered.
    */
   private async repairOpening(
     client: PoolClient,
@@ -339,7 +341,8 @@ export class ErpnextReconciliationService {
     if (row.status === "posted") return this.recordRepair(client, input, "no_op_echo", row.document_ref, true);
     if (row.status === "pending") return this.recordRepair(client, input, "no_op_echo", null, true);
     const closed = [RECONCILIATION_REQUIRED_CATEGORY, OPENING_SUPERSEDED_CATEGORY];
-    if (row.rejection_category !== null && closed.includes(row.rejection_category)) {
+    const categoryClosed = row.rejection_category !== null && closed.includes(row.rejection_category);
+    if (categoryClosed || (await openingPartReplaced(client, input.workItemRef))) {
       return this.recordRepair(client, input, "still_failing", null, false);
     }
     await client.query(

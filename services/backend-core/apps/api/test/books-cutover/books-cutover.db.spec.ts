@@ -494,5 +494,17 @@ describe("a failed batch and its replacement (tenant B)", () => {
       [first],
     );
     expect((await repair(superseded.rows[0]!.id)).repair.outcome).toBe("still_failing");
+    // The replaced batch's stock part was rejected (validation) before the replacement, so it keeps its own category;
+    // it is still closed for good, because its batch is no longer the live one.
+    const replacedStock = await admin.query<{ id: string }>(
+      `SELECT posting_status_id AS id FROM books_cutover_parts WHERE batch_id = $1 AND kind = 'opening_stock'`,
+      [first],
+    );
+    expect((await repair(replacedStock.rows[0]!.id)).repair.outcome).toBe("still_failing");
+    const after = await admin.query<{ status: string; rejection_category: string }>(
+      `SELECT status, rejection_category FROM erpnext_posting_status WHERE id = $1`,
+      [replacedStock.rows[0]!.id],
+    );
+    expect(after.rows).toEqual([{ status: "permanently_rejected", rejection_category: "validation" }]);
   });
 });

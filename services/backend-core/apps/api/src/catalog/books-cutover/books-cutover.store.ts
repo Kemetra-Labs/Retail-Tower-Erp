@@ -206,6 +206,20 @@ export async function settleReplacedBatch(client: Queryable, replacedBatchId: st
   );
 }
 
+/**
+ * True when the opening posting row belongs to a batch that a later batch replaced. Such a part is closed for good,
+ * whatever its own rejection category: the feed never offers a replaced batch's parts, so a repair must not re-open it.
+ */
+export async function openingPartReplaced(client: Queryable, postingStatusId: string): Promise<boolean> {
+  const r = await client.query<{ replaced: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM books_cutover_parts p
+                      JOIN books_cutover_batches n ON n.replaces_batch_id = p.batch_id
+                     WHERE p.posting_status_id = $1) AS replaced`,
+    [postingStatusId],
+  );
+  return r.rows[0]?.replaced === true;
+}
+
 /** The frozen part behind an opening posting row, with its batch's cutover date. */
 export interface OpeningPartSource {
   readonly cutoverDate: string;
