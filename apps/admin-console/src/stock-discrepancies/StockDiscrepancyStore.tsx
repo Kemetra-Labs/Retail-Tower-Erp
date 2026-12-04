@@ -6,7 +6,6 @@ import { GatedButton } from "@/components/GatedButton";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { ListState } from "@/components/ListState";
 import { PageHeader } from "@/components/PageHeader";
-import { SystemDetailNoAccess } from "@/components/SystemDetailNoAccess";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type MessageKey, useT } from "@/i18n";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
@@ -33,7 +32,13 @@ import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { SnapshotStatusPanel } from "./SnapshotStatusPanel";
-import { InlineLoadError, LoadMoreButton, TenantScopePrompt, useDiscrepancyScope } from "./shared";
+import {
+  InlineLoadError,
+  LoadMoreButton,
+  ScopedSystemNoAccess,
+  TenantScopePrompt,
+  useDiscrepancyScope,
+} from "./shared";
 import {
   type TriggerOutcome,
   canRequestSnapshot,
@@ -341,13 +346,7 @@ export function StockDiscrepancyStore(): React.JSX.Element {
   const { storeId } = useParams();
   const { scope, role } = useDiscrepancyScope();
   if (!scope.tenantId) return <TenantScopePrompt />;
-  if (!canSeeSystemDetail(role)) {
-    return (
-      <div className="pl-scope pl-ops">
-        <SystemDetailNoAccess />
-      </div>
-    );
-  }
+  if (!canSeeSystemDetail(role)) return <ScopedSystemNoAccess />;
   return (
     <>
       {/* A deep link to another store's view never switches scope (RT-268). */}

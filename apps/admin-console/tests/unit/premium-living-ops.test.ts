@@ -92,6 +92,8 @@ const OPS_PAGES = [
 // RT-1708 phase 3: the Inventory area screens carry the same `pl-scope pl-ops` pair (the shared
 // layer of this file plus premium-living-inventory.css, pinned in premium-living-inventory.test.ts).
 const INVENTORY_PAGES = [
+  "auth/NoAccess.tsx",
+  "redistribution/RedistributionScopePrompt.tsx",
   "count-sessions/CountParts.tsx",
   "count-sessions/CountSessionPage.tsx",
   "count-sessions/CountSessions.tsx",

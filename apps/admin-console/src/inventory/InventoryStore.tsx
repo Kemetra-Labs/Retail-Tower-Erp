@@ -1,4 +1,4 @@
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { TableScrollRegion } from "@/components/DataTableScroll";
 import { DataTableSkeleton } from "@/components/DataTableSkeleton";
 import { DetailPanel } from "@/components/DetailPanel";
@@ -445,12 +445,7 @@ export function InventoryStore(): React.JSX.Element {
   const { storeId } = useParams();
   const scope = useInventoryScope();
   const signOut = useSignOut();
-  if (!canReadInventory(scope.role))
-    return (
-      <div className="pl-scope pl-ops">
-        <NoAccess onSignOut={signOut} />
-      </div>
-    );
+  if (!canReadInventory(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
       <div className="surface pl-scope pl-ops">

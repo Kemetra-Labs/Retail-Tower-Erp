@@ -3,7 +3,7 @@
  * refusal reads by its machine code, never by the server's words), the state
  * badge and the operator and product labels. Machine data is LTR-isolated.
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { Banner } from "@/components/Banner";
 import { type MessageKey, useT } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
@@ -177,11 +177,7 @@ export function CountGate({
   const signOut = useSignOut();
   let body: React.ReactNode;
   if (!canReadInventory(scope.role)) {
-    body = (
-      <div className="pl-scope pl-ops">
-        <NoAccess onSignOut={signOut} />
-      </div>
-    );
+    body = <ScopedNoAccess onSignOut={signOut} />;
   } else if (!scope.tenantId) {
     body = (
       <div className="surface pl-scope pl-ops">

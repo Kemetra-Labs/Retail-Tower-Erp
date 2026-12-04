@@ -81,6 +81,8 @@ function sourcesMatching(pattern: RegExp): string[] {
 }
 
 const INVENTORY_PAGES = [
+  "auth/NoAccess.tsx",
+  "redistribution/RedistributionScopePrompt.tsx",
   "count-sessions/CountParts.tsx",
   "count-sessions/CountSessionPage.tsx",
   "count-sessions/CountSessions.tsx",

@@ -25,7 +25,7 @@
  * instead of showing empty tables.
  * Every rule stays in Backend-Core; this screen reads.
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { useStoreLabels } from "@/catalog/useCatalogProduct";
 import { Banner } from "@/components/Banner";
 import { DetailPanel } from "@/components/DetailPanel";
@@ -426,12 +426,7 @@ export function TrackingHolds(): React.JSX.Element {
   const scope = useInventoryScope();
   const signOut = useSignOut();
   const summary = useTrackingSummaryQuery(scope.tenantId, scope.role);
-  if (!canOpenTracking(scope.role))
-    return (
-      <div className="pl-scope pl-ops">
-        <NoAccess onSignOut={signOut} />
-      </div>
-    );
+  if (!canOpenTracking(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
       <div className="surface pl-scope pl-ops">

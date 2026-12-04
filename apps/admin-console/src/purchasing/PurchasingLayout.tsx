@@ -1,4 +1,4 @@
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { useT } from "@/i18n";
 import { useSignOut } from "@/shell/useSignOut";
@@ -30,12 +30,7 @@ export function PurchasingLayout(): React.JSX.Element {
       </div>
     );
   }
-  if (tabs.length === 0)
-    return (
-      <div className="pl-scope pl-ops">
-        <NoAccess onSignOut={signOut} />
-      </div>
-    );
+  if (tabs.length === 0) return <ScopedNoAccess onSignOut={signOut} />;
 
   const current = tabs.find((tab) => pathname.endsWith(`/purchasing/${tab}`));
   if (!current) return <Navigate to={`/purchasing/${tabs[0]}`} replace />;

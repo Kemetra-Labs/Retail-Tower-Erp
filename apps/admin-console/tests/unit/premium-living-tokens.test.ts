@@ -253,6 +253,8 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
 
   // RT-1708 phase 3: the Inventory area screens opt in too (premium-living-inventory.test.ts).
   const INVENTORY_PAGES = [
+    "auth/NoAccess.tsx",
+    "redistribution/RedistributionScopePrompt.tsx",
     "count-sessions/CountParts.tsx",
     "count-sessions/CountSessionPage.tsx",
     "count-sessions/CountSessions.tsx",

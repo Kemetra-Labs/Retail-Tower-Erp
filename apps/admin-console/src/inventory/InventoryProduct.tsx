@@ -1,4 +1,4 @@
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { Banner } from "@/components/Banner";
 /**
  * RT-728 — one product's on-hand at one store (`getOnHand`), reached from a
@@ -428,12 +428,7 @@ export function InventoryProduct(): React.JSX.Element {
   const { storeId, productId } = useParams();
   const scope = useInventoryScope();
   const signOut = useSignOut();
-  if (!canReadInventory(scope.role))
-    return (
-      <div className="pl-scope pl-ops">
-        <NoAccess onSignOut={signOut} />
-      </div>
-    );
+  if (!canReadInventory(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
       <div className="surface pl-scope pl-ops">
