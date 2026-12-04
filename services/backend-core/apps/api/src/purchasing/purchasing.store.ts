@@ -4,6 +4,8 @@
  */
 import type { PoolClient } from 'pg';
 
+import type { PurchasePostingKind } from '../catalog';
+
 type Q = Pick<PoolClient, 'query'>;
 
 const STAMP = (col: string): string =>
@@ -11,8 +13,18 @@ const STAMP = (col: string): string =>
 
 // ---- tenant switch -------------------------------------------------------------------------------------------------
 
-/** Whether purchase posting is on for the tenant (dark by default: no row is off). */
+/**
+ * The tenant's purchasing settings lock: the switch writer holds it exclusively, every purchase record holds it shared
+ * while it reads the switch, so a document is never recorded under a switch state that changes before it commits.
+ */
+export async function lockPurchasingSettings(client: Q, tenantId: string, mode: 'shared' | 'exclusive'): Promise<void> {
+  const fn = mode === 'shared' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock';
+  await client.query(`SELECT ${fn}(hashtextextended('tenant_purchasing_settings:' || $1::text, 0))`, [tenantId]);
+}
+
+/** Whether purchase posting is on for the tenant (dark by default: no row is off), read under the shared settings lock. */
 export async function postingEnabled(client: Q, tenantId: string): Promise<boolean> {
+  await lockPurchasingSettings(client, tenantId, 'shared');
   const r = await client.query<{ on: boolean }>(
     `SELECT posting_enabled AS on FROM tenant_purchasing_settings WHERE tenant_id = $1`,
     [tenantId],
@@ -224,12 +236,11 @@ export async function insertReceiptLines(
   }
 }
 
-/** Freeze the ERP references and link the posting intent (written once, when the intent is created). */
-export async function freezeReceiptPosting(
+/** Freeze a receipt's ERP references (written once, just before its posting intent is written over them). */
+export async function freezeReceiptRefs(
   client: Q,
   receiptId: string,
   warehouseRef: string,
-  intentId: string,
   itemRefs: ReadonlyMap<string, string>,
 ): Promise<void> {
   await client.query(
@@ -238,10 +249,19 @@ export async function freezeReceiptPosting(
       WHERE l.receipt_id = $1 AND l.tenant_product_ref = m.product_id`,
     [receiptId, [...itemRefs.keys()], [...itemRefs.values()]],
   );
-  await client.query(
-    `UPDATE goods_receipts SET erpnext_warehouse_ref = $2, posting_status_id = $3 WHERE id = $1`,
-    [receiptId, warehouseRef, intentId],
-  );
+  await client.query(`UPDATE goods_receipts SET erpnext_warehouse_ref = $2 WHERE id = $1`, [receiptId, warehouseRef]);
+}
+
+const DOCUMENT_TABLE: Readonly<Record<PurchasePostingKind, string>> = {
+  purchase_receipt: 'goods_receipts',
+  purchase_invoice: 'supplier_invoices',
+  supplier_payment: 'supplier_payments',
+  purchase_return: 'supplier_returns',
+};
+
+/** Link a purchase document to its posting intent (written once). */
+export async function linkPostingIntent(client: Q, kind: PurchasePostingKind, documentId: string, intentId: string): Promise<void> {
+  await client.query(`UPDATE ${DOCUMENT_TABLE[kind]} SET posting_status_id = $2 WHERE id = $1`, [documentId, intentId]);
 }
 
 export async function loadReceipt(client: Q, id: string): Promise<ReceiptRow | null> {

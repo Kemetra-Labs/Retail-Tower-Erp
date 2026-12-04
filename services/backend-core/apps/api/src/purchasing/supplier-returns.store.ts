@@ -139,13 +139,9 @@ export async function insertReturnLines(
   }
 }
 
-/** Freeze the warehouse and link the posting intent (written once). */
-export async function freezeReturnPosting(client: Q, returnId: string, warehouseRef: string, intentId: string): Promise<void> {
-  await client.query(`UPDATE supplier_returns SET erpnext_warehouse_ref = $2, posting_status_id = $3 WHERE id = $1`, [
-    returnId,
-    warehouseRef,
-    intentId,
-  ]);
+/** Freeze the warehouse of a return (written once, just before its posting intent). */
+export async function freezeReturnWarehouse(client: Q, returnId: string, warehouseRef: string): Promise<void> {
+  await client.query(`UPDATE supplier_returns SET erpnext_warehouse_ref = $2 WHERE id = $1`, [returnId, warehouseRef]);
 }
 
 export async function loadReturn(client: Q, id: string): Promise<ReturnRow | null> {

@@ -27,6 +27,7 @@ import type { PoolClient } from "pg";
 
 import { loadTransferLeg, transferDispatchBody, transferReceiveBody } from "../../inventory";
 import { SaleTendersNotVisibleError } from "../sales";
+import type { PurchaseFeedPort, PurchasePostingKind } from "./purchase-posting.port";
 import { loadReturnPromotionShares } from "./return-promotion-shares";
 import { SaleResponsibilitiesNotVisibleError } from "../sales";
 
@@ -700,7 +701,71 @@ export interface TransferReceiveWorkItem {
 }
 
 /** What the feed offers: a sale/reversal item, a count chunk or a transfer leg. */
-export type FeedWorkItem = PostingWorkItem | CountWorkItem | TransferDispatchWorkItem | TransferReceiveWorkItem;
+/**
+ * RT-1691: one purchase work item (posting-feed.yaml 1.19.0-draft): flat and kind-specific, its one body the
+ * document's frozen RT-1690 shape under `purchaseReceipt`, `purchaseInvoice`, `supplierPayment` or `purchaseReturn`.
+ */
+export type PurchaseWorkItem = {
+  readonly workItemRef: string;
+  readonly kind: PurchasePostingKind;
+  readonly sourceSystem: string;
+  readonly externalId: string;
+  readonly payloadHash: string;
+  /** The document's business date (an invoice's invoice date). */
+  readonly businessDate: string;
+  readonly itemCursor: string;
+} & { readonly [body in (typeof PURCHASE_BODY_KEY)[PurchasePostingKind]]?: object };
+
+const PURCHASE_BODY_KEY = {
+  purchase_receipt: "purchaseReceipt",
+  purchase_invoice: "purchaseInvoice",
+  supplier_payment: "supplierPayment",
+  purchase_return: "purchaseReturn",
+} as const;
+
+/**
+ * RT-1691: a purchase posting row whose work item cannot be offered: the purchasing side is not bound, the document
+ * or one of its frozen references is not visible, or the rebuilt body no longer hashes to the stored `payloadHash`.
+ * The feed re-offers the row under the retry budget and dead-letters it visibly, never offering a drifted body.
+ */
+export class PurchaseWorkItemNotBuildableError extends Error {
+  constructor(workItemRef: string, reason: "unbound" | "not_visible" | "payload_drift") {
+    super(`posting ${workItemRef}: purchase work item not buildable (${reason})`);
+    this.name = "PurchaseWorkItemNotBuildableError";
+  }
+}
+
+/** Build a purchase work item from its document's frozen rows, through the purchasing side's port. */
+export async function buildPurchaseWorkItem(
+  port: PurchaseFeedPort | undefined,
+  client: PoolClient,
+  row: {
+    readonly id: string;
+    readonly kind: PurchasePostingKind;
+    readonly sourceRefId: string | null;
+    readonly sourceSystem: string;
+    readonly externalId: string;
+    readonly payloadHash: string;
+    readonly sequence: string;
+  },
+): Promise<PurchaseWorkItem> {
+  if (port === undefined) throw new PurchaseWorkItemNotBuildableError(row.id, "unbound");
+  const source = row.sourceRefId === null ? null : await port.postingSource(client, row.kind, row.sourceRefId);
+  if (source === null) throw new PurchaseWorkItemNotBuildableError(row.id, "not_visible");
+  if (source.payloadHash !== row.payloadHash) throw new PurchaseWorkItemNotBuildableError(row.id, "payload_drift");
+  return {
+    workItemRef: row.id,
+    kind: row.kind,
+    sourceSystem: row.sourceSystem,
+    externalId: row.externalId,
+    payloadHash: row.payloadHash,
+    businessDate: source.businessDate,
+    itemCursor: row.sequence,
+    [PURCHASE_BODY_KEY[row.kind]]: source.body,
+  };
+}
+
+export type FeedWorkItem = PostingWorkItem | CountWorkItem | TransferDispatchWorkItem | TransferReceiveWorkItem | PurchaseWorkItem;
 
 /**
  * Build the work item of a transfer leg from its FROZEN rows only (`transfer_postings`, `transfer_posting_lines`): the live

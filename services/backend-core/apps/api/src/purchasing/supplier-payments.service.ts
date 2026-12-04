@@ -14,9 +14,9 @@ import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
-import { insertPurchasePosting } from '../catalog';
 import type { StoreScope } from '../context';
 import { tenantCurrencyCode } from '../tenants';
+import { COST_SCALE, fromScaled, toScaled } from './purchasing.money';
 import {
   PurchasingBase,
   badToken,
@@ -29,21 +29,12 @@ import {
   type Body,
   type PurchasingCaller,
 } from './purchasing.base';
-import { COST_SCALE, fromScaled, toScaled } from './purchasing.money';
-import {
-  PURCHASE_SOURCE_SYSTEM,
-  purchasePayloadHash,
-  supplierInvoiceExternalId,
-  supplierPaymentBody,
-  supplierPaymentExternalId,
-} from './purchasing.posting';
 import { paymentBody } from './purchasing.projection';
 import { isFutureBusinessDate, loadSupplier, postingEnabled } from './purchasing.store';
 import {
   insertAllocations,
   insertPayment,
   isFutureAnywhere,
-  linkPaymentPosting,
   listPayments,
   loadAllocations,
   loadPayment,
@@ -138,7 +129,7 @@ export class SupplierPaymentService extends PurchasingBase {
         createdBy: caller.userId,
       });
       await insertAllocations(client, caller.tenantId, paymentId, allocations);
-      if (on) await this.emitIntent(client, caller.tenantId, paymentId);
+      if (on) await this.emitPosting(client, caller.tenantId, { kind: 'supplier_payment', id: paymentId, storeId: store });
       await this.audit(client, caller, {
         action: 'purchasing.supplier_payment.recorded',
         targetType: 'supplier_payment',
@@ -195,30 +186,4 @@ export class SupplierPaymentService extends PurchasingBase {
     }
   }
 
-  /** Write the `supplier_payment` intent over the frozen body and link it to the payment. */
-  private async emitIntent(client: PoolClient, tenantId: string, paymentId: string): Promise<void> {
-    const head = (await loadPayment(client, paymentId))!;
-    const allocations = await loadAllocations(client, [paymentId]);
-    const body = supplierPaymentBody({
-      paymentRef: head.id,
-      supplier: { supplierRef: head.supplier_id, name: head.supplier_name, taxRegistrationNumber: head.supplier_tax_registration_number },
-      method: head.method,
-      storeId: head.store_id,
-      reference: head.reference,
-      recordedAt: head.recorded_at,
-      currencyCode: head.currency_code,
-      amount: head.amount,
-      allocations: allocations.map((a) => ({ invoiceExternalId: supplierInvoiceExternalId(a.invoice_id), amount: a.amount })),
-    });
-    const intent = await insertPurchasePosting(client, {
-      tenantId,
-      storeId: head.store_id,
-      kind: 'supplier_payment',
-      sourceRefId: paymentId,
-      sourceSystem: PURCHASE_SOURCE_SYSTEM,
-      externalId: supplierPaymentExternalId(paymentId),
-      payloadHash: purchasePayloadHash(body),
-    });
-    await linkPaymentPosting(client, paymentId, intent.id);
-  }
 }
