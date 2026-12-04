@@ -16,27 +16,13 @@
  */
 import { apiClient } from "@/generated/client";
 import type { TenantVatSettingSchema } from "@/generated/schema";
-import { classifyRateLimit } from "@/lib/rate-limit";
+import { settled } from "@/lib/settled";
 
 type Schemas = TenantVatSettingSchema.components["schemas"];
 
 export type TenantVatSetting = Schemas["TenantVatSetting"];
-export type TenantVatSettingRevision = Schemas["TenantVatSettingRevision"];
-export type VatApply = Schemas["VatApply"];
 export type VatApplyStatus = Schemas["VatApplyStatus"];
 export type PublishTenantVatSettingBody = Schemas["PublishTenantVatSettingRequest"];
-
-async function settled<D, E>(call: Promise<{ data?: D; error?: E; response: Response }>) {
-  const { data, error, response } = await call;
-  const status = response.status;
-  const retryAfter = response.headers.get("Retry-After");
-  return {
-    status,
-    data,
-    error,
-    retryAfter: classifyRateLimit({ status, retryAfter })?.retryAfterSeconds,
-  };
-}
 
 /** GET /api/v1/tenants/{tenant_id}/vat-setting (owner / tenant_admin). */
 export async function consoleGetTenantVatSetting(tenantId: string) {

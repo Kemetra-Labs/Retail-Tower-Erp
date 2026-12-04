@@ -30,7 +30,7 @@ export type VatSettingRead =
   | { kind: "unavailable" }
   | { kind: "error"; status: number; requestId?: string };
 
-export function isVatSetting(data: unknown): data is TenantVatSetting {
+function isVatSetting(data: unknown): data is TenantVatSetting {
   if (typeof data !== "object" || data === null) return false;
   const d = data as { vatRegistered?: unknown; apply?: { status?: unknown } };
   return typeof d.vatRegistered === "boolean" && typeof d.apply?.status === "string";
@@ -41,14 +41,13 @@ export function classifyRead(res: {
   data?: unknown;
   error?: unknown;
 }): VatSettingRead {
-  if (res.status === 200 && isVatSetting(res.data)) return { kind: "ok", setting: res.data };
   if (res.status === 404) return { kind: "unavailable" };
+  const requestId = requestIdStringOf(res.error);
+  if (res.status !== 200) return { kind: "error", status: res.status, requestId };
   // A 200 that is not the contract's shape is a failed read, never "not registered".
-  return {
-    kind: "error",
-    status: res.status === 200 ? 0 : res.status,
-    requestId: requestIdStringOf(res.error),
-  };
+  return isVatSetting(res.data)
+    ? { kind: "ok", setting: res.data }
+    : { kind: "error", status: 0, requestId };
 }
 
 const APPLY_KEYS: Record<VatApplyStatus, MessageKey> = {
@@ -67,9 +66,9 @@ export function applyStatusKey(status: string): MessageKey | undefined {
 
 export const REASON_MAX = 200;
 
-export const CHANGED_CONCURRENTLY = "vat_setting_changed_concurrently";
-export const UNCHANGED = "vat_setting_unchanged";
-export const OWNER_REQUIRED = "owner_required";
+const CHANGED_CONCURRENTLY = "vat_setting_changed_concurrently";
+const UNCHANGED = "vat_setting_unchanged";
+const OWNER_REQUIRED = "owner_required";
 
 /**
  * What a publish came back as. `changed` (409) and `unchanged` (422) wrote

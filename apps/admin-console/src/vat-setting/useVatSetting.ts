@@ -70,12 +70,12 @@ export function useVatSettingPublish(tenantId: string): VatSettingPublish {
       return outcome;
     },
     onSuccess: (outcome) => {
-      if (outcome.kind === "saved") {
-        const read: VatSettingRead = { kind: "ok", setting: outcome.setting };
-        queryClient.setQueryData(key, read);
+      if (outcome.kind !== "saved") {
+        void queryClient.invalidateQueries({ queryKey: key });
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: key });
+      const read: VatSettingRead = { kind: "ok", setting: outcome.setting };
+      queryClient.setQueryData(key, read);
     },
   });
   return { submit: mutation.mutateAsync, pending: mutation.isPending };
