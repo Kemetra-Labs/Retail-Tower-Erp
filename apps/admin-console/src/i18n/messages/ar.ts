@@ -49,6 +49,7 @@ import { tenants } from "./ar/tenants";
 import { trackedSelling } from "./ar/trackedSelling";
 import { tracking } from "./ar/tracking";
 import { transfers } from "./ar/transfers";
+import { vatSetting } from "./ar/vatSetting";
 import { vouchers } from "./ar/vouchers";
 
 export const AR_MODULES = {
@@ -93,6 +94,7 @@ export const AR_MODULES = {
   search,
   tracking,
   trackedSelling,
+  vatSetting,
   vouchers,
   brands,
   offers,
@@ -141,6 +143,7 @@ export const ar = {
   ...search,
   ...tracking,
   ...trackedSelling,
+  ...vatSetting,
   ...vouchers,
   ...brands,
   ...offers,

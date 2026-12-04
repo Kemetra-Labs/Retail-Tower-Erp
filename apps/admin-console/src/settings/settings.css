@@ -42,7 +42,7 @@
 .settings-card:empty {
   display: none;
 }
-.settings-card > :is(.cash-policy, .ai-plan, .tracked-selling) {
+.settings-card > :is(.cash-policy, .ai-plan, .tracked-selling, .vat-setting) {
   margin-block-start: 0;
   padding-block-start: 0;
   border-block-start: 0;

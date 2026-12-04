@@ -16,26 +16,13 @@
  */
 import { apiClient } from "@/generated/client";
 import type { InventorySchema } from "@/generated/schema";
-import { classifyRateLimit } from "@/lib/rate-limit";
+import { settled } from "@/lib/settled";
 
 type Schemas = InventorySchema.components["schemas"];
 
 export type TrackedSellingSetting = Schemas["TrackedSellingSetting"];
 export type TrackedSellingPrecondition = Schemas["TrackedSellingPrecondition"];
 export type SetTrackedSellingCommand = Schemas["SetTrackedSellingSettingCommand"];
-
-/** Await a generated-client call and give it the `{ status, data?, error?, retryAfter? }` shape. */
-async function settled<D, E>(call: Promise<{ data?: D; error?: E; response: Response }>) {
-  const { data, error, response } = await call;
-  const status = response.status;
-  const retryAfter = response.headers.get("Retry-After");
-  return {
-    status,
-    data,
-    error,
-    retryAfter: classifyRateLimit({ status, retryAfter })?.retryAfterSeconds,
-  };
-}
 
 /** GET /api/inventory/v1/settings/tracked-selling */
 export async function getTrackedSellingSetting() {
