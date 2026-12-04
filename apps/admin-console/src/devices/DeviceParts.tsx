@@ -49,9 +49,11 @@ export function DeviceName({
 
 export function TrustBadge({ trustState }: Readonly<{ trustState: string }>): React.JSX.Element {
   const t = useT();
-  return (
-    <span className={trustBadgeClass({ trustState })}>{t(trustStateView({ trustState }).key)}</span>
-  );
+  const view = trustStateView({ trustState });
+  // An unrecognised state is unknown, not a failure (DESIGN.md 13.7 rule 4): the extra hook lets
+  // the Premium Living layer draw it with the UX-02 dashed style; the legacy look is unchanged.
+  const unknown = view.key === "devices.trust.unknown" ? " device-trust--unknown" : "";
+  return <span className={`${trustBadgeClass({ trustState })}${unknown}`}>{t(view.key)}</span>;
 }
 
 /** Last seen with its source label, or a quiet "not recorded" (RT-956). */
@@ -75,7 +77,13 @@ export function LastSeen({
     <span className="device-name">
       <DateTime value={view.at} timeZone={timeZone} />
       {showSource || !view.sourceKnown ? (
-        <small className={view.sourceKnown ? "device-quiet" : "device-flag device-flag--danger"}>
+        <small
+          className={
+            view.sourceKnown
+              ? "device-quiet"
+              : "device-flag device-flag--danger device-flag--unknown"
+          }
+        >
           {t(view.sourceKey)}
         </small>
       ) : null}

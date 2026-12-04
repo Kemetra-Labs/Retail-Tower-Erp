@@ -25,7 +25,10 @@ const STATE_KEYS: Record<NotCounts["kind"], MessageKey> = {
 /** Loading, unavailable or Unknown as text; only Unknown takes the danger role. */
 function StateText({ state }: Readonly<{ state: NotCounts }>): React.JSX.Element {
   const t = useT();
-  const className = state.kind === "unknown" ? "device-flag device-flag--danger" : "device-quiet";
+  const className =
+    state.kind === "unknown"
+      ? "device-flag device-flag--danger device-flag--unknown"
+      : "device-quiet";
   return <span className={className}>{t(STATE_KEYS[state.kind])}</span>;
 }
 

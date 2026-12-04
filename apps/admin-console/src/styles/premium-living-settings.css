@@ -1,0 +1,165 @@
+/* RT-1708 phase 5 Premium Living, Settings and the remaining tenant screens (DESIGN.md §14.3,
+ * §14.5 to §14.7; §13.5 area الإعدادات and the screens the earlier phases left on the legacy look).
+ *
+ * The routes of these screens sit under the layout route of src/shell/PlOpsPage.tsx, which renders
+ * the scoped pair `pl-scope pl-ops` plus the `pl-page` marker around the page in every state it can
+ * show (lazy-load fallback, loading, empty, error, no-access, scope prompt). So they take the
+ * sixteen roles of tokens.css, the shared component layer of premium-living.css (ivory header band,
+ * buttons, drawer head, 44px controls) and the hairline panels, header band and compact link sizes
+ * of premium-living-ops.css. This file adds only what those layers cannot reach on these screens:
+ * the resting shadow of the panels they draw, the info strip of the device insight, the Ink and Mint
+ * blocks (the store hero and initials tiles, the member avatars, the audit band note), the links
+ * that had no colour of their own, the unknown values that were drawn in a danger role or as plain
+ * text, and the compact touch sizes.
+ *
+ * Every rule needs `.pl-scope.pl-ops` and carries the `.pl-page` marker too, so Products, Home,
+ * Sales, Inventory, Reports, Accounting, the platform shell and the public pages are unchanged. No
+ * hex, no rgb(), no font file or remote font (RT-994 owns the face), no new package, no image. No
+ * size under 13px. Logical properties throughout. Nothing here changes what a screen reads, shows
+ * or allows: the markup order, copy, gates, data, states and metrics of every screen are as they
+ * were. Not touched on purpose: the status edges (the revoked-member and refused-event edges, the
+ * danger-tinted suspend section: they are status surfaces, as in Inventory), the white barcode and
+ * print sheet and the logo preview (they are print or preview surfaces), the branding preview. */
+
+/* ---- Panels: one quiet surface with a hairline edge, no shadow (§14.2 no repeated card chrome) ----- */
+/* The edge is already the hairline role (`--color-border` points at it inside the scope); only the
+ * resting shadow of the panels these screens draw is dropped. */
+.pl-scope.pl-ops.pl-page
+  :is(
+    .settings-surface .section-panel,
+    .device-surface .section-panel,
+    .stores-v4 :is(.section-panel, .form-panel--panel, .surface__status),
+    .members-panel,
+    .audit-results,
+    .unknown-results,
+    .device-insight,
+    .form-page:has(.catalog-edit) .form-aside
+  ) {
+  box-shadow: none;
+}
+
+/* ---- The device insight: the 3px accent strip is retired (§14.6) ------------------------------------ */
+/* It keeps its words; it is a quiet panel with a hairline edge, as the insight notes of Home, Sales and
+ * Inventory. */
+.pl-scope.pl-ops.pl-page .device-insight {
+  border-inline-start: 1px solid var(--pl-hairline);
+  background: var(--pl-surface-sunken);
+}
+
+/* ---- The import step and filter tiles: the selected tile is a sage fill with a 1px border ------------- */
+/* The 3px inline-start bar of the pressed tile is retired (§14.6); the border and the fill carry it. */
+.pl-scope.pl-ops.pl-page .import-band__item[aria-pressed="true"] {
+  box-shadow: none;
+}
+
+/* ---- Ink and Mint blocks: the sage emphasis surface (as the receipt hero of Sales) ------------------- */
+/* The store hero, the initials tiles, the member avatars and pile and the audit band note were Ink with
+ * Mint ornament (Ink and Mint are not remapped by the scope, so a legacy screen keeps them). Here they
+ * read from the sage Selected role with ink text: the four names below are re-pointed inside these
+ * elements only, so every rule that reads them (text, tints, buttons, badges) follows without being
+ * rewritten. The Tower grid, the glow and the store drawing are not drawn. */
+.pl-scope.pl-ops.pl-page
+  :is(
+    .store-hero,
+    .store-initials,
+    .member-table .member-cell .avatar,
+    .member-pile,
+    .audit-band-note
+  ) {
+  --color-ink: var(--pl-selected);
+  --color-on-ink: var(--pl-ink);
+  --color-ink-muted: var(--pl-muted);
+  --color-mint: var(--pl-primary);
+}
+.pl-scope.pl-ops.pl-page .store-hero__art {
+  display: none;
+}
+/* The pile and the overflow chip are ringed in the well they sit on (the band facts), not in Ink. */
+.pl-scope.pl-ops.pl-page :is(.member-pile .avatar, .member-pile__more) {
+  box-shadow: 0 0 0 2px var(--pl-surface-sunken);
+}
+.pl-scope.pl-ops.pl-page .member-pile__more {
+  color: var(--pl-on-primary);
+}
+@media (min-width: 640px) {
+  .pl-scope.pl-ops.pl-page .store-hero {
+    background-image: none;
+    border-color: var(--pl-control-border);
+    box-shadow: none;
+  }
+  /* The page header inside the hero is the hero's own text, not a second band. */
+  .pl-scope.pl-ops.pl-page .store-hero .page-header:not(.list-band) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  /* The one primary of the hero is the Premium Living primary, as the primary of the header band. */
+  .pl-scope.pl-ops.pl-page .store-hero .btn-primary {
+    --btn-bg: var(--pl-primary);
+    --btn-fg: var(--pl-on-primary);
+    --btn-edge: var(--pl-primary);
+    --btn-bg-hover: var(--pl-primary-hover);
+    --btn-fg-hover: var(--pl-on-primary);
+    --btn-edge-hover: var(--pl-primary-hover);
+    --btn-bg-press: var(--pl-primary-hover);
+  }
+  .pl-scope.pl-ops.pl-page .store-hero :is(.btn-secondary, .btn-ghost) {
+    --btn-fg: var(--pl-ink);
+    --btn-edge: var(--pl-control-border);
+    --btn-bg-hover: var(--pl-surface-sunken);
+    --btn-fg-hover: var(--pl-ink);
+    --btn-edge-hover: var(--pl-ink);
+    --btn-bg-press: var(--pl-surface);
+  }
+}
+
+/* ---- Links without a colour of their own: the sage role, not the browser blue ------------------------ */
+/* A link with no class was drawn in the browser link colours (blue on the ivory canvas, light violet on
+ * the night one). It keeps its underline and takes the primary role; hover takes the emphasis one. A
+ * link that has a class (a button, a card, a back link) is not matched. */
+.pl-scope.pl-ops.pl-page a:not([class]) {
+  color: var(--pl-primary);
+}
+.pl-scope.pl-ops.pl-page a:not([class]):hover {
+  color: var(--pl-primary-hover);
+}
+
+/* ---- Unknown: the UX-02 dashed style, never danger and never plain text (§13.7 rule 4, §14.3) -------- */
+/* A 1px dashed outline and the plain text role. The words are unchanged («Unknown» / «غير معروف»); the
+ * outline is the cue besides colour, and forced colours turn both roles to CanvasText.
+ * - a device's unsent-sales queue, cash facts and last-seen source the Console cannot tell (were danger);
+ * - a trust state this build does not know (was the danger badge shared with Revoked);
+ * - the unknown recorded facts of a force close, the actor, store or age of a force-closed shift, and a
+ *   till that never reported its queue (were plain text). */
+.pl-scope.pl-ops.pl-page :is(.unknown-value, .device-flag--unknown, .device-trust--unknown) {
+  display: inline-block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding-inline: 0.4em;
+  border: 1px dashed var(--color-unknown-border);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-unknown-text);
+  font-style: normal;
+}
+
+/* ---- Compact (768px and below): 44px touch targets (§14.7) ------------------------------------------ */
+/* The buttons and the control height are set for every .pl-scope by premium-living.css and the table and
+ * back links by premium-living-ops.css; the plain links and the audit row action are the rest. */
+@media (max-width: 768px) {
+  .pl-scope.pl-ops.pl-page :is(a:not([class]), .audit-table__action) {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target-touch);
+  }
+}
+
+/* ---- Forced colours ---------------------------------------------------------------------------------
+ * Fills are forced to Canvas, so the quiet note keeps a system edge (the fill and the strip that drew it
+ * are dropped). */
+@media (forced-colors: active) {
+  .pl-scope.pl-ops.pl-page .device-insight {
+    border: 1px solid CanvasText;
+  }
+}
