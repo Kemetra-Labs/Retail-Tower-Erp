@@ -154,6 +154,8 @@ export interface PullPage {
  * ceiling) leaves `tenant.provision` requests that have not started out. A routed
  * request (`credential.rotate`, `tenant.vat.apply`) is offered only to its host.
  */
+// The cursor carries `created_at` in milliseconds (a JS Date), so the comparison and the order use the same
+// precision: compared at microseconds, the cursor row itself sorts after its own cursor and is read again.
 export async function pullOfferable(
   client: PoolClient,
   input: {
@@ -175,8 +177,8 @@ export async function pullOfferable(
         AND NOT ($5::boolean AND kind = 'tenant.provision' AND status = 'requested')
         AND NOT ($7::boolean AND kind = 'tenant.vat.apply')
         AND (routed_host_label IS NULL OR routed_host_label = $6)
-        AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
-      ORDER BY created_at, id
+        AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', created_at), id) > ($2::timestamptz, $3::uuid))
+      ORDER BY date_trunc('milliseconds', created_at), id
       LIMIT $4`,
     [input.now, input.after?.createdAt ?? null, input.after?.id ?? null, input.limit, input.withholdNewTenants, input.host, input.withholdVatApply],
   );

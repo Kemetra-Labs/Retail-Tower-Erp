@@ -122,6 +122,9 @@ async function heartbeatSeen(client: PoolClient, registrationId: string | null):
   return (r.rowCount ?? 0) > 0;
 }
 
+/** RT-1694: at most this many offer pages are read in one pull to get past withheld rows. */
+const MAX_PULL_SCAN_PAGES = 10;
+
 /** The error's class and Postgres code, never its message (it can carry row values). */
 function errorClass(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
@@ -173,6 +176,27 @@ export class ProvisioningFeedService {
     this.clock = clock;
   }
 
+  /**
+   * One offerable row as it is offered, or null when it is withheld. RT-1694: a `tenant.provision` request carries the
+   * tenant's VAT value as it is now (provisioning-feed.yaml 1.3.0-draft "VAT switch"), so the new site starts with it.
+   * The row records what was offered. Only a request that is not claimed yet is (re)stamped: once claimed, the site
+   * may already hold the value it was offered, so a later revision is never recorded as carried by it (the apply
+   * status stays `pending` instead). A `tenant.vat.apply` request whose registration was disabled since it was
+   * created is withheld (its site has no binding to work on).
+   */
+  private async offerRow(client: PoolClient, row: RequestRow, siteRefs: Map<string, string>): Promise<RequestRow | null> {
+    if (row.kind === VAT_APPLY_KIND) {
+      await pointAtTenant(client, row.tenantId);
+      const bound = (await readProvisionerSiteBindings(client, row.tenantId)).find((b) => b.registrationId === row.connectorRegistrationId);
+      if (!bound) return null;
+      siteRefs.set(row.id, bound.erpnextSiteRef);
+      return row;
+    }
+    if (row.kind !== "tenant.provision" || row.status !== "requested") return row;
+    await pointAtTenant(client, row.tenantId);
+    return await stampRequestVat(client, row, await this.vat.latest(client, row.tenantId));
+  }
+
   async pullRequests(host: string, query: PullQuery): Promise<{ items: ProvisioningRequestItem[]; cursor: string }> {
     const now = this.clock();
     const after = query.cursor === undefined ? null : decodeCursor(query.cursor);
@@ -181,39 +205,30 @@ export class ProvisioningFeedService {
     const siteRefs = new Map<string, string>();
     const page = await runAsProvisioner(this.pool, async (client) => {
       const sites = await countSitesForHost(client, host);
-      const offered = await pullOfferable(client, {
-        now,
-        after,
-        limit: query.limit,
-        withholdNewTenants: sites >= SITE_CEILING_PER_HOST,
-        host,
-        withholdVatApply: !vatApplyEnabled(),
-      });
-      // RT-1694: a `tenant.provision` request carries the tenant's VAT value as it is now (provisioning-feed.yaml
-      // 1.3.0-draft "VAT switch"), so the new site starts with it. The row records what was offered. Only a request
-      // that is not claimed yet is (re)stamped: once claimed, the site may already hold the value it was offered, so
-      // a later revision is never recorded as carried by it (the apply status stays `pending` instead).
       const stamped: RequestRow[] = [];
-      for (const row of offered.rows) {
-        if (row.kind === VAT_APPLY_KIND) {
-          await pointAtTenant(client, row.tenantId);
-          const bound = (await readProvisionerSiteBindings(client, row.tenantId)).find((b) => b.registrationId === row.connectorRegistrationId);
-          // A registration disabled since the request was created: not offered (its site has no binding to work on).
-          if (!bound) continue;
-          siteRefs.set(row.id, bound.erpnextSiteRef);
-          stamped.push(row);
-          continue;
+      let from = after;
+      let lastRead: RequestRow | undefined;
+      // A withheld row (an unbound `tenant.vat.apply`) is skipped, and the scan reads on until it has an item or the
+      // feed ends, because the provisioner takes an empty page as "caught up" (bounded: a few pages per pull).
+      for (let read = 0; read < MAX_PULL_SCAN_PAGES; read += 1) {
+        const offered = await pullOfferable(client, {
+          now,
+          after: from,
+          limit: query.limit,
+          withholdNewTenants: sites >= SITE_CEILING_PER_HOST,
+          host,
+          withholdVatApply: !vatApplyEnabled(),
+        });
+        for (const row of offered.rows) {
+          const item = await this.offerRow(client, row, siteRefs);
+          if (item !== null) stamped.push(item);
         }
-        if (row.kind !== "tenant.provision" || row.status !== "requested") {
-          stamped.push(row);
-          continue;
-        }
-        await pointAtTenant(client, row.tenantId);
-        stamped.push(await stampRequestVat(client, row, await this.vat.latest(client, row.tenantId)));
+        lastRead = offered.rows[offered.rows.length - 1] ?? lastRead;
+        if (stamped.length > 0 || offered.rows.length < query.limit || lastRead === undefined) break;
+        from = { createdAt: lastRead.createdAt, id: lastRead.id };
       }
-      // The cursor follows the last row read, not the last row offered, so a page whose rows were all withheld still
-      // moves the feed past them instead of returning the same empty page at every pull.
-      return { rows: stamped, lastRead: offered.rows[offered.rows.length - 1] };
+      // The cursor follows the last row read, not the last row offered, so withheld rows are passed once.
+      return { rows: stamped, lastRead };
     });
     const rows = page.rows.map((row) => ({ row }));
     const details = await this.tenantDetails(rows.map((r) => r.row.tenantId));

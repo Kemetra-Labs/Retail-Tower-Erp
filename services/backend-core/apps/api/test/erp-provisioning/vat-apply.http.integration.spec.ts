@@ -17,7 +17,7 @@ import type request from "supertest";
 
 import { idempotencyProviders } from "../_helpers/idempotency-providers";
 import { scopedHttpHarness } from "../_helpers/scoped-http-harness";
-import { TENANT_A } from "../catalog/__support__/isolation-harness";
+import { TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
 import { SES_PLATFORM, seedAccessFixture } from "../tenant-access-entitlement/__support__/access-fixture";
 import { auditsOf, ProvisioningTestModule, requestsOf, resetProvisioning } from "./__support__/provisioning-fixture";
 
@@ -39,6 +39,8 @@ const PROVISION_ROW = "0a000000-0000-7000-8000-000016940203";
 const REV_1 = "01900000-0000-7000-8000-000016940001";
 const REV_2 = "01900000-0000-7000-8000-000016940002";
 const REV_3 = "01900000-0000-7000-8000-000016940003";
+const REV_B = "01900000-0000-7000-8000-000016940004";
+const ADOPTED_REG_B = "0a000000-0000-7000-8000-000016940204";
 const VAT_APPLY = "tenant.vat.apply";
 
 interface Item {
@@ -89,7 +91,7 @@ beforeEach(async () => {
   if (skip()) return;
   process.env["RT_VAT_APPLY_ENABLED"] = "true";
   await resetProvisioning(h.env().admin);
-  await h.env().admin.query(`DELETE FROM tenant_vat_setting_revisions WHERE tenant_id = $1`, [TENANT_A]);
+  await h.env().admin.query(`DELETE FROM tenant_vat_setting_revisions WHERE tenant_id = ANY($1::uuid[])`, [[TENANT_A, TENANT_B]]);
 });
 
 afterAll(() => {
@@ -272,5 +274,30 @@ describe("the deployment switch and the cursor", () => {
     const withheld = await page();
     expect(withheld.items).toEqual([]);
     expect(withheld.cursor).not.toBe(start); // the cursor moved past the withheld row
+  });
+
+  it("a pull reads past a page of withheld requests to the next offerable one", async () => {
+    if (skip()) return;
+    const admin = h.env().admin;
+    const tok = await issueProvisioner("lab-03");
+    await seedAdoptedSite();
+    await publishRevision(REV_1, true);
+    expect(await pull(tok)).toHaveLength(1);
+    await admin.query(`UPDATE connector_registration SET disabled_at = now() WHERE id = $1`, [ADOPTED_REG]);
+    await admin.query(
+      `INSERT INTO connector_registration
+         (id, tenant_id, display_name, erpnext_site_ref, environment, created_by, managed_by,
+          provisioner_host_label, provisioner_host_binding, provisioner_host_binding_revision)
+       VALUES ($1, $2, 'Hand-made site', 'manual-site', 'dev', $3, 'provisioner', 'lab-03', 'provisional', 1)`,
+      [ADOPTED_REG_B, TENANT_B, USER_OWNER_ALL],
+    );
+    await admin.query(
+      `INSERT INTO tenant_vat_setting_revisions (id, tenant_id, vat_registered, reason, created_by_user_id)
+       VALUES ($1, $2, true, 'VAT registration changed', $3)`,
+      [REV_B, TENANT_B, USER_OWNER_ALL],
+    );
+    // One row per page: the first is the withheld request of the disabled site, the next is offerable.
+    const res = await bearer(h.get(FEED, null, { limit: 1 }), tok).expect(200);
+    expect((res.body as { items: Item[] }).items).toMatchObject([{ kind: VAT_APPLY, tenantId: TENANT_B, vatRevisionId: REV_B }]);
   });
 });
