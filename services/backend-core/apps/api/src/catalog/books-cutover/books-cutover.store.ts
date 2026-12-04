@@ -26,7 +26,7 @@ export const isOpeningPostingKind = (kind: string): kind is OpeningPostingKind =
   kind === "opening_stock" || kind === "opening_ledger";
 
 /** The tenant's latest batch: the head of its (linear) replacement chain. */
-export interface CutoverBatchRow {
+interface CutoverBatchRow {
   readonly id: string;
   readonly cutoverDate: string;
   readonly submittedAt: Date;
@@ -103,7 +103,7 @@ export async function preCutoverSalesCount(client: Queryable, cutoverDate: strin
 }
 
 /** The batch row as the submit writes it. */
-export interface CutoverBatchInsert {
+interface CutoverBatchInsert {
   readonly id: string;
   readonly tenantId: string;
   readonly cutoverDate: string;
@@ -146,7 +146,7 @@ export async function insertCutoverBatch(client: Queryable, b: CutoverBatchInser
 }
 
 /** One work item of a batch: its frozen body, written with its `pending` posting row. */
-export interface OpeningPartInsert {
+interface OpeningPartInsert {
   readonly id: string;
   readonly tenantId: string;
   readonly batchId: string;

@@ -7,10 +7,12 @@ import { z } from "zod";
 
 import { codePointLength, hasNoNul, maxCodePoints, NO_NUL_MESSAGE, wellFormedText } from "../common/text-validation";
 
-export const PathIdSchema = z
-  .string()
-  .uuid()
-  .transform((id) => id.toLowerCase());
+/** A UUID, compared in lower case (the database stores lower case). */
+export const PathIdSchema = z.string().uuid().transform(lowerCase);
+
+function lowerCase(id: string): string {
+  return id.toLowerCase();
+}
 
 const Id = PathIdSchema;
 const IsoDate = z

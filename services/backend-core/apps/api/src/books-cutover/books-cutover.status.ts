@@ -12,7 +12,7 @@ import type { CutoverPartState } from "../catalog";
 export type BooksCutoverStatus = "not_started" | "submitted" | "posting" | "posted" | "failed";
 export type StoreOpeningStatus = "waiting" | "posting" | "posted" | "failed";
 
-export interface StoreOpeningView {
+interface StoreOpeningView {
   readonly storeId: string;
   readonly status: StoreOpeningStatus;
   readonly failureCode: string | null;

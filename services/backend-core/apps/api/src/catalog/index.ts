@@ -53,8 +53,5 @@ export {
   latestCutoverBatch,
   preCutoverSalesCount,
   reheadPendingSales,
-  type CutoverBatchInsert,
-  type CutoverBatchRow,
   type CutoverPartState,
-  type OpeningPartInsert,
 } from "./books-cutover/books-cutover.store";
