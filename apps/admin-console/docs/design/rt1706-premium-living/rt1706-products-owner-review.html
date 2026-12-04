@@ -1,0 +1,3552 @@
+<!doctype html>
+<html lang="ar-EG" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RT-1706 Phase A — Self-Contained Owner Visual Review Package (v0.4 Refined Baseline)</title>
+  <style id="embedded-products-baseline-css">
+/* RT-1706 Phase A — Controlled Products Design Baseline Stylesheet (v0.4 Owner Review Refinement)
+ * Non-production design evidence only (apps/admin-console/docs/design/rt1706-premium-living/).
+ * Offline-safe: zero external network/font calls. Logical CSS properties throughout.
+ * All custom properties are scoped onto .lab-shell / .pl-app (no :root overrides).
+ * Candidate Premium Living semantic palette from Confluence 106790913 / DESIGN-REFERENCE.md v0.1,
+ * with composite WCAG 2.2 AA adjustments verified on real surfaces:
+ *   - Dark ControlBorder on Selected (#304D3A) adjusted from #839587 (2.94:1) -> #92A697 (3.61:1).
+ *   - Focus outline on dark Forest Sidebar (#123B29) uses #A7D3B0 (7.48:1) instead of #275D43 (1.62:1).
+ *   - Shadows use neutral black alpha (never chromatic glow) so impeccable detect dark-glow passes.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.lab-shell,
+.pl-app {
+  /* Lab chrome tokens (distinct from product surface) */
+  --lab-bg: #1e2421;
+  --lab-surface: #27302b;
+  --lab-border: #3c4a42;
+  --lab-text: #f3f1eb;
+  --lab-muted: #b8c2ba;
+  --lab-accent: #a7d3b0;
+
+  /* Product semantic candidate tokens — Light default */
+  --pl-canvas: #f8f5ee;
+  --pl-surface: #fffcf7;
+  --pl-surface-sunken: #f0ece2;
+  --pl-ink: #22352b;
+  --pl-muted: #506356;
+  --pl-primary: #275d43;
+  --pl-primary-hover: #1d4934;
+  --pl-on-primary: #ffffff;
+  --pl-sidebar: #123b29;
+  --pl-sidebar-active: #275d43;
+  --pl-on-sidebar: #f8f5ee;
+  --pl-sidebar-muted: #b9c9be;
+  --pl-sidebar-focus: #a7d3b0;
+  --pl-selected: #dde8d7;
+  --pl-bronze: #92532d;
+  --pl-bronze-soft: #f5ebe3;
+  --pl-control-border: #778478;
+  --pl-hairline: #d9dfd3;
+
+  --pl-success: #21663d;
+  --pl-success-soft: #e4f1e8;
+  --pl-warning: #855000;
+  --pl-warning-soft: #faf0de;
+  --pl-danger: #a12b31;
+  --pl-danger-soft: #fbeaea;
+  --pl-info: #285d87;
+  --pl-info-soft: #e7f1f8;
+  --pl-unknown-border: #506356;
+  --pl-unknown-text: #22352b;
+
+  /* Neutral elevation shadows (zero chromatic tint) */
+  --pl-shadow-resting: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 20px -14px rgb(0 0 0 / 0.14);
+  --pl-shadow-overlay: 0 14px 32px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.08);
+
+  --pl-radius-sm: 6px;
+  --pl-radius-control: 9px;
+  --pl-radius-panel: 12px;
+  --pl-radius-shell: 20px;
+  --pl-radius-pill: 9999px;
+
+  --pl-space-1: 4px;
+  --pl-space-2: 8px;
+  --pl-space-3: 12px;
+  --pl-space-4: 16px;
+  --pl-space-5: 24px;
+  --pl-space-6: 32px;
+
+  --pl-duration-fast: 140ms;
+  --pl-duration-panel: 200ms;
+  --pl-ease: cubic-bezier(0.2, 0.7, 0.25, 1);
+
+  --pl-font-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", "Dubai", "Segoe UI", Tahoma, sans-serif;
+  --pl-font-display: var(--pl-font-ui);
+  --pl-font-mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+
+  --pl-control-h: 38px;
+  --pl-touch-min: 44px;
+}
+
+.pl-app[data-theme="dark"] {
+  --pl-canvas: #101d16;
+  --pl-surface: #1b2a21;
+  --pl-surface-sunken: #15231b;
+  --pl-ink: #f4f0e6;
+  --pl-muted: #bac9ba;
+  --pl-primary: #a7d3b0;
+  --pl-primary-hover: #bfe2c6;
+  --pl-on-primary: #112f21;
+  --pl-sidebar: #123b29;
+  --pl-sidebar-active: #275d43;
+  --pl-on-sidebar: #f8f5ee;
+  --pl-sidebar-muted: #b9c9be;
+  --pl-sidebar-focus: #f8f5ee;
+  --pl-selected: #304d3a;
+  --pl-bronze: #e7b780;
+  --pl-bronze-soft: #2e261c;
+  --pl-control-border: #92a697;
+  --pl-hairline: #2d4235;
+
+  --pl-success: #a5d9ab;
+  --pl-success-soft: #213b2a;
+  --pl-warning: #ffd08c;
+  --pl-warning-soft: #3a2d18;
+  --pl-danger: #ffb1ab;
+  --pl-danger-soft: #422224;
+  --pl-info: #a8d5f9;
+  --pl-info-soft: #1d3446;
+  --pl-unknown-border: #bac9ba;
+  --pl-unknown-text: #f4f0e6;
+
+  --pl-shadow-resting: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 20px -14px rgb(0 0 0 / 0.65);
+  --pl-shadow-overlay: 0 16px 36px rgb(0 0 0 / 0.65), 0 2px 8px rgb(0 0 0 / 0.45);
+}
+
+.pl-app[data-font-mode="plex"] {
+  --pl-font-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", "Segoe UI", Tahoma, sans-serif;
+  --pl-font-display: var(--pl-font-ui);
+}
+
+.pl-app[data-font-mode="readex"] {
+  --pl-font-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", "Segoe UI", Tahoma, sans-serif;
+  --pl-font-display: "Readex Pro", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+}
+
+.pl-app[data-font-mode="dubai"] {
+  --pl-font-ui: "Dubai", "Segoe UI", Tahoma, system-ui, sans-serif;
+  --pl-font-display: var(--pl-font-ui);
+}
+
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-shell,
+  .pl-app {
+    --pl-duration-fast: 0ms;
+    --pl-duration-panel: 0ms;
+  }
+}
+
+@media (forced-colors: active) {
+  .pl-badge,
+  .pl-layer-tag {
+    border: 1px solid CanvasText !important;
+    background: Canvas !important;
+    color: CanvasText !important;
+  }
+  .pl-table tbody tr.is-selected {
+    outline: 2px solid Highlight;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", Tahoma, system-ui, sans-serif;
+  font-size: 0.875rem;
+  background: #161b18;
+  color: #f3f1eb;
+  line-height: 1.5;
+}
+
+.lab-shell {
+  min-height: 100%;
+  background: #161b18;
+  color: var(--lab-text);
+}
+
+/* --- Non-product Lab Control Toolbar -------------------------------------- */
+.lab-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--lab-bg);
+  border-block-end: 1px solid var(--lab-border);
+  padding: var(--pl-space-3) var(--pl-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-2);
+}
+
+.lab-bar__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-3);
+}
+
+.lab-bar__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-2);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.lab-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--pl-radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--lab-border);
+  background: var(--lab-surface);
+  color: var(--lab-accent);
+}
+
+.lab-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lab-tab {
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: var(--pl-radius-control);
+  border: 1px solid var(--lab-border);
+  background: var(--lab-surface);
+  color: var(--lab-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lab-tab[aria-selected="true"] {
+  background: var(--lab-accent);
+  color: #102016;
+  border-color: var(--lab-accent);
+}
+
+.lab-bar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-2);
+}
+
+.lab-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--pl-radius-control);
+  background: var(--lab-surface);
+  border: 1px solid var(--lab-border);
+}
+
+.lab-group label,
+.lab-group__label {
+  font-size: 0.75rem;
+  color: var(--lab-muted);
+  white-space: nowrap;
+}
+
+.lab-select,
+.lab-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--lab-border);
+  background: #1a211d;
+  color: var(--lab-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lab-btn[aria-pressed="true"] {
+  background: var(--lab-accent);
+  color: #102016;
+  border-color: var(--lab-accent);
+}
+
+.lab-btn:focus-visible,
+.lab-select:focus-visible,
+.lab-tab:focus-visible {
+  outline: 2px solid var(--lab-accent);
+  outline-offset: 2px;
+}
+
+.lab-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lab-preset-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--pl-radius-pill);
+  border: 1px solid var(--lab-border);
+  background: rgb(255 255 255 / 0.04);
+  color: var(--lab-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lab-preset-btn:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.lab-preset-btn.is-active {
+  background: rgb(167 211 176 / 0.2);
+  border-color: var(--lab-accent);
+  color: var(--lab-accent);
+}
+
+/* --- Layer Provenance Badges (Shipped vs Proposed vs Unverified) ---------- */
+.pl-layer-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pl-layer-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--pl-radius-pill);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.pl-layer-tag--shipped {
+  background: var(--pl-info-soft);
+  color: var(--pl-info);
+  border-color: var(--pl-info);
+}
+
+.pl-layer-tag--proposed {
+  background: var(--pl-bronze-soft);
+  color: var(--pl-bronze);
+  border-color: var(--pl-bronze);
+}
+
+.pl-layer-tag--unverified {
+  background: var(--pl-warning-soft);
+  color: var(--pl-warning);
+  border-style: dashed;
+  border-color: var(--pl-warning);
+}
+
+.pl-sidebar .pl-layer-tag--proposed {
+  background: rgb(248 245 238 / 0.14);
+  color: var(--pl-on-sidebar);
+  border-color: rgb(248 245 238 / 0.35);
+}
+
+.pl-sidebar .pl-layer-tag--shipped {
+  background: rgb(167 211 176 / 0.18);
+  color: var(--pl-sidebar-focus);
+  border-color: var(--pl-sidebar-focus);
+}
+
+/* --- Stage Container ------------------------------------------------------- */
+.lab-stage {
+  padding: var(--pl-space-5) var(--pl-space-4) 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pl-space-5);
+}
+
+.lab-tabpanel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pl-space-5);
+}
+
+.lab-tabpanel[hidden] {
+  display: none;
+}
+
+.lab-matrix {
+  width: 100%;
+  max-width: 1840px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(640px, 1fr));
+  gap: var(--pl-space-4);
+}
+
+.lab-matrix-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-2);
+}
+
+.lab-matrix-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8125rem;
+  color: var(--lab-muted);
+  padding-inline: 4px;
+}
+
+.viewport-frame {
+  width: 100%;
+  max-width: 1440px;
+  border-radius: var(--pl-radius-shell);
+  border: 1px solid var(--lab-border);
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);
+  transition: max-width var(--pl-duration-panel) var(--pl-ease);
+}
+
+.viewport-frame[data-width="1440"] {
+  max-width: 1440px;
+}
+.viewport-frame[data-width="1280"] {
+  max-width: 1280px;
+}
+.viewport-frame[data-width="1024"] {
+  max-width: 1024px;
+}
+.viewport-frame[data-width="768"] {
+  max-width: 768px;
+}
+.viewport-frame[data-width="390"] {
+  max-width: 390px;
+}
+
+/* --- Product App Shell (Premium Living Candidate) -------------------------- */
+.pl-app {
+  background: var(--pl-canvas);
+  color: var(--pl-ink);
+  font-family: var(--pl-font-ui);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  min-height: 760px;
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  position: relative;
+}
+
+.pl-app[data-width="1280"] {
+  grid-template-columns: 212px minmax(0, 1fr);
+}
+
+.pl-app.is-compact-nav {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Forest Green Standalone Sidebar */
+.pl-sidebar {
+  background: var(--pl-sidebar);
+  color: var(--pl-on-sidebar);
+  padding: var(--pl-space-4) var(--pl-space-3);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--pl-space-4);
+  position: relative;
+  overflow: hidden;
+  border-inline-end: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.pl-app.is-compact-nav .pl-sidebar {
+  display: none;
+}
+
+.pl-app.is-compact-nav.is-drawer-open .pl-sidebar {
+  display: flex;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 248px;
+  z-index: 30;
+  box-shadow: var(--pl-shadow-overlay);
+}
+
+.pl-drawer-backdrop {
+  display: none;
+}
+
+.pl-app.is-compact-nav.is-drawer-open .pl-drawer-backdrop {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgb(0 0 0 / 0.4);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.pl-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-space-2);
+  padding: var(--pl-space-1) var(--pl-space-2) var(--pl-space-3);
+  border-block-end: 1px solid rgb(248 245 238 / 0.14);
+}
+
+.pl-brand__mark {
+  width: 28px;
+  height: 28px;
+  color: var(--pl-sidebar-focus);
+  flex: none;
+}
+
+.pl-brand__name {
+  font-family: var(--pl-font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.pl-brand__sub {
+  font-size: 0.8125rem;
+  color: var(--pl-sidebar-muted);
+}
+
+.pl-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pl-nav__group-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pl-sidebar-muted);
+  padding: var(--pl-space-2) var(--pl-space-3) 2px;
+}
+
+.pl-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--pl-radius-control);
+  color: var(--pl-on-sidebar);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  width: 100%;
+  text-align: start;
+  transition: background-color var(--pl-duration-fast) var(--pl-ease);
+}
+
+.pl-nav__item:hover {
+  background: rgb(248 245 238 / 0.08);
+}
+
+.pl-nav__item.is-active {
+  background: var(--pl-sidebar-active);
+  border-color: rgb(248 245 238 / 0.24);
+  font-weight: 700;
+}
+
+.pl-nav__item:focus-visible {
+  outline: 2px solid var(--pl-sidebar-focus);
+  outline-offset: 2px;
+}
+
+.pl-nav__icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.pl-sidebar__foot {
+  position: relative;
+  z-index: 1;
+  padding-block-start: var(--pl-space-3);
+  border-block-start: 1px solid rgb(248 245 238 / 0.14);
+  font-size: 0.8125rem;
+  color: var(--pl-sidebar-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pl-sidebar__botanical {
+  position: absolute;
+  inset-block-end: -10px;
+  inset-inline-end: -8px;
+  width: 140px;
+  height: 110px;
+  color: rgb(248 245 238 / 0.1);
+  pointer-events: none;
+}
+
+/* Main Workspace Column */
+.pl-main-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Persistent Top Scope Bar */
+.pl-topbar {
+  background: var(--pl-surface);
+  border-block-end: 1px solid var(--pl-hairline);
+  padding: var(--pl-space-2) var(--pl-space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-3);
+  min-height: 54px;
+}
+
+.pl-topbar__start,
+.pl-topbar__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pl-scope-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--pl-radius-control);
+  background: var(--pl-surface-sunken);
+  border: 1px solid var(--pl-hairline);
+}
+
+.pl-scope-sep {
+  color: var(--pl-muted);
+  font-size: 0.75rem;
+  padding-inline: 2px;
+}
+
+.pl-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--pl-surface);
+  color: var(--pl-ink);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pl-scope-chip--tenant {
+  background: transparent;
+  color: var(--pl-muted);
+}
+
+.pl-scope-chip:hover {
+  background: var(--pl-selected);
+  color: var(--pl-ink);
+}
+
+.pl-search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: var(--pl-radius-control);
+  border: 1px solid var(--pl-hairline);
+  background: var(--pl-surface-sunken);
+  color: var(--pl-muted);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  min-width: 210px;
+  cursor: pointer;
+}
+
+.pl-search-btn:hover {
+  border-color: var(--pl-control-border);
+  color: var(--pl-ink);
+}
+
+.pl-kbd {
+  font-family: var(--pl-font-mono);
+  font-size: 0.75rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--pl-hairline);
+  color: var(--pl-muted);
+  background: var(--pl-surface);
+}
+
+.pl-icon-btn,
+.pl-topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--pl-control-h);
+  min-height: var(--pl-control-h);
+  padding: 4px 10px;
+  border-radius: var(--pl-radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pl-ink);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pl-icon-btn:hover,
+.pl-topbar-btn:hover {
+  background: var(--pl-surface-sunken);
+}
+
+.pl-topbar-btn--inspector {
+  background: var(--pl-selected);
+  color: var(--pl-primary);
+}
+
+.pl-menu-toggle {
+  display: none;
+  border-color: var(--pl-control-border);
+  background: var(--pl-surface);
+}
+
+.pl-app.is-compact-nav .pl-menu-toggle {
+  display: inline-flex;
+}
+
+.pl-app[data-compact="390"] .pl-search-btn {
+  display: none;
+}
+
+.pl-app[data-compact="390"] .pl-topbar {
+  padding-inline: var(--pl-space-3);
+}
+
+.pl-app[data-compact="390"] .pl-icon-btn,
+.pl-app[data-compact="390"] .pl-scope-chip,
+.pl-app[data-compact="390"] .pl-btn,
+.pl-app[data-compact="390"] .pl-nav__item {
+  min-height: var(--pl-touch-min);
+}
+
+.pl-app[data-compact="390"] .pl-icon-btn {
+  min-width: var(--pl-touch-min);
+}
+
+.pl-app[data-compact="390"] .pl-chip__remove {
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Workspace Body */
+.pl-workspace {
+  padding: var(--pl-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-3);
+  min-width: 0;
+}
+
+.pl-app[data-compact="390"] .pl-workspace {
+  padding: var(--pl-space-3);
+}
+
+/* Editorial Header Band */
+.pl-hero {
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-hairline);
+  border-radius: var(--pl-radius-panel);
+  padding: var(--pl-space-3) var(--pl-space-5);
+  box-shadow: var(--pl-shadow-resting);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-3);
+  position: relative;
+  overflow: hidden;
+}
+
+.pl-hero__botanical {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 220px;
+  height: 100%;
+  color: var(--pl-primary);
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+.pl-hero__copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 68ch;
+}
+
+.pl-breadcrumb {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pl-bronze);
+}
+
+.pl-hero__title {
+  margin: 0;
+  font-family: var(--pl-font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--pl-ink);
+}
+
+.pl-hero__sub {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--pl-muted);
+}
+
+.pl-store-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--pl-muted);
+  padding-inline: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pl-hero__actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pl-space-2);
+}
+
+.pl-app[data-compact="390"] .pl-hero {
+  padding: var(--pl-space-3) var(--pl-space-4);
+}
+
+.pl-app[data-compact="390"] .pl-hero__title {
+  font-size: 1.375rem;
+}
+
+/* Buttons */
+.pl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--pl-control-h);
+  padding: 6px 14px;
+  border-radius: var(--pl-radius-control);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  text-decoration: none;
+  transition: background-color var(--pl-duration-fast) var(--pl-ease),
+    border-color var(--pl-duration-fast) var(--pl-ease);
+}
+
+.pl-btn--primary {
+  background: var(--pl-primary);
+  color: var(--pl-on-primary);
+}
+
+.pl-btn--primary:hover:not(:disabled) {
+  background: var(--pl-primary-hover);
+}
+
+.pl-btn--secondary {
+  background: var(--pl-surface);
+  color: var(--pl-ink);
+  border-color: var(--pl-control-border);
+}
+
+.pl-btn--secondary:hover:not(:disabled) {
+  background: var(--pl-surface-sunken);
+}
+
+.pl-btn--ghost {
+  background: transparent;
+  color: var(--pl-primary);
+  border-color: transparent;
+}
+
+.pl-btn--ghost:hover:not(:disabled) {
+  background: var(--pl-selected);
+}
+
+.pl-btn--danger {
+  background: var(--pl-danger);
+  color: var(--pl-on-primary);
+}
+
+.pl-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pl-app :is(button, a, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--pl-primary);
+  outline-offset: 2px;
+}
+
+/* Master-Detail Split Grid */
+.pl-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  gap: var(--pl-space-4);
+  align-items: start;
+  position: relative;
+}
+
+.pl-app[data-width="1280"] .pl-split {
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: var(--pl-space-3);
+}
+
+.pl-split.is-no-inspector {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pl-app.is-overlay-inspector .pl-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pl-inspector-backdrop {
+  display: none;
+}
+
+.pl-app.is-overlay-inspector .pl-inspector-backdrop {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgb(0 0 0 / 0.42);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.pl-app.is-overlay-inspector .pl-inspector {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: min(344px, 92%);
+  z-index: 35;
+  overflow-y: auto;
+  border-radius: 0;
+  box-shadow: var(--pl-shadow-overlay);
+}
+
+.pl-app[data-compact="390"].is-overlay-inspector .pl-inspector {
+  inset-block-start: 12px;
+  inset-block-end: auto;
+  inset-inline: 8px;
+  width: auto;
+  max-height: calc(100% - 24px);
+  border-radius: var(--pl-radius-panel);
+}
+
+/* Full-bleed Work Surface for Table (UX-10.1: tables are work surfaces, never inside shadowed cards) */
+.pl-work-surface {
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-hairline);
+  border-radius: var(--pl-radius-control);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.pl-filter-bar {
+  padding: var(--pl-space-3) var(--pl-space-4);
+  border-block-end: 1px solid var(--pl-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-2);
+}
+
+.pl-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--pl-space-2);
+}
+
+.pl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 128px;
+}
+
+.pl-field--grow {
+  flex: 1 1 200px;
+}
+
+.pl-field__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pl-muted);
+}
+
+.pl-input,
+.pl-select {
+  height: var(--pl-control-h);
+  padding: 4px 10px;
+  border-radius: var(--pl-radius-control);
+  border: 1px solid var(--pl-control-border);
+  background: var(--pl-surface);
+  color: var(--pl-ink);
+  font-family: inherit;
+  font-size: 0.875rem;
+}
+
+.pl-app[data-compact="390"] .pl-input,
+.pl-app[data-compact="390"] .pl-select {
+  min-height: var(--pl-touch-min);
+}
+
+.pl-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-2);
+  padding-block-start: 4px;
+}
+
+.pl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: var(--pl-radius-pill);
+  background: var(--pl-selected);
+  color: var(--pl-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border: 1px solid var(--pl-control-border);
+}
+
+.pl-chip__remove {
+  border: 0;
+  background: transparent;
+  color: var(--pl-ink);
+  cursor: pointer;
+  padding: 0 4px;
+  min-width: 24px;
+  min-height: 24px;
+  font-weight: 700;
+}
+
+/* Status & Operational Badges */
+.pl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--pl-radius-pill);
+  border: 1px solid transparent;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pl-badge__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.pl-badge--success {
+  background: var(--pl-success-soft);
+  color: var(--pl-success);
+}
+
+.pl-badge--warning {
+  background: var(--pl-warning-soft);
+  color: var(--pl-warning);
+}
+
+.pl-badge--danger {
+  background: var(--pl-danger-soft);
+  color: var(--pl-danger);
+}
+
+.pl-badge--info {
+  background: var(--pl-info-soft);
+  color: var(--pl-info);
+}
+
+.pl-badge--neutral {
+  background: var(--pl-surface-sunken);
+  color: var(--pl-ink);
+  border-color: var(--pl-control-border);
+}
+
+.pl-badge--unknown {
+  background: transparent;
+  color: var(--pl-unknown-text);
+  border: 1px dashed var(--pl-unknown-border);
+}
+
+/* Semantic Work Table */
+.pl-table-wrap {
+  overflow-x: auto;
+}
+
+.pl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.pl-table th {
+  background: var(--pl-surface-sunken);
+  color: var(--pl-muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-align: start;
+  padding: 9px 12px;
+  border-block-end: 1px solid var(--pl-hairline);
+  white-space: nowrap;
+}
+
+.pl-table td {
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--pl-hairline);
+  vertical-align: middle;
+  text-align: start;
+}
+
+.pl-app[data-width="1280"] .pl-table th,
+.pl-app[data-width="1280"] .pl-table td {
+  padding-inline: 10px;
+}
+
+.pl-table th.is-num,
+.pl-table td.is-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pl-table tbody tr {
+  transition: background-color var(--pl-duration-fast) var(--pl-ease);
+}
+
+.pl-table tbody tr:hover {
+  background: var(--pl-surface-sunken);
+}
+
+.pl-table tbody tr.is-selected {
+  background: var(--pl-selected);
+}
+
+.pl-item-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pl-item-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pl-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--pl-radius-control);
+  border: 1px solid transparent;
+  background: var(--pl-selected);
+  color: var(--pl-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.875rem;
+  flex: none;
+}
+
+.pl-thumb--t0 { background: rgb(46 90 54 / 0.12); color: var(--pl-primary); }
+.pl-thumb--t1 { background: rgb(164 114 50 / 0.14); color: var(--pl-bronze); }
+.pl-thumb--t2 { background: rgb(52 103 87 / 0.12); color: var(--pl-info); }
+.pl-thumb--t3 { background: rgb(164 91 34 / 0.14); color: var(--pl-warning); }
+.pl-thumb--t4 { background: rgb(100 107 101 / 0.12); color: var(--pl-muted); }
+
+.pl-item-link {
+  color: var(--pl-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.pl-item-link:hover {
+  color: var(--pl-primary);
+  text-decoration: underline;
+}
+
+.pl-subcode {
+  display: block;
+  font-family: var(--pl-font-mono);
+  font-size: 0.75rem;
+  color: var(--pl-muted);
+  overflow-wrap: anywhere;
+}
+
+.pl-subbrand {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--pl-muted);
+}
+
+.pl-override-note {
+  display: block;
+  margin-block-start: 3px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pl-info);
+}
+
+.pl-compact-price {
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+}
+
+.pl-row-inspect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: var(--pl-radius-control);
+  border: 0;
+  background: transparent;
+  color: var(--pl-primary);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pl-row-inspect:hover {
+  background: var(--pl-selected);
+}
+
+.pl-row-inspect.is-active {
+  background: var(--pl-primary);
+  color: var(--pl-on-primary);
+}
+
+.pl-app[data-compact="390"] .pl-row-inspect {
+  min-height: var(--pl-touch-min);
+}
+
+.pl-table tbody tr.is-selected .pl-subcode {
+  color: var(--pl-ink);
+}
+
+/* Compact 390px List Replacement */
+.pl-compact-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pl-compact-row {
+  padding: var(--pl-space-3);
+  border-block-end: 1px solid var(--pl-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pl-compact-row.is-selected {
+  background: var(--pl-selected);
+}
+
+.pl-compact-row__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+}
+
+.pl-compact-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Pager & Boundary Footer */
+.pl-pager {
+  padding: var(--pl-space-3) var(--pl-space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pl-space-2);
+  background: var(--pl-surface-sunken);
+}
+
+/* Contextual Inspector & Override Drawer */
+.pl-inspector {
+  background: var(--pl-surface);
+  border: 1px solid var(--pl-hairline);
+  border-radius: var(--pl-radius-panel);
+  box-shadow: var(--pl-shadow-resting);
+  padding: var(--pl-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pl-space-3);
+}
+
+.pl-inspector__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--pl-space-2);
+  padding-block-end: var(--pl-space-2);
+  border-block-end: 1px solid var(--pl-hairline);
+}
+
+.pl-inspector__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.pl-inspector__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--pl-space-3);
+  padding-block-end: var(--pl-space-2);
+  border-block-end: 1px solid var(--pl-hairline);
+}
+
+.pl-kv-group-title {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--pl-bronze);
+}
+
+.pl-kv-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pl-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--pl-space-2);
+  padding-block: 4px;
+  border-block-end: 1px solid var(--pl-hairline);
+}
+
+.pl-kv-row dt {
+  font-size: 0.8125rem;
+  color: var(--pl-muted);
+}
+
+.pl-kv-row dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: end;
+}
+
+.pl-price-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--pl-radius-control);
+  background: var(--pl-surface-sunken);
+  border: 1px solid var(--pl-hairline);
+}
+
+.pl-price-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pl-price-cell__label {
+  font-size: 0.8125rem;
+  color: var(--pl-muted);
+}
+
+.pl-price-cell__val {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--pl-ink);
+}
+
+.pl-inline-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding-block-start: 2px;
+}
+
+.pl-text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--pl-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pl-text-link:hover {
+  text-decoration: underline;
+}
+
+.pl-retire-confirm-box {
+  padding: 10px 12px;
+  border-radius: var(--pl-radius-control);
+  background: var(--pl-danger-soft);
+  border: 1px solid var(--pl-danger);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pl-extra-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--pl-space-2);
+  padding-block-start: 4px;
+}
+
+/* Banners & Conflict / State Feedback */
+.pl-banner {
+  border-radius: var(--pl-radius-control);
+  border: 1px solid var(--pl-control-border);
+  padding: var(--pl-space-3) var(--pl-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pl-banner--warning {
+  background: var(--pl-warning-soft);
+  border-color: var(--pl-warning);
+  color: var(--pl-ink);
+}
+
+.pl-banner--danger {
+  background: var(--pl-danger-soft);
+  border-color: var(--pl-danger);
+  color: var(--pl-ink);
+}
+
+.pl-banner--info {
+  background: var(--pl-info-soft);
+  border-color: var(--pl-info);
+  color: var(--pl-ink);
+}
+
+.pl-banner__title {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pl-banner__ref {
+  font-family: var(--pl-font-mono);
+  font-size: 0.75rem;
+  color: var(--pl-muted);
+}
+
+/* Radio Option Cards inside StoreOverrideDrawer */
+.pl-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pl-radio-card {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--pl-radius-control);
+  border: 1px solid var(--pl-control-border);
+  background: var(--pl-surface);
+  cursor: pointer;
+}
+
+.pl-radio-card.is-checked {
+  background: var(--pl-selected);
+  border-color: var(--pl-primary);
+}
+
+.pl-radio-card input {
+  margin-block-start: 4px;
+}
+
+.pl-retire-zone {
+  padding-block-start: var(--pl-space-3);
+  border-block-start: 1px solid var(--pl-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Skeleton Loader */
+.pl-skel-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
+  gap: var(--pl-space-3);
+  padding: 14px;
+  border-block-end: 1px solid var(--pl-hairline);
+}
+
+.pl-app[data-compact="390"] .pl-skel-row {
+  grid-template-columns: 2fr 1fr;
+}
+
+.pl-skel-bar {
+  height: 14px;
+  border-radius: 6px;
+  background: var(--pl-surface-sunken);
+  border: 1px solid var(--pl-hairline);
+}
+
+/* Empty / Unavailable State Box */
+.pl-state-box {
+  padding: var(--pl-space-6) var(--pl-space-4);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pl-space-2);
+}
+
+.pl-state-box h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.pl-state-box p {
+  margin: 0;
+  max-width: 56ch;
+  color: var(--pl-muted);
+}
+
+/* Owner Review Package Reference Tables & Code Blocks */
+.lab-notes {
+  width: 100%;
+  max-width: 1440px;
+  background: var(--lab-surface);
+  border: 1px solid var(--lab-border);
+  border-radius: var(--pl-radius-panel);
+  padding: var(--pl-space-4) var(--pl-space-5);
+  color: var(--lab-text);
+}
+
+.lab-notes h2 {
+  margin: 0 0 var(--pl-space-3);
+  font-size: 1.25rem;
+}
+
+.lab-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--pl-space-3);
+}
+
+.lab-note-item {
+  background: var(--lab-bg);
+  border: 1px solid var(--lab-border);
+  border-radius: var(--pl-radius-control);
+  padding: var(--pl-space-3);
+  font-size: 0.875rem;
+}
+
+.lab-note-item h3 {
+  margin: 0 0 6px;
+  font-size: 0.9375rem;
+  color: var(--lab-accent);
+}
+
+.lab-note-item p {
+  margin: 0;
+  color: var(--lab-muted);
+}
+
+.lab-table-wrap {
+  overflow-x: auto;
+  border-block: 1px solid var(--lab-border);
+}
+
+.lab-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  background: var(--lab-bg);
+}
+
+.lab-table th,
+.lab-table td {
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--lab-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.lab-table th {
+  background: var(--lab-surface);
+  color: var(--lab-accent);
+  font-weight: 700;
+}
+
+.lab-code-block {
+  margin: 0;
+  padding: var(--pl-space-3);
+  border-radius: var(--pl-radius-control);
+  border: 1px solid var(--lab-border);
+  background: #131815;
+  color: #e4ede6;
+  font-family: var(--pl-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-height: 420px;
+  white-space: pre;
+}
+
+.num-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 820px) {
+  .pl-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+  </style>
+</head>
+<body class="lab-shell">
+  <header class="lab-bar" aria-label="Owner review controls">
+    <div class="lab-bar__top">
+      <div class="lab-bar__title">
+        <span>RT-1706 Phase A · Owner Visual Review Package (v0.4 Refinement · Gate G1)</span>
+        <span class="lab-pill">NON-PRODUCTION DESIGN EVIDENCE</span>
+        <span class="lab-pill">origin/main 0cf50f2 · CI-Only Capture Rule Preserved</span>
+      </div>
+      <nav class="lab-tabs" role="tablist" aria-label="Owner review sections">
+        <button type="button" class="lab-tab" role="tab" data-tab="visual" aria-selected="true">1. Visual Baseline</button>
+        <button type="button" class="lab-tab" role="tab" data-tab="delta" aria-selected="false">2. Shipped vs Proposed &amp; Refinement</button>
+        <button type="button" class="lab-tab" role="tab" data-tab="matrix" aria-selected="false">3. Exact DESIGN.md Supersession Matrix</button>
+        <button type="button" class="lab-tab" role="tab" data-tab="deps" aria-selected="false">4. CSS + Fixtures &amp; NOT VERIFIED</button>
+      </nav>
+    </div>
+    <div id="visual-presets">
+      <div class="lab-presets" role="group" aria-label="Quick review presets">
+        <span class="lab-group__label">Presets:</span>
+        <button type="button" class="lab-preset-btn is-active" data-preset="ar_light_1440">AR Light 1440</button>
+        <button type="button" class="lab-preset-btn" data-preset="ar_dark_1440">AR Dark 1440</button>
+        <button type="button" class="lab-preset-btn" data-preset="en_ltr_1440">EN LTR 1440</button>
+        <button type="button" class="lab-preset-btn" data-preset="split_1280">1280 Split</button>
+        <button type="button" class="lab-preset-btn" data-preset="mobile_sheet_390">390 Mobile Sheet</button>
+        <button type="button" class="lab-preset-btn" data-preset="store_override">Store Override</button>
+        <button type="button" class="lab-preset-btn" data-preset="conflict_409">409 Conflict</button>
+        <button type="button" class="lab-preset-btn" data-preset="filtered_empty">Filtered Empty</button>
+        <button type="button" class="lab-preset-btn" data-preset="matrix">4-Up Matrix</button>
+      </div>
+    </div>
+    <div class="lab-bar__controls" id="visual-controls">
+<div class="lab-group">
+          <span class="lab-group__label">Locale / Dir</span>
+          <button type="button" class="lab-btn" data-ctl="locale" data-val="ar" aria-pressed="true">العربية RTL</button>
+          <button type="button" class="lab-btn" data-ctl="locale" data-val="en" aria-pressed="false">English LTR</button>
+        </div>
+        <div class="lab-group">
+          <span class="lab-group__label">Theme</span>
+          <button type="button" class="lab-btn" data-ctl="theme" data-val="light" aria-pressed="true">Light</button>
+          <button type="button" class="lab-btn" data-ctl="theme" data-val="dark" aria-pressed="false">Dark</button>
+        </div>
+        <div class="lab-group">
+          <span class="lab-group__label">Viewport</span>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="1440" aria-pressed="true">1440</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="1280" aria-pressed="false">1280</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="1024" aria-pressed="false">1024</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="768" aria-pressed="false">768</button>
+          <button type="button" class="lab-btn" data-ctl="width" data-val="390" aria-pressed="false">390</button>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-state">State</label>
+          <select id="ctl-state" class="lab-select">
+            <option value="ready">Ready + Inspector</option>
+            <option value="override">Store override drawer</option>
+            <option value="conflict">Conflict (409 stale_write)</option>
+            <option value="busy">Busy (GatedButton in-flight)</option>
+            <option value="disabled">Disabled / Retired item</option>
+            <option value="unknown">Unknown server code (UX-02)</option>
+            <option value="loading">Loading skeleton</option>
+            <option value="partial">Partial + Continuation error</option>
+            <option value="filtered-empty">Filtered empty</option>
+            <option value="empty">Empty catalog</option>
+            <option value="stale">Stale store scope (404)</option>
+            <option value="error">Read error (500 + req_id)</option>
+            <option value="no-access">No access (non-disclosing)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-role">Role</label>
+          <select id="ctl-role" class="lab-select">
+            <option value="owner">owner</option>
+            <option value="tenant_admin">tenant_admin</option>
+            <option value="store_manager">store_manager (D10)</option>
+            <option value="store_staff">store_staff (D10 read-only)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-scope">Scope</label>
+          <select id="ctl-scope" class="lab-select">
+            <option value="store">Store (متجر المعادي)</option>
+            <option value="all">All stores (كل المتاجر)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <label for="ctl-font">Font (RT-994)</label>
+          <select id="ctl-font" class="lab-select">
+            <option value="plex">IBM Plex Sans Arabic (Candidate)</option>
+            <option value="readex">Readex Pro Display + Plex (RT-994)</option>
+            <option value="dubai">Dubai (Current Shipped)</option>
+          </select>
+        </div>
+        <div class="lab-group">
+          <button type="button" class="lab-btn" id="ctl-layers" aria-pressed="false">Layer Tags: OFF</button>
+          <button type="button" class="lab-btn" id="ctl-thumbs" aria-pressed="false">CONCEPT Image Slot: OFF</button>
+          <button type="button" class="lab-btn" id="ctl-motion" aria-pressed="false">Reduced Motion</button>
+          <button type="button" class="lab-btn" id="ctl-matrix" aria-pressed="false">4-Up Matrix</button>
+        </div>
+    </div>
+  </header>
+
+  <div class="lab-stage" id="lab-stage">
+    <!-- TAB 1: Interactive Visual Baseline -->
+    <section class="lab-tabpanel" id="panel-visual" role="tabpanel" aria-label="Visual Baseline">
+      <div class="viewport-frame" id="viewport-frame" data-width="1440"></div>
+      <div class="lab-matrix" id="lab-matrix" hidden></div>
+    </section>
+
+    <!-- TAB 2: Shipped vs Proposed & v0.4 Refinement Log -->
+    <section class="lab-tabpanel" id="panel-delta" role="tabpanel" aria-label="Shipped vs Proposed and Refinement" hidden>
+      <div class="lab-notes">
+        <h2>v0.4 Owner Refinement Pass — Before (v0.3) vs After (v0.4)</h2>
+        <p style="margin:0 0 14px;color:var(--lab-muted)">Focused single pass using Impeccable <code>distill</code>, <code>layout</code>, and <code>harden</code> over the approved Premium Living foundation.</p>
+        <div class="lab-table-wrap" style="margin-bottom:22px">
+          <table class="lab-table">
+            <thead>
+              <tr>
+                <th># / Refinement Area</th>
+                <th>Before (v0.3 Initial Baseline)</th>
+                <th>After (v0.4 Owner Refinement)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Action Hierarchy (distill)</strong></td>
+                <td>Multiple outlined buttons per screen: topbar scope pills, theme/locale boxes, bordered row Inspect buttons, and stacked inspector buttons; Layer Tags defaulted ON.</td>
+                <td>Unified topbar scope group, borderless quiet topbar controls, quiet borderless row <code>معاينة</code>/<code>Inspect</code> action, 1 primary inspector CTA + inline text links, and <strong>Layer Tags default OFF</strong> for clean review.</td>
+              </tr>
+              <tr>
+                <td><strong>2. Table Density &amp; 1280px Readability (layout)</strong></td>
+                <td>6 columns compressed 1280px split; product names risked crowding; 3 stacked badges (status + availability + override) added noise per row.</td>
+                <td>5 prioritized columns at 1440px/1280px (<code>Category &amp; Brand</code> combined, 296px inspector at 1280px so <code>Inspect</code> stays visible without horizontal scroll); 2-line product wrapping; single status pill + subtle muted override text note.</td>
+              </tr>
+              <tr>
+                <td><strong>3. Collapsible &amp; Responsive Inspector (layout + harden)</strong></td>
+                <td>Close <code>×</code> button had no handler; inspector forced users on 390px mobile to scroll below the entire product list.</td>
+                <td>Working collapse/re-open with topbar <code>إظهار المعاينة</code> / <code>Show inspector</code> trigger; slide-over drawer at 1024px/768px and top-aligned modal sheet over a dismissible scrim + Escape handling at 390px.</td>
+              </tr>
+              <tr>
+                <td><strong>4. Store Override Target Mismatch (harden)</strong></td>
+                <td><code>data-open-override</code> and conflict/busy modes hardcoded <code>items[1]</code> (SKU-08020), discarding the inspected SKU, and used a raw <code>&lt;input value="standard"&gt;</code>.</td>
+                <td>Preserves the currently inspected item (only guarding retired items), populates Availability + localized Tax <code>&lt;select&gt;</code> from <code>storeView</code>, and adds a two-step <code>RetireOverride</code> confirmation.</td>
+              </tr>
+              <tr>
+                <td><strong>5. Empty &amp; Filter Count Parity (harden)</strong></td>
+                <td>Showed hardcoded <code>5</code> loaded items in <code>filtered-empty</code> and <code>empty</code>, always rendered an <code>Active</code> chip even in Ready mode, and dropped Category/Brand filters silently at 390px.</td>
+                <td>Real client-side fixture filtering updates <code>الأصناف المحمَّلة: {n}</code> honestly (5 Ready, 3 Active, 0 Filtered Empty; hidden in Empty); Category/Brand fold into <code>فلاتر إضافية</code> on narrow widths; chips &amp; <code>Clear filters</code> match applied state.</td>
+              </tr>
+              <tr>
+                <td><strong>6. Localized Technical Values</strong></td>
+                <td>Inspector and drawer showed raw enums <code>standard</code>, <code>batch</code>, <code>none</code>, and hardcoded <code>نشط</code>.</td>
+                <td>All tracking modes (<code>بالتشغيلة</code> / <code>بلا تتبع</code> / <code>بالرقم المسلسل</code>) and tax categories (<code>ضريبة قياسية</code> / <code>خاضع لنسبة الصفر</code> / <code>معفى من الضريبة</code>) are cleanly localized in AR &amp; EN.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>Shipped Functionality (origin/main 0cf50f2) vs Proposed Visual Design (RT-1706) vs Mockups</h2>
+        <p style="margin:0 0 14px;color:var(--lab-muted)">Strictly separates existing shipped behavior (retained unchanged) from proposed Premium Living visual design (pending Gate G1) and rejected v0.1 workshop mockup inventions.</p>
+        <div class="lab-table-wrap">
+          <table class="lab-table">
+            <thead>
+              <tr>
+                <th>Surface / Element</th>
+                <th>Shipped Today (origin/main 0cf50f2)</th>
+                <th>v0.1 Mockup Reference</th>
+                <th>RT-1706 Phase A Controlled Baseline (v0.4)</th>
+                <th>Layer Classification</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Shell &amp; Sidebar</strong></td>
+                <td>Dark Ink (#0a2125) sidebar + light canvas (#f3f4f2); v5.0 target had light sidebar + Ink topbar</td>
+                <td>Forest green (#123B29) standalone sidebar + ivory topbar</td>
+                <td>Forest green (#123B29) sidebar (drawer at &lt;=768px) + warm Ivory top scope bar with unified Tenant/Store selector &amp; Ctrl+K</td>
+                <td><strong>APPROVED IDENTITY · G1 VISUAL SCOPE</strong> (D10 role gates preserved)</td>
+              </tr>
+              <tr>
+                <td><strong>Brand Mark</strong></td>
+                <td><code>TowerMark</code> shield SVG (src/components/TowerMark.tsx)</td>
+                <td>Generated 4-bar gold logo in 01-products.png</td>
+                <td>Retains approved <code>TowerMark</code> shield SVG; rejects generated logo</td>
+                <td><strong>SHIPPED IDENTITY KEPT</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Products List &amp; Inspector</strong></td>
+                <td><code>CatalogProductList</code> + <code>CatalogResults</code> v4 card rows with details disclosure</td>
+                <td><code>00-owner-products.webp</code> / <code>01-products.png</code> table + contextual preview</td>
+                <td>Semantic full-bleed <code>&lt;table&gt;</code> (5 prioritized columns at 1440/1280, 4 at 1024, compact strips at 390), collapsible inline-end inspector (drawer at 1024/768, sheet at 390) + deep links</td>
+                <td><strong>PROPOSED VISUAL</strong> (same read contract)</td>
+              </tr>
+              <tr>
+                <td><strong>Create / Import / Bulk</strong></td>
+                <td>No <code>/new</code> route (D9); <code>CatalogImportLink</code> (owner/tenant_admin only); no bulk select</td>
+                <td><code>+ منتج جديد</code>, checkboxes, bulk price/stock bar</td>
+                <td>Removed <code>+ منتج جديد</code> and bulk controls; keeps <code>استيراد الأصناف</code> (secondary, owner/tenant_admin only)</td>
+                <td><strong>SHIPPED BEHAVIOR</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Paging, Filter &amp; Order</strong></td>
+                <td>Cursor <code>Load more</code> (<code>nextCursor</code>), fixed server order (A–Z), honest loaded count</td>
+                <td>Numbered pages <code>1..5</code> &amp; invented total <code>2,840</code></td>
+                <td>Cursor <code>تحميل المزيد</code> + dynamic loaded count (<code>الأصناف المحمَّلة: {n}</code>) + real filter state sync + fixed server order note</td>
+                <td><strong>SHIPPED BEHAVIOR</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Store Override Drawer</strong></td>
+                <td><code>StoreOverrideDrawer</code>: 3-state availability, tax override (owner/tenant_admin only), read-only price, <code>409 stale_write</code> keeps input + reload, <code>RetireOverride</code></td>
+                <td><code>08-override-conflict.png</code> omitted TaxField &amp; RetireOverride; bright green glow</td>
+                <td>Selected-product parity, 3-state radios, localized <code>TaxField</code> select (owner/tenant_admin only), read-only price lock, <code>409</code> input retention + reload, two-step <code>RetireOverride</code></td>
+                <td><strong>SHIPPED BEHAVIOR</strong> + Proposed Visual Tokens</td>
+              </tr>
+              <tr>
+                <td><strong>Product Imagery</strong></td>
+                <td>No image field in <code>ConsoleCatalogProductSummary</code>; monogram tile</td>
+                <td>Generated Paracetamol/Vitamin C photos</td>
+                <td>Soft-tinted monogram tile default; optional <code>CONCEPT Image Slot</code> wireframe toggle</td>
+                <td><strong>CONCEPT / NOT VERIFIED</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Typography &amp; Contrast</strong></td>
+                <td>System <code>Dubai</code>; CSP blocks remote fonts; <code>RT-994</code> owns font A/B</td>
+                <td>IBM Plex / Cairo / Inter mix</td>
+                <td><code>IBM Plex Sans Arabic</code> candidate (RT-994 owns .woff2/A/B); approved fixes: Dark Selected border <code>#92A697</code> (3.61:1) &amp; Sidebar focus <code>#A7D3B0</code> (7.48:1)</td>
+                <td><strong>CONTRAST APPROVED · FONTS RT-994 OWNED</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Exact DESIGN.md Supersession Matrix -->
+    <section class="lab-tabpanel" id="panel-matrix" role="tabpanel" aria-label="Exact DESIGN.md Supersession Matrix" hidden>
+      <div class="lab-notes">
+        <h2>Exact Proposed DESIGN.md Supersession Matrix (Gate G1 — Owner Decisions Reflected)</h2>
+        <p style="margin:0 0 14px;color:var(--lab-muted)">Covers every section of <code>apps/admin-console/DESIGN.md</code> (<code>0cf50f2</code>). Nothing in <code>DESIGN.md</code> changes until the owner explicitly approves Gate G1 and authorizes Phase B.</p>
+        <div class="lab-table-wrap">
+          <table class="lab-table">
+            <thead>
+              <tr>
+                <th>DESIGN.md Section / Clause</th>
+                <th>Current Content on origin/main (0cf50f2)</th>
+                <th>Disposition</th>
+                <th>Exact Proposed Phase B Change (Draft)</th>
+                <th>Owner Decision Status (2026-12-04)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Frontmatter Token Block</strong></td>
+                <td><code>status: current-shipped-tokens</code> recording <code>src/styles/tokens.css</code> (v5.0 light neutrals + Tower Teal + Dubai)</td>
+                <td><strong>RETAIN AS SHIPPED RECORD</strong> (until P2 PR)</td>
+                <td>Keep shipped block truthful in Phase B; add new <code>§14 v6.0 "Premium Living" (Target)</code> block rather than falsifying <code>src/styles/tokens.css</code> or breaking <code>tokens-identity.test.ts</code></td>
+                <td>Updated to shipped only in <code>RT-1707</code> PR</td>
+              </tr>
+              <tr>
+                <td><strong>§1 Precedence &amp; Superseded List</strong></td>
+                <td>RT-24 &amp; UX Constitution &gt; DESIGN.md; lists v1/mockups as reference-only</td>
+                <td><strong>AMEND</strong></td>
+                <td>Keep RT-24 &amp; UX-01..13 precedence; add v0.1 reference pack provenance rule (illustrative only) and record Premium Living approval</td>
+                <td>Premium Living identity <strong>APPROVED</strong> (2026-12-04)</td>
+              </tr>
+              <tr>
+                <td><strong>§2 Product character (UX-01, UX-09)</strong></td>
+                <td>Adaptive operational workbench; light-first; Arabic-first</td>
+                <td><strong>AMEND</strong></td>
+                <td>Add Premium Living workspace aesthetic principles (warm ivory clarity, forest navigation, editorial restraint, zero SaaS card-bloat)</td>
+                <td>Premium Living identity <strong>APPROVED</strong> (2026-12-04)</td>
+              </tr>
+              <tr>
+                <td><strong>§3 Color &amp; §13.2 Colour roles</strong></td>
+                <td><code>#f3f4f2</code> canvas, <code>#007560</code> Tower Teal, <code>#0a2125</code> Ink, <code>#5fe0cf</code> Mint, <code>3px</code> selection bar, <code>--color-viz-*</code>, <code>UX-02</code> dashed <code>UNKNOWN</code></td>
+                <td><strong>REPLACE</strong> (Tenant palette) / <strong>RETAIN</strong> (Truth &amp; Viz)</td>
+                <td>Replace tenant surface/primary/selection tokens with 16 Light + 16 Dark Premium Living tokens + approved WCAG fixes (<code>#92A697</code> Dark Selected border &amp; <code>#A7D3B0</code> Sidebar focus). <strong>RETAIN</strong> <code>UX-02</code> dashed <code>UNKNOWN</code> &amp; <code>--color-viz-*</code></td>
+                <td>Contrast corrections <strong>APPROVED</strong> (2026-12-04)</td>
+              </tr>
+              <tr>
+                <td><strong>§4 &amp; §13.4 Typography &amp; Icons</strong></td>
+                <td>System <code>Dubai</code>; 13px Arabic floor (<code>§13.9b</code>); Fluent 20px stroke icons (<code>D-263-1..9</code>); <code>TowerMark</code> outside registry</td>
+                <td><strong>AMEND</strong></td>
+                <td><strong>RETAIN</strong> Fluent 20px stroke icons, 13px Arabic UI floor across labels/badges/headers (12px reserved strictly for LTR mono SKUs/req_ids/kbd), LTR/tabular rules, and <code>TowerMark</code> shield. Document <code>IBM Plex Sans Arabic</code> + <code>IBM Plex Sans</code> (OFL-1.1) as candidate; <code>RT-994</code> remains sole owner of bundling &amp; A/B</td>
+                <td><strong>DECIDED</strong>: <code>RT-994</code> sole font owner (2026-12-04)</td>
+              </tr>
+              <tr>
+                <td><strong>§5 &amp; §13.3 Layout, Signatures &amp; Table Grammar</strong></td>
+                <td>Ink area header band, receipt strip, 9px controls, 12px panels, <code>3px</code> side-tab selection bar, <code>DetailPanel</code> template, <code>UX-10</code> table rules</td>
+                <td><strong>AMEND</strong></td>
+                <td>Replace Ink/Mint band with Ivory editorial header band + subtle corner botanical motif; replace <code>3px</code> selection bar with <code>1px</code> border + Sage fill; adopt responsive collapsible contextual inspector + deep links; retain <code>UX-10</code> table rules</td>
+                <td>Pending Gate G1 after v0.4 refinement review</td>
+              </tr>
+              <tr>
+                <td><strong>§6 &amp; §13.5 Shell, Scope &amp; 7-Area Nav</strong></td>
+                <td>Light v5.0 sidebar + Ink topbar + topbar Tenant/Store scope (<code>UX-09</code>) + 7 areas + <code>D10/D10a/D10b</code> (<code>§13.5a</code>)</td>
+                <td><strong>AMEND</strong> (Visual shell) / <strong>RETAIN</strong> (D10 &amp; Scope)</td>
+                <td>Adopt Forest Green (<code>#123B29</code>) standalone sidebar (drawer &lt;=768px) + warm Ivory top scope bar keeping Tenant/Store menus &amp; <code>Ctrl+K</code>; <strong>RETAIN</strong> 7-area structure, <code>/platform/*</code> separation, and all <code>D10/D10a/D10b</code> visibility gates</td>
+                <td>Pending Gate G1 after v0.4 refinement review</td>
+              </tr>
+              <tr>
+                <td><strong>§7 Accessibility, RTL &amp; Forced Colors</strong></td>
+                <td>Logical CSS, <code>&lt;bdi&gt;</code> isolation, outline focus, <code>prefers-reduced-motion</code>, <code>forced-colors: active</code></td>
+                <td><strong>RETAIN</strong></td>
+                <td>All UX-11 accessibility, RTL, keyboard trap, and forced-colors requirements remain mandatory without relaxation</td>
+                <td>Mandatory floor unchanged</td>
+              </tr>
+              <tr>
+                <td><strong>§8 Content &amp; Localization (UX-12)</strong></td>
+                <td>Arabic-first, «المتجر», «الصنف», «المؤسسة», Western digits, <code>EGP</code> formatting, error shape, localized tax/tracking enums</td>
+                <td><strong>RETAIN</strong></td>
+                <td>Unchanged; enforces localized tax/tracking UI labels, «استيراد الأصناف», «مسح عوامل التصفية», and «المرجع: req_...»</td>
+                <td>Unchanged</td>
+              </tr>
+              <tr>
+                <td><strong>§9 Components &amp; Public AuthLayout</strong></td>
+                <td>Shipped component CSS vocabulary (<code>DataTable</code>, <code>Drawer</code>, <code>ConfirmModal</code>, <code>BusyButton</code>/<code>GatedButton</code>, <code>AuthLayout</code>)</td>
+                <td><strong>AMEND</strong> (Visual mapping)</td>
+                <td>Map existing safety components (<code>BusyButton</code>, <code>GatedButton</code>, <code>Drawer</code>, <code>Banner</code>) to Premium Living tokens in <code>RT-1707</code>; keep <code>AuthLayout</code> anchored to retained <code>§12.1</code> night frame</td>
+                <td><code>§12.1</code> <strong>RETAINED</strong> by owner decision (2026-12-04)</td>
+              </tr>
+              <tr>
+                <td><strong>§10 Migration Debts &amp; §11 Do's/Don'ts</strong></td>
+                <td>Tracked debts (<code>RT-267..270</code>, <code>RT-399</code>, <code>RT-401</code>) &amp; hard bans (no gold, no unverified hex)</td>
+                <td><strong>RETAIN</strong></td>
+                <td>Debts remain tracked separately; add ban on unverified mockup product artwork or external font CDNs</td>
+                <td>Unchanged</td>
+              </tr>
+              <tr>
+                <td><strong>§12 v4.0 "Ink &amp; Receipt" (<code>D-V1..D-V10</code>)</strong></td>
+                <td>Ink/Mint fills, receipt cards, <code>§12.4</code> Overview, <code>§12.1</code> dark "night frame" for sign-in/accept-invitation</td>
+                <td><strong>REPLACE</strong> (Tenant) / <strong>RETAIN §12.1</strong></td>
+                <td>Supersede <code>D-V1..D-V10</code> tenant workspace rules with Premium Living. <strong>RETAIN §12.1</strong> dark "night frame" unchanged for public authentication routes (<code>sign-in</code>, <code>accept-invitation</code>)</td>
+                <td><strong>DECIDED</strong>: <code>§12.1</code> RETAINED (2026-12-04)</td>
+              </tr>
+              <tr>
+                <td><strong>§13 v5.0 "Console system v3" (<code>D7–D10</code>)</strong></td>
+                <td><code>D7–D10</code> decisions, <code>§13.6</code> pipeline-first Home, <code>§13.7</code> truth rules, <code>§13.9b</code> Constitution amendments, <code>§13.11</code> slices</td>
+                <td><strong>AMEND</strong> (Visual) / <strong>RETAIN</strong> (D7–D10 &amp; Home)</td>
+                <td><strong>RETAIN</strong> <code>D7–D10/D10a/D10b</code>, <code>§13.6</code> pipeline-first Home order, <code>§13.7</code> truth rules, and <code>§13.9b</code> Constitution amendments. Reconcile <code>§13.11</code> slice roadmap to <code>RT-1706</code>–<code>RT-1709</code> while keeping <code>RT-994</code> independent</td>
+                <td>Pending Gate G1</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CSS + Fixtures Dependencies & NOT VERIFIED Ledger -->
+    <section class="lab-tabpanel" id="panel-deps" role="tabpanel" aria-label="CSS, Fixtures and NOT VERIFIED Ledger" hidden>
+      <div class="lab-notes">
+        <h2>Preserved NOT VERIFIED Ledger &amp; Gate G1 Checklist</h2>
+        <div class="lab-notes-grid" style="margin-bottom:16px">
+          <article class="lab-note-item">
+            <h3>NOT VERIFIED #1 — Live Browser &amp; DOM Axe</h3>
+            <p>Live Chromium rendering, interactive DOM axe-core pass, and /catalog/products Playwright captures were NOT run locally (CI-only capture rule 2026-11-04; /catalog/products is not yet in tests/captures/screens.ts). Existing CI artifact admin-v4-captures-45887576980 covers detail-product and unknown-items only.</p>
+          </article>
+          <article class="lab-note-item">
+            <h3>NOT VERIFIED #2 — Self-Hosted Fonts (RT-994)</h3>
+            <p>Zero .woff2 files exist in apps/admin-console on origin/main. IBM Plex Sans Arabic and Readex Pro rendering in this review package depends on local OS fonts unless bundled; RT-994 remains sole owner of OFL subsetting and A/B captures against Dubai.</p>
+          </article>
+          <article class="lab-note-item">
+            <h3>NOT VERIFIED #3 — Product Images &amp; Artwork</h3>
+            <p>ConsoleCatalogProductSummary carries no product image URL. All v0.1 generated images are illustrative references only; licensed botanical/product artwork and schema support remain unverified.</p>
+          </article>
+          <article class="lab-note-item">
+            <h3>NOT VERIFIED #4 — Representative Usability</h3>
+            <p>Target metrics (e.g. 95% task success) are proposals only; representative owner and store-manager usability validation has not been executed.</p>
+          </article>
+        </div>
+
+        <h2>WCAG 2.2 AA Composite Contrast Fixes (Approved 2026-12-04)</h2>
+        <div class="lab-table-wrap" style="margin-bottom:16px">
+          <table class="lab-table">
+            <thead>
+              <tr><th>Composite Pair</th><th>WCAG Floor</th><th>v0.1 Candidate</th><th>Controlled Baseline Fix</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Dark ControlBorder on Dark Selected (<code>#304D3A</code>)</td><td>3.0:1</td><td><code>#839587</code> = <strong>2.94:1 (FAIL)</strong></td><td><code>#92A697</code> = <strong>3.61:1 (PASS)</strong>; on Dark Surface 5.80:1</td></tr>
+              <tr><td>Sidebar Focus Ring on Forest Sidebar (<code>#123B29</code>)</td><td>3.0:1</td><td><code>#275D43</code> = <strong>1.62:1 (FAIL)</strong></td><td><code>#A7D3B0</code> = <strong>7.48:1 (PASS)</strong>; on Active Item 4.61:1</td></tr>
+              <tr><td>Ink / Selected (Light <code>#DDE8D7</code>, Dark <code>#304D3A</code>)</td><td>4.5:1</td><td>10.30:1 L / 8.21:1 D</td><td><strong>PASS</strong> (Muted / Selected: 5.09:1 L / 5.40:1 D)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>Complete CSS Dependency (products-baseline.css — embedded verbatim)</h2>
+        <pre class="lab-code-block" id="code-css-viewer"></pre>
+
+        <h2 style="margin-top:20px">Complete Fixture &amp; Copy Dependency (products-fixtures.js — embedded verbatim)</h2>
+        <pre class="lab-code-block" id="code-js-viewer"></pre>
+      </div>
+    </section>
+  </div>
+
+  <script id="embedded-products-fixtures-js">
+/* RT-1706 Phase A — Controlled Synthetic Catalog Fixtures (console-catalog.yaml shape)
+ * Identical dataset shared across AR RTL, EN LTR, Light, Dark, and all viewport widths.
+ * Non-production static evidence only; zero live API calls or real tenant data.
+ */
+
+window.RT1706_FIXTURES = {
+  tenant: {
+    id: "0190f000-0000-7000-8000-000000000001",
+    ar: "مؤسسة نورث ستار الدوائية",
+    en: "Northstar Retail Pharmacy",
+  },
+  store: {
+    id: "0190f000-0000-7000-8000-0000000007a1",
+    ar: "متجر المعادي",
+    en: "Maadi Store",
+  },
+  nextCursor: "cur_0190f000_08023",
+  categories: [
+    { id: "cat_analgesics", ar: "مسكنات الألم", en: "Analgesics" },
+    { id: "cat_vitamins", ar: "الفيتامينات", en: "Vitamins" },
+    { id: "cat_minerals", ar: "المعادن والمكملات", en: "Minerals & Supplements" },
+    { id: "cat_supplements", ar: "المكملات الغذائية", en: "Dietary Supplements" },
+    { id: "cat_digestive", ar: "الجهاز الهضمي", en: "Digestive Care" },
+  ],
+  brands: [
+    { id: "brand_pharmacare", name: "PharmaCare" },
+    { id: "brand_healthplus", name: "HealthPlus" },
+    { id: "brand_vitalife", name: "VitaLife" },
+    { id: "brand_dermacare", name: "DermaCare" },
+  ],
+  products: [
+    {
+      productId: "0190f000-0000-7000-8000-0000000007b1",
+      primarySku: "SKU-08019",
+      primaryBarcode: "6223001080194",
+      nameAr: "باراسيتامول 500 مجم (20 قرص)",
+      nameEn: "Paracetamol 500 mg (20 tablets)",
+      monogram: "P",
+      categoryId: "cat_analgesics",
+      categoryAr: "مسكنات الألم",
+      categoryEn: "Analgesics",
+      brandId: "brand_pharmacare",
+      brandName: "PharmaCare",
+      status: "active",
+      trackingMode: "batch",
+      taxCategory: "standard",
+      defaultPrice: "125.00",
+      storeView: {
+        effectivePrice: "125.00",
+        effectiveActive: true,
+        hasOverride: false,
+      },
+      updatedAtAr: "4 ديسمبر 2026، 10:30",
+      updatedAtEn: "4 Dec 2026, 10:30",
+    },
+    {
+      productId: "0190f000-0000-7000-8000-0000000007b2",
+      primarySku: "SKU-08020",
+      primaryBarcode: "6223001080200",
+      nameAr: "فيتامين ج 1000 مجم فوار",
+      nameEn: "Vitamin C 1000 mg Effervescent",
+      monogram: "V",
+      categoryId: "cat_vitamins",
+      categoryAr: "الفيتامينات",
+      categoryEn: "Vitamins",
+      brandId: "brand_pharmacare",
+      brandName: "PharmaCare",
+      status: "active",
+      trackingMode: "batch",
+      taxCategory: "standard",
+      defaultPrice: "180.00",
+      storeView: {
+        effectivePrice: "172.50",
+        effectiveActive: true,
+        hasOverride: true,
+      },
+      updatedAtAr: "4 ديسمبر 2026، 09:45",
+      updatedAtEn: "4 Dec 2026, 09:45",
+    },
+    {
+      productId: "0190f000-0000-7000-8000-0000000007b3",
+      primarySku: "SKU-08021",
+      primaryBarcode: "6223001080217",
+      nameAr: "زنك 25 مجم كبسولات",
+      nameEn: "Zinc 25 mg Capsules",
+      monogram: "Z",
+      categoryId: "cat_minerals",
+      categoryAr: "المعادن والمكملات",
+      categoryEn: "Minerals & Supplements",
+      brandId: "brand_healthplus",
+      brandName: "HealthPlus",
+      status: "active",
+      trackingMode: "none",
+      taxCategory: "standard",
+      defaultPrice: "95.00",
+      storeView: {
+        effectivePrice: "95.00",
+        effectiveActive: false,
+        hasOverride: true,
+      },
+      updatedAtAr: "3 ديسمبر 2026، 16:10",
+      updatedAtEn: "3 Dec 2026, 16:10",
+    },
+    {
+      productId: "0190f000-0000-7000-8000-0000000007b4",
+      primarySku: "SKU-08022",
+      primaryBarcode: "6223001080224",
+      nameAr: "أوميجا 3 (1000 مجم)",
+      nameEn: "Omega-3 1000 mg Softgels",
+      monogram: "O",
+      categoryId: "cat_supplements",
+      categoryAr: "المكملات الغذائية",
+      categoryEn: "Dietary Supplements",
+      brandId: "brand_vitalife",
+      brandName: "VitaLife",
+      status: "inactive",
+      trackingMode: "batch",
+      taxCategory: "zero_rated",
+      defaultPrice: "320.00",
+      storeView: {
+        effectivePrice: "320.00",
+        effectiveActive: false,
+        hasOverride: false,
+      },
+      updatedAtAr: "2 ديسمبر 2026، 14:20",
+      updatedAtEn: "2 Dec 2026, 14:20",
+    },
+    {
+      productId: "0190f000-0000-7000-8000-0000000007b5",
+      primarySku: "SKU-08023",
+      primaryBarcode: "6223001080231",
+      nameAr: "مضاد حموضة معلق 200 مل",
+      nameEn: "Antacid Suspension 200 ml",
+      monogram: "A",
+      categoryId: "cat_digestive",
+      categoryAr: "الجهاز الهضمي",
+      categoryEn: "Digestive Care",
+      brandId: "brand_dermacare",
+      brandName: "DermaCare",
+      status: "retired",
+      trackingMode: "none",
+      taxCategory: "exempt",
+      defaultPrice: "75.00",
+      storeView: {
+        effectivePrice: "75.00",
+        effectiveActive: false,
+        hasOverride: false,
+      },
+      updatedAtAr: "1 ديسمبر 2026، 11:05",
+      updatedAtEn: "1 Dec 2026, 11:05",
+    },
+  ],
+  copy: {
+    ar: {
+      brandSub: "لوحة تحكم التشغيل",
+      navAria: "التنقل الرئيسي",
+      menuAria: "فتح قائمة التنقل",
+      closeMenuAria: "إغلاق قائمة التنقل",
+      themeBtnDark: "الداكن",
+      themeBtnLight: "الفاتح",
+      localeBtn: "EN",
+      layerTags: {
+        shipped: "سلوك منشور · 0cf50f2",
+        proposed: "تصميم مقترح · RT-1706",
+        unverified: "RT-994 / مفهوم / غير متحقق",
+      },
+      serverOrderNote: "حسب ترتيب الخادم القياسي",
+      roles: {
+        owner: "مالك المؤسسة",
+        tenant_admin: "مدير المؤسسة",
+        store_manager: "مدير المتجر",
+        store_staff: "موظف المتجر",
+      },
+      navGroups: {
+        operations: "التشغيل اليومي",
+        catalog: "الأصناف والمخزون",
+        system: "المحاسبة والإدارة",
+      },
+      nav: {
+        home: "الرئيسية",
+        sales: "المبيعات",
+        products: "الأصناف",
+        inventory: "المخزون",
+        reports: "التقارير",
+        accounting: "المحاسبة",
+        settings: "الإعدادات",
+      },
+      allStores: "كل المتاجر",
+      searchPlaceholder: "بحث سريع في الأصناف أو الإيصالات...",
+      breadcrumb: "الأصناف والمخزون › الأصناف",
+      title: "الأصناف",
+      subtitleTenant: "كتالوج الأصناف والأسعار المعتمدة لمؤسسة ",
+      storeNotePrefix: "تعرض القائمة الأسعار والتوفر المعتمد في ",
+      importBtn: "استيراد الأصناف",
+      fullDetailBtn: "فتح صفحة الصنف الكاملة",
+      filterQueryLabel: "الاسم أو SKU أو الباركود",
+      filterQueryPlaceholder: "ابحث بالاسم أو الكود...",
+      filterStatusLabel: "الحالة",
+      filterCategoryLabel: "الفئة",
+      filterBrandLabel: "العلامة التجارية",
+      applyBtn: "تطبيق",
+      clearBtn: "مسح عوامل التصفية",
+      anyStatus: "أي حالة",
+      allCategories: "كل الفئات",
+      allBrands: "كل العلامات",
+      extraFilters: "فلاتر إضافية",
+      extraFiltersHide: "إخفاء الفلاتر الإضافية",
+      filterChipQuery: "البحث",
+      filterChipStatus: "الحالة",
+      filterChipCategory: "الفئة",
+      filterChipBrand: "العلامة",
+      removeChipTemplate: "إزالة تصفية {label}",
+      loadedCountTemplate: "الأصناف المحمَّلة: {n}",
+      inspectorToggleShow: "إظهار المعاينة",
+      loadMore: "تحميل المزيد",
+      colItem: "الصنف",
+      colCategory: "الفئة",
+      colBrand: "العلامة التجارية",
+      colCatBrand: "الفئة والعلامة",
+      colPriceStore: "سعر المتجر",
+      colPriceTenant: "السعر الافتراضي",
+      colStatus: "الحالة والتوفر",
+      colAction: "الإجراء",
+      openBtn: "معاينة",
+      inspectActiveBtn: "مُعايَن",
+      status: {
+        active: "نشط",
+        inactive: "غير نشط",
+        retired: "أُخرج من الكتالوج",
+        unknown: "؟ غير معروف",
+      },
+      tracking: {
+        batch: "بالتشغيلة",
+        none: "بلا تتبع",
+        serial: "بالرقم المسلسل",
+      },
+      tax: {
+        standard: "ضريبة قياسية",
+        zero_rated: "خاضع لنسبة الصفر",
+        exempt: "معفى من الضريبة",
+      },
+      avail: {
+        yes: "متاح للبيع",
+        no: "غير متاح في المتجر",
+        override: "مخصَّص للمتجر",
+      },
+      inspectorTitle: "معاينة الصنف",
+      closeInspector: "إغلاق المعاينة",
+      groupPricing: "الأسعار والنطاق",
+      groupDetails: "التصنيف والتتبع",
+      basePriceLabel: "السعر الافتراضي",
+      storePriceLabel: "سعر المتجر",
+      scopeLabel: "النطاق",
+      taxLabel: "الضريبة",
+      trackingLabel: "التتبع",
+      updatedLabel: "آخر تحديث",
+      viewStockBtn: "عرض المخزون",
+      editProductBtn: "تعديل بيانات الصنف",
+      overrideBtn: "تخصيص المتجر",
+      retiredLockedNote: "أُخرج هذا الصنف من الكتالوج؛ تم حجب التعديل وتخصيصات المتجر للحفاظ على السجل.",
+      staffReadOnlyNote: "عرض للقراءة فقط حسب صلاحيات موظف المتجر.",
+      overrideScopeGuard: "تخصيص المتجر متاح فقط عند تحديد متجر محدد وبصلاحية مالك أو مدير مؤسسة أو مدير متجر.",
+      conflictTitle: "تغيّرت بيانات الصنف منذ فتح اللوحة",
+      conflictBody: "تم الاحتفاظ باختيارك المدخل. أعد تحميل أحدث بيانات الخادم قبل الحفظ. السعر لا يتغير من هذه اللوحة.",
+      refLabel: "المرجع:",
+      reloadDataBtn: "إعادة تحميل أحدث البيانات",
+      saveOverrideBtn: "حفظ التغييرات",
+      savingBusyBtn: "جارٍ الحفظ...",
+      cancelBtn: "إلغاء",
+      overrideHeading: "تعديل قيم المتجر",
+      overridePriceLock: "سعر البيع الأساسي للقراءة فقط هنا؛ تسعير المتاجر يتبع عقد التسعير المعتمد.",
+      overrideTenantHintPrefix: "حالة المؤسسة الحالية لهذا الصنف:",
+      overrideTaxLabel: "فئة ضريبة المتجر (اختياري)",
+      overrideTaxHint: "اتركه فارغًا لاتباع فئة ضريبة المؤسسة:",
+      taxOptionFollowTenant: "اتباع فئة المؤسسة",
+      overrideRetireBtn: "إزالة تخصيص المتجر",
+      overrideRetireConfirm: "تأكيد إزالة تخصيص المتجر؟ سيتبع الصنف حالة المؤسسة مباشرة.",
+      overrideRetireConfirmYes: "نعم، أزل التخصيص",
+      overrideOptions: [
+        { val: "inherit", title: "يتبع المؤسسة", desc: "استخدام حالة الصنف على مستوى المؤسسة" },
+        { val: "available", title: "متاح", desc: "متاح للبيع في هذا المتجر" },
+        { val: "unavailable", title: "غير متاح", desc: "إيقاف البيع في هذا المتجر فقط" },
+      ],
+      taxReadOnlyStaff: "تعديل الضريبة للمالك ومدير المؤسسة فقط:",
+      states: {
+        loading: "جارٍ تحميل أصناف الكتالوج...",
+        emptyTitle: "لا توجد أصناف في الكتالوج بعد",
+        emptyBody: "لم يُسجل أي صنف لهذه المؤسسة. يمكنك بدء استيراد الأصناف عند التوفر.",
+        filteredEmptyTitle: "لا توجد أصناف مطابقة للفلاتر الحالية",
+        filteredEmptyBody: "جرّب تعديل كلمات البحث أو امسح عوامل التصفية للعودة إلى القائمة الكاملة.",
+        filteredEmptySummaryPrefix: "العوامل النشطة:",
+        partialBanner: "تعذّر تحميل الدفعة التالية من الأصناف. الصفوف السابقة محفوظة كما هي.",
+        partialLookupNote: "تعذّر تحميل قائمة الفئات الآن؛ بقية التصفية متاحة.",
+        retryMore: "إعادة محاولة تحميل المزيد",
+        staleBanner: "تغيّر نطاق المتجر أو لم يعد متاحًا في الجلسة الحالية. حدّث النطاق لعرض الأصناف الصحيحة.",
+        errorTitle: "تعذّر تحميل قائمة الأصناف",
+        errorBody: "لم يتم إجراء أي تغيير على البيانات. أعد المحاولة الآن أو استخدم المرجع أدناه للدعم.",
+        retry: "إعادة تحميل القائمة",
+        noAccessTitle: "هذه الصفحة غير متاحة",
+        noAccessBody: "لا تتوفر صلاحية عرض الكتالوج لهذا الدور أو المؤسسة.",
+      },
+    },
+    en: {
+      brandSub: "Operations Console",
+      navAria: "Main navigation",
+      menuAria: "Open navigation menu",
+      closeMenuAria: "Close navigation menu",
+      themeBtnDark: "Dark",
+      themeBtnLight: "Light",
+      localeBtn: "العربية",
+      layerTags: {
+        shipped: "SHIPPED BEHAVIOR · 0cf50f2",
+        proposed: "PROPOSED VISUAL · RT-1706",
+        unverified: "RT-994 / CONCEPT / NOT VERIFIED",
+      },
+      serverOrderNote: "Fixed server order (A–Z)",
+      roles: {
+        owner: "Owner",
+        tenant_admin: "Tenant Admin",
+        store_manager: "Store Manager",
+        store_staff: "Store Staff",
+      },
+      navGroups: {
+        operations: "Daily Operations",
+        catalog: "Products & Stock",
+        system: "Accounting & Settings",
+      },
+      nav: {
+        home: "Home",
+        sales: "Sales",
+        products: "Products",
+        inventory: "Inventory",
+        reports: "Reports",
+        accounting: "Accounting",
+        settings: "Settings",
+      },
+      allStores: "All stores",
+      searchPlaceholder: "Quick search products or receipts...",
+      breadcrumb: "Products & Stock › Products",
+      title: "Products",
+      subtitleTenant: "Catalog items and resolved catalog pricing for ",
+      storeNotePrefix: "Showing resolved prices and availability for ",
+      importBtn: "Import products",
+      fullDetailBtn: "Open full product page",
+      filterQueryLabel: "Name, SKU, or barcode",
+      filterQueryPlaceholder: "Search by name or code...",
+      filterStatusLabel: "Status",
+      filterCategoryLabel: "Category",
+      filterBrandLabel: "Brand",
+      applyBtn: "Apply",
+      clearBtn: "Clear filters",
+      anyStatus: "Any status",
+      allCategories: "All categories",
+      allBrands: "All brands",
+      extraFilters: "More filters",
+      extraFiltersHide: "Hide extra filters",
+      filterChipQuery: "Query",
+      filterChipStatus: "Status",
+      filterChipCategory: "Category",
+      filterChipBrand: "Brand",
+      removeChipTemplate: "Remove {label} filter",
+      loadedCountTemplate: "Loaded items: {n}",
+      inspectorToggleShow: "Show inspector",
+      loadMore: "Load more",
+      colItem: "Product",
+      colCategory: "Category",
+      colBrand: "Brand",
+      colCatBrand: "Category & brand",
+      colPriceStore: "Store price",
+      colPriceTenant: "Default price",
+      colStatus: "Status & availability",
+      colAction: "Action",
+      openBtn: "Inspect",
+      inspectActiveBtn: "Inspecting",
+      status: {
+        active: "Active",
+        inactive: "Inactive",
+        retired: "Retired",
+        unknown: "? Unknown",
+      },
+      tracking: {
+        batch: "By batch",
+        none: "None",
+        serial: "By serial number",
+      },
+      tax: {
+        standard: "Standard rate",
+        zero_rated: "Zero-rated",
+        exempt: "Tax-exempt",
+      },
+      avail: {
+        yes: "Available",
+        no: "Not available",
+        override: "Store-specific",
+      },
+      inspectorTitle: "Product inspector",
+      closeInspector: "Close inspector",
+      groupPricing: "Pricing & scope",
+      groupDetails: "Classification & tracking",
+      basePriceLabel: "Default price",
+      storePriceLabel: "Store price",
+      scopeLabel: "Scope",
+      taxLabel: "Tax category",
+      trackingLabel: "Tracking",
+      updatedLabel: "Updated",
+      viewStockBtn: "View stock",
+      editProductBtn: "Edit product",
+      overrideBtn: "Store override",
+      retiredLockedNote: "This product is retired; editing and store overrides are disabled.",
+      staffReadOnlyNote: "Read-only access for store staff role.",
+      overrideScopeGuard: "Store override requires a specific store in scope and Owner, Tenant Admin, or Store Manager role.",
+      conflictTitle: "Product data changed since you opened this drawer",
+      conflictBody: "Your selected choice is preserved. Reload latest server data before saving. Price cannot be changed here.",
+      refLabel: "Reference:",
+      reloadDataBtn: "Reload latest data",
+      saveOverrideBtn: "Save changes",
+      savingBusyBtn: "Saving...",
+      cancelBtn: "Cancel",
+      overrideHeading: "Edit store override",
+      overridePriceLock: "Base price is read-only here; store pricing follows the approved pricing contract.",
+      overrideTenantHintPrefix: "Current tenant availability:",
+      overrideTaxLabel: "Store tax category (optional)",
+      overrideTaxHint: "Leave empty to follow tenant tax category:",
+      taxOptionFollowTenant: "Follow tenant category",
+      overrideRetireBtn: "Remove store override",
+      overrideRetireConfirm: "Remove store override? This item will follow tenant-level status.",
+      overrideRetireConfirmYes: "Yes, remove",
+      overrideOptions: [
+        { val: "inherit", title: "Follow tenant", desc: "Use tenant-level product availability" },
+        { val: "available", title: "Available", desc: "Available for sale in this store" },
+        { val: "unavailable", title: "Unavailable", desc: "Stop sale in this store only" },
+      ],
+      taxReadOnlyStaff: "Tax override is restricted to Owner and Tenant Admin:",
+      states: {
+        loading: "Loading catalog items...",
+        emptyTitle: "No products in this catalog yet",
+        emptyBody: "No catalog items are registered for this tenant. Import products when ready.",
+        filteredEmptyTitle: "No products match the applied filters",
+        filteredEmptyBody: "Try adjusting your query or clear filters to return to the full list.",
+        filteredEmptySummaryPrefix: "Active filters:",
+        partialBanner: "Could not load the next page of items. Previously loaded rows remain intact.",
+        partialLookupNote: "Category list failed to load; other filters remain available.",
+        retryMore: "Retry load more",
+        staleBanner: "The selected store scope changed or is no longer available. Refresh store scope to continue.",
+        errorTitle: "Could not load products list",
+        errorBody: "No catalog data was modified. Retry now or share the request reference below.",
+        retry: "Reload products list",
+        noAccessTitle: "This surface is not available",
+        noAccessBody: "Your current role or tenant scope does not allow viewing the catalog.",
+      },
+    },
+  },
+};
+  </script>
+  <script>
+    (function () {
+      const F = window.RT1706_FIXTURES;
+      const state = {
+        locale: "ar",
+        theme: "light",
+        width: "1440",
+        uiState: "ready",
+        role: "owner",
+        scope: "store",
+        font: "plex",
+        layers: false,
+        thumbs: false,
+        reducedMotion: false,
+        matrix: false,
+        selectedId: F.products[0].productId,
+        inspectorOpen: true,
+        extraFiltersOpen: false,
+        retireConfirming: false,
+        draftFilters: { q: "", status: "any", categoryId: "", brandId: "" },
+        appliedFilters: { q: "", status: "any", categoryId: "", brandId: "" },
+        overrideDraft: { availability: "inherit", taxCategory: "" },
+      };
+
+      const ICONS = {
+        tower: '<svg class="pl-brand__mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.4 8 9 4.8-1.6 8-4.5 8-9V6l-8-3Z"/><path d="M12 7.5v9"/><path d="M8.5 12h7"/></svg>',
+        home: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 9.5 10 3l7 6.5V17a1 1 0 0 1-1 1h-4v-5H8v5H4a1 1 0 0 1-1-1V9.5Z"/></svg>',
+        sales: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 8h14"/><path d="M7 12h3"/></svg>',
+        box: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6L10 2.5Z"/><path d="M3.5 6 10 9.5 16.5 6"/><path d="M10 9.5v8"/></svg>',
+        layers: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m10 3 7 3.5-7 3.5-7-3.5L10 3Z"/><path d="m3 10 7 3.5L17 10"/><path d="m3 13.5 7 3.5 7-3.5"/></svg>',
+        chart: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 16V10"/><path d="M10 16V4"/><path d="M16 16V7"/></svg>',
+        ledger: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 7h6M7 10.5h6M7 14h4"/></svg>',
+        settings: '<svg class="pl-nav__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="3"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/></svg>',
+        leaf: '<svg viewBox="0 0 200 120" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M180 10C120 15 80 55 55 110"/><path d="M118 42c-22-4-40 6-46 26 20 3 38-6 46-26Z"/><path d="M148 22c-16-14-38-12-50 4 15 13 36 12 50-4Z"/><path d="M90 74c-20-6-40 2-48 20 19 6 38-1 48-20Z"/></svg>',
+        packConcept: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 10h16"/><path d="M8 14h5"/></svg>',
+      };
+
+      function esc(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      function renderBadge(kind, text) {
+        return `<span class="pl-badge pl-badge--${kind}"><span class="pl-badge__dot" aria-hidden="true"></span>${esc(text)}</span>`;
+      }
+
+      function layerTag(kind, text) {
+        if (!state.layers) return "";
+        return `<span class="pl-layer-tag pl-layer-tag--${kind}">${esc(text)}</span>`;
+      }
+
+      function syncOverrideDraft(item, forceUnavailable) {
+        if (!item) return;
+        const avail = forceUnavailable
+          ? "unavailable"
+          : !item.storeView.hasOverride
+            ? "inherit"
+            : item.storeView.effectiveActive
+              ? "available"
+              : "unavailable";
+        state.overrideDraft = {
+          availability: avail,
+          taxCategory: "",
+        };
+        state.retireConfirming = false;
+      }
+
+      function filterProducts(items, filters) {
+        const q = (filters.q || "").trim().toLowerCase();
+        return items.filter((p) => {
+          if (filters.status && filters.status !== "any" && p.status !== filters.status) return false;
+          if (filters.categoryId && p.categoryId !== filters.categoryId) return false;
+          if (filters.brandId && p.brandId !== filters.brandId) return false;
+          if (q) {
+            const hay = `${p.nameAr} ${p.nameEn} ${p.primarySku} ${p.primaryBarcode}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderAppInstance(opts, ns) {
+        const {
+          locale, theme, width, uiState, role, scope, font, thumbs, reducedMotion,
+          selectedId, inspectorOpen, extraFiltersOpen, retireConfirming,
+          draftFilters, appliedFilters, overrideDraft,
+        } = opts;
+        const c = F.copy[locale];
+        const dir = locale === "ar" ? "rtl" : "ltr";
+        const lang = locale === "ar" ? "ar-EG" : "en";
+        const tenantName = locale === "ar" ? F.tenant.ar : F.tenant.en;
+        const storeName = scope === "store" ? (locale === "ar" ? F.store.ar : F.store.en) : c.allStores;
+        const isCompactNav = width === "768" || width === "390";
+        const isOverlayViewport = width === "1024" || width === "768" || width === "390";
+        const isOverrideMode = uiState === "override" || uiState === "conflict" || uiState === "busy";
+        const canSystem = role === "owner" || role === "tenant_admin";
+        const canImport = role === "owner" || role === "tenant_admin";
+        const canEditCatalog = role === "owner" || role === "tenant_admin";
+        const canOverride = role === "owner" || role === "tenant_admin" || role === "store_manager";
+
+        const allItems = F.products.map((p, idx) => ({
+          ...p,
+          thumbClass: `pl-thumb--t${idx % 5}`,
+          forceUnknown: uiState === "unknown" && idx === 1,
+        }));
+
+        const visibleItems = uiState === "empty" ? [] : filterProducts(allItems, appliedFilters);
+        const rawSelected = allItems.find((p) => p.productId === selectedId) || visibleItems[0] || allItems[0];
+        const effectiveSelected = uiState === "disabled"
+          ? allItems[4]
+          : (isOverrideMode && rawSelected.status === "retired" ? allItems[1] : rawSelected);
+
+        const listBlocksInspector = ["loading", "empty", "filtered-empty", "stale", "error", "no-access"].includes(uiState) || visibleItems.length === 0;
+        const showInspector = !listBlocksInspector && inspectorOpen;
+        const isOverlayActive = showInspector && isOverlayViewport;
+
+        const navItems = [
+          { group: c.navGroups.operations, id: "home", label: c.nav.home, icon: ICONS.home, show: true },
+          { group: c.navGroups.operations, id: "sales", label: c.nav.sales, icon: ICONS.sales, show: true },
+          { group: c.navGroups.catalog, id: "products", label: c.nav.products, icon: ICONS.box, active: true, show: true },
+          { group: c.navGroups.catalog, id: "inventory", label: c.nav.inventory, icon: ICONS.layers, show: true },
+          { group: c.navGroups.catalog, id: "reports", label: c.nav.reports, icon: ICONS.chart, show: true },
+          { group: c.navGroups.system, id: "accounting", label: c.nav.accounting, icon: ICONS.ledger, show: canSystem },
+          { group: c.navGroups.system, id: "settings", label: c.nav.settings, icon: ICONS.settings, show: canSystem },
+        ].filter((n) => n.show);
+
+        let lastGroup = "";
+        const navHtml = navItems
+          .map((n) => {
+            const gHtml = n.group !== lastGroup ? `<div class="pl-nav__group-label">${esc(n.group)}</div>` : "";
+            lastGroup = n.group;
+            return `${gHtml}<a href="#nav-${esc(n.id)}" class="pl-nav__item ${n.active ? "is-active" : ""}" ${n.active ? 'aria-current="page"' : ""}>${n.icon}<span>${esc(n.label)}</span></a>`;
+          })
+          .join("");
+
+        function priceOf(p) {
+          return scope === "store" ? p.storeView.effectivePrice : p.defaultPrice;
+        }
+
+        function localizedTax(code) {
+          return (c.tax && c.tax[code]) || code;
+        }
+
+        function localizedTracking(code) {
+          return (c.tracking && c.tracking[code]) || code;
+        }
+
+        function statusCell(p) {
+          if (p.forceUnknown) {
+            return `<span class="pl-badge pl-badge--unknown">${esc(c.status.unknown)}</span>`;
+          }
+          if (scope !== "store") {
+            const stKind = p.status === "active" ? "success" : p.status === "retired" ? "danger" : "neutral";
+            return renderBadge(stKind, c.status[p.status]);
+          }
+          let primaryPill = "";
+          if (p.status === "retired") {
+            primaryPill = renderBadge("danger", c.status.retired);
+          } else if (p.status === "inactive") {
+            primaryPill = renderBadge("neutral", c.status.inactive);
+          } else if (p.storeView.effectiveActive) {
+            primaryPill = renderBadge("success", c.avail.yes);
+          } else {
+            primaryPill = renderBadge("warning", c.avail.no);
+          }
+          const overrideNote = p.storeView.hasOverride ? `<span class="pl-override-note">${esc(c.avail.override)}</span>` : "";
+          return `<div>${primaryPill}${overrideNote}</div>`;
+        }
+
+        let mainContent = "";
+        if (uiState === "no-access") {
+          mainContent = `
+            <section class="pl-work-surface">
+              <div class="pl-state-box">
+                <h2>${esc(c.states.noAccessTitle)}</h2>
+                <p>${esc(c.states.noAccessBody)}</p>
+                ${layerTag("shipped", c.layerTags.shipped)}
+              </div>
+            </section>`;
+        } else if (uiState === "error") {
+          mainContent = `
+            <section class="pl-work-surface">
+              <div class="pl-banner pl-banner--danger" role="alert">
+                <div class="pl-banner__title">${esc(c.states.errorTitle)} ${layerTag("shipped", c.layerTags.shipped)}</div>
+                <p style="margin:0">${esc(c.states.errorBody)}</p>
+                <div class="pl-banner__ref">${esc(c.refLabel)} <bdi dir="ltr">req_019391f4_500e</bdi></div>
+                <div><button type="button" class="pl-btn pl-btn--secondary" data-reset-ready="1">${esc(c.states.retry)}</button></div>
+              </div>
+            </section>`;
+        } else if (uiState === "stale") {
+          mainContent = `
+            <section class="pl-work-surface">
+              <div class="pl-banner pl-banner--warning" role="status">
+                <div class="pl-banner__title">${esc(locale === "ar" ? F.store.ar : F.store.en)} ${layerTag("shipped", c.layerTags.shipped)}</div>
+                <p style="margin:0">${esc(c.states.staleBanner)}</p>
+              </div>
+            </section>`;
+        } else {
+          const idQ = `${ns}_cf_q`;
+          const idStatus = `${ns}_cf_status`;
+          const idCat = `${ns}_cf_cat`;
+          const idBrand = `${ns}_cf_brand`;
+          const extraFilterHtml = `
+            <div class="pl-field">
+              <label class="pl-field__label" for="${idCat}">${esc(c.filterCategoryLabel)}</label>
+              <select id="${idCat}" class="pl-select" data-filter-input="categoryId">
+                <option value="">${esc(c.allCategories)}</option>
+                ${F.categories.map((cat) => `<option value="${esc(cat.id)}" ${draftFilters.categoryId === cat.id ? "selected" : ""}>${esc(locale === "ar" ? cat.ar : cat.en)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="pl-field">
+              <label class="pl-field__label" for="${idBrand}">${esc(c.filterBrandLabel)}</label>
+              <select id="${idBrand}" class="pl-select" data-filter-input="brandId">
+                <option value="">${esc(c.allBrands)}</option>
+                ${F.brands.map((br) => `<option value="${esc(br.id)}" ${draftFilters.brandId === br.id ? "selected" : ""}>${esc(br.name)}</option>`).join("")}
+              </select>
+            </div>`;
+
+          const activeChips = [];
+          const activeSummaryParts = [];
+          if (appliedFilters.q.trim()) {
+            const val = appliedFilters.q.trim();
+            activeChips.push(`<span class="pl-chip">${esc(c.filterChipQuery)}: <bdi dir="auto">${esc(val)}</bdi> <button type="button" class="pl-chip__remove" data-clear-chip="q" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipQuery))}">×</button></span>`);
+            activeSummaryParts.push(`${esc(c.filterChipQuery)}: <bdi dir="auto">${esc(val)}</bdi>`);
+          }
+          if (appliedFilters.status !== "any") {
+            const val = c.status[appliedFilters.status];
+            activeChips.push(`<span class="pl-chip">${esc(c.filterChipStatus)}: ${esc(val)} <button type="button" class="pl-chip__remove" data-clear-chip="status" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipStatus))}">×</button></span>`);
+            activeSummaryParts.push(`${esc(c.filterChipStatus)}: ${esc(val)}`);
+          }
+          if (appliedFilters.categoryId) {
+            const cat = F.categories.find((x) => x.id === appliedFilters.categoryId);
+            if (cat) {
+              const val = locale === "ar" ? cat.ar : cat.en;
+              activeChips.push(`<span class="pl-chip">${esc(c.filterChipCategory)}: ${esc(val)} <button type="button" class="pl-chip__remove" data-clear-chip="categoryId" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipCategory))}">×</button></span>`);
+              activeSummaryParts.push(`${esc(c.filterChipCategory)}: ${esc(val)}`);
+            }
+          }
+          if (appliedFilters.brandId) {
+            const br = F.brands.find((x) => x.id === appliedFilters.brandId);
+            if (br) {
+              activeChips.push(`<span class="pl-chip">${esc(c.filterChipBrand)}: <bdi dir="ltr">${esc(br.name)}</bdi> <button type="button" class="pl-chip__remove" data-clear-chip="brandId" aria-label="${esc(c.removeChipTemplate.replace("{label}", c.filterChipBrand))}">×</button></span>`);
+              activeSummaryParts.push(`${esc(c.filterChipBrand)}: <bdi dir="ltr">${esc(br.name)}</bdi>`);
+            }
+          }
+
+          const hasAppliedFilters = activeChips.length > 0;
+          const loadedLabel = c.loadedCountTemplate.replace("{n}", String(visibleItems.length));
+
+          const filterBarHtml = `
+            <div class="pl-filter-bar">
+              <div class="pl-filter-row">
+                <div class="pl-field pl-field--grow">
+                  <label class="pl-field__label" for="${idQ}">${esc(c.filterQueryLabel)}</label>
+                  <input id="${idQ}" type="text" class="pl-input" dir="auto" data-filter-input="q" value="${esc(draftFilters.q)}" placeholder="${esc(c.filterQueryPlaceholder)}" />
+                </div>
+                <div class="pl-field">
+                  <label class="pl-field__label" for="${idStatus}">${esc(c.filterStatusLabel)}</label>
+                  <select id="${idStatus}" class="pl-select" data-filter-input="status">
+                    <option value="any" ${draftFilters.status === "any" ? "selected" : ""}>${esc(c.anyStatus)}</option>
+                    <option value="active" ${draftFilters.status === "active" ? "selected" : ""}>${esc(c.status.active)}</option>
+                    <option value="inactive" ${draftFilters.status === "inactive" ? "selected" : ""}>${esc(c.status.inactive)}</option>
+                    <option value="retired" ${draftFilters.status === "retired" ? "selected" : ""}>${esc(c.status.retired)}</option>
+                  </select>
+                </div>
+                ${!isOverlayViewport ? extraFilterHtml : ""}
+                <button type="button" class="pl-btn pl-btn--secondary" data-apply-filters="1">${esc(c.applyBtn)}</button>
+                ${isOverlayViewport ? `<button type="button" class="pl-btn pl-btn--ghost" data-toggle-extra-filters="1" aria-expanded="${extraFiltersOpen}">${esc(extraFiltersOpen ? c.extraFiltersHide : c.extraFilters)}</button>` : ""}
+                ${hasAppliedFilters ? `<button type="button" class="pl-btn pl-btn--ghost" data-clear-filters="1">${esc(c.clearBtn)}</button>` : ""}
+              </div>
+              ${isOverlayViewport && extraFiltersOpen ? `<div class="pl-extra-filters">${extraFilterHtml}</div>` : ""}
+              ${uiState === "partial" ? `<div class="pl-banner pl-banner--info" role="status">${esc(c.states.partialLookupNote)}</div>` : ""}
+              ${uiState !== "empty" && uiState !== "loading" ? `
+                <div class="pl-chips-row">
+                  <div class="pl-chips">
+                    <span class="pl-chip">${esc(c.scopeLabel)}: <bdi dir="auto">${esc(storeName)}</bdi></span>
+                    ${activeChips.join("")}
+                    ${layerTag("shipped", c.layerTags.shipped)}
+                  </div>
+                  <span class="pl-loaded-count" style="font-size:0.8125rem;color:var(--pl-muted)">${esc(loadedLabel)} · ${esc(c.serverOrderNote)}</span>
+                </div>` : ""}
+            </div>`;
+
+          let bodyHtml = "";
+          if (uiState === "loading") {
+            bodyHtml = `<div aria-busy="true" aria-label="${esc(c.states.loading)}">
+              ${[1, 2, 3, 4].map(() => `<div class="pl-skel-row"><div class="pl-skel-bar"></div><div class="pl-skel-bar"></div>${width !== "390" ? '<div class="pl-skel-bar"></div><div class="pl-skel-bar"></div><div class="pl-skel-bar"></div>' : ""}</div>`).join("")}
+              <div class="pl-pager"><span>${esc(c.states.loading)}</span></div>
+            </div>`;
+          } else if (uiState === "empty") {
+            bodyHtml = `<div class="pl-state-box"><h2>${esc(c.states.emptyTitle)}</h2><p>${esc(c.states.emptyBody)}</p>${canImport ? `<button type="button" class="pl-btn pl-btn--primary">${esc(c.importBtn)}</button>` : ""}</div>`;
+          } else if (uiState === "filtered-empty" || visibleItems.length === 0) {
+            const summaryLine = activeSummaryParts.length
+              ? `<p><strong>${esc(c.states.filteredEmptySummaryPrefix)}</strong> ${activeSummaryParts.join(" · ")}</p>`
+              : "";
+            bodyHtml = `<div class="pl-state-box"><h2>${esc(c.states.filteredEmptyTitle)}</h2>${summaryLine}<p>${esc(c.states.filteredEmptyBody)}</p><button type="button" class="pl-btn pl-btn--secondary" data-clear-filters="1">${esc(c.clearBtn)}</button></div>`;
+          } else {
+            const rowsHtml = width === "390"
+              ? `<div class="pl-compact-list">${visibleItems.map((p) => {
+                  const isSel = showInspector && p.productId === effectiveSelected.productId;
+                  const pName = locale === "ar" ? p.nameAr : p.nameEn;
+                  return `<article class="pl-compact-row ${isSel ? "is-selected" : ""}">
+                    <div class="pl-compact-row__top">
+                      <div class="pl-item-cell">
+                        <span class="pl-thumb ${p.thumbClass}" aria-hidden="true">${thumbs ? ICONS.packConcept : esc(p.monogram)}</span>
+                        <div class="pl-item-meta">
+                          <a href="#detail-${esc(p.primarySku)}" class="pl-item-link">${esc(pName)}</a>
+                          <span class="pl-subcode"><bdi dir="ltr">${esc(p.primarySku)}</bdi> · <bdi dir="ltr">${esc(p.primaryBarcode)}</bdi></span>
+                        </div>
+                      </div>
+                      <span class="num-ltr pl-compact-price">${esc(priceOf(p))} EGP</span>
+                    </div>
+                    <div class="pl-compact-row__meta">
+                      ${statusCell(p)}
+                      <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}">${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
+                    </div>
+                  </article>`;
+                }).join("")}</div>`
+              : `<div class="pl-table-wrap"><table class="pl-table">
+                  <thead>
+                    <tr>
+                      <th>${esc(c.colItem)} ${layerTag("proposed", c.layerTags.proposed)}</th>
+                      ${width !== "1024" ? `<th>${esc(c.colCatBrand)}</th>` : ""}
+                      <th class="is-num">${esc(scope === "store" ? c.colPriceStore : c.colPriceTenant)}</th>
+                      <th>${esc(c.colStatus)}</th>
+                      <th>${esc(c.colAction)}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${visibleItems.map((p) => {
+                      const isSel = showInspector && p.productId === effectiveSelected.productId;
+                      const pName = locale === "ar" ? p.nameAr : p.nameEn;
+                      const catName = locale === "ar" ? p.categoryAr : p.categoryEn;
+                      return `<tr class="${isSel ? "is-selected" : ""}">
+                        <td>
+                          <div class="pl-item-cell">
+                            <span class="pl-thumb ${p.thumbClass}" aria-hidden="true">${thumbs ? ICONS.packConcept : esc(p.monogram)}</span>
+                            <div class="pl-item-meta">
+                              <a href="#detail-${esc(p.primarySku)}" class="pl-item-link">${esc(pName)}</a>
+                              <span class="pl-subcode"><bdi dir="ltr">${esc(p.primarySku)}</bdi> · <bdi dir="ltr">${esc(p.primaryBarcode)}</bdi></span>
+                              ${width === "1024" ? `<span class="pl-subbrand">${esc(catName)} · <bdi dir="ltr">${esc(p.brandName)}</bdi></span>` : ""}
+                            </div>
+                          </div>
+                        </td>
+                        ${width !== "1024" ? `<td><div>${esc(catName)}</div><span class="pl-subbrand"><bdi dir="ltr">${esc(p.brandName)}</bdi></span></td>` : ""}
+                        <td class="is-num"><bdi dir="ltr">${esc(priceOf(p))} EGP</bdi></td>
+                        <td>${statusCell(p)}</td>
+                        <td>
+                          <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}">${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
+                        </td>
+                      </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table></div>`;
+
+            const pagerHtml = uiState === "partial"
+              ? `<div class="pl-pager">
+                  <div class="pl-banner pl-banner--danger" style="width:100%" role="alert">
+                    <div class="pl-banner__title">${esc(c.states.partialBanner)}</div>
+                    <div><button type="button" class="pl-btn pl-btn--secondary">${esc(c.states.retryMore)}</button></div>
+                  </div>
+                </div>`
+              : `<div class="pl-pager">
+                  <span style="font-size:0.8125rem;color:var(--pl-muted)">${esc(loadedLabel)} ${layerTag("shipped", c.layerTags.shipped)}</span>
+                  <button type="button" class="pl-btn pl-btn--secondary">${esc(c.loadMore)}</button>
+                </div>`;
+
+            bodyHtml = rowsHtml + pagerHtml;
+          }
+
+          let inspectorHtml = "";
+          if (showInspector) {
+            const targetItem = effectiveSelected;
+            const tName = locale === "ar" ? targetItem.nameAr : targetItem.nameEn;
+            const inspectorRoleAttrs = isOverlayActive ? 'role="dialog" aria-modal="true"' : "";
+
+            if (isOverrideMode) {
+              if (!canOverride || scope !== "store") {
+                inspectorHtml = `
+                  <aside class="pl-inspector" tabindex="-1" ${inspectorRoleAttrs} aria-label="${esc(c.overrideHeading)}">
+                    <div class="pl-inspector__head">
+                      <h2 class="pl-inspector__title">${esc(c.overrideHeading)}</h2>
+                      <button type="button" class="pl-icon-btn" data-close-inspector="1" aria-label="${esc(c.closeInspector)}">×</button>
+                    </div>
+                    <div class="pl-banner pl-banner--info" role="status">${esc(c.overrideScopeGuard)}</div>
+                  </aside>`;
+              } else {
+                const taxSelectId = `${ns}_ov_tax`;
+                const ovBusy = uiState === "busy";
+                const ovConflict = uiState === "conflict";
+                inspectorHtml = `
+                  <aside class="pl-inspector" tabindex="-1" ${inspectorRoleAttrs} aria-label="${esc(c.overrideHeading)}" data-override-sku="${esc(targetItem.primarySku)}">
+                    <div class="pl-inspector__head">
+                      <div>
+                        <h2 class="pl-inspector__title">${esc(c.overrideHeading)}</h2>
+                        <div class="pl-layer-strip" style="margin-block-start:4px">${layerTag("shipped", c.layerTags.shipped)}</div>
+                        <div style="font-size:0.8125rem;color:var(--pl-muted);margin-block-start:4px"><bdi dir="auto">${esc(tName)}</bdi> (<bdi dir="ltr">${esc(targetItem.primarySku)}</bdi>) · <bdi dir="auto">${esc(storeName)}</bdi></div>
+                      </div>
+                      <button type="button" class="pl-icon-btn" data-close-inspector="1" ${ovBusy ? "disabled" : ""} aria-label="${esc(c.closeInspector)}">×</button>
+                    </div>
+                    ${ovConflict ? `
+                      <div class="pl-banner pl-banner--warning" role="alert">
+                        <div class="pl-banner__title">${esc(c.conflictTitle)}</div>
+                        <p style="margin:0;font-size:0.8125rem">${esc(c.conflictBody)}</p>
+                        <div class="pl-banner__ref">${esc(c.refLabel)} <bdi dir="ltr">req_019391f4_9c2a</bdi></div>
+                        <div><button type="button" class="pl-btn pl-btn--secondary" data-reload-override="1">${esc(c.reloadDataBtn)}</button></div>
+                      </div>` : ""}
+                    <p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.overrideTenantHintPrefix)} <strong>${esc(c.status[targetItem.status])}</strong></p>
+                    <div class="pl-radio-list" role="radiogroup" aria-label="${esc(c.overrideHeading)}">
+                      ${c.overrideOptions.map((opt) => {
+                        const checked = overrideDraft.availability === opt.val;
+                        return `<label class="pl-radio-card ${checked ? "is-checked" : ""}">
+                          <input type="radio" name="${ns}_ov_${esc(locale)}" value="${esc(opt.val)}" data-ov-radio="${esc(opt.val)}" ${checked ? "checked" : ""} ${ovBusy ? "disabled" : ""} />
+                          <span>
+                            <strong style="display:block;font-size:0.875rem">${esc(opt.title)}</strong>
+                            <span style="font-size:0.8125rem;color:var(--pl-muted)">${esc(opt.desc)}</span>
+                          </span>
+                        </label>`;
+                      }).join("")}
+                    </div>
+                    ${canEditCatalog ? `
+                      <div class="pl-field">
+                        <label class="pl-field__label" for="${taxSelectId}">${esc(c.overrideTaxLabel)}</label>
+                        <select id="${taxSelectId}" class="pl-select" data-ov-tax="1" ${ovBusy ? "disabled" : ""}>
+                          <option value="" ${overrideDraft.taxCategory === "" ? "selected" : ""}>${esc(c.taxOptionFollowTenant)} (${esc(localizedTax(targetItem.taxCategory))})</option>
+                          <option value="standard" ${overrideDraft.taxCategory === "standard" ? "selected" : ""}>${esc(localizedTax("standard"))}</option>
+                          <option value="zero_rated" ${overrideDraft.taxCategory === "zero_rated" ? "selected" : ""}>${esc(localizedTax("zero_rated"))}</option>
+                          <option value="exempt" ${overrideDraft.taxCategory === "exempt" ? "selected" : ""}>${esc(localizedTax("exempt"))}</option>
+                        </select>
+                        <span style="font-size:0.8125rem;color:var(--pl-muted)">${esc(c.overrideTaxHint)} ${esc(localizedTax(targetItem.taxCategory))}</span>
+                      </div>` : `
+                      <p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.taxReadOnlyStaff)} <strong>${esc(localizedTax(targetItem.taxCategory))}</strong></p>`}
+                    <p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.overridePriceLock)}</p>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                      <button type="button" class="pl-btn ${ovConflict ? "pl-btn--secondary" : "pl-btn--primary"}" ${ovBusy ? 'disabled aria-busy="true"' : ""}>${esc(ovBusy ? c.savingBusyBtn : c.saveOverrideBtn)}</button>
+                      <button type="button" class="pl-btn pl-btn--ghost" data-cancel-override="1" ${ovBusy ? "disabled" : ""}>${esc(c.cancelBtn)}</button>
+                    </div>
+                    ${targetItem.storeView.hasOverride && !ovConflict && (canEditCatalog || (canOverride && !overrideDraft.taxCategory)) ? `
+                      <div class="pl-retire-zone">
+                        ${!retireConfirming ? `
+                          <button type="button" class="pl-btn pl-btn--secondary" data-retire-start="1" ${ovBusy ? "disabled" : ""}>${esc(c.overrideRetireBtn)}</button>
+                        ` : `
+                          <div class="pl-retire-confirm-box" role="alert">
+                            <span style="font-size:0.8125rem;font-weight:600">${esc(c.overrideRetireConfirm)}</span>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                              <button type="button" class="pl-btn pl-btn--secondary" data-retire-cancel="1">${esc(c.cancelBtn)}</button>
+                              <button type="button" class="pl-btn pl-btn--danger" data-retire-confirm="1">${esc(c.overrideRetireConfirmYes)}</button>
+                            </div>
+                          </div>
+                        `}
+                      </div>` : ""}
+                  </aside>`;
+              }
+            } else {
+              const isRetired = targetItem.status === "retired";
+              inspectorHtml = `
+                <aside class="pl-inspector" tabindex="-1" ${inspectorRoleAttrs} aria-label="${esc(c.inspectorTitle)}">
+                  <div class="pl-inspector__head">
+                    <div>
+                      <h2 class="pl-inspector__title">${esc(c.inspectorTitle)}</h2>
+                      <div class="pl-layer-strip" style="margin-block-start:4px">${layerTag("proposed", c.layerTags.proposed)}</div>
+                      <div class="pl-subcode" style="margin-block-start:4px"><bdi dir="ltr">${esc(targetItem.primarySku)}</bdi> · <bdi dir="ltr">${esc(targetItem.primaryBarcode)}</bdi></div>
+                    </div>
+                    <button type="button" class="pl-icon-btn" data-close-inspector="1" aria-label="${esc(c.closeInspector)}">×</button>
+                  </div>
+                  <div class="pl-inspector__identity">
+                    <span class="pl-thumb ${targetItem.thumbClass}" style="width:44px;height:44px;font-size:1rem" aria-hidden="true">${thumbs ? ICONS.packConcept : esc(targetItem.monogram)}</span>
+                    <div style="min-width:0">
+                      <strong style="display:block">${esc(tName)}</strong>
+                      <div style="margin-block-start:4px">${statusCell(targetItem)}</div>
+                      ${thumbs ? `<div class="pl-layer-strip" style="margin-block-start:4px">${layerTag("unverified", c.layerTags.unverified)}</div>` : ""}
+                    </div>
+                  </div>
+                  <div class="pl-kv-group-title">${esc(c.groupPricing)}</div>
+                  <div class="pl-price-strip">
+                    ${scope === "store" ? `
+                      <div class="pl-price-cell">
+                        <span class="pl-price-cell__label">${esc(c.storePriceLabel)}</span>
+                        <span class="pl-price-cell__val num-ltr">${esc(targetItem.storeView.effectivePrice)} EGP</span>
+                      </div>` : ""}
+                    <div class="pl-price-cell">
+                      <span class="pl-price-cell__label">${esc(c.basePriceLabel)}</span>
+                      <span class="pl-price-cell__val num-ltr">${esc(targetItem.defaultPrice)} EGP</span>
+                    </div>
+                  </div>
+                  <dl class="pl-kv-list">
+                    <div class="pl-kv-row"><dt>${esc(c.scopeLabel)}</dt><dd>${esc(storeName)}</dd></div>
+                  </dl>
+                  <div class="pl-kv-group-title">${esc(c.groupDetails)}</div>
+                  <dl class="pl-kv-list">
+                    <div class="pl-kv-row"><dt>${esc(c.colCategory)}</dt><dd>${esc(locale === "ar" ? targetItem.categoryAr : targetItem.categoryEn)}</dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.colBrand)}</dt><dd><bdi dir="ltr">${esc(targetItem.brandName)}</bdi></dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.taxLabel)}</dt><dd>${esc(localizedTax(targetItem.taxCategory))}</dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.trackingLabel)}</dt><dd>${esc(localizedTracking(targetItem.trackingMode))}</dd></div>
+                    <div class="pl-kv-row"><dt>${esc(c.updatedLabel)}</dt><dd style="font-variant-numeric:tabular-nums"><bdi dir="${locale === "ar" ? "rtl" : "ltr"}">${esc(locale === "ar" ? targetItem.updatedAtAr : targetItem.updatedAtEn)}</bdi></dd></div>
+                  </dl>
+                  ${isRetired ? `<div class="pl-banner pl-banner--info">${esc(c.retiredLockedNote)}</div>` : ""}
+                  ${role === "store_staff" && !isRetired ? `<p style="margin:0;font-size:0.8125rem;color:var(--pl-muted)">${esc(c.staffReadOnlyNote)}</p>` : ""}
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    ${canEditCatalog && !isRetired ? `<button type="button" class="pl-btn pl-btn--primary">${esc(c.editProductBtn)}</button>` : ""}
+                    ${canOverride && scope === "store" && !isRetired ? `<button type="button" class="pl-btn ${canEditCatalog ? "pl-btn--secondary" : "pl-btn--primary"}" data-open-override="1">${esc(c.overrideBtn)}</button>` : ""}
+                    <div class="pl-inline-links">
+                      <a href="#detail-${esc(targetItem.primarySku)}" class="pl-text-link">${esc(c.fullDetailBtn)}</a>
+                      <a href="#inventory-${esc(targetItem.primarySku)}" class="pl-text-link">${esc(c.viewStockBtn)}</a>
+                    </div>
+                  </div>
+                </aside>`;
+            }
+          }
+
+          mainContent = `
+            <div class="pl-split ${showInspector ? "" : "is-no-inspector"}">
+              <section class="pl-work-surface" aria-label="${esc(c.title)}">
+                ${filterBarHtml}
+                ${bodyHtml}
+              </section>
+              ${inspectorHtml}
+            </div>`;
+        }
+
+        return `
+          <div class="pl-app ${isCompactNav ? "is-compact-nav" : ""} ${isOverlayActive ? "is-overlay-inspector" : ""}"
+               lang="${lang}" dir="${dir}" data-theme="${theme}" data-font-mode="${font}"
+               data-compact="${width}" data-width="${width}" data-reduced-motion="${reducedMotion ? "true" : "false"}">
+            <button type="button" class="pl-drawer-backdrop" aria-label="${esc(c.closeMenuAria)}"></button>
+            <button type="button" class="pl-inspector-backdrop" data-close-inspector="1" aria-label="${esc(c.closeInspector)}"></button>
+            <aside class="pl-sidebar" aria-label="${esc(c.navAria)}">
+              <div>
+                <div class="pl-brand">
+                  ${ICONS.tower}
+                  <div>
+                    <div class="pl-brand__name">Retail Tower</div>
+                    <div class="pl-brand__sub">${esc(c.brandSub)}</div>
+                  </div>
+                </div>
+                <div class="pl-layer-strip" style="margin-block:8px">${layerTag("proposed", c.layerTags.proposed)}</div>
+                <nav class="pl-nav" aria-label="${esc(c.navAria)}">${navHtml}</nav>
+              </div>
+              <div class="pl-sidebar__foot">
+                <strong>${esc(c.roles[role])}</strong>
+                <span><bdi dir="auto">${esc(tenantName)}</bdi></span>
+                ${layerTag("shipped", c.layerTags.shipped)}
+              </div>
+              <div class="pl-sidebar__botanical">${ICONS.leaf}</div>
+            </aside>
+            <div class="pl-main-wrap">
+              <header class="pl-topbar">
+                <div class="pl-topbar__start">
+                  <button type="button" class="pl-icon-btn pl-menu-toggle" aria-expanded="false" aria-label="${esc(c.menuAria)}"><span aria-hidden="true">☰</span></button>
+                  <div class="pl-scope-group" role="group" aria-label="${esc(c.scopeLabel)}">
+                    <button type="button" class="pl-scope-chip pl-scope-chip--tenant"><bdi dir="auto">${esc(tenantName)}</bdi></button>
+                    <span class="pl-scope-sep" aria-hidden="true">›</span>
+                    <button type="button" class="pl-scope-chip"><bdi dir="auto">${esc(storeName)}</bdi> <span aria-hidden="true">▾</span></button>
+                  </div>
+                </div>
+                <div class="pl-topbar__end">
+                  ${!listBlocksInspector && !showInspector ? `<button type="button" class="pl-topbar-btn pl-topbar-btn--inspector" data-open-inspector="1">${esc(c.inspectorToggleShow)}</button>` : ""}
+                  <button type="button" class="pl-search-btn">
+                    <span>${esc(c.searchPlaceholder)}</span>
+                    <kbd class="pl-kbd"><bdi dir="ltr">Ctrl+K</bdi></kbd>
+                  </button>
+                  <button type="button" class="pl-topbar-btn" data-app-toggle="theme">${esc(theme === "dark" ? c.themeBtnLight : c.themeBtnDark)}</button>
+                  <button type="button" class="pl-topbar-btn" data-app-toggle="locale">${esc(c.localeBtn)}</button>
+                </div>
+              </header>
+              <main class="pl-workspace">
+                <section class="pl-hero">
+                  <div class="pl-hero__copy">
+                    <div class="pl-breadcrumb">${esc(c.breadcrumb)}</div>
+                    <h1 class="pl-hero__title">${esc(c.title)}</h1>
+                    <p class="pl-hero__sub">${esc(c.subtitleTenant)}<bdi dir="auto">${esc(tenantName)}</bdi></p>
+                    <div class="pl-layer-strip">
+                      ${layerTag("proposed", c.layerTags.proposed)}
+                      ${font !== "dubai" ? layerTag("unverified", c.layerTags.unverified) : ""}
+                    </div>
+                  </div>
+                  <div class="pl-hero__actions">
+                    ${canImport ? `<button type="button" class="pl-btn pl-btn--secondary">${esc(c.importBtn)}</button>` : ""}
+                  </div>
+                  <div class="pl-hero__botanical">${ICONS.leaf}</div>
+                </section>
+                ${scope === "store" ? `<p class="pl-store-note"><span>${esc(c.storeNotePrefix)}<bdi dir="auto">${esc(storeName)}</bdi>.</span> ${layerTag("shipped", c.layerTags.shipped)}</p>` : ""}
+                ${mainContent}
+              </main>
+            </div>
+          </div>`;
+      }
+
+      function syncControlBar() {
+        ["locale", "theme", "width"].forEach((ctl) => {
+          document.querySelectorAll(`[data-ctl="${ctl}"]`).forEach((b) => {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-val") === state[ctl]));
+          });
+        });
+        document.getElementById("ctl-state").value = state.uiState;
+        document.getElementById("ctl-role").value = state.role;
+        document.getElementById("ctl-scope").value = state.scope;
+        document.getElementById("ctl-font").value = state.font;
+        const layersBtn = document.getElementById("ctl-layers");
+        layersBtn.setAttribute("aria-pressed", String(state.layers));
+        layersBtn.textContent = state.layers ? "Layer Tags: ON" : "Layer Tags: OFF";
+        const matrixBtn = document.getElementById("ctl-matrix");
+        matrixBtn.setAttribute("aria-pressed", String(state.matrix));
+      }
+
+      function render(focusSelector) {
+        syncControlBar();
+        const frame = document.getElementById("viewport-frame");
+        const matrix = document.getElementById("lab-matrix");
+        if (state.matrix) {
+          frame.hidden = true;
+          matrix.hidden = false;
+          const quads = [
+            { id: "q1", locale: "ar", theme: "light", label: "AR RTL · Light (1280)" },
+            { id: "q2", locale: "ar", theme: "dark", label: "AR RTL · Dark (1280)" },
+            { id: "q3", locale: "en", theme: "light", label: "EN LTR · Light (1280)" },
+            { id: "q4", locale: "en", theme: "dark", label: "EN LTR · Dark (1280)" },
+          ];
+          matrix.innerHTML = quads
+            .map((q) => `
+              <div class="lab-matrix-card">
+                <div class="lab-matrix-card__head"><strong>${esc(q.label)}</strong><span>Same 5-item fixture · ${esc(state.role)} · ${esc(state.uiState)}</span></div>
+                <div class="viewport-frame" data-width="1280">${renderAppInstance({ ...state, locale: q.locale, theme: q.theme, width: "1280" }, q.id)}</div>
+              </div>`)
+            .join("");
+        } else {
+          matrix.hidden = true;
+          frame.hidden = false;
+          frame.setAttribute("data-width", state.width);
+          frame.innerHTML = renderAppInstance(state, "single");
+        }
+        wireInnerEvents();
+        if (focusSelector) {
+          const el = document.querySelector(focusSelector);
+          if (el) el.focus();
+        }
+      }
+
+      function clearAllFilters(nextUiState) {
+        state.draftFilters = { q: "", status: "any", categoryId: "", brandId: "" };
+        state.appliedFilters = { q: "", status: "any", categoryId: "", brandId: "" };
+        if (nextUiState) state.uiState = nextUiState;
+      }
+
+      function wireInnerEvents() {
+        document.querySelectorAll("[data-select-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-select-id");
+            state.selectedId = id;
+            state.inspectorOpen = true;
+            if (state.uiState === "override" || state.uiState === "conflict" || state.uiState === "busy" || state.uiState === "disabled") {
+              state.uiState = "ready";
+            }
+            render(state.width === "390" ? ".pl-inspector" : `[data-select-id="${id}"]`);
+          });
+        });
+
+        document.querySelectorAll("[data-close-inspector]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (state.uiState === "override" || state.uiState === "conflict") {
+              state.uiState = "ready";
+              state.retireConfirming = false;
+            }
+            state.inspectorOpen = false;
+            render('[data-open-inspector="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-open-inspector]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.inspectorOpen = true;
+            render(state.width === "390" ? ".pl-inspector" : '[data-close-inspector="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-open-override]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const cur = F.products.find((p) => p.productId === state.selectedId) || F.products[0];
+            const target = cur.status === "retired" ? F.products[1] : cur;
+            state.selectedId = target.productId;
+            state.inspectorOpen = true;
+            syncOverrideDraft(target, false);
+            state.uiState = "override";
+            render(".pl-inspector");
+          });
+        });
+
+        document.querySelectorAll("[data-cancel-override]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.uiState = "ready";
+            state.retireConfirming = false;
+            render('[data-open-override="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-reload-override]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const target = F.products.find((p) => p.productId === state.selectedId) || F.products[1];
+            syncOverrideDraft(target, false);
+            state.uiState = "override";
+            render(".pl-inspector");
+          });
+        });
+
+        document.querySelectorAll("[data-ov-radio]").forEach((inp) => {
+          inp.addEventListener("change", (e) => {
+            state.overrideDraft.availability = e.target.value;
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-ov-tax]").forEach((sel) => {
+          sel.addEventListener("change", (e) => {
+            state.overrideDraft.taxCategory = e.target.value;
+            render('[data-ov-tax="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-retire-start]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.retireConfirming = true;
+            render('[data-retire-cancel="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-retire-cancel]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.retireConfirming = false;
+            render('[data-retire-start="1"]');
+          });
+        });
+
+        document.querySelectorAll("[data-retire-confirm]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.retireConfirming = false;
+            state.uiState = "ready";
+            render(".pl-inspector");
+          });
+        });
+
+        document.querySelectorAll("[data-filter-input]").forEach((inp) => {
+          const key = inp.getAttribute("data-filter-input");
+          inp.addEventListener("input", (e) => { state.draftFilters[key] = e.target.value; });
+          inp.addEventListener("change", (e) => { state.draftFilters[key] = e.target.value; });
+        });
+
+        document.querySelectorAll("[data-apply-filters]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.appliedFilters = { ...state.draftFilters };
+            if (state.uiState === "filtered-empty") state.uiState = "ready";
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-clear-filters]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            clearAllFilters(state.uiState === "filtered-empty" ? "ready" : null);
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-clear-chip]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const key = btn.getAttribute("data-clear-chip");
+            const emptyVal = key === "status" ? "any" : "";
+            state.draftFilters[key] = emptyVal;
+            state.appliedFilters[key] = emptyVal;
+            if (state.uiState === "filtered-empty") state.uiState = "ready";
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-toggle-extra-filters]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.extraFiltersOpen = !state.extraFiltersOpen;
+            render("[data-toggle-extra-filters]");
+          });
+        });
+
+        document.querySelectorAll("[data-reset-ready]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            clearAllFilters("ready");
+            state.inspectorOpen = state.width !== "390";
+            render();
+          });
+        });
+
+        document.querySelectorAll("[data-app-toggle]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const kind = btn.getAttribute("data-app-toggle");
+            if (kind === "theme") state.theme = state.theme === "dark" ? "light" : "dark";
+            if (kind === "locale") {
+              state.locale = state.locale === "ar" ? "en" : "ar";
+              if (state.uiState === "filtered-empty" || state.appliedFilters.q === "أنسولين" || state.appliedFilters.q === "Insulin") {
+                const qVal = state.locale === "ar" ? "أنسولين" : "Insulin";
+                state.draftFilters.q = qVal;
+                state.appliedFilters.q = qVal;
+              }
+            }
+            render();
+          });
+        });
+
+        document.querySelectorAll(".pl-menu-toggle").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const app = btn.closest(".pl-app");
+            if (app) {
+              const open = app.classList.toggle("is-drawer-open");
+              btn.setAttribute("aria-expanded", String(open));
+            }
+          });
+        });
+
+        document.querySelectorAll(".pl-drawer-backdrop").forEach((bd) => {
+          bd.addEventListener("click", () => {
+            const app = bd.closest(".pl-app");
+            if (app) {
+              app.classList.remove("is-drawer-open");
+              const t = app.querySelector(".pl-menu-toggle");
+              if (t) {
+                t.setAttribute("aria-expanded", "false");
+                t.focus();
+              }
+            }
+          });
+        });
+      }
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          const navOpen = document.querySelector(".pl-app.is-drawer-open");
+          if (navOpen) {
+            navOpen.classList.remove("is-drawer-open");
+            const t = navOpen.querySelector(".pl-menu-toggle");
+            if (t) {
+              t.setAttribute("aria-expanded", "false");
+              t.focus();
+            }
+            return;
+          }
+          if (state.inspectorOpen && (state.width === "1024" || state.width === "768" || state.width === "390")) {
+            state.inspectorOpen = false;
+            if (state.uiState === "override" || state.uiState === "conflict") state.uiState = "ready";
+            render('[data-open-inspector="1"]');
+          }
+          return;
+        }
+        if (e.key === "Tab") {
+          const modalEl = document.querySelector(".pl-app.is-drawer-open .pl-sidebar")
+            || document.querySelector(".pl-app.is-overlay-inspector .pl-inspector[role='dialog']");
+          if (!modalEl) return;
+          const focusables = Array.from(modalEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+            .filter((el) => el.offsetParent !== null || modalEl.contains(el));
+          if (!focusables.length) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === modalEl)) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      });
+
+      function applyStateMode(val) {
+        state.uiState = val;
+        if (val === "filtered-empty") {
+          const qVal = state.locale === "ar" ? "أنسولين" : "Insulin";
+          state.draftFilters = { q: qVal, status: "active", categoryId: "", brandId: "" };
+          state.appliedFilters = { q: qVal, status: "active", categoryId: "", brandId: "" };
+        } else {
+          if (state.appliedFilters.q === "أنسولين" || state.appliedFilters.q === "Insulin") {
+            clearAllFilters();
+          }
+        }
+        if (val === "disabled") {
+          state.selectedId = F.products[4].productId;
+          state.inspectorOpen = true;
+        } else if (val === "override" || val === "conflict" || val === "busy") {
+          const cur = F.products.find((p) => p.productId === state.selectedId) || F.products[0];
+          const target = cur.status === "retired" ? F.products[1] : cur;
+          state.selectedId = target.productId;
+          state.inspectorOpen = true;
+          syncOverrideDraft(target, val === "conflict");
+        } else if (val === "ready") {
+          state.retireConfirming = false;
+          state.inspectorOpen = state.width !== "390";
+        }
+      }
+
+      const PRESETS = {
+        ar_light_1440: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[0].productId; state.inspectorOpen = true; },
+        ar_dark_1440: () => { state.locale = "ar"; state.theme = "dark"; state.width = "1440"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[0].productId; state.inspectorOpen = true; },
+        en_ltr_1440: () => { state.locale = "en"; state.theme = "light"; state.width = "1440"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[0].productId; state.inspectorOpen = true; },
+        split_1280: () => { state.locale = "ar"; state.theme = "light"; state.width = "1280"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[1].productId; state.inspectorOpen = true; },
+        mobile_sheet_390: () => { state.locale = "ar"; state.theme = "light"; state.width = "390"; state.matrix = false; clearAllFilters("ready"); state.selectedId = F.products[1].productId; state.inspectorOpen = true; },
+        store_override: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; state.scope = "store"; state.role = "owner"; clearAllFilters(); state.selectedId = F.products[2].productId; applyStateMode("override"); },
+        conflict_409: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; state.scope = "store"; state.role = "owner"; clearAllFilters(); state.selectedId = F.products[1].productId; applyStateMode("conflict"); },
+        filtered_empty: () => { state.locale = "ar"; state.theme = "light"; state.width = "1440"; state.matrix = false; applyStateMode("filtered-empty"); },
+        matrix: () => { state.matrix = true; clearAllFilters("ready"); state.inspectorOpen = true; },
+      };
+
+      document.querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const name = btn.getAttribute("data-preset");
+          if (PRESETS[name]) PRESETS[name]();
+          document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("is-active", b === btn));
+          render();
+        });
+      });
+
+      document.querySelectorAll("[data-ctl]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ctl = btn.getAttribute("data-ctl");
+          const val = btn.getAttribute("data-val");
+          state[ctl] = val;
+          if (ctl === "width" && state.uiState === "ready") {
+            state.inspectorOpen = val !== "390";
+          }
+          if (ctl === "locale" && state.uiState === "filtered-empty") {
+            applyStateMode("filtered-empty");
+          }
+          render();
+        });
+      });
+
+      document.getElementById("ctl-state").addEventListener("change", (e) => {
+        applyStateMode(e.target.value);
+        render();
+      });
+      document.getElementById("ctl-role").addEventListener("change", (e) => {
+        state.role = e.target.value;
+        render();
+      });
+      document.getElementById("ctl-scope").addEventListener("change", (e) => {
+        state.scope = e.target.value;
+        render();
+      });
+      document.getElementById("ctl-font").addEventListener("change", (e) => {
+        state.font = e.target.value;
+        render();
+      });
+      document.getElementById("ctl-layers").addEventListener("click", (e) => {
+        state.layers = !state.layers;
+        render();
+      });
+      document.getElementById("ctl-thumbs").addEventListener("click", (e) => {
+        state.thumbs = !state.thumbs;
+        e.currentTarget.setAttribute("aria-pressed", String(state.thumbs));
+        e.currentTarget.textContent = state.thumbs ? "CONCEPT Image Slot: ON" : "CONCEPT Image Slot: OFF";
+        render();
+      });
+      document.getElementById("ctl-motion").addEventListener("click", (e) => {
+        state.reducedMotion = !state.reducedMotion;
+        e.currentTarget.setAttribute("aria-pressed", String(state.reducedMotion));
+        render();
+      });
+      document.getElementById("ctl-matrix").addEventListener("click", (e) => {
+        state.matrix = !state.matrix;
+        render();
+      });
+
+
+      document.querySelectorAll(".lab-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const target = tab.getAttribute("data-tab");
+          document.querySelectorAll(".lab-tab").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+          ["visual", "delta", "matrix", "deps"].forEach((id) => {
+            document.getElementById("panel-" + id).hidden = id !== target;
+          });
+          document.getElementById("visual-controls").hidden = target !== "visual";
+          document.getElementById("visual-presets").hidden = target !== "visual";
+        });
+      });
+
+      document.getElementById("code-css-viewer").textContent = document.getElementById("embedded-products-baseline-css").textContent.trim();
+      document.getElementById("code-js-viewer").textContent = document.getElementById("embedded-products-fixtures-js").textContent.trim();
+
+      render();
+    })();
+  
+  </script>
+</body>
+</html>
