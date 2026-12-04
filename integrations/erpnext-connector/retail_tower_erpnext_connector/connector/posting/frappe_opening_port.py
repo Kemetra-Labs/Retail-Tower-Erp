@@ -51,8 +51,6 @@ _CLOSED_MARKERS = (
 	"not in any active fiscal year",
 	"fiscal year",
 )
-_DEFAULT_CUSTOMER_GROUP = "All Customer Groups"
-_DEFAULT_TERRITORY = "All Territories"
 _DEFAULT_SUPPLIER_GROUP = "All Supplier Groups"
 _PARTY = {
 	SALES_INVOICE: ("customer", "Customer", "rt_customer_ref"),
@@ -217,11 +215,21 @@ class FrappeOpeningPort:
 			"doctype": "Customer",
 			"customer_name": name,
 			"customer_type": "Company",
-			"customer_group": frappe.db.get_single_value("Selling Settings", "customer_group")
-			or _DEFAULT_CUSTOMER_GROUP,
-			"territory": frappe.db.get_single_value("Selling Settings", "territory") or _DEFAULT_TERRITORY,
+			"customer_group": self._leaf("Selling Settings", "customer_group", "Customer Group"),
+			"territory": self._leaf("Selling Settings", "territory", "Territory"),
 			"rt_customer_ref": party_ref,
 		}
+
+	def _leaf(self, settings: str, fieldname: str, tree: str) -> str:
+		"""The settings default when it is a leaf, else the first leaf of the tree: ERPNext refuses a Customer in a
+		group Customer Group or Territory (bench, RT-1703)."""
+		default = frappe.db.get_single_value(settings, fieldname)
+		if default and not int(frappe.db.get_value(tree, default, "is_group") or 0):
+			return default
+		leaf = frappe.db.get_value(tree, {"is_group": 0}, "name", order_by="name asc")
+		if not leaf:
+			raise OpeningRefused("invalid_shape", f"the site has no non-group {tree} for the Customer mirror")
+		return leaf
 
 	def _supplier_doc(self, party_ref: str, name: str) -> dict:
 		return {
