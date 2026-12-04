@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — ERP Provisioning Feed and Provisioner Credential API
-  version: "1.2.0-draft"
+  version: "1.3.0-draft"
   description: >
     Jira RT-1356 (Epic RT-1332; RT-1352 breakdown item PB-A). The contract
     between Backend-Core and the Connector's tenant provisioner: the feed the
@@ -48,7 +48,7 @@ info:
     and is created by Backend-Core. There is at most one active
     `tenant.provision` request per tenant, and a second unlock returns the same
     request. The kinds are `tenant.provision`, `store.provision` and
-    `credential.rotate`. `generation` increments only when an operator restarts
+    `credential.rotate`; version 1.3.0-draft reserves `tenant.vat.apply`. `generation` increments only when an operator restarts
     a request after compensation. `siteName` is derived by Backend-Core from the
     tenant id (never from the slug or business name); the provisioner verifies
     it and fails the request as `conflict` if a site with that name belongs to
@@ -346,6 +346,78 @@ info:
     Backend-Core creates no `credential.rotate` request, so the rotation branch
     of the credential call cannot be reached, and the "rotate now" operation is
     contract only. `tenant.provision` behaviour is unchanged.
+
+
+    **VAT switch (`vatRegistered`, `tenant.vat.apply`), version 1.3.0-draft.**
+    Jira RT-1694 (W10 I-9b); owner decision RT-1685 (comment 19678), plan
+    Confluence page 105807873, section 3 item 6. A tenant's "VAT registered"
+    switch is set by the owner in the Console (`tenant-vat-setting.openapi.yaml`
+    1.0.0-draft) and lives on the ERP site as the `disabled` flag of the
+    `RT VAT 14% included` Sales Taxes and Charges Template, which the
+    Connector's `ensure_vat` site step creates and sets (RT-1688). The
+    Connector reads that flag each time it builds a Sales Invoice, so the site
+    is what posting follows; Backend-Core only carries the owner's value to it.
+    This section is additive: no existing operation, field or kind changes
+    shape. `tenant.vat.apply` is RESERVED in this version
+    (`ReservedRequestKind`; `RequestKind` is unchanged): Backend-Core offers no
+    such request until a later contract change moves the kind into
+    `RequestKind` with the Connector pin.
+      - **The fields.** `vatRegistered` (boolean) and `vatRevisionId` (the
+        tenant's latest VAT setting revision, or `null` for the never-set
+        default `false`) are present on `tenant.provision` and
+        `tenant.vat.apply` and absent on the other kinds. Backend-Core sets them
+        when the request is offered, from the tenant's latest revision.
+      - **On `tenant.provision`.** The provisioner runs `ensure_vat` with
+        `registered = vatRegistered` inside the `erp_configured` step, after the
+        company template, so every new site has the VAT accounts and templates,
+        with the switch the owner chose (default off). A provisioner released
+        before RT-1694 ignores the fields (the Connector reads requests
+        tolerantly), and its sites have no VAT template until a
+        `tenant.vat.apply` request runs.
+      - **`tenant.vat.apply`.** Carries a change to a site that already
+        exists. Backend-Core creates it in the same transaction as the
+        owner's revision, only for a tenant whose connector registration is
+        managed and whose site is provisioned (its `tenant.provision` request
+        `succeeded`, or the registration was adopted). `erpnextSiteRef` is
+        always present and identifies the site, and the request is routed to
+        that site's host, exactly as for `credential.rotate`; `siteName`,
+        `template`, `locale` and `connectorRegistrationId` are compatibility
+        fields here. The sequence is:
+          1. `claimed`.
+          2. `erp_configured`: the site named by `erpnextSiteRef` carries this
+             tenant's marker (otherwise `conflict`), then `ensure_vat` with
+             `registered = vatRegistered`. Repeating it changes nothing.
+          3. `verified`: the provisioner re-reads the site and the switch
+             equals `vatRegistered`. Backend-Core records `succeeded` on this
+             acknowledgement and marks the revision applied at its time.
+        No `succeeded` outcome is sent for this kind (an adopted site cannot
+        supply `ProvisioningResult`): a `succeeded` outcome on an open
+        `tenant.vat.apply` request is refused with `409 lease_lost` and
+        changes nothing. The failure outcomes, the lease, the retry rules and
+        the error classes are those of the other kinds; there is nothing to
+        compensate, because the site keeps its previous switch until
+        `ensure_vat` commits.
+      - **One open request per tenant; the latest revision wins.** A new
+        revision while a `tenant.vat.apply` request of the tenant is open
+        cancels it (`cancelled`) and creates a new one in the same
+        transaction. A step acknowledgement on the cancelled request is `409
+        lease_lost`, and the provisioner stops and re-pulls. The new request is
+        not offered while the cancelled one still holds a live lease, so two
+        values are never applied at once and the last one applied is the
+        latest. A revision while the tenant's `tenant.provision` request is
+        open creates no `tenant.vat.apply` request: when that request
+        `succeeded`, Backend-Core compares the revision it carried with the
+        latest and creates one only if they differ.
+      - **Effect on sales.** The switch applies to every sale posted to
+        ERPNext after the site confirms it. Nothing is re-posted. A credit
+        note copies its original invoice's taxes.
+      - **Activation (compatibility gate).** A provisioner released before
+        RT-1694 skips every kind it has no handler for, without claiming it.
+        Backend-Core therefore creates `tenant.vat.apply` requests only on a
+        deployment where the VAT apply is switched on, and it is switched on
+        only after a provisioner that handles the kind is deployed on the ERP
+        host. While it is off, a revision is recorded and audited and its
+        apply status stays `pending`.
 
 
     **Provisioner credential routes (platform admin, session only).** Three
@@ -1364,7 +1436,20 @@ components:
         `tenant.provision`: create the tenant's ERP site, company and template.
         `store.provision`: provision one store's warehouse and customer mapping.
         `credential.rotate`: rotate a managed connector credential and deliver
-        the new secret to the site.
+        the new secret to the site. (`tenant.vat.apply` is reserved, see
+        `ReservedRequestKind`.)
+
+    ReservedRequestKind:
+      type: string
+      enum: [tenant.vat.apply]
+      description: >
+        Version 1.3.0-draft (RT-1694). RESERVED request kinds, referenced by
+        nothing: Backend-Core must not offer them yet. `tenant.vat.apply` sets
+        the VAT switch of an existing site to the tenant's latest value (see
+        "VAT switch"). The Connector adopts the kind first; a later contract
+        change moves it into `RequestKind`, together with the Connector pin, so
+        the pinned provisioner never sees a kind its contract excludes (the
+        RT-1690 / RT-1692 pattern).
 
     StepName:
       type: string
@@ -1497,7 +1582,7 @@ components:
           type: string
           minLength: 1
           maxLength: 140
-          description: The business name entered at signup. Absent on `store.provision` and `credential.rotate`.
+          description: The business name entered at signup. Absent on `store.provision`, `credential.rotate` and `tenant.vat.apply`.
         connectorRegistrationId:
           type: string
           format: uuid
@@ -1513,10 +1598,27 @@ components:
           maxLength: 255
           description: >
             Version 1.2.0-draft (RT-1362 S1). The registration's stored ERP site
-            reference (its site binding). Always present on `credential.rotate`,
-            where it, not `siteName`, identifies the site the provisioner works
-            on (an adopted registration's site need not follow the `siteName`
-            rule). Absent on the other kinds.
+            reference (its site binding). Always present on `credential.rotate`
+            and (1.3.0-draft, reserved) `tenant.vat.apply`, where it, not `siteName`,
+            identifies the site the provisioner works on (an adopted
+            registration's site need not follow the `siteName` rule). Absent on
+            the other kinds.
+        vatRegistered:
+          type: boolean
+          description: >
+            Version 1.3.0-draft (RT-1694). The tenant's VAT switch: the value of
+            its latest VAT setting revision, or `false` when it has none.
+            Present on `tenant.provision` and `tenant.vat.apply`; absent on the
+            other kinds. The provisioner runs `ensure_vat` with it (see "VAT
+            switch").
+        vatRevisionId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            Version 1.3.0-draft (RT-1694). The revision `vatRegistered` comes
+            from, or `null` for the never-set default. Present exactly when
+            `vatRegistered` is. Informational for the provisioner (logs and
+            audit correlation).
         attemptFloor:
           type: integer
           minimum: 0
