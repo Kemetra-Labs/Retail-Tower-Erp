@@ -335,8 +335,8 @@ describe("RT-1690 / RT-1692 posting feed — purchase kinds", () => {
     purchase_return: ["purchaseReturn", "PurchaseReturnPosting"],
   };
 
-  it("RT-1692: the feed is 1.19.0-draft and PostingWorkItem adopts the four kinds, one optional body each", () => {
-    expect(asNode(feedDoc.info).version).toBe("1.19.0-draft");
+  it("RT-1692: the feed adopted the four kinds in 1.19.0-draft (version moved on in RT-1701), PostingWorkItem adopts the four kinds, one optional body each", () => {
+    expect(asNode(feedDoc.info).version).toBe("1.20.0-draft");
     const item = asNode(schemas().PostingWorkItem);
     const props = asNode(item.properties);
     for (const [k, [body, schema]] of Object.entries(BODY)) {
