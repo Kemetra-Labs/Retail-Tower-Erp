@@ -345,7 +345,7 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
   ];
   return (
     <PeopleNames ids={personIds}>
-      <div className="surface surface--shifts">
+      <div className="surface surface--shifts pl-scope pl-ops">
         <BackLink />
         <PageHeader
           title={t("shift.detail.title")}
@@ -378,7 +378,7 @@ function ErrorView({
 }: Readonly<{ error: ShiftCloseError; onRetry: () => void }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface surface--shifts">
+    <div className="surface surface--shifts pl-scope pl-ops">
       {error.kind === "not-found" ? (
         <div className="section-panel">
           <ListState state="empty" emptyMessage={t("shift.detail.notFound")} />
@@ -419,12 +419,12 @@ export function ShiftCloseDetail(): React.JSX.Element {
   if (!scope.tenantId) return <ShiftScopePrompt />;
   if (isLoading || awaitingStore(detail, store.ready)) {
     return (
-      <div className="surface surface--shifts">
+      <div className="surface surface--shifts pl-scope pl-ops">
         <ListState state="loading" label={t("shift.detail.loadingNoun")} />
       </div>
     );
   }
   if (error) return <ErrorView error={error} onRetry={retry} />;
-  if (!detail) return <div className="surface surface--shifts" />;
+  if (!detail) return <div className="surface surface--shifts pl-scope pl-ops" />;
   return <Loaded detail={detail} storeName={store.name} timeZone={store.timeZone} />;
 }

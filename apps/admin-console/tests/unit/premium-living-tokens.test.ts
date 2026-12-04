@@ -238,9 +238,23 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
     return hits.sort();
   }
   const CATALOG_PAGES = ["catalog/CatalogProductDetail.tsx", "catalog/CatalogProductList.tsx"];
+  // RT-1708 phase 2: Home and the Sales area screens opt in as well (premium-living-ops.test.ts pins
+  // the exact set and the `pl-ops` class that only they carry).
+  const OPS_PAGES = [
+    "overview/OverviewPanels.tsx",
+    "sales-by-store/SalesByStore.tsx",
+    "sales-daily/SalesDaily.tsx",
+    "sales/SaleDetail.tsx",
+    "sales/SaleList.tsx",
+    "shift-closes/ShiftCloseDetail.tsx",
+    "shift-closes/ShiftCloseList.tsx",
+    "shift-closes/ShiftScopePrompt.tsx",
+  ];
 
-  test("only the Products list and detail carry the scope class", () => {
-    expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(CATALOG_PAGES);
+  test("only the Products pages and the RT-1708 Home and Sales screens carry the scope class", () => {
+    expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(
+      [...CATALOG_PAGES, ...OPS_PAGES].sort(),
+    );
   });
 
   // RT-1713: a feature folder may not import src/styles (it holds no source files, so the boundary
