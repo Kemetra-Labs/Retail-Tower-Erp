@@ -183,7 +183,7 @@ export function OverviewPanels({
     </PageHeader>
   );
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       {active ? (
         <Panels session={session} nowMs={clock.value} scope={scope} header={header} />
       ) : (

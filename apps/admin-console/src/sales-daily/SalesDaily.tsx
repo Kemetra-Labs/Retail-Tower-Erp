@@ -179,7 +179,7 @@ function Shell({
 }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface surface--v4 daily-surface">
+    <div className="surface surface--v4 daily-surface pl-scope pl-ops">
       <div className="daily-crumbs">
         <Link to="/reports" className="surface__back">
           <BackArrow /> {t("salesDaily.back.reports")}
@@ -216,7 +216,7 @@ export function SalesDaily(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );

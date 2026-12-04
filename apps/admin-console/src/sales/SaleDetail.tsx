@@ -186,7 +186,7 @@ function Loaded({ detail }: Readonly<{ detail: Detail }>): React.JSX.Element {
   const showSystem = canSeeSystemDetail(role);
   const number = detail.summary.saleNumber;
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 pl-scope pl-ops">
       <BackLink />
       <PageHeader
         title={
@@ -228,7 +228,7 @@ function ErrorView({
   const t = useT();
   if (error.kind === "not-found") {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <ListState state="empty" emptyMessage={t("sales.detail.notFound")} />
         <BackLink />
       </div>
@@ -236,7 +236,7 @@ function ErrorView({
   }
   const session = error.kind === "session";
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       {session ? (
         <Banner
           variant="danger"
@@ -264,19 +264,19 @@ export function SaleDetail(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );
   }
   if (isLoading) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <ListState state="loading" label={t("sales.detail.loadingNoun")} />
       </div>
     );
   }
   if (error) return <ErrorView error={error} onRetry={retry} />;
-  if (!detail) return <div className="surface" />;
+  if (!detail) return <div className="surface pl-scope pl-ops" />;
   return <Loaded detail={detail} />;
 }

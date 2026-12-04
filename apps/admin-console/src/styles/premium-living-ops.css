@@ -1,0 +1,152 @@
+/* RT-1708 phase 2 Premium Living, Home and Sales (DESIGN.md §14.3, §14.5 to §14.7; §13.6).
+ *
+ * Everything here is scoped by `.pl-scope.pl-ops`: `pl-scope` brings the sixteen roles and the
+ * shared component layer of premium-living.css (the ivory header band, buttons, tokens re-pointed
+ * for every shipped component); `pl-ops` is carried only by the Home page and the Sales area
+ * screens (sales list and detail, daily sales, sales by store, shift closes), so the Products
+ * surface, every other tenant screen, the platform shell and the public pages are unchanged. The
+ * roles come from the `.pl-scope` blocks of tokens.css; this file adds only what a role swap cannot
+ * reach: the page header band of a plain PageHeader, the Ink and Mint emphasis surfaces of the
+ * receipt hero, the shift time bar and the by-store leader row, the 3px accent strips of the two
+ * insight notes, the list-band facts, and the compact touch sizes.
+ *
+ * No hex, no rgb(), no font file or remote font (RT-994 owns the face), no new package, no image:
+ * the botanical motif needs licensed assets (§14.8) and is not drawn. No size under 13px. Logical
+ * properties throughout, so Arabic RTL follows by structure. Nothing here changes what a screen
+ * reads, shows or allows: the markup, copy, gates and data of every screen are as they were. Each
+ * selector carries `.pl-scope.pl-ops` plus a class of the shipped rule it adjusts, so it outranks
+ * that rule whatever the load order. */
+
+/* ---- Page header band (§14.5): a small editorial band, not a bare title ------------------------ */
+/* A list band (sales list, shift closes) is restyled by premium-living.css; the plain PageHeader of
+ * Home, the sale and shift detail pages, daily sales and sales by store gets the same surface. */
+.pl-scope.pl-ops .page-header:not(.list-band) {
+  padding: var(--space-5);
+  border: 1px solid var(--pl-hairline);
+  border-radius: var(--radius-panel);
+  background-color: var(--pl-surface);
+}
+/* The facts of a list band were drawn for the Ink band (on-Ink text on a tinted well): on the ivory
+ * band they are muted labels over a quiet well, the figure in the ink role. */
+@media (min-width: 640px) {
+  .pl-scope.pl-ops .list-band__facts {
+    background: var(--pl-surface-sunken);
+    box-shadow: none;
+    border: 1px solid var(--pl-hairline);
+  }
+  .pl-scope.pl-ops .list-band__facts > div + div {
+    border-inline-start-color: var(--pl-hairline);
+  }
+}
+.pl-scope.pl-ops .list-band__facts dt {
+  color: var(--pl-muted);
+}
+.pl-scope.pl-ops .list-band__facts dd {
+  color: var(--pl-ink);
+}
+
+/* ---- Panels: one quiet surface with a hairline edge, no shadow (§14.2 no repeated card chrome) -- */
+.pl-scope.pl-ops :is(.section-panel, .receipt-card, .pipeline-rail, .sbs-panel, .shift-formula) {
+  border-color: var(--pl-hairline);
+  box-shadow: none;
+}
+.pl-scope.pl-ops .pipeline-rail {
+  background: var(--pl-surface-sunken);
+}
+.pl-scope.pl-ops .quick-actions__item {
+  background: var(--pl-surface-sunken);
+}
+
+/* ---- Emphasis surfaces: the Ink and Mint blocks become the sage emphasis surface ---------------- */
+/* The receipt hero, the shift time bar, the by-store leader row and panel head, the by-store total
+ * row and the equation result were Ink with Mint ornament (Ink and Mint are not remapped by the
+ * scope, so a legacy screen keeps them). Here they read from the sage Selected role with ink text:
+ * the four names below are re-pointed inside these subtrees only, so every rule that reads them
+ * (figures, deltas, sparks, rules, bars) follows without being rewritten. The Tower grid and the
+ * Mint glow are not drawn. */
+.pl-scope.pl-ops
+  :is(
+    .receipt-card--hero,
+    .shift-timebar,
+    .sbs-row--leader,
+    .sbs-panel__head,
+    .sbs-table tfoot,
+    .shift-token--result,
+    .shift-formula__icon,
+    .trend-chart__tip
+  ) {
+  --color-ink: var(--pl-selected);
+  --color-on-ink: var(--pl-ink);
+  --color-ink-muted: var(--pl-muted);
+  --color-mint: var(--pl-primary);
+}
+.pl-scope.pl-ops :is(.receipt-card--hero, .shift-timebar) {
+  background-image: none;
+  border-color: var(--pl-control-border);
+  box-shadow: none;
+}
+/* The tooltip floats over the chart: it needs its own edge, which the Ink tooltip did not. */
+.pl-scope.pl-ops .trend-chart__tip {
+  border: 1px solid var(--pl-control-border);
+}
+/* The sparkline on a light card, the selected store cell and the store switch: the primary role. */
+.pl-scope.pl-ops .card-spark__line {
+  stroke: var(--pl-primary);
+}
+.pl-scope.pl-ops .card-spark__dot {
+  fill: var(--pl-primary);
+}
+.pl-scope.pl-ops .sbs-cell--on {
+  border-color: var(--pl-primary);
+}
+.pl-scope.pl-ops .sbs-switch--on .sbs-switch__track {
+  background: var(--pl-primary);
+}
+.pl-scope.pl-ops .sbs-switch--on .sbs-switch__track::after {
+  background: var(--pl-on-primary);
+}
+
+/* ---- The insight notes: the 3px accent strip is retired (§14.6 retires the 3px bar) -------------- */
+/* The note keeps its words and its link; it is a quiet panel with a hairline edge. */
+.pl-scope.pl-ops :is(.overview-insight, .sales-insight) {
+  border-inline-start: 1px solid var(--pl-hairline);
+  background: var(--pl-surface-sunken);
+  box-shadow: none;
+}
+
+/* ---- Compact (768px and below): 44px touch targets (§14.7) --------------------------------------- */
+/* The buttons and the control height are set for every .pl-scope by premium-living.css; the links
+ * and the segmented switches of these screens are the rest. */
+@media (max-width: 768px) {
+  .pl-scope.pl-ops
+    :is(
+      .ledger__link,
+      .quick-actions__item a,
+      .overview-rail__links a,
+      .surface__back,
+      .data-table a,
+      .glance-table a,
+      .segmented__btn
+    ) {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--target-touch);
+  }
+}
+
+/* ---- Forced colours ---------------------------------------------------------------------------------
+ * Fills are forced to Canvas, so the panels and the emphasis surfaces keep a system edge (the
+ * shadow, the fill and the ornament that drew them are dropped). */
+@media (forced-colors: active) {
+  .pl-scope.pl-ops
+    :is(
+      .page-header:not(.list-band),
+      .receipt-card--hero,
+      .shift-timebar,
+      .overview-insight,
+      .sales-insight,
+      .pipeline-rail
+    ) {
+    border: 1px solid CanvasText;
+  }
+}

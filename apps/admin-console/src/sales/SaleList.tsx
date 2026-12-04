@@ -149,7 +149,7 @@ function Shell({
 }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 pl-scope pl-ops">
       {/* RT-821: the daily report is reached from here, not from the sidebar (UX-09). */}
       <ListHeaderBand
         group={t("shell.nav.section.daily")}
@@ -186,7 +186,7 @@ export function SaleList(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );
