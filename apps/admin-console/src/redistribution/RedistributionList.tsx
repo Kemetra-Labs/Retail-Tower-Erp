@@ -9,11 +9,10 @@
  * requested; no active tenant → a scope prompt. While the feature is off for the tenant the API
  * answers the non-disclosing 404: the screen says "not available", never why.
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { BusyButton } from "@/components/BusyButton";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { ListState } from "@/components/ListState";
-import { ScopePrompt } from "@/components/ScopePrompt";
 import { useT } from "@/i18n";
 import { formatDateTime } from "@/i18n/format";
 import { LoadMore } from "@/inventory/parts";
@@ -31,6 +30,7 @@ import {
   Time,
   noticeOf,
 } from "./RedistributionParts";
+import { RedistributionScopePrompt } from "./RedistributionScopePrompt";
 import {
   useRedistributionList,
   useRedistributionScope,
@@ -144,8 +144,8 @@ export function RedistributionList(): React.JSX.Element {
   const list = useRedistributionList(tenantId, undefined, allowed);
   const action = useComputeAction(tenantId);
 
-  if (!tenantId) return <ScopePrompt message={t("redistribution.scopePrompt")} />;
-  if (!roleAllowed) return <NoAccess onSignOut={signOut} />;
+  if (!tenantId) return <RedistributionScopePrompt />;
+  if (!roleAllowed) return <ScopedNoAccess onSignOut={signOut} />;
 
   const off = !allowed || list.error?.kind === "notAvailable";
   const computeButton = off ? undefined : (
@@ -159,7 +159,7 @@ export function RedistributionList(): React.JSX.Element {
     </BusyButton>
   );
   return (
-    <div className="surface redistribution">
+    <div className="surface redistribution pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
         title={t("redistribution.title")}

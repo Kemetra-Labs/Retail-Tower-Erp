@@ -89,6 +89,30 @@ const OPS_PAGES = [
   "shift-closes/ShiftScopePrompt.tsx",
 ];
 
+// RT-1708 phase 3: the Inventory area screens carry the same `pl-scope pl-ops` pair (the shared
+// layer of this file plus premium-living-inventory.css, pinned in premium-living-inventory.test.ts).
+const INVENTORY_PAGES = [
+  "auth/NoAccess.tsx",
+  "redistribution/RedistributionScopePrompt.tsx",
+  "count-sessions/CountParts.tsx",
+  "count-sessions/CountSessionPage.tsx",
+  "count-sessions/CountSessions.tsx",
+  "inventory/InventoryProduct.tsx",
+  "inventory/InventoryStore.tsx",
+  "inventory/InventoryStores.tsx",
+  "inventory/parts.tsx",
+  "inventory/transfers/InventoryTransfers.tsx",
+  "purchasing/PurchasingLayout.tsx",
+  "redistribution/RedistributionList.tsx",
+  "redistribution/RedistributionPage.tsx",
+  "stock-discrepancies/StockDiscrepancyStore.tsx",
+  "stock-discrepancies/StockDiscrepancyStores.tsx",
+  "stock-discrepancies/shared.tsx",
+  "tracked-selling/TrackingPagesGate.tsx",
+  "tracking/TrackingHolds.tsx",
+  "tracking/TrackingIdentityDetail.tsx",
+];
+
 describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged", () => {
   test("every selector branch of every rule of the layer needs .pl-scope.pl-ops", () => {
     const outer = layer
@@ -149,9 +173,11 @@ describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged
     expect(forced).toMatch(/border: 1px solid CanvasText/);
   });
 
-  test("only Home and the Sales area screens carry pl-ops, each with pl-scope; Products never does", () => {
-    expect(sourcesMatching(/className="[^"]*\bpl-ops\b/)).toEqual(OPS_PAGES);
-    for (const file of OPS_PAGES) {
+  test("only Home, the Sales area and the Inventory area screens carry pl-ops, each with pl-scope; Products never does", () => {
+    expect(sourcesMatching(/className="[^"]*\bpl-ops\b/)).toEqual(
+      [...OPS_PAGES, ...INVENTORY_PAGES].sort(),
+    );
+    for (const file of [...OPS_PAGES, ...INVENTORY_PAGES]) {
       for (const m of read(`src/${file}`).matchAll(/className="(surface(?: [^"]*)?)"/g)) {
         expect(m[1], `${file}: ${m[1]}`).toMatch(/\bpl-scope pl-ops\b/);
       }

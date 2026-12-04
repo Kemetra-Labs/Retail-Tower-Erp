@@ -28,3 +28,12 @@ export function NoAccess({ onSignOut }: Readonly<NoAccessProps>): React.JSX.Elem
     </div>
   );
 }
+
+/** The no-access state inside the scoped Premium Living pair, for screens that opt into it (RT-1708). */
+export function ScopedNoAccess(props: Readonly<NoAccessProps>): React.JSX.Element {
+  return (
+    <div className="pl-scope pl-ops">
+      <NoAccess {...props} />
+    </div>
+  );
+}

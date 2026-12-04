@@ -340,7 +340,7 @@ function TransfersView({ scope }: Readonly<{ scope: InventoryScope }>): React.JS
   const list = useShipmentTransfers(scope, filter);
   const setFilter = (next: ShipmentTransferFilter) => setParams(paramsFromFilter(next));
   return (
-    <div className="surface inventory--v4 transfers">
+    <div className="surface inventory--v4 transfers pl-scope pl-ops">
       <BackLink to="/inventory" label={t("inventory.store.back")} />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}

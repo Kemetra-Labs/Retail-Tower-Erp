@@ -3,7 +3,6 @@ import { TableScrollRegion } from "@/components/DataTableScroll";
 import { DetailPanel } from "@/components/DetailPanel";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { ListState } from "@/components/ListState";
-import { SystemDetailNoAccess } from "@/components/SystemDetailNoAccess";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, useT } from "@/i18n";
 import type { StoreNegativeOnHandSummary } from "@/lib/stock-discrepancy-queries";
@@ -24,7 +23,13 @@ import type { StoreNegativeOnHandSummary } from "@/lib/stock-discrepancy-queries
  * panel; the band never changes with state.
  */
 import { Link } from "react-router";
-import { InlineLoadError, LoadMoreButton, TenantScopePrompt, useDiscrepancyScope } from "./shared";
+import {
+  InlineLoadError,
+  LoadMoreButton,
+  ScopedSystemNoAccess,
+  TenantScopePrompt,
+  useDiscrepancyScope,
+} from "./shared";
 import { asOfTime, negativeCountLabel, statusView, storeInitials } from "./stockDiscrepancyLogic";
 import { type StockDiscrepancyError, useNegativeOnHandStores } from "./useStockDiscrepancies";
 import "../shell/surface.css";
@@ -211,7 +216,7 @@ function StoresPage({
 
   if (!scope.tenantId) return <TenantScopePrompt />;
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
         title={t("shell.nav.stockDiscrepancies")}
@@ -229,6 +234,6 @@ function StoresPage({
 export function StockDiscrepancyStores(): React.JSX.Element {
   const { scope, role, tenantName } = useDiscrepancyScope();
   if (!scope.tenantId) return <TenantScopePrompt />;
-  if (!canSeeSystemDetail(role)) return <SystemDetailNoAccess />;
+  if (!canSeeSystemDetail(role)) return <ScopedSystemNoAccess />;
   return <StoresPage scope={scope} tenantName={tenantName} />;
 }

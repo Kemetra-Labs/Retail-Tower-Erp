@@ -251,9 +251,32 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
     "shift-closes/ShiftScopePrompt.tsx",
   ];
 
-  test("only the Products pages and the RT-1708 Home and Sales screens carry the scope class", () => {
+  // RT-1708 phase 3: the Inventory area screens opt in too (premium-living-inventory.test.ts).
+  const INVENTORY_PAGES = [
+    "auth/NoAccess.tsx",
+    "redistribution/RedistributionScopePrompt.tsx",
+    "count-sessions/CountParts.tsx",
+    "count-sessions/CountSessionPage.tsx",
+    "count-sessions/CountSessions.tsx",
+    "inventory/InventoryProduct.tsx",
+    "inventory/InventoryStore.tsx",
+    "inventory/InventoryStores.tsx",
+    "inventory/parts.tsx",
+    "inventory/transfers/InventoryTransfers.tsx",
+    "purchasing/PurchasingLayout.tsx",
+    "redistribution/RedistributionList.tsx",
+    "redistribution/RedistributionPage.tsx",
+    "stock-discrepancies/StockDiscrepancyStore.tsx",
+    "stock-discrepancies/StockDiscrepancyStores.tsx",
+    "stock-discrepancies/shared.tsx",
+    "tracked-selling/TrackingPagesGate.tsx",
+    "tracking/TrackingHolds.tsx",
+    "tracking/TrackingIdentityDetail.tsx",
+  ];
+
+  test("only the Products pages and the RT-1708 Home, Sales and Inventory screens carry the scope class", () => {
     expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(
-      [...CATALOG_PAGES, ...OPS_PAGES].sort(),
+      [...CATALOG_PAGES, ...OPS_PAGES, ...INVENTORY_PAGES].sort(),
     );
   });
 
