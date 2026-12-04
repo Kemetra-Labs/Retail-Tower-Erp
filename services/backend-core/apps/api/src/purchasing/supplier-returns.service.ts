@@ -112,7 +112,8 @@ export class SupplierReturnService extends PurchasingBase {
       const [receipt] = await lockReceipts(client, [input.receiptId.toLowerCase()]);
       if (receipt === undefined || receipt.store_id !== store) throw notFound();
       const supplier = await loadSupplier(client, receipt.supplier_id);
-      if (supplier === null || !supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
+      if (supplier === null) throw notFound();
+      if (!supplier.active) throw unprocessable('supplier_inactive', 'The supplier is inactive.');
       if (await isFutureBusinessDate(client, timezone, input.businessDate)) throw invalid('businessDate must not be in the future.');
       const on = await postingEnabled(client, caller.tenantId);
       const states = await this.postingStates(client, [receipt.posting_status_id]);
