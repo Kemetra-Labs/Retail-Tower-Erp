@@ -98,7 +98,7 @@ function RowView({
       </td>
       <td>
         {row.actorUserId === null ? (
-          t("forceActions.closed.unknown")
+          <span className="unknown-value">{t("forceActions.closed.unknown")}</span>
         ) : who ? (
           <bdi dir="auto">{who}</bdi>
         ) : (
@@ -111,7 +111,7 @@ function RowView({
       <td>{t(`forceActions.closed.channel.${row.channel}`)}</td>
       <td>
         {row.storeId === null ? (
-          t("forceActions.closed.unknown")
+          <span className="unknown-value">{t("forceActions.closed.unknown")}</span>
         ) : store ? (
           <bdi dir="auto">{store}</bdi>
         ) : (
@@ -122,9 +122,11 @@ function RowView({
         <Machine value={row.shiftId} />
       </td>
       <td>
-        {row.ageMinutes === null
-          ? t("forceActions.closed.unknown")
-          : t("forceActions.closed.minutes", { count: row.ageMinutes })}
+        {row.ageMinutes === null ? (
+          <span className="unknown-value">{t("forceActions.closed.unknown")}</span>
+        ) : (
+          t("forceActions.closed.minutes", { count: row.ageMinutes })
+        )}
       </td>
     </tr>
   );

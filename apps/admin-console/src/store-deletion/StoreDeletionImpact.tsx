@@ -77,7 +77,9 @@ function Facts({ data }: Readonly<{ data: StoreDeletionPreview }>): React.JSX.El
 /** The till's unsent sales, or "unknown": a till that never reported is not zero. */
 function Queue({ queue }: Readonly<Pick<Device, "queue">>): React.JSX.Element {
   const t = useT();
-  if (queue === null) return <>{t("storeDeletion.device.queueUnknown")}</>;
+  if (queue === null) {
+    return <span className="unknown-value">{t("storeDeletion.device.queueUnknown")}</span>;
+  }
   return (
     <>
       {t("storeDeletion.device.queue", {

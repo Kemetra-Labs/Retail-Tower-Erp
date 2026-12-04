@@ -66,7 +66,7 @@ test("list 1280: three whole-roster facts in one row within 132px", async ({ pag
   await expectNoAxeViolations(page, "stores list 1280");
 });
 
-test("list 390: a plain light header, the long name wraps, no sideways scroll", async ({
+test("list 390: the ivory header, no Ink fill or glow, the long name wraps, no sideways scroll", async ({
   page,
 }) => {
   await openList(page, 390);
@@ -75,14 +75,16 @@ test("list 390: a plain light header, the long name wraps, no sideways scroll", 
     const style = getComputedStyle(el);
     return { image: style.backgroundImage, bg: style.backgroundColor };
   });
-  // Below 640px the band is not Ink: no grid or glow, a transparent ground.
+  // DESIGN 14.5: the band is the ivory editorial header, never the Ink band: no grid or glow,
+  // and a drawn (non-transparent) ivory ground, not the Ink fill.
   expect(band.image).toBe("none");
-  expect(band.bg).toBe("rgba(0, 0, 0, 0)");
+  expect(band.bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(band.bg).not.toBe("rgb(10, 33, 37)");
   expect(await pageOverflow(page)).toBe(0);
   await expectNoAxeViolations(page, "stores list 390");
 });
 
-test("detail 1280: one h1, the Ink band, ornament hidden from AT, sections 01-04", async ({
+test("detail 1280: one h1, the ivory band, ornament hidden from AT and retired, sections 01-04", async ({
   page,
 }) => {
   await openDetail(page, 1280);
@@ -102,10 +104,12 @@ test("detail 1280: one h1, the Ink band, ornament hidden from AT, sections 01-04
     };
   });
   expect(hero.artHidden).toBe("true");
-  expect(hero.artShown).toBe(true);
+  // DESIGN 14: the Tower drawing is retired on this screen; the markup stays aria-hidden.
+  expect(hero.artShown).toBe(false);
   expect(hero.artOpacity).toBeLessThanOrEqual(0.55);
   expect(hero.h1Inside).toBe(true);
   expect(hero.ink).not.toBe("rgba(0, 0, 0, 0)");
+  expect(hero.ink).not.toBe("rgb(10, 33, 37)");
   await expect(page.locator("section.detail-panel .section-index")).toHaveText([
     "01",
     "02",

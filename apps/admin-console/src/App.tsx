@@ -71,6 +71,7 @@ import "@/styles/premium-living.css";
 import "@/styles/premium-living-ops.css";
 import "@/styles/premium-living-inventory.css";
 import "@/styles/premium-living-accounting.css";
+import "@/styles/premium-living-settings.css";
 import "@/styles/premium-living-shell.css";
 import "@/styles/a11y.css";
 

@@ -28,7 +28,11 @@ describe("route-level code splitting (RT-962)", () => {
     expect(routeFiles.length).toBeGreaterThan(10);
     const offenders = routeFiles.flatMap((file) =>
       valueImports(readSource(file))
-        .filter((spec) => spec !== "react-router" && spec !== "@/shell/lazyPage")
+        // RT-1708 phase 5: PlOpsPage is the few-line layout route (a div and an Outlet), not a screen.
+        .filter(
+          (spec) =>
+            spec !== "react-router" && spec !== "@/shell/lazyPage" && spec !== "@/shell/PlOpsPage",
+        )
         .map((spec) => `${file}: ${spec}`),
     );
     expect(offenders).toEqual([]);

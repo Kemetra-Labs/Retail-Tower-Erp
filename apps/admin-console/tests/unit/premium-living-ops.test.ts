@@ -194,8 +194,9 @@ describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged
   });
 
   test("only Home, the Sales, Inventory, Reports and Accounting area screens carry pl-ops, each with pl-scope; Products never does", () => {
+    // Phase 5 adds one carrier: the layout route of the Settings area and the remaining screens.
     expect(sourcesMatching(/className="[^"]*\bpl-ops\b/)).toEqual(
-      [...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES].sort(),
+      [...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES, "shell/PlOpsPage.tsx"].sort(),
     );
     for (const file of [...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES]) {
       for (const m of read(`src/${file}`).matchAll(/className="(surface(?: [^"]*)?)"/g)) {
