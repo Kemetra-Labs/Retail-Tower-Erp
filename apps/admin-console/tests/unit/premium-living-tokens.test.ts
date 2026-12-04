@@ -288,9 +288,19 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
     "sale-sync/SyncOpsGate.tsx",
   ];
 
-  test("only the Products pages and the RT-1708 Home, Sales, Inventory, Reports and Accounting screens carry the scope class", () => {
+  // RT-1708 phase 5: the Settings area and the remaining tenant screens get the pair from one layout
+  // route (premium-living-settings.test.tsx pins the route inventory), not from their own surfaces.
+  const LAYOUT_ROUTE = ["shell/PlOpsPage.tsx"];
+
+  test("only the Products pages, the RT-1708 screens of phases 2 to 4 and the phase 5 layout route carry the scope class", () => {
     expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(
-      [...CATALOG_PAGES, ...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES].sort(),
+      [
+        ...CATALOG_PAGES,
+        ...OPS_PAGES,
+        ...INVENTORY_PAGES,
+        ...ACCOUNTING_PAGES,
+        ...LAYOUT_ROUTE,
+      ].sort(),
     );
   });
 
