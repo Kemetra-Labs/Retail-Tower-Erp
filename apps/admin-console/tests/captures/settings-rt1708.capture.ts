@@ -33,8 +33,15 @@ const HEIGHT = 800;
 
 mkdirSync(OUT, { recursive: true });
 
+/**
+ * The context answers the role the state names. The shared fixture user is a platform admin, and
+ * the Console shows a platform admin with an organization open the owner's screens whatever the
+ * membership says (effectiveRole.ts, RT-1468), so a store_manager or store_staff state would have
+ * rendered the owner view. The user is an ordinary member here, so each state is its role.
+ */
 const withRole = (role: string) => ({
   ...context,
+  user: { ...context.user, is_platform_admin: false },
   active_role_code: role,
   memberships: context.memberships.map((m) => ({ ...m, role_code: role })),
 });
@@ -362,7 +369,11 @@ for (const theme of THEMES) {
       test("1280 and 390", async ({ page, appLocale, t }) => {
         test.setTimeout(90_000);
         const errors: string[] = [];
+        const consoleErrors: string[] = [];
         page.on("pageerror", (e) => errors.push(e.message));
+        page.on("console", (m) => {
+          if (m.type() === "error") consoleErrors.push(m.text().slice(0, 300));
+        });
         await prepare(page, theme);
         // The state's own mocks first, then the role's context last: a later route wins.
         await (state.mock ?? base)(page);
@@ -374,12 +385,27 @@ for (const theme of THEMES) {
           // screen that rendered fills it. A page whose read failed shows its banner or panel error,
           // not necessarily an h1, but always inside the pair. The shell's route error fallback
           // renders outside it (and carries a role=alert of its own), so it can never satisfy this.
-          await expect(
-            page
-              .locator("main .pl-scope.pl-ops.pl-page")
-              .locator("h1, .rtc-alert, .glance-error")
-              .first(),
-          ).toBeVisible({ timeout: 20_000 });
+          const ready = page
+            .locator("main .pl-scope.pl-ops.pl-page")
+            .locator("h1, .rtc-alert, .glance-error")
+            .first();
+          try {
+            await expect(ready).toBeVisible({ timeout: 20_000 });
+          } catch (cause) {
+            // A state that never rendered its screen fails, and says what the page showed instead.
+            const shown = await page
+              .evaluate(() => ({
+                path: location.pathname,
+                headings: [...document.querySelectorAll("main h1")].map((h) => h.textContent),
+                pairs: document.querySelectorAll(".pl-scope.pl-ops.pl-page").length,
+                main: document.querySelector("main")?.innerHTML.replace(/\s+/g, " ").slice(0, 600),
+              }))
+              .catch(() => null);
+            throw new Error(
+              `${state.route} ${theme} ${width}: the screen did not render. Showed: ${JSON.stringify(shown)}. Console: ${JSON.stringify(consoleErrors.slice(0, 5))}`,
+              { cause },
+            );
+          }
           // A crashed route is a failed state, never a screenshot of the fallback.
           await expect(
             page.locator("main h1").filter({ hasText: t("app.routeError.title") }),
