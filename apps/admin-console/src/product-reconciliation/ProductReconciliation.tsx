@@ -1,4 +1,4 @@
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 /**
  * RT-727 — ERPNext product-master reconciliation (Backend-Core spec 021), for
  * owner / tenant_admin, in the Integration area beside the ERP connection
@@ -39,7 +39,7 @@ function Content({ scope }: Readonly<{ scope: ReconScope }>): React.JSX.Element 
   const [target, setTarget] = useState<RepairTarget | null>(null);
 
   return (
-    <div className="surface erp-surface">
+    <div className="surface erp-surface pl-scope pl-ops">
       {/* RT-1299 2c (D-V9): the Integration group's list band. The backlog and runs are
           paged, so the band serves no whole-set fact. */}
       <ListHeaderBand
@@ -88,10 +88,10 @@ export function ReconGate({
   const t = useT();
   const scope = useReconScope();
   const signOut = useSignOut();
-  if (!canUseProductReconciliation(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canUseProductReconciliation(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("productRecon.scopePrompt")}</p>
       </div>
     );

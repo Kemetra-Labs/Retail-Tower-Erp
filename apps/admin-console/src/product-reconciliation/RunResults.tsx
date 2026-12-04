@@ -138,7 +138,7 @@ function Content({ scope }: Readonly<{ scope: ReconScope }>): React.JSX.Element 
   const t = useT();
   const { runId } = useParams();
   return (
-    <div className="surface erp-surface">
+    <div className="surface erp-surface pl-scope pl-ops">
       <BackLink />
       <PageHeader title={t("productRecon.results.heading")} />
       {isRunId(runId) ? (

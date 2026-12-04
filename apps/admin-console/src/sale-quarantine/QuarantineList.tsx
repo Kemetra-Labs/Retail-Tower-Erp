@@ -183,7 +183,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
   const nameOf = (id: string) => stores.find((s) => s.id === id)?.name;
 
   return (
-    <div className="surface sale-sync-surface">
+    <div className="surface sale-sync-surface pl-scope pl-ops">
       <ListHeaderBand
         group={t("erp.nav.section")}
         title={t("saleQuarantine.list.title")}
