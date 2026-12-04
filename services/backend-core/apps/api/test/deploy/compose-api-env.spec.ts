@@ -77,6 +77,8 @@ const EXCLUDED: Readonly<Record<string, string>> = {
     "RT-1350 slice 3: the Console hostname a challenge token must be minted for; unmapped with the secret until signup opens (launch gate G)",
   TURNSTILE_EXPECTED_ACTION:
     "RT-1350 slice 3: the widget action (default `signup`); unmapped with the secret until signup opens (launch gate G)",
+  RT_VAT_APPLY_ENABLED:
+    "RT-1694: unmapped, so no tenant.vat.apply request is created (the switch is off when unset) until a provisioner that handles the kind runs on the ERP host; map it in the deploy change that turns it on",
 };
 
 /** Mapped, but deliberately not from the host variable of the same name. */
