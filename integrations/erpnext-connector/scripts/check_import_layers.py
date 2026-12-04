@@ -87,16 +87,17 @@ FEATURES = ("posting", "bin_view", "stock_import", "health")
 UPPER = ("provisioner", "entrypoints")
 SURFACES = ("frappe_ui", "patches")
 
-# (name, source layers, forbidden layers). ``ignore`` entries live in IGNORED, keyed by contract name.
+# (name, source layers, forbidden layers). nothing-imports-upward alone owns every edge into the provisioner
+# or an entry point, so one upward edge is one violation and one ignore entry. ``ignore`` entries live in IGNORED, keyed by contract name.
 CONTRACTS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
-	("foundation-below-features", ("foundation",), (*FEATURES, *UPPER, *SURFACES)),
-	("posting-independent", ("posting",), ("bin_view", "stock_import", "health", *UPPER, *SURFACES)),
-	("bin_view-independent", ("bin_view",), ("posting", "stock_import", "health", *UPPER, *SURFACES)),
+	("foundation-below-features", ("foundation",), (*FEATURES, *SURFACES)),
+	("posting-independent", ("posting",), ("bin_view", "stock_import", "health", *SURFACES)),
+	("bin_view-independent", ("bin_view",), ("posting", "stock_import", "health", *SURFACES)),
 	# stock_import may reuse bin_view (it feeds the same Bin view).
-	("stock_import-independent", ("stock_import",), ("posting", "health", *UPPER, *SURFACES)),
-	("health-independent", ("health",), ("posting", "bin_view", "stock_import", *UPPER, *SURFACES)),
-	("frappe_ui-reads-foundation-only", ("frappe_ui",), (*FEATURES, *UPPER, "patches")),
-	("patches-are-leaves", ("patches",), (*FEATURES, "foundation", "frappe_ui", *UPPER)),
+	("stock_import-independent", ("stock_import",), ("posting", "health", *SURFACES)),
+	("health-independent", ("health",), ("posting", "bin_view", "stock_import", *SURFACES)),
+	("frappe_ui-reads-foundation-only", ("frappe_ui",), (*FEATURES, "patches")),
+	("patches-are-leaves", ("patches",), (*FEATURES, "foundation", "frappe_ui")),
 	("provisioner-below-entrypoints", ("provisioner",), (*FEATURES, *SURFACES, "entrypoints")),
 	("nothing-imports-upward", (*FEATURES, "foundation", "frappe_ui", "patches"), UPPER),
 )
@@ -222,9 +223,13 @@ def check(
 
 
 def main() -> int:
-	modules = cic.discover(cic.PRODUCT)
+	try:
+		modules = cic.discover(cic.PRODUCT)
+		graph = cic.build_graph(modules)
+	except SystemExit as exc:  # check_import_cycles raises SystemExit("...") for an unreadable module
+		print(f"import-layers: {exc}", file=sys.stderr)
+		return 2
 	layer_of, problems = classify(sorted(modules))
-	graph = cic.build_graph(modules)
 	violations, stale = check(graph, layer_of)
 	for line in problems:
 		print(f"import-layers: {line}", file=sys.stderr)

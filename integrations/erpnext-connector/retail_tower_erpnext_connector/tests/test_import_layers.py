@@ -46,8 +46,8 @@ def test_the_connector_package_respects_its_layers():
 
 
 def test_the_ignored_edges_only_shrink():
-	"""The ratchet: lower this number when an ignored import is removed; never raise it."""
-	assert sum(len(edges) for edges in cil.IGNORED.values()) <= cil.MAX_IGNORED_EDGES == 15
+	"""The ratchet: lower the pinned number (here and in the script) when an ignored import is removed; never raise it."""
+	assert sum(len(edges) for edges in cil.IGNORED.values()) == cil.MAX_IGNORED_EDGES == 15
 
 
 def test_every_ignored_edge_names_a_reason():
@@ -121,7 +121,7 @@ def test_a_feature_importing_the_provisioner_is_reported_as_upward(tmp_path):
 			"provisioner/engine.py": "x = 1\n",
 		},
 	)
-	assert "nothing-imports-upward: connector.posting.tender imports provisioner.engine" in violations
+	assert violations == ["nothing-imports-upward: connector.posting.tender imports provisioner.engine"]
 
 
 def test_a_doctype_importing_a_feature_fails(tmp_path):
@@ -238,3 +238,12 @@ def test_every_real_module_is_classified():
 	layer_of, problems = cil.classify(sorted(modules))
 	assert problems == []
 	assert len(layer_of) == len(modules)
+
+
+def test_an_unreadable_module_exits_two(tmp_path, monkeypatch, capsys):
+	"""CI can tell an unreadable or unparsable module (2) from a violation (1)."""
+	(tmp_path / PKG).mkdir()
+	(tmp_path / PKG / "__init__.py").write_text("def broken(:\n", encoding="utf-8")
+	monkeypatch.setattr(cil.cic, "PRODUCT", tmp_path)
+	assert cil.main() == 2
+	assert "import-layers: import-cycles: cannot read" in capsys.readouterr().err
