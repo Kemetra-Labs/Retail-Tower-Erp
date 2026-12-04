@@ -72,13 +72,13 @@ const base: Mock = (page) => mockRealisticApi(page);
 
 /** The till's unsent-sales queue is unknown: the device never reported a heartbeat. */
 const deviceUnknownQueue: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/device-health?**", (r) =>
+  await page.route("**/api/v1/device-health**", (r) =>
     r.fulfill(json({ items: [neverBeat({ deviceId: DEVICE, storeId: STORE })], nextCursor: null })),
   );
 });
 
 const offerRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/offers?**", (r) =>
+  await page.route("**/api/v1/offers**", (r) =>
     r.fulfill(
       json({
         items: [
@@ -102,7 +102,7 @@ const offerRows: Mock = chain(base, async (page) => {
 });
 
 const voucherRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/vouchers?**", (r) =>
+  await page.route("**/api/v1/vouchers**", (r) =>
     r.fulfill(
       json({
         items: [
@@ -128,7 +128,7 @@ const voucherRows: Mock = chain(base, async (page) => {
 });
 
 const payerRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/settlement/payer-accounts?**", (r) =>
+  await page.route("**/api/v1/settlement/payer-accounts**", (r) =>
     r.fulfill(
       json({
         items: [
