@@ -113,6 +113,20 @@ const INVENTORY_PAGES = [
   "tracking/TrackingIdentityDetail.tsx",
 ];
 
+// RT-1708 phase 4: the Reports and Accounting screens opt in too (premium-living-accounting.test.ts).
+const ACCOUNTING_PAGES = [
+  "erp-mappings/ErpMappings.tsx",
+  "erp-status/ErpStatus.tsx",
+  "posting-health/PostingHealth.tsx",
+  "product-reconciliation/ProductReconciliation.tsx",
+  "product-reconciliation/RunResults.tsx",
+  "reports/ReportsIndex.tsx",
+  "sale-quarantine/QuarantineDetail.tsx",
+  "sale-quarantine/QuarantineList.tsx",
+  "sale-sync/NeedsRepairList.tsx",
+  "sale-sync/SyncOpsGate.tsx",
+];
+
 describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged", () => {
   test("every selector branch of every rule of the layer needs .pl-scope.pl-ops", () => {
     const outer = layer
@@ -179,11 +193,11 @@ describe("RT-1708 phase 2 containment: legacy and Products screens are unchanged
     expect(forced).toMatch(/border: 1px solid CanvasText/);
   });
 
-  test("only Home, the Sales area and the Inventory area screens carry pl-ops, each with pl-scope; Products never does", () => {
+  test("only Home, the Sales, Inventory, Reports and Accounting area screens carry pl-ops, each with pl-scope; Products never does", () => {
     expect(sourcesMatching(/className="[^"]*\bpl-ops\b/)).toEqual(
-      [...OPS_PAGES, ...INVENTORY_PAGES].sort(),
+      [...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES].sort(),
     );
-    for (const file of [...OPS_PAGES, ...INVENTORY_PAGES]) {
+    for (const file of [...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES]) {
       for (const m of read(`src/${file}`).matchAll(/className="(surface(?: [^"]*)?)"/g)) {
         expect(m[1], `${file}: ${m[1]}`).toMatch(/\bpl-scope pl-ops\b/);
       }
