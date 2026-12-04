@@ -20,8 +20,8 @@ export const BOOKS_CUTOVER_NOT_FOUND = { code: "not_found", message: "Not Found"
 
 /** The tenants the deployment admits, lower case; empty when the switch is off. */
 export function admittedTenants(env: Readonly<Record<string, string | undefined>>): ReadonlySet<string> {
-  if (env.RT_BOOKS_CUTOVER_ENABLED !== "true") return new Set();
-  const entries = (env.RT_BOOKS_CUTOVER_TENANT_ALLOWLIST ?? "").split(",").map((e) => e.trim());
+  if (env["RT_BOOKS_CUTOVER_ENABLED"] !== "true") return new Set();
+  const entries = (env["RT_BOOKS_CUTOVER_TENANT_ALLOWLIST"] ?? "").split(",").map((e) => e.trim());
   return new Set(entries.filter((e) => TENANT_UUID.test(e)).map((e) => e.toLowerCase()));
 }
 

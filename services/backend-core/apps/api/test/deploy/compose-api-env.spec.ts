@@ -20,6 +20,7 @@ import { load } from "js-yaml";
 
 import { resolveAiReservationTtlSeconds } from "../../src/ai-entitlements/ai-entitlements.tokens";
 import { readAiGatewayRuntime } from "../../src/ai/gateway/ai-gateway.runtime";
+import { admittedTenants } from "../../src/books-cutover/books-cutover.gate";
 import { isOutboxAuditEnabled } from "../../src/audit/audit-enqueuer.module";
 import { descopeAuthFactory } from "../../src/auth/descope-auth.client";
 import { readPublicAuthLimiterTimeoutMs } from "../../src/auth/public-auth-limiter";
@@ -228,6 +229,8 @@ describe("RT-984 production compose passes every API env setting", () => {
     }
 
     const PROJECT_ID = "P2composeEnvSpec";
+    // A listed tenant, so the RT_BOOKS_CUTOVER_ENABLED probe exercises the switch itself.
+    const ADMITTED = "17020000-0000-7000-8000-000000000001";
 
     const probes: ReadonlyArray<[string, () => unknown]> = [
       ["POS_SALE_TENDERS_ENABLED", isPosSaleTendersEnabled],
@@ -290,6 +293,8 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["PRICING_AUTHORING_TENANT_ALLOWLIST", () => resolvePricingAuthoringConfig(process.env)],
       ["REDISTRIBUTION_SHADOW_TENANT_ALLOWLIST", () => resolveRedistributionAllowlist(process.env)],
       ["REDISTRIBUTION_LIVE_TENANT_ALLOWLIST", () => resolveRedistributionAllowlist(process.env)],
+      ["RT_BOOKS_CUTOVER_ENABLED", () => [...admittedTenants({ ...process.env, RT_BOOKS_CUTOVER_TENANT_ALLOWLIST: ADMITTED })]],
+      ["RT_BOOKS_CUTOVER_TENANT_ALLOWLIST", () => [...admittedTenants({ ...process.env, RT_BOOKS_CUTOVER_ENABLED: "true" })]],
       ["POS_PILOT_RELEASE_PUBLISHER", () => resolvePilotReleaseConfig(process.env)],
       ["POS_PILOT_RELEASE_BUCKET", () => resolvePilotReleaseConfig(process.env)],
       ["POS_PILOT_RELEASE_URL_TTL_SECONDS", () => resolvePilotReleaseConfig(process.env)],

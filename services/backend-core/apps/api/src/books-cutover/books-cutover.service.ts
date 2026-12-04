@@ -134,7 +134,7 @@ async function checkLiveBatch(client: PoolClient, tenantId: string, expectedBatc
   return latest.id;
 }
 
-/** partyId -> its name, every party named by `rows` being one of `names`' (400 otherwise). */
+/** Throws 400 unless every party named by `rows` is in `names` (the tenant's parties of that kind). */
 function requireParties(rows: ReadonlyArray<{ partyId: string }>, names: Map<string, string>, what: string): void {
   if (rows.some((r) => !names.has(r.partyId))) {
     throw new OpeningBatchInvalidError(`A partyId is not a ${what} of the tenant.`);
@@ -172,7 +172,7 @@ export class BooksCutoverService {
     return runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) => cutoverBody(client, tenantId));
   }
 
-  submit(input: SubmitInput): Promise<BooksCutoverBody> {
+  async submit(input: SubmitInput): Promise<BooksCutoverBody> {
     const { tenantId, body } = input;
     checkBatchRules(body, input.now ?? new Date());
     return runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
