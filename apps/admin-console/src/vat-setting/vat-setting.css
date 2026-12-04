@@ -1,0 +1,23 @@
+/* RT-1694: the tenant's VAT registration section. Existing tokens only;
+ * logical properties throughout (RTL by structure). State is carried by text
+ * and a badge, never by colour alone. */
+
+.vat-setting {
+  display: grid;
+  gap: var(--space-5);
+  margin-block-start: var(--space-6);
+  padding-block-start: var(--space-5);
+  border-block-start: 1px solid var(--color-border);
+}
+.vat-setting__change {
+  display: grid;
+  gap: var(--space-3);
+}
+.vat-setting__next {
+  margin: 0;
+  font-weight: var(--weight-strong);
+  color: var(--color-text);
+}
+.vat-setting__reason {
+  color: var(--color-text-muted);
+}

@@ -48,6 +48,7 @@ import { tenants } from "./en/tenants";
 import { trackedSelling } from "./en/trackedSelling";
 import { tracking } from "./en/tracking";
 import { transfers } from "./en/transfers";
+import { vatSetting } from "./en/vatSetting";
 import { vouchers } from "./en/vouchers";
 import type { MessagesOf } from "./types";
 
@@ -93,6 +94,7 @@ export const EN_MODULES = {
   search,
   tracking,
   trackedSelling,
+  vatSetting,
   vouchers,
   brands,
   offers,
@@ -141,6 +143,7 @@ export const en: MessagesOf<typeof ar> = {
   ...search,
   ...tracking,
   ...trackedSelling,
+  ...vatSetting,
   ...vouchers,
   ...brands,
   ...offers,

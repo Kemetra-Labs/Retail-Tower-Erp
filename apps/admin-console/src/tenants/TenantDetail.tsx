@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { useT } from "@/i18n";
 import { type Rf2ErrorRender, mapRf2Error } from "@/lib/rf2-queries";
 import { TenantTrackedSellingSection } from "@/tracked-selling/TenantTrackedSellingSection";
+import { TenantVatSettingSection } from "@/vat-setting/TenantVatSettingSection";
 /**
  * SF-T2 — Tenant detail (T017). Read-first: labeled field rows, a display-only
  * status badge, and a quiet action cluster (edit + soft-delete) rendered for
@@ -146,6 +147,7 @@ export function TenantDetail(): React.JSX.Element {
       <TenantPolicySection tenantId={tenant.id} />
       <TenantAiPlanSection tenantId={tenant.id} />
       <TenantTrackedSellingSection tenantId={tenant.id} />
+      <TenantVatSettingSection tenantId={tenant.id} />
     </div>
   );
 }
