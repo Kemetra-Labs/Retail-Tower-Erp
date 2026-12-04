@@ -39,7 +39,7 @@ export function useDiscrepancyScope(): DiscrepancyScope {
 export function TenantScopePrompt(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <p className="content__sub">{t("stock.tenantPrompt")}</p>
     </div>
   );

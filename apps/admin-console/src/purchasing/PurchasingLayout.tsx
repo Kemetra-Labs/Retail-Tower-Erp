@@ -25,18 +25,23 @@ export function PurchasingLayout(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("purchasing.scopePrompt")}</p>
       </div>
     );
   }
-  if (tabs.length === 0) return <NoAccess onSignOut={signOut} />;
+  if (tabs.length === 0)
+    return (
+      <div className="pl-scope pl-ops">
+        <NoAccess onSignOut={signOut} />
+      </div>
+    );
 
   const current = tabs.find((tab) => pathname.endsWith(`/purchasing/${tab}`));
   if (!current) return <Navigate to={`/purchasing/${tabs[0]}`} replace />;
 
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
         title={t("purchasing.title")}

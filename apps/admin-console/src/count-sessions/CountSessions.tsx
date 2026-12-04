@@ -178,7 +178,7 @@ function StoreCounts({
   const navigate = useNavigate();
   const name = useStoreName(scope.tenantId, storeId);
   return (
-    <div className="surface inventory--v4 counts">
+    <div className="surface inventory--v4 counts pl-scope pl-ops">
       <BackLink to={`/inventory/stores/${storeId}`} label={t("counts.back")} />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}

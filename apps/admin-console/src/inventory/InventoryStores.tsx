@@ -82,7 +82,7 @@ function Content({ scope }: Readonly<{ scope: InventoryScope }>): React.JSX.Elem
   const { context } = useActiveContextValue();
   const picker = usePickerStores(scope);
   return (
-    <div className="surface inventory--v4">
+    <div className="surface inventory--v4 pl-scope pl-ops">
       {/* RT-1016 (C1): the band names the scope (tenant) and carries no fact. The
           picker list is filtered on the client (scope menu rule, or the pinned
           store), so a count of it would not be a figure the server serves. */}

@@ -26,10 +26,15 @@ export function InventoryReadGate({
   const t = useT();
   const scope = useInventoryScope();
   const signOut = useSignOut();
-  if (!canReadInventory(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canReadInventory(scope.role))
+    return (
+      <div className="pl-scope pl-ops">
+        <NoAccess onSignOut={signOut} />
+      </div>
+    );
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("inventory.scopePrompt")}</p>
       </div>
     );

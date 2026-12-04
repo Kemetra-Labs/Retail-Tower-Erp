@@ -203,13 +203,24 @@ export function RedistributionPage(): React.JSX.Element {
   const { tenantId, roleAllowed, allowed } = useRedistributionScope();
   const read = useRedistributionProposal(tenantId, proposalId, allowed);
 
-  if (!tenantId) return <ScopePrompt message={t("redistribution.scopePrompt")} />;
-  if (!roleAllowed) return <NoAccess onSignOut={signOut} />;
+  if (!tenantId) {
+    return (
+      <div className="pl-scope pl-ops">
+        <ScopePrompt message={t("redistribution.scopePrompt")} />
+      </div>
+    );
+  }
+  if (!roleAllowed)
+    return (
+      <div className="pl-scope pl-ops">
+        <NoAccess onSignOut={signOut} />
+      </div>
+    );
   const error = allowed ? read.error : ({ kind: "notAvailable" } as const);
   // A 404 hides a proposal cached from an earlier read, with its decision controls.
   const proposal = error?.kind === "notAvailable" ? undefined : read.proposal;
   return (
-    <div className="surface redistribution">
+    <div className="surface redistribution pl-scope pl-ops">
       <BackLink to="/inventory/redistribution" label={t("redistribution.back")} />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}

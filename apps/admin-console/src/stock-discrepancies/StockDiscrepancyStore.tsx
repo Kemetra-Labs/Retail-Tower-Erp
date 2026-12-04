@@ -228,7 +228,7 @@ function NoNegativeItems({
 function StoreErrorView({ error }: Readonly<{ error: StockDiscrepancyError }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <BackLink />
       {error.kind === "not-found" ? (
         <>
@@ -249,7 +249,7 @@ function StoreErrorView({ error }: Readonly<{ error: StockDiscrepancyError }>): 
 function LoadingView(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <ListState state="loading" label={t("stock.store.loadingNoun")} />
     </div>
   );
@@ -310,7 +310,7 @@ function StoreView({
   const t = useT();
   const refresh = useSnapshotRequest(storeId);
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 pl-scope pl-ops">
       <BackLink />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
@@ -341,7 +341,13 @@ export function StockDiscrepancyStore(): React.JSX.Element {
   const { storeId } = useParams();
   const { scope, role } = useDiscrepancyScope();
   if (!scope.tenantId) return <TenantScopePrompt />;
-  if (!canSeeSystemDetail(role)) return <SystemDetailNoAccess />;
+  if (!canSeeSystemDetail(role)) {
+    return (
+      <div className="pl-scope pl-ops">
+        <SystemDetailNoAccess />
+      </div>
+    );
+  }
   return (
     <>
       {/* A deep link to another store's view never switches scope (RT-268). */}
@@ -365,7 +371,7 @@ function StoreBody({
   if (!scope.tenantId) return <TenantScopePrompt />;
   if (data.isLoading) return <LoadingView />;
   if (data.error) return <StoreErrorView error={data.error} />;
-  if (!data.snapshot) return <div className="surface" />;
+  if (!data.snapshot) return <div className="surface pl-scope pl-ops" />;
   return (
     <StoreView
       storeId={storeId}

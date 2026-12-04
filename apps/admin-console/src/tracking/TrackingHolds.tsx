@@ -314,7 +314,7 @@ function HoldsView({ scope }: Readonly<{ scope: InventoryScope }>): React.JSX.El
 
   return (
     <TrackingNamesProvider value={names}>
-      <div className="surface inventory--v4 tracking">
+      <div className="surface inventory--v4 tracking pl-scope pl-ops">
         <ListHeaderBand
           group={t("shell.nav.section.stock")}
           title={t("tracking.title")}
@@ -387,7 +387,7 @@ function HoldsView({ scope }: Readonly<{ scope: InventoryScope }>): React.JSX.El
 function NotTracked(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <ListHeaderBand group={t("shell.nav.section.stock")} title={t("tracking.title")} />
       <div
         className="inventory__panel-body inventory__panel-body--solo"
@@ -409,7 +409,13 @@ function TrackedHoldsBody({
   summary: ReturnType<typeof useTrackingSummaryQuery>;
 }>): React.JSX.Element {
   const t = useT();
-  if (summary.isLoading) return <ListState state="loading" label={t("tracking.loadingNoun")} />;
+  if (summary.isLoading) {
+    return (
+      <div className="surface pl-scope pl-ops">
+        <ListState state="loading" label={t("tracking.loadingNoun")} />
+      </div>
+    );
+  }
   if (summary.data === false) return <NotTracked />;
   // A failed summary does not hide a screen reached by link: its own reads say what failed.
   return <HoldsView scope={scope} />;
@@ -420,10 +426,15 @@ export function TrackingHolds(): React.JSX.Element {
   const scope = useInventoryScope();
   const signOut = useSignOut();
   const summary = useTrackingSummaryQuery(scope.tenantId, scope.role);
-  if (!canOpenTracking(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canOpenTracking(scope.role))
+    return (
+      <div className="pl-scope pl-ops">
+        <NoAccess onSignOut={signOut} />
+      </div>
+    );
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("inventory.scopePrompt")}</p>
       </div>
     );

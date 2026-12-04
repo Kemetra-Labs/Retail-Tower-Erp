@@ -211,7 +211,7 @@ function StoresPage({
 
   if (!scope.tenantId) return <TenantScopePrompt />;
   return (
-    <div className="surface surface--v4">
+    <div className="surface surface--v4 pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
         title={t("shell.nav.stockDiscrepancies")}
@@ -229,6 +229,12 @@ function StoresPage({
 export function StockDiscrepancyStores(): React.JSX.Element {
   const { scope, role, tenantName } = useDiscrepancyScope();
   if (!scope.tenantId) return <TenantScopePrompt />;
-  if (!canSeeSystemDetail(role)) return <SystemDetailNoAccess />;
+  if (!canSeeSystemDetail(role)) {
+    return (
+      <div className="pl-scope pl-ops">
+        <SystemDetailNoAccess />
+      </div>
+    );
+  }
   return <StoresPage scope={scope} tenantName={tenantName} />;
 }

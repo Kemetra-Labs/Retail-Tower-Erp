@@ -391,7 +391,7 @@ function StoreView({
   const movements = useStoreMovements({ scope, storeId });
   const facts = useBandFacts(locations);
   return (
-    <div className="surface inventory--v4">
+    <div className="surface inventory--v4 pl-scope pl-ops">
       <BackLink to="/inventory" label={t("inventory.store.back")} />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
@@ -428,7 +428,7 @@ function StoreView({
 function NotAvailable(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <BackLink to="/inventory" label={t("inventory.store.back")} />
       <ReadError
         error={{ kind: "not-found" }}
@@ -445,10 +445,15 @@ export function InventoryStore(): React.JSX.Element {
   const { storeId } = useParams();
   const scope = useInventoryScope();
   const signOut = useSignOut();
-  if (!canReadInventory(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canReadInventory(scope.role))
+    return (
+      <div className="pl-scope pl-ops">
+        <NoAccess onSignOut={signOut} />
+      </div>
+    );
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("inventory.scopePrompt")}</p>
       </div>
     );

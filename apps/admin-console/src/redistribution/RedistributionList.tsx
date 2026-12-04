@@ -144,8 +144,19 @@ export function RedistributionList(): React.JSX.Element {
   const list = useRedistributionList(tenantId, undefined, allowed);
   const action = useComputeAction(tenantId);
 
-  if (!tenantId) return <ScopePrompt message={t("redistribution.scopePrompt")} />;
-  if (!roleAllowed) return <NoAccess onSignOut={signOut} />;
+  if (!tenantId) {
+    return (
+      <div className="pl-scope pl-ops">
+        <ScopePrompt message={t("redistribution.scopePrompt")} />
+      </div>
+    );
+  }
+  if (!roleAllowed)
+    return (
+      <div className="pl-scope pl-ops">
+        <NoAccess onSignOut={signOut} />
+      </div>
+    );
 
   const off = !allowed || list.error?.kind === "notAvailable";
   const computeButton = off ? undefined : (
@@ -159,7 +170,7 @@ export function RedistributionList(): React.JSX.Element {
     </BusyButton>
   );
   return (
-    <div className="surface redistribution">
+    <div className="surface redistribution pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.stock")}
         title={t("redistribution.title")}
