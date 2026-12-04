@@ -183,16 +183,21 @@ export class CashierAiSessionsService {
   async mint(scope: DeviceScope, body: MintRequest, gate: MintGate, requestId: string | null): Promise<MintOutcome> {
     const keyHash = sha256(body.idempotency_key);
     const policy = this.ports.policy();
+    // Read BEFORE the transaction: the entitlement checker takes its own PG_POOL connection, and asking for a second
+    // connection while this mint holds one (and the tenant's authorization lock) can exhaust the pool. The answer
+    // is applied inside, in the contract's order (after the admission and cashier checks).
+    const cashier: AiOperatorIdentity = { ...scope, userId: body.user_id, admissionId: body.admission_id };
+    const entitlement = gate.systemUnavailable() === null ? await gate.entitlement(cashier) : null;
     return await this.ports.tx(scope.tenantId, async (client) => {
       await this.ports.sessions.lockMintKey(client, scope, keyHash);
       await this.ports.admissions.lockAuthorizationShared(client, scope, body.user_id);
       await this.ports.admissions.lockCashier(client, scope, body.user_id);
       const at = await this.ports.admissions.clock(client);
-      return this.mintInTx({ client, at, scope, body, keyHash, policy, requestId }, gate);
+      return this.mintInTx({ client, at, scope, body, keyHash, policy, requestId }, gate, entitlement);
     });
   }
 
-  private async mintInTx(ctx: MintContext, gate: MintGate): Promise<MintOutcome> {
+  private async mintInTx(ctx: MintContext, gate: MintGate, entitlement: AiUnavailableCode | null): Promise<MintOutcome> {
     const prior = await this.ports.sessions.findByMintKey(ctx.client, ctx.scope, ctx.keyHash);
     if (prior && (prior.admissionId !== ctx.body.admission_id || prior.userId !== ctx.body.user_id)) {
       return { kind: "idempotency_conflict" };
@@ -209,12 +214,12 @@ export class CashierAiSessionsService {
     const refusal = mintAdmissionRefusal(admission, ctx) ?? (await this.cashierRefusal(ctx));
     if (refusal !== null) return this.refuse(ctx, refusal);
 
-    const cashier: AiOperatorIdentity = { ...ctx.scope, userId: ctx.body.user_id, admissionId: ctx.body.admission_id };
-    const unavailable = await gate.entitlement(cashier);
-    if (unavailable !== null) return { kind: "unavailable", code: unavailable };
+    if (entitlement !== null) return { kind: "unavailable", code: entitlement };
 
-    if (replay !== null) return this.reissue(ctx, replay);
-    return this.mintNew(ctx, admission!);
+    // A replay whose session was ended meanwhile (an `end` or a per-call check takes none of the mint locks) mints a
+    // new session instead of answering with a token that was never stored.
+    const reissued = replay === null ? null : await this.reissue(ctx, replay);
+    return reissued ?? this.mintNew(ctx, admission!);
   }
 
   private async cashierRefusal(ctx: MintContext): Promise<AiMintRefusal | null> {
@@ -250,9 +255,12 @@ export class CashierAiSessionsService {
     return { kind: "refused" };
   }
 
-  private async reissue(ctx: MintContext, session: AiSessionRow): Promise<MintOutcome> {
+  /** A fresh token for the live session `session`, or null when it is no longer live (nothing written). */
+  private async reissue(ctx: MintContext, session: AiSessionRow): Promise<MintOutcome | null> {
     const token = newToken();
-    await this.ports.sessions.reissue(ctx.client, ctx.scope.tenantId, session.id, aiSessionTokenDigest(token));
+    if (!(await this.ports.sessions.reissue(ctx.client, ctx.scope.tenantId, session.id, aiSessionTokenDigest(token)))) {
+      return null;
+    }
     await this.recordSession(ctx, ADMISSION_AUDIT_ACTIONS.aiSessionReissued, session.id, {});
     return { kind: "minted", body: mintedBody(session.id, token, session.expiresAt, ctx.at) };
   }

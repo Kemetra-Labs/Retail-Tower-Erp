@@ -27,6 +27,7 @@ import { AiOperatorAuthGuard, AI_SESSION_HEADER } from "../../src/ai/cashier-ses
 import { CashierAiSessionsModule } from "../../src/ai/cashier-sessions/cashier-ai-sessions.module";
 import { CashierAiMintGate } from "../../src/ai/cashier-sessions/cashier-ai-sessions.gate";
 import { DEFAULT_AI_SESSION_TTL_SECONDS } from "../../src/pos-cashier-admissions/ai-sessions.config";
+import { AiSessionsRepository } from "../../src/pos-cashier-admissions/ai-sessions.repository";
 import { aiSessionTokenDigest } from "../../src/pos-cashier-admissions/ai-sessions.service";
 import { userAuthorizationLockKey } from "../../src/pos-cashier-admissions/cashier-admissions.repository";
 import type { AiUnavailableCode } from "../../src/pos-cashier-admissions";
@@ -357,6 +358,31 @@ describe("idempotency and the mint rate limit", () => {
     expect(await sessionCount()).toBe(1);
     expectInvalid(await probeAs(DEV_A1, first.ai_session_token), "ended");
     expect((await probeAs(DEV_A1, replay.ai_session_token)).status).toBe(200);
+  });
+
+  it("a replay whose session is ended under it (an end takes no mint lock) mints a NEW session, never a dead token", async () => {
+    if (skipped()) return;
+    const admissionId = await admit(DEV_A1, CASHIER.id);
+    const body = mintBody(admissionId);
+    const first = minted(await mintAs(DEV_A1, body));
+    const original = AiSessionsRepository.prototype.findByMintKey;
+    const spy = jest.spyOn(AiSessionsRepository.prototype, "findByMintKey").mockImplementationOnce(async function (
+      this: AiSessionsRepository,
+      ...args: Parameters<AiSessionsRepository["findByMintKey"]>
+    ) {
+      const row = await original.apply(this, args);
+      // The session ends after the mint judged it live (a concurrent `end` on its own connection).
+      await h().admin.query("UPDATE ai_operator_sessions SET ended_at = now(), end_reason = 'client_end' WHERE id = $1", [row!.id]);
+      return row;
+    });
+    try {
+      const replay = minted(await mintAs(DEV_A1, body));
+      expect(replay.ai_session_id).not.toBe(first.ai_session_id);
+      expect((await probeAs(DEV_A1, replay.ai_session_token)).status).toBe(200);
+      expect((await session(first.ai_session_id)).end_reason).toBe("client_end");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("the same key with a different body → 409, nothing applied", async () => {

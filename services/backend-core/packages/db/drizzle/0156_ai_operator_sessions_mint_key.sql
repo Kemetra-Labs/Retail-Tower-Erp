@@ -25,9 +25,10 @@
 -- panel; rows live at most 900 s). Adding a nullable column with no default
 -- rewrites nothing. lock_timeout 2s fails the migration instead of queueing.
 --
--- Reversal: 0156_ai_operator_sessions_mint_key.down.sql drops the index and
--- the column. Live sessions keep working; a replay then mints a new session
--- that supersedes the earlier one.
+-- Reversal: 0156_ai_operator_sessions_mint_key.down.sql drops the index, the
+-- CHECK and the column. The RT-1700 mint route reads and writes the column, so
+-- roll the API back FIRST, then apply the down; with the column gone and the
+-- runtime still deployed, every mint fails.
 
 BEGIN;
 

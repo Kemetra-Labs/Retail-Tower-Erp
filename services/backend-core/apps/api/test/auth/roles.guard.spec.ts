@@ -465,6 +465,24 @@ describe("RolesGuard", () => {
     await expect(guard.canActivate(ctxFor(req))).resolves.toBe(true);
   });
 
+  it("RT-1700: refuses an ai_operator context (a cashier through a POS AI session) before any lookup", async () => {
+    const { guard, reflector, memberships } = buildGuard();
+    reflector.metadata = {
+      any: ["store_manager", "store_staff"],
+      tenantFrom: "context",
+      platformAdminOnly: false,
+      denyAs: 404,
+    };
+    memberships.roleCode = "store_staff";
+    const req = buildRequest({
+      principal: sessionPrincipal(),
+      context: resolved({ source: "ai_operator" }),
+    });
+    await expect(guard.canActivate(ctxFor(req))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(memberships.findRoleCalls).toEqual([]);
+    expect(memberships.isPlatformAdminCalls).toEqual([]);
+  });
+
   it("denies (404) when role is 'store_staff' and gate is owner-only", async () => {
     const { guard, reflector, memberships } = buildGuard();
     reflector.metadata = {

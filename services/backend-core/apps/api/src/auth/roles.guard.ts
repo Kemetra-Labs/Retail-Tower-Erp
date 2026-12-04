@@ -157,6 +157,11 @@ export class RolesGuard implements CanActivate {
     // (2) No identity attached.
     if (!principal) throw unauthorized();
 
+    // RT-1700: a cashier acting through a POS AI session (`AiOperatorAuthGuard` sets `context.source`, while
+    // `request.principal` stays the device) never passes a role gate; its only capabilities are the POS cashier AI
+    // features (`ai-principal.ts`).
+    if (request.context?.source === "ai_operator") throw forbidden("Forbidden");
+
     // (3) Platform-admin-only branch.
     if (metadata.platformAdminOnly) {
       const isAdmin = await this.isPlatformAdmin(principal, request);
