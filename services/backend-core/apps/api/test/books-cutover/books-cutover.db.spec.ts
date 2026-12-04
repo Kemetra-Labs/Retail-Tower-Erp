@@ -32,6 +32,8 @@ import { BooksCutoverRefusedError, BooksCutoverService } from "../../src/books-c
 import type { SubmitBooksCutoverBody } from "../../src/books-cutover/books-cutover.query";
 import { OpeningBatchInvalidError } from "../../src/books-cutover/books-cutover.rules";
 import { ErpnextPostingService, POSTING_FEED_PAGE_SQL } from "../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextReconciliationService } from "../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+import { MembershipRepository } from "../../src/context/membership.repository";
 import type { FeedWorkItem } from "../../src/catalog/erpnext-posting/posting-work-item.projection";
 import { canonicalJson } from "../../src/common/hashing/canonical-json";
 import { startPgEnvOrSkip } from "../_helpers/device-module-app";
@@ -443,6 +445,16 @@ describe("a failed batch and its replacement (tenant B)", () => {
       [TENANT_B],
     );
     expect(audit.rows.map((r) => r.metadata.replaces_batch_id)).toEqual([null, first]);
+    // The replaced batch's held ledger is closed, so no pending row lingers that the feed will never offer.
+    const closed = await admin.query<{ kind: string; status: string; rejection_category: string | null }>(
+      `SELECT s.kind, s.status, s.rejection_category FROM books_cutover_parts p
+         JOIN erpnext_posting_status s ON s.id = p.posting_status_id WHERE p.batch_id = $1 ORDER BY s.kind`,
+      [first],
+    );
+    expect(closed.rows).toEqual([
+      { kind: "opening_ledger", status: "permanently_rejected", rejection_category: "superseded" },
+      { kind: "opening_stock", status: "permanently_rejected", rejection_category: "validation" },
+    ]);
     // The 0158 chain indexes: a second replacement of the same batch, or a second first batch, cannot be written.
     for (const replaces of [first, null]) {
       await expect(
@@ -455,5 +467,32 @@ describe("a failed batch and its replacement (tenant B)", () => {
         ),
       ).rejects.toMatchObject({ code: "23505" });
     }
+  });
+
+  it("a rejected stock part of the live batch is re-offered by the operator repair; a superseded part never", async () => {
+    if (skipped()) return;
+    const repair = (workItemRef: string) =>
+      new ErpnextReconciliationService(env!.app, new MembershipRepository(env!.app)).repairPosting({
+        tenantId: TENANT_B,
+        context: { userId: ACTOR_B, tenantId: TENANT_B, storeId: null, isPlatformAdmin: false, source: "session", storeAccess: { kind: "all" } },
+        actorUserId: ACTOR_B,
+        workItemRef,
+      });
+    const [stock] = await offeredB();
+    await feed().ackOutcome({
+      tenantId: TENANT_B,
+      workItemRef: stock!.workItemRef,
+      outcome: "permanently_rejected",
+      reason: { category: "validation", message: "period_closed: the cutover date is in a closed period" },
+    });
+    expect((await service().read(TENANT_B)).status).toBe("failed");
+    expect((await repair(stock!.workItemRef)).repair.outcome).toBe("eligible_again");
+    expect((await offeredB()).map((i) => i.workItemRef)).toEqual([stock!.workItemRef]);
+    expect((await service().read(TENANT_B)).status).toBe("submitted");
+    const superseded = await admin.query<{ id: string }>(
+      `SELECT posting_status_id AS id FROM books_cutover_parts WHERE batch_id = $1 AND kind = 'opening_ledger'`,
+      [first],
+    );
+    expect((await repair(superseded.rows[0]!.id)).repair.outcome).toBe("still_failing");
   });
 });

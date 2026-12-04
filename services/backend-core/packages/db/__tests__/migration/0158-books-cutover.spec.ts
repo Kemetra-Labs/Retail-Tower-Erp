@@ -144,8 +144,6 @@ const expectCode = (work: Promise<unknown>, code: string): Promise<void> => expe
 beforeAll(async () => {
   try {
     env = await startPgEnv();
-    await applyMigrationsBefore(env, DRIZZLE_DIR, UP_NAME);
-    await seedBefore(env);
   } catch (err: unknown) {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
@@ -155,6 +153,9 @@ beforeAll(async () => {
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
   }
+  // Outside the Docker catch: a migration or fixture failure is a test failure, never a skip.
+  await applyMigrationsBefore(env, DRIZZLE_DIR, UP_NAME);
+  await seedBefore(env);
   upSql = readFileSync(resolve(DRIZZLE_DIR, UP_NAME), "utf8");
   downSql = readFileSync(DOWN_PATH, "utf8");
   idxUpSql = readFileSync(IDX_UP_PATH, "utf8");
@@ -227,6 +228,7 @@ describe("0158: constraints", () => {
     await insertPosting({ id: stock });
     await insertPosting({ id: ledger, kind: "opening_ledger", store: null, external: `opening_ledger:${batch}` });
     await expectCode(insertPart(a, { batch, posting: stock, store: null }), "23514");
+    await expectCode(insertPart(a, { batch, posting: stock, index: null }), "23514");
     await expectCode(insertPart(a, { batch, posting: ledger, kind: "opening_ledger" }), "23514");
     await expectCode(insertPart(a, { batch, posting: stock, store: STORE_B }), "23503");
     await insertPart(a, { batch, posting: stock });

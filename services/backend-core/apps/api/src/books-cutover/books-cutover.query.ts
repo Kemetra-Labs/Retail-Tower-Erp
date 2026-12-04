@@ -18,7 +18,11 @@ const Id = PathIdSchema;
 const IsoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), "must be a calendar date");
+  .refine(
+    // Year 0000 parses in JavaScript but PostgreSQL's DATE has no year zero.
+    (d) => !d.startsWith("0000-") && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d),
+    "must be a calendar date",
+  );
 const PositiveDecimal = z.string().regex(/^(?!0+(?:\.0+)?$)[0-9]{1,15}(\.[0-9]{1,4})?$/);
 const NonNegativeDecimal = z.string().regex(/^[0-9]{1,15}(\.[0-9]{1,4})?$/);
 const Quantity = z.string().regex(/^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$/);

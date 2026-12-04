@@ -181,11 +181,25 @@ export async function insertOpeningPart(client: Queryable, p: OpeningPartInsert)
   return intent.id;
 }
 
+/** The rejection category of an opening part whose batch was replaced: closed, never re-offered. */
+export const OPENING_SUPERSEDED_CATEGORY = "superseded";
+
 /**
- * A replacement batch can move the cutover date, so a sale the old date held may now be offered: re-head the tenant's
- * pending sale and reversal rows past the Connector's cursor. The caller holds the tenant's feed sequence lock.
+ * After a replacement batch is written (the caller holds the tenant's feed sequence lock):
+ *   - the replaced batch's parts that are still open (its held ledger) are closed as `permanently_rejected` /
+ *     `superseded`, so no pending row lingers that the feed will never offer (posting freshness counts every pending
+ *     row);
+ *   - the replacement can move the cutover date, so a sale the old date held may now be offered: the tenant's pending
+ *     sale and reversal rows are re-headed past the Connector's cursor.
  */
-export async function reheadPendingSales(client: Queryable): Promise<void> {
+export async function settleReplacedBatch(client: Queryable, replacedBatchId: string): Promise<void> {
+  await client.query(
+    `UPDATE erpnext_posting_status
+        SET status = 'permanently_rejected', rejection_category = $2, rejection_message = NULL, updated_at = now()
+      WHERE status IN ('pending', 'failed_transient')
+        AND id IN (SELECT posting_status_id FROM books_cutover_parts WHERE batch_id = $1)`,
+    [replacedBatchId, OPENING_SUPERSEDED_CATEGORY],
+  );
   await client.query(
     `UPDATE erpnext_posting_status SET sequence = DEFAULT
       WHERE status = 'pending' AND kind IN ('sale_post', 'reversal')`,

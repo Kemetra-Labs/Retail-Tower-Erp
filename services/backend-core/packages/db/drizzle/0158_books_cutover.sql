@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS books_cutover_parts (
     FOREIGN KEY (posting_status_id, tenant_id) REFERENCES erpnext_posting_status (id, tenant_id) ON DELETE RESTRICT,
   CONSTRAINT uq_books_cutover_parts_posting UNIQUE (posting_status_id),
   CONSTRAINT books_cutover_parts_shape
-    CHECK ((kind = 'opening_stock' AND store_id IS NOT NULL AND part_index >= 1)
+    CHECK ((kind = 'opening_stock' AND store_id IS NOT NULL AND part_index IS NOT NULL AND part_index >= 1)
         OR (kind = 'opening_ledger' AND store_id IS NULL AND part_index IS NULL)),
   CONSTRAINT books_cutover_parts_hash_format CHECK (payload_hash ~ '^[0-9a-f]{64}$')
 );

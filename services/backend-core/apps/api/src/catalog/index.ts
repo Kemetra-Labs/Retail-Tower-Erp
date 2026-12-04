@@ -52,6 +52,6 @@ export {
   insertOpeningPart,
   latestCutoverBatch,
   preCutoverSalesCount,
-  reheadPendingSales,
+  settleReplacedBatch,
   type CutoverPartState,
 } from "./books-cutover/books-cutover.store";

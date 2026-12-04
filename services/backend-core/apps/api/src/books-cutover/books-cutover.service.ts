@@ -25,7 +25,7 @@ import {
   preCutoverSalesCount,
   purchaseItemRefs,
   purchaseStoreWarehouseRef,
-  reheadPendingSales,
+  settleReplacedBatch,
 } from "../catalog";
 import { canonicalJson } from "../common/hashing/canonical-json";
 import { latestConnectorEvidence } from "../connector-health";
@@ -289,8 +289,8 @@ export class BooksCutoverService {
       body: ledger,
       payloadHash: hashOf(ledger),
     });
-    // A replacement can move the cutover date: re-head the sales the old date held (the feed lock is held).
-    if (replaces !== null) await reheadPendingSales(client);
+    // Close the replaced batch's open parts and re-head the sales a moved cutover date releases (feed lock held).
+    if (replaces !== null) await settleReplacedBatch(client, replaces);
     await insertBatchSubmittedAudit(client, {
       tenantId,
       actorUserId: input.actorUserId,

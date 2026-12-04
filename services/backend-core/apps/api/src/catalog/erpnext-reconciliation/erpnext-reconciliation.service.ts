@@ -48,6 +48,11 @@ import {
 } from "./reconciliation-report.projection";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import { binViewReportDefaults } from "../erpnext-bin-view/erpnext-bin-view.service";
+import {
+  isOpeningPostingKind,
+  OPENING_SUPERSEDED_CATEGORY,
+  type OpeningPostingKind,
+} from "../books-cutover/books-cutover.store";
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erpnext-posting/erpnext-posting.service";
 import {
   type AuditEventInput,
@@ -273,7 +278,7 @@ export class ErpnextReconciliationService {
           document_ref: string | null;
           sale_id: string;
           store_id: string;
-          kind: "sale_post" | "reversal";
+          kind: "sale_post" | "reversal" | OpeningPostingKind;
           rejection_category: string | null;
         }>(
           `SELECT status, document_ref, sale_id, store_id, kind, rejection_category
@@ -284,6 +289,8 @@ export class ErpnextReconciliationService {
         );
         const row = cur.rows[0];
         if (!row) throw new RepairNotFoundError();
+        if (isOpeningPostingKind(row.kind)) return this.repairOpening(client, input, row);
+        const saleRow = { ...row, kind: row.kind };
         // RT-191: a work item of a store outside the caller's scope (or of a
         // deleted store) is indistinguishable from a missing one.
         if (!(await this.storeWritable(client, input, row.store_id))) {
@@ -300,15 +307,48 @@ export class ErpnextReconciliationService {
         }
 
         // --- permanently_rejected: re-evaluate 015-RESOLVE ----------------------
-        const resolvable = await this.repairEligibility(client, input.tenantId, row);
+        const resolvable = await this.repairEligibility(client, input.tenantId, saleRow);
         if (!resolvable) {
           // Cause still unfixed — stays dead-lettered, returns to the backlog.
           return this.recordRepair(client, input, "still_failing", null, false);
         }
 
-        return this.reofferPosting(client, input, row);
+        return this.reofferPosting(client, input, saleRow);
       },
     );
+  }
+
+  /**
+   * RT-1702: an opening balance part (`opening_stock` of one store, or the tenant's `opening_ledger`). Its body was
+   * frozen and hashed when the batch was submitted, so a re-offer re-resolves nothing: once the cause is fixed in
+   * ERPNext (a closed period, a unit, an account), the operator re-offers it and the Connector posts the same body.
+   * This is the recovery for a rejected stock part after another store's part posted, when the batch can no longer be
+   * replaced and the store's other postings wait on it. The ledger has no store, so only a tenant-wide scope repairs
+   * it. A `reconciliation_required` part (RT-332) and a part of a replaced batch (`superseded`) are never re-offered.
+   */
+  private async repairOpening(
+    client: PoolClient,
+    input: RepairPostingInput,
+    row: { status: string; document_ref: string | null; store_id: string | null; rejection_category: string | null },
+  ): Promise<RepairResult> {
+    const writable =
+      row.store_id === null
+        ? (await callerStoreScope(client, this.memberships, input)).kind === "tenant"
+        : await this.storeWritable(client, input, row.store_id);
+    if (!writable) throw new RepairNotFoundError();
+    if (row.status === "posted") return this.recordRepair(client, input, "no_op_echo", row.document_ref, true);
+    if (row.status === "pending") return this.recordRepair(client, input, "no_op_echo", null, true);
+    const closed = [RECONCILIATION_REQUIRED_CATEGORY, OPENING_SUPERSEDED_CATEGORY];
+    if (row.rejection_category !== null && closed.includes(row.rejection_category)) {
+      return this.recordRepair(client, input, "still_failing", null, false);
+    }
+    await client.query(
+      `UPDATE erpnext_posting_status
+          SET status = 'pending', sequence = DEFAULT, rejection_message = NULL, retry_count = $2, updated_at = now()
+        WHERE id = $1`,
+      [input.workItemRef, REPAIR_RESET_RETRY_COUNT],
+    );
+    return this.recordRepair(client, input, "eligible_again", null, false);
   }
 
   /**

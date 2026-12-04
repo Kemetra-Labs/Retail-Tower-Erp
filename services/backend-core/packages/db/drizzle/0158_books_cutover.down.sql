@@ -43,7 +43,8 @@ $$;
 DROP TABLE IF EXISTS books_cutover_parts;
 DROP TABLE IF EXISTS books_cutover_batches;
 
--- The 0154 CHECKs, as they were. No row has an opening kind (checked above), so all three hold and are added valid.
+-- The 0154 CHECKs, as they were, added NOT VALID so the ACCESS EXCLUSIVE lock is not held for a scan of the posting
+-- history; the second transaction validates them under SHARE UPDATE EXCLUSIVE (posting keeps running), as the up does.
 ALTER TABLE erpnext_posting_status
   DROP CONSTRAINT IF EXISTS erpnext_posting_status_kind_valid,
   DROP CONSTRAINT IF EXISTS erpnext_posting_status_count_shape,
@@ -51,7 +52,7 @@ ALTER TABLE erpnext_posting_status
 ALTER TABLE erpnext_posting_status
   ADD CONSTRAINT erpnext_posting_status_kind_valid
     CHECK (kind IN ('sale_post', 'reversal', 'inventory_count', 'transfer_dispatch', 'transfer_receive',
-                    'purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')),
+                    'purchase_receipt', 'purchase_invoice', 'supplier_payment', 'purchase_return')) NOT VALID,
   ADD CONSTRAINT erpnext_posting_status_count_shape
     CHECK ((kind = 'inventory_count'
             AND sale_id IS NULL
@@ -65,8 +66,18 @@ ALTER TABLE erpnext_posting_status
         OR (kind IN ('sale_post', 'reversal')
             AND sale_id IS NOT NULL
             AND count_session_id IS NULL AND count_chunk IS NULL
-            AND count_chunk_total IS NULL AND count_posting_datetime IS NULL)),
+            AND count_chunk_total IS NULL AND count_posting_datetime IS NULL)) NOT VALID,
   ADD CONSTRAINT erpnext_posting_status_store_required
-    CHECK (store_id IS NOT NULL OR kind IN ('purchase_invoice', 'supplier_payment'));
+    CHECK (store_id IS NOT NULL OR kind IN ('purchase_invoice', 'supplier_payment')) NOT VALID;
+
+COMMIT;
+
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE erpnext_posting_status VALIDATE CONSTRAINT erpnext_posting_status_kind_valid;
+ALTER TABLE erpnext_posting_status VALIDATE CONSTRAINT erpnext_posting_status_count_shape;
+ALTER TABLE erpnext_posting_status VALIDATE CONSTRAINT erpnext_posting_status_store_required;
 
 COMMIT;
