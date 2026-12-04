@@ -9,6 +9,3 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
-
-# RT-1694: provisioning-feed 1.3.0-draft adopts tenant.vat.apply, reserved in the first 1.3.0-draft text.
-RT-1694 consumer:connector intentional (owner delegation 2026-12-03 and approval of the VAT design 2026-12-03, RT-1694: provisioning-feed 1.3.0-draft moves tenant.vat.apply from ReservedRequestKind into RequestKind, as RT-1692 adopted the purchase kinds; the Connector handles the kind since #1012, its pin moves in this change, and Backend-Core creates none until RT_VAT_APPLY_ENABLED is switched on, off by default): in API GET /api/connector/v1/erpnext/provisioning/requests added the new `tenant.vat.apply` enum value to the `items/items/kind` response property for the response status `200` [response-property-enum-value-added].
