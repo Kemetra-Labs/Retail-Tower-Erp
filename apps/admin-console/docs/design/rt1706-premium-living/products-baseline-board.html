@@ -147,6 +147,8 @@
         draftFilters: { q: "", status: "any", categoryId: "", brandId: "" },
         appliedFilters: { q: "", status: "any", categoryId: "", brandId: "" },
         overrideDraft: { availability: "inherit", taxCategory: "" },
+        // Preview-only record of confirmed RetireOverride clicks; the shared fixture is never mutated.
+        removedOverrides: {},
       };
 
       const ICONS = {
@@ -163,7 +165,44 @@
       };
 
       function esc(s) {
-        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      // Every value read back from the DOM (button data-*, select/radio values, filter inputs)
+      // is normalised against a constant allowlist before it enters `state`. The returned
+      // value is the allowlist member, never the DOM string, so DOM text cannot reach the
+      // innerHTML templates below except free-text `q`, which is always passed through esc().
+      const ALLOWED = {
+        locale: ["ar", "en"],
+        theme: ["light", "dark"],
+        width: ["1440", "1280", "1024", "768", "390"],
+        font: ["plex", "readex", "dubai"],
+        role: ["owner", "tenant_admin", "store_manager", "store_staff"],
+        scope: ["store", "all"],
+        uiState: [
+          "ready", "override", "conflict", "busy", "disabled", "unknown", "loading",
+          "partial", "filtered-empty", "empty", "stale", "error", "no-access",
+        ],
+        status: ["any", "active", "inactive", "retired"],
+        availability: ["inherit", "available", "unavailable"],
+        taxCategory: ["", "standard", "zero_rated", "exempt"],
+        ctl: ["locale", "theme", "width"],
+        filterKey: ["q", "status", "categoryId", "brandId"],
+      };
+
+      function allow(kind, val, fallback) {
+        const i = ALLOWED[kind].indexOf(String(val));
+        return i === -1 ? fallback : ALLOWED[kind][i];
+      }
+
+      function allowFrom(list, val, fallback) {
+        const i = list.indexOf(String(val));
+        return i === -1 ? fallback : list[i];
       }
 
       function renderBadge(kind, text) {
@@ -173,6 +212,56 @@
       function layerTag(kind, text) {
         if (!state.layers) return "";
         return `<span class="pl-layer-tag pl-layer-tag--${kind}">${esc(text)}</span>`;
+      }
+
+      // A removed override falls back to the tenant default for availability; price is untouched
+      // (price is locked in this drawer).
+      function withLocal(p, removed) {
+        if (!p || !removed || !removed[p.productId]) return p;
+        return { ...p, storeView: { ...p.storeView, hasOverride: false, effectiveActive: p.status === "active" } };
+      }
+
+      function allProducts() {
+        return F.products.map((p) => withLocal(p, state.removedOverrides));
+      }
+
+      function visibleProducts(s) {
+        if (s.uiState === "empty") return [];
+        return filterProducts(allProducts(), s.appliedFilters);
+      }
+
+      function canOverrideRole(role) {
+        return role === "owner" || role === "tenant_admin" || role === "store_manager";
+      }
+
+      // The in-flight lock exists only where the editable override (and its Save) is rendered.
+      function busyLocked(s) {
+        return s.uiState === "busy" && canOverrideRole(s.role) && s.scope === "store";
+      }
+
+      function resolveSelected() {
+        const v = visibleProducts(state);
+        return v.find((p) => p.productId === state.selectedId) || v[0] || null;
+      }
+
+      function pickOverrideTarget() {
+        const v = visibleProducts(state);
+        const all = allProducts();
+        const cur = v.find((p) => p.productId === state.selectedId) || v[0]
+          || all.find((p) => p.productId === state.selectedId) || all[0];
+        if (cur.status !== "retired") return cur;
+        return v.find((p) => p.productId === all[1].productId) || v.find((p) => p.status !== "retired") || all[1];
+      }
+
+      // Keep the selection inside the filtered list; close an override drawer whose product left it.
+      function reconcileSelection() {
+        const v = visibleProducts(state);
+        if (!v.length || v.some((p) => p.productId === state.selectedId)) return;
+        state.selectedId = v[0].productId;
+        if (state.uiState === "override" || state.uiState === "conflict") {
+          state.uiState = "ready";
+          state.retireConfirming = false;
+        }
       }
 
       function syncOverrideDraft(item, forceUnavailable) {
@@ -225,21 +314,29 @@
         const canOverride = role === "owner" || role === "tenant_admin" || role === "store_manager";
 
         const allItems = F.products.map((p, idx) => ({
-          ...p,
+          ...withLocal(p, opts.removedOverrides),
           thumbClass: `pl-thumb--t${idx % 5}`,
           forceUnknown: uiState === "unknown" && idx === 1,
         }));
 
         const visibleItems = uiState === "empty" ? [] : filterProducts(allItems, appliedFilters);
-        const rawSelected = allItems.find((p) => p.productId === selectedId) || visibleItems[0] || allItems[0];
-        const effectiveSelected = uiState === "disabled"
-          ? allItems[4]
-          : (isOverrideMode && rawSelected.status === "retired" ? allItems[1] : rawSelected);
+        const visibleById = (id) => visibleItems.find((p) => p.productId === id);
+        const rawSelected = visibleById(selectedId) || visibleItems[0] || null;
+        let effectiveSelected = rawSelected;
+        if (uiState === "disabled") {
+          effectiveSelected = visibleById(allItems[4].productId) || rawSelected;
+        } else if (isOverrideMode && rawSelected && rawSelected.status === "retired") {
+          effectiveSelected = visibleById(allItems[1].productId)
+            || visibleItems.find((p) => p.status !== "retired") || rawSelected;
+        }
+        const ovLocked = busyLocked({ uiState, role, scope });
 
         const listBlocksInspector = ["loading", "empty", "filtered-empty", "stale", "error", "no-access"].includes(uiState) || visibleItems.length === 0;
         const showInspector = !listBlocksInspector && inspectorOpen;
         const isOverlayActive = showInspector && isOverlayViewport;
 
+        // D10/D10a (origin/main nav-model.ts): only Accounting is hidden for store roles. Settings keeps
+        // /stores and /operators for every role and /devices (till management) for store_manager.
         const navItems = [
           { group: c.navGroups.operations, id: "home", label: c.nav.home, icon: ICONS.home, show: true },
           { group: c.navGroups.operations, id: "sales", label: c.nav.sales, icon: ICONS.sales, show: true },
@@ -247,7 +344,7 @@
           { group: c.navGroups.catalog, id: "inventory", label: c.nav.inventory, icon: ICONS.layers, show: true },
           { group: c.navGroups.catalog, id: "reports", label: c.nav.reports, icon: ICONS.chart, show: true },
           { group: c.navGroups.system, id: "accounting", label: c.nav.accounting, icon: ICONS.ledger, show: canSystem },
-          { group: c.navGroups.system, id: "settings", label: c.nav.settings, icon: ICONS.settings, show: canSystem },
+          { group: c.navGroups.system, id: "settings", label: c.nav.settings, icon: ICONS.settings, show: true },
         ].filter((n) => n.show);
 
         let lastGroup = "";
@@ -319,6 +416,7 @@
               <div class="pl-banner pl-banner--warning" role="status">
                 <div class="pl-banner__title">${esc(locale === "ar" ? F.store.ar : F.store.en)} ${layerTag("shipped", c.layerTags.shipped)}</div>
                 <p style="margin:0">${esc(c.states.staleBanner)}</p>
+                <div><button type="button" class="pl-btn pl-btn--secondary" data-reset-ready="1">${esc(c.states.refreshScope)}</button></div>
               </div>
             </section>`;
         } else {
@@ -438,7 +536,7 @@
                     </div>
                     <div class="pl-compact-row__meta">
                       ${statusCell(p)}
-                      <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}">${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
+                      <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}" ${ovLocked ? "disabled" : ""}>${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
                     </div>
                   </article>`;
                 }).join("")}</div>`
@@ -472,7 +570,7 @@
                         <td class="is-num"><bdi dir="ltr">${esc(priceOf(p))} EGP</bdi></td>
                         <td>${statusCell(p)}</td>
                         <td>
-                          <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}">${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
+                          <button type="button" class="pl-row-inspect ${isSel ? "is-active" : ""}" data-select-id="${esc(p.productId)}" aria-expanded="${isSel}" ${ovLocked ? "disabled" : ""}>${esc(isSel ? c.inspectActiveBtn : c.openBtn)}</button>
                         </td>
                       </tr>`;
                     }).join("")}
@@ -649,7 +747,7 @@
                lang="${lang}" dir="${dir}" data-theme="${theme}" data-font-mode="${font}"
                data-compact="${width}" data-width="${width}" data-reduced-motion="${reducedMotion ? "true" : "false"}">
             <button type="button" class="pl-drawer-backdrop" aria-label="${esc(c.closeMenuAria)}"></button>
-            <button type="button" class="pl-inspector-backdrop" data-close-inspector="1" aria-label="${esc(c.closeInspector)}"></button>
+            <button type="button" class="pl-inspector-backdrop" data-close-inspector="1" ${ovLocked ? "disabled" : ""} aria-label="${esc(c.closeInspector)}"></button>
             <aside class="pl-sidebar" aria-label="${esc(c.navAria)}">
               <div>
                 <div class="pl-brand">
@@ -729,7 +827,43 @@
         matrixBtn.setAttribute("aria-pressed", String(state.matrix));
       }
 
+      function overlayOpen() {
+        return !!document.querySelector(".pl-app.is-overlay-inspector");
+      }
+
+      function isTabbable(el) {
+        return el.offsetParent !== null || el.getClientRects().length > 0;
+      }
+
+      const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+      function tabbables(root) {
+        return Array.from(root.querySelectorAll(FOCUSABLE)).filter(isTabbable);
+      }
+
+      function focusInspector() {
+        const dlg = document.querySelector(".pl-app.is-overlay-inspector .pl-inspector");
+        if (!dlg) return;
+        (tabbables(dlg)[0] || dlg).focus();
+      }
+
+      // The matrix frames keep a real 1280px layout; only the transform scales them to the card.
+      function fitMatrix() {
+        document.querySelectorAll(".lab-matrix-stage").forEach((stage) => {
+          const frame = stage.firstElementChild;
+          const label = stage.parentElement.querySelector(".lab-matrix-scale");
+          const w = stage.clientWidth;
+          if (!frame || !w) return;
+          const s = Math.min(1, w / 1280);
+          frame.style.transform = s < 1 ? `scale(${s})` : "";
+          if (frame.offsetHeight) stage.style.height = `${Math.ceil(frame.offsetHeight * s)}px`;
+          if (label) label.textContent = s < 1 ? `1280px layout · scaled to ${Math.round(s * 100)}%` : "1280px layout · 100%";
+        });
+      }
+      window.addEventListener("resize", fitMatrix);
+
       function render(focusSelector) {
+        const hadOverlay = overlayOpen();
         syncControlBar();
         const frame = document.getElementById("viewport-frame");
         const matrix = document.getElementById("lab-matrix");
@@ -745,8 +879,8 @@
           matrix.innerHTML = quads
             .map((q) => `
               <div class="lab-matrix-card">
-                <div class="lab-matrix-card__head"><strong>${esc(q.label)}</strong><span>Same 5-item fixture · ${esc(state.role)} · ${esc(state.uiState)}</span></div>
-                <div class="viewport-frame" data-width="1280">${renderAppInstance({ ...state, locale: q.locale, theme: q.theme, width: "1280" }, q.id)}</div>
+                <div class="lab-matrix-card__head"><strong>${esc(q.label)}</strong><span>Same 5-item fixture · ${esc(state.role)} · ${esc(state.uiState)} · <span class="lab-matrix-scale">1280px layout</span></span></div>
+                <div class="lab-matrix-stage"><div class="viewport-frame" data-width="1280">${renderAppInstance({ ...state, locale: q.locale, theme: q.theme, width: "1280" }, q.id)}</div></div>
               </div>`)
             .join("");
         } else {
@@ -756,9 +890,14 @@
           frame.innerHTML = renderAppInstance(state, "single");
         }
         wireInnerEvents();
-        if (focusSelector) {
-          const el = document.querySelector(focusSelector);
-          if (el) el.focus();
+        if (state.matrix) fitMatrix();
+        const focusEl = focusSelector ? document.querySelector(focusSelector) : null;
+        if (overlayOpen() && (!hadOverlay || (focusEl && !focusEl.closest(".pl-inspector")))) {
+          // A modal overlay just opened, or the requested target sits behind its scrim: focus must
+          // move inside the dialog (APG modal dialog).
+          focusInspector();
+        } else if (focusEl) {
+          focusEl.focus();
         }
       }
 
@@ -771,7 +910,9 @@
       function wireInnerEvents() {
         document.querySelectorAll("[data-select-id]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            const id = btn.getAttribute("data-select-id");
+            if (busyLocked(state)) return;
+            const id = allowFrom(F.products.map((p) => p.productId), btn.getAttribute("data-select-id"), null);
+            if (!id) return;
             state.selectedId = id;
             state.inspectorOpen = true;
             if (state.uiState === "override" || state.uiState === "conflict" || state.uiState === "busy" || state.uiState === "disabled") {
@@ -783,6 +924,7 @@
 
         document.querySelectorAll("[data-close-inspector]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
             if (state.uiState === "override" || state.uiState === "conflict") {
               state.uiState = "ready";
               state.retireConfirming = false;
@@ -801,8 +943,7 @@
 
         document.querySelectorAll("[data-open-override]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            const cur = F.products.find((p) => p.productId === state.selectedId) || F.products[0];
-            const target = cur.status === "retired" ? F.products[1] : cur;
+            const target = pickOverrideTarget();
             state.selectedId = target.productId;
             state.inspectorOpen = true;
             syncOverrideDraft(target, false);
@@ -821,8 +962,8 @@
 
         document.querySelectorAll("[data-reload-override]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            const target = F.products.find((p) => p.productId === state.selectedId) || F.products[1];
-            syncOverrideDraft(target, false);
+            // Reload refreshes the (simulated) server baseline only; the reviewer's draft is kept,
+            // as the conflict banner promises.
             state.uiState = "override";
             render(".pl-inspector");
           });
@@ -830,14 +971,14 @@
 
         document.querySelectorAll("[data-ov-radio]").forEach((inp) => {
           inp.addEventListener("change", (e) => {
-            state.overrideDraft.availability = e.target.value;
-            render();
+            state.overrideDraft.availability = allow("availability", e.target.value, state.overrideDraft.availability);
+            render(`[data-ov-radio="${state.overrideDraft.availability}"]`);
           });
         });
 
         document.querySelectorAll("[data-ov-tax]").forEach((sel) => {
           sel.addEventListener("change", (e) => {
-            state.overrideDraft.taxCategory = e.target.value;
+            state.overrideDraft.taxCategory = allow("taxCategory", e.target.value, state.overrideDraft.taxCategory);
             render('[data-ov-tax="1"]');
           });
         });
@@ -858,40 +999,60 @@
 
         document.querySelectorAll("[data-retire-confirm]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            const host = btn.closest("[data-override-sku]");
+            const sku = host ? host.getAttribute("data-override-sku") : null;
+            const prod = F.products.find((p) => p.primarySku === sku);
+            if (prod) state.removedOverrides = { ...state.removedOverrides, [prod.productId]: true };
             state.retireConfirming = false;
             state.uiState = "ready";
             render(".pl-inspector");
           });
         });
 
+        function normaliseFilter(key, raw) {
+          if (key === "status") return allow("status", raw, "any");
+          if (key === "categoryId") return allowFrom(F.categories.map((x) => x.id), raw, "");
+          if (key === "brandId") return allowFrom(F.brands.map((x) => x.id), raw, "");
+          return String(raw);
+        }
+
         document.querySelectorAll("[data-filter-input]").forEach((inp) => {
-          const key = inp.getAttribute("data-filter-input");
-          inp.addEventListener("input", (e) => { state.draftFilters[key] = e.target.value; });
-          inp.addEventListener("change", (e) => { state.draftFilters[key] = e.target.value; });
+          const key = allow("filterKey", inp.getAttribute("data-filter-input"), null);
+          if (!key) return;
+          const set = (e) => { state.draftFilters[key] = normaliseFilter(key, e.target.value); };
+          inp.addEventListener("input", set);
+          inp.addEventListener("change", set);
         });
 
         document.querySelectorAll("[data-apply-filters]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
             state.appliedFilters = { ...state.draftFilters };
             if (state.uiState === "filtered-empty") state.uiState = "ready";
+            reconcileSelection();
             render();
           });
         });
 
         document.querySelectorAll("[data-clear-filters]").forEach((btn) => {
           btn.addEventListener("click", () => {
+            if (busyLocked(state)) return;
             clearAllFilters(state.uiState === "filtered-empty" ? "ready" : null);
+            reconcileSelection();
             render();
           });
         });
 
         document.querySelectorAll("[data-clear-chip]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            const key = btn.getAttribute("data-clear-chip");
+            if (busyLocked(state)) return;
+            const key = allow("filterKey", btn.getAttribute("data-clear-chip"), null);
+            if (!key) return;
             const emptyVal = key === "status" ? "any" : "";
             state.draftFilters[key] = emptyVal;
             state.appliedFilters[key] = emptyVal;
             if (state.uiState === "filtered-empty") state.uiState = "ready";
+            reconcileSelection();
             render();
           });
         });
@@ -933,6 +1094,11 @@
             if (app) {
               const open = app.classList.toggle("is-drawer-open");
               btn.setAttribute("aria-expanded", String(open));
+              if (open) {
+                const side = app.querySelector(".pl-sidebar");
+                const first = side ? tabbables(side)[0] : null;
+                if (first) first.focus();
+              }
             }
           });
         });
@@ -965,6 +1131,7 @@
             return;
           }
           if (state.inspectorOpen && (state.width === "1024" || state.width === "768" || state.width === "390")) {
+            if (busyLocked(state)) return;
             state.inspectorOpen = false;
             if (state.uiState === "override" || state.uiState === "conflict") state.uiState = "ready";
             render('[data-open-inspector="1"]');
@@ -975,12 +1142,15 @@
           const modalEl = document.querySelector(".pl-app.is-drawer-open .pl-sidebar")
             || document.querySelector(".pl-app.is-overlay-inspector .pl-inspector[role='dialog']");
           if (!modalEl) return;
-          const focusables = Array.from(modalEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'))
-            .filter((el) => el.offsetParent !== null || modalEl.contains(el));
+          const focusables = tabbables(modalEl);
           if (!focusables.length) return;
           const first = focusables[0];
           const last = focusables[focusables.length - 1];
-          if (e.shiftKey && (document.activeElement === first || document.activeElement === modalEl)) {
+          if (!modalEl.contains(document.activeElement)) {
+            // Focus escaped the modal (e.g. a lab control): bring it back in.
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          } else if (e.shiftKey && (document.activeElement === first || document.activeElement === modalEl)) {
             e.preventDefault();
             last.focus();
           } else if (!e.shiftKey && document.activeElement === last) {
@@ -1005,8 +1175,7 @@
           state.selectedId = F.products[4].productId;
           state.inspectorOpen = true;
         } else if (val === "override" || val === "conflict" || val === "busy") {
-          const cur = F.products.find((p) => p.productId === state.selectedId) || F.products[0];
-          const target = cur.status === "retired" ? F.products[1] : cur;
+          const target = pickOverrideTarget();
           state.selectedId = target.productId;
           state.inspectorOpen = true;
           syncOverrideDraft(target, val === "conflict");
@@ -1030,8 +1199,11 @@
 
       document.querySelectorAll("[data-preset]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const name = btn.getAttribute("data-preset");
-          if (PRESETS[name]) PRESETS[name]();
+          const name = Object.keys(PRESETS).find((k) => k === btn.getAttribute("data-preset"));
+          if (name) {
+            state.removedOverrides = {};
+            PRESETS[name]();
+          }
           document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("is-active", b === btn));
           render();
         });
@@ -1039,8 +1211,9 @@
 
       document.querySelectorAll("[data-ctl]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const ctl = btn.getAttribute("data-ctl");
-          const val = btn.getAttribute("data-val");
+          const ctl = allow("ctl", btn.getAttribute("data-ctl"), null);
+          if (!ctl) return;
+          const val = allow(ctl, btn.getAttribute("data-val"), state[ctl]);
           state[ctl] = val;
           if (ctl === "width" && state.uiState === "ready") {
             state.inspectorOpen = val !== "390";
@@ -1053,19 +1226,19 @@
       });
 
       document.getElementById("ctl-state").addEventListener("change", (e) => {
-        applyStateMode(e.target.value);
+        applyStateMode(allow("uiState", e.target.value, state.uiState));
         render();
       });
       document.getElementById("ctl-role").addEventListener("change", (e) => {
-        state.role = e.target.value;
+        state.role = allow("role", e.target.value, state.role);
         render();
       });
       document.getElementById("ctl-scope").addEventListener("change", (e) => {
-        state.scope = e.target.value;
+        state.scope = allow("scope", e.target.value, state.scope);
         render();
       });
       document.getElementById("ctl-font").addEventListener("change", (e) => {
-        state.font = e.target.value;
+        state.font = allow("font", e.target.value, state.font);
         render();
       });
       document.getElementById("ctl-layers").addEventListener("click", (e) => {

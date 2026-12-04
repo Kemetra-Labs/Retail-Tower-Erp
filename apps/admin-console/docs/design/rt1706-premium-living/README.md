@@ -12,17 +12,23 @@
 
 ## 1. Durable Reference Package & Asset Provenance
 
-Both official attachments from Confluence page `106790913` were downloaded via TWG CLI, stored durably under `reference-v0.1/`, and verified by SHA-256 against the exact hashes recorded in `RT-1706`:
+Both official attachments from Confluence page `106790913` were downloaded via TWG CLI and verified by SHA-256 against the exact hashes recorded in `RT-1706`. **The two attachments are not committed to this repository** (15 MB and 2.6 MB); they remain on the Confluence page, which is their durable location. Only their hashes are committed (`reference-v0.1/CHECKSUMS.sha256`; to re-verify, download both attachments into `reference-v0.1/` under the names below and run `sha256sum -c CHECKSUMS.sha256`):
 
-| Artifact | Confluence ID | Size (Bytes) | Verified SHA-256 | Match |
+| Confluence attachment (not committed) | Confluence ID | Size (Bytes) | Verified SHA-256 | Match |
 |---|---|---:|---|---|
-| `reference-v0.1/Retail-Tower-Premium-Living-Reference-v0.1.zip` | `att106889217` | 15,343,024 | `5df23e417c6ed16ca42e581b0a8b91629ad2d53db148385a65ef239631f3f5bd` | **EXACT** |
-| `reference-v0.1/Retail-Tower-Premium-Living-Design-Book-v0.1.html` | `att106823682` | 2,598,446 | `4d87e76e18c3ecb40e1276b4ce863566a56f7285653c7e92bd77188d66013561` | **EXACT** |
+| `Retail-Tower-Premium-Living-Reference-v0.1.zip` | `att106889217` | 15,343,024 | `5df23e417c6ed16ca42e581b0a8b91629ad2d53db148385a65ef239631f3f5bd` | **EXACT** |
+| `Retail-Tower-Premium-Living-Design-Book-v0.1.html` | `att106823682` | 2,598,446 | `4d87e76e18c3ecb40e1276b4ce863566a56f7285653c7e92bd77188d66013561` | **EXACT** |
 
-Extracted contents live in `reference-v0.1/extracted/` (`DESIGN-REFERENCE.md`, 4 owner `.webp` images, 9 workshop `.png` mockups) with checksum manifest `reference-v0.1/CHECKSUMS.sha256`.
+Committed under `reference-v0.1/`:
+
+- `CHECKSUMS.sha256` — the SHA-256 of the two attachments above (checksum records only; sizes and IDs are comment lines).
+- `extracted/DESIGN-REFERENCE.md` — the extracted reference text. Its nine workshop-mockup entries are text references to Confluence, not image embeds.
+- `extracted/assets/00-owner-*.webp` — the four owner reference images.
+
+**Confluence-only (not committed, no individual hash recorded):** the two attachments above and the nine workshop `.png` mockups (`01-products.png` … `09-products-dark.png`), which are inside the ZIP.
 
 ### Provenance Separation
-- The `.webp` and `.png` images in `reference-v0.1/extracted/assets/` are **static illustrative design references only** — NOT working software screenshots, NOT executable specifications, and NOT licensed production artwork.
+- The four committed `.webp` images in `reference-v0.1/extracted/assets/` (and the Confluence-only workshop `.png` mockups) are **static illustrative design references only** — NOT working software screenshots, NOT executable specifications, and NOT licensed production artwork.
 - **No product image data exists in `console-catalog.yaml` (`ConsoleCatalogProductSummary`)** on `origin/main` today (`CatalogResults.tsx` uses a first-letter monogram tile). Therefore, the controlled baseline defaults to a contract-honest monogram tile and isolates the proposed thumbnail slot behind a clearly labeled `CONCEPT Image Slot` toggle using vector wireframe geometry (never unverified generated drug photos).
 - Natural botanical editorial artwork in production (`.pl-hero` / `.pl-sidebar` corner accents) will require licensed or owned SVG/image assets before `RT-1707` implementation.
 
@@ -54,7 +60,7 @@ Interactive owner review packages (v0.4 Refined Baseline):
 
 It renders **one identical 5-item synthetic `console-catalog.yaml` fixture dataset** (`SKU-08019`..`SKU-08023`, including `active`, `inactive`, `retired`, store price/availability overrides, and `nextCursor`) with **Layer Tags defaulting OFF** for clean review (`Layer Tags: ON/OFF` toggle separates `[SHIPPED BEHAVIOR · 0cf50f2]`, `[PROPOSED VISUAL · RT-1706]`, and `[RT-994 / CONCEPT / NOT VERIFIED]`) and **1-click review presets** across:
 - **Locales & Directions:** `ar-EG` (`dir="rtl"`) and `en` (`dir="ltr"`, genuine logical-CSS mirroring, `<bdi dir="ltr">` isolated SKUs/barcodes/money/brands/`req_id`s, `<bdi dir="rtl">` Arabic dates, Western digits)
-- **Themes:** Light (`#F8F5EE` Canvas / `#FFFCF7` Surface / `#123B29` Forest Sidebar) and Dark (`#101D16` Canvas / `#1B2A21` Surface / `#123B29` Forest Sidebar) + **4-Up Matrix View**
+- **Themes:** Light (`#F8F5EE` Canvas / `#FFFCF7` Surface / `#123B29` Forest Sidebar) and Dark (`#101D16` Canvas / `#1B2A21` Surface / `#123B29` Forest Sidebar) + **4-Up Matrix View** (each card renders a real 1280px layout, scaled down to fit — not a squeezed 1280 label)
 - **Viewports:** `1440px`, `1280px` (5 prioritized columns + `Inspect` visible with `296px` inspector), `1024px` (4 columns + `role="dialog"` slide-over inspector drawer), `768px` (Escape-dismissible nav drawer + slide-over inspector drawer), `390px` (compact touch strips, `44px` min targets, collapsible filters, top-aligned modal inspector sheet)
 - **Roles & Scopes:** `owner`, `tenant_admin`, `store_manager` (D10), `store_staff` (D10 read-only) × `Store (متجر المعادي)` / `All stores (كل المتاجر)`
 - **13 Operational States:** `ready`, `override` (Store override drawer), `conflict` (`409 stale_write`), `busy` (`BusyButton`/`GatedButton`), `disabled` (retired item), `unknown` (dashed `؟ غير معروف` per `DESIGN.md §13.9b`), `loading` (skeleton), `partial` (page 1 kept + load-more retry + degraded category lookup note), `filtered-empty` (dynamic active-filter summary), `empty`, `stale` (store 404), `error` (`500` + `req_id`), `no-access` (non-disclosing)
@@ -92,6 +98,8 @@ Preserves **every** authorized destination on `origin/main` and enforces **D10/D
 5. **التقارير (`Reports`):** `/reports`, `/sales-daily` (`Ctrl+K`), `/sales-by-store` (`Ctrl+K`).
 6. **المحاسبة (`Accounting` — `D10`: hidden for `store_manager` & `store_staff`, no layout gap):** `/erp-connection`, `/sales-needing-repair`, `/quarantined-sales`, `/payers`, `/vouchers`.
 7. **الإعدادات (`Settings`):** `/devices` (+ `/devices/pairing-codes`, `/devices/download-pos` — `D10a`: kept for `store_manager` minus technical IDs/build/queue), `/stores`, `/operators`, `/offers`, `/settings`, `/audit` (`D10`: hidden for `store_manager` & `store_staff`), `/tenants` (top bar), `/platform/*` (separate Platform Console, `RT-1589`).
+
+> **Board gating (v0.4.1):** only `Accounting` is hidden for `store_manager` and `store_staff` (`D10`). `Settings` stays visible for every role because `/stores` and `/operators` are ungated on `origin/main` (`nav-model.ts`) and `/devices` (till management, `D10a`) is readable by `store_manager`; the destinations inside it remain role-gated as listed above.
 
 ---
 
@@ -168,5 +176,5 @@ All 16 Light and 16 Dark candidate roles from `DESIGN-REFERENCE.md` were checked
 
 ---
 
-> **Repository note:** The 15 MB reference ZIP, the 2.6 MB Design Book HTML and the nine large workshop PNG mockups are intentionally **not committed**; they remain attached to Confluence page 106790913 and their SHA-256 values are recorded in `reference-v0.1/CHECKSUMS.sha256` and §1 above. Only `DESIGN-REFERENCE.md` and the four owner `.webp` images are committed.
+> **Repository note:** The 15 MB reference ZIP, the 2.6 MB Design Book HTML and the nine large workshop PNG mockups are intentionally **not committed**; they remain attached to Confluence page 106790913. SHA-256 values are recorded in `reference-v0.1/CHECKSUMS.sha256` and §1 above **for the ZIP and the Design Book only**; the nine individual PNGs have no recorded hash (they are covered only through the ZIP's hash). Only `DESIGN-REFERENCE.md` and the four owner `.webp` images are committed.
 

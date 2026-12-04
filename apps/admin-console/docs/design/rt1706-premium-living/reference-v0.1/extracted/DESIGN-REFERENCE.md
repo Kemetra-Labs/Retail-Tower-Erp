@@ -84,31 +84,31 @@ RT-1608 Planning/Post-Pilot؛ سبعة مجالات مرجعية مع حفظ ك�
 ![مرجع المالك — التكوين والمكونات](assets/00-owner-composition.webp)
 مرجع لأنماط المساحات والمكونات؛ لا يُعتمد تقييم الصورة أو اختيار مدرسة بداخلها تلقائيًا.
 ### المنتجات | Products
-![المنتجات | Products](assets/01-products.png)
+*(Workshop mockup `01-products.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 المرجع المؤسس للهوية: الاحتفاظ بالترويسة الطبيعية والصورة الجانبية والجدول الناعم. الاستيراد والتصفية وفق الصلاحيات، تحميل المزيد وفق cursor؛ لا إنشاء فردي أو bulk actions دون تحقق. صور المنتجات اختيارية ومشروطة بمصدر بيانات حقيقي؛ الاسم والسعر والتوفر من الخادم. المعاينة السياقية اقتراح، مع الحفاظ على صفحة التفاصيل القابلة للربط.
 ### الرئيسية | Owner Home
-![الرئيسية | Owner Home](assets/02-home.png)
+*(Workshop mockup `02-home.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 الاحتفاظ بمسار العمليات أولًا وفق القرار الساري، والرقم التجاري البارز والتنبيهات وسجل التدقيق للمخوّلين. فصل الاستلام عن الترحيل وحالة POS غير المعروفة. لا اعتبار للمبيعات المستلمة صافي ربح. تحقق من فترة الرسم، دلالة المرتجعات والإلغاءات، نطاق التنبيهات، واكتمال البيانات قبل ربطها.
 ### المبيعات | Sales
-![المبيعات | Sales](assets/03-sales.png)
+*(Workshop mockup `03-sales.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 الاحتفاظ بالجدول والمعاينة الجانبية المقترحة. تحديد الفرع والفترة ورقم البيع؛ تحميل المزيد بدل صفحات مرقمة. تصحيح خلط العميل النقدي مع المشغل. فصل حالة المزامنة/المرتجع/الإلغاء عن الترحيل المحاسبي للمخوّلين؛ لا بيع مباشر من Admin Console.
 ### المخزون | Inventory
-![المخزون | Inventory](assets/04-inventory.png)
+*(Workshop mockup `04-inventory.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 مثال تجريبي 126 فعليًا و112 قابلًا للبيع و8 قيد فحص المرتجعات و6 تالف. القابل للبيع ليس بالضرورة ATS؛ حقل التوفر مستقل. لا استنتاج الصفر من بيانات غائبة ولا جمع قيم decimal في الواجهة. احتفظ بالتتبع وتغيير الحالة للمخوّلين وبقية مسارات المخزون الموجودة؛ لا عرض فروق ERP التقنية لمدير الفرع.
 ### التقارير | Sales by Store
-![التقارير | Sales by Store](assets/05-reports.png)
+*(Workshop mockup `05-reports.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 الترتيب والمقارنة واللوحة الجانبية للفرع. يلزم حفظ مصفوفة الفرع × اليوم، العملات، التقويم والنطاق، المرتجعات والإلغاءات والاستردادات القديمة، وعدم المقارنة عند غياب شروطها. الأرقام وهمية وليست نتائج مبيعات أو أرباح.
 ### المحاسبة | Integration & Posting
-![المحاسبة | Integration & Posting](assets/06-accounting.png)
+*(Workshop mockup `06-accounting.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 تصور لتنظيم متابعة الموصل والترحيل وليس دفتر أستاذ. صحح «لا توجد إشارة» إلى حالة مجهولة لا إلى إثبات انقطاع. لا تجمع صحة المجالات في حالة كلية؛ لا تعتمد المجالات أو أسباب الرفض أو النسخ أو عناوين المواقع المولدة. استخدم القيم من العقود فقط، واحتفظ بقراءة المتعثرات ومسارات الإصلاح المقيدة.
 ### الإعدادات | Settings
-![الإعدادات | Settings](assets/07-settings.png)
+*(Workshop mockup `07-settings.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 أربع مجموعات مستندة إلى nav-model: الهوية التجارية، سياسة النقد، خطة AI وبيع الأصناف المتتبعة. المالك ومدير المؤسسة فقط؛ لا خلط بمدير المنصة. التفاصيل داخل المجموعات تحتاج تحققًا؛ الصور المصغرة مرجع أسلوبي فقط.
 ### حالة تفاعل | Store Override conflict
-![حالة تفاعل | Store Override conflict](assets/08-override-conflict.png)
+*(Workshop mockup `08-override-conflict.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 تعديل التوفر في الفرع بثلاثة اختيارات: يتبع المؤسسة/متاح/غير متاح. السعر الأساسي للقراءة فقط في هذا السياق؛ الضريبة للمخوّلين فقط. عند 409 stale_write احتفظ بالمدخلات وقدم إعادة تحميل؛ لا تدّع النجاح. اقترح إبراز إعادة التحميل وتقليل بروز الحفظ إلى أن يراجع المستخدم أحدث البيانات؛ أي تغيير سلوك يحتاج موافقة منفصلة.
 ### المنتجات | Dark mode
-![المنتجات | Dark mode](assets/09-products-dark.png)
+*(Workshop mockup `09-products-dark.png` — not committed; attached to Confluence page 106790913 inside `Retail-Tower-Premium-Living-Reference-v0.1.zip`.)*
 اتجاه بصري داكن مقبول للاستكشاف، لكن الجدول التجريبي مختلف عن Light ولا يصلح لاختبار مضبوط. خفف لمعان التدرجات، اختبر التباين على كامل الأسطح، وحافظ على نفس الوظائف والبيانات والقياسات. لا تعتمد لون الحالة دون نص أو رمز.
 ## Outstanding decisions / blockers
 - English LTR لم ينجح في التوليد السابق؛ ليس جزءًا من المرجع المعتمد.

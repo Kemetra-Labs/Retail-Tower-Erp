@@ -396,6 +396,11 @@ body {
   display: none;
 }
 
+/* Author display rules (flex/grid) otherwise override the UA [hidden] rule. */
+.lab-shell [hidden] {
+  display: none;
+}
+
 .lab-matrix {
   width: 100%;
   max-width: 1840px;
@@ -408,6 +413,20 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--pl-space-2);
+}
+
+/* Each matrix card renders a real 1280px layout; JS scales the frame to the card width. */
+.lab-matrix-stage {
+  position: relative;
+  overflow: hidden;
+  direction: ltr;
+  border-radius: var(--pl-radius-shell);
+}
+
+.lab-matrix-stage > .viewport-frame[data-width] {
+  width: 1280px;
+  max-width: none;
+  transform-origin: top left;
 }
 
 .lab-matrix-card__head {
@@ -578,7 +597,8 @@ body {
   font-weight: 700;
 }
 
-.pl-nav__item:focus-visible {
+/* Specificity (0,4,0) beats the generic .pl-app :is(...):focus-visible rule (0,3,0). */
+.pl-app .pl-sidebar .pl-nav__item:focus-visible {
   outline: 2px solid var(--pl-sidebar-focus);
   outline-offset: 2px;
 }
@@ -954,12 +974,25 @@ body {
   gap: var(--pl-space-3);
 }
 
-.pl-split.is-no-inspector {
+/* Beats .pl-app[data-width="1280"] .pl-split so a closed inspector releases its column. */
+.pl-app[data-width] .pl-split.is-no-inspector {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Overlay mode: the split must not be the containing block, so the sheet and its scrim
+   both position against the app shell. */
 .pl-app.is-overlay-inspector .pl-split {
   grid-template-columns: minmax(0, 1fr);
+  position: static;
+}
+
+.pl-app.is-overlay-inspector .pl-inspector-backdrop:disabled,
+.pl-row-inspect:disabled {
+  cursor: not-allowed;
+}
+
+.pl-row-inspect:disabled {
+  opacity: 0.6;
 }
 
 .pl-inspector-backdrop {
@@ -1536,9 +1569,13 @@ body {
 }
 
 .pl-banner__ref {
-  font-family: var(--pl-font-mono);
-  font-size: 0.75rem;
+  font-size: 0.8125rem; /* 13px floor for the (Arabic) label */
   color: var(--pl-muted);
+}
+
+.pl-banner__ref bdi {
+  font-family: var(--pl-font-mono);
+  font-size: 0.75rem; /* 12px reserved for the LTR technical value */
 }
 
 /* Radio Option Cards inside StoreOverrideDrawer */
