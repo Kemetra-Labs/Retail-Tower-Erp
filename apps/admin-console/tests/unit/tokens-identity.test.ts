@@ -306,8 +306,16 @@ describe("RT-397 Dubai type", () => {
       // Relative keywords shrink below the floor without a number to check.
       const keyword = /font(?:-size)?:[^;]*\b(smaller|x-small|xx-small)\b/.test(code);
       expect({ file, keyword }).toEqual({ file, keyword: false });
-      expect({ file, tracking: /letter-spacing/.test(code) }).toEqual({ file, tracking: false });
-      if (file !== tokensFile) {
+      // RT-1717: VNext carries its own type system (--d-*): numeric weights are allowed there but
+      // pinned to the three it bundles (400, 600, 700) by vnext-guardrails.test.ts, and tracking
+      // may only be reset to zero (the Arabic reset), never set. Every legacy file keeps the
+      // original, absolute rules: any letter-spacing and any numeric weight outside tokens.css fails.
+      const vnext = file.includes(`${join("src", "next")}`);
+      const nonZeroTracking =
+        /letter-spacing\s*:(?!\s*0(?:px|em|rem)?\s*(?:!important)?\s*[;}])/.test(code);
+      const tracking = vnext ? nonZeroTracking : /letter-spacing/.test(code);
+      expect({ file, tracking }).toEqual({ file, tracking: false });
+      if (file !== tokensFile && !vnext) {
         const numericWeight = /font-weight:\s*\d|font:\s*\d{3}\s/.test(code);
         expect({ file, numericWeight }).toEqual({ file, numericWeight: false });
       }

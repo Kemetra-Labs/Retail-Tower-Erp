@@ -22,6 +22,20 @@ const RT969_SHELL = new Set([
   "src/shell/navigator.css",
 ]);
 
+/**
+ * RT-1717: the VNext frame (Concept D v2) is a separate, isolated design system under
+ * `[data-ui=vnext]` with its own `--d-*` tokens and sizes; the RT-959 legacy tokens do not govern it.
+ */
+const isVNext = (file: string): boolean => file.startsWith("src/next/");
+
+/** Every declaration that is not a custom property and spells 36px or 44px (any property). */
+function vnextRawSizes(css: string): string[] {
+  return css
+    .split(/[;{}]/)
+    .map((d) => d.trim())
+    .filter((d) => d.includes(":") && !d.startsWith("--") && /\b(36|44)px\b/.test(d));
+}
+
 // CRLF-safe: a core.autocrlf checkout has CRLF files.
 const stripComments = (css: string): string =>
   css.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -42,6 +56,9 @@ function rawControlHeights(): string[] {
     const file = relative(root, path).replace(/\\/g, "/");
     if (file === "src/styles/tokens.css" || RT969_SHELL.has(file)) return [];
     const css = stripComments(readFileSync(path, "utf8"));
+    // RT-1717: VNext has its own tokens (--d-size-min 36px, --d-size-touch 44px), so the rule is
+    // stricter there: no declaration other than a custom property may spell 36px or 44px at all.
+    if (isVNext(file)) return vnextRawSizes(css).map((d) => `${file}: ${d}`);
     return [...css.matchAll(SIZING)].map((m) => `${file}: ${m[0].trim()}`);
   });
 }
@@ -56,6 +73,17 @@ describe("control height tokens (RT-959)", () => {
 
   test("no stylesheet spells a 36px or 44px size outside the tokens", () => {
     expect(rawControlHeights()).toEqual([]);
+  });
+
+  test("VNext sizes come from --d-size-min / --d-size-touch (RT-1717)", () => {
+    const vnext = stripComments(readFileSync(join(SRC, "next/vnext.css"), "utf8"));
+    expect(vnext).toMatch(/--d-size-min:\s*36px;/);
+    expect(vnext).toMatch(/--d-size-touch:\s*44px;/);
+    expect(vnextRawSizes(vnext)).toEqual([]);
+    // self-check: the stricter rule catches a raw size in any property, in a media block too
+    expect(
+      vnextRawSizes("@media (max-width:760px){.x{padding:44px 0;block-size:36px}}"),
+    ).toHaveLength(2);
   });
 
   test("the guard catches a raw size (self-check)", () => {
