@@ -14,7 +14,7 @@ import { ShellProvider } from "./context";
 import { useShellPrefs } from "./prefs";
 
 /** The workspace the URL names: /next is Today, /next/<id> is that workspace. */
-export function currentWorkspaceId(pathname: string): string {
+function currentWorkspaceId(pathname: string): string {
   const seg = pathname.split("/").filter(Boolean);
   return seg[0] === "next" && seg[1] ? seg[1] : "today";
 }

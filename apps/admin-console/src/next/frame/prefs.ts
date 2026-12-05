@@ -8,8 +8,8 @@ import { useCallback, useState } from "react";
 export type NavMode = "full" | "rail";
 export type Density = "comfy" | "compact";
 
-export const NAV_KEY = "rt.vnext.nav.v1";
-export const DENSITY_KEY = "rt.vnext.density.v1";
+const NAV_KEY = "rt.vnext.nav.v1";
+const DENSITY_KEY = "rt.vnext.density.v1";
 
 function read(key: string): string | null {
   try {

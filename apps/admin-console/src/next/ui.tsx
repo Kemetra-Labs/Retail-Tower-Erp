@@ -26,7 +26,7 @@ const cx = (...parts: Array<string | false | null | undefined>): string =>
 
 /* ---------- buttons ---------- */
 
-export type ButtonVariant = "secondary" | "primary" | "quiet" | "text" | "danger" | "destructive";
+type ButtonVariant = "secondary" | "primary" | "quiet" | "text" | "danger" | "destructive";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -108,14 +108,7 @@ export function Pill({
   return <span className={`d-pill d-pill--${kind}`}>{children}</span>;
 }
 
-export function Count({
-  children,
-  crit,
-}: Readonly<{ children: ReactNode; crit?: boolean }>): React.JSX.Element {
-  return <span className={cx("d-count d-num", crit && "d-count--crit")}>{children}</span>;
-}
-
-export function Kbd({ children }: Readonly<{ children: ReactNode }>): React.JSX.Element {
+function Kbd({ children }: Readonly<{ children: ReactNode }>): React.JSX.Element {
   return <span className="d-kbd">{children}</span>;
 }
 
@@ -537,17 +530,5 @@ export function ConfirmDialog({
         </div>
       </div>
     </Portal>
-  );
-}
-
-/** Tabs that are links in the page (a section of a workspace), current page marked. */
-export function TabBar({
-  label,
-  children,
-}: Readonly<{ label: string; children: ReactNode }>): React.JSX.Element {
-  return (
-    <nav className="d-tabs" aria-label={label}>
-      {children}
-    </nav>
   );
 }
