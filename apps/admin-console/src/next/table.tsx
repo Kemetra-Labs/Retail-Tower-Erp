@@ -176,6 +176,7 @@ export function DataTable<R>({
     <div
       ref={wrap}
       className="d-tablewrap"
+      data-scrolls={scrolls ? "" : undefined}
       aria-busy={loading || undefined}
       // A region that scrolls sideways is named and takes focus, so the keyboard can scroll it (WCAG 2.1.1).
       role={scrolls ? "region" : undefined}

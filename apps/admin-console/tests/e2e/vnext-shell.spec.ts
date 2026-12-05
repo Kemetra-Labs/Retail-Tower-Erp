@@ -119,8 +119,10 @@ test.describe("VNext shell: owner", () => {
   }) => {
     await mockApp(page, ctx("owner"));
     for (const theme of ["light", "dark"] as const) {
+      // The signed-in user's own key wins over the pre-paint mirror, so seed both.
       await page.addInitScript((t) => {
-        if (t === "dark") window.localStorage.setItem("rt.theme.v1:last", "dark");
+        window.localStorage.setItem("rt.theme.v1:last", t);
+        window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
       for (const path of ["/next", "/next/components", "/next/stock"]) {
         await page.goto(path);

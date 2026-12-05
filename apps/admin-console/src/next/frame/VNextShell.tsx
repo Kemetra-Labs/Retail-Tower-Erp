@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useCopy } from "../copy";
 import { Ic } from "../icons";
@@ -51,10 +51,25 @@ export function VNextShell({
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [toast, setToast] = useState<{ name: string; back: string | null } | null>(null);
+  const [toast, setToast] = useState<{
+    name: string;
+    back: string | null;
+    backName: string | null;
+    failed?: boolean;
+  } | null>(null);
   const [announce, setAnnounce] = useState("");
   const workspaces = useMemo(() => visibleWorkspaces(adapter.allowedPaths), [adapter.allowedPaths]);
   const current = currentWorkspaceId(pathname);
+
+  // A navigation inside VNext moves focus to the content (keyboard and screen-reader users); the first
+  // load does not, so the skip link stays first in the tab order.
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    const main = document.getElementById("d-main");
+    if (main && main !== document.activeElement) main.focus({ preventScroll: true });
+  }, [pathname]);
   const value = useMemo(() => ({ adapter, workspaces }), [adapter, workspaces]);
 
   const openSearch = useCallback(() => {
@@ -85,10 +100,26 @@ export function VNextShell({
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  function onScopeChanged(name: string | null, back: string | null): void {
+  function onScopeChanged(name: string | null, back: string | null, backName: string | null): void {
     const nowName = name ?? c.allStores;
     setAnnounce(`${c.scopeNow}: ${nowName}`);
-    setToast({ name: nowName, back });
+    setToast({ name: nowName, back, backName });
+  }
+
+  function onScopeFailed(): void {
+    setAnnounce(c.scopeChangeFailed);
+    setToast({ name: "", back: null, backName: null, failed: true });
+  }
+
+  async function undoScope(to: { back: string | null; backName: string | null }): Promise<void> {
+    setToast(null);
+    try {
+      if (await adapter.changeScope(to.back)) {
+        setAnnounce(`${c.scopeNow}: ${to.backName ?? c.allStores}`);
+      }
+    } catch {
+      onScopeFailed();
+    }
   }
 
   return (
@@ -108,6 +139,7 @@ export function VNextShell({
               onDensity={prefs.setDensity}
               onSearch={openSearch}
               onScopeChanged={onScopeChanged}
+              onScopeFailed={onScopeFailed}
               accountOpen={accountOpen}
               onAccountOpen={setAccountOpen}
             />
@@ -122,15 +154,13 @@ export function VNextShell({
           </div>
           <BottomBar current={current} onAccount={() => setAccountOpen(true)} />
           {searchOpen ? <CommandSearch onClose={() => setSearchOpen(false)} /> : null}
-          {toast ? (
-            <button
-              type="button"
-              className="d-toast"
-              onClick={() => {
-                setToast(null);
-                void adapter.changeScope(toast.back);
-              }}
-            >
+          {toast?.failed ? (
+            <div className="d-toast" role="alert">
+              <Ic name="alert" />
+              <span>{c.scopeChangeFailed}</span>
+            </div>
+          ) : toast ? (
+            <button type="button" className="d-toast" onClick={() => void undoScope(toast)}>
               <Ic name="store" />
               <span>
                 {c.scopeNow}: <bdi>{toast.name}</bdi>

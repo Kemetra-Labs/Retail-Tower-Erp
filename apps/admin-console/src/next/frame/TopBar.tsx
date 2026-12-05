@@ -17,13 +17,15 @@ export function TopBar({
   onDensity,
   onSearch,
   onScopeChanged,
+  onScopeFailed,
   accountOpen,
   onAccountOpen,
 }: Readonly<{
   density: Density;
   onDensity: (d: Density) => void;
   onSearch: () => void;
-  onScopeChanged: (name: string | null, back: string | null) => void;
+  onScopeChanged: (name: string | null, back: string | null, backName: string | null) => void;
+  onScopeFailed: () => void;
   accountOpen: boolean;
   onAccountOpen: (open: boolean) => void;
 }>): React.JSX.Element {
@@ -54,7 +56,7 @@ export function TopBar({
       <span className="d-slash d-hide-sm" aria-hidden="true">
         /
       </span>
-      <ScopeSwitcher onChanged={onScopeChanged} />
+      <ScopeSwitcher onChanged={onScopeChanged} onFailed={onScopeFailed} />
       <div className="d-search">
         <button type="button" onClick={onSearch} aria-label={c.search}>
           <Ic name="search" />

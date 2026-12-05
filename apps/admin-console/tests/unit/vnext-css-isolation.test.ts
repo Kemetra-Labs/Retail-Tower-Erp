@@ -75,9 +75,16 @@ function selectors(source: string): string[] {
  * or a d- class (outside a :not(), which only excludes). Anything that could match a bare element
  * or the document, such as "body", "input" or "[lang=ar] *", fails.
  */
+const SCOPE = /(\[data-ui="?vnext"?\]|\.d-[\w-]+)/;
 function scoped(selector: string): boolean {
-  const required = selector.replace(/:not\([^)]*\)/g, "");
-  return /(\[data-ui="?vnext"?\]|\.d-[\w-]+)/.test(required);
+  const withoutNot = selector.replace(/:not\([^)]*\)/g, "");
+  // :is() / :where() match ANY alternative: when the rest of the selector is not scoped, every
+  // alternative must be, or ":is(.d-check, input)" would restyle every legacy input.
+  const groups = [...withoutNot.matchAll(/:(?:is|where)\(([^)]*)\)/g)].map((m) => m[1] as string);
+  const outside = withoutNot.replace(/:(?:is|where)\([^)]*\)/g, "");
+  if (SCOPE.test(outside)) return true;
+  if (groups.length === 0) return false;
+  return groups.every((g) => splitList(g).every((alt) => SCOPE.test(alt)));
 }
 
 describe("vnext.css is scoped (it cannot restyle a legacy page)", () => {
@@ -90,6 +97,13 @@ describe("vnext.css is scoped (it cannot restyle a legacy page)", () => {
   test("every selector starts at the VNext root or a d- class", () => {
     const loose = all.filter((s) => !scoped(s));
     expect(loose).toEqual([]);
+  });
+
+  test("an unscoped alternative inside :is() / :where() is not scoped", () => {
+    expect(scoped(":is(.d-check, input)")).toBe(false);
+    expect(scoped(":where(.d-a, .d-b) input")).toBe(true);
+    expect(scoped(".d-check:is(.on, input)")).toBe(true);
+    expect(scoped(":is(.d-a, .d-b)")).toBe(true);
   });
 
   test("no selector can match the document or a bare element on its own", () => {

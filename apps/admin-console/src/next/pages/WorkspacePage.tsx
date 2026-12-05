@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
@@ -19,14 +19,11 @@ export function WorkspacePage(): React.JSX.Element {
   const def = workspaceById(id);
   const offered = workspaces.some((w) => w.id === id);
   const label = def ? c[def.label] : c.today;
-  const { pathname } = useLocation();
 
-  // A route change names the document and moves focus to the content (keyboard and screen-reader users).
+  // A route change names the document (the shell moves focus to the content, for every VNext page).
   useEffect(() => {
     document.title = `${offered ? label : c.noAccessTitle} · ${c.previewTitle}`;
-    const main = document.getElementById("d-main");
-    if (main && main !== document.activeElement && pathname) main.focus({ preventScroll: true });
-  }, [label, offered, c.noAccessTitle, c.previewTitle, pathname]);
+  }, [label, offered, c.noAccessTitle, c.previewTitle]);
 
   // A name that is no workspace is a stale link: send it to Today rather than show a dead page.
   if (!def) return <Navigate to="/next" replace />;

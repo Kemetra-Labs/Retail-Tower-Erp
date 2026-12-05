@@ -90,7 +90,11 @@ function ScopeList({
 
 export function ScopeSwitcher({
   onChanged,
-}: Readonly<{ onChanged: (name: string | null, back: string | null) => void }>): React.JSX.Element {
+  onFailed,
+}: Readonly<{
+  onChanged: (name: string | null, back: string | null, backName: string | null) => void;
+  onFailed: () => void;
+}>): React.JSX.Element {
   const c = useCopy();
   const { adapter } = useShell();
   const [open, setOpen] = useState(false);
@@ -100,10 +104,22 @@ export function ScopeSwitcher({
   const name = adapter.scope.storeName ?? c.allStores;
 
   // The popover closes first, so a Stay / Discard question about unsaved work is not hidden behind it.
+  // One change at a time: a second pick while the first is pending would capture the same "back" scope
+  // (the context still shows the old one) and Undo would restore the wrong store.
+  const pending = useRef(false);
   async function pick(id: string | null, nm: string | null): Promise<void> {
+    if (pending.current) return;
     const back = adapter.scope.storeId;
+    const backName = adapter.scope.storeName;
     setOpen(false);
-    if (await adapter.changeScope(id)) onChanged(nm, back);
+    pending.current = true;
+    try {
+      if (await adapter.changeScope(id)) onChanged(nm, back, backName);
+    } catch {
+      onFailed();
+    } finally {
+      pending.current = false;
+    }
   }
   return (
     <>

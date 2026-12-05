@@ -1275,6 +1275,15 @@
   border-radius: var(--d-r-panel);
   overflow: clip;
 }
+/* A table wider than its box (a phone, or a narrow rail layout) scrolls sideways at any width. That
+   makes the wrap the sticky header's scroll container: the page-level offset (--d-stick) would push
+   the header down over the first row, so inside the wrap the header sticks to the wrap's own top. */
+.d-tablewrap[data-scrolls] {
+  overflow-x: auto;
+}
+.d-tablewrap[data-scrolls] .d-table th {
+  inset-block-start: 0;
+}
 .d-table {
   inline-size: 100%;
   border-collapse: separate;
@@ -2007,7 +2016,11 @@
   border: 1px solid var(--d-line);
   border-radius: var(--d-r-ovl);
   box-shadow: var(--d-shadow-ovl);
-  overflow: hidden;
+  /* Never taller than the room under the top bar: a long panel (a landscape phone) scrolls inside. */
+  max-block-size: calc(100dvh - var(--d-top) - 16px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 .d-pop__s {
   padding: var(--d-3);
@@ -2286,7 +2299,8 @@
   }
 }
 @media (max-width: 760px) {
-  [data-ui="vnext"] {
+  [data-ui="vnext"],
+  [data-ui="vnext"][data-density="compact"] {
     --d-ctl: 48px;
     --d-ctl-sm: 44px;
     --d-ctl-lg: 52px;
@@ -2478,9 +2492,6 @@
   .d-table .em .d-cur {
     display: none;
   }
-  .d-tablewrap {
-    overflow-x: auto;
-  }
   .d-only-sm {
     display: block;
     font-size: var(--d-t-xs);
@@ -2611,12 +2622,6 @@ fieldset.d-filters {
   min-inline-size: 0;
 }
 @media (max-width: 760px) {
-  /* On a phone the table wrap scrolls sideways, which makes it the sticky header's scroll
-     container: the page-level offset (--d-stick) would push the header down over the first row.
-     Inside the wrap the header sticks to the wrap's own top. */
-  .d-table th {
-    inset-block-start: 0;
-  }
   .d-switch {
     min-block-size: var(--d-size-touch);
   }

@@ -19,8 +19,10 @@ const OWNER = {
 };
 
 async function open(page: Page, path: string, theme: "light" | "dark" = "light"): Promise<void> {
+  // The signed-in user's own key wins over the pre-paint mirror, so seed both.
   await page.addInitScript((t) => {
-    if (t === "dark") window.localStorage.setItem("rt.theme.v1:last", "dark");
+    window.localStorage.setItem("rt.theme.v1:last", t);
+    window.localStorage.setItem("rt.theme.v1:user:u1", t);
   }, theme);
   await mockRealisticApi(page, OWNER);
   await page.goto(path);
@@ -112,6 +114,8 @@ test.describe("keyboard: table and filters", () => {
     await clear.focus();
     await page.keyboard.press("Enter");
     await expect(page.locator(".d-chipx")).toHaveCount(0);
+    // The clear button left with the selection: focus stays in the filter, on the chip.
+    await expect(chip).toBeFocused();
     await expect(page.locator("table").first().locator("tbody tr")).toHaveCount(5);
   });
 
@@ -188,13 +192,24 @@ test.describe("keyboard: focus order and visibility", () => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
         const host = el.closest(".d-input,.d-check,.d-switch,.d-seg,.d-chip") as HTMLElement | null;
-        const shell = (e: Element | null): boolean =>
+        // A focus indicator is something that APPEARS on focus: compare the focused control (and its
+        // host) with the same elements blurred, so a permanent shadow or border does not count.
+        const look = (e: Element | null): string => {
+          if (!e) return "";
+          const s = getComputedStyle(e);
+          return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor].join(
+            "|",
+          );
+        };
+        const focused = `${look(el)}#${look(host)}`;
+        el.blur();
+        const resting = `${look(el)}#${look(host)}`;
+        el.focus({ preventScroll: true });
+        const outlined = (e: Element | null): boolean =>
           e !== null &&
           getComputedStyle(e).outlineStyle !== "none" &&
           Number.parseFloat(getComputedStyle(e).outlineWidth) > 0;
-        const ring = (e: Element | null): boolean =>
-          e !== null && getComputedStyle(e).boxShadow !== "none";
-        const indicator = shell(el) || ring(el) || shell(host) || ring(host);
+        const indicator = focused !== resting || outlined(el) || outlined(host);
         const visible = r.width > 0 && r.height > 0 && cs.visibility !== "hidden";
         const inView = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
         const inert = el.closest("[inert]") !== null;
@@ -206,7 +221,8 @@ test.describe("keyboard: focus order and visibility", () => {
         ]
           .filter(Boolean)
           .join(",");
-        return { id: label, ok: why === "", why: seen ? `${why} visited twice` : why, end: false };
+        const problem = [why, seen && "visited twice"].filter(Boolean).join(",");
+        return { id: label, ok: problem === "", why: problem, end: false };
       });
       if ((s as { end?: boolean }).end) break;
       stops.push(s);

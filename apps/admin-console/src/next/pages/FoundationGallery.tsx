@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCopy } from "../copy";
 import { FilterBar, FilterChip, ScopeChip, SearchBox } from "../filters";
 import { type Column, DataTable, type SortDir } from "../table";
@@ -189,6 +189,10 @@ export function FoundationGallery(): React.JSX.Element {
   const [dialog, setDialog] = useState(false);
   const [name, setName] = useState("");
   const [seg, setSeg] = useState<"a" | "b">("a");
+  // Same as a workspace page: the document is named (the shell moves focus to the content on a navigation).
+  useEffect(() => {
+    document.title = `${c.foundation} · ${c.previewTitle}`;
+  }, [c.foundation, c.previewTitle]);
   return (
     <>
       <div className="d-wshead">
@@ -230,18 +234,25 @@ export function FoundationGallery(): React.JSX.Element {
           onSubmit={(e) => e.preventDefault()}
         >
           <Field label={c.sFieldLabel} hint={c.sFieldHelp} required>
-            {({ id, describedBy }) => (
+            {({ id, describedBy, required }) => (
               <TextInput
                 id={id}
                 aria-describedby={describedBy}
+                aria-required={required || undefined}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             )}
           </Field>
           <Field label={c.sFieldLabel} error={c.sFieldError} required>
-            {({ id, describedBy, invalid }) => (
-              <TextInput id={id} aria-describedby={describedBy} invalid={invalid} defaultValue="" />
+            {({ id, describedBy, invalid, required }) => (
+              <TextInput
+                id={id}
+                aria-describedby={describedBy}
+                aria-required={required || undefined}
+                invalid={invalid}
+                defaultValue=""
+              />
             )}
           </Field>
         </form>

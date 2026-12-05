@@ -237,6 +237,17 @@ describe("navigation and scope", () => {
     expect(clearActiveStore).not.toHaveBeenCalled();
   });
 
+  test("a scope switch that fails says so and changes nothing else", async () => {
+    switchActiveStore.mockRejectedValue(new Error("network"));
+    mount(ownerCtx());
+    fireEvent.click(await screen.findByRole("button", { name: /All stores/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose what you are looking at" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: /Maadi/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("could not be changed");
+    expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
+  });
+
   test("Ctrl K opens search by physical key and Escape closes it", async () => {
     mount(ownerCtx());
     await screen.findByRole("heading", { name: "Today", level: 1 });

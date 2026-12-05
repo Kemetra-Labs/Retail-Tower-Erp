@@ -327,7 +327,9 @@ test.describe("overlays", () => {
           "[data-ui=vnext] [role=dialog], [data-ui=vnext] [aria-modal=true]",
         ) as HTMLElement | null;
         if (!el) return null;
-        const all = document.querySelectorAll("[role=dialog], [aria-modal=true]");
+        const all = document.querySelectorAll(
+          "[role=dialog], [role=alertdialog], [aria-modal=true]",
+        );
         const cs = getComputedStyle(el);
         return {
           insideRoot: el.closest("[data-ui=vnext]") !== null,
@@ -341,7 +343,9 @@ test.describe("overlays", () => {
       expect(info?.font, name).toMatch(/^VNext/);
       expect(info?.bg, `${name} has its own surface`).not.toBe("rgba(0, 0, 0, 0)");
       await page.keyboard.press("Escape");
-      await expect(page.locator("[data-ui=vnext] [role=dialog]")).toHaveCount(0);
+      await expect(
+        page.locator("[data-ui=vnext] [role=dialog], [data-ui=vnext] [role=alertdialog]"),
+      ).toHaveCount(0);
     }
   });
 

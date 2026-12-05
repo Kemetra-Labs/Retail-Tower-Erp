@@ -176,7 +176,12 @@ export interface FieldProps {
   required?: boolean;
   optionalLabel?: string;
   wide?: boolean;
-  children: (ids: { id: string; describedBy: string | undefined; invalid: boolean }) => ReactNode;
+  children: (ids: {
+    id: string;
+    describedBy: string | undefined;
+    invalid: boolean;
+    required: boolean;
+  }) => ReactNode;
 }
 
 /** Label, hint and error wired to the control with ids (the control receives them). */
@@ -204,7 +209,7 @@ export function Field({
         ) : null}
         {!required && optionalLabel ? <span className="opt"> ({optionalLabel})</span> : null}
       </label>
-      {children({ id, describedBy, invalid: Boolean(error) })}
+      {children({ id, describedBy, invalid: Boolean(error), required: Boolean(required) })}
       {hint ? (
         <div className="hint" id={hintId}>
           {hint}
@@ -343,7 +348,11 @@ export function useOverlayFocus(
     const invoker = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const root = node.closest<HTMLElement>("[data-ui=vnext]");
     const behind = root
-      ? Array.from(root.querySelectorAll<HTMLElement>(":scope > .d-app, :scope > .d-bottom"))
+      ? Array.from(
+          root.querySelectorAll<HTMLElement>(
+            ":scope > .d-app, :scope > .d-bottom, :scope > .d-toast",
+          ),
+        )
       : [];
     for (const el of behind) el.setAttribute("inert", "");
     const first =
@@ -423,7 +432,13 @@ function anchorPosition(a: HTMLElement | null | undefined, alignEnd?: boolean): 
   if (!a || window.innerWidth <= 760) return { position: "fixed", insetBlockStart: 60 };
   const r = a.getBoundingClientRect();
   const rtl = document.documentElement.dir === "rtl";
-  const next: CSSProperties = { position: "fixed", top: r.bottom + 6 };
+  // The panel never runs past the bottom of the viewport: it scrolls inside instead (a pointer user
+  // near the bottom of the screen can still reach every option).
+  const next: CSSProperties = {
+    position: "fixed",
+    top: r.bottom + 6,
+    maxBlockSize: Math.max(160, window.innerHeight - (r.bottom + 6) - 12),
+  };
   const edgeFromRight = window.innerWidth - r.right;
   if (alignEnd) {
     if (rtl) next.left = r.left;

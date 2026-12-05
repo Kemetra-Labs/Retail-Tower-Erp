@@ -119,7 +119,11 @@ export function FilterChip({
             type="button"
             className="x"
             aria-label={`${clearLabel} ${label}`}
-            onClick={() => onChange(null)}
+            onClick={() => {
+              onChange(null);
+              // The clear button leaves with the selection: focus goes to the chip that stays.
+              btn.current?.focus();
+            }}
           >
             <Ic name="x" size="sm" />
           </button>

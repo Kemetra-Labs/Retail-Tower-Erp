@@ -10,6 +10,7 @@
     "include": ["src/**", "tests/**", "scripts/**", "*.ts", "*.json", "*.html"],
     "ignore": [
       "dist/**",
+      "dist-e2e/**",
       ".github/**",
       "coverage/**",
       "playwright-report/**",

@@ -41,6 +41,7 @@ export interface Copy {
   scopeRetry: string;
   scopeFoot: string;
   scopeNow: string;
+  scopeChangeFailed: string;
   showing: string;
   switchOrg: string;
   account: string;
@@ -160,6 +161,7 @@ const ar: Copy = {
   scopeRetry: "حاول مرة أخرى",
   scopeFoot: "تغيير النطاق يغيّر ما تراه، لا ما تملكه من صلاحيات.",
   scopeNow: "تعرض الآن",
+  scopeChangeFailed: "تعذّر تغيير النطاق. لم يتغيّر شيء، حاول مرة أخرى.",
   showing: "تعرض",
   switchOrg: "تبديل المؤسسة",
   account: "الحساب",
@@ -280,6 +282,7 @@ const en: Copy = {
   scopeRetry: "Try again",
   scopeFoot: "Changing scope changes what you see, not what you are allowed to do.",
   scopeNow: "Now showing",
+  scopeChangeFailed: "The scope could not be changed. Nothing changed; try again.",
   showing: "Showing",
   switchOrg: "Switch organization",
   account: "Account",

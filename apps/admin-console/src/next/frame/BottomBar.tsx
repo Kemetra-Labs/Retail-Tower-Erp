@@ -23,6 +23,7 @@ function MoreSheet({
         className="d-pop"
         // biome-ignore lint/a11y/useSemanticElements: a sheet is a positioned panel, not a <dialog>; focus is trapped and restored by useOverlayFocus.
         role="dialog"
+        aria-modal="true"
         aria-label={c.more}
         style={{ position: "fixed", insetBlockEnd: 64, insetInline: 8 }}
       >
