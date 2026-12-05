@@ -1,0 +1,53 @@
+import type { ReactNode } from "react";
+
+/**
+ * RT-1717: what the composition layer (src/shell/NextArea.tsx) hands the VNext shell. `src/next`
+ * imports only foundation folders (import-boundary rule), so everything that lives in a feature or
+ * in the legacy shell (scope change with the unsaved-work guard, the store list, sign-out, the
+ * support-session bar, the destinations a role may open) arrives through this one object. The shell
+ * decides nothing about access: it renders what it is given.
+ */
+export interface ScopeStoreRow {
+  readonly id: string;
+  readonly name?: string;
+}
+
+export interface ScopeStores {
+  readonly rows: readonly ScopeStoreRow[];
+  readonly state: "loading" | "ready" | "error";
+  readonly retry: () => void;
+}
+
+export interface VNextAdapter {
+  readonly userId: string | undefined;
+  readonly userName: string;
+  readonly userInitial: string;
+  readonly roleLabel: string;
+  readonly tenantName: string;
+  /** Null store = all stores (server truth from the active context). */
+  readonly scope: { readonly storeId: string | null; readonly storeName: string | null };
+  /**
+   * Console destinations (paths) the role may open today, from the existing nav model. Workspaces
+   * are offered from this set; nothing here widens access.
+   */
+  readonly allowedPaths: ReadonlySet<string>;
+  /**
+   * Every console destination the role can open (labels already translated), for the search
+   * palette: it finds a screen that no VNext workspace has absorbed yet, so nothing becomes unreachable.
+   */
+  readonly destinations: ReadonlyArray<{ readonly label: string; readonly to: string }>;
+  /** Called only while the scope popover is open, so the list loads on demand like the console. */
+  readonly useStores: () => ScopeStores;
+  /**
+   * Confirms unsaved work first, then switches on the server (no optimistic update). Resolves true
+   * when the scope changed, false when nothing did (same scope, or the person chose Stay).
+   */
+  readonly changeScope: (storeId: string | null) => Promise<boolean>;
+  readonly signOut: () => Promise<void>;
+  /** The legacy support-session bar, when a support session is open. */
+  readonly supportBar: ReactNode;
+  /** Rate limit / limited-access banners, rendered above the surface. */
+  readonly banners: ReactNode;
+  /** Wraps the routed surface (support-session expiry replaces the body). */
+  readonly renderSurface: (surface: ReactNode) => ReactNode;
+}

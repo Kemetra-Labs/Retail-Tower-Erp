@@ -10,16 +10,20 @@ import { useDirtyGuard } from "./dirty-guard";
  * can change scope silently.
  *
  * `storeId` null means All stores. Choosing the current scope changes nothing.
+ * Resolves true when the scope was switched, false when nothing changed (same scope, or the person
+ * chose Stay), so a caller can tell the person what happened (RT-1717 reads it; the legacy
+ * switcher ignores it).
  */
-export function useScopeChange(): (storeId: string | null) => Promise<void> {
+export function useScopeChange(): (storeId: string | null) => Promise<boolean> {
   const { context, switchStore, clearStore } = useActiveContextValue();
   const guard = useDirtyGuard();
   const currentStoreId = context?.active_store?.id ?? null;
   return useCallback(
     async (storeId: string | null) => {
-      if (storeId === currentStoreId) return;
-      if (!(await guard.confirmLeave())) return;
+      if (storeId === currentStoreId) return false;
+      if (!(await guard.confirmLeave())) return false;
       await (storeId === null ? clearStore() : switchStore(storeId));
+      return true;
     },
     [currentStoreId, guard, switchStore, clearStore],
   );

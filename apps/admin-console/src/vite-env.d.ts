@@ -7,6 +7,9 @@ interface ImportMetaEnv {
   // RT-1541: the default-OFF rollout flag of the Manager Sales Ask/Explain panel. Only the exact
   // string "true" turns it on; unset (every committed config) is OFF.
   readonly VITE_AI_MANAGER_SALES_PANEL?: string;
+  // RT-1717: the switch of the owner-only VNext preview (/next). Off by default (owner decision
+  // 2026-12-05); only the exact string "on" enables it in a build.
+  readonly VITE_VNEXT_PREVIEW?: string;
 }
 
 interface ImportMeta {

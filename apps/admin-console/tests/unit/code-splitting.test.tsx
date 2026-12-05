@@ -31,7 +31,11 @@ describe("route-level code splitting (RT-962)", () => {
         // RT-1708 phase 5: PlOpsPage is the few-line layout route (a div and an Outlet), not a screen.
         .filter(
           (spec) =>
-            spec !== "react-router" && spec !== "@/shell/lazyPage" && spec !== "@/shell/PlOpsPage",
+            spec !== "react-router" &&
+            spec !== "@/shell/lazyPage" &&
+            spec !== "@/shell/PlOpsPage" &&
+            // RT-1717: the /next subtree's route error element; the entry already ships it.
+            spec !== "@/observability/ShellRouteErrorFallback",
         )
         .map((spec) => `${file}: ${spec}`),
     );

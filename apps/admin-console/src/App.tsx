@@ -36,6 +36,7 @@ import { erpStatusRoutes } from "@/shell/erpStatusRoutes";
 import { forceActionRoutes } from "@/shell/forceActionRoutes";
 import { inventoryRoutes } from "@/shell/inventoryRoutes";
 import { NavigationBlocker } from "@/shell/navigation-blocker";
+import { nextRoutes } from "@/shell/nextRoutes";
 import { offerRoutes } from "@/shell/offerRoutes";
 import { passwordResetRoutes } from "@/shell/passwordResetRoutes";
 import { payerRoutes } from "@/shell/payerRoutes";
@@ -104,6 +105,8 @@ const router = createBrowserRouter(
       <Route path="/accept-invitation" element={<AcceptInvitation />} />
       {/* RT-780: the platform console has its own tenant-less gate. */}
       {platformRoutes}
+      {/* RT-1717: the VNext shell preview (owner-only), a sibling of the legacy "/" tree. */}
+      {nextRoutes}
       <Route path="/" element={<ProtectedArea />}>
         {/* RT-958: a page error renders inside the shell (navigation and scope stay). */}
         <Route errorElement={<ShellRouteErrorFallback />}>
