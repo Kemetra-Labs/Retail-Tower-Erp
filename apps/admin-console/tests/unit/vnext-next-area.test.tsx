@@ -12,6 +12,7 @@ const getActiveContext = vi.fn();
 const switchActiveStore = vi.fn();
 const clearActiveStore = vi.fn();
 const refreshSession = vi.fn();
+const listStoresImpl = vi.fn();
 vi.mock("@/lib/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client")>();
   return {
@@ -27,14 +28,7 @@ vi.mock("@/lib/rf2-queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rf2-queries")>();
   return {
     ...actual,
-    listStores: async () => ({
-      status: 200,
-      data: [
-        { id: "s1", name: "Nasr City", tenant_id: "t1", code: "N1", is_active: true },
-        { id: "s2", name: "Maadi", tenant_id: "t1", code: "M1", is_active: true },
-      ],
-      error: undefined,
-    }),
+    listStores: (...a: unknown[]) => listStoresImpl(...a),
   };
 });
 
@@ -98,6 +92,14 @@ afterEach(() => {
 beforeEach(() => {
   // The preview is off unless a build enables it (owner decision 2026-12-05); these tests enable it.
   vi.stubEnv("VITE_VNEXT_PREVIEW", "on");
+  listStoresImpl.mockReset().mockResolvedValue({
+    status: 200,
+    data: [
+      { id: "s1", name: "Nasr City", tenant_id: "t1", code: "N1", is_active: true },
+      { id: "s2", name: "Maadi", tenant_id: "t1", code: "M1", is_active: true },
+    ],
+    error: undefined,
+  });
   getActiveContext.mockReset();
   refreshSession.mockReset().mockResolvedValue({ status: 401 });
   switchActiveStore.mockReset().mockResolvedValue({ status: 200, data: {} });
@@ -235,6 +237,18 @@ describe("navigation and scope", () => {
     fireEvent.click(await within(dialog).findByRole("button", { name: /Maadi/ }));
     await waitFor(() => expect(switchActiveStore).toHaveBeenCalledWith("s2"));
     expect(clearActiveStore).not.toHaveBeenCalled();
+  });
+
+  test("a store list that cannot be loaded (network) is an error with a retry, not an empty list", async () => {
+    listStoresImpl.mockRejectedValue(new Error("network"));
+    mount(ownerCtx());
+    fireEvent.click(await screen.findByRole("button", { name: /All stores/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose what you are looking at" });
+    // The query retries once before it reports the failure.
+    expect(
+      await within(dialog).findByRole("button", { name: "Try again" }, { timeout: 5000 }),
+    ).toBeDefined();
+    expect(within(dialog).queryByRole("button", { name: /Maadi/ })).toBeNull();
   });
 
   test("a scope switch that fails says so and changes nothing else", async () => {

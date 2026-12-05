@@ -61,11 +61,11 @@ export function canSeeNextPreview(context: Parameters<typeof roleCodeOf>[0]): bo
 function useStores(): ScopeStores {
   const { context } = useActiveContextValue();
   const tenant = context?.active_tenant;
-  const { result, isLoading, refetch } = useStoreList(tenant?.id ?? null);
+  const { result, isLoading, isError, refetch } = useStoreList(tenant?.id ?? null);
   const membership = context?.memberships?.find((m) => m.tenant_id === tenant?.id);
   const rows = result?.kind === "rows" && Array.isArray(result.rows) ? result.rows : [];
   const listed = scopeMenuStores(rows, membership, context?.active_store);
-  const state = result?.kind === "error" ? "error" : isLoading ? "loading" : "ready";
+  const state = result?.kind === "error" || isError ? "error" : isLoading ? "loading" : "ready";
   return { rows: listed, state, retry: refetch };
 }
 

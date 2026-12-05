@@ -314,6 +314,8 @@ test.describe("VNext shell: owner", () => {
     await page.getByRole("button", { name: c.collapse }).click();
     await expect(page.locator(".d-app")).toHaveAttribute("data-nav", "rail");
     await expect(nav(page, appLocale).getByRole("link", { name: c.stock })).toBeVisible();
+    // Rail tooltips sit outside the 80px rail, so the rail must not clip them (room for the whole rail).
+    await expect(page.locator(".d-nav")).toHaveCSS("overflow-x", "visible");
     await page.reload();
     await expect(page.locator(".d-app")).toHaveAttribute("data-nav", "rail");
   });

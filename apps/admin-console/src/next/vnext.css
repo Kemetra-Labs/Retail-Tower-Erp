@@ -768,6 +768,14 @@
 .d-tip {
   position: relative;
 }
+/* The tooltip sits beside its link, outside the 80px rail, so the rail must not clip it. With room
+   for the whole rail it does not scroll; on a short screen it keeps scrolling (labels stay in the
+   accessible name). */
+@media (min-height: 720px) {
+  .d-app[data-nav="rail"] .d-nav {
+    overflow: visible;
+  }
+}
 .d-app[data-nav="rail"] .d-tip:hover::before,
 .d-app[data-nav="rail"] .d-tip:focus-visible::before {
   content: attr(data-tip);
