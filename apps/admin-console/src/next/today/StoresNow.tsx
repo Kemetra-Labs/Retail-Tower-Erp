@@ -3,7 +3,7 @@ import type { PanelState } from "@/attention/usePanelQuery";
 import type { TodayCopy } from "./copy";
 import type { StoreFigures } from "./figures";
 import { fmtAmount, fmtInt } from "./format";
-import { Panel, PanelSkeleton } from "./parts";
+import { Panel, PanelSkeleton, ReadError } from "./parts";
 import { type Ctx, type Readings, type StoreTypes, typesForStore } from "./queue";
 import type { TillStats } from "./tills";
 
@@ -20,6 +20,8 @@ interface StoresProps {
   readings: Readings;
   stores: StoreFigures[];
   loading: boolean;
+  /** The summary read failed: say so in place of an empty table. */
+  failure?: { requestId?: string; retry: () => void };
   name: (id: string) => string;
   openShifts: PanelState<OpenShiftsToday>;
   showShift: boolean;
@@ -98,15 +100,22 @@ function tillsText(t: TillStats | null, c: TodayCopy): string {
   return t ? `${t.online}/${t.total}${t.more ? "+" : ""}` : c.noFigure;
 }
 
+function notReadyNode(p: Readonly<StoresProps>): React.JSX.Element | null {
+  if (p.loading) return <PanelSkeleton height={140} label={p.c.loadingRows} />;
+  if (!p.failure) return null;
+  return <ReadError c={p.c} requestId={p.failure.requestId} retry={p.failure.retry} />;
+}
+
 export function StoresNow(p: Readonly<StoresProps>): React.JSX.Element {
+  const notReady = notReadyNode(p);
   const { c, ctx, readings, stores, name, openShifts, showShift, tills, onPick } = p;
   const typesOf = (id: string): StoreTypes => typesForStore(id, ctx, readings);
   const tone = (t: StoreTypes): string =>
     t.top === "crit" ? "crit" : t.top === "warn" ? "warn" : "ok";
   return (
     <Panel id="d-today-stores" title={c.storesNow} aside={c.selectStore}>
-      {p.loading ? (
-        <PanelSkeleton height={140} label={c.loadingRows} />
+      {notReady ? (
+        notReady
       ) : (
         <>
           <div

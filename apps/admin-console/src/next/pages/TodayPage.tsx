@@ -13,7 +13,7 @@ import { Receipts, Tills } from "../today/StoreView";
 import { StoresNow } from "../today/StoresNow";
 import { Trend } from "../today/Trend";
 import { useTodayCopy } from "../today/copy";
-import { timeLabel } from "../today/format";
+import { distinctRef, timeLabel } from "../today/format";
 import { type QueueModel, type QueueRow, SOURCES, type SourceId, buildQueue } from "../today/queue";
 import { tillStats } from "../today/tills";
 import { useTodayReads } from "../today/useTodayReads";
@@ -319,7 +319,10 @@ export default function TodayPage(): React.JSX.Element {
   const name = (id: string): string =>
     names.get(id) ||
     (adapter.scope.storeId === id ? adapter.scope.storeName : null) ||
-    id.slice(0, 8);
+    distinctRef(
+      id,
+      stores.rows.map((s) => s.id),
+    );
 
   const model = buildQueue(reads.ctx, reads.readings);
   const requested = params.get("sel");
@@ -367,6 +370,7 @@ export default function TodayPage(): React.JSX.Element {
       readings={reads.readings}
       stores={reads.stores}
       loading={reads.summary.status === "loading"}
+      failure={reads.summary.status === "error" ? reads.summary : undefined}
       name={name}
       openShifts={reads.openShifts}
       showShift={showShift}

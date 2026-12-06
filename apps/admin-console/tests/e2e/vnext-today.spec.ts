@@ -62,6 +62,40 @@ function kpis(count: number, total: string, failed = 0) {
   };
 }
 
+type Kpis = ReturnType<typeof kpis>;
+
+type Row = Record<string, unknown>;
+
+function mergeCurrencies(a: Row[], b: Row[]): Row[] {
+  const by = new Map<string, Row>();
+  for (const row of [...a, ...b]) {
+    const prev = by.get(String(row.currencyCode));
+    by.set(
+      String(row.currencyCode),
+      prev
+        ? {
+            ...prev,
+            count: Number(prev.count) + Number(row.count),
+            total: (Number(prev.total) + Number(row.total)).toFixed(4),
+          }
+        : { ...row },
+    );
+  }
+  return [...by.values()];
+}
+
+function addKpi(a: unknown, b: unknown): unknown {
+  if (typeof a === "number" && typeof b === "number") return a + b;
+  if (Array.isArray(a) && Array.isArray(b)) return mergeCurrencies(a, b);
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return a;
+  const left = a as Row;
+  const right = b as Row;
+  return Object.fromEntries(Object.keys(left).map((k) => [k, addKpi(left[k], right[k])]));
+}
+
+/** Field-wise sum of KPI blocks, so the scope totals are exactly what the store rows add up to. */
+const sumKpis = (list: Kpis[]): Kpis => list.reduce((acc, k) => addKpi(acc, k) as Kpis);
+
 function summary(storeId: string | null) {
   const days = (scale: number) =>
     Array.from({ length: 15 }, (_, i) => ({
@@ -75,6 +109,10 @@ function summary(storeId: string | null) {
     days: days(1 + n),
     rangeTotals: kpis(900, "250000.0000", n === 0 ? 3 : 0),
   }));
+  const scopeDays = stores[0].days.map((d, i) => ({
+    businessDate: d.businessDate,
+    kpis: sumKpis(stores.map((s) => s.days[i].kpis)),
+  }));
   return {
     scope: storeId ? "store" : "all_in_scope",
     storeRef: storeId,
@@ -86,8 +124,8 @@ function summary(storeId: string | null) {
     nextCursor: null,
     scopeTotals: {
       storeCount: stores.length,
-      days: days(3),
-      rangeTotals: kpis(1800, "500000.0000", 3),
+      days: scopeDays,
+      rangeTotals: sumKpis(stores.map((s) => s.rangeTotals)),
     },
   };
 }
@@ -309,12 +347,15 @@ test.describe("VNext Today: owner", () => {
     }
   });
 
-  test("no horizontal overflow at 1440, 1024 and 390", async ({ page }) => {
+  test("no horizontal overflow at 1440, 1024, 390 and 320; Refresh stays 44 px", async ({
+    page,
+  }) => {
     await mockToday(page, ctx("owner"));
     for (const [w, h] of [
       [1440, 900],
       [1024, 768],
       [390, 844],
+      [320, 640],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto("/next");
@@ -323,7 +364,203 @@ test.describe("VNext Today: owner", () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(over, `${w}px`).toBeLessThanOrEqual(0);
+      if (w <= 390) {
+        const box = await page
+          .getByRole("button", { name: /Refresh|تحديث/ })
+          .first()
+          .boundingBox();
+        expect(box?.width ?? 0, `Refresh width at ${w}px`).toBeGreaterThanOrEqual(44);
+      }
     }
+  });
+});
+
+const digitsOf = (text: string): number => Number(text.replace(/[^\d]/g, ""));
+
+test.describe("VNext Today: consistency and honest states (RT-1721 corrective)", () => {
+  test("the headline equals the sum of the store rows", async ({ page, appLocale }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await page.goto("/next");
+    const pulse = page.getByRole("region", { name: c.pulseLabel });
+    await expect(pulse).toContainText(c.currency("EGP"));
+    const receipts = digitsOf(
+      await pulse.locator(`div:has(> dt:text-is("${c.receipts}")) > dd`).innerText(),
+    );
+    const sales = digitsOf(
+      (await pulse.innerText()).split(c.currency("EGP"))[0].split("\n").pop() ?? "",
+    );
+    const rows = page.locator("section[aria-labelledby=d-today-stores] table tbody tr");
+    await expect(rows).toHaveCount(2);
+    let rowReceipts = 0;
+    let rowSales = 0;
+    for (const row of await rows.all()) {
+      rowSales += digitsOf(
+        (await row.locator("td").nth(1).innerText()).split(c.currency("EGP"))[0],
+      );
+      rowReceipts += digitsOf(await row.locator("td").nth(2).innerText());
+    }
+    expect(receipts).toBeGreaterThan(0);
+    expect(receipts).toBe(rowReceipts);
+    expect(sales).toBe(rowSales);
+  });
+
+  test("the receipts table has no empty currency brackets", async ({ page, appLocale }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await page.goto("/next");
+    await page
+      .locator("section[aria-labelledby=d-today-stores] table tbody button")
+      .first()
+      .click();
+    await expect(page.getByRole("heading", { level: 2, name: c.latestReceipts })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: c.receiptCol })).toBeVisible();
+    for (const head of await page.locator("th").allTextContents()) expect(head).not.toContain("()");
+  });
+
+  test("a failed summary says so in Stores now, never an empty table", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await page.route("**/api/v1/sales-summary**", (r) =>
+      r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+    );
+    await page.goto("/next");
+    const stores = page.locator("section[aria-labelledby=d-today-stores]");
+    await expect(stores).toContainText(c.couldNot);
+    await expect(stores.locator("tbody tr")).toHaveCount(0);
+  });
+
+  test("when every read fails no count reads 0+, it reads as unknown", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    for (const path of [
+      "sales-summary",
+      "shift-closes",
+      "catalog/unknown-items",
+      "inventory/low-stock",
+      "catalog/sale-sync-ops/quarantined-sales",
+      "open-shifts/summary",
+      "device-health",
+    ]) {
+      await page.route(`**/api/v1/${path}**`, (r) =>
+        r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+      );
+    }
+    await page.goto("/next");
+    await expect(page.getByText(c.couldNot).first()).toBeVisible();
+    await expect(page.locator("[data-ui=vnext]")).not.toContainText(/\b0\+/);
+  });
+
+  test("all clear needs every read to succeed and find nothing", async ({ page, appLocale }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    const empty = { items: [], nextCursor: null, next_cursor: null };
+    await page.route("**/api/v1/shift-closes**", (r) => r.fulfill(json(empty)));
+    await page.route("**/api/v1/catalog/unknown-items**", (r) => r.fulfill(json(empty)));
+    await page.route("**/api/v1/catalog/sale-sync-ops/quarantined-sales**", (r) =>
+      r.fulfill(json(empty)),
+    );
+    await page.route("**/api/v1/open-shifts/summary", (r) =>
+      r.fulfill(
+        json({
+          openShiftCount: 0,
+          staleShiftCount: 0,
+          staleThresholdMinutes: 720,
+          truncated: false,
+          stores: [],
+        }),
+      ),
+    );
+    await page.route("**/api/v1/inventory/low-stock**", (r) =>
+      r.fulfill(
+        json({
+          asOf: new Date().toISOString(),
+          completeness: "received_only",
+          storeId: null,
+          limit: 10,
+          evaluatedCount: 40,
+          belowReorderCount: 0,
+          criticalCount: 0,
+          unknownOnHandCount: 0,
+          negativeOnHandCount: 0,
+          truncated: false,
+          items: [],
+        }),
+      ),
+    );
+    await page.route("**/api/v1/device-health**", (r) =>
+      r.fulfill(
+        json({
+          items: [till("d1", S1, "online"), till("d2", S1, "online"), till("d3", S2, "online")],
+          nextCursor: null,
+        }),
+      ),
+    );
+    await page.route("**/api/v1/sales-summary**", (r) => {
+      const s = summary(new URL(r.request().url()).searchParams.get("store_id"));
+      const healthy = (k: ReturnType<typeof kpis>) => ({
+        ...k,
+        erpPosting: { posted: k.receivedSales.count, pending: 0, failed: 0, unknown: 0 },
+      });
+      for (const x of s.stores) {
+        x.days = x.days.map((d) => ({ ...d, kpis: healthy(d.kpis) }));
+        x.rangeTotals = healthy(x.rangeTotals);
+      }
+      s.scopeTotals.days = s.scopeTotals.days.map((d) => ({ ...d, kpis: healthy(d.kpis) }));
+      s.scopeTotals.rangeTotals = healthy(s.scopeTotals.rangeTotals);
+      return r.fulfill(json(s));
+    });
+    await page.goto("/next");
+    await expect(page.getByText(c.allClear)).toBeVisible();
+    await expect(page.getByText(c.couldNot)).toHaveCount(0);
+    // The page tells one story: every till is online and nothing is flagged as not sending.
+    await expect(page.getByText(c.notSending(1))).toHaveCount(0);
+    await expect(page.locator("section[aria-label]").first()).toContainText("3/3");
+    // One failed read takes the all-clear away again, whatever the others found.
+    await page.route("**/api/v1/catalog/unknown-items**", (r) =>
+      r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+    );
+    await page.getByRole("button", { name: c.refresh }).first().click();
+    await expect(page.getByText(c.couldNot).first()).toBeVisible();
+    await expect(page.getByText(c.allClear)).toHaveCount(0);
+  });
+
+  test("a store-limited member sees only the granted store, by name", async ({
+    page,
+    appLocale,
+  }) => {
+    const base = ctx("owner", "specific");
+    await mockToday(page, {
+      ...base,
+      memberships: base.memberships.map((m) => ({ ...m, accessible_store_ids: [S1] })),
+    });
+    await page.route("**/api/v1/sales-summary**", (r) => {
+      const full = summary(S1);
+      return r.fulfill(json({ ...full, scope: "all_in_scope", storeRef: null }));
+    });
+    await page.goto("/next");
+    const rows = page.locator("section[aria-labelledby=d-today-stores] table tbody tr");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Cairo Festival City");
+    await expect(page.getByText("Maadi")).toHaveCount(0);
+    void appLocale;
+  });
+
+  test("stores the list does not name stay distinguishable", async ({ page, appLocale }) => {
+    await mockToday(page, ctx("owner"));
+    await page.route("**/api/v1/stores", (r) => r.fulfill(json([])));
+    await page.goto("/next");
+    const buttons = page.locator("section[aria-labelledby=d-today-stores] table tbody button");
+    await expect(buttons).toHaveCount(2);
+    const [a, b] = await buttons.allInnerTexts();
+    expect(a).not.toBe(b);
+    void appLocale;
   });
 });
 

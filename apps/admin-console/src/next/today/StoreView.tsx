@@ -3,7 +3,7 @@ import type { RecentSalesPage } from "@/attention/useGlancePanels";
 import type { PanelState } from "@/attention/usePanelQuery";
 import { Link } from "react-router";
 import type { TodayCopy } from "./copy";
-import { fmtAmount } from "./format";
+import { fmtAmount, shortRef } from "./format";
 import { Panel, PanelSkeleton, ReadError } from "./parts";
 
 /**
@@ -112,7 +112,7 @@ export function Receipts({
               {state.data.sales.map((s) => (
                 <tr key={s.saleRef}>
                   <td>
-                    <bdi className="d-mono">{s.saleNumber ?? s.saleRef.slice(0, 8)}</bdi>
+                    <bdi className="d-mono">{s.saleNumber ?? shortRef(s.saleRef)}</bdi>
                   </td>
                   <td>
                     <span className="d-num">{timeIn(s.occurredAt, state.data.timeZone)}</span>

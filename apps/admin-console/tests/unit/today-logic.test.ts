@@ -1,5 +1,7 @@
 import { canOpenToday, openShiftsAllowed } from "@/attention/gates";
-import { averageOf, percentOf } from "@/next/today/figures";
+import { todayCopyFor } from "@/next/today/copy";
+import { averageOf, percentOf, storeFigures, todayFromSummary } from "@/next/today/figures";
+import { distinctRef, shortRef } from "@/next/today/format";
 import {
   type Ctx,
   FORCE_CLOSED_AUDIT_READ_ENABLED,
@@ -151,5 +153,142 @@ describe("tills", () => {
     const list = [d("a", "online"), d("a", "offline"), d("b", "online"), d("a", "unknown")];
     expect(tillStats(list, false, "a")).toEqual({ online: 1, total: 3, silent: 1, more: false });
     expect(tillStats(list, true)).toEqual({ online: 2, total: 4, silent: 1, more: true });
+  });
+});
+
+describe("labels that were blank or ambiguous (RT-1721 corrective)", () => {
+  test("a total column with no single currency has no empty brackets", () => {
+    for (const locale of ["en", "ar"] as const) {
+      const c = todayCopyFor(locale);
+      expect(c.totalCol("")).not.toContain("()");
+      expect(c.totalCol("EGP")).toContain("EGP");
+    }
+  });
+  test("ids made close together still read differently", () => {
+    const a = "0190f000-0000-7000-8000-0000000005a1";
+    const b = "0190f000-0000-7000-8000-0000000005a2";
+    expect(a.slice(0, 8)).toBe(b.slice(0, 8));
+    expect(shortRef(a)).not.toBe(shortRef(b));
+    expect(shortRef("abc")).toBe("abc");
+  });
+  test("ids that even share their last characters are widened until they differ", () => {
+    const a = "0190f000-0000-7000-8000-00000abcdef1";
+    const b = "0190f000-0000-7000-8000-00001abcdef1";
+    expect(shortRef(a)).toBe(shortRef(b));
+    expect(distinctRef(a, [a, b])).not.toBe(distinctRef(b, [a, b]));
+    expect(distinctRef(a, [a])).toBe(shortRef(a));
+  });
+});
+
+describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
+  const ar = todayCopyFor("ar");
+  const en = todayCopyFor("en");
+  test("issue types: one, two, 3 to 10 and 11 or more", () => {
+    expect([1, 2, 3, 10, 11, 25].map((n) => ar.typesN(n, false))).toEqual([
+      "نوع واحد",
+      "نوعان",
+      "3 أنواع",
+      "10 أنواع",
+      "11 نوعاً",
+      "25 نوعاً",
+    ]);
+    expect(ar.typesN(5, true)).toBe("5+ أنواع");
+    expect(en.typesN(1, false)).toBe("1 type");
+    expect(en.typesN(2, false)).toBe("2 types");
+  });
+  test("units follow the number", () => {
+    expect([1, 2, 3, 11].map((n) => ar.unit("shifts", n))).toEqual([
+      "وردية",
+      "ورديتان",
+      "ورديات",
+      "وردية",
+    ]);
+    expect([1, 2, 3, 11].map((n) => ar.unit("stores", n))).toEqual([
+      "فرع",
+      "فرعان",
+      "فروع",
+      "فرعاً",
+    ]);
+    expect([1, 2].map((n) => en.unit("items", n))).toEqual(["item", "items"]);
+  });
+  test("minutes read correctly after 'since' and in English", () => {
+    expect(ar.staleBanner(1)).toContain("منذ دقيقة واحدة");
+    expect(ar.staleBanner(2)).toContain("منذ دقيقتين");
+    expect(ar.staleBanner(5)).toContain("منذ 5 دقائق");
+    expect(ar.staleBanner(15)).toContain("منذ 15 دقيقة");
+    expect(en.staleBanner(1)).toContain("1 minute ago");
+    expect(en.staleBanner(2)).toContain("2 minutes ago");
+    expect(en.staleWhy(1)).toContain("1 minute or more");
+    expect(ar.seen(150)).toBe("آخر اتصال منذ 3 دقائق");
+  });
+  test("tills that stop sending agree with the count", () => {
+    expect([1, 2, 3, 11].map((n) => ar.notSending(n))).toEqual([
+      "جهاز لا يرسل بيانات",
+      "جهازان لا يرسلان بيانات",
+      "3 أجهزة لا ترسل بيانات",
+      "11 جهازاً لا يرسل بيانات",
+    ]);
+  });
+});
+
+describe("headline and store rows come from the same figures", () => {
+  const kpis = (count: number, total: string) => ({
+    receivedSales: { count, byCurrency: [{ currencyCode: "EGP", count, total }] },
+    voids: { count: 0, byCurrency: [] },
+    returns: { count: 0, byCurrency: [] },
+    legacyRefunds: { count: 0, byCurrency: [] },
+    syncStatus: { captured: 0, synced: count, failedRetryable: 0, failedNeedsRepair: 0 },
+    erpPosting: { posted: count, pending: 0, failed: 0, unknown: 0 },
+    shiftCloses: {
+      count: 0,
+      normal: 0,
+      forced: 0,
+      withVariance: 0,
+      approvalMissing: { yes: 0, no: 0, unknown: 0 },
+    },
+  });
+  const day = (date: string, count: number, total: string) => ({
+    businessDate: date,
+    kpis: kpis(count, total),
+  });
+  const store = (ref: string, count: number, total: string) => ({
+    storeRef: ref,
+    storeTimezone: "Africa/Cairo",
+    currentBusinessDate: "2026-12-06",
+    days: [day("2026-11-29", count, total), day("2026-12-06", count, total)],
+    rangeTotals: kpis(count * 2, total),
+  });
+  test("with every store on one day, the headline equals the sum of the rows", () => {
+    const summary = {
+      scope: "all_in_scope",
+      storeRef: null,
+      from: "2026-11-22",
+      to: "2026-12-07",
+      asOf: "2026-12-06T10:00:00Z",
+      completeness: "received_only",
+      stores: [store("s1", 54, "12900.5000"), store("s2", 68, "17800.2500")],
+      nextCursor: null,
+      scopeTotals: {
+        storeCount: 2,
+        days: [day("2026-11-29", 122, "30700.7500"), day("2026-12-06", 122, "30700.7500")],
+        rangeTotals: kpis(244, "30700.7500"),
+      },
+    } as unknown as Parameters<typeof todayFromSummary>[0];
+    const head = todayFromSummary(summary);
+    expect(head.state).toBe("ready");
+    if (head.state !== "ready") return;
+    const rows = summary.stores.map(storeFigures);
+    expect(head.receipts).toBe(rows.reduce((a, r) => a + (r.receipts ?? 0), 0));
+    const cents = (v: string) => Math.round(Number(v) * 10000);
+    expect(cents(head.lines[0].total)).toBe(rows.reduce((a, r) => a + cents(r.lines[0].total), 0));
+  });
+  test("a further page of stores is never presented as one total", () => {
+    const summary = {
+      scope: "all_in_scope",
+      stores: [store("s1", 1, "1.0000")],
+      nextCursor: "more",
+      scopeTotals: { storeCount: 1, days: [], rangeTotals: kpis(0, "0.0000") },
+    } as unknown as Parameters<typeof todayFromSummary>[0];
+    expect(todayFromSummary(summary).state).toBe("mixed");
   });
 });

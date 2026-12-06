@@ -19,7 +19,7 @@ import { Ic } from "../icons";
 import { Note, trapTab } from "../ui";
 import { rowLinkId } from "./Queue";
 import type { TodayCopy } from "./copy";
-import { dateTimeLabel, fmtAmount, fmtInt } from "./format";
+import { dateTimeLabel, fmtAmount, fmtInt, shortRef } from "./format";
 import { Sev } from "./parts";
 import type { Ctx, QueueRow, SourceId } from "./queue";
 
@@ -179,7 +179,7 @@ function PostingRecords({
     <ul className="d-lines">
       {state.data.map((s) => (
         <li key={s.saleRef}>
-          <bdi className="d-mono">{s.saleNumber ?? s.saleRef.slice(0, 8)}</bdi>
+          <bdi className="d-mono">{s.saleNumber ?? shortRef(s.saleRef)}</bdi>
           <span className="d-muted">{name(s.storeRef)}</span>
           <span className="d-num">
             {fmtAmount(s.posTotal, 2)} {c.currency(s.currencyCode)}
@@ -284,7 +284,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   const countText =
     row.n === undefined
       ? c.noFigure
-      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.def.unit, row.plus ? 2 : row.n)}`;
+      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.def.unit, row.plus ? 3 : row.n)}`;
   const tone = row.def.tier === "info" ? "info" : row.def.tier === "warn" ? "warn" : "crit";
 
   return (
