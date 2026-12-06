@@ -18,7 +18,7 @@ import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
 import { canReadSales } from "@/sales-core/saleLogic";
 import { canOpenSettings } from "@/settings/settingsLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
-import { canReadStockDiscrepancies } from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 import { showTrackingNav } from "@/tracking/trackingLogic";
 import { canReadUnknownItems } from "@/unknown-items/unknownItemAccess";
 import { canReadVouchers } from "@/vouchers/voucherLogic";

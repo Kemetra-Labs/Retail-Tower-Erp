@@ -15,7 +15,12 @@ import type { PendingSnapshotRequest, StockSnapshotStatus } from "@/lib/stock-di
  * labelled until the Store time zone is exposed, RT-401), with the exact ISO
  * value kept in the `<time>` element.
  */
-import { asOfTime, formatStaleAfter, isPendingOverdue, statusView } from "./stockDiscrepancyLogic";
+import {
+  asOfTime,
+  formatStaleAfter,
+  isPendingOverdue,
+  statusView,
+} from "@/stock-core/stockDiscrepancyLogic";
 
 export interface SnapshotStatusPanelProps {
   snapshot: StockSnapshotStatus;

@@ -11,6 +11,18 @@ import { type MessageKey, useT } from "@/i18n";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import type { NegativeOnHandItem, StockSnapshotStatus } from "@/lib/stock-discrepancy-queries";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
+import {
+  type TriggerOutcome,
+  canRequestSnapshot,
+  outcomeBannerView,
+  refreshBlockReason,
+  statusView,
+} from "@/stock-core/stockDiscrepancyLogic";
+import {
+  type StockDiscrepancyError,
+  useRequestSnapshot,
+  useStoreNegativeOnHand,
+} from "@/stock-core/useStockDiscrepancies";
 /**
  * RT-178 — one store's ERPNext negative on-hand items. Header: the API's
  * snapshot block ("ERPNext snapshot as of {readAt}", stale / no_snapshot /
@@ -39,18 +51,6 @@ import {
   TenantScopePrompt,
   useDiscrepancyScope,
 } from "./shared";
-import {
-  type TriggerOutcome,
-  canRequestSnapshot,
-  outcomeBannerView,
-  refreshBlockReason,
-  statusView,
-} from "./stockDiscrepancyLogic";
-import {
-  type StockDiscrepancyError,
-  useRequestSnapshot,
-  useStoreNegativeOnHand,
-} from "./useStockDiscrepancies";
 import "../shell/surface.css";
 import "./stock-discrepancies.css";
 

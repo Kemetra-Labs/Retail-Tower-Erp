@@ -13,8 +13,8 @@ import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries
 import { usePeopleNames } from "@/people/usePeopleNames";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useSignOut } from "@/shell/useSignOut";
+import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
 import { Link } from "react-router";
-import { subjectKey, subjectLinkOf } from "./activationDetails";
 import {
   type CountOutcome,
   boundaryKey,

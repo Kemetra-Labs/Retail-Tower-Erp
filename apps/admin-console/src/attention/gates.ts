@@ -8,7 +8,7 @@
 export { canSeeSystemDetail } from "@/context/effectiveRole";
 export { canReadDevices } from "@/devices/deviceLogic";
 export { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
-export { canReadStockDiscrepancies, statusView } from "@/stock-discrepancies/stockDiscrepancyLogic";
+export { canReadStockDiscrepancies, statusView } from "@/stock-core/stockDiscrepancyLogic";
 export { canReadLowStock } from "./lowStockLogic";
 export { addDays } from "@/sales-core/dailyLogic";
 export type { SalesKpis } from "@/metrics/metricRegistry";

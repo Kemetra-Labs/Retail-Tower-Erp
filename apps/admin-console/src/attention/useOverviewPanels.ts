@@ -21,7 +21,7 @@ import {
 } from "@/lib/stock-discrepancy-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
-import { canReadStockDiscrepancies, statusView } from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { canReadStockDiscrepancies, statusView } from "@/stock-core/stockDiscrepancyLogic";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { type PageCount, pageCount, shiftAttention } from "./overviewLogic";
 import {

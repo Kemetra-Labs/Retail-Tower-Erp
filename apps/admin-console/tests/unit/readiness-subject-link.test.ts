@@ -3,7 +3,7 @@
  * (RT-1444): the device whose heartbeat or sale queue cannot be trusted, or the warehouse ref.
  * The server words are never read; an absent, empty or malformed subject gives no link.
  */
-import { subjectLinkOf } from "@/count-sessions/activationDetails";
+import { subjectLinkOf } from "@/stock-core/activationDetails";
 import { describe, expect, it } from "vitest";
 
 const DEVICE = "0198a0c4-0000-7000-8000-000000000d01";

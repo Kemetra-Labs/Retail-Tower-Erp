@@ -4,14 +4,7 @@
     "account": ["auth", "shell"],
     "ai-manager-sales": ["observability", "sales", "sales-core", "shell", "shift-closes"],
     "alerts": ["attention", "overview", "shell"],
-    "attention": [
-      "devices",
-      "metrics",
-      "sales-core",
-      "shift-closes",
-      "stock-discrepancies",
-      "stores"
-    ],
+    "attention": ["devices", "metrics", "sales-core", "shift-closes", "stock-core", "stores"],
     "audit": ["people", "shell"],
     "auth": ["operators"],
     "books-cutover": ["people", "shell", "stores"],
@@ -30,7 +23,7 @@
     ],
     "catalog-import": ["catalog", "shell"],
     "components": ["auth", "shell"],
-    "count-sessions": ["auth", "inventory", "people", "shell"],
+    "count-sessions": ["auth", "inventory", "people", "shell", "stock-core"],
     "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
     "erp-mappings": ["auth", "catalog", "erp-status", "shell", "stores"],
     "erp-status": ["auth", "shell", "stores"],
@@ -43,7 +36,7 @@
       "shell",
       "shift-closes"
     ],
-    "inventory": ["auth", "catalog", "shell", "stock-discrepancies", "stores", "tracking"],
+    "inventory": ["auth", "catalog", "shell", "stock-core", "stores", "tracking"],
     "next": ["attention", "sales-core"],
     "observability": ["shell"],
     "offers": ["auth", "brands", "catalog", "payers", "shell", "stock-levels"],
@@ -58,7 +51,7 @@
       "sale-sync",
       "sales",
       "sales-core",
-      "stock-discrepancies"
+      "stock-core"
     ],
     "payers": ["auth", "shell", "stores"],
     "platform": ["shell"],
@@ -66,14 +59,7 @@
     "product-reconciliation": ["auth", "erp-status", "shell"],
     "purchasing": ["auth", "catalog", "payers", "shell"],
     "redistribution": ["auth", "inventory", "offers", "shell"],
-    "reports": [
-      "erp-status",
-      "sale-sync",
-      "sales-core",
-      "shell",
-      "shift-closes",
-      "stock-discrepancies"
-    ],
+    "reports": ["erp-status", "sale-sync", "sales-core", "shell", "shift-closes", "stock-core"],
     "sale-quarantine": ["devices", "sale-sync", "sales", "sales-core", "shell", "shift-closes"],
     "sale-sync": ["auth", "sales", "sales-core", "shell", "stores"],
     "sales": ["erp-status", "sale-sync", "sales-core", "shell", "shift-closes"],
@@ -97,7 +83,7 @@
       "vat-setting"
     ],
     "shift-closes": ["people", "shell", "stores"],
-    "stock-discrepancies": ["shell"],
+    "stock-discrepancies": ["shell", "stock-core"],
     "stock-levels": ["catalog"],
     "store-deletion": ["devices", "stores"],
     "stores": ["cash-policy", "force-actions", "shell", "store-deletion"],

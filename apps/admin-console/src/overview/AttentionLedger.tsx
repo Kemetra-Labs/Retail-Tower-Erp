@@ -25,11 +25,7 @@ import type { PanelState } from "@/attention/usePanelQuery";
 import { loadFailureDetail } from "@/components/loadFailureCopy";
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type { StoreNegativeOnHandSummary } from "@/lib/stock-discrepancy-queries";
-import {
-  asOfTime,
-  negativeCountLabel,
-  statusView,
-} from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { asOfTime, negativeCountLabel, statusView } from "@/stock-core/stockDiscrepancyLogic";
 import { useId } from "react";
 import { Link } from "react-router";
 

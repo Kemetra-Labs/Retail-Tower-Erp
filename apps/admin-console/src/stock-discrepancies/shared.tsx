@@ -8,7 +8,7 @@ import { SystemDetailNoAccess } from "@/components/SystemDetailNoAccess";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
-import type { ScopeKey, StockDiscrepancyError } from "./useStockDiscrepancies";
+import type { ScopeKey, StockDiscrepancyError } from "@/stock-core/useStockDiscrepancies";
 
 export interface DiscrepancyScope {
   scope: ScopeKey;
