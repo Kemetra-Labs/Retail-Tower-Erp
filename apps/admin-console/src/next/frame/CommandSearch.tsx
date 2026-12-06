@@ -29,7 +29,7 @@ interface Hit {
 }
 
 /** The legacy Overview quick actions (O8), in their legacy order. */
-export const QUICK_ACTION_PATHS = [
+const QUICK_ACTION_PATHS = [
   "/sales-daily",
   "/sales-needing-repair",
   "/catalog/products",
