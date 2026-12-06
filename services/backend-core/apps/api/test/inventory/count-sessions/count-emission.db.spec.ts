@@ -363,7 +363,7 @@ describe('activation and the legacy route (AC1)', () => {
   it('is OFF by default and the legacy count answers the typed 409 only when it is ON', async () => {
     if (skipped()) return;
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
-    expect((await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false })).enabled).toBe(false);
+    expect((await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true })).enabled).toBe(false);
     const legacy = new StockCountService(env!.app as unknown as Pool);
     const input = { tenantId: TENANT_A, storeId: STORE_A_X, tenantProductRef: PRODUCT_A_ACTIVE, countedQuantity: '1', stockingUnit: 'each', userId: COUNTER } as never;
     expect(await code(legacy.recordStockCount(input))).toBe('ok');
@@ -374,10 +374,10 @@ describe('activation and the legacy route (AC1)', () => {
   it('switching on fails closed with a typed boundary and no override; the state stays off', async () => {
     if (skipped()) return;
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
-    expect(await code(setting.setSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false }, true))).toBe(
+    expect(await code(setting.setSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true }, true))).toBe(
       'count_sessions_readiness_unmet',
     );
-    const read = await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false });
+    const read = await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true });
     expect(read.enabled).toBe(false);
     expect(read.readinessMet).toBe(false);
     expect(read.unmetReadiness?.map((u) => u.code)).toContain('erp_back_dated_role_unverified');
@@ -386,7 +386,7 @@ describe('activation and the legacy route (AC1)', () => {
   it('switching off is refused while a session is open, and accepted once none is', async () => {
     if (skipped()) return;
     const id = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], null)).id;
-    const caller = { tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false };
+    const caller = { tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true };
     expect(await code(setting.setSetting(caller, false))).toBe('count_sessions_open');
     expect((await setting.getSetting(caller)).enabled).toBe(true);
     await counts.cancel(as(COUNTER), STORE_A_X, id, 'done');
@@ -396,7 +396,7 @@ describe('activation and the legacy route (AC1)', () => {
   it('a store_manager reads the on/off value only', async () => {
     if (skipped()) return;
     role = 'store_manager';
-    const read = await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false });
+    const read = await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true });
     expect(read).toMatchObject({ enabled: true, readinessMet: null, unmetReadiness: null, changedAt: null });
   });
 });

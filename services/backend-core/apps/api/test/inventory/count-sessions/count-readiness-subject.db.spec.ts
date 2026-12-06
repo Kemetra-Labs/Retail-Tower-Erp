@@ -83,7 +83,7 @@ afterAll(async () => {
   if (env) await stopPgEnv(env);
 }, 60_000);
 
-const caller = { tenantId: TENANT, userId: USER, isPlatformAdmin: true };
+const caller = { tenantId: TENANT, userId: USER, isPlatformAdmin: true, allStores: true };
 
 describe('the readiness subject (RT-1439)', () => {
   it('names every offending device and warehouse, once each, with exactly one structured subject', async () => {
