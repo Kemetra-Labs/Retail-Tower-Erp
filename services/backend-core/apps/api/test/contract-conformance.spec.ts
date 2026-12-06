@@ -53,6 +53,7 @@ import { RolesGuard } from "../src/auth/roles.guard";
 import { PathTenantSupportSessionGuard } from "../src/platform-support-sessions/path-tenant-support-session.guard";
 import { TenantContextGuard } from "../src/context/tenant-context.guard";
 import { AuditController } from "../src/audit/audit.controller";
+import { AuditStoreAccessGuard } from "../src/audit/audit-store-access.guard";
 import { AuditService } from "../src/audit/audit.service";
 import type { ListAuditEventsResponse } from "../src/audit/audit.dto";
 import type { ListAuditEventsInput } from "../src/audit/audit.service";
@@ -527,6 +528,9 @@ beforeAll(async () => {
     .overrideGuard(TenantContextGuard)
     .useValue(makeTenantContextGuard(FAKE_AUDIT_USER_ID, FAKE_TENANT_ID))
     .overrideGuard(RolesGuard)
+    .useValue(ALLOW_ALL_GUARD)
+    // RT-1720 store-authority gate: a stand-in like RolesGuard (this spec checks the response shape).
+    .overrideGuard(AuditStoreAccessGuard)
     .useValue(ALLOW_ALL_GUARD)
     .compile();
 
