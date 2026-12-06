@@ -14,7 +14,7 @@ import { Banner, type BannerVariant } from "@/components/Banner";
 import { InlineError } from "@/components/InlineError";
 import { TextArea } from "@/devices/RevokeFields";
 import { type T, useT } from "@/i18n";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import { useId } from "react";
 import { WriteConfirm, type WriteDialogWords } from "./parts";
 import { type WriteOffOutcome, writeOffNoteProblem } from "./quarantineLogic";

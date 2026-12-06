@@ -41,7 +41,7 @@
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { SectionIndex } from "@/components/SectionIndex";
 import { type MessageKey, useT } from "@/i18n";
-import { useSaleScope } from "@/sales/useSales";
+import { useSaleScope } from "@/sales-core/useSales";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import {

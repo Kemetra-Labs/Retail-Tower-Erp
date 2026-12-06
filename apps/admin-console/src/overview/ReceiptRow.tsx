@@ -35,7 +35,7 @@ import { ReceiptCard } from "@/components/ReceiptCard";
 import { DIRECTION, DateTime, Money, useLocale, useT } from "@/i18n";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import { type MetricId, type SalesKpis, deltaTone } from "@/metrics/metricRegistry";
-import { type ReportModel, addDays, reportModel } from "@/sales-daily/dailyLogic";
+import { type ReportModel, addDays, reportModel } from "@/sales-core/dailyLogic";
 import { BusinessDate } from "@/sales/SaleParts";
 import { useId } from "react";
 import { Link } from "react-router";

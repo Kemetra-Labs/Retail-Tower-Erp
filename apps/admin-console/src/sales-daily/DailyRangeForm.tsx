@@ -7,8 +7,8 @@
  */
 import { FilterBar, FilterField } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
+import { type DailyRange, type RangeErrors, validateRange } from "@/sales-core/dailyLogic";
 import { useState } from "react";
-import { type DailyRange, type RangeErrors, validateRange } from "./dailyLogic";
 
 function DateField({
   id,

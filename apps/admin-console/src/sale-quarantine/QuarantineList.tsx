@@ -25,7 +25,7 @@ import { SyncOpsGate } from "@/sale-sync/SyncOpsGate";
 import { Machine } from "@/sale-sync/parts";
 import { isStoreFilter } from "@/sale-sync/saleSyncLogic";
 import { type FilterStore, useFilterStores } from "@/sale-sync/useFilterStores";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { QuarantineStateBadge, TillTotal } from "./parts";

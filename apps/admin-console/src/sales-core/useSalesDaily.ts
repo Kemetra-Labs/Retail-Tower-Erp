@@ -14,7 +14,7 @@ import {
   consoleGetSalesSummary,
   mapSalesSummaryError,
 } from "@/lib/sales-summary-queries";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import { useQuery } from "@tanstack/react-query";
 
 class SummaryFetchError extends Error {

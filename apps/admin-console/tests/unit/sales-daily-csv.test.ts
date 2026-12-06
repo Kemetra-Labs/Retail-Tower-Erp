@@ -1,5 +1,5 @@
-import { CSV_BOM, buildCsv, csvText } from "@/sales-daily/csvExport";
-import { reportModel } from "@/sales-daily/dailyLogic";
+import { CSV_BOM, buildCsv, csvText } from "@/sales-core/csvExport";
+import { reportModel } from "@/sales-core/dailyLogic";
 import { describe, expect, test } from "vitest";
 import { ZERO_KPIS } from "./metric-claim-fixtures";
 import {

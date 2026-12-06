@@ -33,7 +33,7 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 import { createQueryClient } from "@/lib/query";
 import { reportRateLimited, resetRateLimit } from "@/lib/rate-limit";
 import { SaleSyncSections } from "@/sale-sync/SaleSyncSections";
-import { saleQueryKeys } from "@/sales/useSales";
+import { saleQueryKeys } from "@/sales-core/useSales";
 
 function renderSections(client = createQueryClient()): void {
   render(

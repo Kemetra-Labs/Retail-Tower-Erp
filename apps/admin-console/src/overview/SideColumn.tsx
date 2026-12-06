@@ -15,7 +15,7 @@ import type { OverviewSession } from "@/attention/useOverviewPanels";
 import { canReadCatalog } from "@/catalog/catalogLogic";
 import { type MessageKey, useT } from "@/i18n";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
-import { canReadSales } from "@/sales/saleLogic";
+import { canReadSales } from "@/sales-core/saleLogic";
 import { useId } from "react";
 import { Link } from "react-router";
 import { LowStockPanel } from "./LowStockPanel";

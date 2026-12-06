@@ -23,7 +23,7 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 
 import { createQueryClient } from "@/lib/query";
 import { SaleSyncSections } from "@/sale-sync/SaleSyncSections";
-import { saleQueryKeys } from "@/sales/useSales";
+import { saleQueryKeys } from "@/sales-core/useSales";
 
 /**
  * RT-1072 (RT-973 §6, §7 slice 2): the sale detail's sync chip is reconciled by

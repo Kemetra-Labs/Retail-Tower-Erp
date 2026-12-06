@@ -13,6 +13,7 @@
 import { SectionIndex } from "@/components/SectionIndex";
 import { useT } from "@/i18n";
 import { type SalesKpis, isSystemMetric, metricDefinition } from "@/metrics/metricRegistry";
+import type { DayRow, ReportModel } from "@/sales-core/dailyLogic";
 import { BusinessDate } from "@/sales/SaleParts";
 import { useId, useState } from "react";
 import { Link } from "react-router";
@@ -24,7 +25,6 @@ import {
   StatusCell,
   Unknown,
 } from "./DailyCells";
-import type { DayRow, ReportModel } from "./dailyLogic";
 import { dayRowId, goToDayRow } from "./dayRowId";
 
 /**

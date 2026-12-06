@@ -24,8 +24,8 @@ import type {
   StoreDay,
   StoreSalesByStore,
 } from "@/lib/sales-by-store-queries";
-import { type DailyRange, addDays, validateRange } from "@/sales-daily/dailyLogic";
-import { todayIn } from "@/sales/saleFilters";
+import { type DailyRange, addDays, validateRange } from "@/sales-core/dailyLogic";
+import { todayIn } from "@/sales-core/saleFilters";
 
 export type { DailyRange };
 

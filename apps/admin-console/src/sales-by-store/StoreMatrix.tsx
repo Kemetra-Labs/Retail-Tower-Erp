@@ -10,8 +10,8 @@ import { DataTableScroll, useCaptionId } from "@/components/DataTableScroll";
 import { DetailPanel } from "@/components/DetailPanel";
 import { formatMoney, useT } from "@/i18n";
 import type { SalesByStore } from "@/lib/sales-by-store-queries";
+import { DAY_STATE_MARK, type DayCell, type StoreRow, isZeroAmount } from "@/sales-core/storeLogic";
 import { BusinessDate } from "@/sales/SaleParts";
-import { DAY_STATE_MARK, type DayCell, type StoreRow, isZeroAmount } from "./storeLogic";
 
 /** `1250.5000` → `1,250.50`; a real zero is `0`. The currency is named by the section. */
 function amountOf(total: string): string {

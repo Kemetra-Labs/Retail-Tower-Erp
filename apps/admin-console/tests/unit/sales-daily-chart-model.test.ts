@@ -1,5 +1,5 @@
-import { barPosition, chartModel, currenciesOf, niceMax, slotFor } from "@/sales-daily/chartModel";
-import { type DayRow, type ReportModel, reportModel } from "@/sales-daily/dailyLogic";
+import { barPosition, chartModel, currenciesOf, niceMax, slotFor } from "@/sales-core/chartModel";
+import { type DayRow, type ReportModel, reportModel } from "@/sales-core/dailyLogic";
 import { describe, expect, test } from "vitest";
 import { ZERO_KPIS } from "./metric-claim-fixtures";
 import { CAIRO, EGP_USD_DAY, storeSummary } from "./sales-daily-fixtures";

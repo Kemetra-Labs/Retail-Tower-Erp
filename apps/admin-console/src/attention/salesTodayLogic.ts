@@ -9,7 +9,7 @@
  * strips; their date rules live in `glanceLogic.ts`.
  */
 import type { SalesSummary } from "@/lib/sales-summary-queries";
-import { emptyFilters, filtersToSearch } from "@/sales/saleFilters";
+import { emptyFilters, filtersToSearch } from "@/sales-core/saleFilters";
 
 type StoreSummary = SalesSummary["stores"][number];
 

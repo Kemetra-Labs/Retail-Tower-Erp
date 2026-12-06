@@ -9,6 +9,8 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, Money, useT } from "@/i18n";
 import type { SaleDetail as Detail } from "@/lib/sale-queries";
 import { SaleSyncSections } from "@/sale-sync/SaleSyncSections";
+import { shiftClosesHref } from "@/sales-core/saleLogic";
+import { type SaleError, useSaleDetail, useSaleScope } from "@/sales-core/useSales";
 import { useStoreOf } from "@/shift-closes/useShiftCloses";
 /**
  * RT-587 — One sale (spec 012 J2, read-only). Only what the detail projection
@@ -45,8 +47,6 @@ import {
   VoidSection,
 } from "./SaleDetailSections";
 import { BusinessDate, DeviceName, RecordedName, SaleNumber, StatusChips } from "./SaleParts";
-import { shiftClosesHref } from "./saleLogic";
-import { type SaleError, useSaleDetail, useSaleScope } from "./useSales";
 import "../shell/surface.css";
 import "./sales.css";
 

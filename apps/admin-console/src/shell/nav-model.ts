@@ -15,7 +15,7 @@ import { canUseStorePurchasing } from "@/purchasing/purchasingLogic";
 import { canReadRedistribution } from "@/redistribution/redistributionLogic";
 import { canOpenAnyReport } from "@/reports/reportsLogic";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
-import { canReadSales } from "@/sales/saleLogic";
+import { canReadSales } from "@/sales-core/saleLogic";
 import { canOpenSettings } from "@/settings/settingsLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 import { canReadStockDiscrepancies } from "@/stock-discrepancies/stockDiscrepancyLogic";

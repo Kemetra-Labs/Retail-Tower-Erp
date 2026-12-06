@@ -28,12 +28,12 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import { DateTime, type T, useT } from "@/i18n";
 import type { SaleDetail } from "@/lib/sale-queries";
-import { type SideView, failureViews } from "@/posting-repair/postingFailureLogic";
-import { type PostingRepairState, usePostingRepair } from "@/posting-repair/usePostingRepair";
+import { type SideView, failureViews } from "@/sales-core/postingFailureLogic";
+import { erpStateKey } from "@/sales-core/saleLogic";
+import { type PostingRepairState, usePostingRepair } from "@/sales-core/usePostingRepair";
+import { useSaleScope } from "@/sales-core/useSales";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { erpStateKey } from "./saleLogic";
-import { useSaleScope } from "./useSales";
 
 type DetailView = Extract<SideView, { kind: "detail" }>;
 

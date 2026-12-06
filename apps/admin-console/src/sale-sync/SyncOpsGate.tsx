@@ -5,7 +5,7 @@
  */
 import { ScopedNoAccess } from "@/auth/NoAccess";
 import { type MessageKey, useT } from "@/i18n";
-import { type SaleScope, useSaleScope } from "@/sales/useSales";
+import { type SaleScope, useSaleScope } from "@/sales-core/useSales";
 import { useSignOut } from "@/shell/useSignOut";
 import { canUseSaleSyncOps } from "./saleSyncLogic";
 

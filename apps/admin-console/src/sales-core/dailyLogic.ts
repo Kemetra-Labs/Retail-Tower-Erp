@@ -16,7 +16,7 @@ import {
   salesSummaryRangeProblem,
 } from "@/lib/sales-summary-queries";
 import type { SalesKpis } from "@/metrics/metricRegistry";
-import { todayIn } from "@/sales/saleFilters";
+import { todayIn } from "@/sales-core/saleFilters";
 import { isCalendarDate } from "@/shift-closes/shiftCloseDates";
 
 export interface DailyRange {

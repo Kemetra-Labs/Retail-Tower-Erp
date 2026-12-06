@@ -17,14 +17,6 @@ import { type BandFacts, ListHeaderBand } from "@/components/ListHeaderBand";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type MessageKey, useT } from "@/i18n";
 import type { SalesSummaryErrorRender } from "@/lib/sales-summary-queries";
-import { Notice, Unavailable } from "@/sales/SalePager";
-import { canReadSales } from "@/sales/saleLogic";
-import { type SaleScope, useSaleScope } from "@/sales/useSales";
-import { type StoreDirectory, useStoreDirectory } from "@/shift-closes/useShiftCloses";
-import { Link, useSearchParams } from "react-router";
-import { useDailyBandFacts } from "./DailyBand";
-import { DailyRangeForm } from "./DailyRangeForm";
-import { DailyReport } from "./DailyTables";
 import {
   type DailyRange,
   type ReportModel,
@@ -35,8 +27,16 @@ import {
   rangeToSearch,
   reportModel,
   validateRange,
-} from "./dailyLogic";
-import { type SalesDailyState, useSalesDaily } from "./useSalesDaily";
+} from "@/sales-core/dailyLogic";
+import { canReadSales } from "@/sales-core/saleLogic";
+import { type SaleScope, useSaleScope } from "@/sales-core/useSales";
+import { type SalesDailyState, useSalesDaily } from "@/sales-core/useSalesDaily";
+import { Notice, Unavailable } from "@/sales/SalePager";
+import { type StoreDirectory, useStoreDirectory } from "@/shift-closes/useShiftCloses";
+import { Link, useSearchParams } from "react-router";
+import { useDailyBandFacts } from "./DailyBand";
+import { DailyRangeForm } from "./DailyRangeForm";
+import { DailyReport } from "./DailyTables";
 import "@/components/list-state.css";
 import "../shell/surface.css";
 import "./sales-daily.css";

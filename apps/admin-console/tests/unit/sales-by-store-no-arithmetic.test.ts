@@ -15,6 +15,10 @@ const FILES = [
   ...readdirSync(join(ROOT, "sales-by-store"))
     .filter((f) => /\.(ts|tsx)$/.test(f))
     .map((f) => join(ROOT, "sales-by-store", f)),
+  // The report's logic and read hook moved to the neutral folder with the VNext Sales workspace
+  // (RT-1723 D2); the scan keeps covering them.
+  join(ROOT, "sales-core", "storeLogic.ts"),
+  join(ROOT, "sales-core", "useSalesByStore.ts"),
   join(ROOT, "lib", "sales-by-store-queries.ts"),
 ];
 
@@ -47,7 +51,7 @@ describe("the report does no arithmetic on figures (RT-1054 AC 2)", () => {
   }
 
   test("ranks and ratios are printed from the served fields, not derived", () => {
-    const logic = code(join(ROOT, "sales-by-store", "storeLogic.ts"));
+    const logic = code(join(ROOT, "sales-core", "storeLogic.ts"));
     // A rank change is never `rank - baselineRank`, a share never `total / scope`.
     expect(logic).not.toMatch(/rank\s*-\s*\w*baselineRank|baselineRank\s*-\s*\w*rank/i);
     expect(logic).not.toMatch(/total\s*\/\s*\w*total/i);

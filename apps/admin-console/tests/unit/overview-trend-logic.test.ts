@@ -6,7 +6,7 @@ import {
   lineGeometry,
   sparkGeometry,
 } from "@/attention/trendLogic";
-import { reportModel } from "@/sales-daily/dailyLogic";
+import { reportModel } from "@/sales-core/dailyLogic";
 import { ZERO_KPIS } from "./metric-claim-fixtures";
 import { CAIRO, storeSummary } from "./sales-daily-fixtures";
 

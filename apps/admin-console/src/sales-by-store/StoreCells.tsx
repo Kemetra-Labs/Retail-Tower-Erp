@@ -6,7 +6,7 @@
  */
 import { type MessageKey, Money, formatNumber, useT } from "@/i18n";
 import type { MoneyFacts, StoreSalesByStore } from "@/lib/sales-by-store-queries";
-import { percentOf } from "./storeLogic";
+import { percentOf } from "@/sales-core/storeLogic";
 
 /** `+6.40%` / `−25.00%` / `0.00%`; the sign is the only thing besides colour that tells the direction. */
 export function DeltaPill({

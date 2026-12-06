@@ -14,7 +14,7 @@ import {
   returnStateKey,
   syncChipClass,
   syncStatusKey,
-} from "./saleLogic";
+} from "@/sales-core/saleLogic";
 
 /**
  * A business date: a calendar day fixed at capture in the store's zone. It is
