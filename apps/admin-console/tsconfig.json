@@ -32,6 +32,7 @@
     "scripts",
     "vite.config.ts",
     "vitest.config.ts",
+    "vite.landing-test.config.ts",
     "playwright.config.ts",
     "openapi-ts.config.ts",
     "release-artifact.ts",

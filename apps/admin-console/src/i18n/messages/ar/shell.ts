@@ -84,8 +84,8 @@ export const shell = {
   "shell.scope.menuGroup": "المتجر · {tenant}",
   "shell.scope.allStores": "كل المتاجر",
   // RT-1726: a store-limited member with no active store is looking at their granted stores only.
-  "shell.scope.myStores": "متاجري",
-  "shell.scope.myStoresCount": "متاجري · {n}",
+  "shell.scope.myStores": "فروعي",
+  "shell.scope.myStoresCount": "فروعي · {n}",
   "shell.scope.loading": "جارٍ تحميل المتاجر…",
   "shell.scope.loadFailed": "تعذّر تحميل المتاجر.",
   "shell.scope.noStores": "لا توجد متاجر يمكنك فتحها في هذه المؤسسة.",
