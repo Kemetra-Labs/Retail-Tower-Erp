@@ -512,7 +512,8 @@
 }
 
 /* ---- responsive ---- */
-@media (max-width: 1180px) {
+/* Last week's comparison gives way first: the Issue types column must never be clipped (RT-1721). */
+@media (max-width: 1380px) {
   [data-ui="vnext"] .d-today-xl {
     display: none;
   }
