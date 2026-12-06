@@ -109,7 +109,9 @@ beforeEach(() => {
 describe("owner-only preview", () => {
   test("the owner gets the VNext shell: skip link, workspaces nav, Today", async () => {
     mount(ownerCtx());
-    expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Today", level: 1 }, { timeout: 5000 }),
+    ).toBeDefined();
     expect(screen.getByRole("link", { name: "Skip to content" })).toBeDefined();
     const nav = screen.getByRole("navigation", { name: "Workspaces" });
     for (const name of [

@@ -236,8 +236,3 @@ export function typesForStore(storeId: string, ctx: Ctx, readings: Readings): St
   }
   return { n, unsure, top, none: n === 0 && !unsure };
 }
-
-/** The number a row shows with its unit: singular at exactly one. */
-export function singularAt(n: number | undefined): boolean {
-  return n === 1;
-}

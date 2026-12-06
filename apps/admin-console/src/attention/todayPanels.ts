@@ -119,11 +119,14 @@ function lowStockFoundOf(data: unknown): LowStockFound | undefined {
   if (!list) return undefined;
   const items: LowStockItem[] = list.items;
   return {
-    // The list is the server's own page of low items; the unchecked pairs are not low items.
-    count: pageCount(items.length, null),
+    // The list is capped at `limit`; the server's own totals say how many are low (not items.length).
+    count:
+      list.belowReorderCount > 0
+        ? { kind: "exact", count: list.belowReorderCount }
+        : { kind: "none" },
     storeIds: [...new Set(items.map((i) => i.storeId))],
     sample: sampleOf(items),
-    critical: items.filter((i) => i.band === "critical").length,
+    critical: list.criticalCount,
   };
 }
 

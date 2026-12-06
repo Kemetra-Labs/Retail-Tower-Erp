@@ -66,7 +66,8 @@ function deriveToday(reads: Reads, name: (id: string) => string) {
     .filter((s) => s.failedInWindow > 0)
     .map((s) => ({ id: s.storeRef, name: name(s.storeRef), failed: s.failedInWindow }));
   const showShift =
-    reads.readings.stale.status !== "hidden" && SOURCES[2]?.canRead(reads.ctx) === true;
+    reads.readings.stale.status !== "hidden" &&
+    SOURCES.find((s) => s.id === "stale")?.canRead(reads.ctx) === true;
   return { tillsOf, openForScope, ready, postedPct, postingStores, showShift };
 }
 
