@@ -11,7 +11,7 @@ import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { shortRef, timeLabel } from "../today/format";
 import { Panel } from "../today/parts";
-import type { ScopeStoreRow } from "../types";
+import type { ScopeStoreRow, ScopeStores } from "../types";
 import { Pill, type PillKind } from "../ui";
 import { RecordPanel } from "./RecordPanel";
 import type { SalesCopy } from "./copy";
@@ -29,8 +29,9 @@ interface Props {
   scope: SaleScope;
   sys: boolean;
   stores: readonly ScopeStoreRow[];
-  /** The store directory has loaded: only then can a `store` in the URL be judged unknown. */
-  storesReady: boolean;
+  /** Where the store directory stands: a `store` in the URL is queried only once it is verified in it. */
+  storesState: ScopeStores["state"];
+  storesRetry: () => void;
   /** Today's business date to start on (the later of UTC and this device's day). */
   today: string;
   /** Allowed console destinations (existing navigation gates). */
@@ -126,20 +127,18 @@ function Select({
 }
 
 /**
- * The store the view reads: the shell's active store, else the one in the URL, but only when it is a
- * store of this scope. A `store` that is not in the loaded directory (an old link, another scope) is
- * ignored, so the view asks for a store instead of sending a read for one the caller may not have.
+ * The store the view reads: the shell's active store, else the one in the URL, but only once it is
+ * verified to be a store of this scope. Until the directory has loaded, and when it does not list the
+ * store (an old link, another scope), no store is read: the URL is never trusted on its own.
  */
 export function shownStore(
   active: string | null,
   fromUrl: string | null,
   stores: readonly ScopeStoreRow[],
-  storesReady: boolean,
 ): string {
   if (active) return active;
   if (!fromUrl) return "";
-  if (storesReady && !stores.some((s) => s.id === fromUrl)) return "";
-  return fromUrl;
+  return stores.some((s) => s.id.toLowerCase() === fromUrl.toLowerCase()) ? fromUrl : "";
 }
 
 type SetParams = (patch: Record<string, string | null>, keepSel?: boolean) => void;
@@ -504,12 +503,13 @@ export function Receipts({
   scope,
   sys,
   stores,
-  storesReady,
+  storesState,
+  storesRetry,
   today,
   allowed,
 }: Readonly<Props>): React.JSX.Element {
   const [params, setParams] = useSearchParams();
-  const storeId = shownStore(scope.activeStoreId, params.get("store"), stores, storesReady);
+  const storeId = shownStore(scope.activeStoreId, params.get("store"), stores);
   const set: SetParams = (patch, keepSel = false) =>
     setParams(
       (prev) => {
@@ -531,7 +531,16 @@ export function Receipts({
   const sel = params.get("sel");
   const insight = sys ? salesInsightOf(list.rows) : null;
 
-  if (storeId === "") return <StorePicker c={c} stores={stores} set={set} />;
+  if (storeId === "") {
+    // A store in the URL that is not verified yet: wait for the directory, never query it.
+    if (params.get("store") && storesState === "loading") return <Loading c={c} height={240} />;
+    if (params.get("store") && storesState === "error") {
+      return (
+        <FailurePanel c={c} failure={{ kind: "server" }} retry={storesRetry} label={c.tReceipts} />
+      );
+    }
+    return <StorePicker c={c} stores={stores} set={set} />;
+  }
 
   return (
     <div className="d-stack">

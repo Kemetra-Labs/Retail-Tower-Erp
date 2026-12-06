@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
-import { scopeLabel } from "../frame/scopeLabel";
+import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
 import { Ic } from "../icons";
 import { AskSlot } from "../sales/AskSlot";
 import { ByDay } from "../sales/ByDay";
@@ -158,7 +158,9 @@ export default function SalesPage(): React.JSX.Element {
   const single = adapter.scope.storeId !== null;
   const view = viewOf(urlView, single);
   const refreshDisabled = fetching || rate.active;
-  const scopeName = scopeLabel(adapter.scope, shell).name;
+  // By store ranks every store of the caller's scope whatever the active store (the API takes no store
+  // filter), so its header never names the active store.
+  const scopeName = (view === "stores" ? allScopeLabel : scopeLabel)(adapter.scope, shell).name;
   const label = { day: c.tDay, stores: c.tStores, receipts: c.tReceipts }[view];
 
   useEffect(() => {
@@ -224,7 +226,13 @@ export default function SalesPage(): React.JSX.Element {
               <ByDay c={c} scope={scope} sys={sys} storeName={storeName} clock={clock} />
             ) : null}
             {view === "stores" ? (
-              <ByStore c={c} scope={scope} receiptsDate={today} clock={clock} />
+              <ByStore
+                c={c}
+                scope={scope}
+                activeStoreId={adapter.scope.storeId}
+                receiptsDate={today}
+                clock={clock}
+              />
             ) : null}
             {view === "receipts" ? (
               <Receipts
@@ -232,7 +240,8 @@ export default function SalesPage(): React.JSX.Element {
                 scope={scope}
                 sys={sys}
                 stores={stores.rows}
-                storesReady={stores.state === "ready"}
+                storesState={stores.state}
+                storesRetry={stores.retry}
                 today={today}
                 allowed={adapter.allowedPaths}
               />

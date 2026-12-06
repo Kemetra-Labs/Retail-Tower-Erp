@@ -61,7 +61,8 @@ describe("record panel isolation", () => {
           scope={scope}
           sys
           stores={[{ id: STORE }]}
-          storesReady
+          storesState="ready"
+          storesRetry={() => {}}
           today="2026-12-06"
           allowed={new Set()}
         />

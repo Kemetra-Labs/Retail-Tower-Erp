@@ -370,7 +370,11 @@ export function RecordPanel({
   }, []);
   useSheetContainment(ref);
 
-  const detail = read.detail;
+  // A record of another store than the list on screen is shown as nothing but "not found": no header,
+  // number, figures or actions (the active store can change under an open record).
+  const detail =
+    read.detail && sameStore(read.detail.summary.storeRef, storeId) ? read.detail : undefined;
+  const foreign = read.detail !== undefined && detail === undefined;
   return (
     <aside
       ref={ref}
@@ -389,12 +393,8 @@ export function RecordPanel({
             retry={read.retry}
           />
         ) : null}
-        {detail && !sameStore(detail.summary.storeRef, storeId) ? (
-          // The record belongs to another store than the list on screen (the active store changed
-          // under an open record): show it as not found, never as this store's receipt.
-          <FailurePanel c={c} failure={{ kind: "not-found" }} retry={read.retry} />
-        ) : null}
-        {detail && sameStore(detail.summary.storeRef, storeId) ? (
+        {foreign ? <FailurePanel c={c} failure={{ kind: "not-found" }} retry={read.retry} /> : null}
+        {detail ? (
           <DetailBody c={c} detail={detail} sys={sys} repair={repair} allowed={allowed} />
         ) : null}
       </div>

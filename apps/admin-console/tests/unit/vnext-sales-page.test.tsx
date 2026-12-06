@@ -124,6 +124,15 @@ describe("Sales workspace shell", () => {
     expect(container.querySelector(".d-sales-ask")).toBeNull();
   });
 
+  test("By store names the whole scope, not the active store; the other views name the active store", () => {
+    mount("/next/sales/stores", one);
+    expect(screen.queryByText("Nasr City")).toBeNull();
+    expect(document.body.textContent).toMatch(/كل الفروع|All stores/);
+    cleanup();
+    mount("/next/sales/receipts", one);
+    expect(screen.getByText("Nasr City")).toBeTruthy();
+  });
+
   test("the classic links follow the allowed paths", () => {
     mount("/next/sales/day", tenant);
     expect(document.querySelector('a[href="/offers"]')).toBeTruthy();

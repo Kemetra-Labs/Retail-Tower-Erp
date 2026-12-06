@@ -1,3 +1,4 @@
+import { receiptsOpenable } from "@/next/sales/ByStore";
 import { shownStore } from "@/next/sales/Receipts";
 import { RecordPanel } from "@/next/sales/RecordPanel";
 import { salesCopyFor } from "@/next/sales/copy";
@@ -85,20 +86,23 @@ const panel = (storeId: string) => (
 
 describe("store-scope consistency", () => {
   const stores = [{ id: STORE_A }, { id: STORE_B }];
-  test("the active store always wins; a URL store must be in the loaded directory", () => {
-    expect(shownStore(STORE_A, STORE_B, stores, true)).toBe(STORE_A);
-    expect(shownStore(null, STORE_B, stores, true)).toBe(STORE_B);
-    expect(shownStore(null, "0190f000-0000-7000-8000-0000000009ff", stores, true)).toBe("");
-    // Directory still loading: the URL store is kept, not discarded.
-    expect(shownStore(null, STORE_B, [], false)).toBe(STORE_B);
-    expect(shownStore(null, null, stores, true)).toBe("");
+  test("the active store always wins; a URL store is used only once verified in the directory", () => {
+    expect(shownStore(STORE_A, STORE_B, stores)).toBe(STORE_A);
+    expect(shownStore(null, STORE_B, stores)).toBe(STORE_B);
+    expect(shownStore(null, STORE_B.toUpperCase(), stores)).toBe(STORE_B.toUpperCase());
+    expect(shownStore(null, "0190f000-0000-7000-8000-0000000009ff", stores)).toBe("");
+    // Directory not loaded yet (or failed): nothing is verified, so nothing is read.
+    expect(shownStore(null, STORE_B, [])).toBe("");
+    expect(shownStore(null, null, stores)).toBe("");
   });
 
   test("a record of another store than the list is shown as not found, never as a receipt", () => {
     detailStore = STORE_B;
     render(panel(STORE_A));
-    expect(screen.queryByText("R-1", { exact: false })).toBeTruthy(); // header number only
+    // Nothing of the receipt: not the figures, not the receipt number in the header.
     expect(screen.queryByText("Till 1")).toBeNull();
+    expect(screen.queryByText("R-1", { exact: false })).toBeNull();
+    expect(document.querySelector("#d-sales-panel-h")?.textContent ?? "").not.toMatch(/R-1/);
     detailStore = STORE_A;
     cleanup();
     render(panel(STORE_A));
@@ -110,6 +114,15 @@ describe("store-scope consistency", () => {
     render(panel(STORE_A));
     expect(screen.getByText("Till 1")).toBeTruthy();
     detailStore = STORE_A;
+  });
+});
+
+describe("By store destinations", () => {
+  test("with an active store only that store's row opens receipts; with none, every row does", () => {
+    expect(receiptsOpenable(null, STORE_B)).toBe(true);
+    expect(receiptsOpenable(STORE_A, STORE_A)).toBe(true);
+    expect(receiptsOpenable(STORE_A.toUpperCase(), STORE_A)).toBe(true);
+    expect(receiptsOpenable(STORE_A, STORE_B)).toBe(false);
   });
 });
 

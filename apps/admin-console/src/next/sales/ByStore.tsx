@@ -25,6 +25,8 @@ interface Props {
   c: SalesCopy;
   scope: SaleScope;
   /** The date a store's receipts open on. */
+  /** The shell's active store: Receipts reads it and ignores a `store` in the URL. */
+  activeStoreId: string | null;
   receiptsDate: string;
   clock: number;
 }
@@ -49,7 +51,21 @@ function Delta({ ratio, c }: Readonly<{ ratio: string | null; c: SalesCopy }>): 
   );
 }
 
-export function ByStore({ c, scope, receiptsDate, clock }: Readonly<Props>): React.JSX.Element {
+/**
+ * With an active store Receipts reads that store and ignores the URL's, so the arrow is offered only on
+ * that store's row: any other would land on a different store than the row it sits on.
+ */
+export function receiptsOpenable(active: string | null, storeRef: string): boolean {
+  return active === null || active.toLowerCase() === storeRef.toLowerCase();
+}
+
+export function ByStore({
+  c,
+  scope,
+  activeStoreId,
+  receiptsDate,
+  clock,
+}: Readonly<Props>): React.JSX.Element {
   const params = useParams(clock);
   const read = useSalesByStore(scope.tenantId, buildQuery(params));
   if (read.isLoading) return <Loading c={c} height={260} />;
@@ -147,10 +163,12 @@ export function ByStore({ c, scope, receiptsDate, clock }: Readonly<Props>): Rea
                     <span className="d-num">{row.ranked ? fmtInt(store.ranking.count) : "—"}</span>
                   </td>
                   <td>
-                    <Link className="d-btn d-btn--text d-btn--sm" to={link(store.storeRef)}>
-                      <span className="d-sr">{c.openStoreReceipts}: </span>
-                      <Ic name="arrow" size="sm" flip />
-                    </Link>
+                    {receiptsOpenable(activeStoreId, store.storeRef) ? (
+                      <Link className="d-btn d-btn--text d-btn--sm" to={link(store.storeRef)}>
+                        <span className="d-sr">{c.openStoreReceipts}: </span>
+                        <Ic name="arrow" size="sm" flip />
+                      </Link>
+                    ) : null}
                   </td>
                 </tr>
               );
