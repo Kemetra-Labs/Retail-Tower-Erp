@@ -1,0 +1,321 @@
+import { addDays } from "@/attention/gates";
+import { glanceWindow } from "@/attention/glanceLogic";
+import { trimQuantity } from "@/attention/lowStockLogic";
+import type { Found, OpenShiftsToday } from "@/attention/todayPanels";
+import type { OverviewSession } from "@/attention/useOverviewPanels";
+import {
+  type PanelRead,
+  type PanelState,
+  itemsOf,
+  overviewKey,
+  readResult,
+  usePanelQuery,
+} from "@/attention/usePanelQuery";
+import type { Locale } from "@/i18n";
+import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
+import { useEffect, useRef } from "react";
+import { Link, useSearchParams } from "react-router";
+import { Ic } from "../icons";
+import { Note } from "../ui";
+import { rowLinkId } from "./Queue";
+import type { TodayCopy } from "./copy";
+import { clockOf, fmtAmount, fmtInt, shortDate } from "./format";
+import { Sev } from "./parts";
+import type { Ctx, QueueRow, SourceId } from "./queue";
+
+/**
+ * RT-1721 the record panel: what happened, the count, the period, who can fix it, and the first
+ * records, with one primary action that opens the owning screen with its filters. Read-only: no
+ * repost, force close or write-off here (D3). An end-edge panel on a desktop, a full-height sheet on
+ * a phone (CSS). Esc closes it and returns focus to the row that opened it.
+ */
+interface PanelProps {
+  c: TodayCopy;
+  locale: Locale;
+  row: QueueRow;
+  ctx: Ctx;
+  session: OverviewSession;
+  loadedAt: number;
+  found: Found | undefined;
+  openShifts: PanelState<OpenShiftsToday>;
+  storeIds: readonly string[];
+  name: (storeId: string) => string;
+  href: string;
+}
+
+/** The owning screen for a source, with the store carried when exactly one store is named. */
+export function targetHref(id: SourceId, storeIds: readonly string[], variance: string): string {
+  const one = storeIds.length === 1 ? storeIds[0] : undefined;
+  switch (id) {
+    case "posting":
+      return "/sales-needing-repair";
+    case "quarantine":
+      return "/quarantined-sales";
+    case "stale":
+      return one ? `/stores/${one}/open-shifts` : "/stores";
+    case "variance":
+      return variance;
+    case "unknown":
+      return "/unknown-items";
+    case "stockdiff":
+      return one ? `/stock-discrepancies/${one}` : "/stock-discrepancies";
+    case "forced":
+      return one ? `/shifts/force-closed?store=${one}` : "/shifts/force-closed";
+    case "low":
+      return "/inventory";
+  }
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+type Line = { key: string; a: React.ReactNode; b?: React.ReactNode; c?: React.ReactNode };
+
+function recordLines(
+  id: SourceId,
+  p: Pick<PanelProps, "c" | "locale" | "found" | "openShifts" | "name">,
+): Line[] {
+  const { c, locale, found, openShifts, name } = p;
+  const sample = found?.sample ?? [];
+  switch (id) {
+    case "stale":
+      return openShifts.status !== "ready"
+        ? []
+        : openShifts.data.stores
+            .filter((s) => s.stale > 0)
+            .slice(0, 3)
+            .map((s) => ({
+              key: s.storeId,
+              a: name(s.storeId),
+              b: c.open(s.open),
+              c: <span className="d-crit d-num">{s.stale}</span>,
+            }));
+    case "variance":
+      return sample.map((r, i) => ({
+        key: str(r.shiftId) || String(i),
+        a: name(str(r.storeId)),
+        b: `${shortDate(str(r.closedAt).slice(0, 10), locale)} ${clockOf(str(r.closedAt))}`,
+        c: (
+          <span className={`d-num ${str(r.variance).startsWith("-") ? "d-crit" : ""}`}>
+            {fmtAmount(str(r.variance), 2)} {c.currency(str(r.currencyCode))}
+          </span>
+        ),
+      }));
+    case "unknown":
+      return sample.map((r, i) => ({
+        key: str(r.id) || String(i),
+        a: <bdi className="d-mono">{str(r.identifier_value)}</bdi>,
+        b: name(str(r.store_id)),
+      }));
+    case "quarantine":
+      return sample.map((r, i) => ({
+        key: str(r.quarantineRef) || String(i),
+        a: <bdi className="d-mono">{str(r.externalId)}</bdi>,
+        b: name(str(r.storeId)),
+      }));
+    case "low":
+      return sample.map((r, i) => ({
+        key: `${str(r.storeId)}-${str(r.productId)}-${i}`,
+        a: str(r.productName),
+        b: str(r.storeName) || name(str(r.storeId)),
+        c: (
+          <span className="d-num">
+            {trimQuantity(str(r.sellableOnHand))} / {trimQuantity(str(r.reorderLevel))}
+          </span>
+        ),
+      }));
+    case "forced":
+      return sample.map((r, i) => ({
+        key: str(r.id) || String(i),
+        a: name(str(r.storeId)),
+        b: shortDate(str(r.occurredAt).slice(0, 10), locale),
+      }));
+    default:
+      return [];
+  }
+}
+
+const FIRST_STORES = 3;
+
+/** The newest failed posting of the first three affected stores (the sales list needs a store). */
+function usePostingRecords(
+  session: OverviewSession,
+  storeIds: readonly string[],
+  loadedAt: number,
+  active: boolean,
+): PanelState<SaleItem[]> {
+  const ids = storeIds.slice(0, FIRST_STORES);
+  const to = glanceWindow(loadedAt).to;
+  const from = addDays(to, -30);
+  return usePanelQuery({
+    key: [...overviewKey("today-posting-records", session), ids.join(","), from, to],
+    gate: active && ids.length > 0 ? "run" : "skip",
+    read: async (): Promise<PanelRead<SaleItem[]>> => {
+      const pages = await Promise.all(
+        ids.map((store_id) =>
+          consoleListSales({ store_id, from, to, erp_posting_state: "failed", page_size: 1 }),
+        ),
+      );
+      const bad = pages.find((r) => r.status >= 400);
+      if (bad) return readResult<SaleItem[]>(bad, () => undefined);
+      const items = pages.flatMap((r) => (itemsOf(r.data) ?? []) as SaleItem[]);
+      return { kind: "ready" as const, data: items };
+    },
+  });
+}
+
+function PostingRecords({
+  c,
+  state,
+  name,
+}: Readonly<{
+  c: TodayCopy;
+  state: PanelState<SaleItem[]>;
+  name: (id: string) => string;
+}>): React.JSX.Element | null {
+  if (state.status === "hidden") return null;
+  if (state.status === "loading") return <p className="d-muted">{c.recordsLoading}</p>;
+  if (state.status === "error") return <p className="d-muted">{c.needsStoreRead}</p>;
+  return (
+    <ul className="d-lines">
+      {state.data.map((s) => (
+        <li key={s.saleRef}>
+          <bdi className="d-mono">{s.saleNumber ?? s.saleRef.slice(0, 8)}</bdi>
+          <span className="d-muted">{name(s.storeRef)}</span>
+          <span className="d-num">
+            {fmtAmount(s.posTotal, 2)} {c.currency(s.currencyCode)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Facts({
+  c,
+  row,
+  count,
+  stores,
+}: Readonly<{
+  c: TodayCopy;
+  row: QueueRow;
+  count: string;
+  stores: string;
+}>): React.JSX.Element {
+  const copy = c.source[row.def.id];
+  return (
+    <dl className="d-kv">
+      <dt>{c.count}</dt>
+      <dd>{count}</dd>
+      {stores ? (
+        <>
+          <dt>{c.affected}</dt>
+          <dd>{stores}</dd>
+        </>
+      ) : null}
+      <dt>{c.whoLabel}</dt>
+      <dd>{copy.who}</dd>
+      {row.def.period === "now" ? null : (
+        <>
+          <dt>{c.periodLabel}</dt>
+          <dd>{c.period[row.def.period]}</dd>
+        </>
+      )}
+      <dt>{c.handledIn}</dt>
+      <dd>{copy.target}</dd>
+    </dl>
+  );
+}
+
+export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
+  const { c, row, ctx, storeIds, name, href } = p;
+  const [params] = useSearchParams();
+  const ref = useRef<HTMLElement>(null);
+  const id = row.def.id;
+  const copy = c.source[id];
+  const canFix = row.def.canFix(ctx);
+
+  // Opening the panel moves focus into it; closing returns it to the row that opened it.
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    return () => document.getElementById(rowLinkId(id))?.focus({ preventScroll: true });
+  }, [id]);
+
+  const close = new URLSearchParams(params);
+  close.delete("sel");
+  const closeTo = { search: close.toString() ? `?${close.toString()}` : "" };
+  const posting = usePostingRecords(p.session, storeIds, p.loadedAt, id === "posting");
+  const lines = recordLines(id, p);
+  const countText =
+    row.n === undefined
+      ? c.noFigure
+      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.def.unit, row.plus ? 2 : row.n)}`;
+  const tone = row.def.tier === "info" ? "info" : row.def.tier === "warn" ? "warn" : "crit";
+
+  return (
+    <aside
+      ref={ref}
+      className="d-insp d-today-panel"
+      aria-labelledby="d-today-panel-h"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          (document.getElementById("d-today-panel-close") as HTMLElement | null)?.click();
+        }
+      }}
+    >
+      <div className="d-insp__h">
+        <Sev tier={row.def.tier} />
+        <h2 id="d-today-panel-h">{copy.title}</h2>
+        <span className="sp" />
+        <Link
+          id="d-today-panel-close"
+          className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
+          to={closeTo}
+          replace
+          aria-label={c.panelClose}
+        >
+          <Ic name="x" size="sm" />
+        </Link>
+      </div>
+      <div className="d-insp__a">
+        {canFix ? (
+          <Link className="d-btn d-btn--primary" to={href}>
+            {copy.screen}
+            <Ic name="arrow" size="sm" flip />
+          </Link>
+        ) : (
+          <span className="d-muted">
+            {c.viewOnlyFixedBy}
+            {copy.who}
+          </span>
+        )}
+      </div>
+      <div className="d-insp__b">
+        <Note kind={tone}>
+          <b>{c.what}</b>
+          {copy.why}
+        </Note>
+        <Facts c={c} row={row} count={countText} stores={storeIds.map(name).join(", ")} />
+        {id === "posting" || lines.length > 0 ? (
+          <div>
+            <h3 className="d-h3">{c.firstRecords}</h3>
+            {id === "posting" ? (
+              <PostingRecords c={c} state={posting} name={name} />
+            ) : (
+              <ul className="d-lines">
+                {lines.map((l) => (
+                  <li key={l.key}>
+                    <span>{l.a}</span>
+                    {l.b ? <span className="d-muted">{l.b}</span> : <span />}
+                    {l.c ?? <span />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </aside>
+  );
+}

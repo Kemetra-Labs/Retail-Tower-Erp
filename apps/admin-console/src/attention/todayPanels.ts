@@ -1,0 +1,291 @@
+/**
+ * RT-1721 the reads the Today workspace adds to the shared attention reads (RT-1719 data map).
+ * Every one is an existing generated-client operation through its typed wrapper, keyed under
+ * `["overview", …]` with the tenant, store and role, read on load, scope change and Refresh only.
+ *
+ * - item-level variants of the variance, unknown-barcode and low-stock reads: the same operation
+ *   as the legacy ledger, but they also keep which stores the page's rows name, for the per-store
+ *   "issue types" column;
+ * - the two readers the legacy Overview never made: the open-shifts summary and device health;
+ * - the quarantined sales (sales a till could not send) and the ERPNext connection chip.
+ *
+ * A 403/404 omits the element (`hidden`); a failure is an error with its request id, never zero.
+ */
+import { canSeeSystemDetail } from "@/context/effectiveRole";
+import { listAuditEvents } from "@/lib/client";
+import { type DeviceHealthView, consoleListDeviceHealth } from "@/lib/device-health-queries";
+import { consoleGetOpenShiftsSummary } from "@/lib/force-action-queries";
+import { type LowStockItem, consoleListLowStock } from "@/lib/low-stock-queries";
+import { consoleListQuarantinedSales } from "@/lib/sale-quarantine-queries";
+import { consoleListShiftCloses } from "@/lib/shift-close-queries";
+import { consoleGetSystemStatus } from "@/lib/system-status-queries";
+import { listUnknownItems } from "@/lib/unknown-items-queries";
+import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "./forceClosedLogic";
+import { type StoreAccess, canReadLowStock, canReadShiftCloses, openShiftsAllowed } from "./gates";
+import { asLowStock } from "./lowStockLogic";
+import { type PageCount, pageCount, shiftAttention } from "./overviewLogic";
+import {
+  type OverviewSession,
+  roleGate,
+  storeQuery,
+  useActiveStoreZone,
+} from "./useOverviewPanels";
+import {
+  type ApiResult,
+  type PanelGate,
+  type PanelState,
+  itemsOf,
+  overviewKey,
+  readResult,
+  usePanelQuery,
+} from "./usePanelQuery";
+
+/** One page's count and the stores its rows name (unique, in first-seen order). */
+export interface Found {
+  count: PageCount;
+  storeIds: readonly string[];
+  /** The first rows of the page as the server sent them, for the record panel's first records. */
+  sample: readonly Record<string, unknown>[];
+}
+
+const SAMPLE = 3;
+
+function sampleOf(items: readonly unknown[]): Record<string, unknown>[] {
+  return items
+    .filter((i): i is Record<string, unknown> => typeof i === "object" && i !== null)
+    .slice(0, SAMPLE);
+}
+
+function foundOf(
+  cursorField: "nextCursor" | "next_cursor",
+  storeKey: string,
+): (data: unknown) => Found | undefined {
+  return (data) => {
+    const items = itemsOf(data);
+    if (!items) return undefined;
+    const cursor = (data as Record<string, unknown>)[cursorField];
+    const ids = items
+      .map((i) => (i as Record<string, unknown> | null)?.[storeKey])
+      .filter((v): v is string => typeof v === "string");
+    return {
+      count: pageCount(items.length, typeof cursor === "string" ? cursor : null),
+      storeIds: [...new Set(ids)],
+      sample: sampleOf(items),
+    };
+  };
+}
+
+// --- Needs you: item-level variants of the shared reads ----------------------------------
+
+export interface FoundPanel {
+  state: PanelState<Found>;
+  /** The destination with the same filters, known before the read lands. */
+  href: string;
+}
+
+/** Shifts closed with a cash variance in the last 7 days (the legacy P-2 window). */
+export function useVarianceFound(session: OverviewSession, nowMs: number): FoundPanel {
+  const { timeZone, ready } = useActiveStoreZone(session);
+  const attention = shiftAttention({ storeId: session.activeStoreId, timeZone, nowMs });
+  const allowed = canReadShiftCloses(session.role);
+  const state = usePanelQuery({
+    key: [...overviewKey("today-variance", session), attention.query],
+    gate: allowed && !ready ? "wait" : roleGate(allowed),
+    read: async () =>
+      readResult(await consoleListShiftCloses(attention.query), foundOf("nextCursor", "storeId")),
+  });
+  return { state, href: attention.href };
+}
+
+export function useUnknownFound(session: OverviewSession): PanelState<Found> {
+  return usePanelQuery({
+    key: overviewKey("today-unknown", session),
+    gate: "run",
+    read: async () =>
+      readResult(
+        (await listUnknownItems({ status: "pending", ...storeQuery(session) })) as ApiResult,
+        foundOf("next_cursor", "store_id"),
+      ),
+  });
+}
+
+export interface LowStockFound extends Found {
+  /** Critical items on the page (the band the server assigned). */
+  critical: number;
+}
+
+function lowStockFoundOf(data: unknown): LowStockFound | undefined {
+  const list = asLowStock(data);
+  if (!list) return undefined;
+  const items: LowStockItem[] = list.items;
+  return {
+    // The list is the server's own page of low items; the unchecked pairs are not low items.
+    count: pageCount(items.length, null),
+    storeIds: [...new Set(items.map((i) => i.storeId))],
+    sample: sampleOf(items),
+    critical: items.filter((i) => i.band === "critical").length,
+  };
+}
+
+export function useLowStockFound(session: OverviewSession): PanelState<LowStockFound> {
+  return usePanelQuery({
+    key: overviewKey("today-low-stock", session),
+    gate: roleGate(canReadLowStock(session.role)),
+    read: async () => readResult(await consoleListLowStock(storeQuery(session)), lowStockFoundOf),
+  });
+}
+
+/** Sales a till could not send: the quarantine queue (`open`), owner and tenant admin. */
+export function useQuarantineFound(session: OverviewSession): PanelState<Found> {
+  return usePanelQuery({
+    key: overviewKey("today-quarantine", session),
+    gate: roleGate(canSeeSystemDetail(session.role)),
+    read: async () =>
+      readResult(
+        await consoleListQuarantinedSales({ state: "open", ...storeQuery(session) }),
+        foundOf("nextCursor", "storeId"),
+      ),
+  });
+}
+
+/**
+ * Shifts force-closed without a cash count, from the audit search. RT-1720: the audit read has no
+ * server-side store-access narrowing yet, so it is NOT called for any role while
+ * `FORCE_CLOSED_AUDIT_READ_ENABLED` (queue.ts) is false; the hook then answers `hidden` without a
+ * request and the row is omitted.
+ */
+export function useForceClosedFound(
+  session: OverviewSession,
+  nowMs: number,
+  enabled: boolean,
+): PanelState<Found> {
+  return usePanelQuery({
+    key: overviewKey("today-force-closed", session),
+    gate: roleGate(enabled && canSeeSystemDetail(session.role)),
+    read: async () =>
+      readResult(
+        (await listAuditEvents({
+          action: FORCE_CLOSED_ACTION,
+          from: windowStart(nowMs),
+          limit: 200,
+          ...storeQuery(session),
+        })) as ApiResult,
+        (data) => {
+          const items = itemsOf(data);
+          if (!items) return undefined;
+          const rows = forceClosedRows(items);
+          const cursor = (data as Record<string, unknown>).next_cursor;
+          return {
+            count: pageCount(rows.length, typeof cursor === "string" ? cursor : null),
+            storeIds: [...new Set(rows.map((r) => r.storeId).filter((v): v is string => !!v))],
+            sample: sampleOf(rows as unknown as unknown[]),
+          };
+        },
+      ),
+  });
+}
+
+// --- New readers -------------------------------------------------------------------------
+
+export interface OpenShiftsToday {
+  /** Stores with at least one open shift, with their counts. */
+  stores: { storeId: string; open: number; stale: number }[];
+  open: number;
+  stale: number;
+  /** The server's threshold, interpolated in copy; never typed. */
+  staleThresholdMinutes: number;
+  /** A cap left something out: the counts are lower bounds. */
+  truncated: boolean;
+}
+
+const count = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+function openShiftsOf(data: unknown): OpenShiftsToday | undefined {
+  const d = data as Record<string, unknown> | null | undefined;
+  const open = count(d?.openShiftCount);
+  const stale = count(d?.staleShiftCount);
+  const threshold = count(d?.staleThresholdMinutes);
+  if (!Array.isArray(d?.stores) || open === undefined || stale === undefined) return undefined;
+  if (threshold === undefined || typeof d.truncated !== "boolean") return undefined;
+  const stores: OpenShiftsToday["stores"] = [];
+  for (const s of d.stores as Record<string, unknown>[]) {
+    const o = count(s?.openShiftCount);
+    const st = count(s?.staleShiftCount);
+    if (typeof s?.storeId !== "string" || o === undefined || st === undefined) return undefined;
+    stores.push({ storeId: s.storeId, open: o, stale: st });
+  }
+  return { stores, open, stale, staleThresholdMinutes: threshold, truncated: d.truncated };
+}
+
+/** Tenant-wide; the scope narrows it on the client. Not called unless the gate passes. */
+export function useOpenShifts(
+  session: OverviewSession,
+  access: StoreAccess,
+): PanelState<OpenShiftsToday> {
+  return usePanelQuery({
+    key: [...overviewKey("today-open-shifts", session), access ?? "unknown"],
+    gate: roleGate(openShiftsAllowed(session.role, access)),
+    read: async () => readResult(await consoleGetOpenShiftsSummary(), openShiftsOf),
+  });
+}
+
+export interface DevicesToday {
+  devices: DeviceHealthView[];
+  /** A further page exists: the figures read "at least". */
+  more: boolean;
+}
+
+function devicesOf(data: unknown): DevicesToday | undefined {
+  const items = itemsOf(data);
+  if (!items) return undefined;
+  const well = items.every((d) => typeof (d as DeviceHealthView | null)?.deviceId === "string");
+  if (!well) return undefined;
+  const cursor = (data as { nextCursor?: unknown }).nextCursor;
+  return {
+    devices: items as DeviceHealthView[],
+    more: typeof cursor === "string",
+  };
+}
+
+const DEVICE_PAGE = 50;
+
+/** One page of active tills' health; owner, tenant admin and store manager (the API's roles). */
+export function useDeviceHealth(
+  session: OverviewSession,
+  allowed: boolean,
+): PanelState<DevicesToday> {
+  return usePanelQuery({
+    key: overviewKey("today-device-health", session),
+    gate: roleGate(allowed),
+    read: async () =>
+      readResult(
+        await consoleListDeviceHealth({
+          trust_state: "active",
+          page_size: DEVICE_PAGE,
+          ...storeQuery(session),
+        }),
+        devicesOf,
+      ),
+  });
+}
+
+export type ErpChip = "ok" | "degraded" | "down" | "unknown";
+
+function erpChipOf(data: unknown): ErpChip | undefined {
+  const comp = (data as { components?: { erpConnector?: { state?: unknown } } } | undefined)
+    ?.components?.erpConnector;
+  if (!comp) return undefined;
+  const state = comp.state;
+  return state === "ok" || state === "degraded" || state === "down" ? state : "unknown";
+}
+
+/** The ERPNext connection chip (system detail). */
+export function useErpChip(session: OverviewSession): PanelState<ErpChip> {
+  const gate: PanelGate = roleGate(canSeeSystemDetail(session.role));
+  return usePanelQuery({
+    key: overviewKey("today-erp-chip", session),
+    gate,
+    read: async () => readResult(await consoleGetSystemStatus(), erpChipOf),
+  });
+}

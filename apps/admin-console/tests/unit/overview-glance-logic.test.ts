@@ -11,7 +11,7 @@ import {
   moneyTrend,
   postingSplit,
   shareOf,
-} from "@/overview/glanceLogic";
+} from "@/attention/glanceLogic";
 import { ZERO_KPIS } from "./metric-claim-fixtures";
 import { CAIRO, EGP_USD_DAY, NEW_YORK, scopeSummary, storeSummary } from "./sales-daily-fixtures";
 

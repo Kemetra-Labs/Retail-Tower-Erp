@@ -1,3 +1,8 @@
+import { type GlanceDay, glanceDay } from "@/attention/glanceLogic";
+import type { PageCount } from "@/attention/overviewLogic";
+import { salesDrillDown } from "@/attention/salesTodayLogic";
+import type { OverviewSession } from "@/attention/useOverviewPanels";
+import type { PanelState } from "@/attention/usePanelQuery";
 /**
  * RT-993 the greeting's pipeline rail (DESIGN.md §12.2, §12.4): POS → server →
  * ERPNext on the shared `PipelineRail` (RT-992), under the greeting. It
@@ -29,11 +34,6 @@ import type { SalesKpis } from "@/metrics/metricRegistry";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
 import { Link } from "react-router";
 import { PanelError, Unavailable } from "./PanelParts";
-import { type GlanceDay, glanceDay } from "./glanceLogic";
-import type { PageCount } from "./overviewLogic";
-import { salesDrillDown } from "./salesTodayLogic";
-import type { OverviewSession } from "./useOverviewPanels";
-import type { PanelState } from "./usePanelQuery";
 
 type Ready = Extract<GlanceDay, { state: "ready" }>;
 type T = ReturnType<typeof useT>;

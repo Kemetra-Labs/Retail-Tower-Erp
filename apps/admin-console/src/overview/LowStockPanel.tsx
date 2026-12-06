@@ -1,3 +1,13 @@
+import {
+  asLowStock,
+  canReadLowStock,
+  fillPercent,
+  toneOf,
+  trimQuantity,
+  viewOf,
+} from "@/attention/lowStockLogic";
+import type { OverviewSession } from "@/attention/useOverviewPanels";
+import { type PanelState, overviewKey, readResult, usePanelQuery } from "@/attention/usePanelQuery";
 /**
  * RT-1073 the Overview low-stock widget (DESIGN.md §12.4): items in server
  * order, a level bar per item from the contract ratio, red only for `critical`.
@@ -9,16 +19,6 @@ import { consoleListLowStock } from "@/lib/low-stock-queries";
 import type { LowStockItem, LowStockList } from "@/lib/low-stock-queries";
 import { useId } from "react";
 import { PanelError, PanelSkeleton } from "./PanelParts";
-import {
-  asLowStock,
-  canReadLowStock,
-  fillPercent,
-  toneOf,
-  trimQuantity,
-  viewOf,
-} from "./lowStockLogic";
-import type { OverviewSession } from "./useOverviewPanels";
-import { type PanelState, overviewKey, readResult, usePanelQuery } from "./usePanelQuery";
 
 export function useLowStock(session: OverviewSession): PanelState<LowStockList> {
   return usePanelQuery({

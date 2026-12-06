@@ -139,3 +139,27 @@ describe("the legacy global rules that reach into VNext are answered (the other 
     expect(css).toMatch(/\[data-ui="vnext"\] :focus-visible/);
   });
 });
+
+describe("today.css (RT-1721) is scoped like vnext.css", () => {
+  const today = readFileSync(resolve(process.cwd(), "src/next/today/today.css"), "utf8");
+  const own = selectors(today);
+
+  test("every selector starts at the VNext root or a d- class", () => {
+    expect(own.length).toBeGreaterThan(20);
+    expect(own.filter((s) => !scoped(s))).toEqual([]);
+  });
+
+  test("it declares no global custom property, keyframes or font", () => {
+    const names = [...today.matchAll(/(?<![\w-])(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1] as string);
+    expect([...new Set(names)].filter((n) => !n.startsWith("--d-"))).toEqual([]);
+    expect(today).not.toMatch(/@font-face/);
+    const frames = [...today.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1] as string);
+    expect(frames.filter((n) => !n.startsWith("d-"))).toEqual([]);
+  });
+
+  test("font weights stay 400, 600 or 700 and nothing is !important", () => {
+    const weights = [...today.matchAll(/font-weight:\s*(\d+)/g)].map((m) => m[1]);
+    expect(weights.filter((w) => !["400", "600", "700"].includes(w as string))).toEqual([]);
+    expect(today).not.toMatch(/!important/);
+  });
+});

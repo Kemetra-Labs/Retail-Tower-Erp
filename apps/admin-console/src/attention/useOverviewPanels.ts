@@ -1,3 +1,4 @@
+import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "@/attention/forceClosedLogic";
 /**
  * RT-559 the Overview's reads (spec 009 §5.1–§5.2; P-5 is deferred, OD-009-3). Each uses an
  * operation that already exists in the generated client, through its existing
@@ -10,11 +11,6 @@
  */
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
-import {
-  FORCE_CLOSED_ACTION,
-  forceClosedRows,
-  windowStart,
-} from "@/force-actions/forceClosedLogic";
 import { listAuditEvents } from "@/lib/client";
 import { getCountSessionsSetting } from "@/lib/count-session-queries";
 import { consoleListShiftCloses } from "@/lib/shift-close-queries";
@@ -52,16 +48,16 @@ export function useOverviewSession(): OverviewSession {
   };
 }
 
-function storeQuery(scope: OverviewScope): { store_id?: string } {
+export function storeQuery(scope: OverviewScope): { store_id?: string } {
   return scope.activeStoreId ? { store_id: scope.activeStoreId } : {};
 }
 
-function roleGate(allowed: boolean): PanelGate {
+export function roleGate(allowed: boolean): PanelGate {
   return allowed ? "run" : "skip";
 }
 
 /** One page's count, from a body whose cursor field is `cursorField`. */
-function countOf(cursorField: "nextCursor" | "next_cursor") {
+export function countOf(cursorField: "nextCursor" | "next_cursor") {
   return (data: unknown): PageCount | undefined => {
     const items = itemsOf(data);
     if (!items) return undefined;
@@ -167,7 +163,7 @@ export interface ShiftPanel {
  * row and list match. Read only when a store is active, and a roster that is
  * not a list reads as no zone: the landing page must never fail on it.
  */
-function useActiveStoreZone(session: OverviewSession): { timeZone: string; ready: boolean } {
+export function useActiveStoreZone(session: OverviewSession): { timeZone: string; ready: boolean } {
   const storeId = session.activeStoreId;
   const { result, isLoading } = useStoreList(storeId ? session.tenantId : null);
   const rows = result?.kind === "rows" && Array.isArray(result.rows) ? result.rows : [];

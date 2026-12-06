@@ -1,3 +1,4 @@
+import { type ComparisonPoint, type LineRun, lineGeometry } from "@/attention/trendLogic";
 /**
  * RT-993 the trend chart (DESIGN.md §12.4, UX-13): received sales of the
  * period (solid, `--color-viz-cat-1`) against the same days of the period
@@ -12,7 +13,6 @@
 import { DIRECTION, type Locale, Money, intlTag, useLocale, useT } from "@/i18n";
 import { BusinessDate } from "@/sales/SaleParts";
 import { useState } from "react";
-import { type ComparisonPoint, type LineRun, lineGeometry } from "./trendLogic";
 
 function dayFormat(locale: Locale): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat(intlTag(locale), {

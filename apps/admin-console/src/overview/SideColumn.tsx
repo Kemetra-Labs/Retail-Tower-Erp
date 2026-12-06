@@ -1,3 +1,4 @@
+import type { OverviewSession } from "@/attention/useOverviewPanels";
 /**
  * RT-993 the Overview side column (DESIGN.md §12.4, D-V7): the attention list
  * (RT-559, kept from v2), stores today and low stock.
@@ -18,7 +19,6 @@ import { canReadSales } from "@/sales/saleLogic";
 import { useId } from "react";
 import { Link } from "react-router";
 import { LowStockPanel } from "./LowStockPanel";
-import type { OverviewSession } from "./useOverviewPanels";
 
 type Gate = (role: string | null | undefined) => boolean;
 

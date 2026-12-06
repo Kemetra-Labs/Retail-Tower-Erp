@@ -257,8 +257,12 @@ describe("navigation and scope", () => {
     fireEvent.click(await screen.findByRole("button", { name: /All stores/ }));
     const dialog = await screen.findByRole("dialog", { name: "Choose what you are looking at" });
     fireEvent.click(await within(dialog).findByRole("button", { name: /Maadi/ }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("could not be changed");
+    // Today (the page behind the switcher) may show its own read errors; the switch's is the one named.
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("alert").some((a) => a.textContent?.includes("could not be changed")),
+      ).toBe(true),
+    );
     expect(screen.queryByRole("button", { name: /Undo/ })).toBeNull();
   });
 

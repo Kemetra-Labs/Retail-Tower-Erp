@@ -1,0 +1,201 @@
+import { canOpenToday, canReadDevices, canSeeSystemDetail } from "@/attention/gates";
+import { statusView } from "@/attention/gates";
+import { pageCount } from "@/attention/overviewLogic";
+import {
+  type DevicesToday,
+  type ErpChip,
+  type Found,
+  type OpenShiftsToday,
+  useDeviceHealth,
+  useErpChip,
+  useForceClosedFound,
+  useLowStockFound,
+  useOpenShifts,
+  useQuarantineFound,
+  useUnknownFound,
+  useVarianceFound,
+} from "@/attention/todayPanels";
+import { useGlanceSummary, useRecentSales } from "@/attention/useGlancePanels";
+import {
+  type OverviewSession,
+  useOverviewSession,
+  useStockPanel,
+} from "@/attention/useOverviewPanels";
+import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
+/**
+ * RT-1721 the Today page's reads, composed from the shared attention reads (D2) and the Today
+ * readers. One session key (tenant, store, role), one refresh clock: reads run on load, scope
+ * change and Refresh only, never on a timer (NG-7). Each source answers in its own state, so a
+ * failed read never takes the page down and never reads as zero.
+ */
+import { useActiveContextValue } from "@/context/ActiveContextProvider";
+import { storeAccessOf } from "@/context/effectiveRole";
+import type { SalesSummary } from "@/lib/sales-summary-queries";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { type StoreFigures, type TodayFigures, storeFigures, todayFromSummary } from "./figures";
+import {
+  type Ctx,
+  FORCE_CLOSED_AUDIT_READ_ENABLED,
+  type Reading,
+  type Readings,
+  type SourceId,
+} from "./queue";
+
+/** A panel state as a queue reading, through `map` for a ready answer. */
+function readingOf<T>(
+  state: PanelState<T>,
+  map: (data: T) => { count: ReturnType<typeof pageCount>; storeIds: readonly string[] },
+): Reading {
+  switch (state.status) {
+    case "loading":
+    case "hidden":
+      return { status: state.status };
+    case "error":
+      return { status: "error", requestId: state.requestId, retry: state.retry };
+    case "ready":
+      return { status: "ready", ...map(state.data) };
+  }
+}
+
+const foundMap = (f: Found) => ({ count: f.count, storeIds: f.storeIds });
+
+function postingFound(summary: SalesSummary): {
+  count: ReturnType<typeof pageCount>;
+  storeIds: string[];
+} {
+  const failedBy = summary.stores.filter((s) => s.rangeTotals.erpPosting.failed > 0);
+  const total = failedBy.reduce((a, s) => a + s.rangeTotals.erpPosting.failed, 0);
+  // `pageCount` says "at least" while a further page of stores exists.
+  return {
+    count: pageCount(total, summary.nextCursor),
+    storeIds: failedBy.map((s) => s.storeRef),
+  };
+}
+
+function openShiftsFound(os: OpenShiftsToday, storeId: string | null) {
+  const stores = storeId ? os.stores.filter((s) => s.storeId === storeId) : os.stores;
+  const stale = stores.reduce((a, s) => a + s.stale, 0);
+  return {
+    count: pageCount(stale, os.truncated ? "more" : null),
+    storeIds: stores.filter((s) => s.stale > 0).map((s) => s.storeId),
+  };
+}
+
+function stockFound(
+  stores: { storeId: string; negativeItemCount?: number | null; snapshot: { status: string } }[],
+) {
+  const hits = stores.filter(
+    (s) =>
+      // A store with no usable snapshot is UNKNOWN, never a difference.
+      statusView(s.snapshot.status as never).hasSnapshot && (s.negativeItemCount ?? 0) > 0,
+  );
+  return { count: pageCount(hits.length, null), storeIds: hits.map((s) => s.storeId) };
+}
+
+export interface TodayReads {
+  session: OverviewSession;
+  ctx: Ctx;
+  audience: boolean;
+  single: boolean;
+  /** The time of the last load or Refresh, in epoch ms. */
+  loadedAt: number;
+  refresh: () => void;
+  fetching: boolean;
+  summary: PanelState<SalesSummary>;
+  figures: TodayFigures | null;
+  stores: StoreFigures[];
+  readings: Readings;
+  /** The raw found pages, for the record panel's first records. */
+  found: Partial<Record<SourceId, Found>>;
+  openShifts: PanelState<OpenShiftsToday>;
+  devices: PanelState<DevicesToday>;
+  recent: ReturnType<typeof useRecentSales>;
+  erp: PanelState<ErpChip>;
+  hrefs: { variance: string };
+  showPosting: boolean;
+}
+
+export function useTodayReads(): TodayReads {
+  const qc = useQueryClient();
+  const session = useOverviewSession();
+  const { context } = useActiveContextValue();
+  const membership = context?.memberships?.find((m) => m.tenant_id === context.active_tenant?.id);
+  const access = storeAccessOf(context, membership);
+  const ctx = useMemo<Ctx>(() => ({ role: session.role, access }), [session.role, access]);
+
+  const [clock, setClock] = useState(() => ({ value: Date.now(), tick: 0 }));
+  useEffect(() => {
+    if (clock.tick === 0) return;
+    void qc.refetchQueries({ queryKey: OVERVIEW_KEY, type: "active" }, { cancelRefetch: false });
+  }, [qc, clock.tick]);
+  const refresh = () => setClock((s) => ({ value: Date.now(), tick: s.tick + 1 }));
+  const nowMs = clock.value;
+  const fetching = useIsFetching({ queryKey: OVERVIEW_KEY }) > 0;
+
+  const summary = useGlanceSummary(session, nowMs);
+  const variance = useVarianceFound(session, nowMs);
+  const unknown = useUnknownFound(session);
+  const low = useLowStockFound(session);
+  const quarantine = useQuarantineFound(session);
+  const forced = useForceClosedFound(session, nowMs, FORCE_CLOSED_AUDIT_READ_ENABLED);
+  const openShifts = useOpenShifts(session, access);
+  const stock = useStockPanel(session);
+  const devices = useDeviceHealth(session, canReadDevices(session.role));
+  const recent = useRecentSales(session, nowMs);
+  const erp = useErpChip(session);
+
+  const readings: Readings = {
+    posting: canSeeSystemDetail(session.role)
+      ? readingOf(summary, postingFound)
+      : { status: "hidden" },
+    quarantine: readingOf(quarantine, foundMap),
+    stale: readingOf(openShifts, (os) => openShiftsFound(os, session.activeStoreId)),
+    variance: readingOf(variance.state, foundMap),
+    unknown: readingOf(unknown, foundMap),
+    stockdiff: readingOf(stock, (s) => {
+      const f = stockFound(s.stores);
+      return s.truncated
+        ? {
+            ...f,
+            count: pageCount(
+              f.count.kind === "none" ? 0 : (f.count as { count: number }).count,
+              "more",
+            ),
+          }
+        : f;
+    }),
+    forced: readingOf(forced, foundMap),
+    low: readingOf(low, foundMap),
+  };
+  const found: Partial<Record<SourceId, Found>> = {};
+  if (quarantine.status === "ready") found.quarantine = quarantine.data;
+  if (variance.state.status === "ready") found.variance = variance.state.data;
+  if (unknown.status === "ready") found.unknown = unknown.data;
+  if (low.status === "ready") found.low = low.data;
+  if (forced.status === "ready") found.forced = forced.data;
+
+  const figures = summary.status === "ready" ? todayFromSummary(summary.data) : null;
+  const stores = summary.status === "ready" ? summary.data.stores.map(storeFigures) : [];
+
+  return {
+    session,
+    ctx,
+    audience: canOpenToday(session.role),
+    single: session.activeStoreId !== null,
+    loadedAt: nowMs,
+    refresh,
+    fetching,
+    summary,
+    figures,
+    stores,
+    readings,
+    found,
+    openShifts,
+    devices,
+    recent,
+    erp,
+    hrefs: { variance: variance.href },
+    showPosting: canSeeSystemDetail(session.role),
+  };
+}

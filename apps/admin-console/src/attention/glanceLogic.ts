@@ -85,7 +85,7 @@ export function glanceDay(summary: SalesSummary): GlanceDay {
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 
 /** A decimal string as a scaled integer, exact (amounts are never floats). */
-function scaled(value: string, scale: number): bigint {
+export function scaled(value: string, scale: number): bigint {
   const match = DECIMAL.exec(value.trim());
   if (!match) throw new Error(`not a decimal: ${value}`);
   const [, sign, whole, fraction = ""] = match;

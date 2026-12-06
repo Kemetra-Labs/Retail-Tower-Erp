@@ -1,5 +1,5 @@
+import { asSalesSummary, salesDrillDown } from "@/attention/salesTodayLogic";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
-import { asSalesSummary, salesDrillDown } from "@/overview/salesTodayLogic";
 import { describe, expect, test } from "vitest";
 import { KPIS, ZERO_KPIS } from "./metric-claim-fixtures";
 
