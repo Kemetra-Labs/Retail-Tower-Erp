@@ -26,6 +26,8 @@
  *   AuditC14 — limit out of range (201) → 400
  *   AuditC15 — malformed cursor → 400
  *   AuditC16 — @Auditable decorator NOT present on listAuditEvents (no self-audit)
+ *   AuditC17 — kind query param (RT-567)
+ *   AuditC18 — RT-1720 store-authority gate (AuditStoreAccessGuard runs for real)
  */
 import "reflect-metadata";
 
@@ -110,6 +112,7 @@ class ScriptedTenantContextGuard implements CanActivate {
     storeId: null,
     isPlatformAdmin: false,
     source: "session",
+    storeAccess: { kind: "all" },
   };
 
   canActivate(ctx: ExecutionContext): boolean {
@@ -198,6 +201,7 @@ beforeEach(() => {
     storeId: null,
     isPlatformAdmin: false,
     source: "session",
+    storeAccess: { kind: "all" },
   };
   listMock.mockClear();
   listMock.mockResolvedValue(FAKE_LIST_RESPONSE);
@@ -512,5 +516,62 @@ describe("AuditC17 — kind query param (RT-567)", () => {
 
     expect({ status: res.status, called: listMock.mock.calls.length }).toEqual({ status, called: 0 });
     expectErrorEnvelope(res.body, code);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AuditC18 — RT-1720 store-authority gate (AuditStoreAccessGuard is NOT
+// overridden here: it runs for real on the scripted context)
+// ---------------------------------------------------------------------------
+
+/** The scripted context with no resolved store authority (as a bearer-token context). */
+function withoutStoreAccess(patch: Partial<ResolvedContext>): ResolvedContext {
+  const { storeAccess: _unresolved, ...rest } = { ...tenant.context, ...patch };
+  return rest;
+}
+
+describe("AuditC18 — RT-1720 store-authority gate", () => {
+  const S1 = "0e000000-0000-7000-8000-0000000000b1";
+  const S2 = "0e000000-0000-7000-8000-0000000000b2";
+
+  it.each([
+    ["store-limited member (specific access)", { storeAccess: { kind: "specific", storeIds: [S1] } as const }],
+    ["store-limited member with an active store", { storeId: S1, storeAccess: { kind: "specific", storeIds: [S1] } as const }],
+    ["member with no store granted", { storeAccess: { kind: "specific", storeIds: [] } as const }],
+    ["unresolved store authority (bearer-token context)", null],
+  ])("refuses a %s with 403 forbidden, service not called", async (_name, patch) => {
+    tenant.context = patch === null ? withoutStoreAccess({ source: "token" }) : { ...tenant.context, ...patch };
+    const res = await http().get("/api/v1/audit/events").query({ store_id: S2 });
+
+    expect({ status: res.status, called: listMock.mock.calls.length }).toEqual({ status: 403, called: 0 });
+    expectErrorEnvelope(res.body, "forbidden");
+  });
+
+  it.each([
+    ["an explicit store_id inside access", { store_id: S1 }],
+    ["a cursor", { cursor: encodeCursor(new Date("2024-01-15T12:00:00.000Z"), "0e000000-0000-7000-8000-000000000004") }],
+    ["an invalid query (refused before validation)", { limit: "0" }],
+  ])("refuses a store-limited member with %s (403, service not called)", async (_name, query) => {
+    tenant.context = { ...tenant.context, storeAccess: { kind: "specific", storeIds: [S1] } };
+    const res = await http().get("/api/v1/audit/events").query(query);
+
+    expect({ status: res.status, called: listMock.mock.calls.length }).toEqual({ status: 403, called: 0 });
+    expectErrorEnvelope(res.body, "forbidden");
+  });
+
+  it("admits an all-store member (200)", async () => {
+    tenant.context = { ...tenant.context, storeAccess: { kind: "all" } };
+    const res = await http().get("/api/v1/audit/events");
+
+    expect(res.status).toBe(200);
+    expect(listMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("admits a platform admin whatever storeAccess says (200)", async () => {
+    tenant.context = withoutStoreAccess({ isPlatformAdmin: true });
+    const res = await http().get("/api/v1/audit/events");
+
+    expect(res.status).toBe(200);
+    expect(listMock).toHaveBeenCalledTimes(1);
   });
 });

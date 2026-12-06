@@ -34,10 +34,10 @@
  *       store catalog (they just can't *operate* on restricted stores).
  *
  *   GET /api/v1/audit/events?store_id=S2
- *     — tenant-scoped query; no guard-level safe 404 per store_id. The service
- *       filters rows by store_id and returns empty for rows the actor never
- *       had visibility into. This is a service-internal filter, not a guard-level
- *       canAccessStore check. Potential follow-up: B-14-adjacent gap.
+ *     — RT-1720 (2026-12-06): the list narrows by tenant only, so a
+ *       store-limited member is refused outright with 403
+ *       (`AuditStoreAccessGuard`). Covered end to end in
+ *       `test/audit/audit-store-access.http.integration.spec.ts`.
  *
  *   DB-layer invariant (D-7)
  *     — `store_access` composite FK mismatch is tested separately at
