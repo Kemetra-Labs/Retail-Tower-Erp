@@ -65,7 +65,7 @@ function mount(ctx: unknown, at = "/next", status = 200): void {
           <DirtyGuardProvider>
             <Where />
             <Routes>
-              {nextRoutes}
+              {nextRoutes()}
               <Route path="/" element={<h1>Legacy console</h1>} />
               <Route path="/signin" element={<h1>Sign in</h1>} />
             </Routes>

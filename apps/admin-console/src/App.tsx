@@ -106,7 +106,7 @@ const router = createBrowserRouter(
       {/* RT-780: the platform console has its own tenant-less gate. */}
       {platformRoutes}
       {/* RT-1717: the VNext shell preview (owner-only), a sibling of the legacy "/" tree. */}
-      {nextRoutes}
+      {nextRoutes()}
       <Route path="/" element={<ProtectedArea />}>
         {/* RT-958: a page error renders inside the shell (navigation and scope stay). */}
         <Route errorElement={<ShellRouteErrorFallback />}>
