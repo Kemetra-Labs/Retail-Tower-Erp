@@ -125,7 +125,7 @@ export type Reading =
   | { status: "loading" }
   | { status: "hidden" }
   | { status: "error"; requestId?: string; retry: () => void }
-  | { status: "ready"; count: PageCount; storeIds: readonly string[] };
+  | { status: "ready"; count: PageCount; storeIds: readonly string[]; partial?: boolean };
 
 export type Readings = Readonly<Record<SourceId, Reading>>;
 
@@ -217,6 +217,12 @@ function moreUrgent(a: Tier, than: Tier | null): boolean {
   return than === null || TIERS.indexOf(a) < TIERS.indexOf(than);
 }
 
+/** The read says "at least", "not proven", or names only some of its stores (a capped list). */
+function isIncomplete(r: Extract<Reading, { status: "ready" }>, storeId: string): boolean {
+  if (r.count.kind === "atLeast" || r.count.kind === "unproven") return true;
+  return r.partial === true && !r.storeIds.includes(storeId);
+}
+
 export function typesForStore(storeId: string, ctx: Ctx, readings: Readings): StoreTypes {
   let n = 0;
   let unsure = false;
@@ -228,7 +234,7 @@ export function typesForStore(storeId: string, ctx: Ctx, readings: Readings): St
       unsure = true;
       continue;
     }
-    if (r.count.kind === "atLeast" || r.count.kind === "unproven") unsure = true;
+    if (isIncomplete(r, storeId)) unsure = true;
     if (r.storeIds.includes(storeId)) {
       n += 1;
       if (moreUrgent(def.tier, top)) top = def.tier;

@@ -38,6 +38,20 @@ function useMinutesSince(ms: number): number {
   return Math.max(0, Math.floor((now - ms) / 60_000));
 }
 
+/**
+ * When the figures on screen were last read successfully. A Refresh moves the request time at once,
+ * but the old figures stay up until the new ones arrive (or the read fails), so "Updated" and the
+ * stale warning follow this, not the request.
+ */
+function useReadAt(reads: Reads): number {
+  const [at, setAt] = useState(reads.loadedAt);
+  const settled = !reads.fetching && reads.summary.status === "ready";
+  useEffect(() => {
+    if (settled) setAt(Date.now());
+  }, [settled]);
+  return at;
+}
+
 function findRow(model: QueueModel, id: SourceId | null): QueueRow | undefined {
   if (!id) return undefined;
   return [...model.tiers.flatMap((g) => g.rows), ...model.others].find(
@@ -47,16 +61,20 @@ function findRow(model: QueueModel, id: SourceId | null): QueueRow | undefined {
 
 type Reads = ReturnType<typeof useTodayReads>;
 
+/** Open shifts in the scope. A truncated summary gives lower bounds, and omits a store it cut off. */
+function openFor(reads: Reads): { count: number; more: boolean } | null {
+  if (reads.openShifts.status !== "ready") return null;
+  const { stores, truncated } = reads.openShifts.data;
+  const id = reads.session.activeStoreId;
+  const own = id ? stores.filter((s) => s.storeId === id) : stores;
+  if (id && own.length === 0 && truncated) return null;
+  return { count: own.reduce((a, s) => a + s.open, 0), more: truncated };
+}
+
 function deriveToday(reads: Reads, name: (id: string) => string) {
   const devices = reads.devices.status === "ready" ? reads.devices.data : null;
   const tillsOf = (id?: string) => (devices ? tillStats(devices.devices, devices.more, id) : null);
-  const openForScope =
-    reads.openShifts.status === "ready"
-      ? (reads.session.activeStoreId
-          ? reads.openShifts.data.stores.filter((s) => s.storeId === reads.session.activeStoreId)
-          : reads.openShifts.data.stores
-        ).reduce((a, s) => a + s.open, 0)
-      : null;
+  const openForScope = openFor(reads);
   const ready = reads.figures?.state === "ready" ? reads.figures : null;
   const postedPct =
     reads.showPosting && ready?.posting && ready.posting.received > 0
@@ -234,6 +252,7 @@ function PageHead({
   scopeLabel,
   scopeName,
   stale,
+  readAt,
   reads,
   refreshDisabled,
 }: Readonly<{
@@ -241,6 +260,7 @@ function PageHead({
   scopeLabel: string;
   scopeName: string;
   stale: boolean;
+  readAt: number;
   reads: Reads;
   refreshDisabled: boolean;
 }>): React.JSX.Element {
@@ -253,7 +273,7 @@ function PageHead({
             {scopeLabel}: <bdi>{scopeName}</bdi>
           </span>
           <span className={stale ? "d-crit" : undefined}>
-            {stale ? c.staleAsOf(timeLabel(reads.loadedAt)) : c.updated(timeLabel(reads.loadedAt))}
+            {stale ? c.staleAsOf(timeLabel(readAt)) : c.updated(timeLabel(readAt))}
           </span>
           {reads.erp.status === "ready" ? (
             <span className="d-today-status">
@@ -291,7 +311,8 @@ export default function TodayPage(): React.JSX.Element {
   const stores = adapter.useStores();
   const rate = useRateLimit();
   const [params] = useSearchParams();
-  const minutes = useMinutesSince(reads.loadedAt);
+  const readAt = useReadAt(reads);
+  const minutes = useMinutesSince(readAt);
   const stale = minutes >= STALE_AFTER_MIN;
 
   const names = useMemo(() => new Map(stores.rows.map((s) => [s.id, s.name ?? ""])), [stores.rows]);
@@ -323,7 +344,9 @@ export default function TodayPage(): React.JSX.Element {
       staleMinutes={staleMinutes}
     />
   );
-  const panel = <SelectedPanel c={c} locale={locale} reads={reads} row={selRow} name={name} />;
+  const panel = selRow ? (
+    <SelectedPanel c={c} locale={locale} reads={reads} row={selRow} name={name} />
+  ) : null;
   const single = reads.single;
   const side = (
     <SideCards
@@ -360,6 +383,7 @@ export default function TodayPage(): React.JSX.Element {
         scopeLabel={shellCopy.showing}
         scopeName={scopeName}
         stale={stale}
+        readAt={readAt}
         reads={reads}
         refreshDisabled={refreshDisabled}
       />
@@ -380,7 +404,8 @@ export default function TodayPage(): React.JSX.Element {
           tills={tillsOf(reads.session.activeStoreId ?? undefined)}
           openShifts={reads.openShifts}
           postedPct={postedPct}
-          openCount={openForScope}
+          openCount={openForScope?.count ?? null}
+          openMore={openForScope?.more ?? false}
         />
         <p className="d-today-caveat">{c.caveat}</p>
         <Layout panel={panel} queue={queue} side={side} lower={lower} single={single} />

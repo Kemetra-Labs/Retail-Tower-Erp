@@ -63,5 +63,13 @@ export function shortDate(date: string, locale: Locale): string {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
-/** The time of a sale or a heartbeat in the viewer's zone, 24 hours. */
-export const clockOf = (iso: string): string => timeLabel(Date.parse(iso));
+/** A close time as "Thu 3 Dec 01:30", date and clock both in the viewer's zone. */
+export function dateTimeLabel(iso: string, locale: Locale): string {
+  const ms = Date.parse(iso);
+  const day = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(ms));
+  return `${day} ${timeLabel(ms)}`;
+}

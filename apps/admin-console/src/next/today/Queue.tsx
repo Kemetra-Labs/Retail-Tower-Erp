@@ -216,6 +216,13 @@ export function Queue({
     <Panel id="d-today-needs" title={c.needs} aside={tierSummary(c, model)}>
       {model.loading ? (
         <LoadingRows c={c} />
+      ) : model.nothingForRole ? (
+        <div className="d-today-empty">
+          <div className="d-empty">
+            <h3>{c.nothingForRole}</h3>
+            <p>{c.nothingForRoleBody}</p>
+          </div>
+        </div>
       ) : model.allClear ? (
         <div className="d-today-empty">
           <div className="d-empty">

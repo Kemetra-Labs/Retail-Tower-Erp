@@ -331,6 +331,10 @@
 [data-ui="vnext"] .d-today-trend i.same {
   background: var(--d-chart);
 }
+[data-ui="vnext"] .d-today-trend i.none {
+  background: repeating-linear-gradient(135deg, var(--d-line) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--d-line);
+}
 [data-ui="vnext"] .d-today-trend i.now {
   background: var(--d-surface);
   box-shadow: inset 0 0 0 2px var(--d-chart);

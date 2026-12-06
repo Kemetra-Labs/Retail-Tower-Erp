@@ -33,7 +33,11 @@ export function Trend({
     >
       <div className="d-today-trend" role="img" aria-label={c.trend}>
         {points.map((p) => (
-          <i key={p.date} className={cls(p)} style={{ blockSize: height(p, max) }} />
+          <i
+            key={p.date}
+            className={`${cls(p)}${p.total === null ? " none" : ""}`.trim()}
+            style={{ blockSize: p.total === null ? "6px" : height(p, max) }}
+          />
         ))}
       </div>
       <div className="d-today-trend__x" aria-hidden="true">

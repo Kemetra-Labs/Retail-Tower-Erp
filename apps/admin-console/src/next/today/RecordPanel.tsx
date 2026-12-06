@@ -16,10 +16,10 @@ import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
-import { Note } from "../ui";
+import { Note, trapTab } from "../ui";
 import { rowLinkId } from "./Queue";
 import type { TodayCopy } from "./copy";
-import { clockOf, fmtAmount, fmtInt, shortDate } from "./format";
+import { dateTimeLabel, fmtAmount, fmtInt } from "./format";
 import { Sev } from "./parts";
 import type { Ctx, QueueRow, SourceId } from "./queue";
 
@@ -72,16 +72,16 @@ type Line = { key: string; a: React.ReactNode; b?: React.ReactNode; c?: React.Re
 
 function recordLines(
   id: SourceId,
-  p: Pick<PanelProps, "c" | "locale" | "found" | "openShifts" | "name">,
+  p: Pick<PanelProps, "c" | "locale" | "found" | "openShifts" | "name" | "storeIds">,
 ): Line[] {
-  const { c, locale, found, openShifts, name } = p;
+  const { c, locale, found, openShifts, name, storeIds } = p;
   const sample = found?.sample ?? [];
   switch (id) {
     case "stale":
       return openShifts.status !== "ready"
         ? []
         : openShifts.data.stores
-            .filter((s) => s.stale > 0)
+            .filter((s) => s.stale > 0 && storeIds.includes(s.storeId))
             .slice(0, 3)
             .map((s) => ({
               key: s.storeId,
@@ -93,7 +93,7 @@ function recordLines(
       return sample.map((r, i) => ({
         key: str(r.shiftId) || String(i),
         a: name(str(r.storeId)),
-        b: `${shortDate(str(r.closedAt).slice(0, 10), locale)} ${clockOf(str(r.closedAt))}`,
+        b: dateTimeLabel(str(r.closedAt), locale),
         c: (
           <span className={`d-num ${str(r.variance).startsWith("-") ? "d-crit" : ""}`}>
             {fmtAmount(str(r.variance), 2)} {c.currency(str(r.currencyCode))}
@@ -127,7 +127,7 @@ function recordLines(
       return sample.map((r, i) => ({
         key: str(r.id) || String(i),
         a: name(str(r.storeId)),
-        b: shortDate(str(r.occurredAt).slice(0, 10), locale),
+        b: dateTimeLabel(str(r.occurredAt), locale),
       }));
     default:
       return [];
@@ -226,6 +226,40 @@ function Facts({
   );
 }
 
+/** At or under this width the panel is a full-height sheet (today.css), so it behaves as a modal. */
+const SHEET_QUERY = "(max-width: 1024px)";
+const isSheet = (): boolean => window.matchMedia(SHEET_QUERY).matches;
+
+/**
+ * As a sheet it covers the page, so everything behind it is inert while it is open and Tab stays in
+ * it. On a desktop it is a non-modal inspector and nothing here applies.
+ */
+/** Marks every sibling along the path from `node` up to `root` inert; returns what it marked. */
+function inertAround(node: HTMLElement, root: HTMLElement | null): HTMLElement[] {
+  const marked: HTMLElement[] = [];
+  for (let el: HTMLElement | null = node; el && el !== root; el = el.parentElement) {
+    for (const sib of Array.from(el.parentElement?.children ?? [])) {
+      if (sib === el || !(sib instanceof HTMLElement) || sib.hasAttribute("inert")) continue;
+      if (sib.classList.contains("d-toast")) continue;
+      sib.setAttribute("inert", "");
+      marked.push(sib);
+    }
+  }
+  return marked;
+}
+
+function useSheetContainment(ref: React.RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !isSheet()) return;
+    const root = node.closest<HTMLElement>("[data-ui=vnext]");
+    const inerted = inertAround(node, root);
+    return () => {
+      for (const sib of inerted) sib.removeAttribute("inert");
+    };
+  }, [ref]);
+}
+
 export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   const { c, row, ctx, storeIds, name, href } = p;
   const [params] = useSearchParams();
@@ -239,6 +273,8 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
     ref.current?.focus({ preventScroll: true });
     return () => document.getElementById(rowLinkId(id))?.focus({ preventScroll: true });
   }, [id]);
+
+  useSheetContainment(ref);
 
   const close = new URLSearchParams(params);
   close.delete("sel");
@@ -258,6 +294,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
       aria-labelledby="d-today-panel-h"
       tabIndex={-1}
       onKeyDown={(e) => {
+        if (e.key === "Tab" && isSheet()) trapTab(e.currentTarget, e.nativeEvent);
         if (e.key === "Escape") {
           e.stopPropagation();
           (document.getElementById("d-today-panel-close") as HTMLElement | null)?.click();

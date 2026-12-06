@@ -123,6 +123,28 @@ describe("issue types per store", () => {
   });
 });
 
+describe("capped low-stock lists", () => {
+  test("a store the capped list does not name stays uncertain, never None", () => {
+    const low = {
+      status: "ready",
+      count: { kind: "exact", count: 11 },
+      storeIds: ["a"],
+      partial: true,
+    } as const;
+    const r = readings({ low });
+    expect(typesForStore("a", owner, r)).toMatchObject({ n: 1, unsure: false });
+    expect(typesForStore("b", owner, r)).toMatchObject({ n: 0, unsure: true, none: false });
+  });
+  test("an unproven reading is a row, never all clear", () => {
+    const m = buildQueue(
+      owner,
+      readings({ low: { status: "ready", count: { kind: "unproven" }, storeIds: [] } }),
+    );
+    expect(m.allClear).toBe(false);
+    expect(m.tiers.flatMap((g) => g.rows).map((r) => r.def.id)).toContain("low");
+  });
+});
+
 describe("tills", () => {
   const d = (storeId: string, liveness: string) => ({ storeId, liveness }) as never;
   test("counts online and silent, narrowed to a store, with the page flag", () => {

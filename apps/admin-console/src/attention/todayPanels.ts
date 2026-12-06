@@ -22,7 +22,7 @@ import { consoleGetSystemStatus } from "@/lib/system-status-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
 import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "./forceClosedLogic";
 import { type StoreAccess, canReadLowStock, canReadShiftCloses, openShiftsAllowed } from "./gates";
-import { asLowStock } from "./lowStockLogic";
+import { asLowStock, viewOf } from "./lowStockLogic";
 import { type PageCount, pageCount, shiftAttention } from "./overviewLogic";
 import {
   type OverviewSession,
@@ -46,6 +46,8 @@ export interface Found {
   storeIds: readonly string[];
   /** The first rows of the page as the server sent them, for the record panel's first records. */
   sample: readonly Record<string, unknown>[];
+  /** The count is known but not every store behind it is named in `storeIds` (a capped list). */
+  partial?: boolean;
 }
 
 const SAMPLE = 3;
@@ -118,15 +120,21 @@ function lowStockFoundOf(data: unknown): LowStockFound | undefined {
   const list = asLowStock(data);
   if (!list) return undefined;
   const items: LowStockItem[] = list.items;
+  const view = viewOf(list);
+  // Zero is "nothing is low" only for a configured, fully assessed list; otherwise it is not proven.
+  const count: PageCount =
+    view.kind === "list"
+      ? { kind: "exact", count: list.belowReorderCount }
+      : view.kind === "none"
+        ? { kind: "none" }
+        : { kind: "unproven" };
   return {
     // The list is capped at `limit`; the server's own totals say how many are low (not items.length).
-    count:
-      list.belowReorderCount > 0
-        ? { kind: "exact", count: list.belowReorderCount }
-        : { kind: "none" },
+    count,
     storeIds: [...new Set(items.map((i) => i.storeId))],
     sample: sampleOf(items),
     critical: list.criticalCount,
+    partial: list.belowReorderCount > items.length,
   };
 }
 

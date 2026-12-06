@@ -319,7 +319,7 @@ export function Overlay({ children }: Readonly<{ children: ReactNode }>): React.
 }
 
 /** Tab stays inside the overlay: from the last control to the first, from the first to the last. */
-function trapTab(node: HTMLElement, e: KeyboardEvent): void {
+export function trapTab(node: HTMLElement, e: KeyboardEvent): void {
   const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (x) => !x.hasAttribute("hidden"),
   );

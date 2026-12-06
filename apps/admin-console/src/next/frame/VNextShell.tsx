@@ -73,6 +73,7 @@ export function VNextShell({
   // A workspace picks a scope through the same path as the switcher; the handler is assigned below,
   // after the toast helpers it uses, and read through a ref so the context value stays stable.
   const pickRef = useRef<ShellValue["pickScope"]>(async () => false);
+  const pickBusy = useRef(false);
   const pickScope = useCallback<ShellValue["pickScope"]>(
     (id, name) => pickRef.current(id, name),
     [],
@@ -122,6 +123,9 @@ export function VNextShell({
   }
 
   pickRef.current = async (id, name) => {
+    // One switch at a time: a second pick while one is pending would read the same "back" scope.
+    if (pickBusy.current) return false;
+    pickBusy.current = true;
     const back = adapter.scope.storeId;
     const backName = adapter.scope.storeName;
     try {
@@ -131,6 +135,8 @@ export function VNextShell({
     } catch {
       onScopeFailed();
       return false;
+    } finally {
+      pickBusy.current = false;
     }
   };
 

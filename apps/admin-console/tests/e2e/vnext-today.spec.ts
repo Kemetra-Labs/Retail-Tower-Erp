@@ -227,6 +227,9 @@ test.describe("VNext Today: owner", () => {
     await expect(page.getByRole("region", { name: c.pulseLabel })).toContainText(c.currency("EGP"));
     await expect(page.getByText(c.source.posting.title)).toBeVisible();
     await expect(page.getByText(c.source.stale.title)).toBeVisible();
+    // With no record selected the side cards are there (a truthy empty panel once hid them).
+    await expect(page.locator("#d-today-trend")).toBeVisible();
+    await expect(page.locator("#d-today-posting")).toBeVisible();
     // The force-closed row is off until RT-1720 reports verified.
     await expect(page.getByText(c.source.forced.title)).toHaveCount(0);
     expect(calls.some((x) => x.url.includes("/audit/events"))).toBe(false);
@@ -250,6 +253,32 @@ test.describe("VNext Today: owner", () => {
     await expect
       .poll(() => calls.filter((x) => x.url.includes("sales-summary")).length)
       .toBeGreaterThan(before);
+  });
+
+  test("on a phone the record sheet holds focus and the page behind is inert", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next");
+    await page
+      .getByRole("link", { name: new RegExp(c.source.posting.title) })
+      .first()
+      .click();
+    const sheet = page.locator("#d-today-panel-h");
+    await expect(sheet).toBeVisible();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => !!document.activeElement?.closest(".d-today-panel"))).toBe(
+        true,
+      );
+    }
+    await expect(page.locator(".d-today-col").first()).toHaveAttribute("inert", "");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator(".d-today-col").first()).not.toHaveAttribute("inert", "");
   });
 
   test("the store list scopes the page: This store view has tills and receipts", async ({

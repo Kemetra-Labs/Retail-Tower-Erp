@@ -25,6 +25,8 @@ interface PulseProps {
   postedPct: number | null;
   /** Open-shift count narrowed to the scope; null when the figure is omitted. */
   openCount: number | null;
+  /** The count is a lower bound (a truncated summary). */
+  openMore?: boolean;
 }
 
 function RefLine({
@@ -121,9 +123,12 @@ function Leaders({
   tills,
   postedPct,
   openCount,
+  openMore,
   expanded,
 }: Readonly<
-  Pick<PulseProps, "c" | "figures" | "tills" | "postedPct" | "openCount"> & { expanded: boolean }
+  Pick<PulseProps, "c" | "figures" | "tills" | "postedPct" | "openCount" | "openMore"> & {
+    expanded: boolean;
+  }
 >): React.JSX.Element {
   const ready = figures?.state === "ready" ? figures : null;
   const { oneCurrency, average } = averageIn(ready);
@@ -164,7 +169,12 @@ function Leaders({
         <Leader
           label={c.openShifts}
           more
-          value={<span className="d-num">{fmtInt(openCount)}</span>}
+          value={
+            <span className="d-num">
+              {fmtInt(openCount)}
+              {openMore ? "+" : ""}
+            </span>
+          }
         />
       ) : null}
       {postedPct !== null ? (

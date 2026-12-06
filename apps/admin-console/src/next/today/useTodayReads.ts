@@ -45,7 +45,11 @@ import {
 /** A panel state as a queue reading, through `map` for a ready answer. */
 function readingOf<T>(
   state: PanelState<T>,
-  map: (data: T) => { count: ReturnType<typeof pageCount>; storeIds: readonly string[] },
+  map: (data: T) => {
+    count: ReturnType<typeof pageCount>;
+    storeIds: readonly string[];
+    partial?: boolean;
+  },
 ): Reading {
   switch (state.status) {
     case "loading":
@@ -58,7 +62,7 @@ function readingOf<T>(
   }
 }
 
-const foundMap = (f: Found) => ({ count: f.count, storeIds: f.storeIds });
+const foundMap = (f: Found) => ({ count: f.count, storeIds: f.storeIds, partial: f.partial });
 
 function postingFound(summary: SalesSummary): {
   count: ReturnType<typeof pageCount>;
@@ -85,12 +89,18 @@ function openShiftsFound(os: OpenShiftsToday, storeId: string | null) {
 function stockFound(
   stores: { storeId: string; negativeItemCount?: number | null; snapshot: { status: string } }[],
 ) {
-  const hits = stores.filter(
-    (s) =>
-      // A store with no usable snapshot is UNKNOWN, never a difference.
-      statusView(s.snapshot.status as never).hasSnapshot && (s.negativeItemCount ?? 0) > 0,
-  );
-  return { count: pageCount(hits.length, null), storeIds: hits.map((s) => s.storeId) };
+  const usable = stores.filter((s) => statusView(s.snapshot.status as never).hasSnapshot);
+  const hits = usable.filter((s) => (s.negativeItemCount ?? 0) > 0);
+  // A store with no usable snapshot is UNKNOWN, never a difference and never clear: with no proven
+  // hit the reading is "not proven", with some it is "at least".
+  const unknown = usable.length < stores.length;
+  const count =
+    hits.length === 0
+      ? unknown
+        ? ({ kind: "unproven" } as const)
+        : pageCount(0, null)
+      : pageCount(hits.length, unknown ? "more" : null);
+  return { count, storeIds: hits.map((s) => s.storeId) };
 }
 
 export interface TodayReads {
@@ -155,15 +165,9 @@ export function useTodayReads(): TodayReads {
     unknown: readingOf(unknown, foundMap),
     stockdiff: readingOf(stock, (s) => {
       const f = stockFound(s.stores);
-      return s.truncated
-        ? {
-            ...f,
-            count: pageCount(
-              f.count.kind === "none" ? 0 : (f.count as { count: number }).count,
-              "more",
-            ),
-          }
-        : f;
+      if (!s.truncated || f.count.kind === "unproven") return f;
+      const n = f.count.kind === "none" ? 0 : f.count.count;
+      return { ...f, count: pageCount(n, "more") };
     }),
     forced: readingOf(forced, foundMap),
     low: readingOf(low, foundMap),

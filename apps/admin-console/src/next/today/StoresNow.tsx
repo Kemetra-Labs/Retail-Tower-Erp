@@ -44,33 +44,53 @@ function TypesPill({ c, types }: Readonly<{ c: TodayCopy; types: StoreTypes }>):
 function shiftText(c: TodayCopy, state: PanelState<OpenShiftsToday>, id: string): string {
   if (state.status !== "ready") return c.noFigure;
   const row = state.data.stores.find((s) => s.storeId === id);
+  // A truncated summary gives lower bounds, and a store it left out is unknown, never "none open".
+  if (state.data.truncated) return row ? `${c.open(row.open)}+` : c.noFigure;
   return row ? c.open(row.open) : c.noneOpen;
 }
 
-function Money({ c, s }: Readonly<{ c: TodayCopy; s: StoreFigures }>): React.JSX.Element {
-  if (s.lines.length === 0) return <span className="d-num m">{c.noFigure}</span>;
+function Lines({
+  items,
+}: Readonly<{ items: { key: string; node: React.ReactNode }[] }>): React.JSX.Element {
   return (
     <>
-      {s.lines.map((l) => (
-        <div key={l.code} className="d-num m">
-          {fmtAmount(l.total)} <span className="d-cur">{c.currency(l.code)}</span>
+      {items.map((i) => (
+        <div key={i.key} className="d-num m">
+          {i.node}
         </div>
       ))}
     </>
   );
 }
 
-function RefCell({ c, s }: Readonly<{ c: TodayCopy; s: StoreFigures }>): React.JSX.Element {
-  const lines = s.lines.filter((l) => l.reference !== null);
-  if (lines.length === 0) return <span className="d-num m">{c.noFigure}</span>;
+function Money({ c, s }: Readonly<{ c: TodayCopy; s: StoreFigures }>): React.JSX.Element {
+  if (s.lines.length === 0) return <span className="d-num m">{c.noFigure}</span>;
   return (
-    <>
-      {lines.map((l) => (
-        <div key={l.code} className="d-num m">
-          {fmtAmount(l.reference ?? "0")}
-        </div>
-      ))}
-    </>
+    <Lines
+      items={s.lines.map((l) => ({
+        key: l.code,
+        node: (
+          <>
+            {fmtAmount(l.total)} <span className="d-cur">{c.currency(l.code)}</span>
+          </>
+        ),
+      }))}
+    />
+  );
+}
+
+function RefCell({ c, s }: Readonly<{ c: TodayCopy; s: StoreFigures }>): React.JSX.Element {
+  if (s.lines.every((l) => l.reference === null)) {
+    return <span className="d-num m">{c.noFigure}</span>;
+  }
+  // One line per currency, in the same order as the Sales column, so a missing reference keeps its place.
+  return (
+    <Lines
+      items={s.lines.map((l) => ({
+        key: l.code,
+        node: l.reference === null ? c.noFigure : fmtAmount(l.reference),
+      }))}
+    />
   );
 }
 
