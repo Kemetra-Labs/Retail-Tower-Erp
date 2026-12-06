@@ -9,8 +9,9 @@
  * ON is the activation: it opens the Count Session API (dark until then, RT-1420), makes the legacy immediate
  * count route answer a typed 409 (one writer, G6-7), and lets an approved session emit ERP intents.
  *
- *  - Read: owner / tenant_admin (and a platform admin) get every field with the readiness evaluated on each
- *    read; a store_manager gets the on/off value only.
+ *  - Read: owner / tenant_admin with all-store access (and a platform admin) get every field with the readiness
+ *    evaluated on each read; a store_manager, and an owner / tenant_admin limited to specific stores (RT-1730),
+ *    get the on/off value only, and the readiness is not evaluated for them.
  *  - Write (owner / tenant_admin): repeating the current value writes nothing and records no audit.
  *    Off -> on evaluates the readiness in the same transaction and FAILS CLOSED with 409
  *    `count_sessions_readiness_unmet` while any boundary is unmet (there is no override). On -> off is
@@ -53,6 +54,8 @@ export interface CountSessionsCaller {
   readonly tenantId: string;
   readonly userId: string;
   readonly isPlatformAdmin: boolean;
+  /** RT-1730: the caller's authority covers every store (a platform admin, or a membership with all-store access). */
+  readonly allStores: boolean;
 }
 
 interface SwitchRow {
@@ -159,6 +162,8 @@ export class CountSessionsSettingService {
     return runWithTenantContext(this.pool, { tenantId: caller.tenantId, isPlatformAdmin: false }, async (client) => {
       const row = await readSwitch(client, caller.tenantId, false);
       if (!caller.isPlatformAdmin) {
+        // RT-1730: the readiness lists every store's blockers; a store-limited caller reads on/off only.
+        if (!caller.allStores) return onOffBody(row);
         const role = await this.memberships.findRoleCodeForUserInTenant(caller.userId, caller.tenantId, client);
         if (role !== 'owner' && role !== 'tenant_admin') return onOffBody(row);
       }
