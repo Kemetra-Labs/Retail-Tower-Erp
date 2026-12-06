@@ -1551,8 +1551,6 @@
   margin: 0;
   padding-inline: 8px;
   border: 1.5px solid var(--d-ink-3);
-  border-start-end-radius: var(--d-r-chip);
-  border-end-end-radius: var(--d-r-chip);
   border-radius: 0 var(--d-r-chip) var(--d-r-chip) 0;
   background: var(--d-surface);
 }
