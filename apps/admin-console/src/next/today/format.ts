@@ -73,3 +73,9 @@ export function dateTimeLabel(iso: string, locale: Locale): string {
   }).format(new Date(ms));
   return `${day} ${timeLabel(ms)}`;
 }
+
+/**
+ * A short, stable label for a record whose name is unknown. Ids are time-ordered, so their first
+ * characters are shared by records made close together; the last characters tell them apart.
+ */
+export const shortRef = (id: string): string => (id.length > 8 ? `…${id.slice(-6)}` : id);

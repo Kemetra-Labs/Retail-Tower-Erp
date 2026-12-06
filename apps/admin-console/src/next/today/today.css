@@ -556,6 +556,7 @@
     display: inline-flex;
     inline-size: var(--d-size-touch);
     block-size: var(--d-size-touch);
+    flex: none;
     padding: 0;
     justify-content: center;
   }
@@ -565,6 +566,13 @@
   [data-ui="vnext"] .d-wshead {
     align-items: flex-start;
     flex-wrap: nowrap;
+  }
+  [data-ui="vnext"] .d-wshead > :first-child {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+  [data-ui="vnext"] .d-wshead .act {
+    flex: none;
   }
   [data-ui="vnext"] .d-wshead .sub {
     gap: 2px 12px;

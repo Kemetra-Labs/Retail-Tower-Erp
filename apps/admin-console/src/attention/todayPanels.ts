@@ -21,7 +21,13 @@ import { consoleListShiftCloses } from "@/lib/shift-close-queries";
 import { consoleGetSystemStatus } from "@/lib/system-status-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
 import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "./forceClosedLogic";
-import { type StoreAccess, canReadLowStock, canReadShiftCloses, openShiftsAllowed } from "./gates";
+import {
+  type StoreAccess,
+  canOpenToday,
+  canReadLowStock,
+  canReadShiftCloses,
+  openShiftsAllowed,
+} from "./gates";
 import { asLowStock, viewOf } from "./lowStockLogic";
 import { type PageCount, pageCount, shiftAttention } from "./overviewLogic";
 import {
@@ -102,7 +108,7 @@ export function useVarianceFound(session: OverviewSession, nowMs: number): Found
 export function useUnknownFound(session: OverviewSession): PanelState<Found> {
   return usePanelQuery({
     key: overviewKey("today-unknown", session),
-    gate: "run",
+    gate: roleGate(canOpenToday(session.role)),
     read: async () =>
       readResult(
         (await listUnknownItems({ status: "pending", ...storeQuery(session) })) as ApiResult,
