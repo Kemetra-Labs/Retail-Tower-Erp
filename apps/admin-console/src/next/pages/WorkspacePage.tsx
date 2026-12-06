@@ -1,10 +1,13 @@
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
 import { EmptyState, Pill } from "../ui";
 import { type WorkspaceId, workspaceById } from "../workspaces";
+
+// RT-1721: Today is its own lazy chunk, so none of its code is in the frame chunk.
+const TodayPage = lazy(() => import("./TodayPage"));
 
 /**
  * RT-1717: the page every workspace route renders until its own issue builds it. It is a real,
@@ -42,6 +45,14 @@ export function WorkspacePage(): React.JSX.Element {
     );
   }
 
+  if (id === "today") {
+    return (
+      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
+        <TodayPage />
+      </Suspense>
+    );
+  }
+
   const here = adapter.destinations.filter((d) => def.replaces.includes(d.to));
   return (
     <>
@@ -74,14 +85,6 @@ export function WorkspacePage(): React.JSX.Element {
                 </li>
               ))}
             </ul>
-          ) : null}
-          {id === "today" ? (
-            <div>
-              <Link className="d-btn" to="/next/components">
-                <Ic name="grid" />
-                {c.foundation}
-              </Link>
-            </div>
           ) : null}
         </div>
       </section>

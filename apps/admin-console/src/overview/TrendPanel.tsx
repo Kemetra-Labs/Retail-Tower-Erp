@@ -1,3 +1,11 @@
+import { endDateOf } from "@/attention/glanceLogic";
+import {
+  type ComparisonPoint,
+  TREND_PERIODS,
+  type TrendPeriod,
+  comparisonModel,
+} from "@/attention/trendLogic";
+import type { PanelState } from "@/attention/usePanelQuery";
 /**
  * RT-993 the trend panel (DESIGN.md §12.4, D-V7): received sales of the last
  * 7 or 14 business days against the same days of the period before, one
@@ -24,14 +32,6 @@ import { BusinessDate } from "@/sales/SaleParts";
 import { useId, useState } from "react";
 import { PanelError, PanelSkeleton } from "./PanelParts";
 import { TrendChart } from "./TrendChart";
-import { endDateOf } from "./glanceLogic";
-import {
-  type ComparisonPoint,
-  TREND_PERIODS,
-  type TrendPeriod,
-  comparisonModel,
-} from "./trendLogic";
-import type { PanelState } from "./usePanelQuery";
 
 const PERIOD_KEY = {
   7: "overview.trend.days7",

@@ -1,6 +1,3 @@
-import { type MessageKey, translate } from "@/i18n";
-import { LOCALES } from "@/i18n/locale";
-import { ar } from "@/i18n/messages/ar";
 import {
   ATTENTION_DAYS,
   canOpenAudit,
@@ -8,7 +5,10 @@ import {
   pageCount,
   shiftAttention,
   todayInZone,
-} from "@/overview/overviewLogic";
+} from "@/attention/overviewLogic";
+import { type MessageKey, translate } from "@/i18n";
+import { LOCALES } from "@/i18n/locale";
+import { ar } from "@/i18n/messages/ar";
 import { filtersFromSearch } from "@/shift-closes/shiftCloseFilters";
 import { describe, expect, test } from "vitest";
 

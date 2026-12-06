@@ -1,3 +1,4 @@
+import type { Trend } from "@/attention/glanceLogic";
 /**
  * RT-970 the Overview v2 panel states (RT-970 "Panel states"): a skeleton while
  * a read is in flight, an in-panel error with its request id and a retry, and a
@@ -8,7 +9,6 @@ import { loadFailureDetail } from "@/components/loadFailureCopy";
 import { useT } from "@/i18n";
 import type { LoadFailure } from "@/lib/error-recovery";
 import type { DeltaTone } from "@/metrics/metricRegistry";
-import type { Trend } from "./glanceLogic";
 
 /** Placeholder bars while a read is in flight; announced once, politely. */
 export function PanelSkeleton({ lines = 3 }: Readonly<{ lines?: number }>): React.JSX.Element {

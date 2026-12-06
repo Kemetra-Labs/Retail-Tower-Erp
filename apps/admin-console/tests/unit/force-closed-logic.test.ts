@@ -10,7 +10,7 @@ import {
   forceClosedRowOf,
   forceClosedRows,
   windowStart,
-} from "@/force-actions/forceClosedLogic";
+} from "@/attention/forceClosedLogic";
 import { describe, expect, it } from "vitest";
 
 const event = (over: Record<string, unknown> = {}, metadata: Record<string, unknown> = {}) => ({

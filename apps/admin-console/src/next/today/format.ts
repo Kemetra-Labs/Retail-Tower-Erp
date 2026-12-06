@@ -1,0 +1,75 @@
+import type { Locale } from "@/i18n";
+
+/**
+ * RT-1721 display helpers for Today. Latin digits in both languages (owner decision 2026-12-05).
+ * Amounts arrive as exact decimal strings; they are rounded and grouped with integer arithmetic,
+ * never converted to a float.
+ */
+const INT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+export const fmtInt = (n: number): string => INT.format(n);
+
+const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
+
+function group(digits: string): string {
+  const head = digits.length % 3 || 3;
+  const parts = [digits.slice(0, head)];
+  for (let i = head; i < digits.length; i += 3) parts.push(digits.slice(i, i + 3));
+  return parts.join(",");
+}
+
+/** An exact decimal string rounded half up to `decimals` places and grouped: "1234.5" -> "1,235". */
+export function fmtAmount(value: string, decimals = 0): string {
+  const m = DECIMAL.exec(value.trim());
+  if (!m) return value;
+  const [, sign, whole, frac = ""] = m;
+  const scaled = BigInt(whole + frac.padEnd(decimals + 1, "0").slice(0, decimals + 1));
+  const rounded = (scaled + 5n) / 10n;
+  const digits = rounded.toString().padStart(decimals + 1, "0");
+  const int = decimals > 0 ? digits.slice(0, -decimals) : digits;
+  const tail = decimals > 0 ? `.${digits.slice(-decimals)}` : "";
+  const zero = /^0*$/.test(digits);
+  return `${sign && !zero ? "-" : ""}${group(int)}${tail}`;
+}
+
+/** Wall-clock time, 24 hours, Latin digits ("13:42"). */
+export function timeLabel(ms: number): string {
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(
+    new Date(ms),
+  );
+}
+
+/** The weekday of a business date (`YYYY-MM-DD`), spelled in the locale. */
+export function weekdayName(
+  date: string,
+  locale: Locale,
+  style: "long" | "short" = "long",
+): string {
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
+    weekday: style,
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+export const dayOfMonth = (date: string): number => Number(date.slice(8, 10));
+
+/** A short date for the table alternative: "Thu 3 Dec" / «الخميس 3 ديسمبر». */
+export function shortDate(date: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
+/** A close time as "Thu 3 Dec 01:30", date and clock both in the viewer's zone. */
+export function dateTimeLabel(iso: string, locale: Locale): string {
+  const ms = Date.parse(iso);
+  const day = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(ms));
+  return `${day} ${timeLabel(ms)}`;
+}

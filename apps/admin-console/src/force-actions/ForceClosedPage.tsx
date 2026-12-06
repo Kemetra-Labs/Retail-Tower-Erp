@@ -1,3 +1,9 @@
+import {
+  FORCE_CLOSED_ACTION,
+  type ForceClosedRow,
+  forceClosedRows,
+  windowStart,
+} from "@/attention/forceClosedLogic";
 /**
  * RT-1440 (U1) A4 — Shifts closed without a count: a read-only list from the audit search
  * (`action=shift.force_closed`), newest first, with cursor continuation (UX-10.16). It shows who
@@ -18,12 +24,6 @@ import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import {
-  FORCE_CLOSED_ACTION,
-  type ForceClosedRow,
-  forceClosedRows,
-  windowStart,
-} from "./forceClosedLogic";
 import "../shell/surface.css";
 
 const PAGE_SIZE = 50;

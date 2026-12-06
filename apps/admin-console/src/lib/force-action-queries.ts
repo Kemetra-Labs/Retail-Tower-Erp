@@ -28,6 +28,15 @@ export async function consoleListOpenShifts(storeId: string) {
   return { status: response.status, data, error };
 }
 
+/**
+ * GET /api/v1/open-shifts/summary (RT-1450): the tenant's open shifts by verdict, per store with an
+ * open shift. Owner, or tenant_admin with all-store access, or platform admin; else the uniform 404.
+ */
+export async function consoleGetOpenShiftsSummary() {
+  const { data, error, response } = await apiClient.GET("/api/v1/open-shifts/summary", {});
+  return { status: response.status, data, error };
+}
+
 /** GET /api/v1/shifts/{shift_id}/force-close-preview: read-only; a finished shift is previewed too. */
 export async function consoleGetForceClosePreview(shiftId: string) {
   const { data, error, response } = await apiClient.GET(

@@ -10,7 +10,7 @@ import { BottomBar } from "./BottomBar";
 import { CommandSearch } from "./CommandSearch";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
-import { ShellProvider } from "./context";
+import { ShellProvider, type ShellValue } from "./context";
 import { useShellPrefs } from "./prefs";
 
 /** The workspace the URL names: /next is Today, /next/<id> is that workspace. */
@@ -70,7 +70,18 @@ export function VNextShell({
     const main = document.getElementById("d-main");
     if (main && main !== document.activeElement) main.focus({ preventScroll: true });
   }, [pathname]);
-  const value = useMemo(() => ({ adapter, workspaces }), [adapter, workspaces]);
+  // A workspace picks a scope through the same path as the switcher; the handler is assigned below,
+  // after the toast helpers it uses, and read through a ref so the context value stays stable.
+  const pickRef = useRef<ShellValue["pickScope"]>(async () => false);
+  const pickBusy = useRef(false);
+  const pickScope = useCallback<ShellValue["pickScope"]>(
+    (id, name) => pickRef.current(id, name),
+    [],
+  );
+  const value = useMemo(
+    () => ({ adapter, workspaces, pickScope }),
+    [adapter, workspaces, pickScope],
+  );
 
   const openSearch = useCallback(() => {
     // A dialog that is already open keeps the keyboard.
@@ -110,6 +121,24 @@ export function VNextShell({
     setAnnounce(c.scopeChangeFailed);
     setToast({ name: "", back: null, backName: null, failed: true });
   }
+
+  pickRef.current = async (id, name) => {
+    // One switch at a time: a second pick while one is pending would read the same "back" scope.
+    if (pickBusy.current) return false;
+    pickBusy.current = true;
+    const back = adapter.scope.storeId;
+    const backName = adapter.scope.storeName;
+    try {
+      const changed = await adapter.changeScope(id);
+      if (changed) onScopeChanged(name, back, backName);
+      return changed;
+    } catch {
+      onScopeFailed();
+      return false;
+    } finally {
+      pickBusy.current = false;
+    }
+  };
 
   async function undoScope(to: { back: string | null; backName: string | null }): Promise<void> {
     setToast(null);

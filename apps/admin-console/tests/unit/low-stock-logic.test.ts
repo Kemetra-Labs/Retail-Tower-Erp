@@ -6,7 +6,7 @@ import {
   trimQuantity,
   uncheckedCount,
   viewOf,
-} from "@/overview/lowStockLogic";
+} from "@/attention/lowStockLogic";
 import { describe, expect, test } from "vitest";
 
 const base = {

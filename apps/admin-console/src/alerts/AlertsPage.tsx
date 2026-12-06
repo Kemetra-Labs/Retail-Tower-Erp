@@ -1,3 +1,4 @@
+import { useOverviewSession } from "@/attention/useOverviewPanels";
 /**
  * The alerts screen: the Overview's attention ledger on its own page, so the
  * work waiting in the current scope is one destination instead of one panel
@@ -9,7 +10,6 @@ import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { useT } from "@/i18n";
 import { AttentionLedger } from "@/overview/AttentionLedger";
 import { OverviewRefreshButton, useOverviewRefresh } from "@/overview/OverviewPanels";
-import { useOverviewSession } from "@/overview/useOverviewPanels";
 import "../shell/surface.css";
 import "../overview/overview.css";
 

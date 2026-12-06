@@ -1,3 +1,15 @@
+import {
+  type GlanceDay,
+  TREND_DAYS,
+  countTrend,
+  dayCurrencies,
+  differenceOf,
+  glanceDay,
+  moneyTrend,
+  totalIn,
+} from "@/attention/glanceLogic";
+import { comparisonModel, sparkGeometry } from "@/attention/trendLogic";
+import type { PanelState } from "@/attention/usePanelQuery";
 /**
  * RT-993 the receipt row (DESIGN.md §12.2, §12.4, D-V7): the hero receipt and
  * three receipt cards for today so far, each against the previous business day
@@ -28,18 +40,6 @@ import { BusinessDate } from "@/sales/SaleParts";
 import { useId } from "react";
 import { Link } from "react-router";
 import { Delta, PanelError, PanelSkeleton, Unavailable } from "./PanelParts";
-import {
-  type GlanceDay,
-  TREND_DAYS,
-  countTrend,
-  dayCurrencies,
-  differenceOf,
-  glanceDay,
-  moneyTrend,
-  totalIn,
-} from "./glanceLogic";
-import { comparisonModel, sparkGeometry } from "./trendLogic";
-import type { PanelState } from "./usePanelQuery";
 
 type MoneyFacts = SalesKpis["receivedSales"];
 type Ready = Extract<GlanceDay, { state: "ready" }>;

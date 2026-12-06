@@ -1,3 +1,4 @@
+import type { RecentSalesPage, RecentSalesState } from "@/attention/useGlancePanels";
 /**
  * RT-970 recent sales: the newest five of the active store from the existing
  * sales list (`consoleListSales`), with the RT-956 ERPNext badges. The list
@@ -12,7 +13,6 @@ import { ErpChip, RecordedName, SaleNumber } from "@/sales/SaleParts";
 import { useId } from "react";
 import { Link } from "react-router";
 import { PanelError, PanelSkeleton } from "./PanelParts";
-import type { RecentSalesPage, RecentSalesState } from "./useGlancePanels";
 
 function Rows({
   page,
