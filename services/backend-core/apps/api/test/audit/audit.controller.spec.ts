@@ -95,6 +95,8 @@ class ScriptedTenantContextGuard implements CanActivate {
     storeId: null,
     isPlatformAdmin: false,
     source: "session",
+    // RT-1720: what TenantContextGuard resolves for an all-store member.
+    storeAccess: { kind: "all" },
   };
 
   canActivate(ctx: ExecutionContext): boolean {
@@ -170,6 +172,8 @@ beforeEach(() => {
     storeId: null,
     isPlatformAdmin: false,
     source: "session",
+    // RT-1720: what TenantContextGuard resolves for an all-store member.
+    storeAccess: { kind: "all" },
   };
   auditService.lastInput = null;
   auditService.toReturn = { items: [], next_cursor: null };
