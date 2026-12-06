@@ -3,7 +3,7 @@ import { useRateLimit } from "@/lib/useRateLimit";
 import { defaultRange } from "@/sales-core/dailyLogic";
 import { canReadSales } from "@/sales-core/saleLogic";
 import { useSaleScope } from "@/sales-core/useSales";
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
@@ -15,6 +15,7 @@ import { ByDay } from "../sales/ByDay";
 import { ByStore } from "../sales/ByStore";
 import { Receipts } from "../sales/Receipts";
 import { type SalesCopy, useSalesCopy } from "../sales/copy";
+import { isFetchingSales, useReadFreshness } from "../sales/useFreshness";
 import { timeLabel } from "../today/format";
 import { useMinutesSince } from "../useMinutesSince";
 import "../sales/sales.css";
@@ -99,9 +100,38 @@ function Banners({
   );
 }
 const STALE_AFTER_MIN = 10;
-const SALES_KEYS = new Set(["sales", "sales-summary", "sales-by-store"]);
 
-const isFetchingSales = (key: readonly unknown[]): boolean => SALES_KEYS.has(String(key[0]));
+/** The tab in the URL wins; with none, Receipts opens for one store and By day otherwise (D7). */
+function viewOf(urlView: string | undefined, single: boolean): View {
+  if ((VIEWS as readonly string[]).includes(urlView ?? "")) return urlView as View;
+  return single ? "receipts" : "day";
+}
+
+function NoAccess({ c }: Readonly<{ c: SalesCopy }>) {
+  return (
+    <>
+      <div className="d-wshead">
+        <h1>{c.title}</h1>
+      </div>
+      <section className="d-panel">
+        <div className="d-empty">
+          <h3>{c.noAccessTitle}</h3>
+          <p>{c.noAccessBody}</p>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** Nothing until a read has succeeded: a page that never loaded must not say when it was updated. */
+function UpdatedAt({
+  c,
+  readAt,
+  stale,
+}: Readonly<{ c: SalesCopy; readAt: number | null; stale: boolean }>) {
+  if (readAt === null) return null;
+  return <span className={stale ? "d-crit" : undefined}>{c.updated(timeLabel(readAt))}</span>;
+}
 
 export default function SalesPage(): React.JSX.Element {
   const shell = useCopy();
@@ -112,19 +142,9 @@ export default function SalesPage(): React.JSX.Element {
   const rate = useRateLimit();
   const { view: urlView } = useParams();
   const [clock, setClock] = useState(0);
-  const [readAt, setReadAt] = useState(() => Date.now());
-  const fetching = useIsFetching({ predicate: (q) => isFetchingSales(q.queryKey) }) > 0;
-  // "Updated" follows the last settled read, not the request: old figures stay up while a Refresh runs.
-  const [wasFetching, setWasFetching] = useState(false);
-  useEffect(() => {
-    if (fetching) setWasFetching(true);
-    else if (wasFetching) {
-      setWasFetching(false);
-      setReadAt(Date.now());
-    }
-  }, [fetching, wasFetching]);
-  const minutes = useMinutesSince(readAt);
-  const stale = minutes >= STALE_AFTER_MIN;
+  const { readAt, fetching } = useReadFreshness();
+  const minutes = useMinutesSince(readAt ?? Date.now());
+  const stale = readAt !== null && minutes >= STALE_AFTER_MIN;
   const stores = adapter.useStores();
   const today = useMemo(() => {
     const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -136,11 +156,7 @@ export default function SalesPage(): React.JSX.Element {
   const read = canReadSales(scope.role);
   const sys = canSeeSystemDetail(scope.role);
   const single = adapter.scope.storeId !== null;
-  const view: View = (VIEWS as readonly string[]).includes(urlView ?? "")
-    ? (urlView as View)
-    : single
-      ? "receipts"
-      : "day";
+  const view = viewOf(urlView, single);
   const refreshDisabled = fetching || rate.active;
   const scopeName = scopeLabel(adapter.scope, shell).name;
   const label = { day: c.tDay, stores: c.tStores, receipts: c.tReceipts }[view];
@@ -150,21 +166,7 @@ export default function SalesPage(): React.JSX.Element {
   }, [c.title, label, read, shell.noAccessTitle, shell.previewTitle]);
 
   if (!read) {
-    return (
-      <>
-        <div className="d-wshead">
-          <div>
-            <h1>{c.title}</h1>
-          </div>
-        </div>
-        <section className="d-panel">
-          <div className="d-empty">
-            <h3>{c.noAccessTitle}</h3>
-            <p>{c.noAccessBody}</p>
-          </div>
-        </section>
-      </>
-    );
+    return <NoAccess c={c} />;
   }
 
   const refresh = () => {
@@ -189,7 +191,7 @@ export default function SalesPage(): React.JSX.Element {
             <span className="d-scopenote">
               {shell.showing}: <bdi>{scopeName}</bdi>
             </span>
-            <span className={stale ? "d-crit" : undefined}>{c.updated(timeLabel(readAt))}</span>
+            <UpdatedAt c={c} readAt={readAt} stale={stale} />
           </div>
         </div>
         <div className="act">
@@ -230,6 +232,7 @@ export default function SalesPage(): React.JSX.Element {
                 scope={scope}
                 sys={sys}
                 stores={stores.rows}
+                storesReady={stores.state === "ready"}
                 today={today}
                 allowed={adapter.allowedPaths}
               />

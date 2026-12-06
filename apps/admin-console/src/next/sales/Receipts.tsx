@@ -29,6 +29,8 @@ interface Props {
   scope: SaleScope;
   sys: boolean;
   stores: readonly ScopeStoreRow[];
+  /** The store directory has loaded: only then can a `store` in the URL be judged unknown. */
+  storesReady: boolean;
   /** Today's business date to start on (the later of UTC and this device's day). */
   today: string;
   /** Allowed console destinations (existing navigation gates). */
@@ -121,6 +123,23 @@ function Select({
       </select>
     </label>
   );
+}
+
+/**
+ * The store the view reads: the shell's active store, else the one in the URL, but only when it is a
+ * store of this scope. A `store` that is not in the loaded directory (an old link, another scope) is
+ * ignored, so the view asks for a store instead of sending a read for one the caller may not have.
+ */
+export function shownStore(
+  active: string | null,
+  fromUrl: string | null,
+  stores: readonly ScopeStoreRow[],
+  storesReady: boolean,
+): string {
+  if (active) return active;
+  if (!fromUrl) return "";
+  if (storesReady && !stores.some((s) => s.id === fromUrl)) return "";
+  return fromUrl;
 }
 
 type SetParams = (patch: Record<string, string | null>, keepSel?: boolean) => void;
@@ -485,11 +504,12 @@ export function Receipts({
   scope,
   sys,
   stores,
+  storesReady,
   today,
   allowed,
 }: Readonly<Props>): React.JSX.Element {
   const [params, setParams] = useSearchParams();
-  const storeId = scope.activeStoreId ?? params.get("store") ?? "";
+  const storeId = shownStore(scope.activeStoreId, params.get("store"), stores, storesReady);
   const set: SetParams = (patch, keepSel = false) =>
     setParams(
       (prev) => {
@@ -533,7 +553,9 @@ export function Receipts({
         </div>
         {sel ? (
           <RecordPanel
+            key={sel}
             c={c}
+            storeId={storeId}
             scope={scope}
             sys={sys}
             saleRef={sel}

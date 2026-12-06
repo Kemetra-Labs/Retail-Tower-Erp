@@ -26,6 +26,8 @@ interface Props {
   scope: SaleScope;
   sys: boolean;
   saleRef: string;
+  /** The store the list on screen reads; a record of another store is not shown. */
+  storeId: string;
   allowed: ReadonlySet<string>;
   onClose: () => void;
 }
@@ -174,6 +176,9 @@ function Outcome({
     </output>
   );
 }
+
+/** A UUID is case-insensitive. */
+const sameStore = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 type Detail = NonNullable<ReturnType<typeof useSaleDetail>["detail"]>;
 type Repair = ReturnType<typeof usePostingRepair>;
@@ -346,6 +351,7 @@ export function RecordPanel({
   scope,
   sys,
   saleRef,
+  storeId,
   allowed,
   onClose,
 }: Readonly<Props>): React.JSX.Element {
@@ -383,7 +389,12 @@ export function RecordPanel({
             retry={read.retry}
           />
         ) : null}
-        {detail ? (
+        {detail && !sameStore(detail.summary.storeRef, storeId) ? (
+          // The record belongs to another store than the list on screen (the active store changed
+          // under an open record): show it as not found, never as this store's receipt.
+          <FailurePanel c={c} failure={{ kind: "not-found" }} retry={read.retry} />
+        ) : null}
+        {detail && sameStore(detail.summary.storeRef, storeId) ? (
           <DetailBody c={c} detail={detail} sys={sys} repair={repair} allowed={allowed} />
         ) : null}
       </div>
