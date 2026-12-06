@@ -284,7 +284,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   const countText =
     row.n === undefined
       ? c.noFigure
-      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.def.unit, row.plus ? 2 : row.n)}`;
+      : `${fmtInt(row.n)}${row.plus ? "+" : ""} ${c.unit(row.def.unit, row.plus ? 3 : row.n)}`;
   const tone = row.def.tier === "info" ? "info" : row.def.tier === "warn" ? "warn" : "crit";
 
   return (

@@ -414,6 +414,7 @@ test.describe("VNext Today: consistency and honest states (RT-1721 corrective)",
       .first()
       .click();
     await expect(page.getByRole("heading", { level: 2, name: c.latestReceipts })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: c.receiptCol })).toBeVisible();
     for (const head of await page.locator("th").allTextContents()) expect(head).not.toContain("()");
   });
 
@@ -430,6 +431,30 @@ test.describe("VNext Today: consistency and honest states (RT-1721 corrective)",
     const stores = page.locator("section[aria-labelledby=d-today-stores]");
     await expect(stores).toContainText(c.couldNot);
     await expect(stores.locator("tbody tr")).toHaveCount(0);
+  });
+
+  test("when every read fails no count reads 0+, it reads as unknown", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    for (const path of [
+      "sales-summary",
+      "shift-closes",
+      "catalog/unknown-items",
+      "inventory/low-stock",
+      "catalog/sale-sync-ops/quarantined-sales",
+      "open-shifts/summary",
+      "device-health",
+    ]) {
+      await page.route(`**/api/v1/${path}**`, (r) =>
+        r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+      );
+    }
+    await page.goto("/next");
+    await expect(page.getByText(c.couldNot).first()).toBeVisible();
+    await expect(page.locator("[data-ui=vnext]")).not.toContainText(/\b0\+/);
   });
 
   test("all clear needs every read to succeed and find nothing", async ({ page, appLocale }) => {
@@ -494,6 +519,9 @@ test.describe("VNext Today: consistency and honest states (RT-1721 corrective)",
     await page.goto("/next");
     await expect(page.getByText(c.allClear)).toBeVisible();
     await expect(page.getByText(c.couldNot)).toHaveCount(0);
+    // The page tells one story: every till is online and nothing is flagged as not sending.
+    await expect(page.getByText(c.notSending(1))).toHaveCount(0);
+    await expect(page.locator("section[aria-label]").first()).toContainText("3/3");
     // One failed read takes the all-clear away again, whatever the others found.
     await page.route("**/api/v1/catalog/unknown-items**", (r) =>
       r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),

@@ -40,7 +40,7 @@ function CountCell({ c, row }: Readonly<{ c: TodayCopy; row: QueueRow }>): React
         {fmtInt(row.n)}
         {row.plus ? "+" : ""}
       </b>
-      <small>{c.unit(row.def.unit, row.plus ? 2 : row.n)}</small>
+      <small>{c.unit(row.def.unit, row.plus ? 3 : row.n)}</small>
     </span>
   );
 }
@@ -140,6 +140,12 @@ function Row({
   );
 }
 
+/** Rows that read, "+" when one failed; nothing read at all is unknown (a dash), never "0+". */
+function chipText(c: TodayCopy, n: number, plus: boolean): string {
+  if (plus && n === 0) return c.noFigure;
+  return `${n}${plus ? "+" : ""}`;
+}
+
 function TierHead({
   c,
   tier,
@@ -151,10 +157,7 @@ function TierHead({
       <Ic name={tier === "crit" ? "stop" : tier === "warn" ? "alert" : "info"} size="sm" />
       <span>{c.tier[tier]}</span>
       <span aria-hidden="true">·</span>
-      <span className="d-num">
-        {n}
-        {plus ? "+" : ""}
-      </span>
+      <span className="d-num">{chipText(c, n, plus)}</span>
     </div>
   );
 }
@@ -184,11 +187,7 @@ function tierSummary(c: TodayCopy, model: QueueModel): React.ReactNode {
       {model.tiers.map((g) => (
         <span key={g.tier}>
           <Sev tier={g.tier} />
-          <span className="d-num">
-            {g.chip.n}
-            {g.chip.plus ? "+" : ""}
-          </span>{" "}
-          {c.tierSum[g.tier]}
+          <span className="d-num">{chipText(c, g.chip.n, g.chip.plus)}</span> {c.tierSum[g.tier]}
         </span>
       ))}
     </span>

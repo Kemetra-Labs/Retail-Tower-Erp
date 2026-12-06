@@ -1,7 +1,7 @@
 import { canOpenToday, openShiftsAllowed } from "@/attention/gates";
 import { todayCopyFor } from "@/next/today/copy";
 import { averageOf, percentOf, storeFigures, todayFromSummary } from "@/next/today/figures";
-import { shortRef } from "@/next/today/format";
+import { distinctRef, shortRef } from "@/next/today/format";
 import {
   type Ctx,
   FORCE_CLOSED_AUDIT_READ_ENABLED,
@@ -170,6 +170,64 @@ describe("labels that were blank or ambiguous (RT-1721 corrective)", () => {
     expect(a.slice(0, 8)).toBe(b.slice(0, 8));
     expect(shortRef(a)).not.toBe(shortRef(b));
     expect(shortRef("abc")).toBe("abc");
+  });
+  test("ids that even share their last characters are widened until they differ", () => {
+    const a = "0190f000-0000-7000-8000-00000abcdef1";
+    const b = "0190f000-0000-7000-8000-00001abcdef1";
+    expect(shortRef(a)).toBe(shortRef(b));
+    expect(distinctRef(a, [a, b])).not.toBe(distinctRef(b, [a, b]));
+    expect(distinctRef(a, [a])).toBe(shortRef(a));
+  });
+});
+
+describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
+  const ar = todayCopyFor("ar");
+  const en = todayCopyFor("en");
+  test("issue types: one, two, 3 to 10 and 11 or more", () => {
+    expect([1, 2, 3, 10, 11, 25].map((n) => ar.typesN(n, false))).toEqual([
+      "نوع واحد",
+      "نوعان",
+      "3 أنواع",
+      "10 أنواع",
+      "11 نوعاً",
+      "25 نوعاً",
+    ]);
+    expect(ar.typesN(5, true)).toBe("5+ أنواع");
+    expect(en.typesN(1, false)).toBe("1 type");
+    expect(en.typesN(2, false)).toBe("2 types");
+  });
+  test("units follow the number", () => {
+    expect([1, 2, 3, 11].map((n) => ar.unit("shifts", n))).toEqual([
+      "وردية",
+      "ورديتان",
+      "ورديات",
+      "وردية",
+    ]);
+    expect([1, 2, 3, 11].map((n) => ar.unit("stores", n))).toEqual([
+      "فرع",
+      "فرعان",
+      "فروع",
+      "فرعاً",
+    ]);
+    expect([1, 2].map((n) => en.unit("items", n))).toEqual(["item", "items"]);
+  });
+  test("minutes read correctly after 'since' and in English", () => {
+    expect(ar.staleBanner(1)).toContain("منذ دقيقة واحدة");
+    expect(ar.staleBanner(2)).toContain("منذ دقيقتين");
+    expect(ar.staleBanner(5)).toContain("منذ 5 دقائق");
+    expect(ar.staleBanner(15)).toContain("منذ 15 دقيقة");
+    expect(en.staleBanner(1)).toContain("1 minute ago");
+    expect(en.staleBanner(2)).toContain("2 minutes ago");
+    expect(en.staleWhy(1)).toContain("1 minute or more");
+    expect(ar.seen(150)).toBe("آخر اتصال منذ 3 دقائق");
+  });
+  test("tills that stop sending agree with the count", () => {
+    expect([1, 2, 3, 11].map((n) => ar.notSending(n))).toEqual([
+      "جهاز لا يرسل بيانات",
+      "جهازان لا يرسلان بيانات",
+      "3 أجهزة لا ترسل بيانات",
+      "11 جهازاً لا يرسل بيانات",
+    ]);
   });
 });
 

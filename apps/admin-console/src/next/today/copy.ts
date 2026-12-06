@@ -118,12 +118,30 @@ export interface TodayCopy {
   needsStoreRead: string;
 }
 
+/**
+ * Arabic number agreement: 1 and 2 take the noun alone (singular, dual), 3 to 10 take the plural,
+ * 11 and up take the singular again. Index 0..3 = one, two, few (3-10), many (11+).
+ */
+function arForm(n: number): 0 | 1 | 2 | 3 {
+  if (n === 1) return 0;
+  if (n === 2) return 1;
+  return n >= 3 && n <= 10 ? 2 : 3;
+}
+
+/** "after منذ" (genitive): دقيقة واحدة, دقيقتين, 3 دقائق, 11 دقيقة. */
+function arMinutes(m: number): string {
+  const f = arForm(m);
+  return f === 0 ? "دقيقة واحدة" : f === 1 ? "دقيقتين" : f === 2 ? `${m} دقائق` : `${m} دقيقة`;
+}
+
+const enMinutes = (m: number): string => `${m} ${m === 1 ? "minute" : "minutes"}`;
+
 const ar: TodayCopy = {
   title: "اليوم",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (t) => `آخر تحديث ${t}`,
-  staleBanner: (m) => `لا تتحدّث هذه الصفحة تلقائياً. آخر قراءة منذ ${m} دقيقة.`,
+  staleBanner: (m) => `لا تتحدّث هذه الصفحة تلقائياً. آخر قراءة منذ ${arMinutes(m)}.`,
   staleAsOf: (t) => `آخر تحديث ${t}`,
   rateLimited: "عدد الطلبات كبير. حاول التحديث بعد قليل. الأرقام المعروضة من آخر قراءة.",
   caveat:
@@ -142,7 +160,12 @@ const ar: TodayCopy = {
   posted: "مُرحَّل للحسابات",
   moreFigures: "المزيد من الأرقام",
   fewerFigures: "أرقام أقل",
-  notSending: (n) => (n === 1 ? "جهاز لا يرسل بيانات" : `${n} أجهزة لا ترسل بيانات`),
+  notSending: (n) => {
+    const f = arForm(n);
+    if (f === 0) return "جهاز لا يرسل بيانات";
+    if (f === 1) return "جهازان لا يرسلان بيانات";
+    return f === 2 ? `${n} أجهزة لا ترسل بيانات` : `${n} جهازاً لا يرسل بيانات`;
+  },
   erp: "ERPNext",
   erpState: { ok: "متصل", degraded: "متأخر", down: "منقطع", unknown: "غير معروف" },
   needs: "بانتظارك",
@@ -154,15 +177,15 @@ const ar: TodayCopy = {
   periodLabel: "الفترة",
   period: { "7d": "آخر 7 أيام", "30d": "آخر 30 يوماً" },
   unit: (u, n) => {
-    const one = n === 1;
-    const words: Record<Unit, [string, string]> = {
-      sales: ["مبيعة", "مبيعات"],
-      shifts: ["وردية", "ورديات"],
-      barcodes: ["باركود", "باركودات"],
-      stores: ["فرع", "فروع"],
-      items: ["صنف", "أصناف"],
+    // one, two, few (3-10), many (11+)
+    const words: Record<Unit, [string, string, string, string]> = {
+      sales: ["مبيعة", "مبيعتان", "مبيعات", "مبيعة"],
+      shifts: ["وردية", "ورديتان", "ورديات", "وردية"],
+      barcodes: ["باركود", "باركودان", "باركودات", "باركوداً"],
+      stores: ["فرع", "فرعان", "فروع", "فرعاً"],
+      items: ["صنف", "صنفان", "أصناف", "صنفاً"],
     };
-    return words[u][one ? 0 : 1];
+    return words[u][arForm(n ?? 0)];
   },
   couldNot: "تعذّر التحقق من هذا",
   requestId: "رقم الطلب",
@@ -172,7 +195,7 @@ const ar: TodayCopy = {
   allClearBody: "لا بنود عاجلة، ولا ما يحتاج قراراً، ولا ما يستدعي المتابعة في هذا النطاق.",
   nothingForRole: "لا شيء لعرضه هنا",
   nothingForRoleBody: "لا توجد بنود متاحة لدورك في هذه الصفحة.",
-  staleWhy: (m) => `لم يرسل الجهاز شيئاً منذ ${m} دقيقة أو أكثر والوردية ما زالت مفتوحة.`,
+  staleWhy: (m) => `لم يرسل الجهاز شيئاً منذ ${arMinutes(m)} أو أكثر والوردية ما زالت مفتوحة.`,
   source: {
     posting: {
       title: "مبيعات لم تُرحَّل للحسابات بعد",
@@ -256,8 +279,13 @@ const ar: TodayCopy = {
   none: "لا شيء",
   open: (n) => `${n} مفتوحة`,
   noneOpen: "لا شيء مفتوح",
-  typesN: (n, plus) =>
-    !plus && n === 1 ? "نوع واحد" : !plus && n === 2 ? "نوعان" : `${n}${plus ? "+" : ""} أنواع`,
+  typesN: (n, plus) => {
+    if (plus) return `${n}+ أنواع`;
+    const f = arForm(n);
+    if (f === 0) return "نوع واحد";
+    if (f === 1) return "نوعان";
+    return f === 2 ? `${n} أنواع` : `${n} نوعاً`;
+  },
   tillsCol: "أجهزة الكاشير المتصلة",
   tillsWord: "أجهزة",
   receiptsWord: "إيصال",
@@ -269,7 +297,7 @@ const ar: TodayCopy = {
   postingCol: "الترحيل",
   thisStoreTills: "أجهزة الفرع",
   till: (n) => `جهاز ${n}`,
-  seen: (s) => (s < 90 ? "آخر اتصال منذ لحظات" : `آخر اتصال منذ ${Math.round(s / 60)} دقيقة`),
+  seen: (s) => (s < 90 ? "آخر اتصال منذ لحظات" : `آخر اتصال منذ ${arMinutes(Math.round(s / 60))}`),
   liveness: {
     online: "متصل",
     stale: "يتأخر في الإرسال",
@@ -299,7 +327,7 @@ const en: TodayCopy = {
   refresh: "Refresh",
   refreshing: "Refreshing…",
   updated: (t) => `Updated ${t}`,
-  staleBanner: (m) => `Today does not refresh by itself. The last read was ${m} minutes ago.`,
+  staleBanner: (m) => `Today does not refresh by itself. The last read was ${enMinutes(m)} ago.`,
   staleAsOf: (t) => `Updated ${t}`,
   rateLimited:
     "Too many requests. Try refreshing in a moment. The figures shown are from the last read.",
@@ -348,7 +376,7 @@ const en: TodayCopy = {
   allClearBody: "Nothing urgent, nothing to decide and nothing to watch in this scope.",
   nothingForRole: "Nothing to show here",
   nothingForRoleBody: "No items are available to your role on this page.",
-  staleWhy: (m) => `Nothing sent for ${m} minutes or more; the shift is still open.`,
+  staleWhy: (m) => `Nothing sent for ${enMinutes(m)} or more; the shift is still open.`,
   source: {
     posting: {
       title: "Sales not posted to the books yet",
