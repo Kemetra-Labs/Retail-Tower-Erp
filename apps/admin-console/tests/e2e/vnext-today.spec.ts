@@ -313,10 +313,10 @@ test.describe("VNext Today: owner", () => {
         true,
       );
     }
-    await expect(page.locator(".d-today-col").first()).toHaveAttribute("inert", "");
+    await expect(page.locator(".d-stack").first()).toHaveAttribute("inert", "");
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
-    await expect(page.locator(".d-today-col").first()).not.toHaveAttribute("inert", "");
+    await expect(page.locator(".d-stack").first()).not.toHaveAttribute("inert", "");
   });
 
   test("the store list scopes the page: This store view has tills and receipts", async ({

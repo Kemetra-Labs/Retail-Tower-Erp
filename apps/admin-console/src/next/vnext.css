@@ -2638,3 +2638,128 @@ fieldset.d-filters {
     min-block-size: var(--d-size-touch);
   }
 }
+
+/* RT-1723 D6: figure band, line banner and stack classes shared by Today and Sales (moved from today.css, renamed; no visual change). */
+[data-ui="vnext"] .d-stack {
+  display: grid;
+  gap: var(--d-6);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-linebanner {
+  display: flex;
+  align-items: center;
+  gap: var(--d-3);
+  padding: 10px var(--d-4);
+  border-radius: var(--d-r-panel);
+  border: 1px solid var(--d-line-strong);
+  background: var(--d-sunk);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-linebanner--warn {
+  background: var(--d-warn-bg);
+  color: var(--d-warn);
+  border-color: currentColor;
+}
+[data-ui="vnext"] .d-linebanner .sp {
+  flex: 1;
+}
+[data-ui="vnext"] .d-linebanner .d-ic {
+  flex: none;
+}
+[data-ui="vnext"] .d-bigfig {
+  display: inline-block;
+  font: 600 var(--d-t-fig) / 1.1 var(--d-display);
+  padding-block-end: 8px;
+  border-block-end: 3px double var(--d-ink);
+  margin-block-start: 6px;
+}
+[data-ui="vnext"] .d-bigfig .d-cur {
+  font: 400 var(--d-t-md) var(--d-font);
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-leaders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--d-6);
+  align-content: start;
+}
+[data-ui="vnext"] .d-leaders > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--d-3);
+  padding-block: 10px;
+  border-block-end: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-leaders dt {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--d-2);
+  color: var(--d-ink-2);
+  font-size: var(--d-t-sm);
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-leaders dt::after {
+  content: "";
+  flex: 1;
+  min-inline-size: 12px;
+  border-block-end: 2px dotted var(--d-line-strong);
+  opacity: 0.7;
+  transform: translateY(-3px);
+}
+[data-ui="vnext"] .d-leaders dd {
+  margin: 0;
+  font: 600 var(--d-t-lg) var(--d-display);
+  text-align: end;
+}
+[data-ui="vnext"] .d-leaders small {
+  display: block;
+  font: 400 var(--d-t-xs) var(--d-font);
+  color: var(--d-ink-2);
+  text-align: end;
+}
+[data-ui="vnext"] .d-leaders small.bad {
+  color: var(--d-crit);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-leaders a {
+  color: inherit;
+}
+[data-ui="vnext"] .d-leaders a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+[data-ui="vnext"] .d-caveat {
+  margin: calc(var(--d-3) * -1) 0 0;
+  font-size: var(--d-t-xs);
+  color: var(--d-ink-2);
+  line-height: 1.5;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-leaders > div {
+    padding-block: 6px;
+  }
+  [data-ui="vnext"] .d-bigfig {
+    font-size: 32px;
+  }
+  [data-ui="vnext"] .d-leaders {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--d-4);
+  }
+  [data-ui="vnext"] .d-leaders > div {
+    display: grid;
+    gap: 2px;
+    padding-block: 8px;
+  }
+  [data-ui="vnext"] .d-leaders dt::after {
+    display: none;
+  }
+  [data-ui="vnext"] .d-leaders dd,
+  [data-ui="vnext"] .d-leaders small {
+    text-align: start;
+  }
+  [data-ui="vnext"] .d-linebanner {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}

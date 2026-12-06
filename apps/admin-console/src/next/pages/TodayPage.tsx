@@ -102,7 +102,7 @@ function StaleBanner({
   onRefresh: () => void;
 }>): React.JSX.Element {
   return (
-    <output className="d-today-banner d-today-banner--warn">
+    <output className="d-linebanner d-linebanner--warn">
       <Ic name="info" />
       <span>{c.staleBanner(minutes)}</span>
       <span className="sp" />
@@ -139,7 +139,7 @@ function Layout({
       {panel ? (
         <>
           <div className="d-today-split">
-            <div className="d-today-col">
+            <div className="d-stack">
               {queue}
               {single ? lower : null}
             </div>
@@ -149,11 +149,11 @@ function Layout({
         </>
       ) : (
         <div className="d-today-grid">
-          <div className="d-today-col">
+          <div className="d-stack">
             {queue}
             {single ? lower : null}
           </div>
-          <div className="d-today-col">{side}</div>
+          <div className="d-stack">{side}</div>
           {single ? null : <div className="d-today-wide">{lower}</div>}
         </div>
       )}
@@ -412,7 +412,7 @@ export default function TodayPage(): React.JSX.Element {
           openCount={openForScope?.count ?? null}
           openMore={openForScope?.more ?? false}
         />
-        <p className="d-today-caveat">{c.caveat}</p>
+        <p className="d-caveat">{c.caveat}</p>
         <Layout panel={panel} queue={queue} side={side} lower={lower} single={single} />
       </div>
     </>
