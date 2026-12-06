@@ -112,11 +112,25 @@ const SIGNAL_STATES: Record<string, NavSignals> = {
   "no signals": {},
   "tracked products, tracked selling off": { hasTrackedProducts: true, trackedSellingOn: false },
   "tracked products and tracked selling on": { hasTrackedProducts: true, trackedSellingOn: true },
+  // RT-1726 (RT-1725 C2): an undefined access signal is today's behaviour; "all" changes nothing.
+  "store access all": { storeAccess: "all" },
+  // RT-1726: the only change a store-limited member sees is the Audit link that always ended in 403.
+  "store access specific": { storeAccess: "specific" },
 };
 
 /** What `main` offered `role` under `signals`: the sidebar paths and the Ctrl K paths. */
-function expectedFor(role: Role, tracking: boolean): { sidebar: string[]; navigator: string[] } {
-  const reach = BASELINE.filter((d) => d.roles.includes(role) && (!d.needsTracking || tracking));
+function expectedFor(
+  role: Role,
+  tracking: boolean,
+  storeAccess?: "all" | "specific",
+): { sidebar: string[]; navigator: string[] } {
+  const reach = BASELINE.filter(
+    (d) =>
+      d.roles.includes(role) &&
+      (!d.needsTracking || tracking) &&
+      // RT-1720 answers /audit 403 to a store-limited member, so the link is not offered (narrowing only).
+      !(d.to === "/audit" && storeAccess === "specific"),
+  );
   return {
     sidebar: reach.filter((d) => d.sidebar).map((d) => d.to),
     navigator: reach.map((d) => d.to),
@@ -136,7 +150,7 @@ describe("RT-1708 phase 1: every pre-existing destination is still reachable, pe
     "%s, %s: the sidebar and Ctrl K offer what main offered",
     (role, _n, signals) => {
       const tracking = signals.hasTrackedProducts === true && signals.trackedSellingOn === true;
-      const want = expectedFor(role, tracking);
+      const want = expectedFor(role, tracking, signals.storeAccess);
       // Same URLs, same gates: the sets are equal, so nothing was dropped and nothing was added.
       expect(sorted(pathsOf(tenantNav(role, signals)))).toEqual(sorted(want.sidebar));
       expect(sorted(pathsOf(navigatorNav(role, signals)))).toEqual(sorted(want.navigator));
@@ -242,7 +256,10 @@ describe("RT-1708 phase 1: the area headings", () => {
 
 /* ---- Rendered: sidebar, compact drawer and the Ctrl K palette ------------------------------------- */
 
-function renderShell(role: Role, signals: { tracked?: boolean } = {}): void {
+function renderShell(
+  role: Role,
+  signals: { tracked?: boolean; access?: "all" | "specific" } = {},
+): void {
   trackingSummary.mockReturnValue(signals.tracked ? true : undefined);
   trackedSelling.mockReturnValue(
     signals.tracked ? { kind: "ok", setting: { enabled: true } } : undefined,
@@ -255,7 +272,13 @@ function renderShell(role: Role, signals: { tracked?: boolean } = {}): void {
       active_tenant: { id: "t1", name: "Northstar Retail" },
       active_store: null,
       active_role_code: role,
-      memberships: [{ tenant_id: "t1", tenant_name: "Northstar Retail", store_access_kind: "all" }],
+      memberships: [
+        {
+          tenant_id: "t1",
+          tenant_name: "Northstar Retail",
+          store_access_kind: signals.access ?? "all",
+        },
+      ],
     },
   });
   render(
@@ -280,6 +303,22 @@ beforeEach(() => {
   trackedSelling.mockReset();
 });
 afterEach(cleanup);
+
+describe("RT-1726: the legacy sidebar and the audit entry", () => {
+  test.each([
+    ["tenant_admin", "all", true],
+    ["tenant_admin", "specific", false],
+    ["owner", "all", true],
+  ] as const)("%s with %s store access: the Audit link is shown = %s", (role, access, shown) => {
+    renderShell(role, { tracked: true, access });
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    expect(hrefs(nav).includes("/audit")).toBe(shown);
+    // Nothing else changes: the rest of the sidebar is the baseline's.
+    expect(sorted(hrefs(nav).filter((h) => h !== "/audit"))).toEqual(
+      sorted(expectedFor(role, true).sidebar.filter((h) => h !== "/audit")),
+    );
+  });
+});
 
 describe("RT-1708 phase 1: rendered shell", () => {
   test("the tenant shell opts into the scoped chrome; the platform shell does not", () => {

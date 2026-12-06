@@ -241,6 +241,49 @@ describe("navigation and scope", () => {
     expect(clearActiveStore).not.toHaveBeenCalled();
   });
 
+  test("a store-limited member with no active store reads My stores · N, not All stores (RT-1726)", async () => {
+    mount(
+      ownerCtx({
+        memberships: [
+          {
+            ...membership("owner"),
+            store_access_kind: "specific",
+            accessible_store_ids: ["s1", "s2"],
+          },
+        ],
+      }),
+    );
+    const pill = await screen.findByRole("button", { name: /My stores/ });
+    expect(pill.textContent).toContain("My stores");
+    expect(pill.querySelector(".d-scope__n")?.textContent).toBe("· 2");
+    expect(screen.queryByRole("button", { name: /All stores/ })).toBeNull();
+    // The page line says the same thing as the pill (one label source).
+    expect(await screen.findByText(/Showing:/)).toBeDefined();
+    expect(document.body.textContent).not.toContain("Showing: All stores");
+    // Choosing "My stores" while already there is a no-op, as "All stores" always was.
+    fireEvent.click(pill);
+    const dialog = await screen.findByRole("dialog", { name: "Choose what you are looking at" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: /My stores — 2 stores/ }));
+    await waitFor(() => expect(clearActiveStore).not.toHaveBeenCalled());
+  });
+
+  test("a store-limited member with an active store is shown the store, not My stores", async () => {
+    mount(
+      ownerCtx({
+        active_store: { id: "s1", name: "Nasr City" },
+        memberships: [
+          {
+            ...membership("owner"),
+            store_access_kind: "specific",
+            accessible_store_ids: ["s1", "s2"],
+          },
+        ],
+      }),
+    );
+    const pill = await screen.findByRole("button", { name: /Nasr City/ });
+    expect(pill.querySelector(".d-scope__n")).toBeNull();
+  });
+
   test("a store list that cannot be loaded (network) is an error with a retry, not an empty list", async () => {
     listStoresImpl.mockRejectedValue(new Error("network"));
     mount(ownerCtx());

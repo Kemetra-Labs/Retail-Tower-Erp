@@ -64,6 +64,12 @@ export interface NavSignals {
   readonly trackedSellingOn?: boolean;
   /** RT-1468: a platform admin gets the way back to the platform directory. */
   readonly platformAdmin?: boolean;
+  /**
+   * RT-1726 (RT-1725 C2): the membership's store access (`storeAccessOf`). The audit log admits a
+   * tenant admin only with all-store access (RT-1720), so a store-limited one is not shown a link
+   * that always ends in 403. Undefined (unknown) keeps the entry, as before this signal existed.
+   */
+  readonly storeAccess?: "all" | "specific";
 }
 
 type Gate = (role: string | null | undefined, signals: NavSignals) => boolean;
@@ -298,7 +304,13 @@ const TENANT_NAV: readonly GatedGroup[] = [
         canRead: canReadDevices,
         navigatorOnly: true,
       },
-      { label: "shell.nav.audit", to: "/audit", icon: "audit", canRead: canSeeSystemDetail },
+      {
+        label: "shell.nav.audit",
+        to: "/audit",
+        icon: "audit",
+        // RT-1720: Backend-Core answers 403 to a store-limited tenant admin; narrowing only.
+        canRead: (role, signals) => canSeeSystemDetail(role) && signals.storeAccess !== "specific",
+      },
       // RT-1704: the books cutover (opening balances) is served for lab and synthetic tenants only
       // (RT-1702 allowlist), so the sidebar omits it; navigator-only so Ctrl K finds it. Owner /
       // tenant_admin only.

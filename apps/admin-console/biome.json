@@ -11,6 +11,7 @@
     "ignore": [
       "dist/**",
       "dist-e2e/**",
+      "dist-landing-e2e/**",
       ".github/**",
       "coverage/**",
       "playwright-report/**",

@@ -12,6 +12,7 @@ import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { ShellProvider, type ShellValue } from "./context";
 import { useShellPrefs } from "./prefs";
+import { allScopeLabel, scopeLabel } from "./scopeLabel";
 
 /** The workspace the URL names: /next is Today, /next/<id> is that workspace. */
 function currentWorkspaceId(pathname: string): string {
@@ -112,7 +113,8 @@ export function VNextShell({
   }, [toast]);
 
   function onScopeChanged(name: string | null, back: string | null, backName: string | null): void {
-    const nowName = name ?? c.allStores;
+    // "No active store" is "All stores", or "My stores" for a store-limited member (RT-1726).
+    const nowName = name ?? allScopeLabel(adapter.scope, c).name;
     setAnnounce(`${c.scopeNow}: ${nowName}`);
     setToast({ name: nowName, back, backName });
   }
@@ -127,7 +129,7 @@ export function VNextShell({
     if (pickBusy.current) return false;
     pickBusy.current = true;
     const back = adapter.scope.storeId;
-    const backName = adapter.scope.storeName;
+    const backName = adapter.scope.kind === "store" ? scopeLabel(adapter.scope, c).name : null;
     try {
       const changed = await adapter.changeScope(id);
       if (changed) onScopeChanged(name, back, backName);
@@ -144,7 +146,7 @@ export function VNextShell({
     setToast(null);
     try {
       if (await adapter.changeScope(to.back)) {
-        setAnnounce(`${c.scopeNow}: ${to.backName ?? c.allStores}`);
+        setAnnounce(`${c.scopeNow}: ${to.backName ?? allScopeLabel(adapter.scope, c).name}`);
       }
     } catch {
       onScopeFailed();

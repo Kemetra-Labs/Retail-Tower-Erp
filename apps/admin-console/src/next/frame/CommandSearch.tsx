@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useCopy } from "../copy";
 import { Ic } from "../icons";
@@ -11,12 +11,33 @@ import { useShell } from "./context";
  * this role can open, so a screen no VNext workspace has absorbed yet is never unreachable. It
  * navigates; it does not change scope or data. Shortcuts use the physical key (`e.code`), so they
  * work on an Arabic keyboard layout.
+ *
+ * RT-1726 (RT-1725 C1): the list has three groups, Quick actions, Workspaces, Screens (frozen d05
+ * layout), then the "Go to: search" row while typing. The quick actions are the four of the legacy
+ * Overview side column; each is offered only if it is among the destinations this role can already
+ * open, so the group adds no permission and no gate. A screen shown as a quick action is not
+ * repeated under Screens.
  */
+type Group = "quick" | "spaces" | "screens";
+
 interface Hit {
   key: string;
   label: string;
   to: string;
   kind: "workspace" | "screen" | "search";
+  group?: Group;
+}
+
+/** The legacy Overview quick actions (O8), in their legacy order. */
+const QUICK_ACTION_PATHS = [
+  "/sales-daily",
+  "/sales-needing-repair",
+  "/catalog/products",
+  "/operators",
+] as const;
+
+function groupHeading(g: Group, c: ReturnType<typeof useCopy>): string {
+  return g === "quick" ? c.cmdQuick : g === "spaces" ? c.cmdSpaces : c.cmdScreens;
 }
 
 export function CommandSearch({ onClose }: Readonly<{ onClose: () => void }>): React.JSX.Element {
@@ -29,19 +50,29 @@ export function CommandSearch({ onClose }: Readonly<{ onClose: () => void }>): R
   const onKey = useArrowNav(pop);
   const q = query.trim().toLowerCase();
   const hits = useMemo<Hit[]>(() => {
+    const quick: Hit[] = QUICK_ACTION_PATHS.flatMap((to) => {
+      const d = adapter.destinations.find((x) => x.to === to);
+      return d
+        ? [{ key: `q:${to}`, label: d.label, to, kind: "screen" as const, group: "quick" as const }]
+        : [];
+    });
     const spaces: Hit[] = workspaces.map((w) => ({
       key: `w:${w.id}`,
       label: c[w.label],
       to: workspacePath(w.id),
       kind: "workspace",
+      group: "spaces",
     }));
-    const screens: Hit[] = adapter.destinations.map((d) => ({
-      key: `s:${d.to}`,
-      label: d.label,
-      to: d.to,
-      kind: "screen",
-    }));
-    const out = [...spaces, ...screens]
+    const screens: Hit[] = adapter.destinations
+      .filter((d) => !quick.some((h) => h.to === d.to))
+      .map((d) => ({
+        key: `s:${d.to}`,
+        label: d.label,
+        to: d.to,
+        kind: "screen",
+        group: "screens",
+      }));
+    const out = [...quick, ...spaces, ...screens]
       .filter((h) => !q || h.label.toLowerCase().includes(q))
       .slice(0, 40);
     if (q) {
@@ -91,17 +122,22 @@ export function CommandSearch({ onClose }: Readonly<{ onClose: () => void }>): R
         </div>
         <div className="d-cmd__list">
           {hits.length === 0 ? <div className="d-pop__h">{c.searchEmpty}</div> : null}
-          {hits.map((h) => (
-            <button key={h.key} type="button" className="d-opt" onClick={() => go(h)}>
-              <Ic
-                name={h.kind === "workspace" ? "grid" : h.kind === "search" ? "search" : "arrow"}
-                flip={h.kind === "screen"}
-              />
-              <span className="nm">
-                <bdi>{h.label}</bdi>
-              </span>
-              <span />
-            </button>
+          {hits.map((h, i) => (
+            <Fragment key={h.key}>
+              {h.group && h.group !== hits[i - 1]?.group ? (
+                <div className="d-pop__h">{groupHeading(h.group, c)}</div>
+              ) : null}
+              <button type="button" className="d-opt" onClick={() => go(h)}>
+                <Ic
+                  name={h.kind === "workspace" ? "grid" : h.kind === "search" ? "search" : "arrow"}
+                  flip={h.kind === "screen"}
+                />
+                <span className="nm">
+                  <bdi>{h.label}</bdi>
+                </span>
+                <span />
+              </button>
+            </Fragment>
           ))}
         </div>
         <div className="d-pop__f">

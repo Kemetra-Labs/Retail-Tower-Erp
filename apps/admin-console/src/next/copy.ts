@@ -27,6 +27,9 @@ export interface Copy {
   searchPlaceholder: string;
   searchEmpty: string;
   searchGo: string;
+  cmdQuick: string;
+  cmdSpaces: string;
+  cmdScreens: string;
   searchHint: string;
   searchOpen: string;
   searchEsc: string;
@@ -147,6 +150,9 @@ const ar: Copy = {
   searchPlaceholder: "اكتب للبحث أو للانتقال",
   searchEmpty: "لا نتائج مطابقة",
   searchGo: "انتقال",
+  cmdQuick: "إجراءات سريعة",
+  cmdSpaces: "مساحات العمل",
+  cmdScreens: "الشاشات",
   searchHint: "تنقّل",
   searchOpen: "افتح",
   searchEsc: "أغلق",
@@ -268,6 +274,9 @@ const en: Copy = {
   searchPlaceholder: "Type to search or jump",
   searchEmpty: "No matches",
   searchGo: "Go to",
+  cmdQuick: "Quick actions",
+  cmdSpaces: "Workspaces",
+  cmdScreens: "Screens",
   searchHint: "navigate",
   searchOpen: "open",
   searchEsc: "close",

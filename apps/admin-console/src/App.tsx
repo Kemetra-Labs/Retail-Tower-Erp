@@ -4,6 +4,7 @@ import { DocumentLocale } from "@/i18n";
 import { createQueryClient } from "@/lib/query";
 import { RouteErrorFallback } from "@/observability/RouteErrorFallback";
 import { ShellRouteErrorFallback } from "@/observability/ShellRouteErrorFallback";
+import { LandingGate } from "@/shell/HomeRoute";
 import { Overview } from "@/shell/Overview";
 import { ProtectedArea } from "@/shell/ProtectedArea";
 import { RouteEffects } from "@/shell/RouteEffects";
@@ -110,7 +111,17 @@ const router = createBrowserRouter(
       <Route path="/" element={<ProtectedArea />}>
         {/* RT-958: a page error renders inside the shell (navigation and scope stay). */}
         <Route errorElement={<ShellRouteErrorFallback />}>
-          <Route index element={<Overview />} />
+          {/* RT-1726: "/" asks the landing resolver (empty LANDING_ROLES: it renders Overview for everyone). */}
+          <Route
+            index
+            element={
+              <LandingGate>
+                <Overview />
+              </LandingGate>
+            }
+          />
+          {/* RT-1726 C6: the classic Overview by address, the rollback and escape from /next. */}
+          <Route path="classic" element={<Overview />} />
           {rf2Routes}
           {rf4aRoutes}
           {rf5Routes}

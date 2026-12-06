@@ -39,8 +39,16 @@ export function ShellRouteErrorFallback(): React.JSX.Element {
           <button type="button" className="btn-primary" onClick={retry}>
             {t("common.tryAgain")}
           </button>
-          {location.pathname === "/" ? null : (
-            <Link to="/" className="btn-secondary">
+          {/* RT-1726: inside /next the way out is the classic Overview, so a failing /next page is not re-entered. */}
+          {location.pathname === "/" || location.pathname === "/classic" ? null : (
+            <Link
+              to={
+                location.pathname === "/next" || location.pathname.startsWith("/next/")
+                  ? "/classic"
+                  : "/"
+              }
+              className="btn-secondary"
+            >
               {t("app.routeError.toOverview")}
             </Link>
           )}

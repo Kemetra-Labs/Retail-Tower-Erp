@@ -6,6 +6,6 @@
 export { VNextShell } from "./frame/VNextShell";
 export { WorkspacePage } from "./pages/WorkspacePage";
 export { FoundationGallery } from "./pages/FoundationGallery";
-export type { ScopeStoreRow, ScopeStores, VNextAdapter } from "./types";
+export type { ScopeInfo, ScopeStoreRow, ScopeStores, VNextAdapter } from "./types";
 export { NEXT_BASE, WORKSPACES, workspacePath, workspaceVisible } from "./workspaces";
 export type { Workspace, WorkspaceId } from "./workspaces";

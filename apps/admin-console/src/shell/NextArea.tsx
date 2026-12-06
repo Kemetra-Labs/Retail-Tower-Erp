@@ -8,7 +8,8 @@
  *  - Off by default, owner-only (owner decisions 2026-12-05): the preview exists only in a build
  *    that enables it, and then renders only for an actual tenant owner (the membership role, never
  *    the platform-admin rendering rule). This is a rendering restriction, not authorization:
- *    Backend-Core still decides every request, and nothing here grants a role anything.
+ *    Backend-Core still decides every request, and nothing here grants a role anything. The rule
+ *    lives in `landing.ts` (`vnextAdmits`), the same predicate the landing of `/` uses (RT-1726).
  *  - One scope: the same `useScopeChange` (unsaved-work confirmation, then the server switch), the
  *    same store list and the same `scopeMenuStores` narrowing the legacy switcher uses.
  *  - Permissions are the existing ones: the destinations a role can open come from `tenantNav` /
@@ -16,7 +17,7 @@
  */
 import { RateLimitBanner } from "@/components/RateLimitBanner";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { isPlatformAdminRole, roleCodeOf } from "@/context/effectiveRole";
+import { isPlatformAdminRole, roleCodeOf, storeAccessOf } from "@/context/effectiveRole";
 import { roleKey, useT } from "@/i18n";
 import type { ScopeStores, VNextAdapter } from "@/next";
 import {
@@ -32,30 +33,11 @@ import { useMemo } from "react";
 import { Navigate } from "react-router";
 import { AccessLimitedBanner } from "./AccessLimitedBanner";
 import { type GateReady, ProtectedGate } from "./ProtectedGate";
+import { NEXT_DENIED_STATE, nextPreviewEnabled, vnextAdmits } from "./landing";
 import { lazyPage } from "./lazyPage";
 import { navigatorNav } from "./nav-model";
 import { scopeMenuStores } from "./scope-stores";
 import { useScopeChange } from "./useScopeChange";
-
-/** The only role that sees the VNext preview for now (owner decision 2026-12-05). */
-export const NEXT_PREVIEW_ROLE = "owner";
-
-/**
- * VNext preview switch (RT-1717, owner decision 2026-12-05): `/next` is OFF by default and exists
- * only in a build made with `VITE_VNEXT_PREVIEW=on`. Any other value, or none (every committed
- * config), leaves it off, and the build then behaves exactly as it did before VNext.
- */
-export const nextPreviewEnabled = (): boolean => import.meta.env.VITE_VNEXT_PREVIEW === "on";
-
-/**
- * Actual tenant owners only (owner decision 2026-12-05): the membership role the server reports
- * for the open organization. Platform-admin status alone grants nothing here, so the "a platform
- * admin counts as owner" rendering rule of `roleCodeOf` does not apply to this preview. A platform
- * admin who is truly an owner of the open organization is an owner like anyone else.
- */
-export function canSeeNextPreview(context: Parameters<typeof roleCodeOf>[0]): boolean {
-  return context?.active_role_code === NEXT_PREVIEW_ROLE;
-}
 
 /** The scope popover's store list: loads when the popover mounts, narrowed to the caller's grant. */
 function useStores(): ScopeStores {
@@ -72,6 +54,28 @@ function useStores(): ScopeStores {
 // The VNext module loads on demand (and only ever for the owner), so the legacy bundle path is untouched.
 const VNextShell = lazyPage(() => import("@/next"), "VNextShell");
 
+/**
+ * The scope the shell shows (RT-1726 C5). A store-limited member with no active store is not looking
+ * at "All stores": every read is narrowed to their grant, so the scope is "My stores", with the
+ * server's grant length as its count (Backend-Core lists only live stores in the grant, so the
+ * count never includes a deleted store). Computed here so `src/next` holds no access logic.
+ */
+export function scopeOf(
+  activeStore: { id?: string; name?: string } | null | undefined,
+  access: "all" | "specific" | undefined,
+  grant: readonly string[] | undefined,
+): VNextAdapter["scope"] {
+  const limited = access === "specific";
+  const storeId = activeStore?.id ?? null;
+  return {
+    storeId,
+    storeName: activeStore?.name ?? null,
+    kind: storeId ? "store" : limited ? "mine" : "tenant",
+    limited,
+    accessCount: limited && grant ? grant.length : null,
+  };
+}
+
 function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element {
   const t = useT();
   const { context, signOut } = ready;
@@ -87,6 +91,8 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
     hasTrackedProducts === true,
   );
   const platformAdmin = user?.is_platform_admin === true;
+  const membership = context.memberships?.find((m) => m.tenant_id === context.active_tenant?.id);
+  const storeAccess = storeAccessOf(context, membership);
   const trackedOn = trackedSellingOn(trackedSelling.data);
   const roleLabel = isPlatformAdminRole(context)
     ? t(roleKey("platform_admin"))
@@ -96,8 +102,13 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
 
   const groups = useMemo(
     () =>
-      navigatorNav(roleCode, { platformAdmin, hasTrackedProducts, trackedSellingOn: trackedOn }),
-    [roleCode, platformAdmin, hasTrackedProducts, trackedOn],
+      navigatorNav(roleCode, {
+        platformAdmin,
+        hasTrackedProducts,
+        trackedSellingOn: trackedOn,
+        storeAccess,
+      }),
+    [roleCode, platformAdmin, hasTrackedProducts, trackedOn, storeAccess],
   );
   const destinations = useMemo(
     () => groups.flatMap((g) => g.entries.map((e) => ({ label: t(e.label), to: e.to }))),
@@ -112,10 +123,7 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
     userInitial: Array.from(name.trim())[0]?.toUpperCase() ?? "",
     roleLabel,
     tenantName: context.active_tenant?.name ?? "",
-    scope: {
-      storeId: context.active_store?.id ?? null,
-      storeName: context.active_store?.name ?? null,
-    },
+    scope: scopeOf(context.active_store, storeAccess, membership?.accessible_store_ids),
     allowedPaths,
     destinations,
     useStores,
@@ -140,15 +148,16 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
 
 export function NextArea(): React.JSX.Element {
   // Switched off: /next does not exist for anyone, whatever their role.
-  if (!nextPreviewEnabled()) return <Navigate to="/" replace />;
+  if (!nextPreviewEnabled()) return <Navigate to="/" replace state={NEXT_DENIED_STATE} />;
   return (
     <ProtectedGate>
       {(ready) =>
-        canSeeNextPreview(ready.context) ? (
+        vnextAdmits(ready.context) ? (
           <NextFrame ready={ready} />
         ) : (
-          // Not the owner: /next does not exist for this person, as for any unknown address.
-          <Navigate to="/" replace />
+          // Not admitted: /next does not exist for this person, as for any unknown address. The
+          // state marks the hop so "/" never sends them straight back (RT-1726 I2).
+          <Navigate to="/" replace state={NEXT_DENIED_STATE} />
         )
       }
     </ProtectedGate>

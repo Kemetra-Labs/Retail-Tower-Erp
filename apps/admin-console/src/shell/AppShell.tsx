@@ -9,7 +9,7 @@ import { useActiveContextValue } from "@/context/ActiveContextProvider";
  * family attaches to. RT-270 (UX-09: no dead destinations): a destination is
  * listed only once it is built (`nav-model.ts`).
  */
-import { isPlatformAdminRole, roleCodeOf } from "@/context/effectiveRole";
+import { isPlatformAdminRole, roleCodeOf, storeAccessOf } from "@/context/effectiveRole";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import { roleKey, useT } from "@/i18n";
 import {
@@ -62,6 +62,11 @@ export function AppShell({ onSignOut, children }: Readonly<AppShellProps>): Reac
     platformAdmin: user?.is_platform_admin === true,
     hasTrackedProducts,
     trackedSellingOn: trackedSellingOn(trackedSelling.data),
+    // RT-1726: Audit is not offered to a store-limited tenant admin (RT-1720 answers it 403).
+    storeAccess: storeAccessOf(
+      context,
+      context?.memberships?.find((m) => m.tenant_id === context.active_tenant?.id),
+    ),
   };
   const groups = tenantNav(roleCode, signals);
   // The Ctrl K navigator lists the same groups plus the navigator-only

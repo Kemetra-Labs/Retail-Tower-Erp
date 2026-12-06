@@ -38,11 +38,23 @@ export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
     },
   ],
   // Boot the production preview so E2E proves the built SPA serves (A-12 smoke).
-  webServer: {
-    command:
-      "pnpm exec vite build --outDir dist-e2e --emptyOutDir && pnpm preview --outDir dist-e2e --port 4173",
-    url: "http://localhost:4173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  // RT-1726: a second, test-only build on :4174 lists `owner` in LANDING_ROLES (see
+  // vite.landing-test.config.ts) so the automatic landing is exercised in the real shell
+  // (tests/e2e/vnext-landing-active.spec.ts) while the shipped list stays empty.
+  webServer: [
+    {
+      command:
+        "pnpm exec vite build --outDir dist-e2e --emptyOutDir && pnpm preview --outDir dist-e2e --port 4173",
+      url: "http://localhost:4173",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command:
+        "pnpm exec vite build --config vite.landing-test.config.ts --outDir dist-landing-e2e --emptyOutDir && pnpm preview --outDir dist-landing-e2e --port 4174",
+      url: "http://localhost:4174",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });
