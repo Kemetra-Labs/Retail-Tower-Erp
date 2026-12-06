@@ -58,11 +58,13 @@ export function targetHref(id: SourceId, storeIds: readonly string[], variance: 
     case "unknown":
       return "/unknown-items";
     case "stockdiff":
-      return one ? `/stock-discrepancies/${one}` : "/stock-discrepancies";
+      return one ? `/next/stock/diff/${one}` : "/next/stock/diff";
     case "forced":
       return one ? `/shifts/force-closed?store=${one}` : "/shifts/force-closed";
     case "low":
-      return "/inventory";
+      return "/next/stock/low";
+    case "counts":
+      return "/next/stock/counts";
   }
 }
 

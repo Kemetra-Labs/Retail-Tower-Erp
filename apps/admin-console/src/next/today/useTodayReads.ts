@@ -19,6 +19,7 @@ import { useGlanceSummary, useRecentSales } from "@/attention/useGlancePanels";
 import {
   type OverviewSession,
   useOverviewSession,
+  useReadinessPanel,
   useStockPanel,
 } from "@/attention/useOverviewPanels";
 import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
@@ -40,6 +41,7 @@ import {
   type Reading,
   type Readings,
   type SourceId,
+  readinessAudience,
 } from "./queue";
 
 /** A panel state as a queue reading, through `map` for a ready answer. */
@@ -154,6 +156,8 @@ export function useTodayReads(): TodayReads {
   const devices = useDeviceHealth(session, canReadDevices(session.role));
   const recent = useRecentSales(session, nowMs);
   const erp = useErpChip(session);
+  // The readiness read is not made for a role the row is left out for (RT-1733, D4).
+  const counts = useReadinessPanel(session, readinessAudience(ctx));
 
   const readings: Readings = {
     posting: canSeeSystemDetail(session.role)
@@ -171,6 +175,8 @@ export function useTodayReads(): TodayReads {
     }),
     forced: readingOf(forced, foundMap),
     low: readingOf(low, foundMap),
+    // The panel is `hidden` while the switch is on, readiness is met or the read is refused.
+    counts: readingOf(counts, (n) => ({ count: n, storeIds: [] })),
   };
   const found: Partial<Record<SourceId, Found>> = {};
   if (quarantine.status === "ready") found.quarantine = quarantine.data;

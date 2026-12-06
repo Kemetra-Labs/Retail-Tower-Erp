@@ -39,9 +39,14 @@ export type SourceId =
   | "unknown"
   | "stockdiff"
   | "forced"
-  | "low";
+  | "low"
+  | "counts";
 export type Unit = "sales" | "shifts" | "barcodes" | "stores" | "items";
 type Period = "now" | "7d" | "30d";
+
+/** Backend-Core serves the count-activation readiness only to an all-store owner or tenant admin (RT-1730, D4). */
+export const readinessAudience = (c: Pick<Ctx, "role" | "access">): boolean =>
+  (c.role === "owner" || c.role === "tenant_admin") && c.access === "all";
 
 export interface Ctx {
   /** `roleCodeOf(context)`: a platform admin inside a tenant reads as owner. */
@@ -115,6 +120,17 @@ export const SOURCES: readonly SourceDef[] = [
     period: "now",
     canRead: (c) => canReadLowStock(c.role),
     canFix: anyRole,
+  },
+  // RT-1733 (RT-1724 6.3): count-activation blockers, "Worth a look". Only an all-store owner or
+  // tenant admin (a platform admin reads as owner with all stores) sees it; the row is left out for
+  // everyone else, while the switch is on, and once readiness is met.
+  {
+    id: "counts",
+    tier: "info",
+    unit: "items",
+    period: "now",
+    canRead: readinessAudience,
+    canFix: readinessAudience,
   },
 ];
 

@@ -1,0 +1,149 @@
+/* RT-1733 Stock workspace: workspace-local styles, every class prefixed d-stock-. Shared classes come
+   from the foundation and from vnext.css (figure band, tables, banners). */
+[data-ui="vnext"] .d-stock-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-stock-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-stock-sum {
+  display: grid;
+  gap: var(--d-4);
+  padding: var(--d-5);
+}
+[data-ui="vnext"] .d-stock-cav {
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-refused {
+  padding: var(--d-5);
+}
+/* A table wider than its box scrolls inside its own wrap (data-scrolls on the wrap, which also
+   pins the sticky header to the wrap), never the page. */
+[data-ui="vnext"] .d-stock-track {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 80px;
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--d-track);
+  overflow: hidden;
+}
+[data-ui="vnext"] .d-stock-track i {
+  display: block;
+  block-size: 100%;
+  background: var(--d-chart);
+  border-radius: 4px;
+}
+[data-ui="vnext"] .d-stock-track i.crit {
+  background: var(--d-crit-ink, var(--d-ink));
+}
+[data-ui="vnext"] .d-stock-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  padding: var(--d-4) var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-pad {
+  padding: var(--d-4) var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-link {
+  color: inherit;
+  text-decoration: none;
+}
+[data-ui="vnext"] .d-stock-link:hover {
+  text-decoration: underline;
+}
+[data-ui="vnext"] .d-stock-back,
+[data-ui="vnext"] .d-stock-request {
+  align-self: flex-start;
+}
+[data-ui="vnext"] .d-stock-request {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-stock-snap {
+  display: grid;
+  gap: var(--d-3);
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-stock-snap p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-meta dt {
+  font-size: var(--d-t-sm);
+  color: var(--d-ink-2, var(--d-ink));
+}
+[data-ui="vnext"] .d-stock-meta dd {
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  padding: 0 var(--d-5) var(--d-4);
+}
+[data-ui="vnext"] .d-stock-onoff,
+[data-ui="vnext"] .d-stock-ready,
+[data-ui="vnext"] .d-stock-setup {
+  padding: 0 var(--d-5) var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-stops {
+  display: grid;
+  gap: var(--d-3);
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-stock-stops h3,
+[data-ui="vnext"] .d-stock-stops h4,
+[data-ui="vnext"] .d-stock-stops p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-stops ul,
+[data-ui="vnext"] .d-stock-stores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-stock-stores {
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-stock-blocker {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--d-4);
+  padding: var(--d-3) 0;
+  border-block-start: 1px solid var(--d-line, currentColor);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-stock-blocker > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-stock-blocker {
+    flex-direction: column;
+  }
+}
