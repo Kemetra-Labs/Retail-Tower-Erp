@@ -30,9 +30,9 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 import type { SaleDetail } from "@/lib/sale-queries";
-import { postingRepairTiming } from "@/posting-repair/usePostingRepair";
+import { postingRepairTiming } from "@/sales-core/usePostingRepair";
+import { saleQueryKeys } from "@/sales-core/useSales";
 import { ErpFailureBanner } from "@/sales/ErpFailureBanner";
-import { saleQueryKeys } from "@/sales/useSales";
 
 /**
  * RT-1072 (RT-977 §7, §10 slice 2): the posting-failure banner and its repair.

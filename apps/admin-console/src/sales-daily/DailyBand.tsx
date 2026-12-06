@@ -11,9 +11,9 @@
  */
 import type { BandFact, BandFacts } from "@/components/ListHeaderBand";
 import { DateTime, useT } from "@/i18n";
+import type { ReportModel } from "@/sales-core/dailyLogic";
 import { BusinessDateRange } from "@/sales/SaleParts";
 import { Zones } from "./DailyCells";
-import type { ReportModel } from "./dailyLogic";
 
 /**
  * RT-1299 3a: the read time is shown in the report's stated zone: the store's, or

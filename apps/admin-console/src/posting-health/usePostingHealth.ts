@@ -7,8 +7,8 @@
  * Errors are typed by the RT-818 mapper, never raw.
  */
 import type { SalesSummaryQuery } from "@/lib/sales-summary-queries";
-import { type SalesDailyState, useSalesSummaryRead } from "@/sales-daily/useSalesDaily";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
+import { type SalesDailyState, useSalesSummaryRead } from "@/sales-core/useSalesDaily";
 
 /** The report read for a valid range; `null` reads nothing. */
 export function usePostingHealth(

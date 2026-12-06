@@ -17,7 +17,7 @@ import {
   rangeToSearch,
   reportModel,
   validateRange,
-} from "@/sales-daily/dailyLogic";
+} from "@/sales-core/dailyLogic";
 
 /**
  * RT-821 (VIZ-3) pure rules of the daily received-sales report: the range

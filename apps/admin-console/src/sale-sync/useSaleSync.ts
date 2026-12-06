@@ -26,7 +26,7 @@ import {
   consoleListNeedsRepair,
   consoleRepairSaleSync,
 } from "@/lib/sale-sync-ops-queries";
-import { type SaleScope, saleQueryKeys } from "@/sales/useSales";
+import { type SaleScope, saleQueryKeys } from "@/sales-core/useSales";
 import {
   type QueryClient,
   type UseQueryResult,

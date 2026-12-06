@@ -16,7 +16,7 @@ import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { ListState } from "@/components/ListState";
 import { DateTime, type T, useT } from "@/i18n";
 import type { NeedsRepairItem } from "@/lib/sale-sync-ops-queries";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import { Link, useSearchParams } from "react-router";
 import { QueueAsOf, QueueTable } from "./QueueTable";
 import { SyncOpsGate } from "./SyncOpsGate";

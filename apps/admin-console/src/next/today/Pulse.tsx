@@ -63,7 +63,7 @@ function Lead({
     return (
       <div>
         <div className="d-perf__lbl">{c.salesSoFar}</div>
-        <div className="d-today-big">
+        <div className="d-bigfig">
           <span className="d-num">{c.noFigure}</span>
         </div>
         {figures.state === "mixed" ? <div className="d-today-ref">{c.mixedDays}</div> : null}
@@ -75,7 +75,7 @@ function Lead({
       <div className="d-perf__lbl">{c.salesSoFar}</div>
       {figures.lines.map((line) => (
         <div key={line.code}>
-          <div className="d-today-big">
+          <div className="d-bigfig">
             <Money value={line.total} code={line.code} c={c} />
           </div>
           <RefLine c={c} locale={locale} line={line} date={figures.referenceDate} />
@@ -133,11 +133,7 @@ function Leaders({
   const ready = figures?.state === "ready" ? figures : null;
   const { oneCurrency, average } = averageIn(ready);
   return (
-    <dl
-      className="d-today-leaders"
-      data-more={expanded ? "" : undefined}
-      aria-label={c.figuresLabel}
-    >
+    <dl className="d-leaders" data-more={expanded ? "" : undefined} aria-label={c.figuresLabel}>
       <Leader
         label={c.receipts}
         value={

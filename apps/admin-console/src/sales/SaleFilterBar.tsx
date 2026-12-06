@@ -9,8 +9,6 @@
  */
 import { FilterBar, type FilterChip, FilterField, isolate, ltr } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
-import type { StoreInfo } from "@/shift-closes/useShiftCloses";
-import { useState } from "react";
 import {
   ERP_STATES,
   type FilterErrors,
@@ -21,8 +19,10 @@ import {
   emptyFilters,
   todayIn,
   validateFilters,
-} from "./saleFilters";
-import { erpStateKey, returnStateKey, syncStatusKey } from "./saleLogic";
+} from "@/sales-core/saleFilters";
+import { erpStateKey, returnStateKey, syncStatusKey } from "@/sales-core/saleLogic";
+import type { StoreInfo } from "@/shift-closes/useShiftCloses";
+import { useState } from "react";
 import "./sales.css";
 
 type FormErrors = FilterErrors & Partial<Record<"store" | "dates", MessageKey>>;

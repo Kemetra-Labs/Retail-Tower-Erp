@@ -14,8 +14,8 @@
  *  - the baseline is zero; time runs to the inline end, mirrored in RTL by
  *    position, never by flipping the SVG.
  */
-import { type Direction, niceMax } from "@/sales-daily/chartModel";
-import { type DayState, type ReportModel, addDays } from "@/sales-daily/dailyLogic";
+import { type Direction, niceMax } from "@/sales-core/chartModel";
+import { type DayState, type ReportModel, addDays } from "@/sales-core/dailyLogic";
 import { differenceOf, totalIn } from "./glanceLogic";
 
 /** The periods the segmented control offers, in business days. */

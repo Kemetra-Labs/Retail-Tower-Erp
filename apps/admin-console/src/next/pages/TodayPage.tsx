@@ -18,6 +18,7 @@ import { distinctRef, timeLabel } from "../today/format";
 import { type QueueModel, type QueueRow, SOURCES, type SourceId, buildQueue } from "../today/queue";
 import { tillStats } from "../today/tills";
 import { useTodayReads } from "../today/useTodayReads";
+import { useMinutesSince } from "../useMinutesSince";
 import "../today/today.css";
 
 /**
@@ -28,16 +29,6 @@ import "../today/today.css";
  */
 const STALE_AFTER_MIN = 10;
 const IDS = new Set<string>(SOURCES.map((s) => s.id));
-
-function useMinutesSince(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return Math.max(0, Math.floor((now - ms) / 60_000));
-}
 
 /**
  * When the figures on screen were last read successfully. A Refresh moves the request time at once,
@@ -102,7 +93,7 @@ function StaleBanner({
   onRefresh: () => void;
 }>): React.JSX.Element {
   return (
-    <output className="d-today-banner d-today-banner--warn">
+    <output className="d-linebanner d-linebanner--warn">
       <Ic name="info" />
       <span>{c.staleBanner(minutes)}</span>
       <span className="sp" />
@@ -139,7 +130,7 @@ function Layout({
       {panel ? (
         <>
           <div className="d-today-split">
-            <div className="d-today-col">
+            <div className="d-stack">
               {queue}
               {single ? lower : null}
             </div>
@@ -149,11 +140,11 @@ function Layout({
         </>
       ) : (
         <div className="d-today-grid">
-          <div className="d-today-col">
+          <div className="d-stack">
             {queue}
             {single ? lower : null}
           </div>
-          <div className="d-today-col">{side}</div>
+          <div className="d-stack">{side}</div>
           {single ? null : <div className="d-today-wide">{lower}</div>}
         </div>
       )}
@@ -412,7 +403,7 @@ export default function TodayPage(): React.JSX.Element {
           openCount={openForScope?.count ?? null}
           openMore={openForScope?.more ?? false}
         />
-        <p className="d-today-caveat">{c.caveat}</p>
+        <p className="d-caveat">{c.caveat}</p>
         <Layout panel={panel} queue={queue} side={side} lower={lower} single={single} />
       </div>
     </>

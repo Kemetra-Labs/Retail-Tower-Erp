@@ -15,34 +15,12 @@
  * nothing — never an "all clear" over a partial walk.
  */
 import { canSeeSystemDetail } from "@/context/effectiveRole";
-import { type MessageKey, useT } from "@/i18n";
+import { useT } from "@/i18n";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
+import { INSIGHT_TEXT, salesInsightOf } from "@/sales-core/salesInsight";
+import type { SaleListState } from "@/sales-core/useSales";
 import { useId } from "react";
 import { Link } from "react-router";
-import type { SaleListState } from "./useSales";
-
-type InsightKind = "failedPosting" | "needsRepair";
-
-const INSIGHT_TEXT = {
-  failedPosting: "sales.insight.failedPosting",
-  needsRepair: "sales.insight.needsRepair",
-} as const satisfies Record<InsightKind, MessageKey>;
-
-/**
- * What the loaded rows say needs attention, or null when nothing does. Only
- * the two states the insight names are read; a voided or returned row is not
- * attention on its own. A row that both failed to post and needs repair
- * counts in both, but only the failed-posting line shows (priority above).
- */
-export function salesInsightOf(
-  rows: readonly { syncStatus: string; erpPostingState: string }[],
-): { kind: InsightKind; count: number } | null {
-  const failed = rows.filter((s) => s.erpPostingState === "failed").length;
-  if (failed > 0) return { kind: "failedPosting", count: failed };
-  const repair = rows.filter((s) => s.syncStatus === "failed-needs-repair").length;
-  if (repair > 0) return { kind: "needsRepair", count: repair };
-  return null;
-}
 
 export function SalesInsight({
   list,

@@ -12,7 +12,7 @@
  */
 import { Banner, type BannerVariant } from "@/components/Banner";
 import { type T, useT } from "@/i18n";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import { WriteConfirm, type WriteDialogWords } from "./parts";
 import { type RepairOutcome, isFinishedRepair } from "./repairLogic";
 import { useRepair } from "./useQuarantine";

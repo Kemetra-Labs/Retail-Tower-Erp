@@ -11,7 +11,7 @@ import {
   spanDays,
   todayIn,
   validateFilters,
-} from "@/sales/saleFilters";
+} from "@/sales-core/saleFilters";
 import {
   canReadSales,
   erpStateKey,
@@ -22,7 +22,7 @@ import {
   shiftClosesHref,
   syncStatusKey,
   tenderMethodKey,
-} from "@/sales/saleLogic";
+} from "@/sales-core/saleLogic";
 import { describe, expect, test } from "vitest";
 import { CAIRO_STORE } from "./sale-fixtures";
 

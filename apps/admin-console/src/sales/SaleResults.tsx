@@ -16,9 +16,9 @@ import { DataTableSkeleton } from "@/components/DataTableSkeleton";
 import { LoadErrorBanner } from "@/components/LoadErrorBanner";
 import { DateTime, Money, type T, useT } from "@/i18n";
 import type { SaleItem } from "@/lib/sale-queries";
+import type { SaleError, SaleListState } from "@/sales-core/useSales";
 import { Notice, Pager, Unavailable } from "./SalePager";
 import { BusinessDate, DeviceName, RecordedName, SaleNumber, StatusChips } from "./SaleParts";
-import type { SaleError, SaleListState } from "./useSales";
 
 function saleColumns(
   t: T,

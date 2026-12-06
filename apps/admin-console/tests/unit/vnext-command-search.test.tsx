@@ -49,6 +49,7 @@ function adapterFor(role: string | null, locale: "en" | "ar" = "en"): VNextAdapt
     supportBar: null,
     banners: null,
     renderSurface: (s) => s,
+    salesAsk: null,
   };
 }
 

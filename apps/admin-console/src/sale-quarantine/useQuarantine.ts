@@ -23,7 +23,7 @@ import {
   pagedState,
   readState,
 } from "@/sale-sync/useSaleSync";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import {
   type QueryClient,
   useInfiniteQuery,

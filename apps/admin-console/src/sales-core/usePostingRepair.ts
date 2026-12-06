@@ -21,7 +21,7 @@ import {
  *   - The stored ERPNext reason is never sent anywhere: the body is `{}`.
  */
 import { newIdempotencyKey } from "@/lib/idempotency-key";
-import { type SaleScope, saleQueryKeys } from "@/sales/useSales";
+import { type SaleScope, saleQueryKeys } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {

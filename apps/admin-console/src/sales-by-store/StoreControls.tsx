@@ -11,7 +11,7 @@ import {
   type ReportParams,
   activePreset,
   presetRange,
-} from "./storeLogic";
+} from "@/sales-core/storeLogic";
 
 const PRESET_KEY = {
   last7: "salesByStore.preset.last7",

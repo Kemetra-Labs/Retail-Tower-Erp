@@ -52,6 +52,7 @@ function mount(scope: ScopeInfo) {
     supportBar: null,
     banners: null,
     renderSurface: (s) => s,
+    salesAsk: null,
   };
   const root = document.createElement("div");
   document.body.append(root);

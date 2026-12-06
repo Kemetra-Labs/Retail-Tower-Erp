@@ -1,4 +1,4 @@
-import type { DayRow, ReportModel } from "@/sales-daily/dailyLogic";
+import type { DayRow, ReportModel } from "@/sales-core/dailyLogic";
 
 /**
  * The posting-health verdict of one business day, from the day's served

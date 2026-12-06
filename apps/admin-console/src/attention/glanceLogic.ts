@@ -16,7 +16,7 @@
  */
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import type { SalesKpis } from "@/metrics/metricRegistry";
-import { addDays } from "@/sales-daily/dailyLogic";
+import { addDays } from "@/sales-core/dailyLogic";
 
 /** Business days of the trend's longest period, ending at today. */
 export const TREND_DAYS = 14;

@@ -17,8 +17,8 @@ import { DetailPanel, LedgerField, PanelBody } from "@/components/DetailPanel";
 import { ReceiptCard } from "@/components/ReceiptCard";
 import { DateTime, type MessageKey, Money, roleKey, useT } from "@/i18n";
 import type { SaleDetail, SaleLine, SaleReturn } from "@/lib/sale-queries";
+import { tenderMethodKey } from "@/sales-core/saleLogic";
 import { BusinessDate, ErpChip } from "./SaleParts";
-import { tenderMethodKey } from "./saleLogic";
 
 /**
  * A detail table in RT-826's inline-axis scroll region, named by its caption:

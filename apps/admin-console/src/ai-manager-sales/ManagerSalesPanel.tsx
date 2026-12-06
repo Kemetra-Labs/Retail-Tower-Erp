@@ -14,7 +14,7 @@
 import { BusyButton } from "@/components/BusyButton";
 import { FilterField as Field } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
-import { defaultRange } from "@/sales-daily/dailyLogic";
+import { defaultRange } from "@/sales-core/dailyLogic";
 import { useId, useRef, useState } from "react";
 import { OutcomeView } from "./OutcomeView";
 import {

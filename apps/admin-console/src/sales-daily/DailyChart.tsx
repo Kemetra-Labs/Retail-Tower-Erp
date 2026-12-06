@@ -13,7 +13,6 @@
  */
 import { DataTableScroll } from "@/components/DataTableScroll";
 import { DIRECTION, type Locale, type MessageKey, intlTag, useLocale, useT } from "@/i18n";
-import { useId, useState } from "react";
 import {
   BAR_WIDTH,
   type ChartBar,
@@ -21,8 +20,9 @@ import {
   type Direction,
   chartModel,
   currenciesOf,
-} from "./chartModel";
-import type { ReportModel } from "./dailyLogic";
+} from "@/sales-core/chartModel";
+import type { ReportModel } from "@/sales-core/dailyLogic";
+import { useId, useState } from "react";
 import { dayRowId, goToDayRow } from "./dayRowId";
 import "./daily-chart.css";
 

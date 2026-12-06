@@ -1,18 +1,11 @@
 /* RT-1719 Today workspace: workspace-local styles. Every class here is prefixed d-today- (the rule for
    future workspaces); shared classes (d-panel, d-sev, d-btn, d-table, d-insp, d-kv, d-note, d-pill, d-dot,
-   d-skel, d-empty, d-num, d-cur, d-muted, d-crit) come from the foundation and are not redefined. */
-
-/* ---- layout ---- */
+   d-skel, d-empty, d-num, d-cur, d-muted, d-crit) come from the foundation and are not redefined. */ /* ---- layout ---- */
 [data-ui="vnext"] .d-today-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
   gap: var(--d-6);
   align-items: start;
-}
-[data-ui="vnext"] .d-today-col {
-  display: grid;
-  gap: var(--d-6);
-  min-inline-size: 0;
 }
 [data-ui="vnext"] .d-today-wide {
   grid-column: 1 / -1;
@@ -26,55 +19,17 @@
   grid-template-columns: minmax(0, 1fr) 420px;
   gap: var(--d-6);
   align-items: start;
-}
-
-/* ---- banners (stale, rate-limited): one line, above the figures ---- */
-[data-ui="vnext"] .d-today-banner {
-  display: flex;
-  align-items: center;
-  gap: var(--d-3);
-  padding: 10px var(--d-4);
-  border-radius: var(--d-r-panel);
-  border: 1px solid var(--d-line-strong);
-  background: var(--d-sunk);
-  font-size: var(--d-t-sm);
-}
-[data-ui="vnext"] .d-today-banner--warn {
-  background: var(--d-warn-bg);
-  color: var(--d-warn);
-  border-color: currentColor;
-}
-[data-ui="vnext"] .d-today-banner .sp {
-  flex: 1;
-}
-[data-ui="vnext"] .d-today-banner .d-ic {
-  flex: none;
-}
-
-/* ---- header chips ---- */
+} /* ---- banners (stale, rate-limited): one line, above the figures ---- */ /* ---- header chips ---- */
 [data-ui="vnext"] .d-today-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-/* ---- pulse: the day in one band ---- */
+} /* ---- pulse: the day in one band ---- */
 [data-ui="vnext"] .d-today-pulse {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(0, 1.5fr);
   gap: var(--d-6);
   padding: var(--d-5);
-}
-[data-ui="vnext"] .d-today-big {
-  display: inline-block;
-  font: 600 var(--d-t-fig) / 1.1 var(--d-display);
-  padding-block-end: 8px;
-  border-block-end: 3px double var(--d-ink);
-  margin-block-start: 6px;
-}
-[data-ui="vnext"] .d-today-big .d-cur {
-  font: 400 var(--d-t-md) var(--d-font);
-  color: var(--d-ink-2);
 }
 [data-ui="vnext"] .d-today-ref {
   margin-block-start: var(--d-3);
@@ -97,63 +52,9 @@
   background: var(--d-chart);
   border-radius: 4px;
 }
-[data-ui="vnext"] .d-today-leaders {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--d-6);
-  align-content: start;
-}
-[data-ui="vnext"] .d-today-leaders > div {
-  display: flex;
-  align-items: baseline;
-  gap: var(--d-3);
-  padding-block: 10px;
-  border-block-end: 1px solid var(--d-line);
-}
-[data-ui="vnext"] .d-today-leaders dt {
-  flex: 1;
-  display: flex;
-  align-items: baseline;
-  gap: var(--d-2);
-  color: var(--d-ink-2);
-  font-size: var(--d-t-sm);
-  white-space: nowrap;
-}
-[data-ui="vnext"] .d-today-leaders dt::after {
-  content: "";
-  flex: 1;
-  min-inline-size: 12px;
-  border-block-end: 2px dotted var(--d-line-strong);
-  opacity: 0.7;
-  transform: translateY(-3px);
-}
-[data-ui="vnext"] .d-today-leaders dd {
-  margin: 0;
-  font: 600 var(--d-t-lg) var(--d-display);
-  text-align: end;
-}
-[data-ui="vnext"] .d-today-leaders small {
-  display: block;
-  font: 400 var(--d-t-xs) var(--d-font);
-  color: var(--d-ink-2);
-  text-align: end;
-}
-[data-ui="vnext"] .d-today-leaders small.bad {
-  color: var(--d-crit);
-  font-weight: 600;
-}
-[data-ui="vnext"] .d-today-leaders a {
-  color: inherit;
-}
 [data-ui="vnext"] .d-today-morebtn {
   display: none;
-}
-[data-ui="vnext"] .d-today-leaders a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* ---- the queue ---- */
+} /* ---- the queue ---- */
 [data-ui="vnext"] .d-today-tier {
   display: flex;
   align-items: center;
@@ -311,9 +212,7 @@
 }
 [data-ui="vnext"] .d-today-empty {
   padding: 0 var(--d-5) var(--d-5);
-}
-
-/* ---- trend: 14 completed days, today so far drawn open ---- */
+} /* ---- trend: 14 completed days, today so far drawn open ---- */
 [data-ui="vnext"] .d-today-trend {
   display: grid;
   grid-template-columns: repeat(14, 1fr);
@@ -392,9 +291,7 @@
   min-block-size: 32px;
   display: flex;
   align-items: center;
-}
-
-/* ---- posting split: one bar, four words ---- */
+} /* ---- posting split: one bar, four words ---- */
 [data-ui="vnext"] .d-today-split-bar {
   display: flex;
   block-size: 12px;
@@ -449,9 +346,7 @@
 [data-ui="vnext"] .d-today-posting dd {
   margin: 0;
   font-weight: 600;
-}
-
-/* ---- stores now: table on desktop, two-line list on phone ---- */
+} /* ---- stores now: table on desktop, two-line list on phone ---- */
 [data-ui="vnext"] .d-today-stores-list {
   display: none;
 }
@@ -485,9 +380,7 @@
 [data-ui="vnext"] .d-today-store .v {
   text-align: end;
   font-weight: 600;
-}
-
-/* ---- single-store view ---- */
+} /* ---- single-store view ---- */
 [data-ui="vnext"] .d-today-tills {
   display: grid;
 }
@@ -509,10 +402,7 @@
 [data-ui="vnext"] .d-today-till .m {
   font-size: var(--d-t-sm);
   color: var(--d-ink-2);
-}
-
-/* ---- responsive ---- */
-/* Last week's comparison gives way first: the Issue types column must never be clipped (RT-1721). */
+} /* ---- responsive ---- */ /* Last week's comparison gives way first: the Issue types column must never be clipped (RT-1721). */
 @media (max-width: 1380px) {
   [data-ui="vnext"] .d-today-xl {
     display: none;
@@ -599,11 +489,8 @@
   [data-ui="vnext"] .d-today-prog {
     margin-block-start: 6px;
   }
-  [data-ui="vnext"] .d-today-leaders > div {
-    padding-block: 6px;
-  }
   [data-ui="vnext"] .d-today-body,
-  [data-ui="vnext"] .d-today-col,
+  [data-ui="vnext"] .d-stack,
   [data-ui="vnext"] .d-today-grid {
     gap: var(--d-4);
   }
@@ -611,7 +498,7 @@
     padding: var(--d-3) var(--d-4);
     gap: var(--d-1);
   }
-  [data-ui="vnext"] .d-today-leaders:not([data-more]) .d-today-more {
+  [data-ui="vnext"] .d-leaders:not([data-more]) .d-today-more {
     display: none;
   }
   [data-ui="vnext"] .d-today-morebtn {
@@ -625,25 +512,6 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     text-decoration-color: var(--d-line-strong);
-  }
-  [data-ui="vnext"] .d-today-big {
-    font-size: 32px;
-  }
-  [data-ui="vnext"] .d-today-leaders {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--d-4);
-  }
-  [data-ui="vnext"] .d-today-leaders > div {
-    display: grid;
-    gap: 2px;
-    padding-block: 8px;
-  }
-  [data-ui="vnext"] .d-today-leaders dt::after {
-    display: none;
-  }
-  [data-ui="vnext"] .d-today-leaders dd,
-  [data-ui="vnext"] .d-today-leaders small {
-    text-align: start;
   }
   [data-ui="vnext"] .d-today-row {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -692,10 +560,6 @@
   [data-ui="vnext"] .d-today-split .d-insp {
     inline-size: 100vw;
   }
-  [data-ui="vnext"] .d-today-banner {
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
 }
 @media (forced-colors: active) {
   [data-ui="vnext"] .d-today-row[data-sel] {
@@ -708,9 +572,7 @@
 }
 [data-ui="vnext"] .d-today-bystore .d-h3 {
   margin: var(--d-2) 0 var(--d-1);
-}
-
-/* per-store issue-types footnote: visible, not a tooltip (touch has no hover) */
+} /* per-store issue-types footnote: visible, not a tooltip (touch has no hover) */
 [data-ui="vnext"] .d-today-foot {
   margin: 0;
   padding: 10px var(--d-5);
@@ -718,22 +580,12 @@
   font-size: var(--d-t-sm);
   color: var(--d-ink-2);
   line-height: 1.5;
-}
-
-/* summary toggles: 44px touch target */
+} /* summary toggles: 44px touch target */
 [data-ui="vnext"] .d-today-alt summary {
   display: flex;
   align-items: center;
   min-block-size: var(--d-size-touch);
-}
-
-/* RT-1721 additions to the approved prototype styles */
-[data-ui="vnext"] .d-today-caveat {
-  margin: calc(var(--d-3) * -1) 0 0;
-  font-size: var(--d-t-xs);
-  color: var(--d-ink-2);
-  line-height: 1.5;
-}
+} /* RT-1721 additions to the approved prototype styles */
 [data-ui="vnext"] .d-today-readerr {
   display: flex;
   align-items: center;

@@ -23,6 +23,7 @@ import {
   isSystemMetric,
   metricDefinition,
 } from "@/metrics/metricRegistry";
+import type { ReportModel } from "@/sales-core/dailyLogic";
 import { BusinessDate } from "@/sales/SaleParts";
 import { useId } from "react";
 import {
@@ -37,7 +38,6 @@ import {
 import { DailyChart } from "./DailyChart";
 import { DayPanel } from "./DayPanel";
 import { ExportButton } from "./ExportButton";
-import type { ReportModel } from "./dailyLogic";
 import { dayRowId } from "./dayRowId";
 
 interface TableSpec {

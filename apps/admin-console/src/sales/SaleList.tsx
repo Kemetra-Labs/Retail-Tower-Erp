@@ -2,6 +2,24 @@ import { type BandFacts, ListHeaderBand } from "@/components/ListHeaderBand";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, useT } from "@/i18n";
 import type { SaleItem, SaleListQuery } from "@/lib/sale-queries";
+import {
+  type FilterErrors,
+  type SaleFilters,
+  buildListQuery,
+  emptyFilters,
+  filtersFromSearch,
+  filtersToSearch,
+  isQueryReady,
+  todayIn,
+  validateFilters,
+} from "@/sales-core/saleFilters";
+import { canReadSales } from "@/sales-core/saleLogic";
+import {
+  type SaleListState,
+  type SaleScope,
+  useSaleList,
+  useSaleScope,
+} from "@/sales-core/useSales";
 import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
 /**
  * RT-587 — Sales search (spec 012 J1, read-only). One store's received sales
@@ -31,19 +49,6 @@ import { Unavailable } from "./SalePager";
 import { BusinessDateRange } from "./SaleParts";
 import { QueryPrompt, Results } from "./SaleResults";
 import { SalesInsight } from "./SalesInsight";
-import {
-  type FilterErrors,
-  type SaleFilters,
-  buildListQuery,
-  emptyFilters,
-  filtersFromSearch,
-  filtersToSearch,
-  isQueryReady,
-  todayIn,
-  validateFilters,
-} from "./saleFilters";
-import { canReadSales } from "./saleLogic";
-import { type SaleListState, type SaleScope, useSaleList, useSaleScope } from "./useSales";
 import "../shell/surface.css";
 import "./sales.css";
 

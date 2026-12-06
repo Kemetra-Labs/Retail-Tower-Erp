@@ -8,8 +8,8 @@ import { DataTableScroll, useCaptionId } from "@/components/DataTableScroll";
 import { DetailPanel } from "@/components/DetailPanel";
 import { Money, useT } from "@/i18n";
 import type { SalesByStore } from "@/lib/sales-by-store-queries";
+import type { ReportModel } from "@/sales-core/storeLogic";
 import { DeltaPill, FactsLines } from "./StoreCells";
-import type { ReportModel } from "./storeLogic";
 
 function Dash(): React.JSX.Element {
   const t = useT();

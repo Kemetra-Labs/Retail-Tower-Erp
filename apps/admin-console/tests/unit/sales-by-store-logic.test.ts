@@ -13,7 +13,7 @@ import {
   reportModel,
   selectedRow,
   totalOf,
-} from "@/sales-by-store/storeLogic";
+} from "@/sales-core/storeLogic";
 import { describe, expect, test } from "vitest";
 import {
   MAADI,

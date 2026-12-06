@@ -15,6 +15,7 @@
  *  - Permissions are the existing ones: the destinations a role can open come from `tenantNav` /
  *    `navigatorNav`; VNext offers a workspace only when one of the screens it replaces is openable.
  */
+import { ManagerSalesMount } from "@/ai-manager-sales/ManagerSalesMount";
 import { RateLimitBanner } from "@/components/RateLimitBanner";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { isPlatformAdminRole, roleCodeOf, storeAccessOf } from "@/context/effectiveRole";
@@ -137,6 +138,7 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
         <AccessLimitedBanner />
       </>
     ),
+    salesAsk: <ManagerSalesMount />,
     renderSurface: (surface) => (
       <SupportSessionBoundary controller={supportSession}>{surface}</SupportSessionBoundary>
     ),
