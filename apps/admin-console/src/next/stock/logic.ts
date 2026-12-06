@@ -115,9 +115,16 @@ export function groupBlockers(unmet: readonly CountSessionsReadinessBoundary[]):
   return groups.sort((a, b) => Number(b.storeId === null) - Number(a.storeId === null));
 }
 
+/** A deeper page opens from its nav entry: a device page from Devices, the mappings from ERP connection. */
+function rootOf(to: string): string {
+  if (to.startsWith("/devices/")) return "/devices";
+  if (to.startsWith("/erp-connection/")) return "/erp-connection";
+  return to.split("?")[0] ?? to;
+}
+
 /** The destination a link may use only when the existing nav model offers it to this person. */
 export function allowedLink(to: string | undefined, allowed: ReadonlySet<string>): string | null {
   if (!to) return null;
-  const root = to.startsWith("/devices/") ? "/devices" : to.split("?")[0];
+  const root = rootOf(to);
   return allowed.has(root ?? "") || allowed.has(to) ? to : null;
 }

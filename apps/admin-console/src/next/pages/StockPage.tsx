@@ -1,7 +1,6 @@
 import { canReadLowStock } from "@/attention/lowStockLogic";
 import { useOverviewSession } from "@/attention/useOverviewPanels";
-import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { canSeeSystemDetail, storeAccessOf } from "@/context/effectiveRole";
+import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type Locale, useLocale } from "@/i18n";
 import { isStoreId } from "@/stock-core/stockDiscrepancyLogic";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,6 +18,7 @@ import { type CountsAudience, countsAudience } from "../stock/logic";
 import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
 import { timeLabel } from "../today/format";
 import type { ScopeStores } from "../types";
+import { useStoreAccess } from "../useStoreAccess";
 import { ClassicLinks, RefreshAction, StaleBanners, useRefreshState } from "../workspace";
 import "../stock/stock.css";
 
@@ -153,9 +153,7 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
 
 function useAccess() {
   const role = useOverviewSession().role;
-  const { context } = useActiveContextValue();
-  const membership = context?.memberships?.find((m) => m.tenant_id === context.active_tenant?.id);
-  const audience = countsAudience(role, storeAccessOf(context, membership));
+  const audience = countsAudience(role, useStoreAccess());
   const access: Access = {
     low: canReadLowStock(role),
     diff: canSeeSystemDetail(role),

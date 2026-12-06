@@ -29,11 +29,10 @@ import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
  * change and Refresh only, never on a timer (NG-7). Each source answers in its own state, so a
  * failed read never takes the page down and never reads as zero.
  */
-import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { storeAccessOf } from "@/context/effectiveRole";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useStoreAccess } from "../useStoreAccess";
 import { type StoreFigures, type TodayFigures, storeFigures, todayFromSummary } from "./figures";
 import {
   type Ctx,
@@ -131,9 +130,7 @@ export interface TodayReads {
 export function useTodayReads(): TodayReads {
   const qc = useQueryClient();
   const session = useOverviewSession();
-  const { context } = useActiveContextValue();
-  const membership = context?.memberships?.find((m) => m.tenant_id === context.active_tenant?.id);
-  const access = storeAccessOf(context, membership);
+  const access = useStoreAccess();
   const ctx = useMemo<Ctx>(() => ({ role: session.role, access }), [session.role, access]);
 
   const [clock, setClock] = useState(() => ({ value: Date.now(), tick: 0 }));

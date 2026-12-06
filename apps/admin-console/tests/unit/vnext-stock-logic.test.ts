@@ -143,6 +143,10 @@ describe("grouping and link gating", () => {
     expect(allowedLink(`/devices/${DEVICE}`, new Set())).toBeNull();
     expect(allowedLink("/erp-connection", new Set(["/erp-connection"]))).toBe("/erp-connection");
     expect(allowedLink("/erp-connection/mappings", new Set())).toBeNull();
+    // The mappings page is a child of the one ERP nav entry, so that entry offers it.
+    expect(allowedLink("/erp-connection/mappings", new Set(["/erp-connection"]))).toBe(
+      "/erp-connection/mappings",
+    );
     expect(allowedLink(undefined, new Set(["/x"]))).toBeNull();
   });
 });
