@@ -179,6 +179,15 @@ function ByStore({
   return (
     <Panel id="d-stock-bystore-h" title={c.countsByStore} aside={c.countsByStoreNote}>
       {stores.state === "loading" ? <p className="d-muted d-stock-pad">{c.loadingLabel}</p> : null}
+      {stores.state === "error" ? (
+        <div className="d-today-readerr d-stock-pad" role="alert">
+          <Ic name="alert" size="sm" />
+          <span>{c.couldNot}.</span>
+          <button type="button" className="d-btn d-btn--sm" onClick={stores.retry}>
+            {c.retry}
+          </button>
+        </div>
+      ) : null}
       {stores.state === "ready" && rows.length === 0 ? (
         <p className="d-muted d-stock-pad">{c.noStoresInScope}</p>
       ) : null}

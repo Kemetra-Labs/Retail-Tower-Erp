@@ -84,6 +84,7 @@ export interface StockCopy {
   noStoresTitle: string;
   noStoresBody: string;
   loadMore: string;
+  loadMoreItems: string;
   loadingMore: string;
   openStore: string;
   back: string;
@@ -215,6 +216,7 @@ const en: StockCopy = {
   noStoresTitle: "No store is listed",
   noStoresBody: "No store in your scope has reported stock to compare yet.",
   loadMore: "Load more stores",
+  loadMoreItems: "Load more items",
   loadingMore: "Loading…",
   openStore: "Open the store",
   back: "Back to Differences",
@@ -370,6 +372,7 @@ const ar: StockCopy = {
   noStoresTitle: "لا يوجد فرع في القائمة",
   noStoresBody: "لم يُبلغ أي فرع في نطاقك عن مخزون للمقارنة بعد.",
   loadMore: "عرض مزيد من الفروع",
+  loadMoreItems: "عرض مزيد من الأصناف",
   loadingMore: "جارٍ التحميل…",
   openStore: "افتح الفرع",
   back: "العودة إلى الفروق",

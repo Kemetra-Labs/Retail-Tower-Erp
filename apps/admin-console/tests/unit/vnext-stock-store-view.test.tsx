@@ -135,6 +135,31 @@ describe("a store's differences", () => {
     fireEvent.click(button);
     expect(trigger).not.toHaveBeenCalled();
   });
+  test("an unmapped item stays named by its ERP item at every width", async () => {
+    itemsRead.mockResolvedValue(
+      page(snap(), [
+        {
+          ...item,
+          mappingStatus: "unmapped",
+          tenantProduct: null,
+          erpnextItemRef: { name: "ITEM-UNMAPPED" },
+        },
+      ]),
+    );
+    mount();
+    expect(await screen.findByText("Not linked to a product")).toBeTruthy();
+    // the product cell carries it besides the ERP column that a phone hides
+    expect(screen.getAllByText("ITEM-UNMAPPED").length).toBeGreaterThanOrEqual(2);
+  });
+  test("more items load with an items label, not the stores one", async () => {
+    itemsRead.mockResolvedValue({
+      status: 200,
+      data: { storeId: STORE, snapshot: snap(), items: [item], nextCursor: "c2" },
+    });
+    mount();
+    expect(await screen.findByRole("button", { name: "Load more items" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Load more stores" })).toBeNull();
+  });
   test("a snapshot with no items says so", async () => {
     itemsRead.mockResolvedValue(page(snap()));
     mount();

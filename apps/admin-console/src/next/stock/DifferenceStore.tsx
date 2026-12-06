@@ -17,6 +17,7 @@ import {
   useStoreNegativeOnHand,
 } from "@/stock-core/useStockDiscrepancies";
 import { Link } from "react-router";
+import { ScrollRegion } from "../table";
 import { useTodayCopy } from "../today/copy";
 import { dateTimeLabel, fmtInt } from "../today/format";
 import { Panel, ReadError } from "../today/parts";
@@ -131,6 +132,7 @@ function StoreFailure({
 type StoreData = ReturnType<typeof useStoreNegativeOnHand>;
 
 function Pager({ c, data }: Readonly<{ c: StockCopy; data: StoreData }>) {
+  if (!data.inlineError && !data.hasMore) return null;
   return (
     <div className="d-stock-foot">
       {data.inlineError ? (
@@ -145,7 +147,7 @@ function Pager({ c, data }: Readonly<{ c: StockCopy; data: StoreData }>) {
           aria-disabled={data.isFetchingNextPage}
           onClick={() => !data.isFetchingNextPage && data.loadMore()}
         >
-          {data.isFetchingNextPage ? c.loadingMore : c.loadMore}
+          {data.isFetchingNextPage ? c.loadingMore : c.loadMoreItems}
         </button>
       ) : null}
     </div>
@@ -160,7 +162,13 @@ function ItemRow({ item }: Readonly<{ item: NegativeOnHandItem }>) {
         {item.tenantProduct && item.mappingStatus === "mapped" ? (
           <bdi>{item.tenantProduct.name}</bdi>
         ) : (
-          <Pill kind="warn">{c.notMapped}</Pill>
+          <>
+            <Pill kind="warn">{c.notMapped}</Pill>{" "}
+            {/* Without a mapping the ERP item is the only name, and the ERP column hides on a phone. */}
+            <bdi dir="ltr" className="d-mono">
+              {item.erpnextItemRef.name}
+            </bdi>
+          </>
         )}
       </td>
       <td className="d-hide-sm">
@@ -192,7 +200,7 @@ function Items({ c, data }: Readonly<{ c: StockCopy; data: StoreData }>) {
           <h3>{c.noNegativeItems}</h3>
         </div>
       ) : (
-        <div className="d-tablewrap d-stock-tablewrap" data-scrolls="">
+        <ScrollRegion caption={c.itemsTitle}>
           <table className="d-table">
             <caption className="d-sr">{c.itemsTitle}</caption>
             <thead>
@@ -213,7 +221,7 @@ function Items({ c, data }: Readonly<{ c: StockCopy; data: StoreData }>) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
       <Pager c={c} data={data} />
     </Panel>
@@ -289,7 +297,7 @@ export function DifferenceStore({
       ) : null}
       {data.snapshotChanged ? <Note>{c.snapshotChanged}</Note> : null}
       <SnapshotPanel c={c} snapshot={snapshot} locale={locale} />
-      {known || data.items.length > 0 ? <Items c={c} data={data} /> : null}
+      {known || data.items.length > 0 ? <Items c={c} data={data} /> : <Pager c={c} data={data} />}
     </>
   );
 }

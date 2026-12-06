@@ -8,6 +8,7 @@ import {
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import type { LowStockList } from "@/lib/low-stock-queries";
 import { Link } from "react-router";
+import { ScrollRegion } from "../table";
 import { fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
 import { Pill } from "../ui";
@@ -53,7 +54,7 @@ function Band({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): Reac
 
 function Rows({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): React.JSX.Element {
   return (
-    <div className="d-tablewrap d-stock-tablewrap" data-scrolls="">
+    <ScrollRegion caption={c.tLow}>
       <table className="d-table">
         <caption className="d-sr">{c.tLow}</caption>
         <thead>
@@ -111,7 +112,7 @@ function Rows({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): Reac
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
-import { scopeLabel } from "../frame/scopeLabel";
+import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
 import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
 import { Differences } from "../stock/Differences";
@@ -199,7 +199,8 @@ export default function StockPage(): React.JSX.Element {
       <Heading c={c}>
         <div className="sub">
           <span className="d-scopenote">
-            {shell.showing}: <bdi>{scopeLabel(adapter.scope, shell).name}</bdi>
+            {shell.showing}:{" "}
+            <bdi>{(view === "diff" ? allScopeLabel : scopeLabel)(adapter.scope, shell).name}</bdi>
           </span>
           {readAt === null ? null : (
             <span className={stale ? "d-crit" : undefined}>{c.updated(timeLabel(readAt))}</span>

@@ -11,6 +11,7 @@ import {
 } from "@/stock-core/useStockDiscrepancies";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { ScrollRegion } from "../table";
 import { useTodayCopy } from "../today/copy";
 import { dateTimeLabel, fmtInt } from "../today/format";
 import { Panel, ReadError } from "../today/parts";
@@ -92,7 +93,7 @@ export function Differences({
             <p>{c.noStoresBody}</p>
           </div>
         ) : (
-          <div className="d-tablewrap d-stock-tablewrap" data-scrolls="">
+          <ScrollRegion caption={c.tDiff}>
             <table className="d-table">
               <caption className="d-sr">{c.tDiff}</caption>
               <thead>
@@ -149,7 +150,7 @@ export function Differences({
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
         <div className="d-stock-foot">
           {data.inlineError ? (

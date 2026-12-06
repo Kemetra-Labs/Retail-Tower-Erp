@@ -146,12 +146,36 @@ function useScrolls(): [(el: HTMLDivElement | null) => void, boolean] {
     if (!el) return;
     const measure = (): void => setScrolls(el.scrollWidth > el.clientWidth);
     measure();
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
   }, [el]);
   return [setEl, scrolls];
+}
+
+/**
+ * The wrap of a table that is not a DataTable (a workspace's own columns): the same measured keyboard
+ * stop, named by `caption`, only while the table really scrolls sideways.
+ */
+export function ScrollRegion({
+  caption,
+  children,
+}: Readonly<{ caption: string; children: ReactNode }>): React.JSX.Element {
+  const [wrap, scrolls] = useScrolls();
+  return (
+    <div
+      ref={wrap}
+      className="d-tablewrap"
+      data-scrolls={scrolls ? "" : undefined}
+      role={scrolls ? "region" : undefined}
+      aria-label={scrolls ? caption : undefined}
+      tabIndex={scrolls ? 0 : undefined}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function DataTable<R>({

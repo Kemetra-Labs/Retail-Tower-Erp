@@ -315,6 +315,26 @@ describe("Counts (D4 revised)", () => {
       "/inventory/stores/11111111-1111-4111-8111-111111111111/counts",
     );
   });
+  test("a warehouse blocker links to the mappings through the one ERP nav entry", async () => {
+    countsRead.mockResolvedValue(
+      setting({
+        unmetReadiness: [
+          {
+            code: "store_warehouse_unmapped",
+            storeId: "11111111-1111-4111-8111-111111111111",
+            message: "RAW SERVER ENGLISH",
+          },
+        ],
+      }),
+    );
+    mount("/next/stock/counts");
+    const link = await screen.findByRole("link", { name: /warehouse mappings/i });
+    expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
+    cleanup();
+    mount("/next/stock/counts", ["/inventory"]);
+    await screen.findByText(/stops Count Sessions/);
+    expect(screen.queryByRole("link", { name: /warehouse mappings/i })).toBeNull();
+  });
   test("readiness met while off says so, with no list", async () => {
     countsRead.mockResolvedValue(setting({ readinessMet: true, unmetReadiness: [] }));
     mount("/next/stock/counts");

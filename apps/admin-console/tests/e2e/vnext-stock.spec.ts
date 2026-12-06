@@ -192,9 +192,10 @@ test.describe("VNext Stock: owner", () => {
     }
   });
 
-  test("axe finds nothing, light and dark", async ({ page, appLocale }) => {
-    await mockStock(page, "owner");
-    for (const theme of ["light", "dark"] as const) {
+  // One test per theme, so each page carries one theme initializer; the theme is asserted before axe.
+  for (const theme of ["light", "dark"] as const) {
+    test(`axe finds nothing, ${theme}`, async ({ page, appLocale }) => {
+      await mockStock(page, "owner");
       await page.addInitScript((t) => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
@@ -203,10 +204,15 @@ test.describe("VNext Stock: owner", () => {
         await page.goto(`/next/stock/${view}`);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
+        if (theme === "dark") {
+          await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        } else {
+          await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
+        }
         await expectNoAxeViolations(page, `stock ${view} ${theme} ${appLocale}`);
       }
-    }
-  });
+    });
+  }
 });
 
 test("review screenshots: views at 1440, 1024 and 390", async ({ page, appLocale }) => {
