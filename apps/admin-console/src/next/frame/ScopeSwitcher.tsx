@@ -111,7 +111,7 @@ export function ScopeSwitcher({
   async function pick(id: string | null, nm: string): Promise<void> {
     if (pending.current) return;
     const back = adapter.scope.storeId;
-    const backName = adapter.scope.kind === "store" ? adapter.scope.storeName : null;
+    const backName = adapter.scope.kind === "store" ? scopeLabel(adapter.scope, c).name : null;
     setOpen(false);
     pending.current = true;
     try {

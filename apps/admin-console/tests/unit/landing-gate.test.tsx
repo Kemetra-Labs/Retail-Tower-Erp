@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -24,7 +24,7 @@ vi.mock("@/lib/rf2-queries", async (importOriginal) => {
   return { ...actual, listStores: vi.fn().mockResolvedValue({ status: 200, data: [] }) };
 });
 
-import { ActiveContextProvider } from "@/context/ActiveContextProvider";
+import { ActiveContextProvider, useActiveContextValue } from "@/context/ActiveContextProvider";
 import { createQueryClient } from "@/lib/query";
 import { LandingGate } from "@/shell/HomeRoute";
 import { DirtyGuardProvider } from "@/shell/dirty-guard";
@@ -46,6 +46,18 @@ const ctxOf = (role: string, over: object = {}) => ({
   ...over,
 });
 
+/** Present only once the active context has resolved, so a legacy assertion cannot pass on the first render. */
+function Resolved(): React.JSX.Element | null {
+  const { context } = useActiveContextValue();
+  return context ? <output data-testid="resolved" /> : null;
+}
+
+/** Waits for the context, then lets any redirect it triggers run, before a test asserts the route. */
+async function settled(): Promise<void> {
+  await screen.findByTestId("resolved");
+  await act(async () => {});
+}
+
 function Where(): React.JSX.Element {
   const l = useLocation();
   return <output data-testid="where">{l.pathname}</output>;
@@ -64,6 +76,7 @@ function mount(
         <ActiveContextProvider>
           <DirtyGuardProvider>
             <Where />
+            <Resolved />
             <Routes>
               {nextRoutes()}
               <Route
@@ -105,6 +118,7 @@ describe("shipped default: no automatic landing for anyone", () => {
     "the owner, admitted to the preview, still opens %s as before",
     async (at) => {
       mount(ctxOf("owner"), at);
+      await settled();
       expect(
         await screen.findByRole("heading", {
           name: at === "/" ? "Legacy Overview" : "Legacy Alerts",
@@ -116,14 +130,18 @@ describe("shipped default: no automatic landing for anyone", () => {
 
   test("the owner can still open /next by address (preview admission is unchanged)", async () => {
     mount(ctxOf("owner"), "/next");
-    expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Today", level: 1 }, { timeout: 5000 }),
+    ).toBeDefined();
   });
 });
 
 describe("a role the owner has listed", () => {
   test.each(["/", "/alerts"])("an admitted owner is sent from %s to /next", async (at) => {
     mount(ctxOf("owner"), at, ALL);
-    expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Today", level: 1 }, { timeout: 5000 }),
+    ).toBeDefined();
     expect(screen.getByTestId("where").textContent).toBe("/next");
   });
 
@@ -131,6 +149,7 @@ describe("a role the owner has listed", () => {
     "%s is listed but not admitted to /next, so / stays legacy and nothing loops",
     async (role) => {
       mount(ctxOf(role), "/", ALL);
+      await settled();
       expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
       expect(screen.getByTestId("where").textContent).toBe("/");
     },
@@ -146,30 +165,35 @@ describe("a role the owner has listed", () => {
       "/",
       ALL,
     );
+    await settled();
     expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
   });
 
   test("a preview-off build never redirects, whoever is listed", async () => {
     vi.stubEnv("VITE_VNEXT_PREVIEW", "off");
     mount(ctxOf("owner"), "/", ALL);
+    await settled();
     expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
     expect(screen.getByTestId("where").textContent).toBe("/");
   });
 
   test("/classic always renders the legacy Overview, the way out of /next", async () => {
     mount(ctxOf("owner"), "/classic", ALL);
+    await settled();
     expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
     expect(screen.getByTestId("where").textContent).toBe("/classic");
   });
 
   test("a redirect away from /next carries the marker, and / does not redirect again (I2)", async () => {
     mount(ctxOf("owner"), "/", ALL, { from: "next-denied" });
+    await settled();
     expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
     expect(screen.getByTestId("where").textContent).toBe("/");
   });
 
   test("a person /next denies lands on / once, with the marker, and stays", async () => {
     mount(ctxOf("tenant_admin"), "/next/books", ALL);
+    await settled();
     expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/"));
   });

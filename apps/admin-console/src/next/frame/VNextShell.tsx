@@ -12,7 +12,7 @@ import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { ShellProvider, type ShellValue } from "./context";
 import { useShellPrefs } from "./prefs";
-import { allScopeLabel } from "./scopeLabel";
+import { allScopeLabel, scopeLabel } from "./scopeLabel";
 
 /** The workspace the URL names: /next is Today, /next/<id> is that workspace. */
 function currentWorkspaceId(pathname: string): string {
@@ -129,7 +129,7 @@ export function VNextShell({
     if (pickBusy.current) return false;
     pickBusy.current = true;
     const back = adapter.scope.storeId;
-    const backName = adapter.scope.storeName;
+    const backName = adapter.scope.kind === "store" ? scopeLabel(adapter.scope, c).name : null;
     try {
       const changed = await adapter.changeScope(id);
       if (changed) onScopeChanged(name, back, backName);
