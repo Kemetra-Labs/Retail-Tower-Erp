@@ -9,6 +9,8 @@ import { type WorkspaceId, workspaceById } from "../workspaces";
 
 // RT-1721: Today is its own lazy chunk, so none of its code is in the frame chunk.
 const TodayPage = lazy(() => import("./TodayPage"));
+// RT-1729: so is Sales.
+const SalesPage = lazy(() => import("./SalesPage"));
 
 /**
  * RT-1717: the page every workspace route renders until its own issue builds it. It is a real,
@@ -50,6 +52,14 @@ export function WorkspacePage(): React.JSX.Element {
     return (
       <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
         <TodayPage />
+      </Suspense>
+    );
+  }
+
+  if (id === "sales") {
+    return (
+      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
+        <SalesPage />
       </Suspense>
     );
   }

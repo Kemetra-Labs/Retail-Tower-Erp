@@ -1,0 +1,425 @@
+import { type Locale, useLocale } from "@/i18n";
+
+/**
+ * RT-1729 the Sales workspace's own copy (RT-1723 design record, sections 3 and 7). Local to the
+ * workspace so the shared catalogs stay untouched; Latin digits in both languages (owner decision
+ * 2026-12-05). No API identifier appears in operator-facing text. Native Arabic review by a person
+ * is deferred to the pre-cutover verification gate (RT-1727).
+ */
+export interface SalesCopy {
+  title: string;
+  views: string;
+  tDay: string;
+  tStores: string;
+  tReceipts: string;
+  classic: string;
+  linkShifts: string;
+  linkOffers: string;
+  linkVouchers: string;
+  linkPayers: string;
+  refresh: string;
+  refreshing: string;
+  updated: (time: string) => string;
+  staleBanner: (minutes: number) => string;
+  rateLimited: string;
+  caveat: string;
+  partialDay: string;
+  period: string;
+  salesReceived: string;
+  receipts: string;
+  average: string;
+  posted: string;
+  postingFailed: string;
+  date: string;
+  soFar: string;
+  notBegun: string;
+  unknownDay: string;
+  posting: string;
+  postFailed: string;
+  postWaiting: string;
+  postUnknown: string;
+  postPosted: string;
+  export: string;
+  exportNote: string;
+  byStoreSub: string;
+  oneCurrency: (code: string) => string;
+  rank: string;
+  store: string;
+  sales: string;
+  previous: string;
+  unranked: string;
+  noSalesStore: string;
+  openStoreReceipts: string;
+  scopeTooLarge: string;
+  pickStoreTitle: string;
+  pickStoreBody: string;
+  searchLabel: string;
+  searchGo: string;
+  searchClear: string;
+  filterVoided: string;
+  filterReturns: string;
+  filterSync: string;
+  filterPosting: string;
+  any: string;
+  yes: string;
+  no: string;
+  time: string;
+  till: string;
+  cashier: string;
+  total: string;
+  receipt: string;
+  state: string;
+  shown: (n: number) => string;
+  loadMore: string;
+  loadingMore: string;
+  endOfList: string;
+  insight: (n: number) => string;
+  openQueue: string;
+  voidedTag: string;
+  returnNone: string;
+  returnPartial: string;
+  returnFull: string;
+  syncCaptured: string;
+  syncSynced: string;
+  syncRetry: string;
+  syncRepair: string;
+  syncUnknown: string;
+  erpPosted: string;
+  erpPending: string;
+  erpFailed: string;
+  erpUnknown: string;
+  noSalesTitle: string;
+  noSalesBody: string;
+  noReceiptsTitle: string;
+  noReceiptsBody: string;
+  couldNot: string;
+  requestId: string;
+  retry: string;
+  refusedLine: string;
+  rangeProblem: string;
+  noAccessTitle: string;
+  noAccessBody: string;
+  loadingLabel: string;
+  askSlotLabel: string;
+  recordTitle: string;
+  close: string;
+  what: string;
+  safety: string;
+  action: string;
+  evidence: string;
+  receiptNumber: string;
+  totalLabel: string;
+  occurred: string;
+  tenders: string;
+  tenderCash: string;
+  tenderCard: string;
+  tenderVoucher: string;
+  tenderUnknown: string;
+  tendersNotRecorded: string;
+  change: string;
+  lines: string;
+  noName: string;
+  postingFailedWhat: (side: string) => string;
+  sideSale: string;
+  sideReversal: string;
+  safetyBody: string;
+  categoryOnly: string;
+  sendAgain: string;
+  confirmTitle: string;
+  confirmBody: string;
+  confirmYes: string;
+  confirmNo: string;
+  sending: string;
+  retrySend: string;
+  failedAt: string;
+  document: string;
+  reason: string;
+  shiftCloses: string;
+  openFull: string;
+  changedState: string;
+  stateOnly: string;
+}
+
+const ar: SalesCopy = {
+  title: "المبيعات والنقدية",
+  views: "عروض المبيعات",
+  tDay: "يومًا بيوم",
+  tStores: "حسب الفرع",
+  tReceipts: "الإيصالات",
+  classic: "في الواجهة الحالية",
+  linkShifts: "الورديات والنقدية",
+  linkOffers: "العروض",
+  linkVouchers: "القسائم",
+  linkPayers: "عملاء الآجل",
+  refresh: "تحديث",
+  refreshing: "جارٍ التحديث…",
+  updated: (time) => `آخر تحديث ${time}`,
+  staleBanner: (m) => `هذه الأرقام عمرها ${m} دقيقة. حدّث لرؤية الجديد.`,
+  rateLimited: "طلبات كثيرة. يمكنك التحديث بعد قليل.",
+  caveat:
+    "تشمل الأرقام ما وصل إلى النظام فقط. المبيعات التي ما زالت على أجهزة الكاشير لم تُحتسب بعد.",
+  partialDay: "تشمل الأرقام يومًا لم ينتهِ بعد.",
+  period: "الفترة",
+  salesReceived: "المبيعات المستلمة",
+  receipts: "الإيصالات",
+  average: "متوسط الإيصال",
+  posted: "مُرحَّل للحسابات",
+  postingFailed: "فشل الترحيل",
+  date: "التاريخ",
+  soFar: "حتى الآن",
+  notBegun: "لم يبدأ",
+  unknownDay: "غير معروف",
+  posting: "الترحيل",
+  postFailed: "فشل",
+  postWaiting: "بالانتظار",
+  postUnknown: "غير مؤكد",
+  postPosted: "مُرحَّل",
+  export: "تصدير CSV",
+  exportNote: "يُنشأ الملف على جهازك من الأرقام المعروضة.",
+  byStoreSub: "مقارنة بالفترة السابقة المساوية لها في الطول",
+  oneCurrency: (code) => `عملة واحدة في كل مرة: ${code}`,
+  rank: "الترتيب",
+  store: "الفرع",
+  sales: "المبيعات",
+  previous: "الفترة السابقة",
+  unranked: "بلا مبيعات في هذه الفترة",
+  noSalesStore: "لا مبيعات",
+  openStoreReceipts: "إيصالات هذا الفرع",
+  scopeTooLarge: "عدد الفروع أكبر مما يرتّبه الخادم. اختر فروعًا أقل من شريط النطاق.",
+  pickStoreTitle: "اختر فرعًا لعرض إيصالاته",
+  pickStoreBody: "تُعرض الإيصالات فرعًا فرعًا. اختر فرعًا هنا أو من شريط النطاق في الأعلى.",
+  searchLabel: "رقم الإيصال",
+  searchGo: "بحث",
+  searchClear: "مسح",
+  filterVoided: "ملغى",
+  filterReturns: "المرتجعات",
+  filterSync: "المزامنة",
+  filterPosting: "الترحيل",
+  any: "الكل",
+  yes: "نعم",
+  no: "لا",
+  time: "الوقت",
+  till: "الجهاز",
+  cashier: "الكاشير",
+  total: "الإجمالي",
+  receipt: "الإيصال",
+  state: "الحالة",
+  shown: (n) => `${n} معروض`,
+  loadMore: "حمّل المزيد",
+  loadingMore: "جارٍ التحميل…",
+  endOfList: "نهاية القائمة",
+  insight: (n) => `فشل ترحيل ${n} من الإيصالات المعروضة إلى الحسابات.`,
+  openQueue: "افتح قائمة الترحيل",
+  voidedTag: "ملغى",
+  returnNone: "بلا مرتجع",
+  returnPartial: "مرتجع جزئي",
+  returnFull: "مرتجع كامل",
+  syncCaptured: "ملتقط",
+  syncSynced: "متزامن",
+  syncRetry: "سيُعاد الإرسال",
+  syncRepair: "يحتاج إصلاحًا",
+  syncUnknown: "غير معروف",
+  erpPosted: "مُرحَّل",
+  erpPending: "بالانتظار",
+  erpFailed: "فشل",
+  erpUnknown: "غير مؤكد",
+  noSalesTitle: "لم تصل أي مبيعات في هذه الفترة",
+  noSalesBody: "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. جرّب فترة أخرى.",
+  noReceiptsTitle: "لا إيصالات تطابق هذا البحث",
+  noReceiptsBody: "غيّر رقم الإيصال أو المرشحات، أو جرّب يومًا آخر.",
+  couldNot: "تعذّر تحميل هذه الأرقام",
+  requestId: "رقم الطلب",
+  retry: "أعد المحاولة",
+  refusedLine: "هذا الجزء غير متاح لدورك.",
+  rangeProblem: "الفترة المطلوبة غير مقبولة.",
+  noAccessTitle: "ليست ضمن صلاحياتك",
+  noAccessBody: "المبيعات متاحة للمالك ومدير المؤسسة ومدير الفرع.",
+  loadingLabel: "جارٍ التحميل",
+  askSlotLabel: "اسأل عن المبيعات",
+  recordTitle: "تفاصيل الإيصال",
+  close: "إغلاق",
+  what: "ماذا حدث",
+  safety: "هل هو آمن",
+  action: "ما العمل",
+  evidence: "الدليل",
+  receiptNumber: "رقم الإيصال",
+  totalLabel: "الإجمالي",
+  occurred: "وقت البيع",
+  tenders: "طرق الدفع",
+  tenderCash: "نقدًا",
+  tenderCard: "بطاقة (خارجية)",
+  tenderVoucher: "قسيمة",
+  tenderUnknown: "طريقة أخرى",
+  tendersNotRecorded: "لم تُسجَّل طرق الدفع لهذا الإيصال.",
+  change: "الباقي للعميل",
+  lines: "البنود",
+  noName: "بلا اسم",
+  postingFailedWhat: (side) => `فشل ترحيل ${side} إلى الحسابات.`,
+  sideSale: "البيع",
+  sideReversal: "العكس",
+  safetyBody: "الإيصال محفوظ ولم يُفقد. الأمر متعلق بالحسابات فقط.",
+  categoryOnly: "يستطيع المالك أو مدير المؤسسة إصلاح الترحيل.",
+  sendAgain: "أرسل إلى ERPNext مرة أخرى",
+  confirmTitle: "إرسال هذا الإيصال مرة أخرى؟",
+  confirmBody: "سيحاول النظام ترحيله إلى الحسابات من جديد. لن يتكرر القيد إن كان قد رُحِّل.",
+  confirmYes: "أرسل",
+  confirmNo: "إلغاء",
+  sending: "جارٍ الإرسال…",
+  retrySend: "أعد الإرسال",
+  failedAt: "وقت الفشل",
+  document: "المستند",
+  reason: "رد ERPNext",
+  shiftCloses: "إغلاقات الورديات لهذا اليوم",
+  openFull: "افتح الإيصال كاملًا",
+  changedState: "تغيّرت حالة الترحيل. حدّث الصفحة.",
+  stateOnly: "فشل الترحيل. التفاصيل غير متاحة من هذا الخادم.",
+};
+
+const en: SalesCopy = {
+  title: "Sales & cash",
+  views: "Sales views",
+  tDay: "By day",
+  tStores: "By store",
+  tReceipts: "Receipts",
+  classic: "In the current console",
+  linkShifts: "Shifts & cash",
+  linkOffers: "Offers",
+  linkVouchers: "Vouchers",
+  linkPayers: "Credit customers",
+  refresh: "Refresh",
+  refreshing: "Refreshing…",
+  updated: (time) => `Updated ${time}`,
+  staleBanner: (m) => `These figures are ${m} minutes old. Refresh to see newer ones.`,
+  rateLimited: "Too many requests. You can refresh in a moment.",
+  caveat:
+    "Figures cover receipts the server has received. Sales still queued on a till are not included.",
+  partialDay: "The figures include a day that is not over yet.",
+  period: "Period",
+  salesReceived: "Sales received",
+  receipts: "Receipts",
+  average: "Average receipt",
+  posted: "Posted to the books",
+  postingFailed: "Posting failed",
+  date: "Date",
+  soFar: "so far",
+  notBegun: "not started",
+  unknownDay: "unknown",
+  posting: "Posting",
+  postFailed: "Failed",
+  postWaiting: "Waiting",
+  postUnknown: "Not confirmed",
+  postPosted: "Posted",
+  export: "Export CSV",
+  exportNote: "The file is built on your device from the figures shown.",
+  byStoreSub: "Compared with the previous period of the same length",
+  oneCurrency: (code) => `One currency at a time: ${code}`,
+  rank: "Rank",
+  store: "Store",
+  sales: "Sales",
+  previous: "Previous period",
+  unranked: "No sales in this period",
+  noSalesStore: "No sales",
+  openStoreReceipts: "This store's receipts",
+  scopeTooLarge:
+    "More stores are in scope than the server ranks. Pick fewer stores from the scope bar.",
+  pickStoreTitle: "Choose a store to see its receipts",
+  pickStoreBody:
+    "Receipts are listed one store at a time. Pick a store here or from the scope bar at the top.",
+  searchLabel: "Receipt number",
+  searchGo: "Search",
+  searchClear: "Clear",
+  filterVoided: "Voided",
+  filterReturns: "Returns",
+  filterSync: "Sync",
+  filterPosting: "Posting",
+  any: "Any",
+  yes: "Yes",
+  no: "No",
+  time: "Time",
+  till: "Till",
+  cashier: "Cashier",
+  total: "Total",
+  receipt: "Receipt",
+  state: "Status",
+  shown: (n) => `${n} shown`,
+  loadMore: "Load more",
+  loadingMore: "Loading…",
+  endOfList: "End of the list",
+  insight: (n) => `${n} of the receipts shown did not post to the books.`,
+  openQueue: "Open the posting queue",
+  voidedTag: "Voided",
+  returnNone: "No return",
+  returnPartial: "Part returned",
+  returnFull: "Fully returned",
+  syncCaptured: "Captured",
+  syncSynced: "Synced",
+  syncRetry: "Will resend",
+  syncRepair: "Needs repair",
+  syncUnknown: "Unknown",
+  erpPosted: "Posted",
+  erpPending: "Waiting",
+  erpFailed: "Failed",
+  erpUnknown: "Not confirmed",
+  noSalesTitle: "No sales were received in this period",
+  noSalesBody:
+    "If tills were trading, their sales may still be queued on them. Try another period.",
+  noReceiptsTitle: "No receipts match this search",
+  noReceiptsBody: "Change the receipt number or the filters, or try another day.",
+  couldNot: "Could not load these figures",
+  requestId: "Request",
+  retry: "Try again",
+  refusedLine: "This part is not available to your role.",
+  rangeProblem: "The requested period is not accepted.",
+  noAccessTitle: "Not part of your access",
+  noAccessBody: "Sales are for owners, tenant admins and store managers.",
+  loadingLabel: "Loading",
+  askSlotLabel: "Ask about sales",
+  recordTitle: "Receipt details",
+  close: "Close",
+  what: "What happened",
+  safety: "Is it safe",
+  action: "What to do",
+  evidence: "Evidence",
+  receiptNumber: "Receipt number",
+  totalLabel: "Total",
+  occurred: "Sold at",
+  tenders: "Payment",
+  tenderCash: "Cash",
+  tenderCard: "Card (external)",
+  tenderVoucher: "Voucher",
+  tenderUnknown: "Other method",
+  tendersNotRecorded: "Payment was not recorded for this receipt.",
+  change: "Change given",
+  lines: "Items",
+  noName: "No name",
+  postingFailedWhat: (side) => `Posting the ${side} to the books failed.`,
+  sideSale: "sale",
+  sideReversal: "reversal",
+  safetyBody: "The receipt is saved and nothing is lost. Only the books are affected.",
+  categoryOnly: "The owner or a tenant admin can fix the posting.",
+  sendAgain: "Send to ERPNext again",
+  confirmTitle: "Send this receipt again?",
+  confirmBody:
+    "The system will try to post it to the books again. It will not be posted twice if it already went through.",
+  confirmYes: "Send",
+  confirmNo: "Cancel",
+  sending: "Sending…",
+  retrySend: "Send again",
+  failedAt: "Failed at",
+  document: "Document",
+  reason: "ERPNext said",
+  shiftCloses: "Shift closes for this day",
+  openFull: "Open the full receipt",
+  changedState: "The posting state changed. Refresh the page.",
+  stateOnly: "Posting failed. This server does not give more detail.",
+};
+
+const COPY: Record<Locale, SalesCopy> = { ar, en };
+
+export function salesCopyFor(locale: Locale): SalesCopy {
+  return COPY[locale];
+}
+
+export function useSalesCopy(): SalesCopy {
+  return salesCopyFor(useLocale());
+}

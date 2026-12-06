@@ -19,6 +19,7 @@ const FILES = [
   // (RT-1723 D2); the scan keeps covering them.
   join(ROOT, "sales-core", "storeLogic.ts"),
   join(ROOT, "sales-core", "useSalesByStore.ts"),
+  join(ROOT, "next", "sales", "ByStore.tsx"),
   join(ROOT, "lib", "sales-by-store-queries.ts"),
 ];
 

@@ -24,6 +24,8 @@ function previewRoutes() {
         <Route index element={<WorkspacePage />} />
         <Route path="components" element={<FoundationGallery />} />
         <Route path=":workspace" element={<WorkspacePage />} />
+        {/* RT-1729: a workspace's own view (Sales: day, stores, receipts) */}
+        <Route path=":workspace/:view" element={<WorkspacePage />} />
       </Route>
     </Route>
   );

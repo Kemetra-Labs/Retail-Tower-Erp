@@ -228,7 +228,7 @@ function Facts({
 
 /** At or under this width the panel is a full-height sheet (today.css), so it behaves as a modal. */
 const SHEET_QUERY = "(max-width: 1024px)";
-const isSheet = (): boolean => window.matchMedia(SHEET_QUERY).matches;
+export const isSheet = (): boolean => window.matchMedia(SHEET_QUERY).matches;
 
 /**
  * As a sheet it covers the page, so everything behind it is inert while it is open and Tab stays in
@@ -248,7 +248,7 @@ function inertAround(node: HTMLElement, root: HTMLElement | null): HTMLElement[]
   return marked;
 }
 
-function useSheetContainment(ref: React.RefObject<HTMLElement | null>): void {
+export function useSheetContainment(ref: React.RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const node = ref.current;
     if (!node || !isSheet()) return;

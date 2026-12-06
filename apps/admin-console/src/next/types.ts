@@ -63,6 +63,12 @@ export interface VNextAdapter {
   readonly supportBar: ReactNode;
   /** Rate limit / limited-access banners, rendered above the surface. */
   readonly banners: ReactNode;
+  /**
+   * RT-1729 (RT-1723 D3): the Manager Ask/Explain panel for the Sales workspace, built by composition
+   * so `src/next` never imports `@/ai-manager-sales`. The workspace shows it on By day and By store
+   * only, inside a card that hides when the mount renders nothing (not entitled, role refused).
+   */
+  readonly salesAsk: ReactNode;
   /** Wraps the routed surface (support-session expiry replaces the body). */
   readonly renderSurface: (surface: ReactNode) => ReactNode;
 }
