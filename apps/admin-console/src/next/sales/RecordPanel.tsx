@@ -175,6 +175,172 @@ function Outcome({
   );
 }
 
+type Detail = NonNullable<ReturnType<typeof useSaleDetail>["detail"]>;
+type Repair = ReturnType<typeof usePostingRepair>;
+
+function Tenders({ c, detail }: Readonly<{ c: SalesCopy; detail: Detail }>) {
+  const currency = detail.summary.currencyCode;
+  if (detail.tenderState !== "recorded" || detail.tenders.length === 0) {
+    return <>{c.tendersNotRecorded}</>;
+  }
+  return detail.tenders.map((x) => (
+    <div key={`${x.sequence}-${x.method}-${x.amount}`}>
+      {tenderLabel(c, x.method)} · <Amt value={x.amount} code={currency} />
+    </div>
+  ));
+}
+
+function Facts({ c, detail }: Readonly<{ c: SalesCopy; detail: Detail }>) {
+  const locale = useLocale();
+  const item = detail.summary;
+  return (
+    <dl className="d-kv">
+      <dt>{c.occurred}</dt>
+      <dd className="d-num">{dateTimeLabel(item.occurredAt, locale)}</dd>
+      <dt>{c.till}</dt>
+      <dd>{item.device.label ?? "—"}</dd>
+      <dt>{c.cashier}</dt>
+      <dd>{item.operator.displayName ?? c.noName}</dd>
+      <dt>{c.tenders}</dt>
+      <dd>
+        <Tenders c={c} detail={detail} />
+      </dd>
+      {detail.changeGiven ? (
+        <>
+          <dt>{c.change}</dt>
+          <dd>
+            <Amt value={detail.changeGiven} code={item.currencyCode} />
+          </dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
+function Lines({ c, detail }: Readonly<{ c: SalesCopy; detail: Detail }>) {
+  const item = detail.summary;
+  return (
+    <div>
+      <h3 className="d-h3">{c.lines}</h3>
+      <ul className="d-lines">
+        {detail.lines.map((l) => (
+          <li key={l.lineRef}>
+            <span>
+              <bdi>{l.lineName}</bdi>
+            </span>
+            <span className="d-muted d-num">× {l.quantity}</span>
+            <span className="d-num">
+              {fmtAmount(l.lineAmount, 2)} {l.currencyCode}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="d-sales-total">
+        <b>{c.totalLabel}</b> <Amt value={item.posTotal} code={item.currencyCode} />
+      </p>
+    </div>
+  );
+}
+
+function Destinations({
+  c,
+  item,
+  allowed,
+}: Readonly<{ c: SalesCopy; item: Detail["summary"]; allowed: ReadonlySet<string> }>) {
+  return (
+    <div className="d-sales-links">
+      {allowed.has("/shift-closes") ? (
+        <Link
+          className="d-btn d-btn--text"
+          to={shiftClosesHref({ storeRef: item.storeRef, businessDate: item.businessDate })}
+        >
+          {c.shiftCloses}
+          <Ic name="arrow" size="sm" flip />
+        </Link>
+      ) : null}
+      {allowed.has("/sales") ? (
+        <Link className="d-btn d-btn--text" to={`/sales/${item.saleRef}`}>
+          {c.openFull}
+          <Ic name="arrow" size="sm" flip />
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+function DetailBody({
+  c,
+  detail,
+  sys,
+  repair,
+  allowed,
+}: Readonly<{
+  c: SalesCopy;
+  detail: Detail;
+  sys: boolean;
+  repair: Repair;
+  allowed: ReadonlySet<string>;
+}>) {
+  const views = sys ? failureViews(detail) : [];
+  return (
+    <>
+      {views.map((v) => (
+        <SideBlock key={v.side} c={c} view={v} repair={repair} timeZone={detail.storeTimezone} />
+      ))}
+      <Outcome c={c} repair={repair} />
+      <Facts c={c} detail={detail} />
+      <Lines c={c} detail={detail} />
+      <Destinations c={c} item={detail.summary} allowed={allowed} />
+    </>
+  );
+}
+
+function PanelHead({
+  c,
+  item,
+  sys,
+  onClose,
+}: Readonly<{
+  c: SalesCopy;
+  item: Detail["summary"] | undefined;
+  sys: boolean;
+  onClose: () => void;
+}>) {
+  return (
+    <div className="d-insp__h">
+      <h2 id="d-sales-panel-h">
+        {c.recordTitle}
+        {item ? (
+          <>
+            {" · "}
+            <bdi className="d-mono">{item.saleNumber ?? "—"}</bdi>
+          </>
+        ) : null}
+      </h2>
+      <span className="sp" />
+      {sys && item?.erpPostingState === "failed" ? <Pill kind="crit">{c.erpFailed}</Pill> : null}
+      <button
+        type="button"
+        className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
+        aria-label={c.close}
+        onClick={onClose}
+      >
+        <Ic name="x" size="sm" />
+      </button>
+    </div>
+  );
+}
+
+function panelKeys(onClose: () => void) {
+  return (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Tab" && isSheet()) trapTab(e.currentTarget, e.nativeEvent);
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      onClose();
+    }
+  };
+}
+
 export function RecordPanel({
   c,
   scope,
@@ -183,7 +349,6 @@ export function RecordPanel({
   allowed,
   onClose,
 }: Readonly<Props>): React.JSX.Element {
-  const locale = useLocale();
   const ref = useRef<HTMLElement>(null);
   const read = useSaleDetail(scope, saleRef);
   const repair = usePostingRepair({ scope, saleRef });
@@ -200,45 +365,15 @@ export function RecordPanel({
   useSheetContainment(ref);
 
   const detail = read.detail;
-  const item = detail?.summary;
-  const views = detail && sys ? failureViews(detail) : [];
   return (
     <aside
       ref={ref}
       className="d-insp d-sales-panel"
       aria-labelledby="d-sales-panel-h"
       tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === "Tab" && isSheet()) trapTab(e.currentTarget, e.nativeEvent);
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
+      onKeyDown={panelKeys(onClose)}
     >
-      <div className="d-insp__h">
-        <h2 id="d-sales-panel-h">
-          {c.recordTitle}
-          {item ? (
-            <>
-              {" · "}
-              <bdi className="d-mono">{item.saleNumber ?? "—"}</bdi>
-            </>
-          ) : null}
-        </h2>
-        <span className="sp" />
-        {sys && item && item.erpPostingState === "failed" ? (
-          <Pill kind="crit">{c.erpFailed}</Pill>
-        ) : null}
-        <button
-          type="button"
-          className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
-          aria-label={c.close}
-          onClick={onClose}
-        >
-          <Ic name="x" size="sm" />
-        </button>
-      </div>
+      <PanelHead c={c} item={detail?.summary} sys={sys} onClose={onClose} />
       <div className="d-insp__b">
         {read.isLoading ? <Loading c={c} height={160} /> : null}
         {read.error ? (
@@ -248,82 +383,8 @@ export function RecordPanel({
             retry={read.retry}
           />
         ) : null}
-        {detail && item ? (
-          <>
-            {views.map((v) => (
-              <SideBlock
-                key={v.side}
-                c={c}
-                view={v}
-                repair={repair}
-                timeZone={detail.storeTimezone}
-              />
-            ))}
-            <Outcome c={c} repair={repair} />
-            <dl className="d-kv">
-              <dt>{c.occurred}</dt>
-              <dd className="d-num">{dateTimeLabel(item.occurredAt, locale)}</dd>
-              <dt>{c.till}</dt>
-              <dd>{item.device.label ?? "—"}</dd>
-              <dt>{c.cashier}</dt>
-              <dd>{item.operator.displayName ?? c.noName}</dd>
-              <dt>{c.tenders}</dt>
-              <dd>
-                {detail.tenderState === "recorded" && detail.tenders.length > 0
-                  ? detail.tenders.map((x) => (
-                      <div key={`${x.sequence}-${x.method}-${x.amount}`}>
-                        {tenderLabel(c, x.method)} ·{" "}
-                        <Amt value={x.amount} code={item.currencyCode} />
-                      </div>
-                    ))
-                  : c.tendersNotRecorded}
-              </dd>
-              {detail.changeGiven ? (
-                <>
-                  <dt>{c.change}</dt>
-                  <dd>
-                    <Amt value={detail.changeGiven} code={item.currencyCode} />
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-            <div>
-              <h3 className="d-h3">{c.lines}</h3>
-              <ul className="d-lines">
-                {detail.lines.map((l) => (
-                  <li key={l.lineRef}>
-                    <span>
-                      <bdi>{l.lineName}</bdi>
-                    </span>
-                    <span className="d-muted d-num">× {l.quantity}</span>
-                    <span className="d-num">
-                      {fmtAmount(l.lineAmount, 2)} {l.currencyCode}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="d-sales-total">
-                <b>{c.totalLabel}</b> <Amt value={item.posTotal} code={item.currencyCode} />
-              </p>
-            </div>
-            <div className="d-sales-links">
-              {allowed.has("/shift-closes") ? (
-                <Link
-                  className="d-btn d-btn--text"
-                  to={shiftClosesHref({ storeRef: item.storeRef, businessDate: item.businessDate })}
-                >
-                  {c.shiftCloses}
-                  <Ic name="arrow" size="sm" flip />
-                </Link>
-              ) : null}
-              {allowed.has("/sales") ? (
-                <Link className="d-btn d-btn--text" to={`/sales/${item.saleRef}`}>
-                  {c.openFull}
-                  <Ic name="arrow" size="sm" flip />
-                </Link>
-              ) : null}
-            </div>
-          </>
+        {detail ? (
+          <DetailBody c={c} detail={detail} sys={sys} repair={repair} allowed={allowed} />
         ) : null}
       </div>
     </aside>

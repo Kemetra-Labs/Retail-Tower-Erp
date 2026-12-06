@@ -14,8 +14,9 @@ import { AskSlot } from "../sales/AskSlot";
 import { ByDay } from "../sales/ByDay";
 import { ByStore } from "../sales/ByStore";
 import { Receipts } from "../sales/Receipts";
-import { useSalesCopy } from "../sales/copy";
+import { type SalesCopy, useSalesCopy } from "../sales/copy";
 import { timeLabel } from "../today/format";
+import { useMinutesSince } from "../useMinutesSince";
 import "../sales/sales.css";
 
 /**
@@ -27,20 +28,80 @@ import "../sales/sales.css";
  */
 const VIEWS = ["day", "stores", "receipts"] as const;
 type View = (typeof VIEWS)[number];
+
+function Tabs({ c, view, links }: Readonly<{ c: SalesCopy; view: View; links: string[][] }>) {
+  const tabs: ReadonlyArray<readonly [View, string]> = [
+    ["day", c.tDay],
+    ["stores", c.tStores],
+    ["receipts", c.tReceipts],
+  ];
+  return (
+    <nav className="d-tabs d-sales-tabs" aria-label={c.views}>
+      {tabs.map(([id, text]) => (
+        <NavLink key={id} to={`/next/sales/${id}`} aria-current={view === id ? "page" : undefined}>
+          {text}
+        </NavLink>
+      ))}
+      {links.length > 0 ? (
+        <span className="d-sales-classic">
+          <span className="d-muted">{c.classic}:</span>
+          {links.map(([to, text]) => (
+            <Link key={to} to={to}>
+              {text}
+              <Ic name="arrow" size="sm" flip />
+            </Link>
+          ))}
+        </span>
+      ) : null}
+    </nav>
+  );
+}
+
+function Banners({
+  c,
+  stale,
+  minutes,
+  rateActive,
+  disabled,
+  refresh,
+}: Readonly<{
+  c: SalesCopy;
+  stale: boolean;
+  minutes: number;
+  rateActive: boolean;
+  disabled: boolean;
+  refresh: () => void;
+}>) {
+  return (
+    <>
+      {stale ? (
+        <output className="d-linebanner d-linebanner--warn">
+          <Ic name="info" />
+          <span>{c.staleBanner(minutes)}</span>
+          <span className="sp" />
+          <button
+            type="button"
+            className="d-btn d-btn--sm"
+            aria-disabled={disabled}
+            onClick={() => !disabled && refresh()}
+          >
+            {c.refresh}
+          </button>
+        </output>
+      ) : null}
+      {rateActive ? (
+        <output className="d-linebanner d-linebanner--warn">
+          <Ic name="alert" />
+          <span>{c.rateLimited}</span>
+        </output>
+      ) : null}
+    </>
+  );
+}
 const STALE_AFTER_MIN = 10;
 const SALES_KEYS = new Set(["sales", "sales-summary", "sales-by-store"]);
 
 const isFetchingSales = (key: readonly unknown[]): boolean => SALES_KEYS.has(String(key[0]));
-
-function useMinutesSince(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return Math.max(0, Math.floor((now - ms) / 60_000));
-}
 
 export default function SalesPage(): React.JSX.Element {
   const shell = useCopy();
@@ -116,11 +177,6 @@ export default function SalesPage(): React.JSX.Element {
     ["/vouchers", c.linkVouchers],
     ["/payer-accounts", c.linkPayers],
   ].filter(([to]) => adapter.allowedPaths.has(to));
-  const tabs: ReadonlyArray<readonly [View, string]> = [
-    ["day", c.tDay],
-    ["stores", c.tStores],
-    ["receipts", c.tReceipts],
-  ];
   const askOn = view !== "receipts";
   const storeName = adapter.scope.storeName;
 
@@ -150,50 +206,16 @@ export default function SalesPage(): React.JSX.Element {
           <output className="d-sr">{fetching ? c.refreshing : ""}</output>
         </div>
       </div>
-      <nav className="d-tabs d-sales-tabs" aria-label={c.views}>
-        {tabs.map(([id, text]) => (
-          <NavLink
-            key={id}
-            to={`/next/sales/${id}`}
-            aria-current={view === id ? "page" : undefined}
-          >
-            {text}
-          </NavLink>
-        ))}
-        {links.length > 0 ? (
-          <span className="d-sales-classic">
-            <span className="d-muted">{c.classic}:</span>
-            {links.map(([to, text]) => (
-              <Link key={to} to={to}>
-                {text}
-                <Ic name="arrow" size="sm" flip />
-              </Link>
-            ))}
-          </span>
-        ) : null}
-      </nav>
+      <Tabs c={c} view={view} links={links} />
       <div className="d-today-body">
-        {stale ? (
-          <output className="d-linebanner d-linebanner--warn">
-            <Ic name="info" />
-            <span>{c.staleBanner(minutes)}</span>
-            <span className="sp" />
-            <button
-              type="button"
-              className="d-btn d-btn--sm"
-              aria-disabled={refreshDisabled}
-              onClick={() => !refreshDisabled && refresh()}
-            >
-              {c.refresh}
-            </button>
-          </output>
-        ) : null}
-        {rate.active ? (
-          <output className="d-linebanner d-linebanner--warn">
-            <Ic name="alert" />
-            <span>{c.rateLimited}</span>
-          </output>
-        ) : null}
+        <Banners
+          c={c}
+          stale={stale}
+          minutes={minutes}
+          rateActive={rate.active}
+          disabled={refreshDisabled}
+          refresh={refresh}
+        />
         <div className={askOn ? "d-sales-grid" : undefined}>
           <div className="d-stack">
             {view === "day" ? (

@@ -123,61 +123,89 @@ function Select({
   );
 }
 
-export function Receipts({
+type SetParams = (patch: Record<string, string | null>, keepSel?: boolean) => void;
+type ListView = ReturnType<typeof useSaleList>;
+
+function StorePicker({
   c,
-  scope,
-  sys,
   stores,
-  today,
-  allowed,
-}: Readonly<Props>): React.JSX.Element {
-  const [params, setParams] = useSearchParams();
-  const storeId = scope.activeStoreId ?? params.get("store") ?? "";
-  const set = (patch: Record<string, string | null>, keepSel = false) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        for (const [k, v] of Object.entries(patch)) {
-          if (v) next.set(k, v);
-          else next.delete(k);
-        }
-        if (!keepSel) next.delete("sel");
-        return next;
-      },
-      { replace: true },
-    );
-
-  const filters = filtersOf(params, storeId, today);
-  const errors = validateFilters(filters);
-  const valid = storeId !== "" && Object.keys(errors).length === 0;
-  const list = useSaleList(scope, valid ? buildListQuery(filters) : null);
-  const sel = params.get("sel");
-  const insight = sys ? salesInsightOf(list.rows) : null;
-
-  if (storeId === "") {
-    return (
-      <section className="d-panel" aria-labelledby="d-sales-pick-h">
-        <div className="d-empty">
-          <h3 id="d-sales-pick-h">{c.pickStoreTitle}</h3>
-          <p>{c.pickStoreBody}</p>
-          <div className="d-sales-pick">
-            {stores.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className="d-chip"
-                onClick={() => set({ store: s.id })}
-              >
-                <bdi>{s.name ?? shortRef(s.id)}</bdi>
-              </button>
-            ))}
-          </div>
+  set,
+}: Readonly<{ c: SalesCopy; stores: readonly ScopeStoreRow[]; set: SetParams }>) {
+  return (
+    <section className="d-panel" aria-labelledby="d-sales-pick-h">
+      <div className="d-empty">
+        <h3 id="d-sales-pick-h">{c.pickStoreTitle}</h3>
+        <p>{c.pickStoreBody}</p>
+        <div className="d-sales-pick">
+          {stores.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="d-chip"
+              onClick={() => set({ store: s.id })}
+            >
+              <bdi>{s.name ?? shortRef(s.id)}</bdi>
+            </button>
+          ))}
         </div>
-      </section>
-    );
-  }
+      </div>
+    </section>
+  );
+}
 
-  const filterBar = (
+function SystemFilters({
+  c,
+  filters,
+  set,
+}: Readonly<{ c: SalesCopy; filters: SaleFilters; set: SetParams }>) {
+  return (
+    <>
+      <Select
+        label={c.filterSync}
+        value={filters.syncStatus}
+        onChange={(v) => set({ sync: v || null })}
+        options={[
+          ["", c.any],
+          ["captured", c.syncCaptured],
+          ["synced", c.syncSynced],
+          ["failed-retryable", c.syncRetry],
+          ["failed-needs-repair", c.syncRepair],
+        ]}
+      />
+      <Select
+        label={c.filterPosting}
+        value={filters.erpState}
+        onChange={(v) => set({ erp: v || null })}
+        options={[
+          ["", c.any],
+          ["posted", c.erpPosted],
+          ["pending", c.erpPending],
+          ["failed", c.erpFailed],
+          ["unknown", c.erpUnknown],
+        ]}
+      />
+    </>
+  );
+}
+
+function FilterBar({
+  c,
+  sys,
+  filters,
+  storeId,
+  fixedStore,
+  stores,
+  set,
+}: Readonly<{
+  c: SalesCopy;
+  sys: boolean;
+  filters: SaleFilters;
+  storeId: string;
+  fixedStore: boolean;
+  stores: readonly ScopeStoreRow[];
+  set: SetParams;
+}>) {
+  return (
     <form
       className="d-sales-filters"
       onSubmit={(e) => {
@@ -186,7 +214,7 @@ export function Receipts({
         set({ number: typeof v === "string" ? v.trim() || null : null });
       }}
     >
-      {scope.activeStoreId ? null : (
+      {fixedStore ? null : (
         <Select
           label={c.store}
           value={storeId}
@@ -246,48 +274,172 @@ export function Receipts({
           ["full", c.returnFull],
         ]}
       />
-      {sys ? (
-        <>
-          <Select
-            label={c.filterSync}
-            value={filters.syncStatus}
-            onChange={(v) => set({ sync: v || null })}
-            options={[
-              ["", c.any],
-              ["captured", c.syncCaptured],
-              ["synced", c.syncSynced],
-              ["failed-retryable", c.syncRetry],
-              ["failed-needs-repair", c.syncRepair],
-            ]}
-          />
-          <Select
-            label={c.filterPosting}
-            value={filters.erpState}
-            onChange={(v) => set({ erp: v || null })}
-            options={[
-              ["", c.any],
-              ["posted", c.erpPosted],
-              ["pending", c.erpPending],
-              ["failed", c.erpFailed],
-              ["unknown", c.erpUnknown],
-            ]}
-          />
-        </>
-      ) : null}
+      {sys ? <SystemFilters c={c} filters={filters} set={set} /> : null}
     </form>
   );
+}
 
-  let body: React.ReactNode;
+type ReceiptItem = ListView["rows"][number];
+
+function StateCell({ c, r, sys }: Readonly<{ c: SalesCopy; r: ReceiptItem; sys: boolean }>) {
+  const ret = returnLabel(c, r.returnState);
+  return (
+    <td>
+      {r.voided ? <Pill kind="warn">{c.voidedTag}</Pill> : null}
+      {ret ? <Pill kind="info">{ret}</Pill> : null}
+      {sys && r.syncStatus !== "synced" ? (
+        <Pill kind="unknown">{syncLabel(c, r.syncStatus)}</Pill>
+      ) : null}
+    </td>
+  );
+}
+
+function ReceiptRow({
+  c,
+  r,
+  sys,
+  selected,
+  params,
+}: Readonly<{
+  c: SalesCopy;
+  r: ReceiptItem;
+  sys: boolean;
+  selected: boolean;
+  params: URLSearchParams;
+}>) {
+  const next = new URLSearchParams(params);
+  next.set("sel", r.saleRef);
+  return (
+    <tr data-sel={selected ? "" : undefined}>
+      <td className="em">
+        <Link
+          className="d-sales-reclink"
+          to={{ search: `?${next.toString()}` }}
+          replace
+          aria-current={selected ? "true" : undefined}
+        >
+          <bdi className="d-mono">{r.saleNumber ?? shortRef(r.saleRef)}</bdi>
+        </Link>
+      </td>
+      <td>
+        <span className="d-num">{timeLabel(Date.parse(r.occurredAt))}</span>
+      </td>
+      <td className="d-hide-sm">{r.device.label ?? "—"}</td>
+      <td className="d-hide-sm">{r.operator.displayName ?? c.noName}</td>
+      <td className="r em">
+        <Amt value={r.posTotal} code={r.currencyCode} />
+      </td>
+      <StateCell c={c} r={r} sys={sys} />
+      {sys ? (
+        <td>
+          <Pill kind={ERP_KIND[r.erpPostingState] ?? "unknown"}>
+            {erpLabel(c, r.erpPostingState)}
+          </Pill>
+        </td>
+      ) : null}
+    </tr>
+  );
+}
+
+function ListFoot({ c, list }: Readonly<{ c: SalesCopy; list: ListView }>) {
+  return (
+    <div className="d-tfoot d-sales-foot">
+      <span className="d-muted">
+        <span className="d-num">{c.shown(list.rows.length)}</span>
+        {list.ended ? ` · ${c.endOfList}` : ""}
+      </span>
+      {list.inlineError ? (
+        <button type="button" className="d-btn d-btn--sm" onClick={list.retry}>
+          {c.retry}
+        </button>
+      ) : null}
+      {list.hasMore ? (
+        <button
+          type="button"
+          className="d-btn d-btn--sm"
+          aria-disabled={list.isFetchingNextPage}
+          onClick={() => !list.isFetchingNextPage && list.loadMore()}
+        >
+          {list.isFetchingNextPage ? c.loadingMore : c.loadMore}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ReceiptsTable({
+  c,
+  sys,
+  list,
+  sel,
+  params,
+}: Readonly<{
+  c: SalesCopy;
+  sys: boolean;
+  list: ListView;
+  sel: string | null;
+  params: URLSearchParams;
+}>) {
+  return (
+    <Panel id="d-sales-rec-h" title={c.tReceipts}>
+      <div className="d-tablewrap d-sales-tablewrap">
+        <table className="d-table">
+          <caption className="d-sr">{c.tReceipts}</caption>
+          <thead>
+            <tr>
+              <th>{c.receipt}</th>
+              <th>{c.time}</th>
+              <th className="d-hide-sm">{c.till}</th>
+              <th className="d-hide-sm">{c.cashier}</th>
+              <th className="r">{c.total}</th>
+              <th>{c.state}</th>
+              {sys ? <th>{c.posting}</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {list.rows.map((r) => (
+              <ReceiptRow
+                key={r.saleRef}
+                c={c}
+                r={r}
+                sys={sys}
+                selected={sel === r.saleRef}
+                params={params}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ListFoot c={c} list={list} />
+    </Panel>
+  );
+}
+
+function ReceiptsBody({
+  c,
+  sys,
+  valid,
+  list,
+  sel,
+  params,
+}: Readonly<{
+  c: SalesCopy;
+  sys: boolean;
+  valid: boolean;
+  list: ListView;
+  sel: string | null;
+  params: URLSearchParams;
+}>) {
   if (!valid) {
-    body = (
+    return (
       <section className="d-panel d-sales-refused" role="alert">
         <p className="d-muted">{c.rangeProblem}</p>
       </section>
     );
-  } else if (list.isLoading) {
-    body = <Loading c={c} height={240} />;
-  } else if (list.error) {
-    body = (
+  }
+  if (list.isLoading) return <Loading c={c} height={240} />;
+  if (list.error) {
+    return (
       <FailurePanel
         c={c}
         failure={{ kind: list.error.kind, requestId: list.error.requestId }}
@@ -295,8 +447,9 @@ export function Receipts({
         label={c.tReceipts}
       />
     );
-  } else if (list.rows.length === 0 && list.ended) {
-    body = (
+  }
+  if (list.rows.length === 0 && list.ended) {
+    return (
       <section className="d-panel">
         <div className="d-empty">
           <h3>{c.noReceiptsTitle}</h3>
@@ -304,110 +457,80 @@ export function Receipts({
         </div>
       </section>
     );
-  } else {
-    body = (
-      <Panel id="d-sales-rec-h" title={c.tReceipts}>
-        <div className="d-tablewrap d-sales-tablewrap">
-          <table className="d-table">
-            <caption className="d-sr">{c.tReceipts}</caption>
-            <thead>
-              <tr>
-                <th>{c.receipt}</th>
-                <th>{c.time}</th>
-                <th className="d-hide-sm">{c.till}</th>
-                <th className="d-hide-sm">{c.cashier}</th>
-                <th className="r">{c.total}</th>
-                <th>{c.state}</th>
-                {sys ? <th>{c.posting}</th> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {list.rows.map((r) => {
-                const next = new URLSearchParams(params);
-                next.set("sel", r.saleRef);
-                const ret = returnLabel(c, r.returnState);
-                return (
-                  <tr key={r.saleRef} data-sel={sel === r.saleRef ? "" : undefined}>
-                    <td className="em">
-                      <Link
-                        className="d-sales-reclink"
-                        to={{ search: `?${next.toString()}` }}
-                        replace
-                        aria-current={sel === r.saleRef ? "true" : undefined}
-                      >
-                        <bdi className="d-mono">{r.saleNumber ?? shortRef(r.saleRef)}</bdi>
-                      </Link>
-                    </td>
-                    <td>
-                      <span className="d-num">{timeLabel(Date.parse(r.occurredAt))}</span>
-                    </td>
-                    <td className="d-hide-sm">{r.device.label ?? "—"}</td>
-                    <td className="d-hide-sm">{r.operator.displayName ?? c.noName}</td>
-                    <td className="r em">
-                      <Amt value={r.posTotal} code={r.currencyCode} />
-                    </td>
-                    <td>
-                      {r.voided ? <Pill kind="warn">{c.voidedTag}</Pill> : null}
-                      {ret ? <Pill kind="info">{ret}</Pill> : null}
-                      {sys && r.syncStatus !== "synced" ? (
-                        <Pill kind="unknown">{syncLabel(c, r.syncStatus)}</Pill>
-                      ) : null}
-                    </td>
-                    {sys ? (
-                      <td>
-                        <Pill kind={ERP_KIND[r.erpPostingState] ?? "unknown"}>
-                          {erpLabel(c, r.erpPostingState)}
-                        </Pill>
-                      </td>
-                    ) : null}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <div className="d-tfoot d-sales-foot">
-          <span className="d-muted">
-            <span className="d-num">{c.shown(list.rows.length)}</span>
-            {list.ended ? ` · ${c.endOfList}` : ""}
-          </span>
-          {list.inlineError ? (
-            <button type="button" className="d-btn d-btn--sm" onClick={list.retry}>
-              {c.retry}
-            </button>
-          ) : null}
-          {list.hasMore ? (
-            <button
-              type="button"
-              className="d-btn d-btn--sm"
-              aria-disabled={list.isFetchingNextPage}
-              onClick={() => !list.isFetchingNextPage && list.loadMore()}
-            >
-              {list.isFetchingNextPage ? c.loadingMore : c.loadMore}
-            </button>
-          ) : null}
-        </div>
-      </Panel>
-    );
   }
+  return <ReceiptsTable c={c} sys={sys} list={list} sel={sel} params={params} />;
+}
+
+function InsightBanner({
+  c,
+  count,
+  allowed,
+}: Readonly<{ c: SalesCopy; count: number; allowed: ReadonlySet<string> }>) {
+  return (
+    <output className="d-linebanner d-linebanner--warn">
+      <Ic name="alert" />
+      <span>{c.insight(count)}</span>
+      <span className="sp" />
+      {allowed.has("/sales-needing-repair") ? (
+        <Link className="d-btn d-btn--sm" to="/sales-needing-repair">
+          {c.openQueue}
+        </Link>
+      ) : null}
+    </output>
+  );
+}
+
+export function Receipts({
+  c,
+  scope,
+  sys,
+  stores,
+  today,
+  allowed,
+}: Readonly<Props>): React.JSX.Element {
+  const [params, setParams] = useSearchParams();
+  const storeId = scope.activeStoreId ?? params.get("store") ?? "";
+  const set: SetParams = (patch, keepSel = false) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v) next.set(k, v);
+          else next.delete(k);
+        }
+        if (!keepSel) next.delete("sel");
+        return next;
+      },
+      { replace: true },
+    );
+
+  const filters = filtersOf(params, storeId, today);
+  const errors = validateFilters(filters);
+  const valid = storeId !== "" && Object.keys(errors).length === 0;
+  const list = useSaleList(scope, valid ? buildListQuery(filters) : null);
+  const sel = params.get("sel");
+  const insight = sys ? salesInsightOf(list.rows) : null;
+
+  if (storeId === "") return <StorePicker c={c} stores={stores} set={set} />;
 
   return (
     <div className="d-stack">
-      {filterBar}
+      <FilterBar
+        c={c}
+        sys={sys}
+        filters={filters}
+        storeId={storeId}
+        fixedStore={scope.activeStoreId !== null}
+        stores={stores}
+        set={set}
+      />
       {insight && insight.kind === "failedPosting" ? (
-        <output className="d-linebanner d-linebanner--warn">
-          <Ic name="alert" />
-          <span>{c.insight(insight.count)}</span>
-          <span className="sp" />
-          {allowed.has("/sales-needing-repair") ? (
-            <Link className="d-btn d-btn--sm" to="/sales-needing-repair">
-              {c.openQueue}
-            </Link>
-          ) : null}
-        </output>
+        <InsightBanner c={c} count={insight.count} allowed={allowed} />
       ) : null}
       <div className={sel ? "d-sales-split" : undefined}>
-        <div className="d-stack">{body}</div>
+        <div className="d-stack">
+          <ReceiptsBody c={c} sys={sys} valid={valid} list={list} sel={sel} params={params} />
+        </div>
         {sel ? (
           <RecordPanel
             c={c}

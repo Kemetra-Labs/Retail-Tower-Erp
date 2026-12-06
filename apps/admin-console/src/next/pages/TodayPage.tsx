@@ -18,6 +18,7 @@ import { distinctRef, timeLabel } from "../today/format";
 import { type QueueModel, type QueueRow, SOURCES, type SourceId, buildQueue } from "../today/queue";
 import { tillStats } from "../today/tills";
 import { useTodayReads } from "../today/useTodayReads";
+import { useMinutesSince } from "../useMinutesSince";
 import "../today/today.css";
 
 /**
@@ -28,16 +29,6 @@ import "../today/today.css";
  */
 const STALE_AFTER_MIN = 10;
 const IDS = new Set<string>(SOURCES.map((s) => s.id));
-
-function useMinutesSince(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return Math.max(0, Math.floor((now - ms) / 60_000));
-}
 
 /**
  * When the figures on screen were last read successfully. A Refresh moves the request time at once,

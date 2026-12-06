@@ -165,3 +165,6 @@
   position: relative;
   overflow-x: auto;
 }
+[data-ui="vnext"] .d-sales-leader {
+  min-inline-size: 0;
+}

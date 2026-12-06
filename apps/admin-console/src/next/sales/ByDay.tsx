@@ -80,19 +80,59 @@ function byCurrency(row: DayRow, code: string): string | null {
   return row.kpis.receivedSales.byCurrency.find((x) => x.currencyCode === code)?.total ?? "0.00";
 }
 
-function Band({
+type Model = ReturnType<typeof reportModel>;
+type Lines = NonNullable<Model["totals"]>["receivedSales"]["byCurrency"];
+
+function BigFigures({ lines }: Readonly<{ lines: Lines }>) {
+  if (lines.length === 0) {
+    return (
+      <div className="d-bigfig">
+        <span className="d-num">0</span>
+      </div>
+    );
+  }
+  return lines.map((l) => (
+    <div key={l.currencyCode} className="d-bigfig">
+      <Amt value={l.total} code={l.currencyCode} decimals={0} />
+    </div>
+  ));
+}
+
+function Leader({ label, children }: Readonly<{ label: string; children: React.ReactNode }>) {
+  return (
+    <div className="d-sales-leader">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function SystemLeaders({
   c,
-  model,
-  sys,
-}: Readonly<{ c: SalesCopy; model: ReturnType<typeof reportModel>; sys: boolean }>) {
+  split,
+}: Readonly<{ c: SalesCopy; split: ReturnType<typeof postingSplit> | null }>) {
+  const postedPct =
+    split && split.received > 0 ? percentOf(`${split.posted}`, `${split.received}`) : null;
+  return (
+    <>
+      <Leader label={c.posted}>
+        {postedPct === null ? "—" : <span className="d-num">{postedPct}%</span>}
+      </Leader>
+      <Leader label={c.postingFailed}>
+        <span className={split && split.failed > 0 ? "d-crit" : undefined}>
+          <span className="d-num">{split ? fmtInt(split.failed) : "—"}</span>
+        </span>
+      </Leader>
+    </>
+  );
+}
+
+function Band({ c, model, sys }: Readonly<{ c: SalesCopy; model: Model; sys: boolean }>) {
   const totals = model.totals;
   const lines = totals?.receivedSales.byCurrency ?? [];
   const receipts = totals?.receivedSales.count ?? null;
   const one = lines.length === 1 ? lines[0] : null;
   const average = one && receipts ? averageOf(one.total, receipts) : null;
-  const split = totals ? postingSplit(totals) : null;
-  const postedPct =
-    sys && split && split.received > 0 ? percentOf(`${split.posted}`, `${split.received}`) : null;
   const first = model.rows[0]?.date ?? "";
   const last = model.rows.at(-1)?.date ?? "";
   return (
@@ -101,45 +141,16 @@ function Band({
         <div className="d-perf__lbl">
           {c.salesReceived} · <bdi className="d-num">{`${first} – ${last}`}</bdi>
         </div>
-        {lines.length === 0 ? (
-          <div className="d-bigfig">
-            <span className="d-num">0</span>
-          </div>
-        ) : (
-          lines.map((l) => (
-            <div key={l.currencyCode} className="d-bigfig">
-              <Amt value={l.total} code={l.currencyCode} decimals={0} />
-            </div>
-          ))
-        )}
+        <BigFigures lines={lines} />
       </div>
       <dl className="d-leaders" aria-label={c.period}>
-        <div>
-          <dt>{c.receipts}</dt>
-          <dd>
-            <span className="d-num">{receipts === null ? "—" : fmtInt(receipts)}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>{c.average}</dt>
-          <dd>{one && average ? <Amt value={average} code={one.currencyCode} /> : "—"}</dd>
-        </div>
-        {sys ? (
-          <>
-            <div>
-              <dt>{c.posted}</dt>
-              <dd>{postedPct === null ? "—" : <span className="d-num">{postedPct}%</span>}</dd>
-            </div>
-            <div>
-              <dt>{c.postingFailed}</dt>
-              <dd>
-                <span className={split && split.failed > 0 ? "d-crit" : undefined}>
-                  <span className="d-num">{split ? fmtInt(split.failed) : "—"}</span>
-                </span>
-              </dd>
-            </div>
-          </>
-        ) : null}
+        <Leader label={c.receipts}>
+          <span className="d-num">{receipts === null ? "—" : fmtInt(receipts)}</span>
+        </Leader>
+        <Leader label={c.average}>
+          {one && average ? <Amt value={average} code={one.currencyCode} /> : "—"}
+        </Leader>
+        {sys ? <SystemLeaders c={c} split={totals ? postingSplit(totals) : null} /> : null}
       </dl>
       <p className="d-caveat d-sales-cav">
         <Ic name="info" size="sm" /> {c.caveat}
@@ -171,6 +182,54 @@ function Chart({
         </div>
       ))}
     </div>
+  );
+}
+
+function SalesCell({ c, row }: Readonly<{ c: SalesCopy; row: DayRow }>) {
+  const lines = row.kpis?.receivedSales.byCurrency ?? [];
+  if (!row.kpis) return <span className="d-muted">{c.unknownDay}</span>;
+  if (lines.length === 0) return <span className="d-num">0</span>;
+  return lines.map((l) => (
+    <div key={l.currencyCode}>
+      <Amt value={l.total} code={l.currencyCode} />
+    </div>
+  ));
+}
+
+function AverageCell({ row }: Readonly<{ row: DayRow }>) {
+  const count = row.kpis?.receivedSales.count ?? null;
+  const lines = row.kpis?.receivedSales.byCurrency ?? [];
+  if (lines.length !== 1 || !count) return "—";
+  return <Amt value={averageOf(lines[0].total, count) ?? "0.00"} code={lines[0].currencyCode} />;
+}
+
+function DayTableRow({
+  c,
+  row,
+  sys,
+  locale,
+}: Readonly<{ c: SalesCopy; row: DayRow; sys: boolean; locale: Locale }>) {
+  const count = row.kpis?.receivedSales.count ?? null;
+  return (
+    <tr>
+      <td>
+        <span className="d-num">{shortDate(row.date, locale)}</span> <DayState c={c} row={row} />
+      </td>
+      <td className="r em">
+        <SalesCell c={c} row={row} />
+      </td>
+      <td className="r">
+        <span className="d-num">{count === null ? "—" : fmtInt(count)}</span>
+      </td>
+      <td className="r">
+        <AverageCell row={row} />
+      </td>
+      {sys ? (
+        <td>
+          <PostingCell c={c} row={row} />
+        </td>
+      ) : null}
+    </tr>
   );
 }
 
@@ -229,49 +288,9 @@ export function ByDay({ c, scope, sys, storeName, clock }: Readonly<Props>): Rea
                 {model.rows
                   .slice()
                   .reverse()
-                  .map((r) => {
-                    const count = r.kpis?.receivedSales.count ?? null;
-                    const lines = r.kpis?.receivedSales.byCurrency ?? [];
-                    return (
-                      <tr key={r.date}>
-                        <td>
-                          <span className="d-num">{shortDate(r.date, locale)}</span>{" "}
-                          <DayState c={c} row={r} />
-                        </td>
-                        <td className="r em">
-                          {!r.kpis ? (
-                            <span className="d-muted">{c.unknownDay}</span>
-                          ) : lines.length === 0 ? (
-                            <span className="d-num">0</span>
-                          ) : (
-                            lines.map((l) => (
-                              <div key={l.currencyCode}>
-                                <Amt value={l.total} code={l.currencyCode} />
-                              </div>
-                            ))
-                          )}
-                        </td>
-                        <td className="r">
-                          <span className="d-num">{count === null ? "—" : fmtInt(count)}</span>
-                        </td>
-                        <td className="r">
-                          {lines.length === 1 && count ? (
-                            <Amt
-                              value={averageOf(lines[0].total, count) ?? "0.00"}
-                              code={lines[0].currencyCode}
-                            />
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        {sys ? (
-                          <td>
-                            <PostingCell c={c} row={r} />
-                          </td>
-                        ) : null}
-                      </tr>
-                    );
-                  })}
+                  .map((r) => (
+                    <DayTableRow key={r.date} c={c} row={r} sys={sys} locale={locale} />
+                  ))}
               </tbody>
             </table>
           </div>

@@ -178,6 +178,26 @@ test.describe("VNext Sales: owner", () => {
   });
 });
 
+test("review screenshots: three views at 1440, 1024 and 390", async ({ page, appLocale }) => {
+  test.skip(!SHOTS, "SALES_SHOTS_DIR not set");
+  await mockSales(page, "owner");
+  for (const [w, h] of [
+    [1440, 900],
+    [1024, 768],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const view of ["day", "stores", "receipts"]) {
+      await page.goto(`/next/sales/${view}`);
+      await page.waitForLoadState("networkidle");
+      await page.screenshot({
+        path: `${SHOTS}/matrix-${view}-${w}-${appLocale}.png`,
+        fullPage: true,
+      });
+    }
+  }
+});
+
 test.describe("VNext Sales: preview gate", () => {
   test("a store manager never reaches the preview workspace (owner-only)", async ({
     page,
