@@ -335,8 +335,10 @@ test.describe("VNext shell: owner", () => {
     await page.goto("/next");
     await page.locator("#d-avatar").click();
     await page.getByRole("link", { name: c.openClassic }).click();
-    await expect(page).toHaveURL(/localhost:4173\/$/);
+    // RT-1726 C6: the escape is /classic, so a later landing redirect can never bounce it back.
+    await expect(page).toHaveURL(/localhost:4173\/classic$/);
     await expect(page.locator("[data-ui=vnext]")).toHaveCount(0);
+    await expect(page.locator(".shell")).toBeVisible();
   });
 });
 

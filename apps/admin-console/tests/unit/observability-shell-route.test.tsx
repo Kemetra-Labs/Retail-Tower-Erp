@@ -2,7 +2,7 @@ import { setLocale } from "@/i18n/locale";
 import { RouteErrorFallback } from "@/observability/RouteErrorFallback";
 import { ShellRouteErrorFallback } from "@/observability/ShellRouteErrorFallback";
 import { reportError } from "@/observability/report";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { Link, Outlet, RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -65,6 +65,7 @@ function renderAt(path: string, { strict = false } = {}) {
             children: [
               { index: true, element: <Thrower /> },
               { path: "/boom", element: <Thrower /> },
+              { path: "/next/books", element: <Thrower /> },
               { path: "/flaky", element: <Flaky /> },
               { path: "/ok", element: <h1>Working page</h1> },
             ],
@@ -219,5 +220,21 @@ describe("reportError", () => {
     reportError(new Error("first"));
     reportError(new Error("second"));
     expect(captureException).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * RT-1726 (C6): inside /next the way out of a failing page is the classic Overview, so the person is
+ * not sent back into the same failing VNext page by a landing redirect.
+ */
+describe("the Overview link of the shell error page", () => {
+  test("outside /next it goes to /, inside /next it goes to /classic", () => {
+    renderAt("/boom");
+    expect(screen.getByRole("link", { name: "Go to Overview" }).getAttribute("href")).toBe("/");
+    cleanup();
+    renderAt("/next/books");
+    expect(screen.getByRole("link", { name: "Go to Overview" }).getAttribute("href")).toBe(
+      "/classic",
+    );
   });
 });

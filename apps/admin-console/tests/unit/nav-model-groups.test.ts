@@ -215,3 +215,58 @@ describe("navigator-only destinations", () => {
     expect(navPaths("store_manager")).not.toContain("/books-cutover");
   });
 });
+
+/**
+ * RT-1726 (RT-1725 C2, D5): the audit log is offered only where Backend-Core admits it. After RT-1720
+ * the server answers 403 to a tenant admin whose membership reaches specific stores, so that link is
+ * not shown, in the sidebar or in Ctrl K (one nav model). The signal only narrows: undefined keeps the
+ * entry, and no other destination of any role changes.
+ */
+describe("audit entry and store access (RT-1726)", () => {
+  const has = (role: string, storeAccess?: "all" | "specific", navigator = false) =>
+    (navigator ? navigatorNav : tenantNav)(role, { ...SIGNALS, storeAccess }).some((g) =>
+      g.entries.some((e) => e.to === "/audit"),
+    );
+
+  test.each([
+    ["owner", "all", true],
+    ["owner", undefined, true],
+    ["tenant_admin", "all", true],
+    ["tenant_admin", undefined, true],
+    ["tenant_admin", "specific", false],
+    ["store_manager", "all", false],
+    ["store_manager", "specific", false],
+    ["cashier", "specific", false],
+  ] as const)("%s with store access %s: audit offered = %s", (role, access, offered) => {
+    expect(has(role, access)).toBe(offered);
+    expect(has(role, access, true)).toBe(offered);
+  });
+
+  test("a store-limited tenant admin loses only /audit; nothing else moves, for any role", () => {
+    for (const role of ["owner", "tenant_admin", "store_manager", "store_staff", "cashier", null]) {
+      for (const navFn of [tenantNav, navigatorNav]) {
+        const base = navFn(role, SIGNALS).flatMap((g) => g.entries.map((e) => e.to));
+        const limited = navFn(role, { ...SIGNALS, storeAccess: "specific" }).flatMap((g) =>
+          g.entries.map((e) => e.to),
+        );
+        expect(limited).toEqual(base.filter((to) => to !== "/audit"));
+        const all = navFn(role, { ...SIGNALS, storeAccess: "all" }).flatMap((g) =>
+          g.entries.map((e) => e.to),
+        );
+        expect(all).toEqual(base);
+      }
+    }
+  });
+
+  test("the Settings area keeps its other entries for a store-limited tenant admin", () => {
+    const settings = tenantNav("tenant_admin", { ...SIGNALS, storeAccess: "specific" }).find(
+      (g) => g.id === "settings",
+    );
+    expect(settings?.entries.map((e) => e.to)).toEqual([
+      "/stores",
+      "/operators",
+      "/devices",
+      "/settings",
+    ]);
+  });
+});

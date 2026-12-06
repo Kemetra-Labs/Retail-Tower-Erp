@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const listStores = vi.fn();
@@ -202,5 +202,99 @@ describe("ScopeHeader store menu", () => {
     await screen.findByRole("menuitem", { name: "New Cairo Mall" });
     fireEvent.keyDown(screen.getByRole("button", { name: /Northstar Retail/ }), { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+/**
+ * RT-1726 (RT-1725 C5, D4): a store-limited member with no active store is looking at their granted
+ * stores only, so the legacy header says «My stores · N», not "All stores". Platform admins reach every
+ * store and keep "All stores".
+ */
+describe("ScopeHeader for a store-limited member (RT-1726)", () => {
+  const limited = (extra: Record<string, unknown> = {}) =>
+    value({
+      memberships: [
+        {
+          tenant_id: "t1",
+          tenant_name: "Northstar Retail",
+          store_access_kind: "specific",
+          accessible_store_ids: ["s1", "s2"],
+        },
+      ],
+      ...extra,
+    });
+
+  beforeEach(() => {
+    listStores.mockReset();
+    activeContext.mockReset();
+    switchStore.mockClear();
+    clearStore.mockClear();
+  });
+
+  test("the button reads My stores with the grant size, never All stores", () => {
+    activeContext.mockReturnValue(limited());
+    listStores.mockResolvedValue(twoStores);
+    renderHeader();
+    const button = screen.getByRole("button", { name: /Northstar Retail/ });
+    expect(button.textContent).toContain("My stores · 2");
+    expect(button.textContent).not.toContain("All stores");
+  });
+
+  test("an empty grant reads My stores · 0, with no guessed number when the grant is absent", () => {
+    activeContext.mockReturnValue(
+      value({
+        memberships: [{ tenant_id: "t1", store_access_kind: "specific", accessible_store_ids: [] }],
+      }),
+    );
+    renderHeader();
+    expect(screen.getByRole("button", { name: /Northstar Retail/ }).textContent).toContain(
+      "My stores · 0",
+    );
+    cleanup();
+    activeContext.mockReturnValue(
+      value({ memberships: [{ tenant_id: "t1", store_access_kind: "specific" }] }),
+    );
+    renderHeader();
+    const text = screen.getByRole("button", { name: /Northstar Retail/ }).textContent ?? "";
+    expect(text).toContain("My stores");
+    expect(text).not.toContain("·");
+  });
+
+  test("the first menu row is My stores, and choosing it clears the store as All stores did", async () => {
+    activeContext.mockReturnValue(
+      limited({ active_store: { id: "s1", name: "Cairo Festival City" } }),
+    );
+    listStores.mockResolvedValue(twoStores);
+    renderHeader();
+    fireEvent.click(screen.getByRole("button", { name: /Northstar Retail/ }));
+    await screen.findByRole("menuitem", { name: "New Cairo Mall" });
+    expect(screen.getAllByRole("menuitem")[0]?.textContent).toBe("My stores");
+    expect(screen.queryByRole("menuitem", { name: "All stores" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "My stores" }));
+    await waitFor(() => expect(clearStore).toHaveBeenCalled());
+  });
+
+  test("an active store is still named, and all-store members keep All stores", () => {
+    activeContext.mockReturnValue(
+      limited({ active_store: { id: "s1", name: "Cairo Festival City" } }),
+    );
+    renderHeader();
+    expect(screen.getByRole("button", { name: /Northstar Retail/ }).textContent).toContain(
+      "Cairo Festival City",
+    );
+    cleanup();
+    activeContext.mockReturnValue(value());
+    renderHeader();
+    expect(screen.getByRole("button", { name: /Northstar Retail/ }).textContent).toContain(
+      "All stores",
+    );
+  });
+
+  test("a platform admin with the organization open reaches every store: All stores, whatever the membership", () => {
+    activeContext.mockReturnValue(limited({ user: { is_platform_admin: true } }));
+    renderHeader();
+    const text = screen.getByRole("button", { name: /Northstar Retail/ }).textContent ?? "";
+    expect(text).toContain("All stores");
+    expect(text).not.toContain("My stores");
   });
 });

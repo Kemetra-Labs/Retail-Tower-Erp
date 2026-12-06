@@ -18,14 +18,29 @@ export interface ScopeStores {
   readonly retry: () => void;
 }
 
+export interface ScopeInfo {
+  readonly storeId: string | null;
+  readonly storeName: string | null;
+  /** `tenant`: no active store, all-store access. `mine`: no active store, store-limited. `store`: a store is active. */
+  readonly kind: "tenant" | "mine" | "store";
+  /** The person's grant is `specific`; decides what "no active store" is called, even while a store is active. */
+  readonly limited: boolean;
+  /** The size of the server grant for a store-limited member; null otherwise (never guessed). */
+  readonly accessCount: number | null;
+}
+
 export interface VNextAdapter {
   readonly userId: string | undefined;
   readonly userName: string;
   readonly userInitial: string;
   readonly roleLabel: string;
   readonly tenantName: string;
-  /** Null store = all stores (server truth from the active context). */
-  readonly scope: { readonly storeId: string | null; readonly storeName: string | null };
+  /**
+   * The scope (server truth from the active context). Null store = no active store: that reads as
+   * "All stores" for a person with all-store access and as "My stores" for a store-limited member
+   * (RT-1726 C5), whose every read is narrowed to their grant.
+   */
+  readonly scope: ScopeInfo;
   /**
    * Console destinations (paths) the role may open today, from the existing nav model. Workspaces
    * are offered from this set; nothing here widens access.

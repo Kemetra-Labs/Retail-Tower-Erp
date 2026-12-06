@@ -1,5 +1,6 @@
 import { Icon } from "@/components/icons/Icon";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
+import { storeAccessOf } from "@/context/effectiveRole";
 import { type T, useT } from "@/i18n";
 import { useStoreList } from "@/stores/useStoreQueries";
 /**
@@ -36,6 +37,8 @@ interface ScopeMenuProps {
   tenant: { id: string; name?: string };
   activeStore: { id?: string; name?: string } | null | undefined;
   membership: ScopeMembership | undefined;
+  /** RT-1726: the first row is "My stores" for a store-limited member (every read is narrowed to the grant). */
+  limited: boolean;
   onChooseStore: (storeId: string) => void;
   onAllStores: () => void;
   /** Escape inside the menu closes it back to its button (RT-268). */
@@ -46,6 +49,7 @@ function ScopeMenu({
   tenant,
   activeStore,
   membership,
+  limited,
   onChooseStore,
   onAllStores,
   onKeyDown,
@@ -68,7 +72,7 @@ function ScopeMenu({
         aria-current={activeStore ? undefined : "true"}
         onClick={onAllStores}
       >
-        {t("shell.scope.allStores")}
+        {t(limited ? "shell.scope.myStores" : "shell.scope.allStores")}
         {activeStore ? null : <ActiveCheck />}
       </button>
       {stores.map((s) => {
@@ -110,8 +114,9 @@ function initialOf(name: string | undefined): string {
 
 interface ScopeNames {
   tenant: string;
-  /** The active store's name, or null for "All stores". */
+  /** The active store's name, or null for "All stores" ("My stores" when `limited`). */
   store: string | null;
+  limited: boolean;
 }
 
 /**
@@ -122,16 +127,17 @@ interface ScopeNames {
 function useScopeAnnouncement(scopeKey: string, names: ScopeNames, t: T): string {
   const [announced, setAnnounced] = useState<ScopeNames | null>(null);
   const previous = useRef(scopeKey);
-  const { tenant, store } = names;
+  const { tenant, store, limited } = names;
   useEffect(() => {
     if (previous.current === scopeKey) return;
     previous.current = scopeKey;
-    setAnnounced({ tenant, store });
-  }, [scopeKey, tenant, store]);
+    setAnnounced({ tenant, store, limited });
+  }, [scopeKey, tenant, store, limited]);
   if (!announced) return "";
   return t("shell.scope.announce", {
     tenant: announced.tenant,
-    store: announced.store ?? t("shell.scope.allStores"),
+    store:
+      announced.store ?? t(announced.limited ? "shell.scope.myStores" : "shell.scope.allStores"),
   });
 }
 
@@ -144,9 +150,12 @@ export function ScopeHeader(): React.JSX.Element | null {
 
   const tenant = context?.active_tenant;
   const store = context?.active_store;
+  const membership = context?.memberships?.find((m) => m.tenant_id === tenant?.id);
+  // RT-1726: a platform admin reaches every store (storeAccessOf), whatever the membership says.
+  const limited = storeAccessOf(context, membership) === "specific";
   const announcement = useScopeAnnouncement(
     `${tenant?.id ?? ""}/${store?.id ?? "all"}`,
-    { tenant: tenant?.name ?? "", store: store ? (store.name ?? "") : null },
+    { tenant: tenant?.name ?? "", store: store ? (store.name ?? "") : null, limited },
     t,
   );
   if (!tenant?.id) {
@@ -188,7 +197,20 @@ export function ScopeHeader(): React.JSX.Element | null {
             direction inside an Arabic run. Store first, then its tenant. */}
         <span className="scope__names">
           <span className="scope__current">
-            {store ? <bdi>{store.name}</bdi> : t("shell.scope.allStores")}
+            {store ? (
+              <bdi>{store.name}</bdi>
+            ) : limited ? (
+              // The count is the server grant (live stores only); never shown when unknown.
+              membership?.accessible_store_ids ? (
+                t("shell.scope.myStoresCount", {
+                  n: String(membership.accessible_store_ids.length),
+                })
+              ) : (
+                t("shell.scope.myStores")
+              )
+            ) : (
+              t("shell.scope.allStores")
+            )}
           </span>
           <span className="sr-only">{t("shell.scope.in")}</span>
           <span className="scope__crumb">
@@ -202,7 +224,8 @@ export function ScopeHeader(): React.JSX.Element | null {
         <ScopeMenu
           tenant={{ id: tenant.id, name: tenant.name }}
           activeStore={store}
-          membership={context?.memberships?.find((m) => m.tenant_id === tenant.id)}
+          membership={membership}
+          limited={limited}
           onKeyDown={closeOnEscape}
           onChooseStore={(storeId) => {
             if (storeId === store?.id) closeMenu();

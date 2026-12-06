@@ -73,6 +73,9 @@ export const shell: MessagesOf<typeof ar> = {
 
   "shell.scope.menuGroup": "STORE · {tenant}",
   "shell.scope.allStores": "All stores",
+  // RT-1726: a store-limited member with no active store is looking at their granted stores only.
+  "shell.scope.myStores": "My stores",
+  "shell.scope.myStoresCount": "My stores · {n}",
   "shell.scope.loading": "Loading stores…",
   "shell.scope.loadFailed": "Couldn't load stores.",
   "shell.scope.noStores": "No stores you can open in this tenant.",

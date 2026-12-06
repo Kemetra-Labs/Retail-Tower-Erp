@@ -3,6 +3,7 @@ import { useCopy } from "../copy";
 import { Ic } from "../icons";
 import { Popover, useArrowNav } from "../ui";
 import { useShell } from "./context";
+import { allScopeLabel, allScopeRow, scopeLabel } from "./scopeLabel";
 
 /**
  * The one scope control (owner decision: unified scope switcher). It shows the current scope in the
@@ -12,7 +13,7 @@ import { useShell } from "./context";
  */
 function ScopeList({
   onPick,
-}: Readonly<{ onPick: (id: string | null, name: string | null) => void }>): React.JSX.Element {
+}: Readonly<{ onPick: (id: string | null, name: string) => void }>): React.JSX.Element {
   const c = useCopy();
   const { adapter } = useShell();
   const stores = adapter.useStores();
@@ -40,11 +41,11 @@ function ScopeList({
           type="button"
           className="d-opt"
           aria-current={current === null ? "true" : undefined}
-          onClick={() => onPick(null, null)}
+          onClick={() => onPick(null, allScopeLabel(adapter.scope, c).name)}
         >
           <Ic name="grid" />
           <span>
-            <span className="nm">{c.allStores}</span>
+            <span className="nm">{allScopeRow(adapter.scope, c)}</span>
           </span>
           {current === null ? <Ic name="check" size="sm" /> : <span />}
         </button>
@@ -92,7 +93,7 @@ export function ScopeSwitcher({
   onChanged,
   onFailed,
 }: Readonly<{
-  onChanged: (name: string | null, back: string | null, backName: string | null) => void;
+  onChanged: (name: string, back: string | null, backName: string | null) => void;
   onFailed: () => void;
 }>): React.JSX.Element {
   const c = useCopy();
@@ -101,16 +102,16 @@ export function ScopeSwitcher({
   const btn = useRef<HTMLButtonElement | null>(null);
   const pop = useRef<HTMLDivElement | null>(null);
   const onKey = useArrowNav(pop);
-  const name = adapter.scope.storeName ?? c.allStores;
+  const shown = scopeLabel(adapter.scope, c);
 
   // The popover closes first, so a Stay / Discard question about unsaved work is not hidden behind it.
   // One change at a time: a second pick while the first is pending would capture the same "back" scope
   // (the context still shows the old one) and Undo would restore the wrong store.
   const pending = useRef(false);
-  async function pick(id: string | null, nm: string | null): Promise<void> {
+  async function pick(id: string | null, nm: string): Promise<void> {
     if (pending.current) return;
     const back = adapter.scope.storeId;
-    const backName = adapter.scope.storeName;
+    const backName = adapter.scope.kind === "store" ? adapter.scope.storeName : null;
     setOpen(false);
     pending.current = true;
     try {
@@ -134,8 +135,14 @@ export function ScopeSwitcher({
       >
         <Ic name="store" />
         <span className="nm">
-          <bdi>{name}</bdi>
+          <bdi>{shown.name}</bdi>
         </span>
+        {/* The grant size of a store-limited member, as the frozen design shows it: «فروعي · N». */}
+        {shown.count === null ? null : (
+          <span className="d-scope__n">
+            · <span className="d-num">{shown.count}</span>
+          </span>
+        )}
         <Ic name="chevd" size="sm" />
       </button>
       {open ? (

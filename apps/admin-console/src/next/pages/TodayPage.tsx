@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
+import { scopeLabel } from "../frame/scopeLabel";
 import { Ic } from "../icons";
 import { PostingSplit } from "../today/PostingSplit";
 import { Pulse } from "../today/Pulse";
@@ -378,7 +379,7 @@ export default function TodayPage(): React.JSX.Element {
       onPick={(id) => void pickScope(id, name(id))}
     />
   );
-  const scopeName = adapter.scope.storeName ?? shellCopy.allStores;
+  const scopeName = scopeLabel(adapter.scope, shellCopy).name;
 
   return (
     <>

@@ -104,7 +104,7 @@ export function AccountMenu({
               <Ic name="person" />
               {c.myAccount}
             </Link>
-            <Link className="item" to="/" onClick={() => setOpen(false)} style={itemStyle}>
+            <Link className="item" to="/classic" onClick={() => setOpen(false)} style={itemStyle}>
               <Ic name="arrow" flip />
               {c.openClassic}
             </Link>

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
+import { scopeLabel } from "../frame/scopeLabel";
 import { Ic } from "../icons";
 import { EmptyState, Pill } from "../ui";
 import { type WorkspaceId, workspaceById } from "../workspaces";
@@ -61,7 +62,7 @@ export function WorkspacePage(): React.JSX.Element {
           <h1>{label}</h1>
           <div className="sub">
             <span className="d-scopenote">
-              {c.showing}: <bdi>{adapter.scope.storeName ?? c.allStores}</bdi>
+              {c.showing}: <bdi>{scopeLabel(adapter.scope, c).name}</bdi>
             </span>
             <Pill kind="unknown">{c.notBuilt}</Pill>
           </div>
