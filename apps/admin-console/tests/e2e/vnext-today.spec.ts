@@ -377,6 +377,35 @@ test.describe("VNext Today: owner", () => {
 
 const digitsOf = (text: string): number => Number(text.replace(/[^\d]/g, ""));
 
+test.describe("VNext Today: Stores now fits its panel (RT-1721 final)", () => {
+  // The Issue types column matters more than last week's comparison, so the comparison gives way
+  // first: at every desktop and laptop width the whole table fits without an inner scroll.
+  for (const width of [1024, 1100, 1181, 1280, 1366, 1381, 1440, 1920]) {
+    test(`no clipped column at ${width}px`, async ({ page, appLocale }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/next");
+      const wrap = page.locator("section[aria-labelledby=d-today-stores] .d-tablewrap");
+      await expect(wrap).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      const fit = await wrap.evaluate((el) => {
+        const th = Array.from(el.querySelectorAll("th")).at(-1);
+        const box = el.getBoundingClientRect();
+        const last = th?.getBoundingClientRect();
+        return {
+          overflow: el.scrollWidth - el.clientWidth,
+          inside: !!last && last.left >= box.left - 1 && last.right <= box.right + 1,
+          label: th?.textContent ?? "",
+        };
+      });
+      expect(fit.overflow, `inner scroll at ${width}px`).toBeLessThanOrEqual(1);
+      expect(fit.inside, `last column inside the panel at ${width}px`).toBe(true);
+      expect(fit.label).toBe(c.issueTypes);
+    });
+  }
+});
+
 test.describe("VNext Today: consistency and honest states (RT-1721 corrective)", () => {
   test("the headline equals the sum of the store rows", async ({ page, appLocale }) => {
     const c = todayCopy(appLocale);
