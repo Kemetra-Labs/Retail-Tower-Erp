@@ -4,7 +4,7 @@ import { Ic } from "../icons";
 import { Skeleton } from "../ui";
 import type { TodayCopy } from "./copy";
 import { fmtInt } from "./format";
-import { Panel, ReadError, Sev } from "./parts";
+import { Panel, Sev } from "./parts";
 import type { QueueModel, QueueRow, SourceId, Tier } from "./queue";
 
 /**
@@ -273,5 +273,3 @@ export function Queue({
     </Panel>
   );
 }
-
-export { ReadError };

@@ -7,7 +7,6 @@
  */
 export { canSeeSystemDetail } from "@/context/effectiveRole";
 export { canReadDevices } from "@/devices/deviceLogic";
-export { canReadSales } from "@/sales/saleLogic";
 export { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 export { canReadStockDiscrepancies, statusView } from "@/stock-discrepancies/stockDiscrepancyLogic";
 export { canReadLowStock } from "./lowStockLogic";

@@ -7,7 +7,7 @@ import type { SourceId, Tier, Unit } from "./queue";
  * (owner decision 2026-12-05). No API identifier appears in operator-facing text. Native Arabic
  * review by a person is still open (carried gap): the wording is the independently reviewed one.
  */
-export interface SourceCopy {
+interface SourceCopy {
   title: string;
   why: string;
   who: string;

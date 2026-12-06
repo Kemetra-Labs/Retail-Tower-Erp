@@ -22,7 +22,7 @@ import {
 } from "@/attention/glanceLogic";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 
-export const TREND_COMPLETED_DAYS = 13;
+const TREND_COMPLETED_DAYS = 13;
 
 type Day = SalesSummary["scopeTotals"]["days"][number];
 type StoreSummary = SalesSummary["stores"][number];

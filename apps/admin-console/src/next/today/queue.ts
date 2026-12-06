@@ -41,7 +41,7 @@ export type SourceId =
   | "forced"
   | "low";
 export type Unit = "sales" | "shifts" | "barcodes" | "stores" | "items";
-export type Period = "now" | "7d" | "30d";
+type Period = "now" | "7d" | "30d";
 
 export interface Ctx {
   /** `roleCodeOf(context)`: a platform admin inside a tenant reads as owner. */
@@ -118,7 +118,7 @@ export const SOURCES: readonly SourceDef[] = [
   },
 ];
 
-export const TIERS: readonly Tier[] = ["crit", "warn", "info"];
+const TIERS: readonly Tier[] = ["crit", "warn", "info"];
 
 /** What one source's read is, as the page sees it. */
 export type Reading =
@@ -140,7 +140,7 @@ export interface QueueRow {
   retry?: () => void;
 }
 
-export interface TierGroup {
+interface TierGroup {
   tier: Tier;
   rows: QueueRow[];
   /** Rows that read; `plus` when a row failed to read (so the true number may be larger). */

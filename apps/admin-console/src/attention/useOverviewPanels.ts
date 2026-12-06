@@ -57,7 +57,7 @@ export function roleGate(allowed: boolean): PanelGate {
 }
 
 /** One page's count, from a body whose cursor field is `cursorField`. */
-export function countOf(cursorField: "nextCursor" | "next_cursor") {
+function countOf(cursorField: "nextCursor" | "next_cursor") {
   return (data: unknown): PageCount | undefined => {
     const items = itemsOf(data);
     if (!items) return undefined;

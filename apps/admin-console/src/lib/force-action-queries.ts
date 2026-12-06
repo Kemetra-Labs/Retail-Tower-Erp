@@ -17,7 +17,6 @@ type Schemas = ConsoleForceActionsSchema.components["schemas"];
 
 export type OpenShiftList = Schemas["OpenShiftList"];
 export type OpenShiftSummary = Schemas["OpenShiftSummary"];
-export type OpenShiftsSummary = Schemas["OpenShiftsSummary"];
 export type ForceClosePreview = Schemas["ForceClosePreview"];
 export type ConsoleForceCloseRequest = Schemas["ConsoleForceCloseRequest"];
 

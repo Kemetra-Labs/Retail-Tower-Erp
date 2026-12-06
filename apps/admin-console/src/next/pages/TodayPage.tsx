@@ -1,4 +1,4 @@
-import { useLocale } from "@/i18n";
+import { type Locale, useLocale } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -99,6 +99,189 @@ function StaleBanner({
   );
 }
 
+type TodayCopyT = ReturnType<typeof useTodayCopy>;
+type Derived = ReturnType<typeof deriveToday>;
+
+function Layout({
+  panel,
+  queue,
+  side,
+  lower,
+  single,
+}: Readonly<{
+  panel: React.ReactNode;
+  queue: React.ReactNode;
+  side: React.ReactNode;
+  lower: React.ReactNode;
+  single: boolean;
+}>): React.JSX.Element {
+  return (
+    <>
+      {panel ? (
+        <>
+          <div className="d-today-split">
+            <div className="d-today-col">
+              {queue}
+              {single ? lower : null}
+            </div>
+            {panel}
+          </div>
+          {single ? null : lower}
+        </>
+      ) : (
+        <div className="d-today-grid">
+          <div className="d-today-col">
+            {queue}
+            {single ? lower : null}
+          </div>
+          <div className="d-today-col">{side}</div>
+          {single ? null : <div className="d-today-wide">{lower}</div>}
+        </div>
+      )}
+    </>
+  );
+}
+
+function SelectedPanel({
+  c,
+  locale,
+  reads,
+  row,
+  name,
+}: Readonly<{
+  c: TodayCopyT;
+  locale: Locale;
+  reads: Reads;
+  row: QueueRow | undefined;
+  name: (id: string) => string;
+}>): React.JSX.Element | null {
+  if (!row) return null;
+  const reading = reads.readings[row.def.id];
+  const storeIds = reading.status === "ready" ? reading.storeIds : [];
+  return (
+    <RecordPanel
+      c={c}
+      locale={locale}
+      row={row}
+      ctx={reads.ctx}
+      session={reads.session}
+      loadedAt={reads.loadedAt}
+      found={reads.found[row.def.id]}
+      openShifts={reads.openShifts}
+      storeIds={storeIds}
+      name={name}
+      href={targetHref(row.def.id, storeIds, reads.hrefs.variance)}
+    />
+  );
+}
+
+function SideCards({
+  c,
+  locale,
+  reads,
+  ready,
+  postingRow,
+  postingStores,
+}: Readonly<{
+  c: TodayCopyT;
+  locale: Locale;
+  reads: Reads;
+  ready: Derived["ready"];
+  postingRow: boolean;
+  postingStores: Derived["postingStores"];
+}>): React.JSX.Element {
+  const single = reads.single;
+  return (
+    <>
+      {single ? (
+        <Tills c={c} state={reads.devices} storeId={reads.session.activeStoreId ?? ""} />
+      ) : null}
+      {ready ? <Trend c={c} locale={locale} figures={ready} /> : null}
+      {reads.showPosting && ready?.posting ? (
+        <PostingSplit
+          c={c}
+          split={ready.posting}
+          seeFailed={postingRow}
+          byStore={single ? [] : postingStores}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function StaffNotice({ c }: Readonly<{ c: TodayCopyT }>): React.JSX.Element {
+  return (
+    <>
+      <div className="d-wshead">
+        <div>
+          <h1>{c.title}</h1>
+        </div>
+      </div>
+      <section className="d-panel">
+        <div className="d-today-empty" style={{ paddingBlock: "var(--d-6)" }}>
+          <div className="d-empty">
+            <h3>{c.staffTitle}</h3>
+            <p>{c.staffBody}</p>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function PageHead({
+  c,
+  scopeLabel,
+  scopeName,
+  stale,
+  reads,
+  refreshDisabled,
+}: Readonly<{
+  c: TodayCopyT;
+  scopeLabel: string;
+  scopeName: string;
+  stale: boolean;
+  reads: Reads;
+  refreshDisabled: boolean;
+}>): React.JSX.Element {
+  return (
+    <div className="d-wshead">
+      <div>
+        <h1>{c.title}</h1>
+        <div className="sub">
+          <span className="d-scopenote">
+            {scopeLabel}: <bdi>{scopeName}</bdi>
+          </span>
+          <span className={stale ? "d-crit" : undefined}>
+            {stale ? c.staleAsOf(timeLabel(reads.loadedAt)) : c.updated(timeLabel(reads.loadedAt))}
+          </span>
+          {reads.erp.status === "ready" ? (
+            <span className="d-today-status">
+              <span className={`d-dot ${reads.erp.data === "ok" ? "" : "d-dot--warn"}`} />
+              {c.erp}: {c.erpState[reads.erp.data]}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="act">
+        <button
+          type="button"
+          className="d-btn d-today-refresh"
+          aria-label={c.refresh}
+          aria-disabled={refreshDisabled}
+          onClick={() => {
+            if (!refreshDisabled) reads.refresh();
+          }}
+        >
+          <Ic name="retry" />
+          <span className="lbl">{reads.fetching ? c.refreshing : c.refresh}</span>
+        </button>
+        <output className="d-sr">{reads.fetching ? c.refreshing : ""}</output>
+      </div>
+    </div>
+  );
+}
+
 export default function TodayPage(): React.JSX.Element {
   const shellCopy = useCopy();
   const c = useTodayCopy();
@@ -124,25 +307,7 @@ export default function TodayPage(): React.JSX.Element {
   const staleMinutes =
     reads.openShifts.status === "ready" ? reads.openShifts.data.staleThresholdMinutes : null;
 
-  if (!reads.audience) {
-    return (
-      <>
-        <div className="d-wshead">
-          <div>
-            <h1>{c.title}</h1>
-          </div>
-        </div>
-        <section className="d-panel">
-          <div className="d-today-empty" style={{ paddingBlock: "var(--d-6)" }}>
-            <div className="d-empty">
-              <h3>{c.staffTitle}</h3>
-              <p>{c.staffBody}</p>
-            </div>
-          </div>
-        </section>
-      </>
-    );
-  }
+  if (!reads.audience) return <StaffNotice c={c} />;
 
   const { tillsOf, openForScope, ready, postedPct, postingStores, showShift } = deriveToday(
     reads,
@@ -158,41 +323,17 @@ export default function TodayPage(): React.JSX.Element {
       staleMinutes={staleMinutes}
     />
   );
-  const selReading = selRow ? reads.readings[selRow.def.id] : null;
-  const selStores = selReading?.status === "ready" ? selReading.storeIds : [];
-  const panel =
-    selRow && selReading ? (
-      <RecordPanel
-        c={c}
-        locale={locale}
-        row={selRow}
-        ctx={reads.ctx}
-        session={reads.session}
-        loadedAt={reads.loadedAt}
-        found={reads.found[selRow.def.id]}
-        openShifts={reads.openShifts}
-        storeIds={selStores}
-        name={name}
-        href={targetHref(selRow.def.id, selStores, reads.hrefs.variance)}
-      />
-    ) : null;
+  const panel = <SelectedPanel c={c} locale={locale} reads={reads} row={selRow} name={name} />;
   const single = reads.single;
-  const postingRow = findRow(model, "posting") !== undefined;
   const side = (
-    <>
-      {single ? (
-        <Tills c={c} state={reads.devices} storeId={reads.session.activeStoreId ?? ""} />
-      ) : null}
-      {ready ? <Trend c={c} locale={locale} figures={ready} /> : null}
-      {reads.showPosting && ready?.posting ? (
-        <PostingSplit
-          c={c}
-          split={ready.posting}
-          seeFailed={postingRow}
-          byStore={single ? [] : postingStores}
-        />
-      ) : null}
-    </>
+    <SideCards
+      c={c}
+      locale={locale}
+      reads={reads}
+      ready={ready}
+      postingRow={findRow(model, "posting") !== undefined}
+      postingStores={postingStores}
+    />
   );
   const lower = single ? (
     <Receipts c={c} state={reads.recent} showPosting={reads.showPosting} />
@@ -214,42 +355,14 @@ export default function TodayPage(): React.JSX.Element {
 
   return (
     <>
-      <div className="d-wshead">
-        <div>
-          <h1>{c.title}</h1>
-          <div className="sub">
-            <span className="d-scopenote">
-              {shellCopy.showing}: <bdi>{scopeName}</bdi>
-            </span>
-            <span className={stale ? "d-crit" : undefined}>
-              {stale
-                ? c.staleAsOf(timeLabel(reads.loadedAt))
-                : c.updated(timeLabel(reads.loadedAt))}
-            </span>
-            {reads.erp.status === "ready" ? (
-              <span className="d-today-status">
-                <span className={`d-dot ${reads.erp.data === "ok" ? "" : "d-dot--warn"}`} />
-                {c.erp}: {c.erpState[reads.erp.data]}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div className="act">
-          <button
-            type="button"
-            className="d-btn d-today-refresh"
-            aria-label={c.refresh}
-            aria-disabled={refreshDisabled}
-            onClick={() => {
-              if (!refreshDisabled) reads.refresh();
-            }}
-          >
-            <Ic name="retry" />
-            <span className="lbl">{reads.fetching ? c.refreshing : c.refresh}</span>
-          </button>
-          <output className="d-sr">{reads.fetching ? c.refreshing : ""}</output>
-        </div>
-      </div>
+      <PageHead
+        c={c}
+        scopeLabel={shellCopy.showing}
+        scopeName={scopeName}
+        stale={stale}
+        reads={reads}
+        refreshDisabled={refreshDisabled}
+      />
       <div className="d-today-body">
         {stale ? (
           <StaleBanner
@@ -270,27 +383,7 @@ export default function TodayPage(): React.JSX.Element {
           openCount={openForScope}
         />
         <p className="d-today-caveat">{c.caveat}</p>
-        {panel ? (
-          <>
-            <div className="d-today-split">
-              <div className="d-today-col">
-                {queue}
-                {single ? lower : null}
-              </div>
-              {panel}
-            </div>
-            {single ? null : lower}
-          </>
-        ) : (
-          <div className="d-today-grid">
-            <div className="d-today-col">
-              {queue}
-              {single ? lower : null}
-            </div>
-            <div className="d-today-col">{side}</div>
-            {single ? null : <div className="d-today-wide">{lower}</div>}
-          </div>
-        )}
+        <Layout panel={panel} queue={queue} side={side} lower={lower} single={single} />
       </div>
     </>
   );

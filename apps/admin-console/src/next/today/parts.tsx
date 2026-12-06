@@ -7,7 +7,7 @@ import type { Tier } from "./queue";
 
 /** Small shared parts of the Today workspace. Presentational only. */
 
-export const TIER_ICON = { crit: "stop", warn: "alert", info: "info" } as const;
+const TIER_ICON = { crit: "stop", warn: "alert", info: "info" } as const;
 
 export function Sev({
   tier,
