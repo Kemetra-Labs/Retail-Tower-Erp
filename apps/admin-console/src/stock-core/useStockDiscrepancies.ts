@@ -1,4 +1,5 @@
 import { type ApiResult, dataOrThrow, requestIdOf } from "@/lib/backend-envelope";
+import { newIdempotencyKey } from "@/lib/idempotency-key";
 /**
  * RT-178 query hooks. Read-only infinite queries over the two RT-177 ops, plus
  * the refresh mutation over `triggerReconciliationRun`. Scope-keyed by the
@@ -220,7 +221,7 @@ export function useStoreNegativeOnHand(scope: ScopeKey, storeId: string | undefi
  * the same key. On success the store's queries are invalidated so the API's
  * `pendingRequest` shows up.
  */
-export function useRequestSnapshot(storeId: string | undefined) {
+function useRequestSnapshot(storeId: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (idempotencyKey: string): Promise<TriggerOutcome> => {
@@ -233,4 +234,25 @@ export function useRequestSnapshot(storeId: string | undefined) {
       }
     },
   });
+}
+
+/**
+ * Request state for one store: one `triggerReconciliationRun` per click, its outcome kept for the
+ * banner. The Idempotency-Key is minted here, once per click. A thrown request maps to the generic
+ * error outcome.
+ */
+export function useSnapshotRequest(storeId: string | undefined) {
+  const request = useRequestSnapshot(storeId);
+  const [outcome, setOutcome] = useState<TriggerOutcome | null>(null);
+
+  async function requestSnapshot(): Promise<void> {
+    setOutcome(null);
+    try {
+      setOutcome(await request.mutateAsync(newIdempotencyKey()));
+    } catch {
+      setOutcome({ kind: "error" });
+    }
+  }
+
+  return { isPending: request.isPending, outcome, requestSnapshot };
 }

@@ -19,6 +19,7 @@ import { useGlanceSummary, useRecentSales } from "@/attention/useGlancePanels";
 import {
   type OverviewSession,
   useOverviewSession,
+  useReadinessPanel,
   useStockPanel,
 } from "@/attention/useOverviewPanels";
 import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
@@ -28,11 +29,10 @@ import { OVERVIEW_KEY, type PanelState } from "@/attention/usePanelQuery";
  * change and Refresh only, never on a timer (NG-7). Each source answers in its own state, so a
  * failed read never takes the page down and never reads as zero.
  */
-import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { storeAccessOf } from "@/context/effectiveRole";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useStoreAccess } from "../useStoreAccess";
 import { type StoreFigures, type TodayFigures, storeFigures, todayFromSummary } from "./figures";
 import {
   type Ctx,
@@ -40,6 +40,7 @@ import {
   type Reading,
   type Readings,
   type SourceId,
+  readinessAudience,
 } from "./queue";
 
 /** A panel state as a queue reading, through `map` for a ready answer. */
@@ -129,9 +130,7 @@ export interface TodayReads {
 export function useTodayReads(): TodayReads {
   const qc = useQueryClient();
   const session = useOverviewSession();
-  const { context } = useActiveContextValue();
-  const membership = context?.memberships?.find((m) => m.tenant_id === context.active_tenant?.id);
-  const access = storeAccessOf(context, membership);
+  const access = useStoreAccess();
   const ctx = useMemo<Ctx>(() => ({ role: session.role, access }), [session.role, access]);
 
   const [clock, setClock] = useState(() => ({ value: Date.now(), tick: 0 }));
@@ -154,6 +153,8 @@ export function useTodayReads(): TodayReads {
   const devices = useDeviceHealth(session, canReadDevices(session.role));
   const recent = useRecentSales(session, nowMs);
   const erp = useErpChip(session);
+  // The readiness read is not made for a role the row is left out for (RT-1733, D4).
+  const counts = useReadinessPanel(session, readinessAudience(ctx));
 
   const readings: Readings = {
     posting: canSeeSystemDetail(session.role)
@@ -171,6 +172,8 @@ export function useTodayReads(): TodayReads {
     }),
     forced: readingOf(forced, foundMap),
     low: readingOf(low, foundMap),
+    // The panel is `hidden` while the switch is on, readiness is met or the read is refused.
+    counts: readingOf(counts, (n) => ({ count: n, storeIds: [] })),
   };
   const found: Partial<Record<SourceId, Found>> = {};
   if (quarantine.status === "ready") found.quarantine = quarantine.data;

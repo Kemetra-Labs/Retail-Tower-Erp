@@ -250,6 +250,10 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
   await page.route("**/api/v1/system-status", (r) =>
     r.fulfill(json({ components: { erpConnector: { state: "ok" } } })),
   );
+  // Count sessions already on: the "counts" source (RT-1733) leaves its row out, as for a live tenant.
+  await page.route("**/api/inventory/v1/settings/count-sessions", (r) =>
+    r.fulfill(json({ enabled: true, changedAt: null, changedBy: null })),
+  );
   return calls;
 }
 

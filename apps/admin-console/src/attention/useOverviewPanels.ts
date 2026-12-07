@@ -21,7 +21,7 @@ import {
 } from "@/lib/stock-discrepancy-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
-import { canReadStockDiscrepancies, statusView } from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { canReadStockDiscrepancies, statusView } from "@/stock-core/stockDiscrepancyLogic";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { type PageCount, pageCount, shiftAttention } from "./overviewLogic";
 import {
@@ -255,8 +255,16 @@ function unmetCountOf(data: unknown): { enabled: boolean; unmet: number | null }
   };
 }
 
-export function useReadinessPanel(session: OverviewSession): PanelState<PageCount> {
-  const allowed = session.role === "owner" || session.role === "tenant_admin";
+/**
+ * `allStores` (RT-1733, D4): the VNext Today row passes whether the caller's authority covers every
+ * store. Backend-Core withholds readiness from a store-limited caller (RT-1730), so asking is
+ * pointless; the legacy Overview passes nothing and keeps asking, as before.
+ */
+export function useReadinessPanel(
+  session: OverviewSession,
+  allStores = true,
+): PanelState<PageCount> {
+  const allowed = (session.role === "owner" || session.role === "tenant_admin") && allStores;
   return usePanelQuery({
     key: overviewKey("count-readiness", session),
     gate: roleGate(allowed),

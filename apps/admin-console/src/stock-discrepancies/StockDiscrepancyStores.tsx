@@ -6,6 +6,16 @@ import { ListState } from "@/components/ListState";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, useT } from "@/i18n";
 import type { StoreNegativeOnHandSummary } from "@/lib/stock-discrepancy-queries";
+import {
+  asOfTime,
+  negativeCountLabel,
+  statusView,
+  storeInitials,
+} from "@/stock-core/stockDiscrepancyLogic";
+import {
+  type StockDiscrepancyError,
+  useNegativeOnHandStores,
+} from "@/stock-core/useStockDiscrepancies";
 /**
  * RT-178 — ERPNext stock discrepancies, store summary list. One row per store
  * the API returns for the caller (owner / tenant_admin: their membership's
@@ -30,8 +40,6 @@ import {
   TenantScopePrompt,
   useDiscrepancyScope,
 } from "./shared";
-import { asOfTime, negativeCountLabel, statusView, storeInitials } from "./stockDiscrepancyLogic";
-import { type StockDiscrepancyError, useNegativeOnHandStores } from "./useStockDiscrepancies";
 import "../shell/surface.css";
 import "./stock-discrepancies.css";
 

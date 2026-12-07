@@ -66,9 +66,9 @@ describe("VNext structure", () => {
     for (const s of code) {
       const specs = [...s.code.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1] ?? "");
       for (const spec of specs) {
-        // `sales-core` is the one approved neutral boundary edge (RT-1723 D2): pure sales logic and reads.
+        // `sales-core` (RT-1723 D2) and `stock-core` (RT-1724 D7) are the approved neutral boundary edges.
         expect(spec, `${s.file} imports ${spec}`).not.toMatch(
-          /^@\/(shell|auth|catalog|inventory|stores|operators|platform|sales(?!-core)|overview|devices)\b/,
+          /^@\/(shell|auth|catalog|inventory|stores|operators|platform|sales(?!-core)|overview|devices|stock-discrepancies|count-sessions)\b/,
         );
       }
     }

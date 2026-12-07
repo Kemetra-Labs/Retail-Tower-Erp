@@ -8,9 +8,20 @@ import { ListState } from "@/components/ListState";
 import { PageHeader } from "@/components/PageHeader";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type MessageKey, useT } from "@/i18n";
-import { newIdempotencyKey } from "@/lib/idempotency-key";
 import type { NegativeOnHandItem, StockSnapshotStatus } from "@/lib/stock-discrepancy-queries";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
+import {
+  type TriggerOutcome,
+  canRequestSnapshot,
+  outcomeBannerView,
+  refreshBlockReason,
+  statusView,
+} from "@/stock-core/stockDiscrepancyLogic";
+import {
+  type StockDiscrepancyError,
+  useSnapshotRequest,
+  useStoreNegativeOnHand,
+} from "@/stock-core/useStockDiscrepancies";
 /**
  * RT-178 — one store's ERPNext negative on-hand items. Header: the API's
  * snapshot block ("ERPNext snapshot as of {readAt}", stale / no_snapshot /
@@ -29,7 +40,6 @@ import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
  * sit under the band; the negative items are one panel, shown when a snapshot
  * exists or rows were served; the Desk steps are a guide card.
  */
-import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { SnapshotStatusPanel } from "./SnapshotStatusPanel";
 import {
@@ -39,18 +49,6 @@ import {
   TenantScopePrompt,
   useDiscrepancyScope,
 } from "./shared";
-import {
-  type TriggerOutcome,
-  canRequestSnapshot,
-  outcomeBannerView,
-  refreshBlockReason,
-  statusView,
-} from "./stockDiscrepancyLogic";
-import {
-  type StockDiscrepancyError,
-  useRequestSnapshot,
-  useStoreNegativeOnHand,
-} from "./useStockDiscrepancies";
 import "../shell/surface.css";
 import "./stock-discrepancies.css";
 
@@ -78,27 +76,6 @@ function DeskGuidance(): React.JSX.Element {
       <p>{t("stock.desk.note")}</p>
     </aside>
   );
-}
-
-/**
- * Refresh state: one `triggerReconciliationRun` per click, with its outcome
- * kept for the banner. The Idempotency-Key is minted here, once per click, and
- * passed to the mutation. A thrown request maps to the generic error outcome.
- */
-function useSnapshotRequest(storeId: string | undefined) {
-  const request = useRequestSnapshot(storeId);
-  const [outcome, setOutcome] = useState<TriggerOutcome | null>(null);
-
-  async function requestSnapshot(): Promise<void> {
-    setOutcome(null);
-    try {
-      setOutcome(await request.mutateAsync(newIdempotencyKey()));
-    } catch {
-      setOutcome({ kind: "error" });
-    }
-  }
-
-  return { isPending: request.isPending, outcome, requestSnapshot };
 }
 
 interface RefreshButtonProps {

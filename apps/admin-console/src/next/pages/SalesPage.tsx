@@ -1,15 +1,13 @@
 import { canSeeSystemDetail } from "@/context/effectiveRole";
-import { useRateLimit } from "@/lib/useRateLimit";
 import { defaultRange } from "@/sales-core/dailyLogic";
 import { canReadSales } from "@/sales-core/saleLogic";
 import { useSaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, useParams } from "react-router";
+import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
-import { Ic } from "../icons";
 import { AskSlot } from "../sales/AskSlot";
 import { ByDay } from "../sales/ByDay";
 import { ByStore } from "../sales/ByStore";
@@ -17,7 +15,7 @@ import { Receipts } from "../sales/Receipts";
 import { type SalesCopy, useSalesCopy } from "../sales/copy";
 import { isFetchingSales, useReadFreshness } from "../sales/useFreshness";
 import { timeLabel } from "../today/format";
-import { useMinutesSince } from "../useMinutesSince";
+import { ClassicLinks, RefreshAction, StaleBanners, useRefreshState } from "../workspace";
 import "../sales/sales.css";
 
 /**
@@ -43,63 +41,10 @@ function Tabs({ c, view, links }: Readonly<{ c: SalesCopy; view: View; links: st
           {text}
         </NavLink>
       ))}
-      {links.length > 0 ? (
-        <span className="d-sales-classic">
-          <span className="d-muted">{c.classic}:</span>
-          {links.map(([to, text]) => (
-            <Link key={to} to={to}>
-              {text}
-              <Ic name="arrow" size="sm" flip />
-            </Link>
-          ))}
-        </span>
-      ) : null}
+      <ClassicLinks className="d-sales-classic" label={c.classic} links={links} />
     </nav>
   );
 }
-
-function Banners({
-  c,
-  stale,
-  minutes,
-  rateActive,
-  disabled,
-  refresh,
-}: Readonly<{
-  c: SalesCopy;
-  stale: boolean;
-  minutes: number;
-  rateActive: boolean;
-  disabled: boolean;
-  refresh: () => void;
-}>) {
-  return (
-    <>
-      {stale ? (
-        <output className="d-linebanner d-linebanner--warn">
-          <Ic name="info" />
-          <span>{c.staleBanner(minutes)}</span>
-          <span className="sp" />
-          <button
-            type="button"
-            className="d-btn d-btn--sm"
-            aria-disabled={disabled}
-            onClick={() => !disabled && refresh()}
-          >
-            {c.refresh}
-          </button>
-        </output>
-      ) : null}
-      {rateActive ? (
-        <output className="d-linebanner d-linebanner--warn">
-          <Ic name="alert" />
-          <span>{c.rateLimited}</span>
-        </output>
-      ) : null}
-    </>
-  );
-}
-const STALE_AFTER_MIN = 10;
 
 /** The tab in the URL wins; with none, Receipts opens for one store and By day otherwise (D7). */
 function viewOf(urlView: string | undefined, single: boolean): View {
@@ -139,12 +84,11 @@ export default function SalesPage(): React.JSX.Element {
   const { adapter } = useShell();
   const scope = useSaleScope();
   const qc = useQueryClient();
-  const rate = useRateLimit();
   const { view: urlView } = useParams();
   const [clock, setClock] = useState(0);
   const { readAt, fetching } = useReadFreshness();
-  const minutes = useMinutesSince(readAt ?? Date.now());
-  const stale = readAt !== null && minutes >= STALE_AFTER_MIN;
+  const rs = useRefreshState(readAt, fetching);
+  const { stale } = rs;
   const stores = adapter.useStores();
   const today = useMemo(() => {
     const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -157,7 +101,6 @@ export default function SalesPage(): React.JSX.Element {
   const sys = canSeeSystemDetail(scope.role);
   const single = adapter.scope.storeId !== null;
   const view = viewOf(urlView, single);
-  const refreshDisabled = fetching || rate.active;
   // By store ranks every store of the caller's scope whatever the active store (the API takes no store
   // filter), so its header never names the active store.
   const scopeName = (view === "stores" ? allScopeLabel : scopeLabel)(adapter.scope, shell).name;
@@ -196,30 +139,17 @@ export default function SalesPage(): React.JSX.Element {
             <UpdatedAt c={c} readAt={readAt} stale={stale} />
           </div>
         </div>
-        <div className="act">
-          <button
-            type="button"
-            className="d-btn d-today-refresh"
-            aria-label={c.refresh}
-            aria-disabled={refreshDisabled}
-            onClick={() => !refreshDisabled && refresh()}
-          >
-            <Ic name="retry" />
-            <span className="lbl">{fetching ? c.refreshing : c.refresh}</span>
-          </button>
-          <output className="d-sr">{fetching ? c.refreshing : ""}</output>
-        </div>
+        <RefreshAction
+          refresh={refresh}
+          refreshing={fetching}
+          disabled={rs.disabled}
+          label={c.refresh}
+          busyLabel={c.refreshing}
+        />
       </div>
       <Tabs c={c} view={view} links={links} />
       <div className="d-today-body">
-        <Banners
-          c={c}
-          stale={stale}
-          minutes={minutes}
-          rateActive={rate.active}
-          disabled={refreshDisabled}
-          refresh={refresh}
-        />
+        <StaleBanners c={c} state={rs} refresh={refresh} />
         <div className={askOn ? "d-sales-grid" : undefined}>
           <div className="d-stack">
             {view === "day" ? (

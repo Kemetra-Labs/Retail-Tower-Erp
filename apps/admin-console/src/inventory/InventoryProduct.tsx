@@ -40,7 +40,7 @@ import { useT } from "@/i18n";
 import type { OnHand, TrackingIdentity } from "@/lib/inventory-queries";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useSignOut } from "@/shell/useSignOut";
-import { canReadStockDiscrepancies } from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 import { Link, useParams } from "react-router";
 import { AvailabilitySection } from "./AvailabilitySection";
 import { InventoryInsight } from "./InventoryInsight";

@@ -1,6 +1,7 @@
 import { useTodayCopy } from "../today/copy";
 import { fmtAmount } from "../today/format";
-import { PanelSkeleton, ReadError } from "../today/parts";
+import { ReadError } from "../today/parts";
+import { LoadingPanel } from "../workspace";
 import type { SalesCopy } from "./copy";
 
 /** Small shared parts of the Sales workspace. Presentational only. */
@@ -75,9 +76,5 @@ export function Loading({
   c,
   height = 120,
 }: Readonly<{ c: SalesCopy; height?: number }>): React.JSX.Element {
-  return (
-    <section className="d-panel" aria-busy="true" aria-label={c.loadingLabel}>
-      <PanelSkeleton height={height} label={c.loadingLabel} />
-    </section>
-  );
+  return <LoadingPanel label={c.loadingLabel} height={height} />;
 }
