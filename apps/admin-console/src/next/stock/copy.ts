@@ -52,7 +52,7 @@ export interface StockCopy {
   setByStore: string;
   setByTenant: string;
   storeInactive: string;
-  firstOf: (shown: number, total: number) => string;
+  lowShown: (shown: number, total: number) => string;
   chooseStore: string;
   lowEmptyTitle: string;
   lowEmptyBody: string;
@@ -166,7 +166,7 @@ const en: StockCopy = {
   lowSub: "Items under their reorder level, most urgent first",
   lowCaveat:
     "Quantities cover received sales only: sales still queued on a till are not counted yet. Only items that have a level and a recorded stock are judged.",
-  belowLevel: "Below level",
+  belowLevel: "Below reorder level",
   critical: "Critical",
   checked: "Items with a level",
   noRecord: "No stock record",
@@ -182,7 +182,12 @@ const en: StockCopy = {
   setByStore: "Store",
   setByTenant: "Organization",
   storeInactive: "Inactive",
-  firstOf: (shown, total) => `First ${shown} of ${total}`,
+  lowShown: (shown, total) =>
+    total < shown
+      ? `${shown} shown, most urgent first`
+      : shown === total
+        ? `All ${total} shown, most urgent first`
+        : `The ${shown} most urgent of ${total}`,
   chooseStore: "Choose a store in the top bar to see the rest.",
   lowEmptyTitle: "No item is below its reorder level",
   lowEmptyBody: "This covers items that have a level and a recorded stock.",
@@ -254,37 +259,37 @@ const en: StockCopy = {
   countsOn: "Count Sessions are on",
   changedAt: (time) => `Last changed ${time}`,
   onOffOnly:
-    "You can see whether Count Sessions are on. The setup and what it depends on are for owners and tenant admins with all stores.",
+    "Only owners and tenant admins with access to every store see the checks and the setup. You can see here whether Count Sessions are on.",
   stopsTitle: (n) =>
-    `${n} ${n === 1 ? "thing stops" : "things stop"} Count Sessions from being switched on`,
-  stopsBody: "Each one shows where it is cleared. Refresh after fixing it.",
-  readyTitle: "Everything Count Sessions depend on is ready",
+    `${n} ${n === 1 ? "check" : "checks"} to fix before Count Sessions can be switched on`,
+  stopsBody: "Fix each one where its link points, then press Refresh.",
+  readyTitle: "All checks pass: Count Sessions can be switched on",
   wholeOrg: "Whole organization",
   deviceWord: "Till",
   warehouseWord: "ERPNext warehouse",
   openSetup: "Open Count Sessions setup",
-  setupNote: "Switching Count Sessions on or off stays on the current screen.",
+  setupNote: "You switch them on or off there, on the current screen.",
   countsByStore: "Counts by store",
   countsByStoreNote: "Open a store's counts on the current screen.",
   openCounts: "Open counts",
   noStoresInScope: "No store is listed in your scope.",
-  connectorLine: "Needs action on the Connector",
+  connectorLine: "Fixed on the Connector, not in this console",
   blocker: (code, subject) => {
     switch (code) {
       case "store_barrier_unprovable":
         return subject === "warehouse"
-          ? "An ERPNext warehouse has no completed stock import"
-          : "A till has never reported, or does not report its sale, void or return queue or event sequence";
+          ? "An ERPNext warehouse has not finished importing its stock"
+          : "A till has not reported the state of its sale, void and return queues";
       case "store_warehouse_unmapped":
-        return "The store has no active ERPNext stock warehouse mapping";
+        return "This store has no active ERPNext warehouse mapping";
       case "connector_not_seen":
-        return "The Connector has not reported";
+        return "The ERP Connector has not reported in";
       case "connector_version_unlisted":
-        return "The Connector has not reported that it accepts count postings";
+        return "The Connector has not confirmed that it accepts counts";
       case "erp_back_dated_role_unverified":
-        return "The Connector has not freshly verified the back-dated stock role";
+        return "The Connector has not recently confirmed it can post back-dated stock";
       case "no_live_store":
-        return "The organization has no live store to count";
+        return "There is no live store to count yet";
       default:
         return "A readiness check has not passed";
     }
@@ -323,7 +328,7 @@ const ar: StockCopy = {
   lowSub: "أصناف دون حد إعادة الطلب، الأكثر إلحاحاً أولاً",
   lowCaveat:
     "الكميات تشمل المبيعات المستلمة فقط: المبيعات التي ما زالت في طابور الجهاز لم تُحتسب بعد. لا يُحكم إلا على الأصناف التي لها حد ورصيد مسجّل.",
-  belowLevel: "دون الحد",
+  belowLevel: "دون حد إعادة الطلب",
   critical: "حرج",
   checked: "أصناف لها حد",
   noRecord: "بلا رصيد مسجّل",
@@ -339,7 +344,12 @@ const ar: StockCopy = {
   setByStore: "الفرع",
   setByTenant: "المؤسسة",
   storeInactive: "غير نشط",
-  firstOf: (shown, total) => `أول ${shown} من ${total}`,
+  lowShown: (shown, total) =>
+    total < shown
+      ? `${shown} معروضة، الأكثر إلحاحاً أولاً`
+      : shown === total
+        ? `عُرضت كل الأصناف (${total})، الأكثر إلحاحاً أولاً`
+        : `الأكثر إلحاحاً ${shown} من ${total}`,
   chooseStore: "اختر فرعاً من الشريط العلوي لرؤية الباقي.",
   lowEmptyTitle: "لا صنف دون حد إعادة الطلب",
   lowEmptyBody: "هذا يشمل الأصناف التي لها حد ورصيد مسجّل.",
@@ -407,36 +417,36 @@ const ar: StockCopy = {
   countsOn: "جلسات الجرد تعمل",
   changedAt: (time) => `آخر تغيير ${time}`,
   onOffOnly:
-    "يمكنك أن ترى هل جلسات الجرد تعمل. الإعداد وما يعتمد عليه للمالك ومدير المؤسسة بصلاحية كل الفروع.",
-  stopsTitle: (n) => `${n} من الأمور تمنع تشغيل جلسات الجرد`,
-  stopsBody: "يوضّح كل أمر أين يُعالَج. حدّث الصفحة بعد المعالجة.",
-  readyTitle: "كل ما تعتمد عليه جلسات الجرد جاهز",
+    "الفحوص والإعداد لا يراها إلا المالك ومدير المؤسسة بصلاحية كل الفروع. يمكنك هنا أن ترى هل جلسات الجرد تعمل.",
+  stopsTitle: (n) => `${n} من الفحوص تحتاج معالجة قبل تشغيل جلسات الجرد`,
+  stopsBody: "عالج كل فحص من الرابط المجاور له، ثم اضغط تحديث.",
+  readyTitle: "نجحت كل الفحوص: يمكن تشغيل جلسات الجرد",
   wholeOrg: "المؤسسة كلها",
   deviceWord: "الجهاز",
   warehouseWord: "مستودع ERPNext",
   openSetup: "افتح إعداد جلسات الجرد",
-  setupNote: "تشغيل جلسات الجرد أو إيقافها يبقى في الشاشة الحالية.",
+  setupNote: "تشغّلها أو توقفها من هناك، في الشاشة الحالية.",
   countsByStore: "الجرد حسب الفرع",
   countsByStoreNote: "افتح جرد الفرع في الشاشة الحالية.",
   openCounts: "افتح الجرد",
   noStoresInScope: "لا يوجد فرع في نطاقك.",
-  connectorLine: "يحتاج إجراءً على الموصّل",
+  connectorLine: "يُعالَج على الموصّل، لا في هذه اللوحة",
   blocker: (code, subject) => {
     switch (code) {
       case "store_barrier_unprovable":
         return subject === "warehouse"
-          ? "مستودع في ERPNext بلا استيراد مخزون مكتمل"
-          : "جهاز لم يُبلغ قط، أو لا يُبلغ عن طابور البيع أو الإلغاء أو المرتجع أو تسلسل الأحداث";
+          ? "مستودع في ERPNext لم يكمل استيراد مخزونه"
+          : "جهاز لم يُبلغ عن حالة طوابير البيع والإلغاء والمرتجع";
       case "store_warehouse_unmapped":
-        return "الفرع بلا ربط نشط بمستودع مخزون في ERPNext";
+        return "هذا الفرع بلا ربط نشط بمستودع في ERPNext";
       case "connector_not_seen":
-        return "الموصّل لم يُبلغ";
+        return "موصّل ERP لم يُبلغ";
       case "connector_version_unlisted":
-        return "الموصّل لم يُبلغ أنه يقبل ترحيل الجرد";
+        return "الموصّل لم يؤكد أنه يقبل الجرد";
       case "erp_back_dated_role_unverified":
-        return "الموصّل لم يتحقق حديثاً من دور المخزون بتاريخ سابق";
+        return "الموصّل لم يؤكد حديثاً قدرته على ترحيل مخزون بتاريخ سابق";
       case "no_live_store":
-        return "لا يوجد فرع فعّال للجرد في المؤسسة";
+        return "لا يوجد فرع فعّال للجرد بعد";
       default:
         return "فحص من فحوص الجاهزية لم ينجح";
     }

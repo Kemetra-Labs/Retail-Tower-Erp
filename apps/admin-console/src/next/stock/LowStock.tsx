@@ -22,30 +22,48 @@ import { useLowStockList } from "./useStockReads";
  * (never `items.length`), `unknown` and `negative` pairs are only counted, never listed, and
  * "nothing is low" is said only for a configured, judged list.
  */
-function Figure({
+function Lead({
   label,
   value,
-  tone,
-}: Readonly<{ label: string; value: number; tone?: "crit" }>): React.JSX.Element {
+  urgent,
+}: Readonly<{ label: string; value: number; urgent?: boolean }>): React.JSX.Element {
   return (
-    <div>
+    <div className={urgent && value > 0 ? "d-stock-lead-crit" : undefined}>
       <dt>{label}</dt>
-      <dd className={tone === "crit" && value > 0 ? "d-crit" : undefined}>
+      <dd>
         <span className="d-num">{fmtInt(value)}</span>
       </dd>
     </div>
   );
 }
 
+function Support({ label, value }: Readonly<{ label: string; value: number }>): React.JSX.Element {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        <span className="d-num">{fmtInt(value)}</span>
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * What needs action leads (Critical, then Below reorder level, large); what only qualifies the
+ * judgement follows (items with a level, no stock record, negative stock, small). All six are the
+ * server's totals.
+ */
 function Band({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): React.JSX.Element {
   return (
     <section className="d-panel d-stock-sum" aria-label={c.tLow}>
-      <dl className="d-leaders">
-        <Figure label={c.belowLevel} value={list.belowReorderCount} />
-        <Figure label={c.critical} value={list.criticalCount} tone="crit" />
-        <Figure label={c.checked} value={list.evaluatedCount} />
-        <Figure label={c.noRecord} value={list.unknownOnHandCount} />
-        <Figure label={c.negative} value={list.negativeOnHandCount} />
+      <dl className="d-stock-lead">
+        <Lead label={c.critical} value={list.criticalCount} urgent />
+        <Lead label={c.belowLevel} value={list.belowReorderCount} />
+      </dl>
+      <dl className="d-leaders d-stock-support">
+        <Support label={c.checked} value={list.evaluatedCount} />
+        <Support label={c.noRecord} value={list.unknownOnHandCount} />
+        <Support label={c.negative} value={list.negativeOnHandCount} />
       </dl>
       <p className="d-caveat d-stock-cav">{c.lowCaveat}</p>
     </section>
@@ -75,7 +93,10 @@ function Rows({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): Reac
           {list.items.map((item) => {
             const tone = toneOf(item);
             return (
-              <tr key={`${item.storeId}/${item.productId}`}>
+              <tr
+                key={`${item.storeId}/${item.productId}`}
+                className={tone === "critical" ? "d-stock-row-crit" : undefined}
+              >
                 <td className="em">
                   <bdi>{item.productName}</bdi>
                 </td>
@@ -178,14 +199,16 @@ export function LowStock({
   return (
     <>
       <Band c={c} list={list} />
-      <Panel id="d-stock-low-h" title={c.tLow} aside={c.lowSub}>
+      <Panel
+        id="d-stock-low-h"
+        title={c.tLow}
+        aside={
+          list.items.length > 0 ? c.lowShown(list.items.length, list.belowReorderCount) : c.lowSub
+        }
+      >
         {list.items.length > 0 ? <Rows c={c} list={list} /> : null}
         <Empty c={c} list={list} productsLink={productsLink} />
-        {list.truncated ? (
-          <p className="d-stock-foot d-muted">
-            {c.firstOf(list.items.length, list.belowReorderCount)}. {c.chooseStore}
-          </p>
-        ) : null}
+        {list.truncated ? <p className="d-stock-foot d-muted">{c.chooseStore}</p> : null}
       </Panel>
     </>
   );

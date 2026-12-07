@@ -19,6 +19,57 @@
   gap: var(--d-4);
   padding: var(--d-5);
 }
+[data-ui="vnext"] .d-stock-lead {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--d-4);
+  margin: 0;
+}
+[data-ui="vnext"] .d-stock-lead > div {
+  display: grid;
+  gap: var(--d-1);
+  padding: var(--d-4) var(--d-5);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-panel);
+  background: var(--d-sunk);
+}
+[data-ui="vnext"] .d-stock-lead dt {
+  font-size: var(--d-t-sm);
+  font-weight: 600;
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-stock-lead dd {
+  margin: 0;
+  font: 600 var(--d-t-fig) / 1.1 var(--d-display);
+}
+[data-ui="vnext"] .d-stock-lead .d-stock-lead-crit {
+  background: var(--d-crit-bg);
+  border-color: var(--d-crit-solid);
+}
+[data-ui="vnext"] .d-stock-lead .d-stock-lead-crit dd,
+[data-ui="vnext"] .d-stock-lead .d-stock-lead-crit dt {
+  color: var(--d-crit);
+}
+[data-ui="vnext"] .d-stock-support {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+[data-ui="vnext"] .d-stock-support dt::after {
+  display: none;
+}
+[data-ui="vnext"] .d-stock-support dt {
+  white-space: normal;
+}
+[data-ui="vnext"] .d-stock-row-crit td:first-child {
+  box-shadow: inset 3px 0 0 var(--d-crit-solid);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-stock-support {
+    grid-template-columns: 1fr;
+  }
+  [data-ui="vnext"] .d-stock-lead dd {
+    font-size: var(--d-t-2xl);
+  }
+}
 [data-ui="vnext"] .d-stock-cav {
   margin: 0;
 }

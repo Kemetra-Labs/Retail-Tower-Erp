@@ -3,7 +3,7 @@ import { ShellProvider } from "@/next/frame/context";
 import StockPage from "@/next/pages/StockPage";
 import type { ScopeInfo, VNextAdapter } from "@/next/types";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -51,7 +51,7 @@ const tenant: ScopeInfo = {
   accessCount: null,
 };
 
-function adapter(allowed: string[]): VNextAdapter {
+function adapter(allowed: string[], storesState: "ready" | "error" = "ready"): VNextAdapter {
   return {
     userId: "u1",
     userName: "Salma",
@@ -62,9 +62,12 @@ function adapter(allowed: string[]): VNextAdapter {
     allowedPaths: new Set(allowed),
     destinations: [],
     useStores: () => ({
-      rows: [{ id: "11111111-1111-4111-8111-111111111111", name: "Nasr City" }],
-      state: "ready",
-      retry: () => {},
+      rows:
+        storesState === "ready"
+          ? [{ id: "11111111-1111-4111-8111-111111111111", name: "Nasr City" }]
+          : [],
+      state: storesState,
+      retry: storesRetry,
     }),
     changeScope: async () => true,
     signOut: async () => {},
@@ -75,12 +78,21 @@ function adapter(allowed: string[]): VNextAdapter {
   };
 }
 
-function mount(path: string, allowed: string[] = ["/inventory", "/devices", "/erp-connection"]) {
+const storesRetry = vi.fn();
+function mount(
+  path: string,
+  allowed: string[] = ["/inventory", "/devices", "/erp-connection"],
+  storesState: "ready" | "error" = "ready",
+) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[path]}>
         <ShellProvider
-          value={{ adapter: adapter(allowed), workspaces: [], pickScope: async () => true }}
+          value={{
+            adapter: adapter(allowed, storesState),
+            workspaces: [],
+            pickScope: async () => true,
+          }}
         >
           <Routes>
             <Route path="/next/stock/:view?/:item?" element={<StockPage />} />
@@ -204,9 +216,9 @@ describe("Low stock: honest figures (AC2)", () => {
     mount("/next/stock/low");
     await screen.findByText("Olive oil 1L");
     expect(screen.getByText("87")).toBeTruthy();
-    expect(
-      screen.getByText("First 1 of 87. Choose a store in the top bar to see the rest."),
-    ).toBeTruthy();
+    // the rows say how many of the server's total they are, and what to do for the rest
+    expect(screen.getByText("The 1 most urgent of 87")).toBeTruthy();
+    expect(screen.getByText("Choose a store in the top bar to see the rest.")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
   });
@@ -277,6 +289,50 @@ describe("Low stock: honest figures (AC2)", () => {
   });
 });
 
+describe("explicit states: loading, empty, error, unknown", () => {
+  test("a read in flight shows a labelled loading panel, never a figure", () => {
+    lowRead.mockReturnValue(new Promise(() => {}));
+    mount("/next/stock/low");
+    expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+    expect(screen.queryByText("0")).toBeNull();
+  });
+  test("every judged row is counted against the server's total, with the rest named", async () => {
+    lowRead.mockResolvedValue(
+      lowList({ truncated: false, belowReorderCount: 1, criticalCount: 1 }),
+    );
+    mount("/next/stock/low");
+    expect(await screen.findByText("All 1 shown, most urgent first")).toBeTruthy();
+    expect(document.querySelectorAll(".d-stock-row-crit").length).toBe(1);
+  });
+  test("Differences: an empty store list is said, and a failed read has a retry", async () => {
+    storesRead.mockResolvedValue({ status: 200, data: { items: [], nextCursor: null } });
+    mount("/next/stock/diff");
+    expect(await screen.findByText("No store is listed")).toBeTruthy();
+    cleanup();
+    storesRead.mockResolvedValue({ status: 500, error: {} });
+    mount("/next/stock/diff");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+  test("Counts: a failed setting read has a retry and no state is guessed", async () => {
+    countsRead.mockResolvedValue({ status: 500, error: {} });
+    mount("/next/stock/counts");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Count Sessions are on")).toBeNull();
+    expect(screen.queryByText("Count Sessions are off")).toBeNull();
+  });
+  test("Counts: a failed store list says so with a retry, not an empty panel", async () => {
+    mount("/next/stock/counts", ["/inventory", "/devices", "/erp-connection"], "error");
+    await screen.findByText("Count Sessions are off");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not load this");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(storesRetry).toHaveBeenCalled();
+    expect(screen.queryByText("No store is listed in your scope.")).toBeNull();
+  });
+});
+
 describe("Differences", () => {
   test("a store without a snapshot reads Unknown, never 0", async () => {
     storesRead.mockResolvedValue(summary("no_snapshot", 0));
@@ -296,12 +352,12 @@ describe("Counts (D4 revised)", () => {
   test("an all-store owner sees the blockers by code wording, the links and the setup link", async () => {
     mount("/next/stock/counts");
     expect(
-      await screen.findByText("2 things stop Count Sessions from being switched on"),
+      await screen.findByText("2 checks to fix before Count Sessions can be switched on"),
     ).toBeTruthy();
     // wording by code, never the server's message
-    expect(screen.getByText("The Connector has not reported")).toBeTruthy();
+    expect(screen.getByText("The ERP Connector has not reported in")).toBeTruthy();
     expect(screen.queryByText(/RAW SERVER ENGLISH|RAW CONNECTOR ENGLISH/)).toBeNull();
-    expect(screen.getByText("Needs action on the Connector")).toBeTruthy();
+    expect(screen.getByText("Fixed on the Connector, not in this console")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open the till/ }).getAttribute("href")).toBe(
       `/devices/${DEVICE}`,
     );
@@ -332,13 +388,15 @@ describe("Counts (D4 revised)", () => {
     expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
     cleanup();
     mount("/next/stock/counts", ["/inventory"]);
-    await screen.findByText(/stops Count Sessions/);
+    await screen.findByText(/to fix before Count Sessions/);
     expect(screen.queryByRole("link", { name: /warehouse mappings/i })).toBeNull();
   });
   test("readiness met while off says so, with no list", async () => {
     countsRead.mockResolvedValue(setting({ readinessMet: true, unmetReadiness: [] }));
     mount("/next/stock/counts");
-    expect(await screen.findByText("Everything Count Sessions depend on is ready")).toBeTruthy();
+    expect(
+      await screen.findByText("All checks pass: Count Sessions can be switched on"),
+    ).toBeTruthy();
   });
   test("while on, only the state line", async () => {
     countsRead.mockResolvedValue(
@@ -346,7 +404,7 @@ describe("Counts (D4 revised)", () => {
     );
     mount("/next/stock/counts");
     expect(await screen.findByText("Count Sessions are on")).toBeTruthy();
-    expect(screen.queryByText(/stop Count Sessions/)).toBeNull();
+    expect(screen.queryByText(/to fix before Count Sessions/)).toBeNull();
   });
   test.each([
     ["tenant_admin", "specific"],
@@ -359,9 +417,9 @@ describe("Counts (D4 revised)", () => {
       access = a;
       mount("/next/stock/counts");
       expect(await screen.findByText("Count Sessions are off")).toBeTruthy();
-      expect(screen.queryByText(/stop Count Sessions/)).toBeNull();
-      expect(screen.queryByText("The Connector has not reported")).toBeNull();
-      expect(screen.queryByText("Needs action on the Connector")).toBeNull();
+      expect(screen.queryByText(/to fix before Count Sessions/)).toBeNull();
+      expect(screen.queryByText("The ERP Connector has not reported in")).toBeNull();
+      expect(screen.queryByText("Fixed on the Connector, not in this console")).toBeNull();
       expect(screen.queryByRole("link", { name: /Open Count Sessions setup/ })).toBeNull();
       expect(screen.queryByRole("link", { name: /Open the till/ })).toBeNull();
       // the on/off view still lists the stores' counts links

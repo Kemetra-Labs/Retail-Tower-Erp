@@ -152,23 +152,25 @@ export function Differences({
             </table>
           </ScrollRegion>
         )}
-        <div className="d-stock-foot">
-          {data.inlineError ? (
-            <button type="button" className="d-btn d-btn--sm" onClick={data.retryInline}>
-              {c.retry}
-            </button>
-          ) : null}
-          {data.hasMore ? (
-            <button
-              type="button"
-              className="d-btn d-btn--sm"
-              aria-disabled={data.isFetchingNextPage}
-              onClick={() => !data.isFetchingNextPage && data.loadMore()}
-            >
-              {data.isFetchingNextPage ? c.loadingMore : c.loadMore}
-            </button>
-          ) : null}
-        </div>
+        {data.inlineError || data.hasMore ? (
+          <div className="d-stock-foot">
+            {data.inlineError ? (
+              <button type="button" className="d-btn d-btn--sm" onClick={data.retryInline}>
+                {c.retry}
+              </button>
+            ) : null}
+            {data.hasMore ? (
+              <button
+                type="button"
+                className="d-btn d-btn--sm"
+                aria-disabled={data.isFetchingNextPage}
+                onClick={() => !data.isFetchingNextPage && data.loadMore()}
+              >
+                {data.isFetchingNextPage ? c.loadingMore : c.loadMore}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </Panel>
     </>
   );
