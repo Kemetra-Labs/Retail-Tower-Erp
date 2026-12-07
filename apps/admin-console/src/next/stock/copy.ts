@@ -279,7 +279,7 @@ const en: StockCopy = {
       case "store_barrier_unprovable":
         return subject === "warehouse"
           ? "An ERPNext warehouse has not finished importing its stock"
-          : "A till has not reported the state of its sale, void and return queues";
+          : "A till has not reported in full: no heartbeat, or a missing sale, void or return queue or event sequence";
       case "store_warehouse_unmapped":
         return "This store has no active ERPNext warehouse mapping";
       case "connector_not_seen":
@@ -436,7 +436,7 @@ const ar: StockCopy = {
       case "store_barrier_unprovable":
         return subject === "warehouse"
           ? "مستودع في ERPNext لم يكمل استيراد مخزونه"
-          : "جهاز لم يُبلغ عن حالة طوابير البيع والإلغاء والمرتجع";
+          : "جهاز لم يُبلغ بالكامل: لا نبض، أو ينقصه طابور البيع أو الإلغاء أو المرتجع أو تسلسل الأحداث";
       case "store_warehouse_unmapped":
         return "هذا الفرع بلا ربط نشط بمستودع في ERPNext";
       case "connector_not_seen":
