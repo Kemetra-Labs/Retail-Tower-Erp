@@ -612,6 +612,13 @@ test.describe("VNext Products: owner", () => {
     const ask = page.getByRole("alertdialog", { name: c.discardTitle });
     await expect(ask).toBeVisible();
     await shot(page, "products-edit-discard", appLocale);
+    await expectNoAxeViolations(page, `products discard ${appLocale}`);
+    // Tab stays in the question, both ways (the sheet under it does not take the key).
+    await ask.getByRole("button", { name: c.discard }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(ask.getByRole("button", { name: c.keepEditing })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(ask.getByRole("button", { name: c.discard })).toBeFocused();
     await ask.getByRole("button", { name: c.keepEditing }).click();
     await expect(sheet.getByRole("textbox").first()).toHaveValue("Typed");
     await page.goBack();

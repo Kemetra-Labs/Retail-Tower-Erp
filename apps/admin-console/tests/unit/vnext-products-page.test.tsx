@@ -925,7 +925,7 @@ describe("S3a AC2 one command, only what changed, the detail from its answer", (
     retireWrite.mockResolvedValue(detail({}, { status: "retired" }));
     mount(`/next/products/product/${P1}`);
     fireEvent.click(await screen.findByRole("button", { name: "Retire product" }));
-    const dialog = await screen.findByRole("alertdialog", { name: /Retire Olive oil 1L/ });
+    const dialog = await screen.findByRole("alertdialog", { name: /Retire \u2068?Olive oil 1L/ });
     expect(within(dialog).getByText(/The POS stops offering this item/)).toBeTruthy();
     expect(within(dialog).getByText("Its store values stay as they are.")).toBeTruthy();
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -978,7 +978,8 @@ describe("S3a AC3 concurrency and errors, nothing retried on its own", () => {
   });
   test("a refused brand returns to its field, which takes focus", async () => {
     updateWrite.mockResolvedValue(failed(422, "brand_unavailable"));
-    brandsRead.mockResolvedValue({
+    // Listed on the first read; the read after the refusal no longer has it.
+    brandsRead.mockResolvedValueOnce({
       status: 200,
       data: { items: [{ brandId: OTHER, name: "Gone", status: "active" }] },
     });
@@ -990,6 +991,54 @@ describe("S3a AC3 concurrency and errors, nothing retried on its own", () => {
     await waitFor(() => expect(brand.getAttribute("aria-invalid")).toBe("true"));
     await waitFor(() => expect(document.activeElement).toBe(brand));
     expect(updateWrite).toHaveBeenCalledTimes(1);
+    // The list is read again without the brand: the refused option keeps its name, never the id.
+    await waitFor(() => expect(brandsRead).toHaveBeenCalledTimes(2));
+    expect(within(sheet).getByRole("option", { name: "Gone (unavailable)" })).toBeTruthy();
+  });
+  test("a stale edit whose Reload finds the product retired: the sheet stays, says so, locks", async () => {
+    updateWrite.mockResolvedValue(failed(409, "stale_write"));
+    mount(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit product" }));
+    const sheet = await screen.findByRole("dialog", { name: /Edit product/ });
+    fireEvent.change(nameBox(sheet), { target: { value: "Mine" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await within(sheet).findByText(/changed since you opened it/);
+    detailRead.mockResolvedValue(detail({}, { status: "retired" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reload" }));
+    expect(await within(sheet).findByText(/can no longer be changed/)).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Save changes" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText(/This product is retired/)).toBeTruthy();
+    // Back now leaves the page: nothing holds it.
+    fireEvent.click(screen.getByTestId("history-back"));
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("during the shared rate-limit window Save and the retire confirm are disabled", async () => {
+    rateActive = true;
+    const sheet = await openEdit();
+    fireEvent.change(nameBox(sheet), { target: { value: "X" } });
+    const save = within(sheet).getByRole("button", { name: "Save changes" });
+    expect(save).toHaveProperty("disabled", true);
+    // Enter in a field submits the form even with the button disabled: still nothing is sent.
+    fireEvent.submit((save as HTMLButtonElement).form as HTMLFormElement);
+    expect(updateWrite).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Retire product" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "Yes, retire item" })).toHaveProperty(
+      "disabled",
+      true,
+    );
   });
   for (const [status, code, text] of [
     [404, undefined, /no longer available to you/],
@@ -1074,6 +1123,19 @@ describe("S3a AC7 the form: focus, Esc and unsaved changes", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+  });
+  test("after Back brought the sheet back, Discard leaves no extra history entry", async () => {
+    mount(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit product" }));
+    const sheet = await screen.findByRole("dialog", { name: /Edit product/ });
+    fireEvent.change(nameBox(sheet), { target: { value: "Typed" } });
+    fireEvent.click(screen.getByTestId("history-back"));
+    const ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+    fireEvent.click(screen.getByTestId("history-back"));
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
   });
   test("Back with no change simply closes", async () => {
     await openEdit();

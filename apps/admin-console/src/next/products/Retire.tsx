@@ -1,6 +1,7 @@
 import { useRetireProduct } from "@/catalog-core/useProductWrites";
 import { useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
+import { useRateLimit } from "@/lib/useRateLimit";
 import { useEffect, useState } from "react";
 import { Button, ConfirmDialog } from "../ui";
 import { type WriteNotice, WriteNoticeLine } from "./WriteNotice";
@@ -28,6 +29,7 @@ export function RetireAction({
 }>): React.JSX.Element {
   const t = useT();
   const retire = useRetireProduct(tenantId, product.summary.productId);
+  const waiting = useRateLimit().active;
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<WriteNotice | undefined>();
   const [reloading, setReloading] = useState(false);
@@ -36,7 +38,7 @@ export function RetireAction({
   }, [open]);
 
   async function confirm(): Promise<void> {
-    if (retire.isPending) return;
+    if (retire.isPending || waiting) return;
     try {
       const result = await retire.mutateAsync(product.summary.updatedAt);
       if (result.ok) {
@@ -60,7 +62,9 @@ export function RetireAction({
     if (!fresh) {
       setNotice({ kind: "info", messageKey: "catalog.edit.reloadFailed" });
     } else if (fresh.summary.status === "retired") {
+      // Retired meanwhile: the page says so (banner, title focused), as after a retire here.
       setOpen(false);
+      onRetired();
     } else {
       setNotice({ kind: "info", messageKey: "catalog.retire.reloaded" });
     }
@@ -73,7 +77,8 @@ export function RetireAction({
       </Button>
       {open ? (
         <ConfirmDialog
-          title={t("catalog.retire.prompt", { name: product.summary.name })}
+          // The name is isolated (FSI…PDI) so a Latin or digit-ending name keeps its order in Arabic.
+          title={t("catalog.retire.prompt", { name: `\u2068${product.summary.name}\u2069` })}
           body={
             <>
               <p>{t("catalog.retire.consequence")}</p>
@@ -92,6 +97,7 @@ export function RetireAction({
           cancelLabel={c.cancel}
           destructive
           busy={retire.isPending}
+          confirmDisabled={waiting}
           onConfirm={() => void confirm()}
           onCancel={() => setOpen(false)}
         />

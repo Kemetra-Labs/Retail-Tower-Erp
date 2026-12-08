@@ -15,7 +15,7 @@ import { Ic } from "../icons";
 import { type EditDraft, EditSheet, draftIsDirty } from "../products/EditSheet";
 import { RetireAction } from "../products/Retire";
 import { type StoreName, StoreValuesDrawer, fieldLabel } from "../products/StoreValuesDrawer";
-import { SavedToast } from "../products/Toast";
+import { SavedToast, type ToastNote } from "../products/Toast";
 import { TrackingSection } from "../products/Tracking";
 import { type ProductsCopy, trackingLabel } from "../products/copy";
 import {
@@ -246,22 +246,28 @@ const PANEL_FOCUS: PanelFocus = {
  * forward again and the sheet returns with what was typed and the discard question. The shell's
  * unsaved-work guard does not reach a sheet (it is outside the content area), so the page keeps it.
  */
-function useEditDraft(panel: string | null): MutableRefObject<EditDraft | null> {
+function useEditDraft(
+  panel: ReturnType<typeof usePanel>,
+  canEdit: boolean,
+): MutableRefObject<EditDraft | null> {
   const navigate = useNavigate();
   const draft = useRef<EditDraft | null>(null);
-  const before = useRef(panel);
+  const before = useRef(panel.panel);
+  const { markPushed } = panel;
   useEffect(() => {
-    const left = before.current === EDIT_VALUE && panel !== EDIT_VALUE;
-    before.current = panel;
+    const left = before.current === EDIT_VALUE && panel.panel !== EDIT_VALUE;
+    before.current = panel.panel;
     if (!left) return;
     const d = draft.current;
-    if (d && draftIsDirty(d)) {
+    // Only when the sheet will render again on the entry ahead; never a loop on a page without it.
+    if (canEdit && d && draftIsDirty(d)) {
       draft.current = { ...d, ask: true };
+      markPushed();
       navigate(1);
     } else {
       draft.current = null;
     }
-  }, [panel, navigate]);
+  }, [panel.panel, canEdit, markPushed, navigate]);
   return draft;
 }
 
@@ -380,10 +386,14 @@ function Loaded({
   const s = product.summary;
   const retired = s.status === "retired";
   const panel = usePanel(PANEL_FOCUS);
-  const draft = useEditDraft(panel.panel);
-  const [toast, setToast] = useState<string | null>(null);
+  const canEdit = canWriteCatalog(scope.role) && scope.tenantId !== null;
+  const writer = canEdit && !retired;
+  const draft = useEditDraft(panel, canEdit);
+  const [toast, setToast] = useState<ToastNote | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
-  const writer = canWriteCatalog(scope.role) && !retired && scope.tenantId !== null;
+  const note = (text: string) => setToast((t) => ({ text, seq: (t?.seq ?? 0) + 1 }));
+  // An open sheet stays open when a Reload finds the product retired: it shows that and locks.
+  const editing = canEdit && panel.panel === EDIT_VALUE && (!retired || draft.current !== null);
   const fallback: StoreName = (id) =>
     c.storeLabel(id === scope.activeStoreId ? scope.activeStoreName : null, id);
   const namesStores =
@@ -401,7 +411,7 @@ function Loaded({
     panel,
   };
   const onRetired = () => {
-    setToast(c.retiredToast);
+    note(c.retiredToast);
     // The actions are gone: the page title (with the retired banner under it) takes focus.
     const title = document.getElementById(PAGE_TITLE);
     title?.focus({ preventScroll: true });
@@ -440,7 +450,7 @@ function Loaded({
       ) : (
         <Sections c={c} product={product} storeName={fallback} ctx={ctx} />
       )}
-      {writer && scope.tenantId && panel.panel === EDIT_VALUE ? (
+      {editing && scope.tenantId ? (
         <EditSheet
           c={c}
           product={product}
@@ -449,12 +459,12 @@ function Loaded({
           draft={draft}
           onClose={panel.close}
           onSaved={() => {
-            setToast(c.saved);
+            note(c.saved);
             panel.close();
           }}
         />
       ) : null}
-      <SavedToast text={toast} onDone={clearToast} />
+      <SavedToast note={toast} onDone={clearToast} />
     </>
   );
 }

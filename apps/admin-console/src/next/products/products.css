@@ -402,7 +402,7 @@
 [data-ui="vnext"] .d-prod-drawer__f .d-btn--primary {
   margin-inline-start: auto;
 }
-.d-toast.d-prod-toast {
+[data-ui="vnext"] .d-toast.d-prod-toast {
   padding-inline: var(--d-5);
   min-block-size: var(--d-size-touch);
 }
@@ -414,7 +414,7 @@
     flex: 1;
     min-block-size: var(--d-size-touch);
   }
-  .d-toast.d-prod-toast {
+  [data-ui="vnext"] .d-toast.d-prod-toast {
     inset-block-end: 88px;
   }
 }

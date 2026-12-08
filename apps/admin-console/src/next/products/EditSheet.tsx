@@ -12,7 +12,9 @@ import { brandQueryKeys } from "@/catalog-core/useBrands";
 import { catalogQueryKeys } from "@/catalog-core/useCatalog";
 import { useUpdateProduct } from "@/catalog-core/useProductWrites";
 import { useT } from "@/i18n";
-import type { CatalogProductDetail } from "@/lib/catalog-queries";
+import type { CatalogBrand } from "@/lib/brand-queries";
+import type { CatalogCategory, CatalogProductDetail } from "@/lib/catalog-queries";
+import { useRateLimit } from "@/lib/useRateLimit";
 import { useQueryClient } from "@tanstack/react-query";
 import { type MutableRefObject, useEffect, useId, useRef, useState } from "react";
 import { Button, ConfirmDialog } from "../ui";
@@ -96,6 +98,7 @@ export function EditSheet({
   const qc = useQueryClient();
   const formId = useId();
   const update = useUpdateProduct(tenantId, product.summary.productId);
+  const waiting = useRateLimit().active;
   const [base, setBase] = useState<Baseline>(() => draft.current?.base ?? baselineOf(product));
   const [values, setValues] = useState<ProductFormValues>(
     () => draft.current?.values ?? base.values,
@@ -161,12 +164,18 @@ export function EditSheet({
   }
 
   function refuse(render: Extract<ProductWriteRender, { kind: "field" }>, patch: ProductPatch) {
+    // The name is taken from the list on screen before it is read again without the item.
     if (render.field === "brandId") {
-      setRefusedBrand({ id: patch.brandId ?? values.brandId, name: null });
+      const id = patch.brandId ?? values.brandId;
+      const list = qc.getQueryData<readonly CatalogBrand[]>(brandQueryKeys.list(tenantId));
+      setRefusedBrand({ id, name: list?.find((b) => b.brandId === id)?.name ?? null });
       void qc.invalidateQueries({ queryKey: brandQueryKeys.list(tenantId) });
     } else {
-      setRefusedCategory({ id: patch.categoryId ?? values.categoryId, name: null });
-      void qc.invalidateQueries({ queryKey: catalogQueryKeys.categories(tenantId) });
+      const id = patch.categoryId ?? values.categoryId;
+      const key = catalogQueryKeys.categories(tenantId);
+      const list = qc.getQueryData<readonly CatalogCategory[]>(key);
+      setRefusedCategory({ id, name: list?.find((x) => x.categoryId === id)?.name ?? null });
+      void qc.invalidateQueries({ queryKey: key });
     }
     setNotice(undefined);
     focusInvalid();
@@ -192,7 +201,7 @@ export function EditSheet({
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
-    if (update.isPending || locked) return;
+    if (update.isPending || locked || waiting) return;
     setSubmitted(true);
     if (Object.keys(errors).length > 0) {
       focusInvalid();
@@ -224,7 +233,7 @@ export function EditSheet({
               type="submit"
               form={formId}
               variant="primary"
-              disabled={locked || update.isPending}
+              disabled={locked || update.isPending || waiting}
               aria-busy={update.isPending || undefined}
             >
               {t("catalog.edit.save")}

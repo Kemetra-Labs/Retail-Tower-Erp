@@ -6,19 +6,27 @@ import { Overlay } from "../ui";
  * RT-1741 a write's success note: a short polite status in the shell's toast place, gone after six
  * seconds. Successes only; a failure is a persistent line where the write was made.
  */
+export interface ToastNote {
+  text: string;
+  /** Bumps on every note, so the same words twice restart the timer and are announced again. */
+  seq: number;
+}
+
 export function SavedToast({
-  text,
+  note,
   onDone,
-}: Readonly<{ text: string | null; onDone: () => void }>): React.JSX.Element {
+}: Readonly<{ note: ToastNote | null; onDone: () => void }>): React.JSX.Element {
   useEffect(() => {
-    if (!text) return;
+    if (!note) return;
     const id = window.setTimeout(onDone, 6000);
     return () => window.clearTimeout(id);
-  }, [text, onDone]);
+  }, [note, onDone]);
+  const text = note?.text ?? null;
   return (
     <Overlay>
       <output className="d-sr" aria-live="polite">
-        {text ?? ""}
+        {/* An alternating invisible mark makes a repeated note a new text to announce. */}
+        {text ? `${text}${note && note.seq % 2 ? "\u200b" : ""}` : ""}
       </output>
       {text ? (
         <div className="d-toast d-prod-toast" aria-hidden="true">

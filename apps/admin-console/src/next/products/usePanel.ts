@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STORE_VALUES_PARAM } from "./logic";
 
@@ -20,6 +20,8 @@ export function usePanel(focus: PanelFocus): {
   pushed: () => boolean;
   open: (value: string) => void;
   close: () => void;
+  /** The page went forward again to a pushed entry (the edit draft's Back): closing goes back. */
+  markPushed: () => void;
 } {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
@@ -27,6 +29,9 @@ export function usePanel(focus: PanelFocus): {
   const pushed = useRef(false);
   const closing = useRef(false);
   const was = useRef(panel);
+  const markPushed = useCallback(() => {
+    pushed.current = true;
+  }, []);
   const focusRef = useRef(focus);
   focusRef.current = focus;
   useEffect(() => {
@@ -48,6 +53,7 @@ export function usePanel(focus: PanelFocus): {
   return {
     panel,
     pushed: () => pushed.current,
+    markPushed,
     open: (value) => {
       const p = new URLSearchParams(params);
       p.set(STORE_VALUES_PARAM, value);

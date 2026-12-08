@@ -1,5 +1,6 @@
 import type { ProductWriteRender } from "@/catalog-core/productFormLogic";
 import { type MessageKey, useT } from "@/i18n";
+import { useRateLimit } from "@/lib/useRateLimit";
 import { Ic } from "../icons";
 import { useTodayCopy } from "../today/copy";
 
@@ -41,6 +42,7 @@ export function WriteNoticeLine({
 }>): React.JSX.Element {
   const t = useT();
   const today = useTodayCopy();
+  const waiting = useRateLimit().active;
   const info = notice.kind === "info";
   const requestId = info ? undefined : notice.render.requestId;
   const stale = !info && notice.render.kind === "stale";
@@ -64,7 +66,7 @@ export function WriteNoticeLine({
           type="button"
           className="d-btn d-btn--sm"
           onClick={onReload}
-          disabled={reloading}
+          disabled={reloading || waiting}
           aria-busy={reloading || undefined}
         >
           {reloadLabel ?? t("catalog.edit.reload")}
