@@ -7,7 +7,16 @@ import type { ScopeInfo, VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
+import {
+  MemoryRouter,
+  Outlet,
+  Route,
+  RouterProvider,
+  Routes,
+  createMemoryRouter,
+  useLocation,
+  useNavigate,
+} from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
@@ -1556,5 +1565,165 @@ describe("S3b codes: add and retire for owner and tenant admin", () => {
     mount(`/next/products/product/${P1}?panel=codes`);
     expect(await screen.findByText(/This product is retired/)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// RT-1744 Back on the product page, in a data router (navigate resolves after the router commits).
+
+function mountData(entries: string[]) {
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <>
+            <Outlet />
+            <Where />
+          </>
+        ),
+        children: [
+          { path: "/next/products/:view?/:item?", element: <ProductsPage /> },
+          { path: "*", element: <p>elsewhere</p> },
+        ],
+      },
+    ],
+    { initialEntries: entries, initialIndex: entries.length - 1 },
+  );
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <ShellProvider
+        value={{ adapter: adapter(ALL_PATHS), workspaces: [], pickScope: async () => true }}
+      >
+        <OverlayRootProvider value={document.body}>
+          <RouterProvider router={router} />
+        </OverlayRootProvider>
+      </ShellProvider>
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+const where = () => screen.getByTestId("where").textContent;
+const back = () => fireEvent.click(screen.getByTestId("history-back"));
+const editDialog = () => screen.findByRole("dialog", { name: /Edit product/ });
+
+function deferred<T>() {
+  let resolve: (v: T) => void = () => {};
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe("RT-1744 AC1 a linked panel: Back closes it and stays on the page", () => {
+  test("store values: the first Back closes the drawer, the second leaves the page", async () => {
+    mountData(["/elsewhere", `/next/products/product/${P1}?panel=stores`]);
+    expect(await screen.findByRole("dialog", { name: /Store values/ })).toBeTruthy();
+    await waitFor(() => expect(where()).toContain("panel=stores"));
+    back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(`/next/products/product/${P1}`);
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("edit: Cancel goes back one entry and stays on the page", async () => {
+    mountData(["/elsewhere", `/next/products/product/${P1}?panel=edit`]);
+    const sheet = await editDialog();
+    await waitFor(() => expect(where()).toContain("panel=edit"));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(`/next/products/product/${P1}`);
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("a linked panel that does not show is left alone (store manager, ?panel=edit)", async () => {
+    role = "store_manager";
+    mountData(["/elsewhere", `/next/products/product/${P1}?panel=edit`]);
+    expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+});
+
+describe("RT-1744 AC2 a linked form with changes comes back on Back", () => {
+  test("edit: Back brings the sheet back with what was typed, and asks", async () => {
+    mountData(["/elsewhere", `/next/products/product/${P1}?panel=edit`]);
+    const sheet = await editDialog();
+    await waitFor(() => expect(where()).toContain("panel=edit"));
+    fireEvent.change(nameBox(sheet), { target: { value: "Typed" } });
+    back();
+    const ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    expect(where()).toContain("panel=edit");
+    expect(nameBox(await editDialog())).toHaveProperty("value", "Typed");
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(`/next/products/product/${P1}`);
+  });
+});
+
+describe("RT-1744 AC3 Back during a save keeps the panel until it settles", () => {
+  async function savePending() {
+    const answer = deferred<unknown>();
+    updateWrite.mockReturnValue(answer.promise);
+    mountData(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit product" }));
+    const sheet = await editDialog();
+    fireEvent.change(nameBox(sheet), { target: { value: "Olive oil 2L" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateWrite).toHaveBeenCalledTimes(1));
+    return { answer, sheet };
+  }
+  test("saved: the sheet stays while busy, then closes with the toast and no question", async () => {
+    const { answer } = await savePending();
+    back();
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    expect(screen.getByRole("dialog", { name: /Edit product/ })).toBeTruthy();
+    await act(async () => {
+      answer.resolve(detail({}, { name: "Olive oil 2L", updatedAt: "2026-12-08T10:00:00Z" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByText("Changes saved")).toBeTruthy();
+    expect(where()).toBe(`/next/products/product/${P1}`);
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("failed: the sheet keeps the values and the error, and the URL has the panel again", async () => {
+    const { answer, sheet } = await savePending();
+    back();
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    await act(async () => {
+      answer.resolve(failed(409, "stale_write"));
+    });
+    expect(await within(sheet).findByText(/changed since you opened it/)).toBeTruthy();
+    await waitFor(() => expect(where()).toContain("panel=edit"));
+    expect(nameBox(sheet)).toHaveProperty("value", "Olive oil 2L");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The form still holds changes: Back now asks, as for any open form.
+    back();
+    expect(await screen.findByRole("alertdialog", { name: "Discard your changes?" })).toBeTruthy();
+    expect(where()).toContain("panel=edit");
+  });
+  test("Escape while the save is in flight does nothing", async () => {
+    const { answer } = await savePending();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: /Edit product/ })).toBeTruthy();
+    expect(where()).toContain("panel=edit");
+    await act(async () => {
+      answer.resolve(detail({}, { name: "Olive oil 2L", updatedAt: "2026-12-08T10:00:00Z" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  test("Back twice leaves the page; the late answer does not move the page", async () => {
+    const { answer } = await savePending();
+    back();
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+    await act(async () => {
+      answer.resolve(detail({}, { name: "Olive oil 2L", updatedAt: "2026-12-08T10:00:00Z" }));
+    });
+    expect(where()).toBe("/elsewhere");
   });
 });

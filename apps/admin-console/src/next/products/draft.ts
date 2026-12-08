@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef, useState } from "react";
+import type { PanelWrite } from "./usePanel";
 
 /**
  * RT-1741 an open form on the product page (the edit sheet, a store's values, a new code), kept by
@@ -14,7 +15,13 @@ export interface PanelDraft<T = unknown> {
   ask: boolean;
 }
 
-export type DraftRef = MutableRefObject<PanelDraft | null>;
+/**
+ * The page's draft keeper. `hold` (set by the page) hears a form's write start and settle, so a
+ * panel with a write in flight stays shown when Back takes it off the URL (RT-1744).
+ */
+export type DraftRef = MutableRefObject<PanelDraft | null> & {
+  hold?: (panel: string, write: PanelWrite) => void;
+};
 
 /**
  * One form's side of the draft: what to start from (a draft the page brought back), whether the
@@ -30,6 +37,11 @@ export function useDraftForm<T>(
   setAsk: (ask: boolean) => void;
   sync: (data: T, dirty: boolean) => void;
   settle: () => void;
+  /**
+   * Run the form's write (it resolves true when saved): the panel is held while it is in flight,
+   * then closes where it is (saved) or comes back to its entry (not saved). `thrown` handles a throw.
+   */
+  track: (write: () => Promise<boolean>, thrown: () => void) => Promise<void>;
 } {
   const [restored] = useState<PanelDraft<T> | undefined>(() =>
     ref.current?.panel === panel ? (ref.current as PanelDraft<T>) : undefined,
@@ -57,6 +69,17 @@ export function useDraftForm<T>(
     settle: () => {
       settled.current = true;
       ref.current = null;
+    },
+    track: async (write, thrown) => {
+      ref.hold?.(panel, "busy");
+      let saved = false;
+      try {
+        saved = await write();
+      } catch {
+        thrown();
+      } finally {
+        ref.hold?.(panel, saved ? "saved" : "failed");
+      }
     },
   };
 }
