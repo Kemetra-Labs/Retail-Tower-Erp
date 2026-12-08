@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Cashier AI Sessions API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     RT-1698 (slice a of the RT-1645 split; `[GATED: contract]`). The design
     is the RT-1645 Confluence page 104988673 (W8, cashier AI operator
@@ -69,14 +69,21 @@ info:
     `admission_id` and the `ai_session_id`. Audit payloads carry no token.
 
 
-    **Runtime status.** Contract-only: both operations carry
-    `x-runtime-status: contract-only`. The table is RT-1645 slice b, the
-    ledger columns are slice c, the Backend-Core runtime (mint/end service,
-    `AiOperatorAuthGuard`, the `ai_operator` principal in the Gateway) is
-    slice d, and the POS keeper is slice e. Each is its own gated item.
-    Whether these routes also carry the RT-639 rotate-soon headers and the
-    RT-719 build identity headers is decided with slice d's guard; this
-    draft documents neither.
+    **Runtime status.** Since 1.1.0-draft (RT-1700, RT-1645 slice d)
+    Backend-Core serves both operations, and `AiOperatorAuthGuard` checks
+    `X-RT-AI-Session` for the future Cashier Copilot routes. The ledger
+    columns are slice c and the POS keeper is slice e. Both routes carry the
+    RT-639 rotate-soon headers of the `device` scheme, like every device
+    route; they are not build identity reporting operations (RT-719), so
+    they neither record nor clear the build identity.
+
+
+    **Version note.** 1.1.0-draft (RT-1700): the runtime lands, and an
+    idempotent replay of a mint now answers with the SAME `ai_session_id` and
+    `expires_at` and a RE-ISSUED `ai_session_token` that replaces the earlier
+    one. The server stores only a token's SHA-256, so it cannot return the
+    original token; the 1.0.0-draft wording "returns the original `200`" is
+    replaced. No field, status or schema changed.
 
 
     Cross-cutting conventions live in
@@ -123,14 +130,18 @@ paths:
 
         **Idempotency** (Constitution §XI): `idempotency_key` is the dedup
         key, scoped to the authenticated device. A retry with the same key and
-        the same body returns the original `200` while that AI session is
-        still live; nothing is minted again. Otherwise the retry is evaluated
-        as new. Reusing a key with a different body is a `409`. Only `200`
-        outcomes are recorded. The replay window never exceeds the session
-        TTL.
+        the same body, while the AI session it minted is still live, passes
+        the same admission, eligibility, suspension and entitlement checks and
+        then answers `minted` with the SAME `ai_session_id` and `expires_at`
+        and a RE-ISSUED `ai_session_token` (`ttl_seconds` and `server_time`
+        are the current ones). The earlier token of that session stops working
+        at once: the server keeps only a token's SHA-256, so it cannot return
+        the original. No second session is minted and the retry does not count
+        toward the mint rate limit. Otherwise the retry is evaluated as new.
+        Reusing a key with a different body is a `409`. Only `minted`
+        outcomes are recorded, and only as the key's SHA-256. The replay
+        window never exceeds the session's own lifetime.
       operationId: posMintCashierAiSession
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1645 slice d (Backend-Core runtime) serves this route.
       x-idempotency: required
       tags: [pos-cashier-ai-sessions]
       security:
@@ -146,6 +157,11 @@ paths:
           description: >
             Either `minted` or `unavailable`. The body is a tagged union on
             `kind`; clients MUST switch on `kind` first.
+          headers:
+            X-Device-Token-Rotate-After:
+              $ref: "#/components/headers/DeviceTokenRotateAfter"
+            X-Device-Token-Rotate-Stage:
+              $ref: "#/components/headers/DeviceTokenRotateStage"
           content:
             application/json:
               schema:
@@ -176,8 +192,6 @@ paths:
         client_end`), so a device cannot end another device's session. Ending
         an AI session never ends the admission.
       operationId: posEndCashierAiSession
-      x-runtime-status: contract-only
-      x-runtime-note: RT-1645 slice d (Backend-Core runtime) serves this route.
       tags: [pos-cashier-ai-sessions]
       security:
         - device: []
@@ -192,6 +206,11 @@ paths:
       responses:
         "200":
           description: The AI session is not live on this device (any of the cases above).
+          headers:
+            X-Device-Token-Rotate-After:
+              $ref: "#/components/headers/DeviceTokenRotateAfter"
+            X-Device-Token-Rotate-Stage:
+              $ref: "#/components/headers/DeviceTokenRotateStage"
           content:
             application/json:
               schema:
@@ -217,6 +236,30 @@ components:
         (SHA-256) and matches it to a live session of the SAME device; a
         token presented with another device's bearer is refused and does not
         end that session. Never logged, stored or echoed raw.
+  headers:
+    DeviceTokenRotateAfter:
+      description: >
+        RT-639. Present only when this device credential has 15 days or less
+        left: the ISO-8601 instant `expires_at - 15 days` (the same instant as
+        `rotate_after` in the `posRotateTerminalToken` response). The terminal
+        rotates at or after it. Absent while more than 15 days remain. Never
+        carries token material. See `pos-terminal-pairing.openapi.yaml`,
+        "Credential rotation".
+      required: false
+      schema:
+        type: string
+        format: date-time
+    DeviceTokenRotateStage:
+      description: >
+        RT-639. Sent with `X-Device-Token-Rotate-After`: `notice` (15 days or
+        less left), `warning` (10 or less), `urgent` (3 or less, or already
+        past `expires_at`). The server keeps no per-device state, so it sends
+        the stage on every response while it holds; the terminal shows each
+        stage the first time it sees it.
+      required: false
+      schema:
+        type: string
+        enum: [notice, warning, urgent]
   securitySchemes:
     # The same role-named POS device-credential scheme as
     # pos-cashier-admissions.openapi.yaml and catalog/read-down.yaml. Reused,
@@ -279,7 +322,8 @@ components:
     MintRateLimited:
       description: >
         `rate_limited`: this device exceeded the per-device mint rate limit
-        (server policy, set with the runtime). Nothing is minted or ended.
+        (server policy: 30 mints per 300 s by default; a replay is not
+        counted). Nothing is minted or ended.
       content:
         application/json:
           schema:

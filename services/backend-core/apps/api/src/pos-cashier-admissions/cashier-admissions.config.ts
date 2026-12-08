@@ -36,16 +36,16 @@ export interface CashierAdmissionPolicy {
   readonly takeoverLimit: RateLimitBucket;
 }
 
-type Env = Readonly<Record<string, string | undefined>>;
+export type Env = Readonly<Record<string, string | undefined>>;
 
-interface IntSetting {
+export interface IntSetting {
   readonly name: string;
   readonly fallback: number;
   readonly min: number;
   readonly max: number;
 }
 
-function readInt(env: Env, setting: IntSetting): number {
+export function readInt(env: Env, setting: IntSetting): number {
   const raw = (env[setting.name] ?? "").trim();
   if (!/^\d+$/.test(raw)) return setting.fallback;
   const value = Number(raw);

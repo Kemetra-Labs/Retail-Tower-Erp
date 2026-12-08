@@ -28,6 +28,7 @@ const HINTED_OPERATIONS: Readonly<Record<string, readonly string[]>> = {
     "posEndCashierAdmission",
     "posListCashierAdmissionRoster",
   ],
+  "pos-cashier-ai-sessions.openapi.yaml": ["posMintCashierAiSession", "posEndCashierAiSession"],
   "pos-device-health.openapi.yaml": ["posReportDeviceHeartbeat"],
   "pos-telemetry.openapi.yaml": ["posGetTelemetryConfig", "posForwardTelemetryEnvelope"],
   "inventory/inventory-safety-feed.yaml": ["posGetInventorySafetySnapshot", "posGetInventorySafetyDeltas"],

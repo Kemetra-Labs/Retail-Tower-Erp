@@ -21,6 +21,10 @@
  *
  * AuthModule supplies PG_POOL, AUTH_LOOKUP_POOL and RateLimiter. The existing
  * `/api/pos/v1/operators/*` routes and their module are untouched.
+ *
+ * RT-1700: it also provides `CASHIER_AI_SESSIONS` (the cashier AI operator sessions, whose rows and admission reads
+ * this module owns) and exports it, with the device guard and its repository, to `CashierAiSessionsModule` (the AI
+ * layer's mint/end routes and `AiOperatorAuthGuard`).
  */
 import { Module } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -33,6 +37,8 @@ import { PosDeviceAuthGuard } from "../auth/pos-device-auth.guard";
 import { RateLimiter } from "../common/rate-limit/rate-limit";
 import { createApiLogger } from "../common/api-logger";
 import { DeviceRepository } from "../pos-operators/device.repository";
+import { CASHIER_AI_SESSIONS, createCashierAiSessionsService } from "./ai-sessions.factory";
+import type { CashierAiSessionsService } from "./ai-sessions.service";
 import { AdmissionAuditRepository } from "./cashier-admissions.audit";
 import { readCashierAdmissionPolicy, readTakeoverLimiterTimeoutMs } from "./cashier-admissions.config";
 import { CashierAdmissionsController } from "./cashier-admissions.controller";
@@ -83,6 +89,13 @@ function tenantTransaction(pool: Pool): TenantTransaction {
         }),
       inject: [PG_POOL, RateLimiter, CASHIER_ADMISSIONS_LOGGER, AUTH_LOOKUP_POOL],
     },
+    {
+      provide: CASHIER_AI_SESSIONS,
+      useFactory: (pool: Pool, lookupPool: Pool, limiter: RateLimiter): CashierAiSessionsService =>
+        createCashierAiSessionsService({ pool, lookupPool, limiter, logger: createApiLogger("pos-cashier-ai-sessions") }),
+      inject: [PG_POOL, AUTH_LOOKUP_POOL, RateLimiter],
+    },
   ],
+  exports: [CASHIER_AI_SESSIONS, DeviceRepository, PosDeviceAuthGuard],
 })
 export class CashierAdmissionsModule {}
