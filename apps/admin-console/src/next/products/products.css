@@ -371,3 +371,50 @@
     border-inline-start: 1px solid CanvasText;
   }
 }
+
+/* RT-1741 (S3a) Edit and Retire beside the product name; the edit sheet's fields; the save note. */
+[data-ui="vnext"] .d-prod-headacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-prod-pagehead h1:focus-visible {
+  outline: 2px solid var(--d-focus);
+  outline-offset: 2px;
+}
+[data-ui="vnext"] .d-prod-editfields {
+  display: grid;
+  gap: var(--d-fgap, var(--d-4));
+}
+[data-ui="vnext"] .d-prod-textarea {
+  align-items: stretch;
+  padding-block: 8px;
+}
+[data-ui="vnext"] .d-prod-textarea textarea {
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--d-ink);
+  inline-size: 100%;
+  resize: vertical;
+  font: inherit;
+}
+[data-ui="vnext"] .d-prod-drawer__f .d-btn--primary {
+  margin-inline-start: auto;
+}
+.d-toast.d-prod-toast {
+  padding-inline: var(--d-5);
+  min-block-size: var(--d-size-touch);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-prod-headacts {
+    inline-size: 100%;
+  }
+  [data-ui="vnext"] .d-prod-headacts .d-btn {
+    flex: 1;
+    min-block-size: var(--d-size-touch);
+  }
+  .d-toast.d-prod-toast {
+    inset-block-end: 88px;
+  }
+}

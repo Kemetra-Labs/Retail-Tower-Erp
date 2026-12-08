@@ -1,8 +1,6 @@
 import type { Deviation, StoreDeviations } from "@/catalog-core/catalogDetailLogic";
-import { useId, useRef } from "react";
 import { Link } from "react-router";
-import { Ic } from "../icons";
-import { Overlay, Scrim, useOverlayFocus } from "../ui";
+import { Sheet } from "./Sheet";
 import type { ProductsCopy } from "./copy";
 import { Availability, Price, TaxCode } from "./parts";
 
@@ -92,63 +90,37 @@ export function StoreValuesDrawer({
   classicHref,
   onClose,
 }: Readonly<Props>): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
-  const hid = useId();
-  useOverlayFocus(ref, onClose, "[data-drawer-close]");
   const active = activeStoreId?.toLowerCase() ?? null;
   const anyAvailability = stores.some((s) => s.deviations.some((d) => d.field === "availability"));
   return (
-    <Overlay>
-      <Scrim onClose={onClose} />
-      <div
-        ref={ref}
-        className="d-insp d-prod-drawer"
-        // biome-ignore lint/a11y/useSemanticElements: a drawer is a positioned panel in the shell's overlay root, not a <dialog>; focus is trapped and restored by useOverlayFocus, as the shell's sheets.
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={hid}
-      >
-        <div className="d-insp__h">
-          <h2 id={hid}>
-            {c.storeValues}
-            <span className="d-prod-drawer__sub">
-              <bdi dir="auto">{productName}</bdi>
-            </span>
-          </h2>
-          <span className="sp" />
-          <button
-            type="button"
-            data-drawer-close=""
-            className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
-            aria-label={c.close}
-            onClick={onClose}
-          >
-            <Ic name="x" size="sm" />
-          </button>
-        </div>
-        <div className="d-insp__b">
-          <p className="d-muted">{c.storeValuesNote}</p>
-          {stores.length === 0 ? <p className="d-muted">{c.noOverrides}</p> : null}
-          {stores.map((s) => (
-            <StoreBlock
-              key={s.storeId}
-              c={c}
-              store={s}
-              name={storeName(s.storeId)}
-              inView={active !== null && s.storeId.toLowerCase() === active}
-            />
-          ))}
-          {anyAvailability ? <p className="d-muted">{c.enabledNote}</p> : null}
-        </div>
-        <div className="d-insp__f d-prod-drawer__f">
+    <Sheet
+      title={c.storeValues}
+      productName={productName}
+      closeLabel={c.close}
+      onClose={onClose}
+      footer={
+        <>
           <span className="d-muted">{c.storeValuesViewOnly}</span>
           {classicHref ? (
             <Link className="d-btn d-btn--sm" to={classicHref}>
               {c.linkStoreValues}
             </Link>
           ) : null}
-        </div>
-      </div>
-    </Overlay>
+        </>
+      }
+    >
+      <p className="d-muted">{c.storeValuesNote}</p>
+      {stores.length === 0 ? <p className="d-muted">{c.noOverrides}</p> : null}
+      {stores.map((s) => (
+        <StoreBlock
+          key={s.storeId}
+          c={c}
+          store={s}
+          name={storeName(s.storeId)}
+          inView={active !== null && s.storeId.toLowerCase() === active}
+        />
+      ))}
+      {anyAvailability ? <p className="d-muted">{c.enabledNote}</p> : null}
+    </Sheet>
   );
 }

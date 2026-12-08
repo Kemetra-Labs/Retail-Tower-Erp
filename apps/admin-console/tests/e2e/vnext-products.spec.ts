@@ -205,10 +205,7 @@ test.describe("VNext Products: owner", () => {
     await insp.getByRole("link", { name: c.openPage }).click();
     await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
     await expect(page.getByRole("heading", { level: 1, name: "Olive oil 1L" })).toBeVisible();
-    await expect(page.getByRole("link", { name: new RegExp(c.linkEdit) })).toHaveAttribute(
-      "href",
-      `/catalog/products/${P1}/edit`,
-    );
+    await expect(page.getByRole("button", { name: c.editProduct })).toBeVisible();
     await shot(page, "products-page", appLocale);
     expect(apiCalls(calls).filter((x) => x.url.endsWith(`/catalog/products/${P1}`))).toHaveLength(
       1,
@@ -247,7 +244,8 @@ test.describe("VNext Products: owner", () => {
     await mockProducts(page, false, true);
     await page.goto(`/next/products/product/${P1}`);
     await expect(page.getByText(c.retiredBanner)).toBeVisible();
-    await expect(page.getByRole("link", { name: new RegExp(c.linkEdit) })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: c.editProduct })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: c.retireProduct })).toHaveCount(0);
     await shot(page, "products-retired", appLocale);
   });
 
@@ -296,6 +294,7 @@ test.describe("VNext Products: owner", () => {
         `/next/products?sel=${P1}`,
         `/next/products/product/${P1}`,
         `/next/products/product/${P1}?panel=stores`,
+        `/next/products/product/${P1}?panel=edit`,
       ]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
@@ -407,6 +406,7 @@ test.describe("VNext Products: owner", () => {
         `/next/products?sel=${P1}`,
         `/next/products/product/${P1}`,
         `/next/products/product/${P1}?panel=stores`,
+        `/next/products/product/${P1}?panel=edit`,
       ]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
@@ -428,6 +428,7 @@ test.describe("VNext Products: owner", () => {
       "/next/products",
       `/next/products/product/${P1}`,
       `/next/products/product/${P1}?panel=stores`,
+      `/next/products/product/${P1}?panel=edit`,
     ]) {
       await page.goto(path);
       await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
@@ -548,6 +549,117 @@ test.describe("VNext Products: owner", () => {
     });
   }
 
+  test("S3a: edit sends one PATCH with only the change; the page shows its answer, no read follows", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, false);
+    const bodies: unknown[] = [];
+    await page.route(`**/api/v1/catalog/products/${P1}`, (r) => {
+      if (r.request().method() !== "PATCH") return r.fallback();
+      bodies.push(r.request().postDataJSON());
+      return r.fulfill(
+        json({
+          summary: summary(P1, "Olive oil 2L", { updatedAt: "2026-12-08T10:00:00Z" }),
+          description: "Extra virgin, cold pressed.",
+          expiryRequired: true,
+          sourceGlobalProductId: null,
+          createdAt: "2026-11-01T10:00:00Z",
+          identifiers: [],
+          storeOverrides: [],
+        }),
+      );
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/next/products/product/${P1}`);
+    const opener = page.getByRole("button", { name: c.editProduct });
+    await opener.click();
+    const sheet = page.getByRole("dialog", { name: new RegExp(c.editProduct) });
+    await expect(sheet).toBeVisible();
+    const name = sheet.getByRole("textbox").first();
+    await expect(name).toBeFocused();
+    await page.waitForLoadState("networkidle");
+    await shot(page, "products-edit", appLocale);
+    const detailReads = () =>
+      apiCalls(calls).filter((x) => x.method === "GET" && x.url.endsWith(`/catalog/products/${P1}`))
+        .length;
+    const before = detailReads();
+    await name.fill("Olive oil 2L");
+    await sheet.locator('button[type="submit"]').click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Olive oil 2L" })).toBeVisible();
+    await expect(page.locator(".d-prod-toast")).toHaveText(c.saved);
+    await shot(page, "products-edit-saved", appLocale);
+    await expect(opener).toBeFocused();
+    expect(bodies).toEqual([{ expectedUpdatedAt: "2026-12-06T10:00:00Z", name: "Olive oil 2L" }]);
+    expect(detailReads()).toBe(before);
+    expect(apiCalls(calls).filter((x) => x.method === "PATCH")).toHaveLength(1);
+  });
+
+  test("S3a: unsaved changes are never dropped silently (Esc, Back)", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, false);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/next/products/product/${P1}`);
+    await page.getByRole("button", { name: c.editProduct }).click();
+    const sheet = page.getByRole("dialog", { name: new RegExp(c.editProduct) });
+    await sheet.getByRole("textbox").first().fill("Typed");
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("alertdialog", { name: c.discardTitle });
+    await expect(ask).toBeVisible();
+    await shot(page, "products-edit-discard", appLocale);
+    await ask.getByRole("button", { name: c.keepEditing }).click();
+    await expect(sheet.getByRole("textbox").first()).toHaveValue("Typed");
+    await page.goBack();
+    await expect(ask).toBeVisible();
+    await expect(page).toHaveURL(/panel=edit/);
+    await expect(sheet.getByRole("textbox").first()).toHaveValue("Typed");
+    await ask.getByRole("button", { name: c.discard }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
+    expect(apiCalls(calls).filter((x) => x.method !== "GET")).toHaveLength(0);
+  });
+
+  test("S3a: retire asks once, states the consequence, sends one command", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, false);
+    const sent: unknown[] = [];
+    await page.route(`**/api/v1/catalog/products/${P1}/retire`, (r) => {
+      sent.push(r.request().postDataJSON());
+      return r.fulfill(
+        json({
+          summary: summary(P1, "Olive oil 1L", { status: "retired" }),
+          description: null,
+          expiryRequired: true,
+          sourceGlobalProductId: null,
+          createdAt: "2026-11-01T10:00:00Z",
+          identifiers: [],
+          storeOverrides: [],
+        }),
+      );
+    });
+    await page.goto(`/next/products/product/${P1}`);
+    await page.getByRole("button", { name: c.retireProduct }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByText(c.retireStores)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await shot(page, "products-retire-confirm", appLocale);
+    await dialog.getByRole("button").last().click();
+    await expect(page.getByText(c.retiredBanner)).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: c.editProduct })).toHaveCount(0);
+    expect(sent).toEqual([{ expectedUpdatedAt: "2026-12-06T10:00:00Z" }]);
+    expect(apiCalls(calls).filter((x) => x.method === "POST")).toHaveLength(1);
+    await shot(page, "products-retired-now", appLocale);
+  });
+
   test("keyboard: the row link opens the inspector and focus returns to it", async ({ page }) => {
     await mockProducts(page, false);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -582,6 +694,7 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
         ["inspector", `/next/products?sel=${P1}`],
         ["page", `/next/products/product/${P1}`],
         ["drawer", `/next/products/product/${P1}?panel=stores`],
+        ["edit", `/next/products/product/${P1}?panel=edit`],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
