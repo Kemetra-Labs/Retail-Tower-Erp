@@ -1,6 +1,8 @@
 import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
 import ProductsPage from "@/next/pages/ProductsPage";
+import { TrackingSection } from "@/next/products/Tracking";
+import { productsCopyFor } from "@/next/products/copy";
 import type { ScopeInfo, VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -676,6 +678,17 @@ describe("S2 AC2 and AC3 no request, no editable control", () => {
       expect.stringContaining(`/catalog/products/${P1}#catalog-detail-overrides`),
     );
   });
+  test("a deep link with no store values: closing lands focus on the section heading", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    mount(`/next/products/product/${P1}?panel=stores`);
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    expect(within(drawer).getByText(/No store sets its own values/)).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Store values" })),
+    );
+  });
   test("a retired product: the drawer shows the values and no change link", async () => {
     detailRead.mockResolvedValue(detail({}, { status: "retired" }));
     mount(`/next/products/product/${P1}`);
@@ -751,6 +764,25 @@ describe("S2 AC5 tracking profile states", () => {
     mount(`/next/products/product/${P1}`);
     const section = await screen.findByRole("region", { name: "Tracking profile" });
     expect(await within(section).findByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+  test("a later 404 hides the values read before", async () => {
+    trackingRead.mockResolvedValueOnce(profile(true)).mockResolvedValue(profile(false, 404));
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <TrackingSection
+          c={productsCopyFor("en")}
+          tenantId="t1"
+          memberRole="owner"
+          productId={P1}
+        />
+      </QueryClientProvider>,
+    );
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByText("Locked")).toBeTruthy();
+    await qc.invalidateQueries({ queryKey: ["catalog"] });
+    expect(await within(section).findByText("The tracking profile is not available.")).toBeTruthy();
+    expect(within(section).queryByText("Locked")).toBeNull();
   });
   test("any other failure: the request id and a retry that reads again", async () => {
     trackingRead.mockResolvedValueOnce(profile(false, 500)).mockResolvedValue(profile(true));

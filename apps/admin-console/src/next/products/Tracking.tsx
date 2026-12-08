@@ -59,16 +59,18 @@ function Failed({
 export function TrackingSection({
   c,
   tenantId,
-  role,
+  memberRole,
   productId,
 }: Readonly<{
   c: ProductsCopy;
   tenantId: string | null;
-  role: string | null | undefined;
+  /** The person's role code in the tenant (not an ARIA role). */
+  memberRole: string | null | undefined;
   productId: string;
 }>): React.JSX.Element | null {
-  const allowed = canReadTrackingProfile(role);
+  const allowed = canReadTrackingProfile(memberRole) && Boolean(tenantId);
   const read = useTrackingProfile(tenantId, productId, allowed);
+  // No read is made without the role or a tenant, so there is nothing to show either.
   if (!allowed) return null;
   const failure: Failure | undefined = read.error
     ? read.error instanceof TrackingFetchError
@@ -81,7 +83,8 @@ export function TrackingSection({
       <div className="d-prod-pad">
         {read.isLoading ? <PanelSkeleton height={56} label={c.trackingLoading} /> : null}
         {failure ? <Failed c={c} failure={failure} retry={() => void read.refetch()} /> : null}
-        {data ? (
+        {/* A refetch that failed hides the earlier values: never show a profile the server refused. */}
+        {data && !failure ? (
           <>
             <dl className="d-kv d-prod-kv">
               <dt>{c.profileState}</dt>

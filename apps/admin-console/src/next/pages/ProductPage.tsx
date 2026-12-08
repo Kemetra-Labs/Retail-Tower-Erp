@@ -47,6 +47,7 @@ interface Props {
 }
 
 const STORE_VALUES_OPENER = "d-prod-stores-open";
+const STORE_VALUES_HEADING = "d-prod-stores-h";
 
 function BackLink({ c }: Readonly<{ c: ProductsCopy }>) {
   return (
@@ -172,7 +173,7 @@ function StoreValues({
       </button>
     ) : null;
   return (
-    <Panel id="d-prod-stores-h" title={c.storeValues} aside={opener}>
+    <Panel id={STORE_VALUES_HEADING} title={c.storeValues} aside={opener}>
       {stores.length === 0 ? (
         <p className="d-muted d-prod-pad">{c.noOverrides}</p>
       ) : (
@@ -257,7 +258,12 @@ function Sections({
   // After the drawer has unmounted (the router may commit the URL change later than the click).
   useEffect(() => {
     if (wasOpen.current && !open && !byButton.current) {
-      document.getElementById(STORE_VALUES_OPENER)?.focus({ preventScroll: true });
+      // No opener when no store sets its own values: the section's heading takes focus instead.
+      const target =
+        document.getElementById(STORE_VALUES_OPENER) ??
+        document.getElementById(STORE_VALUES_HEADING);
+      if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
+      target?.focus({ preventScroll: true });
     }
     if (!open) byButton.current = false;
     wasOpen.current = open;
@@ -274,7 +280,7 @@ function Sections({
       <TrackingSection
         c={c}
         tenantId={ctx.scope.tenantId}
-        role={ctx.scope.role}
+        memberRole={ctx.scope.role}
         productId={product.summary.productId}
       />
       <Identifiers c={c} product={product} storeName={storeName} />
