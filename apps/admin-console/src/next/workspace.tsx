@@ -128,3 +128,22 @@ export function LoadingPanel({
     </section>
   );
 }
+
+/** "Load more" for a keyset list; while the next page is on its way it says so and ignores clicks. */
+export function LoadMoreButton({
+  busy,
+  onLoad,
+  label,
+  busyLabel,
+}: Readonly<{ busy: boolean; onLoad: () => void; label: string; busyLabel: string }>) {
+  return (
+    <button
+      type="button"
+      className="d-btn d-btn--sm"
+      aria-disabled={busy}
+      onClick={() => !busy && onLoad()}
+    >
+      {busy ? busyLabel : label}
+    </button>
+  );
+}

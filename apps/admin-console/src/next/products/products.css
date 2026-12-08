@@ -1,0 +1,293 @@
+/* RT-1735 Products workspace: workspace-local styles, every class prefixed d-prod-. Shared classes come
+   from the foundation and from vnext.css (panels, tables, split view and inspector, pills, banners). */
+[data-ui="vnext"] .d-prod-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-prod-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-prod-filters {
+  display: grid;
+  gap: var(--d-3);
+  padding: var(--d-4);
+}
+[data-ui="vnext"] .d-prod-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-prod-search .d-input {
+  flex: 1 1 260px;
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-prod-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-prod-note {
+  margin: 0;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-prod-nowrap {
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-prod-rowlink {
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-prod-rowlink:hover {
+  text-decoration: underline;
+}
+[data-ui="vnext"] .d-prod-split tr[data-sel] td {
+  background: var(--d-sunk);
+}
+[data-ui="vnext"] .d-prod-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-3);
+  flex-wrap: wrap;
+}
+[data-ui="vnext"] .d-prod-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-prod-line {
+  padding: var(--d-4) var(--d-5);
+}
+[data-ui="vnext"] .d-prod-line p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-prod-insp .d-pill {
+  margin-inline-end: var(--d-2);
+}
+[data-ui="vnext"] .d-prod-insp dd {
+  overflow-wrap: anywhere;
+}
+/* Product page */
+[data-ui="vnext"] .d-prod-back {
+  align-self: flex-start;
+}
+[data-ui="vnext"] .d-prod-pagehead h1 {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-prod-kv {
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-prod-kv dd {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-prod-pad {
+  margin: 0;
+  padding: 0 var(--d-5) var(--d-4);
+}
+[data-ui="vnext"] .d-prod-store {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0 var(--d-5) var(--d-4);
+  padding-block-start: var(--d-3);
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-prod-store h3,
+[data-ui="vnext"] .d-prod-store p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-prod-devs {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+}
+[data-ui="vnext"] .d-prod-devs > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr);
+  gap: var(--d-3);
+  align-items: baseline;
+}
+[data-ui="vnext"] .d-prod-devs dt {
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-prod-devs dd {
+  margin: 0;
+}
+[data-ui="vnext"] .d-prod-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2) var(--d-4);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-prod-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--d-line-strong);
+  text-underline-offset: 3px;
+}
+/* The inspector sits beside the list from 1280px; below that it is a slide-over (RT-1734 D1). */
+@media (max-width: 1279.98px) {
+  [data-ui="vnext"] .d-split.d-prod-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-ui="vnext"] .d-split.d-prod-split .d-insp {
+    position: fixed;
+    inset-block: var(--d-top) 0;
+    inset-inline-end: 0;
+    inline-size: min(440px, 100vw);
+    max-block-size: none;
+    border-radius: 0;
+    z-index: 50;
+    box-shadow: var(--d-shadow-ovl);
+  }
+  [data-ui="vnext"] .d-prod-hide-md {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-split.d-prod-split .d-insp {
+    inline-size: 100vw;
+  }
+  [data-ui="vnext"] .d-prod-rowlink {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--d-size-touch);
+  }
+  [data-ui="vnext"] .d-prod-devs > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--d-1);
+  }
+  [data-ui="vnext"] .d-prod-classic {
+    margin-inline-start: 0;
+  }
+}
+@media (forced-colors: active) {
+  [data-ui="vnext"] .d-prod-split tr[data-sel] td {
+    outline: 2px solid Highlight;
+  }
+}
+/* RT-1735 design review (fresh eyes): keep price, status and availability in view. */
+/* The name column flexes and wraps (two lines at most); the numbers stay anchored. */
+[data-ui="vnext"] .d-prod-table td.d-prod-name {
+  white-space: normal;
+  min-inline-size: 14rem;
+  max-inline-size: 24rem;
+}
+[data-ui="vnext"] .d-prod-name .d-prod-rowlink {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* With the inspector beside the list, the low-priority columns go first (UX-10.5). */
+[data-ui="vnext"] .d-prod-split .d-prod-hide-split {
+  display: none;
+}
+[data-ui="vnext"] .d-prod-quiet {
+  color: var(--d-ink-2);
+}
+/* A store-set marker is a tag, not a status. */
+[data-ui="vnext"] .d-prod-tag {
+  display: inline-block;
+  margin-inline-start: var(--d-2);
+  padding: 0 6px;
+  border: 1px solid var(--d-line-strong);
+  border-radius: var(--d-r-chip);
+  color: var(--d-ink-2);
+  font-size: var(--d-t-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-prod-wrap {
+  white-space: normal;
+}
+[data-ui="vnext"] .d-stack > .d-prod-back {
+  justify-self: start;
+}
+[data-ui="vnext"] .d-prod-backic {
+  transform: scaleX(-1);
+}
+[data-ui="vnext"][dir="rtl"] .d-prod-backic,
+[dir="rtl"] [data-ui="vnext"] .d-prod-backic {
+  transform: none;
+}
+[data-ui="vnext"] .d-prod-kv {
+  max-inline-size: 44rem;
+}
+[data-ui="vnext"] .d-prod-scrim {
+  display: none;
+}
+@media (max-width: 1279.98px) {
+  [data-ui="vnext"] .d-prod-scrim {
+    display: contents;
+  }
+  [data-ui="vnext"] .d-split.d-prod-split .d-insp {
+    z-index: 61;
+  }
+}
+/* Phones: one record per row; price, status and availability on a second line under the name. */
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-prod-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-ui="vnext"] .d-prod-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--d-1) var(--d-3);
+    padding-block: var(--d-2);
+    border-block-end: 1px solid var(--d-line);
+  }
+  [data-ui="vnext"] .d-prod-table td {
+    border: 0;
+    padding-block: 0;
+  }
+  [data-ui="vnext"] .d-prod-table td.d-prod-name {
+    flex: 1 0 100%;
+    min-inline-size: 0;
+    max-inline-size: none;
+  }
+  [data-ui="vnext"] .d-prod-name .d-prod-rowlink {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--d-size-touch);
+    overflow: visible;
+  }
+  [data-ui="vnext"] .d-prod-table td.d-prod-price {
+    text-align: start;
+  }
+  [data-ui="vnext"] .d-prod-search {
+    flex-wrap: nowrap;
+  }
+  [data-ui="vnext"] .d-prod-search .d-input {
+    flex: 1 1 0;
+  }
+  [data-ui="vnext"] .d-prod-search .d-btn {
+    flex: none;
+  }
+  /* Quiet text links still need a full touch target on a phone. */
+  [data-ui="vnext"] .d-prod-actions a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--d-size-touch);
+  }
+}

@@ -230,7 +230,8 @@ function Facts({
 
 /** At or under this width the panel is a full-height sheet (today.css), so it behaves as a modal. */
 const SHEET_QUERY = "(max-width: 1024px)";
-export const isSheet = (): boolean => window.matchMedia(SHEET_QUERY).matches;
+/** `query`: a workspace whose inspector turns into a sheet at another width (Products: below 1280). */
+export const isSheet = (query: string = SHEET_QUERY): boolean => window.matchMedia(query).matches;
 
 /**
  * As a sheet it covers the page, so everything behind it is inert while it is open and Tab stays in
@@ -250,16 +251,19 @@ function inertAround(node: HTMLElement, root: HTMLElement | null): HTMLElement[]
   return marked;
 }
 
-export function useSheetContainment(ref: React.RefObject<HTMLElement | null>): void {
+export function useSheetContainment(
+  ref: React.RefObject<HTMLElement | null>,
+  query: string = SHEET_QUERY,
+): void {
   useEffect(() => {
     const node = ref.current;
-    if (!node || !isSheet()) return;
+    if (!node || !isSheet(query)) return;
     const root = node.closest<HTMLElement>("[data-ui=vnext]");
     const inerted = inertAround(node, root);
     return () => {
       for (const sib of inerted) sib.removeAttribute("inert");
     };
-  }, [ref]);
+  }, [ref, query]);
 }
 
 export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {

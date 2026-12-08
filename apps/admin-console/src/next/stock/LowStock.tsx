@@ -156,7 +156,7 @@ function Empty({
           <h3>{c.lowUnconfiguredTitle}</h3>
           <p>{c.lowUnconfiguredBody}</p>
           {productsLink ? (
-            <Link className="d-btn d-btn--sm" to="/catalog/products">
+            <Link className="d-btn d-btn--sm" to="/next/products">
               {c.openProducts}
             </Link>
           ) : null}

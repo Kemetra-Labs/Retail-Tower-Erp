@@ -20,6 +20,7 @@ import { tillStats } from "../today/tills";
 import { useTodayReads } from "../today/useTodayReads";
 import { useMinutesSince } from "../useMinutesSince";
 import "../today/today.css";
+import { HeadTitle } from "./parts";
 
 /**
  * RT-1721 the Today workspace (RT-1719 Today v3): Pulse, Needs you, and Stores now or This store, on
@@ -258,23 +259,17 @@ function PageHead({
 }>): React.JSX.Element {
   return (
     <div className="d-wshead">
-      <div>
-        <h1>{c.title}</h1>
-        <div className="sub">
-          <span className="d-scopenote">
-            {scopeLabel}: <bdi>{scopeName}</bdi>
+      <HeadTitle title={c.title} showing={scopeLabel} scopeName={scopeName}>
+        <span className={stale ? "d-crit" : undefined}>
+          {stale ? c.staleAsOf(timeLabel(readAt)) : c.updated(timeLabel(readAt))}
+        </span>
+        {reads.erp.status === "ready" ? (
+          <span className="d-today-status">
+            <span className={`d-dot ${reads.erp.data === "ok" ? "" : "d-dot--warn"}`} />
+            {c.erp}: {c.erpState[reads.erp.data]}
           </span>
-          <span className={stale ? "d-crit" : undefined}>
-            {stale ? c.staleAsOf(timeLabel(readAt)) : c.updated(timeLabel(readAt))}
-          </span>
-          {reads.erp.status === "ready" ? (
-            <span className="d-today-status">
-              <span className={`d-dot ${reads.erp.data === "ok" ? "" : "d-dot--warn"}`} />
-              {c.erp}: {c.erpState[reads.erp.data]}
-            </span>
-          ) : null}
-        </div>
-      </div>
+        ) : null}
+      </HeadTitle>
       <div className="act">
         <button
           type="button"

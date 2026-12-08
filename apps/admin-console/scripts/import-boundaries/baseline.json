@@ -37,7 +37,7 @@
       "shift-closes"
     ],
     "inventory": ["auth", "catalog", "shell", "stock-core", "stores", "tracking"],
-    "next": ["attention", "sales-core", "stock-core"],
+    "next": ["attention", "catalog-core", "sales-core", "stock-core"],
     "observability": ["shell"],
     "offers": ["auth", "catalog", "catalog-core", "payers", "shell", "stock-levels"],
     "operators": ["shell"],
