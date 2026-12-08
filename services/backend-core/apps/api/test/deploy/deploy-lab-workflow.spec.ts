@@ -438,7 +438,7 @@ describe("deploy-lab workflow: live job (RT-842)", () => {
   const order = (prefix: string): number => stepIndex(prefix, live.steps);
   const liveGuard = (): Step => stepNamed("Guard", live.steps);
   const varsCheck = (): Step => stepNamed("Check the deploy variables", live.steps);
-  const ARN = "arn:aws:iam::431988153035:role/rt-gha-aws-lab-deploy";
+  const ARN = "arn:aws:iam::123456789012:role/rt-gha-aws-lab-deploy";
   const guardEnv = (over: Record<string, string> = {}): Record<string, string> => ({
     RUN_REF: "refs/heads/main",
     DRY_RUN: "false",
@@ -501,8 +501,8 @@ describe("deploy-lab workflow: live job (RT-842)", () => {
     ["both unset", {}, /AWS_ROLE_ARN is not set on the aws-lab environment/],
     ["the region unset", { AWS_ROLE_ARN: ARN }, /AWS_REGION is not set on the aws-lab environment/],
     ["the role unset", { AWS_REGION: "us-east-1" }, /AWS_ROLE_ARN is not set/],
-    ["the account root", { AWS_ROLE_ARN: "arn:aws:iam::431988153035:root", AWS_REGION: "us-east-1" }, /must be an IAM role ARN/],
-    ["an IAM user", { AWS_ROLE_ARN: "arn:aws:iam::431988153035:user/deployer", AWS_REGION: "us-east-1" }, /must be an IAM role ARN/],
+    ["the account root", { AWS_ROLE_ARN: "arn:aws:iam::123456789012:root", AWS_REGION: "us-east-1" }, /must be an IAM role ARN/],
+    ["an IAM user", { AWS_ROLE_ARN: "arn:aws:iam::123456789012:user/deployer", AWS_REGION: "us-east-1" }, /must be an IAM role ARN/],
     ["a malformed region", { AWS_ROLE_ARN: ARN, AWS_REGION: "us-east-1; id" }, /AWS_REGION must be a region name/],
   ])("fails closed with %s", (_label, env, pattern) => {
     const r = runStep(varsCheck(), env);

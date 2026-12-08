@@ -788,16 +788,16 @@ describe("verify-release: live mode and deployment identity", () => {
   });
 
   it.each([
-    ["the account root", { roleArn: "arn:aws:iam::431988153035:root", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 1 }, /IAM role ARN/],
-    ["an IAM user", { roleArn: "arn:aws:iam::431988153035:user/deployer", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 1 }, /IAM role ARN/],
-    ["an unregistered host", { roleArn: "arn:aws:iam::431988153035:role/lab-deploy", ssmNodeId: "i-0123", environmentReviewers: 1 }, /SSM managed node/],
-    ["no required reviewer", { roleArn: "arn:aws:iam::431988153035:role/lab-deploy", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 0 }, /required reviewer|at least one reviewer/],
+    ["the account root", { roleArn: "arn:aws:iam::123456789012:root", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 1 }, /IAM role ARN/],
+    ["an IAM user", { roleArn: "arn:aws:iam::123456789012:user/deployer", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 1 }, /IAM role ARN/],
+    ["an unregistered host", { roleArn: "arn:aws:iam::123456789012:role/lab-deploy", ssmNodeId: "i-0123", environmentReviewers: 1 }, /SSM managed node/],
+    ["no required reviewer", { roleArn: "arn:aws:iam::123456789012:role/lab-deploy", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 0 }, /required reviewer|at least one reviewer/],
   ])("refuses a deployment identity using %s", (_label, identity, pattern) => {
     expect(helper.checkTransport(identity)).toEqual(expect.arrayContaining([expect.stringMatching(pattern)]));
   });
 
   it("still refuses live mode with a well-formed identity, because slice 1 has no live path", () => {
-    const transport = { roleArn: "arn:aws:iam::431988153035:role/lab-deploy", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 1 };
+    const transport = { roleArn: "arn:aws:iam::123456789012:role/lab-deploy", ssmNodeId: `mi-${"0".repeat(17)}`, environmentReviewers: 1 };
     expect(helper.checkTransport(transport)).toEqual([]);
     expect(refusalsOf(ctx({ mode: "live", transport }))).toEqual(["live execution is not implemented in RT-703 slice 1 (dry run only)"]);
   });
