@@ -1,3 +1,9 @@
+import {
+  FORCE_CLOSED_ACTION,
+  type ForceClosedRow,
+  forceClosedRows,
+  windowStart,
+} from "@/attention/forceClosedLogic";
 /**
  * RT-1440 (U1) A4 — Shifts closed without a count: a read-only list from the audit search
  * (`action=shift.force_closed`), newest first, with cursor continuation (UX-10.16). It shows who
@@ -18,12 +24,6 @@ import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import {
-  FORCE_CLOSED_ACTION,
-  type ForceClosedRow,
-  forceClosedRows,
-  windowStart,
-} from "./forceClosedLogic";
 import "../shell/surface.css";
 
 const PAGE_SIZE = 50;
@@ -98,7 +98,7 @@ function RowView({
       </td>
       <td>
         {row.actorUserId === null ? (
-          t("forceActions.closed.unknown")
+          <span className="unknown-value">{t("forceActions.closed.unknown")}</span>
         ) : who ? (
           <bdi dir="auto">{who}</bdi>
         ) : (
@@ -111,7 +111,7 @@ function RowView({
       <td>{t(`forceActions.closed.channel.${row.channel}`)}</td>
       <td>
         {row.storeId === null ? (
-          t("forceActions.closed.unknown")
+          <span className="unknown-value">{t("forceActions.closed.unknown")}</span>
         ) : store ? (
           <bdi dir="auto">{store}</bdi>
         ) : (
@@ -122,9 +122,11 @@ function RowView({
         <Machine value={row.shiftId} />
       </td>
       <td>
-        {row.ageMinutes === null
-          ? t("forceActions.closed.unknown")
-          : t("forceActions.closed.minutes", { count: row.ageMinutes })}
+        {row.ageMinutes === null ? (
+          <span className="unknown-value">{t("forceActions.closed.unknown")}</span>
+        ) : (
+          t("forceActions.closed.minutes", { count: row.ageMinutes })
+        )}
       </td>
     </tr>
   );

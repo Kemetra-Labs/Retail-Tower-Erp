@@ -8,7 +8,7 @@ import { lastSeenView, trustBadgeClass } from "@/devices/deviceLogic";
 import { ar } from "@/i18n/messages/ar";
 import { en } from "@/i18n/messages/en";
 import { syncStatusView } from "@/sale-sync/saleSyncLogic";
-import { erpChipClass, returnChipClass, syncChipClass } from "@/sales/saleLogic";
+import { erpChipClass, returnChipClass, syncChipClass } from "@/sales-core/saleLogic";
 import { tenantStatusClass } from "@/tenants/tenantStatus";
 import { describe, expect, test } from "vitest";
 

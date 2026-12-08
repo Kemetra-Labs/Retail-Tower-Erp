@@ -39,7 +39,7 @@ function Count({ value }: Readonly<{ value: number | null }>): React.JSX.Element
   const t = useT();
   // null is unknown, never zero (a legacy shift has no received cash facts).
   return value === null ? (
-    <>{t("forceActions.close.fact.unknown")}</>
+    <span className="unknown-value">{t("forceActions.close.fact.unknown")}</span>
   ) : (
     <bdi dir="ltr">{formatNumber(value)}</bdi>
   );
@@ -67,7 +67,7 @@ function Facts({
       </Fact>
       <Fact label={t("forceActions.close.fact.float")}>
         {recorded.openingFloat === null ? (
-          t("forceActions.close.fact.unknown")
+          <span className="unknown-value">{t("forceActions.close.fact.unknown")}</span>
         ) : (
           <Money value={recorded.openingFloat} currency={recorded.currencyCode ?? undefined} />
         )}
@@ -77,10 +77,10 @@ function Facts({
       </Fact>
       <Fact label={t("forceActions.close.fact.lastMovement")}>
         {recorded.lastCashMovementReceivedAt === null ? (
-          t(
-            recorded.cashMovementCount === null
-              ? "forceActions.close.fact.unknown"
-              : "forceActions.close.fact.none",
+          recorded.cashMovementCount === null ? (
+            <span className="unknown-value">{t("forceActions.close.fact.unknown")}</span>
+          ) : (
+            t("forceActions.close.fact.none")
           )
         ) : (
           <bdi dir="ltr">

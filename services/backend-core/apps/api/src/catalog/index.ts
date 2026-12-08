@@ -41,3 +41,17 @@ export {
   type PurchasePostingSource,
   type PurchaseProductFacts,
 } from "./erpnext-posting/purchase-posting.port";
+/**
+ * RT-1702 (W10 RT-1684 slice II): the books cutover tables and their opening posting rows, for the Console module
+ * (`books-cutover`), on the caller's client. The feed's holds and the release after a part posts stay in the catalog.
+ */
+export {
+  cutoverHeldSales,
+  cutoverPartStates,
+  insertCutoverBatch,
+  insertOpeningPart,
+  latestCutoverBatch,
+  preCutoverSalesCount,
+  settleReplacedBatch,
+  type CutoverPartState,
+} from "./books-cutover/books-cutover.store";

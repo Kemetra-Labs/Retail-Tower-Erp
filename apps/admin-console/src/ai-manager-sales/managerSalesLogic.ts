@@ -12,7 +12,6 @@ import type {
   TemplateId,
 } from "@/lib/ai-manager-sales-queries";
 import { salesSummaryRangeProblem } from "@/lib/sales-summary-queries";
-import { DEFAULT_CURRENCY, isCurrencyCode } from "@/sales-by-store/storeLogic";
 /**
  * RT-1541: the view model of the Manager Sales Ask/Explain panel.
  *
@@ -28,7 +27,8 @@ import { DEFAULT_CURRENCY, isCurrencyCode } from "@/sales-by-store/storeLogic";
  * Untrusted text (a store name, a label, the question) is never interpreted: `plainName` only
  * strips bidirectional control characters (X-5). Nothing here logs a question or a figure.
  */
-import { validateRange } from "@/sales-daily/dailyLogic";
+import { validateRange } from "@/sales-core/dailyLogic";
+import { DEFAULT_CURRENCY, isCurrencyCode } from "@/sales-core/storeLogic";
 
 export { DEFAULT_CURRENCY };
 

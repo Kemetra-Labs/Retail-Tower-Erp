@@ -4,6 +4,7 @@ import { DocumentLocale } from "@/i18n";
 import { createQueryClient } from "@/lib/query";
 import { RouteErrorFallback } from "@/observability/RouteErrorFallback";
 import { ShellRouteErrorFallback } from "@/observability/ShellRouteErrorFallback";
+import { LandingGate } from "@/shell/HomeRoute";
 import { Overview } from "@/shell/Overview";
 import { ProtectedArea } from "@/shell/ProtectedArea";
 import { RouteEffects } from "@/shell/RouteEffects";
@@ -27,6 +28,7 @@ import { SignInRoute } from "@/shell/SignInRoute";
  */
 import { accountRoutes } from "@/shell/accountRoutes";
 import { alertsRoutes } from "@/shell/alertsRoutes";
+import { booksCutoverRoutes } from "@/shell/booksCutoverRoutes";
 import { catalogRoutes } from "@/shell/catalogRoutes";
 import { countRoutes } from "@/shell/countRoutes";
 import { deviceRoutes } from "@/shell/deviceRoutes";
@@ -35,12 +37,14 @@ import { erpStatusRoutes } from "@/shell/erpStatusRoutes";
 import { forceActionRoutes } from "@/shell/forceActionRoutes";
 import { inventoryRoutes } from "@/shell/inventoryRoutes";
 import { NavigationBlocker } from "@/shell/navigation-blocker";
+import { nextRoutes } from "@/shell/nextRoutes";
 import { offerRoutes } from "@/shell/offerRoutes";
 import { passwordResetRoutes } from "@/shell/passwordResetRoutes";
 import { payerRoutes } from "@/shell/payerRoutes";
 import { platformRoutes } from "@/shell/platformRoutes";
 import { postingHealthRoutes } from "@/shell/postingHealthRoutes";
 import { productReconciliationRoutes } from "@/shell/productReconciliationRoutes";
+import { purchasingRoutes } from "@/shell/purchasingRoutes";
 import { redistributionRoutes } from "@/shell/redistributionRoutes";
 import { rf2Routes } from "@/shell/rf2Routes";
 import { rf4aRoutes } from "@/shell/rf4aRoutes";
@@ -65,6 +69,12 @@ import {
 } from "react-router";
 import "@/styles/tokens.css";
 import "@/styles/controls.css";
+import "@/styles/premium-living.css";
+import "@/styles/premium-living-ops.css";
+import "@/styles/premium-living-inventory.css";
+import "@/styles/premium-living-accounting.css";
+import "@/styles/premium-living-settings.css";
+import "@/styles/premium-living-shell.css";
 import "@/styles/a11y.css";
 
 const queryClient = createQueryClient();
@@ -96,10 +106,22 @@ const router = createBrowserRouter(
       <Route path="/accept-invitation" element={<AcceptInvitation />} />
       {/* RT-780: the platform console has its own tenant-less gate. */}
       {platformRoutes}
+      {/* RT-1717: the VNext shell preview (owner-only), a sibling of the legacy "/" tree. */}
+      {nextRoutes()}
       <Route path="/" element={<ProtectedArea />}>
         {/* RT-958: a page error renders inside the shell (navigation and scope stay). */}
         <Route errorElement={<ShellRouteErrorFallback />}>
-          <Route index element={<Overview />} />
+          {/* RT-1726: "/" asks the landing resolver (empty LANDING_ROLES: it renders Overview for everyone). */}
+          <Route
+            index
+            element={
+              <LandingGate>
+                <Overview />
+              </LandingGate>
+            }
+          />
+          {/* RT-1726 C6: the classic Overview by address, the rollback and escape from /next. */}
+          <Route path="classic" element={<Overview />} />
           {rf2Routes}
           {rf4aRoutes}
           {rf5Routes}
@@ -111,6 +133,7 @@ const router = createBrowserRouter(
           {stockDiscrepancyRoutes}
           {inventoryRoutes}
           {redistributionRoutes}
+          {purchasingRoutes}
           {countRoutes}
           {trackingRoutes}
           {shiftCloseRoutes}
@@ -121,6 +144,7 @@ const router = createBrowserRouter(
           {saleRoutes}
           {saleSyncRoutes}
           {settingsRoutes}
+          {booksCutoverRoutes}
           {alertsRoutes}
           {searchRoutes}
           {postingHealthRoutes}

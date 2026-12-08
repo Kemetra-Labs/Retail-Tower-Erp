@@ -226,6 +226,10 @@ describe("adoption", () => {
   test("no page inside the shell writes its own h1 or screen-title class", () => {
     const offenders = sourcesUnder("src")
       .filter(({ file }) => !OUTSIDE_THE_SHELL.some((allowed) => file.endsWith(allowed)))
+      // RT-1717: VNext routed pages (src/next/pages) own their heading inside the VNext frame. The
+      // rest of src/next (frame, ui, table, filters) stays under this rule; vnext-guardrails.test.ts
+      // pins the h1 to the pages folder.
+      .filter(({ file }) => !file.includes("/src/next/pages/"))
       .filter(({ src }) => /<h1[\s>]|"content__title"/.test(src))
       .map(({ file }) => file.replace(/^.*\/src\//, "src/"));
     expect(offenders).toEqual([]);

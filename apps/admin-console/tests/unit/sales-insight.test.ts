@@ -1,4 +1,4 @@
-import { salesInsightOf } from "@/sales/SalesInsight";
+import { salesInsightOf } from "@/sales-core/salesInsight";
 import { describe, expect, test } from "vitest";
 import { item } from "./sale-fixtures";
 

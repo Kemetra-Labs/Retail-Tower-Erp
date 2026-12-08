@@ -7,8 +7,8 @@
 import { Banner } from "@/components/Banner";
 import { BusyButton } from "@/components/BusyButton";
 import { formatNumber, useLocale, useT } from "@/i18n";
+import type { SaleError, SaleListState } from "@/sales-core/useSales";
 import { useEffect, useRef } from "react";
-import type { SaleError, SaleListState } from "./useSales";
 
 /**
  * A result notice (empty, not available): the list-state look, announced as a

@@ -300,6 +300,8 @@ describe("one icon grammar in product code", () => {
       // RT-1316: the pairing-code barcode draws Code 128 bars (data), not an icon.
       .filter(({ file }) => !file.endsWith("/src/devices/Code128Barcode.tsx"))
       .filter(({ file }) => !file.includes("/src/generated/"))
+      // RT-1717: the VNext frame draws its own approved icon set (Concept D v2) inside src/next.
+      .filter(({ file }) => !file.endsWith("/src/next/icons.tsx"))
       .filter(({ src }) => /<svg\b/.test(src))
       .map(({ file }) => file);
     expect(offenders).toEqual([]);

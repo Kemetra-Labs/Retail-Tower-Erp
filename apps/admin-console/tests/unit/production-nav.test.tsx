@@ -44,9 +44,9 @@ function entryLabels(nav: HTMLElement): string[] {
 }
 
 /**
- * RT-969: the heading of the canvas group a link sits in. RT-1291: the former
- * unheaded first group is now "Daily" and "Stock and items"; "" is left for a
- * group with no heading.
+ * RT-969: the heading of the nav group a link sits in. RT-1708 phase 1: the
+ * headings are the seven areas of DESIGN.md §13.5 (plus the held-back
+ * "Management" group); "" is left for a group with no heading.
  */
 function groupOf(nav: HTMLElement, link: string): string {
   const group = within(nav).getByRole("link", { name: link }).closest(".nav-group");
@@ -68,31 +68,37 @@ describe("production navigation", () => {
       "Search",
       "Sales",
       "Shift closes",
-      "Reports",
-      "Devices",
       "Items",
       "Unknown items",
       "Brands",
       "Stock movements",
       "Stock discrepancies",
+      "Reports",
       "Connection & sync",
       "Sales needing repair",
       "Sales the till could not send",
       "Product reconciliation",
-      "Audit",
       "Stores",
       "Operators",
+      "Devices",
+      "Audit",
+      "Settings",
       "Tenants",
       "Payer accounts",
       "Vouchers",
       "Offers",
-      "Settings",
       "Sign out",
     ]);
+    // RT-1708 phase 1: the seven areas of DESIGN.md §13.5, then the held-back Management group
+    // (tenants, payer accounts, vouchers and offers: their §13.5 placement is INVENTED).
     expect(Array.from(nav.querySelectorAll(".nav-section"), (h) => h.textContent)).toEqual([
-      "Daily",
-      "Stock and items",
-      "Integration",
+      "Home",
+      "Sales",
+      "Items",
+      "Inventory",
+      "Reports",
+      "Accounting",
+      "Settings",
       "Management",
     ]);
     expect(nav.querySelector("[aria-disabled='true']")).toBeNull();
@@ -145,29 +151,29 @@ describe("production navigation", () => {
       expect(
         within(nav).getByRole("link", { name: "Connection & sync" }).getAttribute("href"),
       ).toBe("/erp-connection");
-      expect(within(nav).getByText("Integration").className).toBe("nav-section");
+      expect(within(nav).getByText("Accounting").className).toBe("nav-section");
     },
   );
 
-  // RT-1612 (D10): Audit is also gated to system roles, so the entire Integration
-  // section is omitted for store_manager, cashier and auditor.
+  // RT-1612 (D10): Audit is also gated to system roles, so the entire Accounting
+  // area (RT-1708: formerly Integration) is omitted for store_manager, cashier and auditor.
   test.each(["store_manager", "cashier", "auditor"])("RT-560: %s has no entry", (role) => {
     const nav = renderShell(role);
     expect(entryLabels(nav)).not.toContain("Connection & sync");
     expect(entryLabels(nav)).not.toContain("Audit");
-    expect(within(nav).queryByText("Integration", { selector: ".nav-section" })).toBeNull();
+    expect(within(nav).queryByText("Accounting", { selector: ".nav-section" })).toBeNull();
   });
 
   // RT-726: the NEEDS_REPAIR queue shares the "Integration" heading (one
   // heading, not two), for the roles the sale sync-ops API serves.
   test.each(["owner", "tenant_admin"])(
-    "RT-726: %s sees Sales needing repair under the one Integration heading",
+    "RT-726: %s sees Sales needing repair under the one Accounting heading",
     (role) => {
       const nav = renderShell(role);
       expect(
         within(nav).getByRole("link", { name: "Sales needing repair" }).getAttribute("href"),
       ).toBe("/sales-needing-repair");
-      expect(within(nav).getAllByText("Integration")).toHaveLength(1);
+      expect(within(nav).getAllByText("Accounting")).toHaveLength(1);
     },
   );
 
@@ -181,13 +187,13 @@ describe("production navigation", () => {
   // RT-727: product reconciliation joins the Integration section (one heading),
   // for the roles the API lets use it (all five ops are owner / tenant_admin).
   test.each(["owner", "tenant_admin"])(
-    "RT-727: %s sees Product reconciliation under the one Integration heading",
+    "RT-727: %s sees Product reconciliation under the one Accounting heading",
     (role) => {
       const nav = renderShell(role);
       expect(
         within(nav).getByRole("link", { name: "Product reconciliation" }).getAttribute("href"),
       ).toBe("/product-reconciliation");
-      expect(within(nav).getAllByText("Integration")).toHaveLength(1);
+      expect(within(nav).getAllByText("Accounting")).toHaveLength(1);
     },
   );
 
@@ -199,7 +205,7 @@ describe("production navigation", () => {
   );
 
   // RT-371: the device registry, for the roles the RT-365 API lets read it;
-  // RT-969 lists it with the daily operations, as on the canvas.
+  // RT-1708 lists it in the Settings area (DESIGN.md §13.5; D10a keeps till management for the manager).
   test.each(["owner", "tenant_admin", "store_manager"])(
     "RT-371: %s sees Devices in its section",
     (role) => {
@@ -207,7 +213,7 @@ describe("production navigation", () => {
       expect(within(nav).getByRole("link", { name: "Devices" }).getAttribute("href")).toBe(
         "/devices",
       );
-      expect(groupOf(nav, "Devices")).toBe("Daily");
+      expect(groupOf(nav, "Devices")).toBe("Settings");
     },
   );
 
@@ -217,13 +223,13 @@ describe("production navigation", () => {
   });
 
   // RT-587 (spec 012 FR-012 / OD-556-3): Sales, only for the roles the console
-  // sales read serves; RT-969 lists it in Daily, after Overview, Alerts and Search.
+  // sales read serves; RT-1708 lists it in the Sales area, after Overview, Alerts and Search.
   test.each(["owner", "tenant_admin", "store_manager"])(
     "RT-587: %s sees Sales in its section",
     (role) => {
       const nav = renderShell(role);
       expect(within(nav).getByRole("link", { name: "Sales" }).getAttribute("href")).toBe("/sales");
-      expect(groupOf(nav, "Sales")).toBe("Daily");
+      expect(groupOf(nav, "Sales")).toBe("Sales");
       expect(entryLabels(nav).indexOf("Sales")).toBe(3);
     },
   );
@@ -269,13 +275,13 @@ describe("production navigation", () => {
     },
   );
 
-  // RF-7 (spec 016): Settings, for owner / tenant_admin only, last in Management.
-  test.each(["owner", "tenant_admin"])("RF-7: %s sees Settings in Management", (role) => {
+  // RF-7 (spec 016): Settings, for owner / tenant_admin only, last in the Settings area (RT-1708).
+  test.each(["owner", "tenant_admin"])("RF-7: %s sees Settings in the Settings area", (role) => {
     const nav = renderShell(role);
     expect(within(nav).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe(
       "/settings",
     );
-    expect(groupOf(nav, "Settings")).toBe("Management");
+    expect(groupOf(nav, "Settings")).toBe("Settings");
   });
 
   test.each(["store_manager", "store_staff", "cashier", "auditor"])(
@@ -298,7 +304,7 @@ describe("production navigation", () => {
 
   // RT-765 (RT-752 AC 2): «الأصناف» comes right before the unknown-items queue,
   // for the roles the catalog read API serves, and stays selected on its child
-  // routes. RT-969 lists both with the daily operations, as on the canvas.
+  // routes. RT-1708 lists both in the Items area (DESIGN.md §13.5).
   test.each(["owner", "tenant_admin", "store_manager"])(
     "RT-765: %s sees Items first in the Catalog section",
     (role) => {
@@ -307,7 +313,7 @@ describe("production navigation", () => {
       expect(items.getAttribute("href")).toBe("/catalog/products");
       const labels = entryLabels(nav);
       expect(labels.indexOf("Items")).toBe(labels.indexOf("Unknown items") - 1);
-      expect(groupOf(nav, "Items")).toBe("Stock and items");
+      expect(groupOf(nav, "Items")).toBe("Items");
     },
   );
 
@@ -324,7 +330,7 @@ describe("production navigation", () => {
       expect(within(nav).getByRole("link", { name: "Unknown items" }).getAttribute("href")).toBe(
         "/unknown-items",
       );
-      expect(groupOf(nav, "Unknown items")).toBe("Stock and items");
+      expect(groupOf(nav, "Unknown items")).toBe("Items");
     },
   );
 

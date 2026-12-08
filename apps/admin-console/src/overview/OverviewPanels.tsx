@@ -28,6 +28,10 @@
  * RT-567): owner and tenant_admin get a plain link to `/audit` instead (AC-10).
  */
 import { ManagerSalesMount } from "@/ai-manager-sales/ManagerSalesMount";
+import { canOpenAudit } from "@/attention/overviewLogic";
+import { useActiveDevices, useGlanceSummary, useRecentSales } from "@/attention/useGlancePanels";
+import { type OverviewSession, useOverviewSession } from "@/attention/useOverviewPanels";
+import { OVERVIEW_KEY } from "@/attention/usePanelQuery";
 import { PageHeader } from "@/components/PageHeader";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
@@ -42,10 +46,6 @@ import { SaleRail } from "./SaleRail";
 import { QuickActions, SideColumn } from "./SideColumn";
 import { SmartInsight } from "./SmartInsight";
 import { TrendPanel } from "./TrendPanel";
-import { canOpenAudit } from "./overviewLogic";
-import { useActiveDevices, useGlanceSummary, useRecentSales } from "./useGlancePanels";
-import { type OverviewSession, useOverviewSession } from "./useOverviewPanels";
-import { OVERVIEW_KEY } from "./usePanelQuery";
 import "./overview.css";
 
 /**
@@ -183,7 +183,7 @@ export function OverviewPanels({
     </PageHeader>
   );
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       {active ? (
         <Panels session={session} nowMs={clock.value} scope={scope} header={header} />
       ) : (

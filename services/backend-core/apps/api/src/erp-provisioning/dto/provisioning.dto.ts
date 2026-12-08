@@ -87,6 +87,11 @@ export interface ProvisioningRequestItem {
   readonly template: { readonly templateId: string; readonly templateVersion: number };
   readonly locale: { readonly country: string; readonly currency: string; readonly timezone: string; readonly language: string };
   readonly legalName?: string;
+  /** The registration's site binding; present on `tenant.vat.apply` (RT-1694), where it names the site. */
+  readonly erpnextSiteRef?: string;
+  /** RT-1694 (provisioning-feed.yaml 1.3.0-draft): the VAT value a `tenant.provision` or `tenant.vat.apply` request carries. */
+  readonly vatRegistered?: boolean;
+  readonly vatRevisionId?: string | null;
   readonly connectorRegistrationId: string;
   readonly environment: string;
   readonly attemptFloor: number;

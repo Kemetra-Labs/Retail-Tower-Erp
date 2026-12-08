@@ -13,6 +13,10 @@ description: >-
   as the target (§13): seven areas with tabs, a light sidebar, an Ink top bar and area band, and
   a receipt figure strip; it ships in slices (§13.11). The token block below stays shipped truth;
   since RT-1610 its colours are the v5.0 §13.2 light values.
+  v6.0 (owner direction 2026-12-04, RT-1608; Gate G1 approved, RT-1706) adopts «Premium Living»
+  as the visual target for the tenant Console (§14): forest-green navigation, warm ivory work
+  surfaces, sage selection, bronze details and a contextual inspector. It amends the visual layer
+  of §13 only; it is adopted, not shipped, and ships through RT-1707 to RT-1709.
 status: current-shipped-tokens
 # CURRENT SHIPPED TOKENS — a SUBSET of src/styles/tokens.css on main (colors, type, radius,
 # spacing); tokens.css is authoritative and also holds the scrim, overlay shadow, motion and
@@ -141,6 +145,7 @@ spacing:
 | `DESIGN.md` v1.0 (dark default, Tower Gold authority, navy action, Inter, English/LTR shell) | **Superseded** by this version. |
 | `DESIGN.md` v2.0 shell (56px top bar holding language and theme, a recessed scope bar under it, a 240px nav-only sidebar, 30px page titles) | **Superseded** by the v3.0 shell (RT-969). |
 | `DESIGN.md` v4.0 visual layer (§12: Ink sidebar with Mint signal line, hero receipt, glows, 20px radius, Readex Pro) | **Superseded as target** by v5.0 §13 (owner decision D9, 2026-11-26; §13.9 lists what is kept). Still the shipped look on `main` until the §13.11 slices land. |
+| `DESIGN.md` v5.0 visual layer (§13: neutral `#f3f4f2` canvas, Tower Teal, light sidebar, Ink top bar and area band, 3px selection bar) | **Superseded as visual target** by v6.0 §14 «Premium Living» (owner direction 2026-12-04, Gate G1 approved). §13 structure is kept: seven areas, D7–D10/D10a/D10b, the Home order of §13.6, the truth rules of §13.7 and the §13.9b amendments. Still the shipped look on `main` until RT-1707 and RT-1708 land. §14.2 lists each clause. |
 | `DESIGN.md` v3.0 visual layer ("Daylight Commerce": light sidebar, one KPI ledger strip, shadowless panels, Dubai-only type) | **Superseded as target** by v4.0 §12 (owner decision 2026-10-30). No longer the shipped look: `main` renders v4.0. The v3.0 structure stays. |
 | `PRODUCT.md` — Design Principle 6 ("dark by default … light alternate") and the dark-*default* note under Anti-references | **Superseded** by UX-02 light-first. The rest of PRODUCT.md (users, purpose, principles 1–5) stands. Reconciling PRODUCT.md is a separate docs change. |
 | `design_handoff_retail_tower_console/` — screens, charts, theme, KPI coloring, dual-axis patterns, route map, chart palette | **Reference/prototype only** (Final Audit; UX-13 prototype disposition). Nothing in it is production authority unless a Constitution-backed issue adopts it. |
@@ -961,6 +966,13 @@ recorded and item 6 was amended for three widgets by owner decision on 2026-11-0
 
 ## 13. v5.0 "Console system v3" (owner decisions D7–D10, 2026-11-26; adopted target, shipping in slices)
 
+> **v6.0 notice (2026-12-04).** §14 «Premium Living» amends the **visual layer** of this section
+> (colour roles, shell chrome, selection mark, area header, typeface candidates). The structure
+> stays in force: the seven areas, D7–D10/D10a/D10b (§13.1, §13.5a), the pipeline-first Home
+> (§13.6), the truth rules (§13.7) and the §13.9b amendments. §14.2 names the exact clauses.
+> Where §13 and §14 differ on the visual layer, §14 wins once its slice has landed; until then
+> `main` renders what the shipped tokens say.
+
 On 2026-11-26 the owner adopted «Console system v3» as the Admin Console target (RT-1608; decisions
 D7 to D10 below). v5.0 is the documented authority for that target. **It is adopted, not
 shipped:** `main` renders v4.0 (§12) until the v3 slices in §13.11 land. Each slice moves one
@@ -1392,11 +1404,201 @@ item 0). The owner approved all four on 2026-11-26 (Confluence 62816260 v10).
 | V3-1 | This section, the v3 board sources, and the supersession record on 62816260 (Docs) | RT-1609 |
 | V3-2 | v3 role tokens, light and dark — **shipped** | RT-1610 (merged, #920) |
 | V3-3 | Typeface A/B, self-hosted | re-scope RT-994 |
-| V3-4 | Shell: top bar, light sidebar with 7 areas, area band, tabs, redirects | not created |
-| V3-5 | Home v3 on existing reads | not created (amends RT-1406 F4, RT-975) |
+| V3-4 | Shell: top bar, light sidebar with 7 areas, area band, tabs, redirects | not created (look delivered by RT-1708 phase 1, §14.11) |
+| V3-5 | Home v3 on existing reads | not created (amends RT-1406 F4, RT-975; look delivered by RT-1708 phase 2) |
 | V3-6 | D2 glossary copy pass | not created (after RT-965) |
-| V3-7 | Accounting area | not created |
-| V3-8 | Reports list | not created |
-| V3-9 | Sales list + side drawer | not created |
+| V3-7 | Accounting area | not created (look delivered by RT-1708 phase 4) |
+| V3-8 | Reports list | not created (look delivered by RT-1708 phase 4) |
+| V3-9 | Sales list + side drawer | not created (look delivered by RT-1708 phase 2) |
 | V3-10 | Usability baseline, today vs v3 (Verification) | not created |
-| V3-11 | D10 visibility gate on today's Console: one predicate and the *new* rows of §13.5a, including D10a and D10b, with tests for both audiences. It can ship before V3-4/V3-5, which then keep the gate. | not created |
+| V3-11 | D10 visibility gate on today's Console: one predicate and the *new* rows of §13.5a, including D10a and D10b, with tests for both audiences. It can ship before V3-4/V3-5, which then keep the gate. | **shipped** (RT-1612) |
+
+**v6.0 reconciliation (2026-12-04).** The visual part of V3-4, V3-5, V3-7, V3-8 and V3-9 is now
+delivered by the Premium Living slices (§14.11), which supersede only the look: the Jira owners
+are RT-1707 (foundation and Products reference), RT-1708 (the five screen phases) and RT-1709
+(verification). V3-3 stays with RT-994. V3-6 (glossary copy) and V3-11 (D10 gate, shipped as
+RT-1612) are unchanged. Each phase of RT-1708 keeps the structure the matching row names.
+
+## 14. v6.0 "Premium Living" (owner direction 2026-12-04, RT-1608; Gate G1 approved; adopted target, not shipped)
+
+On 2026-12-04 the owner selected **Premium Living Workspace** as the visual direction of the tenant
+Admin Console (Confluence RETAIL 106790913, RT-1608) and, at Gate G1 of RT-1706, accepted the
+controlled Products baseline and authorised this section. v6.0 is the documented authority for
+that look. **It is adopted, not shipped:** `main` renders v4.0/v5.0 tokens (frontmatter and
+`src/styles/tokens.css`) until RT-1707 and RT-1708 land. This section does not change the token
+block, so `tests/unit/tokens-identity.test.ts` and the shipped record stay truthful.
+
+- **Evidence package (non-production):** [`docs/design/rt1706-premium-living/`](docs/design/rt1706-premium-living/README.md):
+  the controlled Products board (Arabic RTL and English LTR, Light and Dark, 1440 to 390, four
+  roles, thirteen states), the owner review page, and the reference checksums. Static references
+  only: they are not screenshots of working software, not executable specifications and not
+  licensed production artwork.
+- **Phase B documents (docs-only):** [`docs/design/rt1706-premium-living/phase-b/`](docs/design/rt1706-premium-living/phase-b/migration-plan.md):
+  the migration plan, the component and state inventory, the route and role matrix, and the
+  validation contract.
+- **Rules win over boards.** Where the board, the mockups or the reference pack differ from this
+  section or from `main`, this section and `main` win. The corrections already made are listed in
+  the Phase A README (section 3).
+- **Not authorised by this section:** production code, new business capabilities, new contracts,
+  new permissions, a release, or a change to a pilot gate.
+
+### 14.1 Decisions
+
+| ID | Decision | Record |
+| --- | --- | --- |
+| P-1 | Premium Living is the target visual direction for the tenant Console. Visual direction only: not production implementation, not a release gate. | Confluence 106790913 (2026-12-04) |
+| P-2 | Two composite contrast corrections are approved: Dark control border on the selected surface `#92A697` (3.61:1) and the focus ring on the forest sidebar `#A7D3B0` (7.48:1). | RT-1706 comment 19826 |
+| P-3 | The dark «night frame» of §12.1 for the public sign-in and accept-invitation pages is **retained** unchanged. | RT-1706 comment 19826 |
+| P-4 | **RT-994 is the single owner** of self-hosted font delivery and of the rendered typeface A/B. RT-1706 and RT-1707 do not bundle fonts. | RT-1706 comment 19826 |
+| P-5 | **Gate G1:** the owner accepted the refined v0.4 Products baseline and authorised Phase B (this section and its supporting documents). | Owner decision 2026-12-04, recorded on RT-1706 |
+
+Earlier decisions D1–D10/D10a/D10b (§13.1) and the Constitution amendments of §13.9b still apply.
+
+### 14.2 What v6.0 keeps, amends or replaces
+
+| Clause | v6.0 |
+| --- | --- |
+| Frontmatter token block (shipped record) | **Kept as the shipped record.** It changes only in the RT-1707 PR that changes `tokens.css`. |
+| §1 precedence | **Kept** (Constitution, then this file; shipped tokens are technical truth until a bounded slice changes them). The v0.1 reference pack is illustrative only; that provenance is recorded in the §14 introduction. |
+| §2 product character | **Amended:** warm ivory clarity, forest navigation, editorial restraint, no repeated card chrome. |
+| §3 colour, §13.2 colour roles | **Replaced** for the tenant surface, primary and selection roles by §14.3. **Kept:** the UX-02 unknown style (dashed outline, «؟», «غير معروف») and the `--color-viz-*` data-visualisation roles (UX-13). |
+| §4 and §13.4 typography and icons | **Amended:** IBM Plex Sans Arabic with IBM Plex Sans is the leading candidate and Readex Pro the challenger, owned by RT-994 (P-4). **Kept:** Fluent 20px stroke icons, the 13px Arabic floor (12px for machine codes only), tabular and LTR rules, the `TowerMark` shield. |
+| §5 and §13.3 layout, signatures, table grammar | **Amended:** the Ink and Mint band gives way to an ivory editorial header with a restrained botanical motif (header and sidebar only); the 3px selection bar gives way to a 1px border with a sage fill; the contextual inspector is added (§14.6). **Kept:** the UX-10 table rules. |
+| §6 and §13.5 shell, scope, seven areas | **Amended (look only):** forest-green standalone sidebar (a drawer at 768px and below) and an ivory top scope bar. **Kept:** the seven areas, the Tenant and Store menus in the top bar, `Ctrl K`, the alerts count, `/platform/*` separation (RT-1589), and every D10/D10a/D10b gate. |
+| §7 accessibility, RTL, forced colours | **Kept in full.** No UX-11 requirement is relaxed. |
+| §8 content and localisation (UX-12) | **Kept.** |
+| §9 components | **Amended (visual mapping only):** `BusyButton`, `GatedButton`, `Drawer`, `Banner`, `DataTable` and the rest map to the §14.3 roles without changing their safety behaviour. `AuthLayout` stays on the §12.1 night frame (P-3). |
+| §10 migration debts, §11 do's and don'ts | **Kept.** §14.8 adds two don'ts for the Premium Living work: unverified mockup product artwork, and an external font CDN. |
+| §12 v4.0 «Ink & Receipt» | **Replaced** for the tenant workspace (D-V1 to D-V10 as the visual target). **Kept:** §12.1 for the public pages (P-3). |
+| §13 v5.0 «Console system v3» | **Amended (visual layer).** **Kept:** D7–D10/D10a/D10b, the pipeline-first Home of §13.6, the truth rules of §13.7, the §13.9b amendments. §13.11 is reconciled by the note under its table. |
+
+### 14.3 Colour roles (target; not yet in `tokens.css`)
+
+Sixteen semantic roles per theme. Values are the owner-selected candidates with the two P-2
+corrections applied. The WCAG ratios in the Phase A README were computed on flat solid colours and
+on the composite surfaces that occur in the Products board. They are not an accessibility
+certification: contrast on real surfaces is a G2 and G3 check.
+
+| Role | Light | Dark | Use |
+| --- | --- | --- | --- |
+| Canvas | `#F8F5EE` | `#101D16` | Page background |
+| Surface | `#FFFCF7` | `#1B2A21` | Work surface |
+| Ink | `#22352B` | `#F4F0E6` | Primary text |
+| Muted | `#506356` | `#BAC9BA` | Secondary text |
+| Primary | `#275D43` | `#A7D3B0` | Main action |
+| On primary | `#FFFFFF` | `#112F21` | Text on the main action |
+| Sidebar | `#123B29` | `#123B29` | Navigation |
+| On sidebar | `#F8F5EE` | `#F8F5EE` | Navigation text |
+| Selected | `#DDE8D7` | `#304D3A` | Selection fill |
+| Bronze | `#92532D` | `#E7B780` | Identity accent |
+| Control border | `#778478` | `#92A697` (P-2; was `#839587`) | Form and control edges |
+| Success | `#21663D` | `#A5D9AB` | Success |
+| Warning | `#855000` | `#FFD08C` | Warning |
+| Danger | `#A12B31` | `#FFB1AB` | Failure and consequence |
+| Info | `#285D87` | `#A8D5F9` | Information |
+| Unknown | `#506356` | `#BAC9BA` | Drawn with the UX-02 dashed unknown style, never as a neutral |
+
+Focus ring on the forest sidebar: `#A7D3B0` in both themes (P-2). Bronze is an accent for identity
+details, not a status colour and not a fill for actions. Success, warning, danger and info never
+carry meaning by colour alone (§7).
+
+### 14.4 Typography
+
+IBM Plex Sans Arabic (Arabic) with IBM Plex Sans (Latin) is the leading candidate and Readex Pro
+the challenger for headings; Dubai is the shipped stack. All three candidates are OFL-1.1 except
+Dubai, which is not bundled. **Delivery is RT-994's** (P-4): self-hosted `.woff2` subsets, the
+licence note and the same-screen A/B. The hosted CSP is `default-src 'self'`: no remote font call.
+Until RT-994 decides, RT-1707 consumes the existing `--font-sans` stack through the role tokens so
+the face can change in one place.
+
+### 14.5 Shell, layout and responsive behaviour
+
+- **Direction:** Arabic RTL has the navigation on the right and the inspector on the left; English
+  LTR mirrors both. Numbers, SKUs, barcodes, money and `req_id` stay `<bdi dir="ltr">`.
+- **Sidebar:** forest `#123B29`, 220 to 240px at desktop, the seven areas of §13.5, the parent
+  area selected on child routes (UX-09.14). At 768px and below it is a drawer with Escape and focus
+  handling as today.
+- **Top bar:** ivory, holding the Tenant and Store menus, search with `Ctrl K`, the alerts bell with
+  a visible count and the account menu. Scope is never behind a menu at any width (§13.9b).
+- **Page header:** a small editorial band; the botanical motif is allowed in the header and the
+  sidebar corner only, never behind data.
+- **Widths checked:** 1440, 1280, 1024, 768 and 390 in both languages and both themes. At 1280 the
+  inspector is 296px and the row inspect action stays visible without horizontal scroll; the
+  reference range for 1440 is 320 to 380px.
+- **Spacing scale:** 4, 8, 12, 16, 24, 32, 48 (the shipped `--space-*` scale). Radii and elevation
+  follow `products-baseline.css` as accepted at G1; RT-1707 may adjust them only with side-by-side
+  evidence at G2.
+
+### 14.6 Tables, filters and the contextual inspector
+
+- One work surface with light row separators. The selected row uses the sage fill with a 1px
+  border; the 3px side bar (flagged by the design detector) is retired for this surface.
+- The inspector is **contextual and optional**: it reads data the list or detail endpoints already
+  return, collapses and re-opens, and becomes a slide-over dialog at 1024px and 768px and a
+  top-aligned sheet at 390px (`role="dialog"`, `aria-modal`, Escape, Tab trap). It never replaces
+  the full, deep-linkable product page: «فتح صفحة الصنف الكاملة» stays.
+- **No new capability.** No «new product» button (D9), no bulk selection or bulk writes, no numbered
+  paging, no invented totals: the list shows the loaded count and a cursor «تحميل المزيد» (UX-10).
+  Import stays `owner` and `tenant_admin` only. The store override drawer never changes price; tax
+  stays role-gated; a stale write (409) keeps the entered choice, reloads the latest data and says
+  so.
+- Hidden panels make no data request. The URL keeps scope, filters and cursor.
+
+### 14.7 Actions, states and motion
+
+- One primary action per context; secondary is outline or quiet; tertiary is text; destructive is
+  explicit and two-step where §9 already requires it; icon-only controls carry an accessible name.
+  Controls are 40 to 44px, and 44px or more on touch.
+- Every surface defines default, hover, focus-visible, pressed, busy, disabled, loading, empty,
+  filtered-empty, partial, stale, unknown, conflict, error and no-access. The full list with the
+  component that owns each is the Phase B inventory.
+- `BusyButton` and `GatedButton` safety is unchanged: no duplicate submit, a disabled reason is
+  readable.
+- Motion: 120 to 180ms for hover and press, 180 to 240ms for drawers, ease-out, no bounce.
+  `prefers-reduced-motion` shortens or removes transitions; focus and selection survive it.
+
+### 14.8 Imagery and artwork
+
+- `ConsoleCatalogProductSummary` has **no image field** on `main`. The default product tile is the
+  contract-honest monogram. A thumbnail slot is a concept behind a clear label until a verified
+  data contract and licensed or owned assets exist.
+- Botanical or editorial artwork needs licensed or owned assets (RT-1707 entry condition for that
+  artwork only). The four owner `.webp` files and the Confluence-only mockups are references, not
+  production assets. Generated product photos, English packaging text and generated marks are
+  excluded; the approved `TowerMark` is kept.
+- Dark mode is validated with identical data and states; the generated English dark mockups that
+  failed LTR mirroring are not references.
+
+### 14.9 Truth and role rules kept
+
+Server truth, the role, scope and feature gates, and the D10 rows of §13.5a are unchanged. Premium
+Living adds no metric, count, action or permission. Unknown is not zero. Received is not posted.
+A missing connector signal is not proof of disconnection. The Console shows only what an
+authorised read returns.
+
+### 14.10 What would reopen this section
+
+A different visual direction, a contract that adds product images, a change to a D10 gate, or
+failure of a G2 or G3 criterion. Each needs an owner decision recorded on RT-1608.
+
+### 14.11 Slices and gates
+
+| # | Slice | Jira | Mode | Gate |
+| --- | --- | --- | --- | --- |
+| P1 | Baseline, authority and supersession (this section is Phase B) | RT-1706 | Docs | G1 (approved) |
+| P2 | Scoped design foundation and Products reference | RT-1707 | Implementation | G2: owner approves visual fidelity |
+| P3 | Five bounded screen phases: shell and navigation; Home and Sales; Inventory; Reports and Accounting; Settings and the rest | RT-1708 | Implementation | One bounded PR each, evidence between |
+| P4 | Integrated fidelity, accessibility and workflow acceptance | RT-1709 | Verification | G3: per-criterion PASS, FAIL or NOT VERIFIED |
+| F | Typeface delivery and A/B | RT-994 | Implementation | Independent; decides the face |
+
+The order, entry conditions, rollback and validation of each slice are in the Phase B migration
+plan and validation contract.
+
+### 14.12 Open items
+
+1. Typeface decision and delivery (RT-994).
+2. Product image contract and licensed artwork (no owner yet; not needed for the monogram default).
+3. `/catalog/products` is not in `tests/captures/screens.ts`, so CI has no list capture yet; adding
+   it is part of RT-1707 and uses the existing `admin-captures` workflow without a workflow change.
+4. Representative operator usability evidence (RT-1709 only if approved participants exist).
+5. Arabic copy for new tab and area labels needs UX-12 review and message keys, as in §13.10 item 8.

@@ -1,3 +1,6 @@
+import { glanceDay, postingSplit } from "@/attention/glanceLogic";
+import type { OverviewSession } from "@/attention/useOverviewPanels";
+import type { PanelState } from "@/attention/usePanelQuery";
 /**
  * Modern concept 1/6 — the Overview's smart insight (rule 4): one note at the
  * top of the page saying what matters today, with a link to what needs doing.
@@ -28,9 +31,6 @@ import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
 import { useId } from "react";
 import { Link } from "react-router";
 import { useLowStock } from "./LowStockPanel";
-import { glanceDay, postingSplit } from "./glanceLogic";
-import type { OverviewSession } from "./useOverviewPanels";
-import type { PanelState } from "./usePanelQuery";
 
 type InsightKind = "failedPosting" | "needsRepair" | "criticalStock" | "clear";
 

@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: 67eaa4a5db9b373a458067a4a98c1b903590c539
+commit: c9621af25ad107ea1e7a770e80ec0c4a0c85c11a
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-sales-explain.openapi.yaml dec6e3b9ced827b8f69e8a898118f859bdfa4ed0
@@ -18,8 +18,10 @@ file: catalog/stock-levels.yaml 609c88da00a3d5d8d3946a0157c1873f2a442db9
 file: catalog/tracking-profile.yaml 3b6817dbaa477f0288553e5b257388694630c1d5
 file: catalog/unknown-items.yaml 9efb256d61440b31401a0aaba63b6ee427269462
 file: connector/connector-admin.yaml 39496d0b0c6fcde87870d057cbe1d2837bb581f0
+file: console-books-cutover.openapi.yaml 4e00cdf19adfc3a4ae46058fa8303de2b7413b29
 file: console-force-actions.openapi.yaml b56b8e836cc23b2365f6da139862edcf5626f1cf
 file: console-people.openapi.yaml e99a36ce1279a0fd0437feeca0a45c694a5a9444
+file: console-purchasing.openapi.yaml 87f51a2b18017393cd2713df0bf7157efa8dee44
 file: console-sales-by-store.openapi.yaml f49e6dfad81c252092be7c7e73790ecd63e65331
 file: console-sales-summary.openapi.yaml 97999c8a5412144dd83034865e2841843bd3fd73
 file: console-sales.openapi.yaml 2fedaaae2226144c57a4a38c7b530fde2998a645
@@ -27,7 +29,7 @@ file: console-system-status.openapi.yaml 15c3feeb68e94a649ea07762356d0512fee29ee
 file: console-telemetry.openapi.yaml 3c28599418ec7a749641b214886c08c2cc49a1ba
 file: context.openapi.yaml df5537f486afde62acf69ca554940d6a4d919a96
 file: devices.openapi.yaml 00e999747e20603f521537e2cc0c4a5f090038b4
-file: erpnext-connector/connector-health.yaml 01405432b4367ca0bc23b51d08c8fca7212fce4b
+file: erpnext-connector/connector-health.yaml 690f84559b1b34fef9f1845a777fd02e0be73cbb
 file: erpnext-reconciliation/reconciliation.yaml 75f2867ba664e86667fc2bd33de1bd525a4fe39d
 file: erpnext-sync-ops/console-sync-ops.yaml ed429c7591b62cad81feb2a9ac4a787738abb4db
 file: inventory/inventory.yaml 2f6310558ec25db122adaf090aed74bcda7937ce
@@ -44,5 +46,6 @@ file: shift-closes.openapi.yaml a9f55a68605704756cd6f3277b9950877e41fa95
 file: stores.openapi.yaml fbb42d80207b4c445bc1a4b95a2cd7d2d0aed2b0
 file: tenant-access-entitlement.openapi.yaml 99debdd1faa166550e4e5d14aba1cc15302f9843
 file: tenant-branding.openapi.yaml 70e354bc2188882a433c67d557fac54cb8ccae1b
+file: tenant-vat-setting.openapi.yaml 2df48a09e6c0f65e1b6c149be4fc01cd42a74ae5
 file: tenants.openapi.yaml a615ab3f94dffacf8dbd989ddcc2c6dcf6697ed4
 file: vouchers-admin.openapi.yaml af249edfb6e8391dc9d7fbfca1612f2b7ab4eaf0

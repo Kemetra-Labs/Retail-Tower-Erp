@@ -7,6 +7,8 @@ import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
 import { TenantTrackedSellingSection } from "@/tracked-selling/TenantTrackedSellingSection";
+import { TenantVatSettingSection } from "@/vat-setting/TenantVatSettingSection";
+import { vatSettingViewFor } from "@/vat-setting/vatSettingLogic";
 import { Link } from "react-router";
 import "../shell/surface.css";
 import "./settings.css";
@@ -15,7 +17,7 @@ import "./settings.css";
  * RF-7 (spec 016): the Settings destination at `/settings`, for the active
  * tenant. A thin hub, not a new settings system: it gathers the tenant
  * sections that already live on the tenant detail page — branding, the cash
- * variance policy, the AI plan and tracked selling — plus the account page,
+ * variance policy, the AI plan, tracked selling and VAT registration — plus the account page,
  * so an admin finds them in one place instead of by deep link.
  *
  * Each section decides for itself what its role may see (and fetches nothing
@@ -44,6 +46,8 @@ export function SettingsPage(): React.JSX.Element {
   // `enabled` is passed through so the gate and the section cannot drift.
   const aiPlanEnabled = import.meta.env.DEV;
   const showAiPlan = aiPlanEnabled && aiPlanViewFor(roleCodeOf(context)) !== undefined;
+  // RT-1694: the VAT card follows the section's own role gate (owner / tenant_admin).
+  const showVat = vatSettingViewFor(roleCodeOf(context)) !== undefined;
 
   return (
     <div className="surface settings-surface">
@@ -85,6 +89,11 @@ export function SettingsPage(): React.JSX.Element {
           <div className="section-panel settings-card">
             <TenantTrackedSellingSection tenantId={tenantId} />
           </div>
+          {showVat ? (
+            <div className="section-panel settings-card">
+              <TenantVatSettingSection tenantId={tenantId} />
+            </div>
+          ) : null}
         </>
       )}
 

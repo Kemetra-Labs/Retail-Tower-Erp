@@ -7,9 +7,8 @@
  * screen, which owns approval and dispatch). Reject ends the proposal with a reason. Every answer
  * that says the proposal moved re-reads it; the server's words never show, the request id does.
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
-import { ScopePrompt } from "@/components/ScopePrompt";
 import { useT } from "@/i18n";
 import { BackLink } from "@/inventory/parts";
 import { useStoreNames } from "@/inventory/transfers/TransferParts";
@@ -35,6 +34,7 @@ import {
   WarningsList,
   noticeOf,
 } from "./RedistributionParts";
+import { RedistributionScopePrompt } from "./RedistributionScopePrompt";
 import { acceptableLineIds, isDecidable } from "./redistributionLogic";
 import {
   type RedistributionWrites,
@@ -203,13 +203,13 @@ export function RedistributionPage(): React.JSX.Element {
   const { tenantId, roleAllowed, allowed } = useRedistributionScope();
   const read = useRedistributionProposal(tenantId, proposalId, allowed);
 
-  if (!tenantId) return <ScopePrompt message={t("redistribution.scopePrompt")} />;
-  if (!roleAllowed) return <NoAccess onSignOut={signOut} />;
+  if (!tenantId) return <RedistributionScopePrompt />;
+  if (!roleAllowed) return <ScopedNoAccess onSignOut={signOut} />;
   const error = allowed ? read.error : ({ kind: "notAvailable" } as const);
   // A 404 hides a proposal cached from an earlier read, with its decision controls.
   const proposal = error?.kind === "notAvailable" ? undefined : read.proposal;
   return (
-    <div className="surface redistribution">
+    <div className="surface redistribution pl-scope pl-ops">
       <BackLink to="/inventory/redistribution" label={t("redistribution.back")} />
       <ListHeaderBand
         group={t("shell.nav.section.stock")}

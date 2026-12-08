@@ -29,7 +29,7 @@ import {
 export interface RequestRow extends RequestState {
   readonly id: string;
   readonly tenantId: string;
-  readonly kind: "tenant.provision" | "store.provision" | "credential.rotate";
+  readonly kind: "tenant.provision" | "store.provision" | "credential.rotate" | "tenant.vat.apply";
   readonly generation: number;
   readonly attempt: number;
   readonly leaseId: string | null;
@@ -38,6 +38,12 @@ export interface RequestRow extends RequestState {
   readonly templateVersion: number;
   readonly connectorRegistrationId: string | null;
   readonly provisionedHostLabel: string | null;
+  /** RT-1362 S2 (0136) / RT-1694 (0156): the one ERP host a `credential.rotate` or `tenant.vat.apply` request is offered to. */
+  readonly routedHostLabel: string | null;
+  /** RT-1694 (0156): the VAT value this request carries to the site; null on kinds that carry none. */
+  readonly vatRegistered: boolean | null;
+  /** The revision `vatRegistered` came from; null with `vatRegistered` set is the never-set default. */
+  readonly vatRevisionId: string | null;
   readonly version: number;
   readonly createdAt: Date;
 }
@@ -61,13 +67,16 @@ interface DbRow {
   template_version: number;
   connector_registration_id: string | null;
   provisioned_host_label: string | null;
+  routed_host_label: string | null;
+  vat_registered: boolean | null;
+  vat_revision_id: string | null;
   version: number;
   created_at: Date;
 }
 
 const COLS = `id, tenant_id, kind, generation, status, attempt, attempt_floor, lease_holder, lease_id,
   lease_expires_at, not_before, last_error_class, last_reason, site_name, template_id, template_version,
-  connector_registration_id, provisioned_host_label, version, created_at`;
+  connector_registration_id, provisioned_host_label, routed_host_label, vat_registered, vat_revision_id, version, created_at`;
 
 function map(r: DbRow): RequestRow {
   return {
@@ -89,6 +98,9 @@ function map(r: DbRow): RequestRow {
     templateVersion: r.template_version,
     connectorRegistrationId: r.connector_registration_id,
     provisionedHostLabel: r.provisioned_host_label,
+    routedHostLabel: r.routed_host_label,
+    vatRegistered: r.vat_registered,
+    vatRevisionId: r.vat_revision_id,
     version: r.version,
     createdAt: r.created_at,
   };
@@ -139,11 +151,22 @@ export interface PullPage {
 /**
  * Offerable requests, oldest first, after the keyset cursor. The predicate is the
  * SQL twin of `isOfferable`; `withholdNewTenants` (the host is at its site
- * ceiling) leaves `tenant.provision` requests that have not started out.
+ * ceiling) leaves `tenant.provision` requests that have not started out. A routed
+ * request (`credential.rotate`, `tenant.vat.apply`) is offered only to its host.
  */
+// The cursor carries `created_at` in milliseconds (a JS Date), so the comparison and the order use the same
+// precision: compared at microseconds, the cursor row itself sorts after its own cursor and is read again.
 export async function pullOfferable(
   client: PoolClient,
-  input: { readonly now: Date; readonly after: { readonly createdAt: Date; readonly id: string } | null; readonly limit: number; readonly withholdNewTenants: boolean },
+  input: {
+    readonly now: Date;
+    readonly after: { readonly createdAt: Date; readonly id: string } | null;
+    readonly limit: number;
+    readonly withholdNewTenants: boolean;
+    readonly host: string;
+    /** RT-1694: the deployment switch is off, so no `tenant.vat.apply` request is offered (an open one waits). */
+    readonly withholdVatApply: boolean;
+  },
 ): Promise<PullPage> {
   const r = await client.query<DbRow>(
     `SELECT ${COLS} FROM erp_provisioning_request
@@ -152,12 +175,107 @@ export async function pullOfferable(
         AND (lease_expires_at IS NULL OR lease_expires_at <= $1)
         AND (not_before IS NULL OR not_before <= $1)
         AND NOT ($5::boolean AND kind = 'tenant.provision' AND status = 'requested')
-        AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
-      ORDER BY created_at, id
+        AND NOT ($7::boolean AND kind = 'tenant.vat.apply')
+        AND (routed_host_label IS NULL OR routed_host_label = $6)
+        AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', created_at), id) > ($2::timestamptz, $3::uuid))
+      ORDER BY date_trunc('milliseconds', created_at), id
       LIMIT $4`,
-    [input.now, input.after?.createdAt ?? null, input.after?.id ?? null, input.limit, input.withholdNewTenants],
+    [input.now, input.after?.createdAt ?? null, input.after?.id ?? null, input.limit, input.withholdNewTenants, input.host, input.withholdVatApply],
   );
   return { rows: r.rows.map(map) };
+}
+
+/**
+ * Stamps a `tenant.provision` request that is not claimed yet with the VAT value it carries now (the latest revision
+ * wins: a re-offered unclaimed request is re-stamped). Only the two VAT columns change; the 0109 guard trigger still
+ * bumps `version`, which fences nobody: a claim locks the row (`lockRequest`, FOR UPDATE) and reads the version after
+ * this write, and this write's `status = 'requested'` predicate matches nothing once a claim committed.
+ */
+export async function stampRequestVat(
+  client: PoolClient,
+  row: RequestRow,
+  vat: { readonly vatRegistered: boolean; readonly revisionId: string | null },
+): Promise<RequestRow> {
+  if (row.vatRegistered === vat.vatRegistered && row.vatRevisionId === vat.revisionId) return row;
+  const r = await client.query<DbRow>(
+    `UPDATE erp_provisioning_request SET vat_registered = $2, vat_revision_id = $3::uuid
+      WHERE id = $1::uuid AND kind = 'tenant.provision' AND status = 'requested'
+      RETURNING ${COLS}`,
+    [row.id, vat.vatRegistered, vat.revisionId],
+  );
+  // Claimed meanwhile: the row keeps (and the offer sends) what it already carried.
+  const updated = r.rows[0];
+  return updated ? map(updated) : row;
+}
+
+/** RT-1694: the revision ids among `revisionIds` that some request (any kind, any status) carried. */
+export async function carriedVatRevisions(client: Pick<PoolClient, "query">, revisionIds: readonly string[]): Promise<Set<string>> {
+  if (revisionIds.length === 0) return new Set();
+  const r = await client.query<{ id: string }>(
+    `SELECT DISTINCT vat_revision_id::text AS id FROM erp_provisioning_request WHERE vat_revision_id = ANY($1::uuid[])`,
+    [revisionIds],
+  );
+  return new Set(r.rows.map((x) => x.id));
+}
+
+/** RT-1694: the tenant's latest succeeded `tenant.provision` request (its registration and the host that provisioned it). */
+export async function readSucceededTenantRequest(client: PoolClient, tenantId: string): Promise<RequestRow | null> {
+  const r = await client.query<DbRow>(
+    `SELECT ${COLS} FROM erp_provisioning_request
+      WHERE tenant_id = $1::uuid AND kind = 'tenant.provision' AND status = 'succeeded'
+      ORDER BY terminal_at DESC NULLS LAST, created_at DESC
+      LIMIT 1`,
+    [tenantId],
+  );
+  return r.rows[0] ? map(r.rows[0]) : null;
+}
+
+/** RT-1694: the one open `tenant.vat.apply` request of a tenant (uq_erp_provisioning_request_open_vat_apply), locked. */
+export async function lockOpenVatApply(client: PoolClient, tenantId: string): Promise<RequestRow | null> {
+  const r = await client.query<DbRow>(
+    `SELECT ${COLS} FROM erp_provisioning_request
+      WHERE tenant_id = $1::uuid AND kind = 'tenant.vat.apply' AND status NOT IN ${TERMINAL_SQL}
+      FOR UPDATE`,
+    [tenantId],
+  );
+  return r.rows[0] ? map(r.rows[0]) : null;
+}
+
+interface NewVatApplyRequest {
+  readonly tenantId: string;
+  readonly siteName: string;
+  readonly templateId: string;
+  readonly templateVersion: number;
+  readonly connectorRegistrationId: string;
+  readonly routedHostLabel: string;
+  readonly vatRegistered: boolean;
+  readonly vatRevisionId: string;
+  /** Not offered before the superseded request's lease ends (provisioning-feed.yaml "the latest revision wins"). */
+  readonly notBefore: Date | null;
+}
+
+/** RT-1694: a clean `requested` `tenant.vat.apply` row (platform-admin context, the 0109 insert policy). */
+export async function insertVatApplyRequest(client: PoolClient, input: NewVatApplyRequest): Promise<RequestRow> {
+  const r = await client.query<DbRow>(
+    `INSERT INTO erp_provisioning_request
+       (id, tenant_id, kind, site_name, template_id, template_version, connector_registration_id,
+        routed_host_label, vat_registered, vat_revision_id, not_before)
+     VALUES ($1, $2, 'tenant.vat.apply', $3, $4, $5, $6, $7, $8, $9::uuid, $10)
+     RETURNING ${COLS}`,
+    [
+      newId(),
+      input.tenantId,
+      input.siteName,
+      input.templateId,
+      input.templateVersion,
+      input.connectorRegistrationId,
+      input.routedHostLabel,
+      input.vatRegistered,
+      input.vatRevisionId,
+      input.notBefore,
+    ],
+  );
+  return map(r.rows[0]!);
 }
 
 /** Succeeded `tenant.provision` sites this host label has provisioned (the OD-10 ceiling input). */

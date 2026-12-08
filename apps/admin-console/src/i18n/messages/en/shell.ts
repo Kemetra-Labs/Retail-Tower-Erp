@@ -48,6 +48,15 @@ export const shell: MessagesOf<typeof ar> = {
   "shell.nav.section.stock": "Stock and items",
   "shell.nav.section.management": "Management",
   "shell.nav.section.platform": "Platform",
+  // RT-1708 phase 1: the seven areas of DESIGN.md §13.5 (sidebar headings). The page bands keep the
+  // older `shell.nav.section.*` names until their screens migrate (phases 2 to 5). UX-12 review pending.
+  "shell.nav.area.home": "Home",
+  "shell.nav.area.sales": "Sales",
+  "shell.nav.area.items": "Items",
+  "shell.nav.area.stock": "Inventory",
+  "shell.nav.area.reports": "Reports",
+  "shell.nav.area.accounting": "Accounting",
+  "shell.nav.area.settings": "Settings",
   "shell.nav.tenants": "Tenants",
   "shell.nav.stores": "Stores",
   "shell.nav.operators": "Operators",
@@ -64,6 +73,9 @@ export const shell: MessagesOf<typeof ar> = {
 
   "shell.scope.menuGroup": "STORE · {tenant}",
   "shell.scope.allStores": "All stores",
+  // RT-1726: a store-limited member with no active store is looking at their granted stores only.
+  "shell.scope.myStores": "My stores",
+  "shell.scope.myStoresCount": "My stores · {n}",
   "shell.scope.loading": "Loading stores…",
   "shell.scope.loadFailed": "Couldn't load stores.",
   "shell.scope.noStores": "No stores you can open in this tenant.",

@@ -73,6 +73,7 @@ export * from "./pos-pilot-releases";
 export * from "./ai-entitlements";
 export * from "./platform-support-sessions";
 export * from "./tenant-branding";
+export * from "./tenant-vat-setting";
 export * from "./vouchers/vouchers";
 export * from "./vouchers/voucher-eligible-stores";
 export * from "./vouchers/voucher-redemption-intents";

@@ -48,6 +48,8 @@ from .outcomes import (
 )
 from .rotate import ROTATE_KIND, CredentialRotator
 from .template import FISCAL_READINESS, TemplateSpec, locale_matches, spec_for
+from .vat import site_holds
+from .vat_apply import VAT_APPLY_KIND, VatApplier
 
 __all__ = (
 	"CAPACITY",
@@ -104,6 +106,9 @@ class ProvisioningEngine:
 		if request.kind == ROTATE_KIND:  # RT-1362 S3: its own sequence (rotate.py)
 			rotator = CredentialRotator(self._gw, self._feed, self._c, clock=self._clock, sleep=self._sleep)
 			return rotator.process(request)
+		if request.kind == VAT_APPLY_KIND:  # RT-1694: the owner's VAT switch on an existing site
+			applier = VatApplier(self._gw, self._feed, self._c, clock=self._clock, sleep=self._sleep)
+			return applier.process(request)
 		if request.kind != "tenant.provision":
 			LOG.info("skipping request of kind %s: no handler in this provisioner", request.kind)
 			return SKIPPED
@@ -298,6 +303,15 @@ class ProvisioningEngine:
 			self._gw.site_op(
 				site, "apply_template", {"template_id": spec.template_id, "template_version": spec.version}
 			)
+		# RT-1694 (feed 1.3.0-draft "VAT switch"): after the company template, the VAT accounts and
+		# templates with the owner's switch, fenced by the revision. A request without VAT fields (a
+		# Backend-Core release before RT-1694) leaves VAT alone.
+		if request.vat_registered is not None and not _vat_held(state, request):
+			self._gw.site_op(
+				site,
+				"ensure_vat",
+				{"registered": request.vat_registered, "revision_id": request.vat_revision_id},
+			)
 
 	@staticmethod
 	def _wizard_args(request, spec: TemplateSpec) -> dict:
@@ -342,6 +356,10 @@ class ProvisioningEngine:
 		# independent of the company template; a site that already holds it gets no write.
 		if state.get("finance_reader_pending"):
 			self._gw.site_op(site, "ensure_finance_reader")
+		# RT-1703: the opening balance write identity (opening_writer.py), the same way. It writes nothing until
+		# Backend-Core emits an opening work item, which it does only for a lab or synthetic tenant (RT-1702).
+		if state.get("opening_writer_pending"):
+			self._gw.site_op(site, "ensure_opening_writer")
 
 	# --- step 4: the credential ------------------------------------------------------------------
 	def _credential_bound(self, request) -> None:
@@ -392,7 +410,10 @@ class ProvisioningEngine:
 			"posting currency": bool(state.get("posting_currency")),
 			"store maps": all(s.store_id in state["stores"] for s in request.stores),
 			"finance reader": state.get("finance_reader_pending") == [],
+			"opening writer": state.get("opening_writer_pending") == [],
 		}
+		if request.vat_registered is not None:
+			checks["vat"] = _vat_held(state, request)
 		return [name for name, ok in checks.items() if not ok]
 
 	def _result(self, request, spec: TemplateSpec) -> dict:
@@ -415,6 +436,10 @@ class ProvisioningEngine:
 				for s in request.stores
 			],
 		}
+
+
+def _vat_held(state: dict, request: ProvisioningRequest) -> bool:
+	return site_holds(state.get("vat"), request.vat_revision_id)
 
 
 class _StepFailed(Exception):

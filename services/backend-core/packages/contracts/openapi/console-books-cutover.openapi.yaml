@@ -1,0 +1,650 @@
+openapi: 3.1.0
+info:
+  title: Backend-Core — Books cutover (opening balances) API
+  version: "1.1.0-draft"
+  description: >
+    Jira RT-1701 (W10 RT-1684 slice I-a). How a tenant's previous books
+    enter ERPNext on one cutover date: counted opening stock per store,
+    open customer and supplier invoices, and the residual balances (cash,
+    bank, fixed assets, equity, other liabilities), signed by the tenant's
+    accountant. Plan: Confluence page 105742337. The owner decision of
+    2026-12-04 on RT-1684 (comment 19798) approves the opening write family
+    for LAB AND SYNTHETIC TENANTS ONLY; enabling it for a real merchant is a
+    separate owner decision.
+
+
+    **Posture.** `1.0.0-draft` was contract only (RT-1701). `1.1.0-draft`
+    (RT-1702) is served: the tables, RLS, the sales hold, the posting
+    projection and the audit run in Backend-Core; the Connector side is
+    RT-1703 (`erpnext-connector/posting-feed.yaml` 1.21.0-draft); the
+    Console screen is RT-1704. RT-1702 also adds the required `unit` of an
+    opening stock line (the Connector checks it against the Item's stock
+    UOM through its UOM map, as for a goods receipt; Retail Tower keeps no
+    product unit of its own) and the `422 opening_connector_not_ready`. No
+    generated client or consumer PIN pins this file. Every operation is the
+    non-disclosing `404` while the deployment switch
+    (`RT_BOOKS_CUTOVER_ENABLED=true`, off by default) is off or the tenant
+    is not a lab or synthetic tenant. A lab or synthetic tenant is one the
+    deployment names in `RT_BOOKS_CUTOVER_TENANT_ALLOWLIST`
+    (comma-separated tenant ids; unset or blank: none), because Backend-Core
+    has no per-tenant lab marker; a real merchant is never listed without
+    the owner's separate decision.
+
+
+    **Surfaces.** `consoleGetBooksCutover` and
+    `consoleSubmitBooksCutoverBatch`. They accept the human `cookieAuth`
+    session only (`SessionOnlyAdminGuard` → `TenantContextGuard` →
+    `RolesGuard`): a bearer-only request, `dashboard_api` included, is
+    `401`. The tenant comes from the session; a `{tenant_id}` that is not
+    the session's tenant and a role outside an operation's list are the same
+    non-disclosing `404`. Every unsafe request is subject to the RT-430
+    `Origin` check (`403 origin_rejected`). No POS surface.
+
+
+    **Who.** Reading is `owner` and `tenant_admin`. Submitting a batch is
+    `owner` ONLY: a `tenant_admin` gets `403 owner_required`.
+
+
+    **The cutover rule (plan section 4).** All opening documents post on
+    `cutoverDate` with ERPNext's opening flags. Retail Tower posts no sale
+    captured before the cutover date to ERPNext (`preCutoverSalesCount`
+    shows how many there are), and holds the ERP posting of each store's
+    sales from the cutover date until that store's opening stock is posted,
+    so the first sale never meets an empty valuation layer. Held sales post
+    in order once the store is `posted`. A correction after posting is an
+    adjusting Journal Entry by the accountant in ERPNext, never a second
+    batch.
+
+
+    **What ERPNext does (REUSE, ERPNext v16 official opening tools).**
+    Retail Tower never constructs a GL entry. Stock: one Stock
+    Reconciliation with purpose "Opening Stock" per store part. Receivables
+    and payables: the Opening Invoice Creation Tool. Residual balances: one
+    Journal Entry with `is_opening = Yes`, which may not touch a receivable,
+    payable or stock account. Every document balances against Temporary
+    Opening, which must be zero once the batch posts; the Connector checks
+    it.
+
+
+    **Validation before anything is written.** Every amount is an exact
+    decimal string. The batch must balance: stock value (Σ quantity ×
+    `unitCost`) + Σ receivables − Σ payables + Σ (`debit` − `credit`) = 0,
+    else `422 opening_batch_unbalanced`. Every product needs an ERPNext Item
+    and every store an ERPNext warehouse (`422 opening_product_unmapped`,
+    `422 opening_store_unmapped`).
+
+
+    **Audit.** A submitted batch writes one `audit_events` row,
+    `books_cutover.batch_submitted`, in the same transaction, with the
+    actor, the tenant, the batch id, the cutover date, the counts and the
+    accountant file digest. No amounts or party names in the audit row.
+
+
+    **Error envelope.** The canonical `{ error: { code, message, request_id }
+    }` shape. The `425` is the shared `IdempotencyInterceptor`'s own body.
+    Every operation may return `429 rate_limited` from the console rate limit
+    (RT-574, RT-619).
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: books-cutover-console
+    description: Admin-Console books cutover and opening balances (RT-1701).
+
+paths:
+  /api/v1/tenants/{tenant_id}/books-cutover:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: Read the tenant's books cutover status.
+      operationId: consoleGetBooksCutover
+      tags: [books-cutover-console]
+      security:
+        - cookieAuth: []
+      description: >
+        The cutover status, the latest batch (its concurrency token), each
+        store's opening stock status and the number of sales captured
+        before the cutover date. Roles `owner` / `tenant_admin`.
+      responses:
+        "200":
+          description: The tenant's books cutover.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BooksCutover"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/books-cutover/batches:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      summary: Submit the opening balance batch (owner only).
+      operationId: consoleSubmitBooksCutoverBatch
+      x-audit-action: books_cutover.batch_submitted
+      x-idempotency: required
+      tags: [books-cutover-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Records the batch and queues its ERP posting: one `opening_stock`
+        work item per store part, then one `opening_ledger` work item. Role
+        `owner` only.
+
+
+        Order of checks, each stopping the call: (1) session, `Origin`,
+        deployment switch, tenant and role (`401` / `403 origin_rejected` /
+        `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the
+        `Idempotency-Key` (a same-key retry replays the stored response with
+        `Idempotent-Replayed: true`); (4) the body (`400 validation_error`);
+        (5) under a lock on the tenant's cutover, `expectedBatchId` (`409
+        books_cutover_changed_concurrently`) and a batch already submitted,
+        posting or posted (`409 books_cutover_already_posted`; one live
+        batch per tenant, RT-1703 review); (6) the parties, the Connector,
+        the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its
+        work items and its audit row; answer `201` with the updated read,
+        status `submitted`. A batch that ended `failed` before any document
+        posted may be replaced by a new batch naming it in
+        `expectedBatchId`, once none of its stock parts is still waiting
+        for the Connector.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitBooksCutoverBatchRequest"
+      responses:
+        "201":
+          description: >
+            Submitted. A same-key retry replays this `201` with
+            `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BooksCutover"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/WriteForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only credential accepted: a machine
+        bearer (`dashboard_api` included) or a POS `device` token is 401.
+
+  headers:
+    IdempotentReplayed:
+      description: >
+        Present and `true` on a same-`Idempotency-Key` replay, which carries
+        the stored status (`201`). Absent on a first-time publish.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        Must be the session's tenant; another tenant, or a role outside the
+        operation's list, is the non-disclosing 404.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED on every publish: 16 to 128 printable ASCII characters with no
+        whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on
+        the verified actor. An identical retry replays the stored response
+        with `Idempotent-Replayed: true`; key reuse with a different body is
+        409 `idempotency_key_conflict`; a key still being processed is 425
+        `idempotency_in_progress`. A missing key is 400
+        `idempotency_key_required`, a malformed one 400
+        `idempotency_key_malformed`.
+
+  schemas:
+    PositiveDecimal:
+      type: string
+      pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,15}(\.[0-9]{1,4})?$'
+      description: Strictly positive exact-decimal amount as a string (`numeric(19,4)`). Never a float.
+    NonNegativeDecimal:
+      type: string
+      pattern: '^[0-9]{1,15}(\.[0-9]{1,4})?$'
+      description: Non-negative exact-decimal amount as a string (`numeric(19,4)`). Never a float.
+    Quantity:
+      type: string
+      pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: Strictly positive quantity as a decimal string.
+
+    BooksCutoverStatus:
+      type: string
+      enum: [not_started, submitted, posting, posted, failed]
+      description: >
+        `not_started` no batch; `submitted` recorded, nothing posted yet;
+        `posting` at least one document posted; `posted` every document
+        posted and Temporary Opening is zero; `failed` a work item ended
+        permanently rejected (see `failureCode`).
+    StoreOpeningStatus:
+      type: string
+      enum: [waiting, posting, posted, failed]
+
+    StoreOpening:
+      type: object
+      additionalProperties: false
+      required: [storeId, status, heldSalesCount, failureCode]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/StoreOpeningStatus"
+        heldSalesCount:
+          type: integer
+          minimum: 0
+          description: Sales from the cutover date whose ERP posting waits for this store's opening stock.
+        failureCode:
+          type: [string, "null"]
+          maxLength: 100
+          description: The Connector refusal code; `null` unless `status` is `failed`.
+
+    BooksCutover:
+      type: object
+      additionalProperties: false
+      required: [tenantId, status, cutoverDate, latestBatchId, submittedAt, submittedByUserId, failureCode, preCutoverSalesCount, stores]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/BooksCutoverStatus"
+        cutoverDate:
+          type: [string, "null"]
+          format: date
+          description: The latest batch's cutover date; `null` when `not_started`.
+        latestBatchId:
+          type: [string, "null"]
+          format: uuid
+          description: The concurrency token for the next submit; `null` when `not_started`.
+        submittedAt:
+          type: [string, "null"]
+          format: date-time
+        submittedByUserId:
+          type: [string, "null"]
+          format: uuid
+        failureCode:
+          type: [string, "null"]
+          maxLength: 100
+          description: >
+            The ledger refusal code (for example `temporary_opening_not_zero`,
+            `unmapped_account`, `control_account_in_journal`); `null` unless
+            `status` is `failed`.
+        preCutoverSalesCount:
+          type: integer
+          minimum: 0
+          description: Sales captured before `cutoverDate`; never posted to ERPNext.
+        stores:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/StoreOpening"
+
+    OpeningStockLineInput:
+      type: object
+      additionalProperties: false
+      required: [productId, quantity, unit, unitCost, zeroCostConfirmed]
+      properties:
+        productId:
+          type: string
+          format: uuid
+        quantity:
+          $ref: "#/components/schemas/Quantity"
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: >
+            RT-1702: the stocking unit counted, as on a goods receipt line; the
+            Connector maps it to the Item's stock UOM and refuses a mismatch.
+        unitCost:
+          $ref: "#/components/schemas/NonNegativeDecimal"
+        zeroCostConfirmed:
+          type: boolean
+          description: Must be `true` when `unitCost` is zero (a free or written-off item), else `false`.
+
+    StoreOpeningStockInput:
+      type: object
+      additionalProperties: false
+      required: [storeId, lines]
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 5000
+          description: One line per product counted at the cutover. Backend-Core splits a store into parts of 500 lines.
+          items:
+            $ref: "#/components/schemas/OpeningStockLineInput"
+
+    OpeningInvoiceInput:
+      type: object
+      additionalProperties: false
+      required: [partyId, legacyInvoiceNumber, postingDate, dueDate, outstandingAmount]
+      properties:
+        partyId:
+          type: string
+          format: uuid
+          description: A Retail Tower customer (receivables) or supplier (payables) of the tenant.
+        legacyInvoiceNumber:
+          type: string
+          minLength: 1
+          maxLength: 140
+        postingDate:
+          type: string
+          format: date
+          description: The original invoice date, on or before `cutoverDate`.
+        dueDate:
+          type: string
+          format: date
+        outstandingAmount:
+          $ref: "#/components/schemas/PositiveDecimal"
+
+    OpeningJournalLineInput:
+      type: object
+      additionalProperties: false
+      required: [accountRef, debit, credit]
+      description: Exactly one of `debit` and `credit` is above zero; the other is written `"0"`.
+      properties:
+        accountRef:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: ERPNext Account name in the tenant's chart; not a receivable, payable or stock account.
+        debit:
+          type: string
+          description: >
+            A decimal string; the `oneOf` below fixes its shape (a PositiveDecimal or `"0"`). Declared here as a
+            plain string so request generators do not have to intersect two decimal patterns (RT-1702).
+        credit:
+          type: string
+          description: A decimal string; the `oneOf` below fixes its shape (a PositiveDecimal or `"0"`).
+      oneOf:
+        - properties:
+            debit:
+              $ref: "#/components/schemas/PositiveDecimal"
+            credit:
+              const: "0"
+        - properties:
+            debit:
+              const: "0"
+            credit:
+              $ref: "#/components/schemas/PositiveDecimal"
+
+    AccountantSignOffInput:
+      type: object
+      additionalProperties: false
+      required: [name, signedOn, fileSha256]
+      description: The accountant who signed the opening balance sheet, and the SHA-256 of the signed file.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 140
+        signedOn:
+          type: string
+          format: date
+        fileSha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+
+    SubmitBooksCutoverBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedBatchId, cutoverDate, currencyCode, stock, receivables, payables, journalLines, accountant]
+      description: The tenant comes from the path and the session, never the body.
+      properties:
+        expectedBatchId:
+          type: [string, "null"]
+          format: uuid
+          description: The read's `latestBatchId` (`null` when `not_started`).
+        cutoverDate:
+          type: string
+          format: date
+          description: The first day of the books in ERPNext; today or earlier.
+        currencyCode:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          description: The Company currency (ISO-4217).
+        stock:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/StoreOpeningStockInput"
+        receivables:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/OpeningInvoiceInput"
+        payables:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/OpeningInvoiceInput"
+        journalLines:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/OpeningJournalLineInput"
+        accountant:
+          $ref: "#/components/schemas/AccountantSignOffInput"
+
+    Error:
+      type: object
+      required: [error]
+      description: Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error, retryAfterSec]
+      description: The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope).
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+        retryAfterSec:
+          type: integer
+          minimum: 1
+
+  responses:
+    ReadValidationFailure:
+      description: >
+        400 `validation_error`: a malformed path id or an unknown query
+        parameter. Checked before any database read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteValidationFailure:
+      description: >
+        400: `validation_error` (a malformed path id or body, an unknown key,
+        a duplicate store or product, a journal line with both or neither of
+        `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`,
+        a `cutoverDate` in the future, an invoice `postingDate` after
+        `cutoverDate`, a `partyId` that is not a customer (receivables) or
+        supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s
+        `idempotency_key_required` / `idempotency_key_malformed`. Nothing is
+        written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        401 `unauthorized`: no human dashboard session. A bearer-only request
+        (`dashboard_api` included) is refused. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteForbidden:
+      description: >
+        403, `error.code` one of: `origin_rejected` (RT-430: a missing or
+        disallowed `Origin`); `owner_required` (the caller is a
+        `tenant_admin`; only an `owner` may submit opening balances). Nothing
+        is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        404 `not_found`, non-disclosing: identical for another tenant and a
+        role outside the operation's list.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        409, `error.code` one of: `books_cutover_changed_concurrently`
+        (`expectedBatchId` is not the latest batch; reload and retry);
+        `books_cutover_already_posted` (a batch of this tenant is submitted,
+        posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a
+        new batch); `idempotency_key_conflict` (the same `Idempotency-Key`
+        with a different body). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: >
+        422, `error.code` one of: `opening_batch_unbalanced` (the stock
+        value, plus receivables, minus payables, plus the journal debits
+        minus credits, is not zero); `opening_product_unmapped` (a product
+        has no ERPNext Item yet); `opening_store_unmapped` (a store has no
+        ERPNext warehouse yet); `opening_connector_not_ready` (RT-1702: the
+        tenant's latest Connector heartbeat does not list both
+        `opening_stock` and `opening_ledger`, so nothing could post). The
+        body names no amount. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: the first request with this
+        `Idempotency-Key` is still being processed. Retry after `Retry-After`
+        seconds with the same key and body. Nothing is written by this
+        request.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: >
+        500 `internal_error`: an unexpected server error, recorded server-side
+        under `request_id` and never returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. Honour `Retry-After`; never auto-retry a
+        mutation. A 429 is not a 401.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

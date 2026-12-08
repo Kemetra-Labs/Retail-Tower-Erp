@@ -8,10 +8,10 @@
  */
 import { Money, formatNumber, useT } from "@/i18n";
 import type { SalesByStore } from "@/lib/sales-by-store-queries";
+import { DAY_STATE_MARK, type StoreRow } from "@/sales-core/storeLogic";
 import { BusinessDate } from "@/sales/SaleParts";
 import { Link } from "react-router";
 import { DeltaPill, FactsLines, SharePercent, StatusMark } from "./StoreCells";
-import { DAY_STATE_MARK, type StoreRow } from "./storeLogic";
 
 function Line({
   label,

@@ -4,7 +4,7 @@ import {
   failureViews,
   keepsPostingKey,
   repairHandleOf,
-} from "@/posting-repair/postingFailureLogic";
+} from "@/sales-core/postingFailureLogic";
 import { describe, expect, test } from "vitest";
 import {
   REASON,

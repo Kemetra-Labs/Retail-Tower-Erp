@@ -92,7 +92,7 @@ function OpenShiftFact({
             <small className="device-quiet">{t("devices.impact.cashFacts.note")}</small>
           </>
         ) : (
-          <span className="device-flag device-flag--danger">
+          <span className="device-flag device-flag--danger device-flag--unknown">
             {t("devices.impact.cashFacts.unknown")}
           </span>
         )}

@@ -291,6 +291,49 @@ describe("pull and step acknowledgement", () => {
     await ack(tok, id, "erp_configured", 4).expect(409);
   });
 
+  it("RT-1694: a tenant.provision offer carries the tenant's VAT value, re-stamped until it is claimed", async () => {
+    if (h.skipped()) return;
+    const admin = h.env().admin;
+    const tok = await issueProvisioner();
+    const id = await unlockA();
+    const REV_ON = "0a000000-0000-7000-8000-000016940101";
+    const REV_OFF = "0a000000-0000-7000-8000-000016940102";
+    const vatOf = async (): Promise<unknown> =>
+      (await admin.query(`SELECT vat_registered, vat_revision_id FROM erp_provisioning_request WHERE id = $1`, [id])).rows[0];
+    try {
+      // Never set: the default false, no revision.
+      let page = await bearer(h.get(FEED, null), tok).expect(200);
+      h.conforms("ProvisioningRequestPage", page.body);
+      expect(page.body.items[0]).toMatchObject({ provisioningRequestId: id, vatRegistered: false, vatRevisionId: null });
+      expect(await vatOf()).toEqual({ vat_registered: false, vat_revision_id: null });
+
+      // The owner switches it on before the site exists: the next offer carries the latest revision.
+      await admin.query(
+        `INSERT INTO tenant_vat_setting_revisions (id, tenant_id, vat_registered, reason, created_by_user_id, created_at)
+         VALUES ($1, $2, true, 'Registered', $3, now() - interval '1 minute')`,
+        [REV_ON, TENANT_A, USER_OWNER_ALL],
+      );
+      page = await bearer(h.get(FEED, null), tok).expect(200);
+      h.conforms("ProvisioningRequestPage", page.body);
+      expect(page.body.items[0]).toMatchObject({ provisioningRequestId: id, vatRegistered: true, vatRevisionId: REV_ON });
+
+      // Once claimed, a later revision is never recorded as carried by this request.
+      await ack(tok, id, "claimed", 1).expect(200);
+      await admin.query(
+        `INSERT INTO tenant_vat_setting_revisions (id, tenant_id, vat_registered, reason, created_by_user_id)
+         VALUES ($1, $2, false, 'Deregistered', $3)`,
+        [REV_OFF, TENANT_A, USER_OWNER_ALL],
+      );
+      await expireLease(admin, id);
+      page = await bearer(h.get(FEED, null), tok).expect(200);
+      expect(page.body.items[0]).toMatchObject({ provisioningRequestId: id, vatRegistered: true, vatRevisionId: REV_ON });
+      expect(await vatOf()).toEqual({ vat_registered: true, vat_revision_id: REV_ON });
+    } finally {
+      await admin.query(`UPDATE erp_provisioning_request SET vat_registered = NULL, vat_revision_id = NULL WHERE tenant_id = $1`, [TENANT_A]);
+      await admin.query(`DELETE FROM tenant_vat_setting_revisions WHERE tenant_id = $1`, [TENANT_A]);
+    }
+  });
+
   it("failed_transient backs off and is not offered early; capacity holds without failing", async () => {
     if (h.skipped()) return;
     const tok = await issueProvisioner();

@@ -16,7 +16,7 @@ import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { ListState } from "@/components/ListState";
 import { DateTime, type T, useT } from "@/i18n";
 import type { NeedsRepairItem } from "@/lib/sale-sync-ops-queries";
-import type { SaleScope } from "@/sales/useSales";
+import type { SaleScope } from "@/sales-core/useSales";
 import { Link, useSearchParams } from "react-router";
 import { QueueAsOf, QueueTable } from "./QueueTable";
 import { SyncOpsGate } from "./SyncOpsGate";
@@ -140,7 +140,7 @@ function Content({ scope }: Readonly<{ scope: SaleScope }>): React.JSX.Element {
   const nameOf = (id: string) => stores.find((s) => s.id === id)?.name;
 
   return (
-    <div className="surface sale-sync-surface">
+    <div className="surface sale-sync-surface pl-scope pl-ops">
       {/* RT-1011 (D-V9 amendment 2026-10-31): the band holds the group, title, scope and the
           refresh; it serves no whole-set fact (the queue is paged), so it carries none. */}
       <ListHeaderBand

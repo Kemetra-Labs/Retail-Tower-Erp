@@ -227,7 +227,7 @@ describe("connector-health.yaml — heartbeat body is strict + identity-free (§
     }
   });
 
-  it("lists the shipment-transfer (RT-1519) and purchase (RT-1691) kinds on the heartbeat and the read, in step with the feed", () => {
+  it("lists the shipment-transfer (RT-1519), purchase (RT-1691) and opening (RT-1703) kinds on the heartbeat and the read, in step with the feed", () => {
     const kinds = (schema: string): string[] => {
       const items = (
         doc.components?.schemas?.[schema]?.properties?.["acceptedWorkItemKinds"] as {
@@ -246,6 +246,8 @@ describe("connector-health.yaml — heartbeat body is strict + identity-free (§
       "purchase_invoice",
       "supplier_payment",
       "purchase_return",
+      "opening_stock",
+      "opening_ledger",
     ];
     expect(kinds("HeartbeatReport")).toEqual(expected);
     expect(kinds("ConnectorHealthView")).toEqual(expected);

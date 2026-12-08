@@ -41,7 +41,7 @@
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { SectionIndex } from "@/components/SectionIndex";
 import { type MessageKey, useT } from "@/i18n";
-import { useSaleScope } from "@/sales/useSales";
+import { useSaleScope } from "@/sales-core/useSales";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import {
@@ -161,7 +161,7 @@ export function ReportsIndex(): React.JSX.Element {
   const [filter, setFilter] = useState<ReportFilter>("all");
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );
@@ -175,7 +175,7 @@ export function ReportsIndex(): React.JSX.Element {
           .map((group) => ({ ...group, items: group.items.filter((item) => item.kind === filter) }))
           .filter((group) => group.items.length > 0);
   return (
-    <div className="surface reports">
+    <div className="surface reports pl-scope pl-ops">
       <ListHeaderBand
         group={t("shell.nav.section.daily")}
         title={t("reports.nav.label")}

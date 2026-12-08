@@ -4,7 +4,7 @@ import { CAIRO, EGP_USD_DAY, RANGE_TOTALS, storeSummary, zeroDays } from "./sale
 
 import type { SalesKpis } from "@/metrics/metricRegistry";
 import { postingHealthModel, verdictOf } from "@/posting-health/postingHealthLogic";
-import { reportModel } from "@/sales-daily/dailyLogic";
+import { reportModel } from "@/sales-core/dailyLogic";
 
 /**
  * The posting-health report is a pure view over the daily report's read: one

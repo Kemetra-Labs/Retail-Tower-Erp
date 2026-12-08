@@ -13,7 +13,7 @@
  * by pointing the transaction at the tenant of the locked request row.
  * Lease ownership is the host label of the credential, never a body field.
  */
-import { BadRequestException, HttpException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, HttpException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { generateRawToken, hashToken } from "@data-pulse-2/auth";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
@@ -21,10 +21,12 @@ import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../database";
 import { resolveDeploymentEnvironment } from "../common/deployment-environment";
+import { readProvisionerSiteBindings } from "../connector";
 import type { OutcomeBody, ProvisioningRequestItem, PullQuery, StepAckBody } from "./dto/provisioning.dto";
 import { AUDIT, insertProvisioningAudit } from "./provisioning-audit";
 import { DEFAULT_LANGUAGE, LOCALE_V1, LEASE_TTL_MS, MANAGED_CREDENTIAL_EXPIRY_DAYS, SYSTEM_ACTOR_USER_ID } from "./provisioning.config";
 import { pointAtTenant, runAsProvisioner } from "./provisioner-context";
+import { TENANT_VAT_SOURCE, type TenantVatSource } from "./tenant-vat-source.port";
 import {
   appendStep,
   countSitesForHost,
@@ -33,6 +35,7 @@ import {
   hasOtherLiveLease,
   lockRequest,
   pullOfferable,
+  stampRequestVat,
   type RequestRow,
   writeFromPatch,
   writeRequest,
@@ -43,7 +46,9 @@ import {
   leaseIsLive,
   SITE_CEILING_PER_HOST,
   type ErrorClass,
+  VAT_APPLY_KIND,
 } from "./provisioning-state";
+import { reconcileVatApply, vatApplyEnabled } from "./vat-apply-reconcile";
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 /** An ERPNext Company name is at most 140 characters; the provisioner appends " - RT" to a store name for its warehouse. */
@@ -117,47 +122,141 @@ async function heartbeatSeen(client: PoolClient, registrationId: string | null):
   return (r.rowCount ?? 0) > 0;
 }
 
+/** The error's class and Postgres code, never its message (it can carry row values). */
+function errorClass(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return `${error instanceof Error ? error.name : "unknown"}${typeof code === "string" ? ` ${code}` : ""}`;
+}
+
+/** The fields only some kinds carry (provisioning-feed.yaml `ProvisioningRequest`). */
+function kindFields(row: RequestRow, detail: TenantDetail | undefined, erpnextSiteRef: string | undefined): Partial<ProvisioningRequestItem> {
+  if (row.kind === VAT_APPLY_KIND) {
+    // RT-1694: `erpnextSiteRef` names the site; nothing is re-provisioned, so no business name and no stores.
+    return { ...(erpnextSiteRef !== undefined ? { erpnextSiteRef } : {}), vatRegistered: row.vatRegistered ?? false, vatRevisionId: row.vatRevisionId, stores: [] };
+  }
+  if (row.kind !== "tenant.provision") return {};
+  return {
+    ...(detail?.legalName ? { legalName: detail.legalName.slice(0, MAX_LEGAL_NAME) } : {}),
+    ...(row.vatRegistered !== null ? { vatRegistered: row.vatRegistered, vatRevisionId: row.vatRevisionId } : {}),
+  };
+}
+
+function toItem(row: RequestRow, detail: TenantDetail | undefined, environment: string | null, erpnextSiteRef: string | undefined): ProvisioningRequestItem {
+  return {
+    provisioningRequestId: row.id,
+    kind: row.kind,
+    tenantId: row.tenantId,
+    generation: row.generation,
+    siteName: row.siteName,
+    template: { templateId: row.templateId, templateVersion: row.templateVersion },
+    locale: { ...LOCALE_V1, language: detail?.language ?? DEFAULT_LANGUAGE },
+    connectorRegistrationId: row.connectorRegistrationId ?? NIL_UUID,
+    environment: environment ?? "dev",
+    attemptFloor: row.attemptFloor,
+    stores: detail?.stores ?? [],
+    ...kindFields(row, detail, erpnextSiteRef),
+  };
+}
+
 @Injectable()
 export class ProvisioningFeedService {
   private clock: Clock = () => new Date();
+  private readonly logger = new Logger(ProvisioningFeedService.name);
 
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(TENANT_VAT_SOURCE) private readonly vat: TenantVatSource,
+  ) {}
 
   /** Test seam: a fixed clock. */
   useClock(clock: Clock): void {
     this.clock = clock;
   }
 
+  /**
+   * One offerable row as it is offered, or null when it is withheld. RT-1694: a `tenant.provision` request carries the
+   * tenant's VAT value as it is now (provisioning-feed.yaml 1.3.0-draft "VAT switch"), so the new site starts with it.
+   * The row records what was offered. Only a request that is not claimed yet is (re)stamped: once claimed, the site
+   * may already hold the value it was offered, so a later revision is never recorded as carried by it (the apply
+   * status stays `pending` instead). A `tenant.vat.apply` request whose registration was disabled since it was
+   * created is withheld (its site has no binding to work on).
+   */
+  private async offerRow(client: PoolClient, row: RequestRow, siteRefs: Map<string, string>): Promise<RequestRow | null> {
+    if (row.kind === VAT_APPLY_KIND) {
+      await pointAtTenant(client, row.tenantId);
+      const bound = (await readProvisionerSiteBindings(client, row.tenantId)).find((b) => b.registrationId === row.connectorRegistrationId);
+      if (!bound) return null;
+      siteRefs.set(row.id, bound.erpnextSiteRef);
+      return row;
+    }
+    if (row.kind !== "tenant.provision" || row.status !== "requested") return row;
+    await pointAtTenant(client, row.tenantId);
+    return await stampRequestVat(client, row, await this.vat.latest(client, row.tenantId));
+  }
+
   async pullRequests(host: string, query: PullQuery): Promise<{ items: ProvisioningRequestItem[]; cursor: string }> {
     const now = this.clock();
     const after = query.cursor === undefined ? null : decodeCursor(query.cursor);
     const environment = resolveDeploymentEnvironment();
+    if (environment !== null) await this.reconcileVatApply(now, environment);
+    const siteRefs = new Map<string, string>();
     const page = await runAsProvisioner(this.pool, async (client) => {
       const sites = await countSitesForHost(client, host);
-      return await pullOfferable(client, { now, after, limit: query.limit, withholdNewTenants: sites >= SITE_CEILING_PER_HOST });
+      const stamped: RequestRow[] = [];
+      let from = after;
+      let lastRead: RequestRow | undefined;
+      // A withheld row (an unbound `tenant.vat.apply`) is skipped, and the scan reads on until it has an item or the
+      // feed ends, because the provisioner takes an empty page as "caught up". It ends: every page moves the cursor
+      // strictly forward over the open requests, which hold at most one `tenant.vat.apply` per tenant.
+      for (;;) {
+        const offered = await pullOfferable(client, {
+          now,
+          after: from,
+          limit: query.limit,
+          withholdNewTenants: sites >= SITE_CEILING_PER_HOST,
+          host,
+          withholdVatApply: !vatApplyEnabled(),
+        });
+        for (const row of offered.rows) {
+          const item = await this.offerRow(client, row, siteRefs);
+          if (item !== null) stamped.push(item);
+        }
+        const pageLast = offered.rows[offered.rows.length - 1];
+        if (pageLast === undefined) break;
+        lastRead = pageLast;
+        if (stamped.length > 0 || offered.rows.length < query.limit) break;
+        from = { createdAt: lastRead.createdAt, id: lastRead.id };
+      }
+      // The cursor follows the last row read, not the last row offered, so withheld rows are passed once.
+      return { rows: stamped, lastRead };
     });
     const rows = page.rows.map((row) => ({ row }));
     const details = await this.tenantDetails(rows.map((r) => r.row.tenantId));
-    const items = rows.map(({ row }): ProvisioningRequestItem => {
-      const detail = details.get(row.tenantId);
-      return {
-        provisioningRequestId: row.id,
-        kind: row.kind,
-        tenantId: row.tenantId,
-        generation: row.generation,
-        siteName: row.siteName,
-        template: { templateId: row.templateId, templateVersion: row.templateVersion },
-        locale: { ...LOCALE_V1, language: detail?.language ?? DEFAULT_LANGUAGE },
-        ...(row.kind === "tenant.provision" && detail?.legalName ? { legalName: detail.legalName.slice(0, MAX_LEGAL_NAME) } : {}),
-        connectorRegistrationId: row.connectorRegistrationId ?? NIL_UUID,
-        environment: environment ?? "dev",
-        attemptFloor: row.attemptFloor,
-        stores: detail?.stores ?? [],
-      };
-    });
-    const last = rows[rows.length - 1]?.row;
+    const items = rows.map(({ row }) => toItem(row, details.get(row.tenantId), environment, siteRefs.get(row.id)));
+    const last = page.lastRead;
     const cursor = last ? encodeCursor(last.createdAt, last.id) : encodeCursor((after ?? START_CURSOR).createdAt, (after ?? START_CURSOR).id);
     return { items, cursor };
+  }
+
+  /**
+   * RT-1694: create the missing `tenant.vat.apply` requests (`vat-apply-reconcile.ts`) in one platform-admin
+   * transaction, when this deployment has the VAT apply switched on. A failure for one tenant rolls back that tenant
+   * only; a failure of the whole reconcile rolls it back. Both are logged (tenant id and error class only); neither
+   * fails the pull, and the next pull tries again.
+   */
+  private async reconcileVatApply(now: Date, environment: string): Promise<void> {
+    if (!vatApplyEnabled()) return;
+    try {
+      await runWithTenantContext(this.pool, { tenantId: null, isPlatformAdmin: true }, (client) =>
+        reconcileVatApply(client, this.vat, {
+          now,
+          environment,
+          onTenantError: (tenantId, error) => this.logger.warn(`tenant.vat.apply reconcile skipped tenant ${tenantId}: ${errorClass(error)}`),
+        }),
+      );
+    } catch (error) {
+      this.logger.warn(`tenant.vat.apply reconcile failed: ${errorClass(error)}`);
+    }
   }
 
   /**
@@ -244,7 +343,7 @@ export class ProvisioningFeedService {
       throw new BadRequestException({ code: "validation_error", message: "This step is not allowed in the request's current state." });
     }
 
-    const next = await writeRequest(client, row, writeFromPatch(decision.patch, host), now, LEASE_TTL_MS);
+    let next = await writeRequest(client, row, writeFromPatch(decision.patch, host), now, LEASE_TTL_MS);
     await appendStep(client, row, {
       step: body.step,
       outcome: body.outcome,
@@ -263,11 +362,26 @@ export class ProvisioningFeedService {
       targetId: row.id,
       metadata: { step: body.step, outcome: body.outcome, attempt: body.attempt, status: next.status },
     });
+    if (decision.patch.finish) {
+      // RT-1694: `verified` finishes a tenant.vat.apply request; its terminal time is when the revision applied.
+      next = await writeRequest(client, next, { status: "succeeded", lease: "clear", lastErrorClass: null, lastReason: null }, now, 0);
+      await insertProvisioningAudit(client, {
+        actorUserId: SYSTEM_ACTOR_USER_ID,
+        actorLabel: `provisioner:${host}`,
+        tenantId: row.tenantId,
+        action: AUDIT.succeeded,
+        targetType: "erp_provisioning_request",
+        targetId: row.id,
+        metadata: { kind: row.kind, host, vat_revision_id: row.vatRevisionId },
+      });
+    }
     return { result: { requestId, step: body.step, leaseExpiresAt: (next.leaseExpiresAt ?? now).toISOString() }, replayed: false };
   }
 
   /** One live lease per host label, and the site ceiling as defense in depth for the pull-side one (OD-10). */
   private async assertMayClaim(client: PoolClient, host: string, row: RequestRow, now: Date): Promise<void> {
+    // A routed request is another host's: the non-disclosing 404 (provisioning-feed.yaml "Which host").
+    if (row.routedHostLabel !== null && row.routedHostLabel !== host) throw notFound();
     if (await hasOtherLiveLease(client, host, row.id, now)) throw new LeaseLostError();
     const startsNewSite = row.kind === "tenant.provision" && row.status === "requested";
     if (startsNewSite && (await countSitesForHost(client, host)) >= SITE_CEILING_PER_HOST) throw new LeaseLostError();
@@ -284,6 +398,7 @@ export class ProvisioningFeedService {
       const row = await lockRequest(client, requestId);
       if (
         row === null ||
+        row.kind === VAT_APPLY_KIND ||
         row.connectorRegistrationId === null ||
         !leaseIsLive(row, now) ||
         row.leaseHolder !== host ||

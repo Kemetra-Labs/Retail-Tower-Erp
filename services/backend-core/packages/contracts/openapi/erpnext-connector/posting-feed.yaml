@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 — ERPNext Connector Posting-Feed API
-  version: "1.19.0-draft"
+  version: "1.21.0-draft"
   description: >
     Spec 012 ERPNext Connector Contracts surface — the DP2 ↔ connector boundary
     that realises the signed 011 posting + version-pin decisions over a
@@ -652,6 +652,82 @@ info:
     once RT-1691 has deployed and activated that tenant (step 3). The
     reserved `*WorkItem` schemas stay as the flat shapes of each kind.
 
+
+    RT-1701 (1.20.0-draft; [GATED: OpenAPI], W10 RT-1684 slice I-a, under
+    the owner decision of 2026-12-04 on RT-1684, comment 19798: the opening
+    write family is approved for LAB AND SYNTHETIC TENANTS ONLY; enabling it
+    for a real merchant is a separate owner decision): the work-item kinds
+    `opening_stock` and `opening_ledger` are RESERVED, with no wire change.
+    Their flat, strict shapes are `OpeningStockWorkItem` and
+    `OpeningLedgerWorkItem`, with `OpeningStockLine`, `OpeningQuantity`,
+    `OpeningInvoiceRow`,
+    `OpeningJournalLine` and `OpeningAccountantSignOff`. These schemas are
+    referenced by no operation and no other schema in this version.
+    `PostingWorkItem.kind` is unchanged, and Backend-Core MUST NOT emit
+    either kind. The Console side is `console-books-cutover.openapi.yaml`
+    (1.0.0-draft). Plan: Confluence page 105742337.
+    WHAT THE CONNECTOR POSTS (ERPNext v16 opening tools, official documents,
+    REUSE; Retail Tower never constructs a GL entry): `opening_stock` one
+    Stock Reconciliation with purpose "Opening Stock" for one warehouse part
+    (difference account Temporary Opening), which creates the first
+    valuation layer; `opening_ledger` the Opening Invoice Creation Tool
+    invoices (`is_opening = Yes`, against Temporary Opening) for each
+    receivable and payable row, then one Journal Entry with
+    `is_opening = Yes` for the residual balances. Every document carries the
+    Retail Tower provenance (`rt_external_id`, exactly-once as the sale
+    chain), posts on `businessDate` (the cutover date) and is refused in a
+    closed period. After the ledger posts, the Connector reads the Temporary
+    Opening balance of the Company and reports `permanently_rejected`
+    unless it is zero.
+    PROVENANCE KEYS: `opening_stock:<partRef>` (one per warehouse part) and
+    `opening_ledger:<batchRef>` (one per batch). The ledger names the
+    `externalId` of every stock part of its batch in `stockParts`; a part
+    that is not posted yet is `failed_transient` (retried), never a guess.
+    REFUSAL CODES planned for adoption (added to the outcome enum in the
+    same gated change as the kinds): `temporary_opening_not_zero`,
+    `unmapped_account`, `control_account_in_journal` (a journal line on a
+    receivable, payable or stock account, which only the invoices and the
+    Stock Reconciliation may post).
+    ROLLOUT ORDER (Connector first, as for RT-1690 to RT-1692): (1) RT-1703
+    adds both kinds to the Connector, makes it post them, repins, and in the
+    SAME gated change the feed adopts them on `PostingWorkItem` with one
+    OPTIONAL body each (`openingStock`, `openingLedger`); (2) the
+    connector-health `acceptedWorkItemKinds` accepts them; (3) only then does
+    RT-1702 emit them, for a lab or synthetic tenant whose Connector
+    heartbeat lists both.
+
+    RT-1703 (1.21.0-draft; [GATED: OpenAPI], W10 RT-1684 slice I-b, step (1)
+    of the RT-1701 rollout order; lab and synthetic tenants only, as above):
+    the feed ADOPTS both opening kinds. `PostingWorkItem.kind` gains
+    `opening_stock` and `opening_ledger`, and each carries exactly one
+    OPTIONAL body, `openingStock` (`OpeningStockPosting`) or `openingLedger`
+    (`OpeningLedgerPosting`), with `sale`, `reversalOf` and every other body
+    absent, and its `externalId` the RT-1701 provenance key. The Connector
+    accepts both kinds in the same change but does NOT advertise them in its
+    heartbeat until its opening write identity lands (a kind that arrives
+    before that is `failed_transient`, re-offered, never rejected), so
+    Backend-Core still MUST NOT emit them. The reserved `*WorkItem` schemas
+    stay as the flat shapes of each kind.
+    CORRECTIONS TO THE RT-1701 NOTE (no wire change): (a) the refusal codes
+    are NOT added to the outcome enum: each rides at the start of
+    `reason.message` as `<code>: <text>` under an existing
+    `RejectionReason.category` (`unmapped_account` for `unmapped_account`,
+    `validation` for the others), as the purchase refusals do; (b) an
+    opening invoice posts on its own `postingDate` with its own `dueDate`,
+    as ERPNext's Opening Invoice Creation Tool posts it, so receivables and
+    payables keep their ageing; the Stock Reconciliations and the Journal
+    Entry post on `businessDate`; (c) the Temporary Opening ZERO CHECK runs
+    BEFORE anything new is submitted (live balance plus every document still
+    to post): a non-zero result is `permanently_rejected` with
+    `temporary_opening_not_zero` and nothing is written; a non-zero balance
+    read back AFTER the writes is `reconciliation_required` on the Journal
+    Entry (or the last document posted), never a rejection, because the
+    documents exist; (d) every document of a batch has its own provenance
+    key, `opening_ledger:<batchRef>#receivable:<rowRef>`,
+    `#payable:<rowRef>` or `#journal`, so a re-run creates only what is
+    missing; the ack's `documentRef` is the Journal Entry, else the last
+    opening invoice, else the first stock part.
+
 servers:
   - url: https://api.example.com
 
@@ -912,8 +988,13 @@ components:
             outcome ack to identify which posting this outcome resolves.
         kind:
           type: string
-          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return]
+          enum: [sale_post, reversal, inventory_count, transfer_dispatch, transfer_receive, purchase_receipt, purchase_invoice, supplier_payment, purchase_return, opening_stock, opening_ledger]
           description: >
+            `opening_stock` and `opening_ledger` (RT-1703) — post one warehouse part of an opening balance
+            batch as one Stock Reconciliation "Opening Stock", or the batch's opening invoices and its
+            "Opening Entry" Journal Entry, as described in the RT-1701 and RT-1703 notes, carried in
+            `openingStock` or `openingLedger`. Neither carries a `sale`. Backend-Core emits them only for a
+            lab or synthetic tenant whose Connector heartbeat lists both.
             `purchase_receipt`, `purchase_invoice`, `supplier_payment` and `purchase_return` (RT-1692) —
             post one purchase document (or a return and its debit note) as described in the RT-1690 note,
             carried in `purchaseReceipt`, `purchaseInvoice`, `supplierPayment` or `purchaseReturn`. None
@@ -983,6 +1064,10 @@ components:
           $ref: "#/components/schemas/SupplierPaymentPosting"
         purchaseReturn:
           $ref: "#/components/schemas/PurchaseReturnPosting"
+        openingStock:
+          $ref: "#/components/schemas/OpeningStockPosting"
+        openingLedger:
+          $ref: "#/components/schemas/OpeningLedgerPosting"
         itemCursor:
           type: string
           minLength: 1
@@ -1012,6 +1097,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1028,6 +1115,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1047,6 +1136,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1066,6 +1157,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1085,6 +1178,8 @@ components:
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1104,6 +1199,8 @@ components:
                 - required: [purchaseReceipt]
                 - required: [supplierPayment]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1123,6 +1220,8 @@ components:
                 - required: [purchaseReceipt]
                 - required: [purchaseInvoice]
                 - required: [purchaseReturn]
+                - required: [openingStock]
+                - required: [openingLedger]
         - if:
             properties:
               kind:
@@ -1142,6 +1241,50 @@ components:
                 - required: [purchaseReceipt]
                 - required: [purchaseInvoice]
                 - required: [supplierPayment]
+                - required: [openingStock]
+                - required: [openingLedger]
+        - if:
+            properties:
+              kind:
+                const: opening_stock
+          then:
+            required: [openingStock]
+            properties:
+              externalId:
+                pattern: '^opening_stock:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+                - required: [openingLedger]
+        - if:
+            properties:
+              kind:
+                const: opening_ledger
+          then:
+            required: [openingLedger]
+            properties:
+              externalId:
+                pattern: '^opening_ledger:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            not:
+              anyOf:
+                - required: [sale]
+                - required: [reversalOf]
+                - required: [count]
+                - required: [transfer]
+                - required: [receipt]
+                - required: [purchaseReceipt]
+                - required: [purchaseInvoice]
+                - required: [supplierPayment]
+                - required: [purchaseReturn]
+                - required: [openingStock]
 
     ReversalRef:
       type: object
@@ -3028,6 +3171,263 @@ components:
           type: string
           minLength: 1
           maxLength: 140
+
+    OpeningStockWorkItem:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, sourceSystem, externalId, payloadHash, businessDate, openingStock, itemCursor]
+      description: >
+        RT-1701, RESERVED. One warehouse part of an opening balance batch,
+        posted as one ERPNext Stock Reconciliation with purpose "Opening Stock".
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          const: opening_stock
+        sourceSystem:
+          type: string
+          minLength: 1
+          maxLength: 100
+        externalId:
+          type: string
+          pattern: "^opening_stock:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: "`opening_stock:<partRef>`."
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: Canonical SHA-256 of the posting body (as on `PostingWorkItem`).
+        businessDate:
+          type: string
+          format: date
+          description: The cutover date; drives the ERPNext `posting_date`.
+        openingStock:
+          $ref: "#/components/schemas/OpeningStockPosting"
+        itemCursor:
+          type: string
+          minLength: 1
+    OpeningStockPosting:
+      type: object
+      additionalProperties: false
+      required: [batchRef, partRef, partIndex, partCount, storeId, warehouseRef, currencyCode, lines]
+      properties:
+        batchRef:
+          type: string
+          format: uuid
+          description: The opening balance batch this part belongs to.
+        partRef:
+          type: string
+          format: uuid
+        partIndex:
+          type: integer
+          minimum: 1
+          description: 1-based position of this part within the batch.
+        partCount:
+          type: integer
+          minimum: 1
+          description: Number of stock parts in the batch (a store may need several parts).
+        storeId:
+          type: string
+          format: uuid
+          description: DP2 store id — lineage only; the warehouse is `warehouseRef`.
+        warehouseRef:
+          $ref: "#/components/schemas/ErpnextWarehouseRef"
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/OpeningStockLine"
+    OpeningStockLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, erpnextItemRef, quantity, unit, valuationRate]
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+        erpnextItemRef:
+          $ref: "#/components/schemas/ErpnextItemRef"
+        quantity:
+          $ref: "#/components/schemas/OpeningQuantity"
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 140
+        valuationRate:
+          $ref: "#/components/schemas/NonNegativeDecimalAmount"
+          description: >
+            Unit cost the merchant declared. Zero only when the merchant
+            confirmed a zero-cost line in the Console.
+    OpeningQuantity:
+      type: string
+      pattern: '^(?!0+(?:\.0+)?$)[0-9]{1,13}(\.[0-9]{1,6})?$'
+      description: The counted quantity on hand at the cutover, a strictly positive decimal string.
+    OpeningLedgerWorkItem:
+      type: object
+      additionalProperties: false
+      required: [workItemRef, kind, sourceSystem, externalId, payloadHash, businessDate, openingLedger, itemCursor]
+      description: >
+        RT-1701, RESERVED. The non-stock opening balances of a batch: Opening
+        Invoice Creation Tool invoices for receivables and payables, then one
+        opening Journal Entry. Posted after every stock part of the batch.
+      properties:
+        workItemRef:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          const: opening_ledger
+        sourceSystem:
+          type: string
+          minLength: 1
+          maxLength: 100
+        externalId:
+          type: string
+          pattern: "^opening_ledger:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: "`opening_ledger:<batchRef>`."
+        payloadHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: Canonical SHA-256 of the posting body (as on `PostingWorkItem`).
+        businessDate:
+          type: string
+          format: date
+          description: The cutover date; drives every document's `posting_date`.
+        openingLedger:
+          $ref: "#/components/schemas/OpeningLedgerPosting"
+        itemCursor:
+          type: string
+          minLength: 1
+    OpeningLedgerPosting:
+      type: object
+      additionalProperties: false
+      required: [batchRef, currencyCode, stockParts, receivables, payables, journalLines, accountant]
+      properties:
+        batchRef:
+          type: string
+          format: uuid
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        stockParts:
+          type: array
+          maxItems: 2000
+          uniqueItems: true
+          description: >
+            The `externalId` of every `opening_stock` part of this batch. Any
+            part not posted yet makes this item `failed_transient`. RT-1703:
+            2000, the most parts a Console batch can produce (200 stores of
+            up to 5000 lines, 500 lines per part).
+          items:
+            type: string
+            pattern: "^opening_stock:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        receivables:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/OpeningInvoiceRow"
+        payables:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/OpeningInvoiceRow"
+        journalLines:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/OpeningJournalLine"
+        accountant:
+          $ref: "#/components/schemas/OpeningAccountantSignOff"
+    OpeningInvoiceRow:
+      type: object
+      additionalProperties: false
+      required: [rowRef, partyRef, partyName, legacyInvoiceNumber, postingDate, dueDate, outstandingAmount]
+      description: >
+        One open customer or supplier invoice from the merchant's previous
+        books, posted by the Opening Invoice Creation Tool (`is_opening = Yes`).
+      properties:
+        rowRef:
+          type: string
+          format: uuid
+        partyRef:
+          type: string
+          format: uuid
+          description: >
+            The Retail Tower customer or supplier; the Connector creates or
+            updates the mirrored ERPNext Customer or Supplier from `partyName`.
+        partyName:
+          type: string
+          minLength: 1
+          maxLength: 140
+        legacyInvoiceNumber:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: The invoice number in the previous books.
+        postingDate:
+          type: string
+          format: date
+          description: The original invoice date (ERPNext keeps it for ageing).
+        dueDate:
+          type: string
+          format: date
+        outstandingAmount:
+          $ref: "#/components/schemas/PositiveDecimalAmount"
+    OpeningJournalLine:
+      type: object
+      additionalProperties: false
+      required: [lineRef, accountRef, debit, credit]
+      description: >
+        One residual opening balance (cash, bank, fixed assets, equity, other
+        liabilities). Exactly one of `debit` and `credit` is above zero; the
+        other is written `"0"`. A
+        receivable, payable or stock account is refused
+        (`control_account_in_journal`).
+      properties:
+        lineRef:
+          type: string
+          format: uuid
+        accountRef:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: ERPNext Account name in the tenant's chart (opaque, O-6).
+        debit:
+          $ref: "#/components/schemas/NonNegativeDecimalAmount"
+        credit:
+          $ref: "#/components/schemas/NonNegativeDecimalAmount"
+      oneOf:
+        - properties:
+            debit:
+              $ref: "#/components/schemas/PositiveDecimalAmount"
+            credit:
+              const: "0"
+        - properties:
+            debit:
+              const: "0"
+            credit:
+              $ref: "#/components/schemas/PositiveDecimalAmount"
+    OpeningAccountantSignOff:
+      type: object
+      additionalProperties: false
+      required: [name, signedOn, fileSha256]
+      description: >
+        The accountant who signed the opening balance sheet. The signed file
+        stays in Retail Tower; only its digest travels.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 140
+        signedOn:
+          type: string
+          format: date
+        fileSha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
 
   responses:
     ValidationFailure:

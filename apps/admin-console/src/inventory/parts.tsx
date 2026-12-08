@@ -5,7 +5,7 @@
  * (inline) error and the gated Load more. Every user-initiated read control is
  * a GatedButton, so a running Retry-After cannot be hammered (RT-621).
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { BackArrow } from "@/components/BackArrow";
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
@@ -26,10 +26,10 @@ export function InventoryReadGate({
   const t = useT();
   const scope = useInventoryScope();
   const signOut = useSignOut();
-  if (!canReadInventory(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canReadInventory(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("inventory.scopePrompt")}</p>
       </div>
     );

@@ -15,7 +15,7 @@ import { readSource, sourcesUnder } from "./source-scan";
 const wrapperSrc = readSource("src/lib/erp-posting-repair-queries.ts");
 const bannerSrc = readSource("src/sales/ErpFailureBanner.tsx");
 const feature = [
-  ...sourcesUnder("src/posting-repair"),
+  ...sourcesUnder("src/sales-core"),
   { file: "src/sales/ErpFailureBanner.tsx", src: bannerSrc },
 ];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];

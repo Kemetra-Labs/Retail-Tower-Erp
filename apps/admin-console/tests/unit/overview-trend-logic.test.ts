@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 
-import { TREND_PERIODS, comparisonModel, lineGeometry, sparkGeometry } from "@/overview/trendLogic";
-import { reportModel } from "@/sales-daily/dailyLogic";
+import {
+  TREND_PERIODS,
+  comparisonModel,
+  lineGeometry,
+  sparkGeometry,
+} from "@/attention/trendLogic";
+import { reportModel } from "@/sales-core/dailyLogic";
 import { ZERO_KPIS } from "./metric-claim-fixtures";
 import { CAIRO, storeSummary } from "./sales-daily-fixtures";
 

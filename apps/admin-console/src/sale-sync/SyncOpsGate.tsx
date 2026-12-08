@@ -3,9 +3,9 @@
  * quarantine): only the roles the API serves (owner / tenant_admin) get the page, any other role
  * gets NoAccess and nothing is requested, and without an active tenant the page asks for one.
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { type MessageKey, useT } from "@/i18n";
-import { type SaleScope, useSaleScope } from "@/sales/useSales";
+import { type SaleScope, useSaleScope } from "@/sales-core/useSales";
 import { useSignOut } from "@/shell/useSignOut";
 import { canUseSaleSyncOps } from "./saleSyncLogic";
 
@@ -20,10 +20,10 @@ export function SyncOpsGate({
   const t = useT();
   const scope = useSaleScope();
   const signOut = useSignOut();
-  if (!canUseSaleSyncOps(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canUseSaleSyncOps(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t(promptKey)}</p>
       </div>
     );

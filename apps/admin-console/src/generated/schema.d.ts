@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 67eaa4a5db9b373a458067a4a98c1b903590c539
+// Source: Kemetra-Labs/Retail-Tower-Erp @ c9621af25ad107ea1e7a770e80ec0c4a0c85c11a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -47,6 +47,9 @@
 // - services/backend-core/packages/contracts/openapi/catalog/catalog-import.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml
+// - services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml
 //
 // The upstream OpenAPI files are separate documents with overlapping component
 // names, so this file namespaces each generated source and composes their path
@@ -6003,7 +6006,7 @@ export namespace ConnectorHealthSchema {
                  */
                 sourceClockAt?: string;
                 /** @description RT-1427. The posting work-item kinds the deployed Connector accepts (its own `WORK_ITEM_KINDS`). Self-report; stored verbatim. */
-                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return")[];
+                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[];
                 backDatedRole?: components["schemas"]["HeartbeatBackDatedRole"];
             };
             /** @description RT-1427. Whether the Connector's ERP user may create and edit back-dated stock documents (read-only permission check; the Connector never changes ERP data to find out). `unknown` when the check itself could not run; a failed check is never reported as `verified`. */
@@ -6078,7 +6081,7 @@ export namespace ConnectorHealthSchema {
                  */
                 reportedFieldsAt?: string | null;
                 /** @description RT-1427. The posting work-item kinds the Connector last reported accepting; null until reported (no evidence). */
-                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return")[] | null;
+                acceptedWorkItemKinds?: ("sale_post" | "reversal" | "inventory_count" | "transfer_dispatch" | "transfer_receive" | "purchase_receipt" | "purchase_invoice" | "supplier_payment" | "purchase_return" | "opening_stock" | "opening_ledger")[] | null;
                 /** @description RT-1427. The last reported back-dated stock role readiness; null until reported (no evidence). */
                 backDatedRole?: components["schemas"]["ConnectorHealthBackDatedRole"] | null;
             };
@@ -27374,6 +27377,2040 @@ export namespace RedistributionProposalsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations;
+export namespace PurchasingSchema {
+    export interface paths {
+        "/api/v1/purchasing/suppliers": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List the tenant's suppliers.
+             * @description Owner, `tenant_admin` or `store_manager`. Sorted by name; inactive suppliers only with `includeInactive=true`.
+             */
+            get: operations["consoleListSuppliers"];
+            put?: never;
+            /**
+             * Create a supplier.
+             * @description Owner or `tenant_admin`. Writes the supplier and a Supplier mirror intent (the Connector creates or updates the ERPNext Supplier by the Retail Tower `supplierId`). A name already used by another active supplier of the tenant is 409 `supplier_name_taken`.
+             */
+            post: operations["consoleCreateSupplier"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/suppliers/{supplierId}": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read one supplier.
+             * @description Owner, `tenant_admin` or `store_manager`.
+             */
+            get: operations["consoleGetSupplier"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            /**
+             * Edit a supplier's details or mark it inactive.
+             * @description Owner or `tenant_admin`. Optimistic concurrency: `version` must equal the supplier's current version, else 409 `version_conflict`. Writes a Supplier mirror intent. An inactive supplier cannot be chosen on a new receipt, invoice, payment or return (422 `supplier_inactive`); its history stays.
+             */
+            patch: operations["consoleUpdateSupplier"];
+            trace?: never;
+        };
+        "/api/v1/purchasing/stores/{storeId}/goods-receipts": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List a store's goods receipts, newest first.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. Optional filters by supplier and by billing state.
+             */
+            get: operations["consoleListGoodsReceipts"];
+            put?: never;
+            /**
+             * Record goods received from a supplier at a store.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. In one transaction: writes the receipt, appends one `inbound` stock movement per line at the store (the operational stock, which stays the operational authority), and writes the `purchase_receipt` posting intent. Nothing is written for a 4xx.
+             */
+            post: operations["consoleCreateGoodsReceipt"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/goods-receipts/{receiptId}": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read one goods receipt with its lines, billing and posting state.
+             * @description Owner, `tenant_admin`, or a `store_manager` in the receipt's store scope.
+             */
+            get: operations["consoleGetGoodsReceipt"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/supplier-invoices": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List supplier invoices, newest first.
+             * @description Owner or `tenant_admin`. Optional filters by supplier and by payment state.
+             */
+            get: operations["consoleListSupplierInvoices"];
+            put?: never;
+            /**
+             * Record a supplier invoice.
+             * @description Owner or `tenant_admin`. Validates the basis, the receipts (same supplier, posted, not yet billed), the VAT switch and `supplierTotal`, then writes the invoice and its `purchase_invoice` posting intent in one transaction; a `basis: direct` invoice also appends the inbound stock movements at its store. The supplier's invoice number is unique per supplier (409 `duplicate_supplier_invoice`). Nothing is written for a 4xx.
+             */
+            post: operations["consoleCreateSupplierInvoice"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/supplier-invoices/{invoiceId}": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read one supplier invoice with its lines, payments and posting state.
+             * @description Owner or `tenant_admin`.
+             */
+            get: operations["consoleGetSupplierInvoice"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/supplier-payments": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List supplier payments, newest first.
+             * @description Owner or `tenant_admin`. Optional filter by supplier.
+             */
+            get: operations["consoleListSupplierPayments"];
+            put?: never;
+            /**
+             * Record a payment to a supplier against its invoices.
+             * @description Owner or `tenant_admin`. Validates the allocations (same supplier, posted invoices, no over-allocation, sum equal to `amount`) and the method, then writes the payment and its `supplier_payment` posting intent in one transaction. Nothing is written for a 4xx.
+             */
+            post: operations["consoleCreateSupplierPayment"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/stores/{storeId}/supplier-returns": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * List a store's returns to suppliers, newest first.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope.
+             */
+            get: operations["consoleListSupplierReturns"];
+            put?: never;
+            /**
+             * Return received goods to their supplier.
+             * @description Owner, `tenant_admin`, or a `store_manager` in its store scope. The receipt must be of this store and posted. In one transaction: writes the return, appends one `outbound` stock movement per line, and writes the `purchase_return` posting intent. Nothing is written for a 4xx.
+             */
+            post: operations["consoleCreateSupplierReturn"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description An exact-decimal money amount (never a float). */
+            Amount: string;
+            /** @description A strictly positive exact-decimal money amount. */
+            PositiveAmount: string;
+            /** @description A zero or positive exact-decimal money amount. */
+            NonNegativeAmount: string;
+            /** @description A strictly positive exact-decimal quantity in the product's stocking unit (at most 13 integer and 6 fractional digits; never a float). */
+            PositiveQuantity: string;
+            /** @description The product's single stocking unit; any other unit is 400 (no conversion). */
+            StockingUnit: string;
+            /** @description ISO 4217 code of the tenant's currency. */
+            CurrencyCode: string;
+            /**
+             * Format: date
+             * @description A business date in the store's (or, for an invoice or a payment without a store, the tenant's) timezone; it drives the ERPNext `posting_date`. Not in the future and not in a closed period (422 `closed_period`, the Connector refuses it too).
+             */
+            BusinessDate: string;
+            /** @description Free text for the people reading the record. No personal data. */
+            Note: string;
+            /** @description Where the document's ERPNext posting is. `erpDocument` is present only when `status` is `posted`; `reason` only when `failed` or `rejected`. */
+            PostingState: {
+                /** @enum {string} */
+                status: "not_enabled" | "pending" | "posted" | "failed" | "rejected";
+                erpDocument?: {
+                    /** @enum {string} */
+                    doctype: "Purchase Receipt" | "Purchase Invoice" | "Payment Entry";
+                    name: string;
+                };
+                /**
+                 * @description The Connector's typed refusal, as on the posting feed's `RejectionReason`.
+                 * @enum {string}
+                 */
+                reason?: "validation" | "closed_period" | "unmapped_item" | "unmapped_account" | "other";
+                /** Format: date-time */
+                updatedAt?: string;
+            };
+            /** @description The editable details of a supplier. */
+            SupplierFields: {
+                /** @description The supplier's trading name, unique among the tenant's active suppliers. */
+                name?: string;
+                /** @description The Egyptian Tax Registration Number (9 digits) when the supplier has one. Needed on an invoice with VAT for the VAT return (an accountant item checks this before launch). */
+                taxRegistrationNumber?: string | null;
+                /** @description A business phone number of the supplier. */
+                phone?: string | null;
+                /** @description Days after the invoice date a new invoice's due date defaults to. */
+                defaultPaymentTermsDays?: number | null;
+                note?: components["schemas"]["Note"];
+            };
+            CreateSupplierRequest: {
+                name: unknown;
+                taxRegistrationNumber?: unknown;
+                phone?: unknown;
+                defaultPaymentTermsDays?: unknown;
+                note?: unknown;
+            } & WithRequired<components["schemas"]["SupplierFields"], "name">;
+            UpdateSupplierRequest: {
+                /** @description The supplier's current version (optimistic concurrency). */
+                version: number;
+                /** @description `false` marks the supplier inactive; `true` reactivates it. */
+                active?: boolean;
+                name?: unknown;
+                taxRegistrationNumber?: unknown;
+                phone?: unknown;
+                defaultPaymentTermsDays?: unknown;
+                note?: unknown;
+            } & components["schemas"]["SupplierFields"];
+            Supplier: {
+                /** Format: uuid */
+                supplierId: string;
+                name: string;
+                taxRegistrationNumber?: string | null;
+                phone?: string | null;
+                defaultPaymentTermsDays?: number | null;
+                note?: string | null;
+                active: boolean;
+                version: number;
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                updatedAt: string;
+                /**
+                 * @description Whether the ERPNext Supplier is up to date with this version.
+                 * @enum {string}
+                 */
+                erpMirror: "not_enabled" | "pending" | "mirrored" | "failed";
+            };
+            SupplierPage: {
+                items: components["schemas"]["Supplier"][];
+                nextPageToken?: string;
+            };
+            /**
+             * @description Whether a supplier invoice bills the receipt (always in full).
+             * @enum {string}
+             */
+            ReceiptBillingState: "unbilled" | "billed";
+            CreateGoodsReceiptLine: {
+                /**
+                 * Format: uuid
+                 * @description The Tenant Catalog product received.
+                 */
+                tenantProductRef: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                /** @description Cost per stocking unit excluding VAT. Zero only for free goods. */
+                unitCost: components["schemas"]["NonNegativeAmount"];
+            };
+            CreateGoodsReceiptRequest: {
+                /** Format: uuid */
+                supplierId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** @description The supplier's delivery note number, when there is one. */
+                supplierDeliveryNote?: string;
+                note?: components["schemas"]["Note"];
+                lines: components["schemas"]["CreateGoodsReceiptLine"][];
+            };
+            GoodsReceiptLine: {
+                /**
+                 * Format: uuid
+                 * @description Stable line id; a return names it.
+                 */
+                lineRef: string;
+                /** Format: uuid */
+                tenantProductRef: string;
+                /** @description The product name frozen at receipt. */
+                productName: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                unitCost: components["schemas"]["NonNegativeAmount"];
+                /** @description `quantity` × `unitCost`, rounded to the currency's precision. */
+                lineCost: components["schemas"]["NonNegativeAmount"];
+                /** @description What returns to the supplier have taken back from this line so far. */
+                returnedQuantity: string;
+            };
+            GoodsReceipt: {
+                /** Format: uuid */
+                receiptId: string;
+                /** Format: uuid */
+                storeId: string;
+                /** Format: uuid */
+                supplierId: string;
+                supplierName: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /**
+                 * Format: date-time
+                 * @description Server clock of the record.
+                 */
+                recordedAt: string;
+                supplierDeliveryNote?: string | null;
+                note?: string | null;
+                currencyCode: components["schemas"]["CurrencyCode"];
+                lines: components["schemas"]["GoodsReceiptLine"][];
+                totalCost: components["schemas"]["NonNegativeAmount"];
+                billing: components["schemas"]["ReceiptBillingState"];
+                /**
+                 * Format: uuid
+                 * @description The supplier invoice that bills this receipt, once billed.
+                 */
+                invoiceId?: string | null;
+                posting: components["schemas"]["PostingState"];
+            };
+            GoodsReceiptPage: {
+                items: components["schemas"]["GoodsReceipt"][];
+                nextPageToken?: string;
+            };
+            /**
+             * @description From the recorded supplier payments allocated to the invoice.
+             * @enum {string}
+             */
+            InvoicePaymentState: "unpaid" | "partly_paid" | "paid";
+            CreateSupplierInvoiceRequest: components["schemas"]["CreateReceiptsInvoiceRequest"] | components["schemas"]["CreateDirectInvoiceRequest"];
+            /** @description Bills earlier goods receipts of the same supplier, at their received cost. */
+            CreateReceiptsInvoiceRequest: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                basis: "receipts";
+                /** Format: uuid */
+                supplierId: string;
+                /** @description The number printed on the supplier's invoice; unique per supplier. */
+                supplierInvoiceNumber: string;
+                invoiceDate: components["schemas"]["BusinessDate"];
+                /**
+                 * Format: date
+                 * @description Not before `invoiceDate`.
+                 */
+                dueDate: string;
+                /** @description True when the supplier charges VAT on this invoice. */
+                vatApplies: boolean;
+                /** @description The total printed on the supplier's invoice, VAT included. */
+                supplierTotal: components["schemas"]["NonNegativeAmount"];
+                receiptIds: string[];
+                note?: components["schemas"]["Note"];
+            };
+            /** @description Receives and bills in one document, at one store. */
+            CreateDirectInvoiceRequest: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                basis: "direct";
+                /** Format: uuid */
+                supplierId: string;
+                supplierInvoiceNumber: string;
+                invoiceDate: components["schemas"]["BusinessDate"];
+                /** Format: date */
+                dueDate: string;
+                vatApplies: boolean;
+                supplierTotal: components["schemas"]["NonNegativeAmount"];
+                /**
+                 * Format: uuid
+                 * @description The store that receives the goods (in the caller's scope).
+                 */
+                storeId: string;
+                lines: components["schemas"]["CreateGoodsReceiptLine"][];
+                note?: components["schemas"]["Note"];
+            };
+            SupplierInvoiceLine: {
+                /** Format: uuid */
+                lineRef: string;
+                /**
+                 * Format: uuid
+                 * @description The billed receipt, for a `receipts` invoice.
+                 */
+                receiptId?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The billed receipt line, for a `receipts` invoice.
+                 */
+                receiptLineRef?: string | null;
+                /** Format: uuid */
+                tenantProductRef: string;
+                productName: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                unitCost: components["schemas"]["NonNegativeAmount"];
+                lineCost: components["schemas"]["NonNegativeAmount"];
+            };
+            SupplierInvoice: {
+                /** Format: uuid */
+                invoiceId: string;
+                /** @enum {string} */
+                basis: "receipts" | "direct";
+                /** Format: uuid */
+                supplierId: string;
+                supplierName: string;
+                supplierInvoiceNumber: string;
+                invoiceDate: components["schemas"]["BusinessDate"];
+                /** Format: date */
+                dueDate: string;
+                /** Format: date-time */
+                recordedAt: string;
+                /**
+                 * Format: uuid
+                 * @description The receiving store of a `direct` invoice.
+                 */
+                storeId?: string | null;
+                /** @description The billed receipts of a `receipts` invoice (empty for `direct`). */
+                receiptIds?: string[];
+                currencyCode: components["schemas"]["CurrencyCode"];
+                vatApplies: boolean;
+                /** @description Sum of `lineCost`, excluding VAT. */
+                netAmount: components["schemas"]["NonNegativeAmount"];
+                /** @description The Input VAT ERPNext computed, once the invoice is posted; null before. */
+                vatAmount?: string | null;
+                supplierTotal: components["schemas"]["NonNegativeAmount"];
+                lines: components["schemas"]["SupplierInvoiceLine"][];
+                paidAmount: components["schemas"]["NonNegativeAmount"];
+                outstandingAmount: components["schemas"]["NonNegativeAmount"];
+                payment: components["schemas"]["InvoicePaymentState"];
+                note?: string | null;
+                posting: components["schemas"]["PostingState"];
+            };
+            SupplierInvoicePage: {
+                items: components["schemas"]["SupplierInvoice"][];
+                nextPageToken?: string;
+            };
+            PaymentAllocation: {
+                /** Format: uuid */
+                invoiceId: string;
+                amount: components["schemas"]["PositiveAmount"];
+            };
+            CreateSupplierPaymentRequest: {
+                /** Format: uuid */
+                supplierId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /**
+                 * @description `cash` pays from a store's cash (`storeId` required); `bank_transfer` pays from the company's default bank account (no `storeId`).
+                 * @enum {string}
+                 */
+                method: "cash" | "bank_transfer";
+                /**
+                 * Format: uuid
+                 * @description The paying store, required for `cash` and refused for `bank_transfer` (400).
+                 */
+                storeId?: string;
+                amount: components["schemas"]["PositiveAmount"];
+                /** @description A bank transfer or receipt reference. */
+                reference?: string;
+                /** @description The invoices paid, unique; the amounts sum exactly to `amount`. */
+                allocations: components["schemas"]["PaymentAllocation"][];
+                note?: components["schemas"]["Note"];
+            };
+            SupplierPayment: {
+                /** Format: uuid */
+                paymentId: string;
+                /** Format: uuid */
+                supplierId: string;
+                supplierName: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** Format: date-time */
+                recordedAt: string;
+                /** @enum {string} */
+                method: "cash" | "bank_transfer";
+                /** Format: uuid */
+                storeId?: string | null;
+                currencyCode: components["schemas"]["CurrencyCode"];
+                amount: components["schemas"]["PositiveAmount"];
+                reference?: string | null;
+                allocations: components["schemas"]["PaymentAllocation"][];
+                note?: string | null;
+                posting: components["schemas"]["PostingState"];
+            };
+            SupplierPaymentPage: {
+                items: components["schemas"]["SupplierPayment"][];
+                nextPageToken?: string;
+            };
+            CreateSupplierReturnLine: {
+                /**
+                 * Format: uuid
+                 * @description A line of the named receipt; each at most once.
+                 */
+                receiptLineRef: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+            };
+            CreateSupplierReturnRequest: {
+                /**
+                 * Format: uuid
+                 * @description The posted goods receipt of this store the goods came in on.
+                 */
+                receiptId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** @enum {string} */
+                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
+                note?: components["schemas"]["Note"];
+                lines: components["schemas"]["CreateSupplierReturnLine"][];
+            };
+            SupplierReturnLine: {
+                /** Format: uuid */
+                lineRef: string;
+                /** Format: uuid */
+                receiptLineRef: string;
+                /** Format: uuid */
+                tenantProductRef: string;
+                productName: string;
+                quantity: components["schemas"]["PositiveQuantity"];
+                stockingUnit: components["schemas"]["StockingUnit"];
+                /** @description The receipt line's cost; the goods leave at it. */
+                unitCost: components["schemas"]["NonNegativeAmount"];
+                lineCost: components["schemas"]["NonNegativeAmount"];
+            };
+            SupplierReturn: {
+                /** Format: uuid */
+                returnId: string;
+                /** Format: uuid */
+                storeId: string;
+                /** Format: uuid */
+                receiptId: string;
+                /**
+                 * Format: uuid
+                 * @description The supplier invoice the debit note goes against, when the receipt was billed.
+                 */
+                invoiceId?: string | null;
+                /** Format: uuid */
+                supplierId: string;
+                supplierName: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** Format: date-time */
+                recordedAt: string;
+                /** @enum {string} */
+                reason: "damaged" | "expired" | "wrong_item" | "excess" | "recall" | "other";
+                note?: string | null;
+                currencyCode: components["schemas"]["CurrencyCode"];
+                lines: components["schemas"]["SupplierReturnLine"][];
+                totalCost: components["schemas"]["NonNegativeAmount"];
+                posting: components["schemas"]["PostingState"];
+            };
+            SupplierReturnPage: {
+                items: components["schemas"]["SupplierReturn"][];
+                nextPageToken?: string;
+            };
+            /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id; the cause is recorded server-side.
+                     */
+                    request_id?: string;
+                };
+            };
+            /** @description The shared `IdempotencyInterceptor`'s 425 body. */
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+            };
+        };
+        responses: {
+            /** @description validation_error (400): an unknown key (including `tenant_id`), a missing required field, a malformed ref, a quantity or amount that is not an exact decimal, a unit other than the product's stocking unit, `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer` payment or none on a `cash` one, allocations that repeat an invoice or do not sum to `amount`, a return that names a receipt line twice, a `pageSize` outside its bounds or a foreign `pageToken`. Also the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401): a missing or invalid session cookie, or a non-cookie credential without a valid session cookie. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430): a cookie-authenticated write whose `Origin` is missing or not allowed. The only 403 on this surface. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing and identical for: a caller without the operation's role; a `store_manager` outside its store scope; a session platform admin; an unknown supplier, store, receipt, invoice or product ref, or one of another tenant. Decided before any read or write. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409: `idempotency_key_conflict` (the same `Idempotency-Key` with a different body), `supplier_name_taken`, `version_conflict` or `duplicate_supplier_invoice`. Nothing is written. */
+            Conflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). */
+            Unprocessable: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`: a request with the same `Idempotency-Key` is still being processed. Retry after `Retry-After` seconds with the same key and body. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description system_failure (500): unexpected server error; the cause is recorded server-side under `request_id`. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+            IdempotencyKey: string;
+            /** @description The store, authorized server-side against the caller's store scope. */
+            StoreId: string;
+            /** @description The server-issued `Supplier.supplierId`. */
+            SupplierId: string;
+            /** @description The server-issued `GoodsReceipt.receiptId`. */
+            ReceiptId: string;
+            /** @description The server-issued `SupplierInvoice.invoiceId`. */
+            InvoiceId: string;
+            /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+            PageToken: string;
+            /** @description Items per page. */
+            PageSize: number;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200 and 201: the body carries the tenant's purchasing records, so no shared or browser cache keeps them. */
+            CacheControlNoStore: "no-store";
+            /** @description Present and `true` on a same-`Idempotency-Key` replay. Absent on a first-time call. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleListSuppliers: {
+            parameters: {
+                query?: {
+                    /** @description Include suppliers marked inactive. */
+                    includeInactive?: boolean;
+                    /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+                    pageToken?: components["parameters"]["PageToken"];
+                    /** @description Items per page. */
+                    pageSize?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of suppliers. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCreateSupplier: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateSupplierRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of an accepted create (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Supplier"];
+                    };
+                };
+                /** @description Created. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Supplier"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetSupplier: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The server-issued `Supplier.supplierId`. */
+                    supplierId: components["parameters"]["SupplierId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The supplier. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Supplier"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleUpdateSupplier: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The server-issued `Supplier.supplierId`. */
+                    supplierId: components["parameters"]["SupplierId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdateSupplierRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated (or an idempotent replay, with `Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Supplier"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleListGoodsReceipts: {
+            parameters: {
+                query?: {
+                    /** @description Only this supplier's receipts. */
+                    supplierId?: string;
+                    /** @description Only receipts in this billing state. */
+                    billing?: components["schemas"]["ReceiptBillingState"];
+                    /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+                    pageToken?: components["parameters"]["PageToken"];
+                    /** @description Items per page. */
+                    pageSize?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of goods receipts. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoodsReceiptPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCreateGoodsReceipt: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateGoodsReceiptRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of an accepted receipt (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoodsReceipt"];
+                    };
+                };
+                /** @description Recorded. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoodsReceipt"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetGoodsReceipt: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The server-issued `GoodsReceipt.receiptId`. */
+                    receiptId: components["parameters"]["ReceiptId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The goods receipt. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GoodsReceipt"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleListSupplierInvoices: {
+            parameters: {
+                query?: {
+                    /** @description Only this supplier's invoices. */
+                    supplierId?: string;
+                    /** @description Only invoices in this payment state. */
+                    payment?: components["schemas"]["InvoicePaymentState"];
+                    /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+                    pageToken?: components["parameters"]["PageToken"];
+                    /** @description Items per page. */
+                    pageSize?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of supplier invoices. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierInvoicePage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCreateSupplierInvoice: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateSupplierInvoiceRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of an accepted invoice (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierInvoice"];
+                    };
+                };
+                /** @description Recorded. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierInvoice"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetSupplierInvoice: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The server-issued `SupplierInvoice.invoiceId`. */
+                    invoiceId: components["parameters"]["InvoiceId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The supplier invoice. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierInvoice"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleListSupplierPayments: {
+            parameters: {
+                query?: {
+                    /** @description Only this supplier's payments. */
+                    supplierId?: string;
+                    /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+                    pageToken?: components["parameters"]["PageToken"];
+                    /** @description Items per page. */
+                    pageSize?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of supplier payments. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierPaymentPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCreateSupplierPayment: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateSupplierPaymentRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of an accepted payment (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierPayment"];
+                    };
+                };
+                /** @description Recorded. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierPayment"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleListSupplierReturns: {
+            parameters: {
+                query?: {
+                    /** @description The opaque `nextPageToken` of the previous page. Omit for the first page. A token from another list or other filters is 400. */
+                    pageToken?: components["parameters"]["PageToken"];
+                    /** @description Items per page. */
+                    pageSize?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of returns to suppliers. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierReturnPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleCreateSupplierReturn: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description The store, authorized server-side against the caller's store scope. */
+                    storeId: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateSupplierReturnRequest"];
+                };
+            };
+            responses: {
+                /** @description Idempotent replay of an accepted return (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierReturn"];
+                    };
+                };
+                /** @description Recorded. */
+                201: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierReturn"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+    type WithRequired<T, K extends keyof T> = T & {
+        [P in K]-?: T[P];
+    };
+}
+
+export namespace TenantVatSettingSchema {
+    export interface paths {
+        "/api/v1/tenants/{tenant_id}/vat-setting": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * Read the tenant's VAT registration switch and its apply status.
+             * @description The tenant's current value (the latest revision, or the default `false`), the latest revision (actor, time, reason), the concurrency token for the next publish, and the apply status of the latest revision on the ERP site. Roles `owner` / `tenant_admin`.
+             */
+            get: operations["consoleGetTenantVatSetting"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/tenants/{tenant_id}/vat-setting/revisions": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * List the VAT setting's revisions (newest first).
+             * @description Every revision, newest first by (`createdAt`, `revisionId`), keyset paginated. Roles `owner` / `tenant_admin`.
+             */
+            get: operations["consoleListTenantVatSettingRevisions"];
+            put?: never;
+            /**
+             * Turn the VAT registration switch on or off (owner only).
+             * @description Appends a revision with the given value and `reason`, and carries it to the ERP site. Role `owner` only.
+             *
+             *     Order of checks, each stopping the call: (1) session, `Origin`, tenant and role (`401` / `403 origin_rejected` / `404` for a role outside `owner` and `tenant_admin`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`; `accountantConfirmed` must be `true`); (5) under a lock on the tenant's setting, `expectedRevisionId` (`409 vat_setting_changed_concurrently`), then the value (`422 vat_setting_unchanged`); (6) in one transaction: write the revision, and its `tenant_vat_setting.changed` audit row; answer `201` with the updated read, whose `apply.status` is `pending` (or `not_provisioned`). When the tenant has a provisioned site, the provisioning feed then creates its `tenant.vat.apply` request (which supersedes an open one) before its next pull, once the VAT apply is switched on (`provisioning-feed.yaml`, "VAT switch").
+             */
+            post: operations["consolePublishTenantVatSetting"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description Why the switch changed, 1 to 200 characters. No PII. Required on every publish. */
+            Reason: string;
+            /**
+             * @description The latest revision's state on the ERP site (see the info description).
+             * @enum {string}
+             */
+            VatApplyStatus: "not_provisioned" | "pending" | "applied" | "failed";
+            /** @description Backend-Core's view of the latest revision on the ERP site. With no revision yet, the site holds the default (`false`): `applied` once the site exists, else `not_provisioned`. */
+            VatApply: {
+                status: components["schemas"]["VatApplyStatus"];
+                /**
+                 * Format: date-time
+                 * @description When the site confirmed the latest revision; `null` unless `status` is `applied`. Sales posted to ERPNext after this time follow the value.
+                 */
+                appliedAt: string | null;
+                /**
+                 * @description The step outcome class that ended the request; `null` unless `status` is `failed`.
+                 * @enum {string|null}
+                 */
+                failureCode: "failed_transient" | "permanently_rejected" | "conflict" | "capacity" | "compatibility" | "dependency" | null;
+            };
+            /** @description One immutable revision. */
+            TenantVatSettingRevision: {
+                /** Format: uuid */
+                revisionId: string;
+                vatRegistered: boolean;
+                reason: components["schemas"]["Reason"];
+                /**
+                 * Format: date-time
+                 * @description The server time at publish.
+                 */
+                createdAt: string;
+                /**
+                 * Format: uuid
+                 * @description The owner who published it.
+                 */
+                createdByUserId: string;
+            };
+            TenantVatSetting: {
+                /** Format: uuid */
+                tenantId: string;
+                /** @description The value in force in Retail Tower (the latest revision, or `false`). */
+                vatRegistered: boolean;
+                /**
+                 * Format: uuid
+                 * @description The concurrency token for the next publish; `null` when the tenant has no revision.
+                 */
+                latestRevisionId: string | null;
+                /** @description The latest revision, or `null` when the tenant never changed the switch. */
+                latestRevision: components["schemas"]["TenantVatSettingRevision"] | null;
+                apply: components["schemas"]["VatApply"];
+            };
+            /** @description A keyset page of revisions, newest first. */
+            TenantVatSettingRevisionPage: {
+                items: components["schemas"]["TenantVatSettingRevision"][];
+                /** @description Opaque cursor for the next page; `null` on the last page. */
+                nextCursor: string | null;
+            };
+            /** @description A new value. The tenant comes from the path and the session, never the body. */
+            PublishTenantVatSettingRequest: {
+                /**
+                 * Format: uuid
+                 * @description The read's `latestRevisionId` (`null` when the tenant has no revision yet).
+                 */
+                expectedRevisionId: string | null;
+                vatRegistered: boolean;
+                reason: components["schemas"]["Reason"];
+                /**
+                 * @description The owner confirms that the tenant's accountant reviewed the change (the Console's accountant warning). Anything but `true` is 400 `validation_error`.
+                 * @constant
+                 */
+                accountantConfirmed: true;
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing. */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                };
+            };
+            /** @description The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope). */
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+                retryAfterSec: number;
+            };
+        };
+        responses: {
+            /** @description 400 `validation_error`: a malformed path id, an unknown or malformed query parameter, or a cursor the server cannot decode. Checked before any database read. */
+            ReadValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400: `validation_error` (a malformed path id or body, an unknown key, `accountantConfirmed` not `true`), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            WriteValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401 `unauthorized`: no human dashboard session. A bearer-only request (`dashboard_api` included) is refused. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403, `error.code` one of: `origin_rejected` (RT-430: a missing or disallowed `Origin`); `owner_required` (the caller is a `tenant_admin`; only an `owner` may change the switch). Nothing is written. */
+            WriteForbidden: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 404 `not_found`, non-disclosing: identical for another tenant and a role outside the operation's list. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409, `error.code` one of: `vat_setting_changed_concurrently` (`expectedRevisionId` is not the latest revision; reload and retry); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+            Conflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 422 `vat_setting_unchanged`: the value is already in force. Nothing is written. */
+            Unprocessable: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`: the first request with this `Idempotency-Key` is still being processed. Retry after `Retry-After` seconds with the same key and body. Nothing is written by this request. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. Honour `Retry-After`; never auto-retry a mutation. A 429 is not a 401. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+            TenantId: string;
+            /** @description Opaque keyset cursor from a prior page's `nextCursor`; omit it for the first page. A value the server did not issue is 400 `validation_error`. */
+            Cursor: string;
+            /** @description Maximum revisions per page. The server MAY return fewer. */
+            PageSize: number;
+            /** @description REQUIRED on every publish: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`201`). Absent on a first-time publish. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleGetTenantVatSetting: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The tenant's VAT setting. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantVatSetting"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleListTenantVatSettingRevisions: {
+            parameters: {
+                query?: {
+                    /** @description Opaque keyset cursor from a prior page's `nextCursor`; omit it for the first page. A value the server did not issue is 400 `validation_error`. */
+                    cursor?: components["parameters"]["Cursor"];
+                    /** @description Maximum revisions per page. The server MAY return fewer. */
+                    page_size?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of revisions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantVatSettingRevisionPage"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consolePublishTenantVatSetting: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED on every publish: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PublishTenantVatSettingRequest"];
+                };
+            };
+            responses: {
+                /** @description Published. A same-key retry replays this `201` with `Idempotent-Replayed: true`. */
+                201: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantVatSetting"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["WriteForbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+export namespace BooksCutoverSchema {
+    export interface paths {
+        "/api/v1/tenants/{tenant_id}/books-cutover": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * Read the tenant's books cutover status.
+             * @description The cutover status, the latest batch (its concurrency token), each store's opening stock status and the number of sales captured before the cutover date. Roles `owner` / `tenant_admin`.
+             */
+            get: operations["consoleGetBooksCutover"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/tenants/{tenant_id}/books-cutover/batches": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Submit the opening balance batch (owner only).
+             * @description Records the batch and queues its ERP posting: one `opening_stock` work item per store part, then one `opening_ledger` work item. Role `owner` only.
+             *
+             *     Order of checks, each stopping the call: (1) session, `Origin`, deployment switch, tenant and role (`401` / `403 origin_rejected` / `404`); (2) a `tenant_admin` (`403 owner_required`); (3) the `Idempotency-Key` (a same-key retry replays the stored response with `Idempotent-Replayed: true`); (4) the body (`400 validation_error`); (5) under a lock on the tenant's cutover, `expectedBatchId` (`409 books_cutover_changed_concurrently`) and a batch already submitted, posting or posted (`409 books_cutover_already_posted`; one live batch per tenant, RT-1703 review); (6) the parties, the Connector, the mappings and the balance (`400` / `422`); (7) in one transaction: write the batch, its work items and its audit row; answer `201` with the updated read, status `submitted`. A batch that ended `failed` before any document posted may be replaced by a new batch naming it in `expectedBatchId`, once none of its stock parts is still waiting for the Connector.
+             */
+            post: operations["consoleSubmitBooksCutoverBatch"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description Strictly positive exact-decimal amount as a string (`numeric(19,4)`). Never a float. */
+            PositiveDecimal: string;
+            /** @description Non-negative exact-decimal amount as a string (`numeric(19,4)`). Never a float. */
+            NonNegativeDecimal: string;
+            /** @description Strictly positive quantity as a decimal string. */
+            Quantity: string;
+            /**
+             * @description `not_started` no batch; `submitted` recorded, nothing posted yet; `posting` at least one document posted; `posted` every document posted and Temporary Opening is zero; `failed` a work item ended permanently rejected (see `failureCode`).
+             * @enum {string}
+             */
+            BooksCutoverStatus: "not_started" | "submitted" | "posting" | "posted" | "failed";
+            /** @enum {string} */
+            StoreOpeningStatus: "waiting" | "posting" | "posted" | "failed";
+            StoreOpening: {
+                /** Format: uuid */
+                storeId: string;
+                status: components["schemas"]["StoreOpeningStatus"];
+                /** @description Sales from the cutover date whose ERP posting waits for this store's opening stock. */
+                heldSalesCount: number;
+                /** @description The Connector refusal code; `null` unless `status` is `failed`. */
+                failureCode: string | null;
+            };
+            BooksCutover: {
+                /** Format: uuid */
+                tenantId: string;
+                status: components["schemas"]["BooksCutoverStatus"];
+                /**
+                 * Format: date
+                 * @description The latest batch's cutover date; `null` when `not_started`.
+                 */
+                cutoverDate: string | null;
+                /**
+                 * Format: uuid
+                 * @description The concurrency token for the next submit; `null` when `not_started`.
+                 */
+                latestBatchId: string | null;
+                /** Format: date-time */
+                submittedAt: string | null;
+                /** Format: uuid */
+                submittedByUserId: string | null;
+                /** @description The ledger refusal code (for example `temporary_opening_not_zero`, `unmapped_account`, `control_account_in_journal`); `null` unless `status` is `failed`. */
+                failureCode: string | null;
+                /** @description Sales captured before `cutoverDate`; never posted to ERPNext. */
+                preCutoverSalesCount: number;
+                stores: components["schemas"]["StoreOpening"][];
+            };
+            OpeningStockLineInput: {
+                /** Format: uuid */
+                productId: string;
+                quantity: components["schemas"]["Quantity"];
+                /** @description RT-1702: the stocking unit counted, as on a goods receipt line; the Connector maps it to the Item's stock UOM and refuses a mismatch. */
+                unit: string;
+                unitCost: components["schemas"]["NonNegativeDecimal"];
+                /** @description Must be `true` when `unitCost` is zero (a free or written-off item), else `false`. */
+                zeroCostConfirmed: boolean;
+            };
+            StoreOpeningStockInput: {
+                /** Format: uuid */
+                storeId: string;
+                /** @description One line per product counted at the cutover. Backend-Core splits a store into parts of 500 lines. */
+                lines: components["schemas"]["OpeningStockLineInput"][];
+            };
+            OpeningInvoiceInput: {
+                /**
+                 * Format: uuid
+                 * @description A Retail Tower customer (receivables) or supplier (payables) of the tenant.
+                 */
+                partyId: string;
+                legacyInvoiceNumber: string;
+                /**
+                 * Format: date
+                 * @description The original invoice date, on or before `cutoverDate`.
+                 */
+                postingDate: string;
+                /** Format: date */
+                dueDate: string;
+                outstandingAmount: components["schemas"]["PositiveDecimal"];
+            };
+            /** @description Exactly one of `debit` and `credit` is above zero; the other is written `"0"`. */
+            OpeningJournalLineInput: {
+                /** @description ERPNext Account name in the tenant's chart; not a receivable, payable or stock account. */
+                accountRef: string;
+                /** @description A decimal string; the `oneOf` below fixes its shape (a PositiveDecimal or `"0"`). Declared here as a plain string so request generators do not have to intersect two decimal patterns (RT-1702). */
+                debit: string;
+                /** @description A decimal string; the `oneOf` below fixes its shape (a PositiveDecimal or `"0"`). */
+                credit: string;
+            } & ({
+                debit?: components["schemas"]["PositiveDecimal"];
+                /** @constant */
+                credit?: "0";
+            } | {
+                /** @constant */
+                debit?: "0";
+                credit?: components["schemas"]["PositiveDecimal"];
+            });
+            /** @description The accountant who signed the opening balance sheet, and the SHA-256 of the signed file. */
+            AccountantSignOffInput: {
+                name: string;
+                /** Format: date */
+                signedOn: string;
+                fileSha256: string;
+            };
+            /** @description The tenant comes from the path and the session, never the body. */
+            SubmitBooksCutoverBatchRequest: {
+                /**
+                 * Format: uuid
+                 * @description The read's `latestBatchId` (`null` when `not_started`).
+                 */
+                expectedBatchId: string | null;
+                /**
+                 * Format: date
+                 * @description The first day of the books in ERPNext; today or earlier.
+                 */
+                cutoverDate: string;
+                /** @description The Company currency (ISO-4217). */
+                currencyCode: string;
+                stock: components["schemas"]["StoreOpeningStockInput"][];
+                receivables: components["schemas"]["OpeningInvoiceInput"][];
+                payables: components["schemas"]["OpeningInvoiceInput"][];
+                journalLines: components["schemas"]["OpeningJournalLineInput"][];
+                accountant: components["schemas"]["AccountantSignOffInput"];
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing. */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                };
+            };
+            /** @description The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope). */
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+                retryAfterSec: number;
+            };
+        };
+        responses: {
+            /** @description 400 `validation_error`: a malformed path id or an unknown query parameter. Checked before any database read. */
+            ReadValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a duplicate store or product, a journal line with both or neither of `debit` and `credit`, a zero `unitCost` without `zeroCostConfirmed`, a `cutoverDate` in the future, an invoice `postingDate` after `cutoverDate`, a `partyId` that is not a customer (receivables) or supplier (payables) of the tenant, a batch with nothing in it), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            WriteValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401 `unauthorized`: no human dashboard session. A bearer-only request (`dashboard_api` included) is refused. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403, `error.code` one of: `origin_rejected` (RT-430: a missing or disallowed `Origin`); `owner_required` (the caller is a `tenant_admin`; only an `owner` may submit opening balances). Nothing is written. */
+            WriteForbidden: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 404 `not_found`, non-disclosing: identical for another tenant and a role outside the operation's list. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409, `error.code` one of: `books_cutover_changed_concurrently` (`expectedBatchId` is not the latest batch; reload and retry); `books_cutover_already_posted` (a batch of this tenant is submitted, posting or posted; corrections are an adjusting Journal Entry in ERPNext, not a new batch); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+            Conflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 422, `error.code` one of: `opening_batch_unbalanced` (the stock value, plus receivables, minus payables, plus the journal debits minus credits, is not zero); `opening_product_unmapped` (a product has no ERPNext Item yet); `opening_store_unmapped` (a store has no ERPNext warehouse yet); `opening_connector_not_ready` (RT-1702: the tenant's latest Connector heartbeat does not list both `opening_stock` and `opening_ledger`, so nothing could post). The body names no amount. Nothing is written. */
+            Unprocessable: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`: the first request with this `Idempotency-Key` is still being processed. Retry after `Retry-After` seconds with the same key and body. Nothing is written by this request. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. Honour `Retry-After`; never auto-retry a mutation. A 429 is not a 401. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+            TenantId: string;
+            /** @description REQUIRED on every publish: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`201`). Absent on a first-time publish. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleGetBooksCutover: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The tenant's books cutover. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BooksCutover"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleSubmitBooksCutoverBatch: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED on every publish: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SubmitBooksCutoverBatchRequest"];
+                };
+            };
+            responses: {
+                /** @description Submitted. A same-key retry replays this `201` with `Idempotent-Replayed: true`. */
+                201: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BooksCutover"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["WriteForbidden"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations;

@@ -1,4 +1,4 @@
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 /**
  * RT-560 — ERP connection & sync status (spec 016 Phase A, read-only), for
  * owner / tenant_admin. Four panels over Backend-Core only: the connector
@@ -92,7 +92,7 @@ function ErpStatusContent({ scope }: Readonly<{ scope: ErpScope }>): React.JSX.E
   const lastRead = pageLastRead([connections.asOf, summary.asOf, backlog.asOf, runs.asOf]);
 
   return (
-    <div className="surface erp-surface erp-surface--v4">
+    <div className="surface erp-surface erp-surface--v4 pl-scope pl-ops">
       <ListHeaderBand
         group={t("erp.nav.section")}
         title={t("erp.title")}
@@ -144,10 +144,10 @@ export function ErpStatus(): React.JSX.Element {
   const t = useT();
   const scope = useErpScope();
   const signOut = useSignOut();
-  if (!canReadErpStatus(scope.role)) return <NoAccess onSignOut={signOut} />;
+  if (!canReadErpStatus(scope.role)) return <ScopedNoAccess onSignOut={signOut} />;
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("erp.scopePrompt")}</p>
       </div>
     );

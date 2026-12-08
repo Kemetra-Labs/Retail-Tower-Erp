@@ -262,3 +262,63 @@ export async function mockOverview(page: Page): Promise<void> {
     r.fulfill(json({ items: ids(5), next_cursor: null })),
   );
 }
+
+// --- Products list (RT-1707; console-catalog.yaml `ConsoleCatalogProductSummary`) ---
+
+const CATALOG_CATEGORY = "0190f000-0000-7000-8000-0000000007c1";
+const CATALOG_NAMES = [
+  "ماء معدني ١٫٥ لتر",
+  "شاي فضفاض",
+  "Mineral water 1.5L",
+  "زيت عباد الشمس",
+  "Orange juice 1L",
+];
+
+/** One synthetic product, with the active store's resolved view (the context carries a store). */
+function catalogProduct(i: number) {
+  const name = CATALOG_NAMES[(i - 1) % CATALOG_NAMES.length] ?? `Item ${i}`;
+  return {
+    productId: `0190f000-0000-7000-8000-00000000${String(i).padStart(4, "0")}`,
+    name,
+    status: i === 3 ? "inactive" : "active",
+    categoryId: CATALOG_CATEGORY,
+    categoryName: "المشروبات",
+    brandId: null,
+    brandName: null,
+    primarySku: `SKU-${String(8000 + i).padStart(5, "0")}`,
+    primaryBarcode: `62212345${String(10000 + i)}`,
+    defaultPrice: { amount: `${10 + i}.5000`, currencyCode: "EGP" },
+    taxCategory: "standard",
+    trackingMode: "none",
+    updatedAt: "2026-10-07T10:30:00Z",
+    storeView: {
+      storeId: STORE,
+      effectivePrice: { amount: `${12 + i}.0000`, currencyCode: "EGP" },
+      effectiveActive: i !== 4,
+      effectiveTaxCategory: "standard",
+      hasOverride: i % 2 === 0,
+    },
+  };
+}
+
+/** The list and its category filter, answering the two reads the Products page makes. */
+export async function mockProducts(page: Page, count = 5): Promise<void> {
+  await mockRealisticApi(page);
+  await page.route("**/api/v1/catalog/categories", (r) =>
+    r.fulfill(
+      json({
+        items: [
+          {
+            categoryId: CATALOG_CATEGORY,
+            name: "المشروبات",
+            description: null,
+            updatedAt: "2026-10-01T08:00:00Z",
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route("**/api/v1/catalog/products?**", (r) =>
+    r.fulfill(json({ items: rows(count, catalogProduct), nextCursor: null })),
+  );
+}

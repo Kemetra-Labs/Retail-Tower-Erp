@@ -16,7 +16,7 @@ import {
   refreshBlockReason,
   snapshotStatusLabel,
   storeInitials,
-} from "@/stock-discrepancies/stockDiscrepancyLogic";
+} from "@/stock-core/stockDiscrepancyLogic";
 import { describe, expect, test } from "vitest";
 
 /**

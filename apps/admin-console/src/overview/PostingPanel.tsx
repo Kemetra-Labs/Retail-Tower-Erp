@@ -1,3 +1,5 @@
+import { type PostingSplit, glanceDay, postingSplit, shareOf } from "@/attention/glanceLogic";
+import type { PanelState } from "@/attention/usePanelQuery";
 /**
  * RT-993 the part-to-whole chart (DESIGN.md §12.4, D-V7): today's received
  * sales by ERPNext posting state. The board draws sales by category; no
@@ -21,8 +23,6 @@ import type { SalesSummary } from "@/lib/sales-summary-queries";
 import { metricDefinition } from "@/metrics/metricRegistry";
 import { useId } from "react";
 import { PanelError, PanelSkeleton, Unavailable } from "./PanelParts";
-import { type PostingSplit, glanceDay, postingSplit, shareOf } from "./glanceLogic";
-import type { PanelState } from "./usePanelQuery";
 
 type Part = Exclude<keyof PostingSplit, "received">;
 

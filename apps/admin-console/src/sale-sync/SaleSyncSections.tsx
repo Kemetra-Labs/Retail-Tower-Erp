@@ -17,8 +17,8 @@ import type {
   DeadLetterDetail,
   SaleSyncStatus,
 } from "@/lib/sale-sync-ops-queries";
+import { useSaleScope } from "@/sales-core/useSales";
 import { Field, Section } from "@/sales/SaleDetailSections";
-import { useSaleScope } from "@/sales/useSales";
 import { RepairControl, RepairOutcomeBanner } from "./RepairControl";
 import { Machine, ReadError, StaleError, SyncStatusBadge } from "./parts";
 import {

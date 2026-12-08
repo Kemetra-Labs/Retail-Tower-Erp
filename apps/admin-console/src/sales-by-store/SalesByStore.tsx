@@ -21,20 +21,7 @@ import { GatedButton } from "@/components/GatedButton";
 import { type BandFacts, ListHeaderBand } from "@/components/ListHeaderBand";
 import { DateTime, type MessageKey, Money, formatNumber, useT } from "@/i18n";
 import type { SalesByStore as Report } from "@/lib/sales-by-store-queries";
-import { Zones } from "@/sales-daily/DailyCells";
-import { DailyRangeForm } from "@/sales-daily/DailyRangeForm";
-import { Notice, Unavailable } from "@/sales/SalePager";
-import { BusinessDateRange } from "@/sales/SaleParts";
-import { canReadSales } from "@/sales/saleLogic";
-import { useSaleScope } from "@/sales/useSales";
-import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
-import { StoreControls } from "./StoreControls";
-import { StoreFigures } from "./StoreFigures";
-import { StoreMatrix } from "./StoreMatrix";
-import { StorePanel } from "./StorePanel";
-import { StoreRanking } from "./StoreRanking";
+import { canReadSales } from "@/sales-core/saleLogic";
 import {
   type ReportModel,
   type ReportParams,
@@ -47,8 +34,21 @@ import {
   rangeProblem,
   reportModel,
   selectedRow,
-} from "./storeLogic";
-import { type SalesByStoreState, useSalesByStore } from "./useSalesByStore";
+} from "@/sales-core/storeLogic";
+import { useSaleScope } from "@/sales-core/useSales";
+import { type SalesByStoreState, useSalesByStore } from "@/sales-core/useSalesByStore";
+import { Zones } from "@/sales-daily/DailyCells";
+import { DailyRangeForm } from "@/sales-daily/DailyRangeForm";
+import { Notice, Unavailable } from "@/sales/SalePager";
+import { BusinessDateRange } from "@/sales/SaleParts";
+import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { StoreControls } from "./StoreControls";
+import { StoreFigures } from "./StoreFigures";
+import { StoreMatrix } from "./StoreMatrix";
+import { StorePanel } from "./StorePanel";
+import { StoreRanking } from "./StoreRanking";
 import "@/components/list-state.css";
 import "../shell/surface.css";
 import "./sales-by-store.css";
@@ -219,7 +219,7 @@ function Shell({
 }: Readonly<{ facts?: BandFacts; children: React.ReactNode }>): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface surface--v4 sbs-surface">
+    <div className="surface surface--v4 sbs-surface pl-scope pl-ops">
       <div className="sbs-crumbs">
         <Link to="/reports" className="surface__back">
           <BackArrow /> {t("salesDaily.back.reports")}
@@ -256,7 +256,7 @@ export function SalesByStore(): React.JSX.Element {
 
   if (!scope.tenantId) {
     return (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("sales.list.scopePrompt")}</p>
       </div>
     );

@@ -11,8 +11,8 @@
 import { DetailPanel, PanelBody } from "@/components/DetailPanel";
 import { Money, formatMoney, formatNumber, useT } from "@/i18n";
 import type { SalesByStore } from "@/lib/sales-by-store-queries";
+import { type StoreRow, barWidth } from "@/sales-core/storeLogic";
 import { DeltaPill, SharePercent, StatusMark } from "./StoreCells";
-import { type StoreRow, barWidth } from "./storeLogic";
 
 interface RowProps {
   row: StoreRow;

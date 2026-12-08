@@ -42,7 +42,7 @@ function headers(t: T): { key: string; header: string }[] {
 /** No C2 row for this instance (or no readable C2): nothing is known about it. */
 function Unknown(): React.JSX.Element {
   const t = useT();
-  return <span className="muted">{t("erp.conn.unknown")}</span>;
+  return <span className="muted erp-unknown">{t("erp.conn.unknown")}</span>;
 }
 
 function LastSeen({ health }: Readonly<{ health?: ConnectorHealthView }>): React.JSX.Element {

@@ -4,10 +4,11 @@
  */
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
+import { SystemDetailNoAccess } from "@/components/SystemDetailNoAccess";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
-import type { ScopeKey, StockDiscrepancyError } from "./useStockDiscrepancies";
+import type { ScopeKey, StockDiscrepancyError } from "@/stock-core/useStockDiscrepancies";
 
 export interface DiscrepancyScope {
   scope: ScopeKey;
@@ -39,8 +40,17 @@ export function useDiscrepancyScope(): DiscrepancyScope {
 export function TenantScopePrompt(): React.JSX.Element {
   const t = useT();
   return (
-    <div className="surface">
+    <div className="surface pl-scope pl-ops">
       <p className="content__sub">{t("stock.tenantPrompt")}</p>
+    </div>
+  );
+}
+
+/** The D10b no-access state inside the scoped Premium Living pair (RT-1708). */
+export function ScopedSystemNoAccess(): React.JSX.Element {
+  return (
+    <div className="pl-scope pl-ops">
+      <SystemDetailNoAccess />
     </div>
   );
 }

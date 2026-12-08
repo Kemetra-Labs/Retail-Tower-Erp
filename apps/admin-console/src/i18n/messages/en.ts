@@ -9,6 +9,7 @@ import { aiPlan } from "./en/aiPlan";
 import { alerts } from "./en/alerts";
 import { audit } from "./en/audit";
 import { auth } from "./en/auth";
+import { booksCutover } from "./en/booksCutover";
 import { branding } from "./en/branding";
 import { brands } from "./en/brands";
 import { cashPolicy } from "./en/cashPolicy";
@@ -31,6 +32,7 @@ import { posPilot } from "./en/posPilot";
 import { postingHealth } from "./en/postingHealth";
 import { postingRepair } from "./en/postingRepair";
 import { productRecon } from "./en/productRecon";
+import { purchasing } from "./en/purchasing";
 import { redistribution } from "./en/redistribution";
 import { saleQuarantine } from "./en/saleQuarantine";
 import { saleSync } from "./en/saleSync";
@@ -47,6 +49,7 @@ import { tenants } from "./en/tenants";
 import { trackedSelling } from "./en/trackedSelling";
 import { tracking } from "./en/tracking";
 import { transfers } from "./en/transfers";
+import { vatSetting } from "./en/vatSetting";
 import { vouchers } from "./en/vouchers";
 import type { MessagesOf } from "./types";
 
@@ -78,6 +81,7 @@ export const EN_MODULES = {
   inventory,
   counts,
   transfers,
+  purchasing,
   redistribution,
   aiPlan,
   aiManagerSales,
@@ -91,6 +95,8 @@ export const EN_MODULES = {
   search,
   tracking,
   trackedSelling,
+  vatSetting,
+  booksCutover,
   vouchers,
   brands,
   offers,
@@ -125,6 +131,7 @@ export const en: MessagesOf<typeof ar> = {
   ...inventory,
   ...counts,
   ...transfers,
+  ...purchasing,
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
@@ -138,6 +145,8 @@ export const en: MessagesOf<typeof ar> = {
   ...search,
   ...tracking,
   ...trackedSelling,
+  ...vatSetting,
+  ...booksCutover,
   ...vouchers,
   ...brands,
   ...offers,

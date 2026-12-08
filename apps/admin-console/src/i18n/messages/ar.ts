@@ -10,6 +10,7 @@ import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
 import { audit } from "./ar/audit";
 import { auth } from "./ar/auth";
+import { booksCutover } from "./ar/booksCutover";
 import { branding } from "./ar/branding";
 import { brands } from "./ar/brands";
 import { cashPolicy } from "./ar/cashPolicy";
@@ -32,6 +33,7 @@ import { posPilot } from "./ar/posPilot";
 import { postingHealth } from "./ar/postingHealth";
 import { postingRepair } from "./ar/postingRepair";
 import { productRecon } from "./ar/productRecon";
+import { purchasing } from "./ar/purchasing";
 import { redistribution } from "./ar/redistribution";
 import { saleQuarantine } from "./ar/saleQuarantine";
 import { saleSync } from "./ar/saleSync";
@@ -48,6 +50,7 @@ import { tenants } from "./ar/tenants";
 import { trackedSelling } from "./ar/trackedSelling";
 import { tracking } from "./ar/tracking";
 import { transfers } from "./ar/transfers";
+import { vatSetting } from "./ar/vatSetting";
 import { vouchers } from "./ar/vouchers";
 
 export const AR_MODULES = {
@@ -78,6 +81,7 @@ export const AR_MODULES = {
   inventory,
   counts,
   transfers,
+  purchasing,
   redistribution,
   aiPlan,
   aiManagerSales,
@@ -91,6 +95,8 @@ export const AR_MODULES = {
   search,
   tracking,
   trackedSelling,
+  vatSetting,
+  booksCutover,
   vouchers,
   brands,
   offers,
@@ -125,6 +131,7 @@ export const ar = {
   ...inventory,
   ...counts,
   ...transfers,
+  ...purchasing,
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
@@ -138,6 +145,8 @@ export const ar = {
   ...search,
   ...tracking,
   ...trackedSelling,
+  ...vatSetting,
+  ...booksCutover,
   ...vouchers,
   ...brands,
   ...offers,

@@ -1,6 +1,3 @@
-import { type MessageKey, translate } from "@/i18n";
-import { LOCALES } from "@/i18n/locale";
-import { ar } from "@/i18n/messages/ar";
 import {
   ATTENTION_DAYS,
   canOpenAudit,
@@ -8,7 +5,10 @@ import {
   pageCount,
   shiftAttention,
   todayInZone,
-} from "@/overview/overviewLogic";
+} from "@/attention/overviewLogic";
+import { type MessageKey, translate } from "@/i18n";
+import { LOCALES } from "@/i18n/locale";
+import { ar } from "@/i18n/messages/ar";
 import { filtersFromSearch } from "@/shift-closes/shiftCloseFilters";
 import { describe, expect, test } from "vitest";
 
@@ -117,9 +117,14 @@ describe("canOpenAudit (P-5 deferred, OD-009-3)", () => {
 
 describe("link names (the Overview sits beside the nav)", () => {
   const keys = Object.keys(ar) as MessageKey[];
+  // The group headings (`section`, and RT-1708's seven `area` names) are not links, so a link name
+  // containing one cannot make a nav link ambiguous.
   const navLabels = keys.filter(
     (k) =>
-      k.startsWith("shell.nav.") && k !== "shell.nav.label" && !k.startsWith("shell.nav.section."),
+      k.startsWith("shell.nav.") &&
+      k !== "shell.nav.label" &&
+      !k.startsWith("shell.nav.section.") &&
+      !k.startsWith("shell.nav.area."),
   );
   const links = keys.filter((k) => /^overview\.[a-z]+\.(open|openAll)$/.test(k));
 

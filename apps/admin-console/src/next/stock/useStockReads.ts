@@ -1,0 +1,55 @@
+import { asLowStock, canReadLowStock } from "@/attention/lowStockLogic";
+import { type OverviewSession, roleGate, storeQuery } from "@/attention/useOverviewPanels";
+import {
+  type ApiResult,
+  OVERVIEW_KEY,
+  type PanelState,
+  overviewKey,
+  readResult,
+  usePanelQuery,
+} from "@/attention/usePanelQuery";
+import { getCountSessionsSetting } from "@/lib/count-session-queries";
+import { type LowStockList, consoleListLowStock } from "@/lib/low-stock-queries";
+import { useScopedFreshness } from "../useScopedFreshness";
+import { type CountsAudience, type CountsSetting, parseCountsSetting } from "./logic";
+
+/** The top-N the Low stock view asks for: the contract's maximum, no paging. */
+const LOW_STOCK_VIEW_LIMIT = 50;
+
+export function useLowStockList(session: OverviewSession): PanelState<LowStockList> {
+  return usePanelQuery({
+    key: overviewKey("stock-low", session),
+    gate: roleGate(canReadLowStock(session.role)),
+    read: async () =>
+      readResult(
+        (await consoleListLowStock({
+          limit: LOW_STOCK_VIEW_LIMIT,
+          ...storeQuery(session),
+        })) as ApiResult,
+        asLowStock,
+      ),
+  });
+}
+
+export function useCountsSetting(
+  session: OverviewSession,
+  audience: CountsAudience,
+): PanelState<CountsSetting> {
+  return usePanelQuery({
+    key: [...overviewKey("stock-counts", session), audience],
+    gate: roleGate(audience !== "none"),
+    read: async () =>
+      readResult((await getCountSessionsSetting()) as ApiResult, (d) =>
+        parseCountsSetting(d, audience),
+      ),
+  });
+}
+
+/** The reads this page owns: its own panel reads and the Differences reads. */
+export const isFetchingStock = (key: readonly unknown[]): boolean =>
+  key[0] === "stock-discrepancies" ||
+  (key[0] === OVERVIEW_KEY[0] && typeof key[1] === "string" && key[1].startsWith("stock-"));
+
+/** The Stock page's "Updated" time and whether any of its reads is in flight (useScopedFreshness). */
+export const useStockFreshness = (): { readAt: number | null; fetching: boolean } =>
+  useScopedFreshness(isFetchingStock);

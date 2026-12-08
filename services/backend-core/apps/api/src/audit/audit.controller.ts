@@ -15,6 +15,11 @@
  *                        resolved active tenant; insufficient role is a
  *                        403, NOT a 404. Platform admins bypass via
  *                        `RolesGuard.isPlatformAdmin`.
+ *   AuditStoreAccessGuard — RT-1720: a non-platform-admin caller also needs
+ *                        ALL-store membership access (`storeAccess.kind ===
+ *                        'all'`); a store-limited `tenant_admin` gets the
+ *                        same 403. The list narrows by tenant only, so this
+ *                        is what keeps other stores' rows out of reach.
  *
  * Why no `@Auditable` on this handler
  * -----------------------------------
@@ -49,6 +54,7 @@ import { TenantContextGuard } from "../context/tenant-context.guard";
 import type { TenantContextRequest } from "../context/types";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 
+import { AuditStoreAccessGuard } from "./audit-store-access.guard";
 import { AuditService } from "./audit.service";
 import {
   AuditQuerySchema,
@@ -58,7 +64,7 @@ import type { ListAuditEventsResponse } from "./audit.dto";
 import { ConsoleRateLimit } from "../console-rate-limit/console-rate-limit.decorator";
 
 @Controller("api/v1/audit")
-@UseGuards(DashboardAuthGuard, TenantContextGuard, RolesGuard)
+@UseGuards(DashboardAuthGuard, TenantContextGuard, RolesGuard, AuditStoreAccessGuard)
 export class AuditController {
   constructor(
     @Inject(AuditService)

@@ -1,0 +1,170 @@
+/* RT-1729 Sales workspace: workspace-local styles, every class prefixed d-sales-. Shared classes come from
+   the foundation and from vnext.css (figure band, D6). */
+[data-ui="vnext"] .d-sales-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  gap: var(--d-6);
+  align-items: start;
+}
+/* D3: the Ask card hides itself when the slot renders nothing, and the grid falls back to one column. */
+[data-ui="vnext"] .d-sales-ask:empty {
+  display: none;
+}
+[data-ui="vnext"] .d-sales-grid:has(> .d-sales-ask:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-ui="vnext"] .d-sales-ask {
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-sales-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: var(--d-6);
+  align-items: start;
+}
+[data-ui="vnext"] .d-sales-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-sales-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  gap: var(--d-2);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-sales-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--d-3);
+  padding: var(--d-4);
+}
+[data-ui="vnext"] .d-sales-sel,
+[data-ui="vnext"] .d-sales-num {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 140px;
+}
+[data-ui="vnext"] .d-sales-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+  margin-block-start: var(--d-3);
+}
+[data-ui="vnext"] .d-sales-sum {
+  display: grid;
+  gap: var(--d-4);
+  padding: var(--d-5);
+}
+[data-ui="vnext"] .d-sales-cav {
+  margin: 0;
+}
+[data-ui="vnext"] .d-sales-chart {
+  display: flex;
+  align-items: end;
+  gap: var(--d-2);
+  block-size: 120px;
+  padding: var(--d-4) var(--d-5);
+}
+[data-ui="vnext"] .d-sales-chart > div {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  block-size: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--d-t-xs);
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-sales-chart i {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2px;
+  background: var(--d-chart);
+  border-radius: 3px 3px 0 0;
+}
+[data-ui="vnext"] .d-sales-chart i.now {
+  background: var(--d-chart-2);
+}
+[data-ui="vnext"] .d-sales-track {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 80px;
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--d-track);
+  overflow: hidden;
+}
+[data-ui="vnext"] .d-sales-track i {
+  display: block;
+  block-size: 100%;
+  background: var(--d-chart);
+  border-radius: 4px;
+}
+[data-ui="vnext"] .d-sales-delta {
+  display: inline-flex;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-sales-delta--down {
+  color: var(--d-crit-ink, var(--d-ink));
+}
+[data-ui="vnext"] .d-sales-pst {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-sales-refused {
+  padding: var(--d-5);
+}
+[data-ui="vnext"] .d-sales-reclink {
+  color: inherit;
+  text-decoration: none;
+}
+[data-ui="vnext"] .d-sales-reclink:hover {
+  text-decoration: underline;
+}
+[data-ui="vnext"] .d-sales-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-3);
+  flex-wrap: wrap;
+}
+[data-ui="vnext"] .d-sales-total {
+  margin: var(--d-3) 0 0;
+  text-align: end;
+}
+[data-ui="vnext"] .d-sales-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  margin-block-start: var(--d-4);
+}
+[data-ui="vnext"] .d-sales-fail {
+  display: grid;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-sales-panel {
+  min-inline-size: 0;
+}
+@media (max-width: 1100px) {
+  [data-ui="vnext"] .d-sales-grid,
+  [data-ui="vnext"] .d-sales-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A table wider than its box scrolls inside its own wrap, never the page; the wrap also contains the
+   screen-reader-only labels so they cannot widen the page. */
+[data-ui="vnext"] .d-sales-tablewrap {
+  position: relative;
+  overflow-x: auto;
+}
+[data-ui="vnext"] .d-sales-leader {
+  min-inline-size: 0;
+}

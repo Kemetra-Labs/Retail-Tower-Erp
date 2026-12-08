@@ -15,9 +15,9 @@ import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
  */
 import type { MessageKey } from "@/i18n";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
-import { canReadSales } from "@/sales/saleLogic";
+import { canReadSales } from "@/sales-core/saleLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
-import { canReadStockDiscrepancies } from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 
 export type ReportKind = "available" | "review" | "proposed";
 

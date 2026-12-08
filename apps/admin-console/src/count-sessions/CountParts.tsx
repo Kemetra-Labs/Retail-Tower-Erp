@@ -3,7 +3,7 @@
  * refusal reads by its machine code, never by the server's words), the state
  * badge and the operator and product labels. Machine data is LTR-isolated.
  */
-import { NoAccess } from "@/auth/NoAccess";
+import { ScopedNoAccess } from "@/auth/NoAccess";
 import { Banner } from "@/components/Banner";
 import { type MessageKey, useT } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
@@ -13,8 +13,8 @@ import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries
 import { usePeopleNames } from "@/people/usePeopleNames";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useSignOut } from "@/shell/useSignOut";
+import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
 import { Link } from "react-router";
-import { subjectKey, subjectLinkOf } from "./activationDetails";
 import {
   type CountOutcome,
   boundaryKey,
@@ -176,17 +176,18 @@ export function CountGate({
   const scope = useInventoryScope();
   const signOut = useSignOut();
   let body: React.ReactNode;
-  if (!canReadInventory(scope.role)) body = <NoAccess onSignOut={signOut} />;
-  else if (!scope.tenantId) {
+  if (!canReadInventory(scope.role)) {
+    body = <ScopedNoAccess onSignOut={signOut} />;
+  } else if (!scope.tenantId) {
     body = (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <p className="content__sub">{t("counts.scopePrompt")}</p>
       </div>
     );
   } else if (valid) body = children(scope);
   else {
     body = (
-      <div className="surface">
+      <div className="surface pl-scope pl-ops">
         <ScopeMismatchBanner storeId={storeId} />
         <ReadError
           error={{ kind: "not-found" }}

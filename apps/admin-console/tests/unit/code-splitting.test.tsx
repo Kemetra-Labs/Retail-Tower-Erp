@@ -28,7 +28,18 @@ describe("route-level code splitting (RT-962)", () => {
     expect(routeFiles.length).toBeGreaterThan(10);
     const offenders = routeFiles.flatMap((file) =>
       valueImports(readSource(file))
-        .filter((spec) => spec !== "react-router" && spec !== "@/shell/lazyPage")
+        // RT-1708 phase 5: PlOpsPage is the few-line layout route (a div and an Outlet), not a screen.
+        .filter(
+          (spec) =>
+            spec !== "react-router" &&
+            spec !== "@/shell/lazyPage" &&
+            spec !== "@/shell/PlOpsPage" &&
+            // RT-1726: the landing gate wrapping Overview and Alerts is a few-line redirect component
+            // (it renders its child or a <Navigate>), not a screen; the screens stay lazy.
+            spec !== "@/shell/HomeRoute" &&
+            // RT-1717: the /next subtree's route error element; the entry already ships it.
+            spec !== "@/observability/ShellRouteErrorFallback",
+        )
         .map((spec) => `${file}: ${spec}`),
     );
     expect(offenders).toEqual([]);

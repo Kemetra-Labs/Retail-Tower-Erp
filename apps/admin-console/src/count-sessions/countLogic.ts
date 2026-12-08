@@ -23,7 +23,7 @@ import type {
   InventoryStatus,
 } from "@/lib/count-session-queries";
 import { errorCodeOf, errorRequestIdOf } from "@/lib/write-outcome";
-import { unmetOf } from "./activationDetails";
+import { unmetOf } from "@/stock-core/activationDetails";
 
 function keyOf(map: Record<string, MessageKey>, code: string, fallback: MessageKey): MessageKey {
   return Object.hasOwn(map, code) ? map[code] : fallback;

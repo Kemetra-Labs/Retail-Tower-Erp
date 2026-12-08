@@ -18,13 +18,16 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import ClassVar
 
 from retail_tower_erpnext_connector.connector import credential_slots
+from retail_tower_erpnext_connector.provisioner import vat
 from retail_tower_erpnext_connector.provisioner.errors import ErrorClass, ProvisioningError
 from retail_tower_erpnext_connector.provisioner.feed_client import Response
 from retail_tower_erpnext_connector.provisioner.gateway import SiteUnreadable
 
 ROTATE = "credential.rotate"
+VAT_APPLY = "tenant.vat.apply"
 ADOPTED_SITE = "lab.localhost"
 REGISTRATION = "3d2c7f60-91a4-4c0b-9f3e-6f1c2a8b4e55"
 LEASE_HEADER = "Provisioning-Lease-Id"
@@ -92,6 +95,11 @@ class FakeRequestState:
 	@property
 	def rotate(self) -> bool:
 		return self.wire["kind"] == ROTATE
+
+	@property
+	def leased(self) -> bool:
+		"""The kinds with a ``leaseId`` and no ``succeeded`` outcome (rotate, RT-1694 ``tenant.vat.apply``)."""
+		return self.wire["kind"] in (ROTATE, VAT_APPLY)
 
 
 def make_wire(**over) -> dict:
@@ -208,7 +216,7 @@ class FakeFeed:
 		state = self.requests.get(rid)
 		if state is None:
 			return _err(404, "not_found")
-		if state.rotate:
+		if state.leased:
 			return self._rotate_request(state, path, json or {}, headers)
 		if path.endswith("/steps"):
 			return self._ack(state, json or {}, headers)
@@ -327,8 +335,27 @@ class FakeFeed:
 		s.max_attempt = body["attempt"]
 		s.lease_expires = self.clock() + timedelta(seconds=LEASE_S)
 		s.steps.append((step, body["outcome"]))
+		if s.wire["kind"] == VAT_APPLY and step == "verified" and body["outcome"] == "done":
+			# RT-1694: Backend-Core records ``succeeded`` on this acknowledgement.
+			s.terminal = s.status = "succeeded"
+			s.final_lease_id = s.lease_id
 		self.plan.hit(f"feed.ack:{step}", "after")
 		return Response(200, {}, self._ack_result(s, step))
+
+	def add_vat_apply(self, **over) -> FakeRequestState:
+		"""A ``tenant.vat.apply`` request: the adopted site's binding in ``erpnextSiteRef``, no stores."""
+		wire = make_wire(
+			kind=VAT_APPLY,
+			erpnextSiteRef=ADOPTED_SITE,
+			stores=[],
+			vatRegistered=True,
+			vatRevisionId="01900000-0000-7000-8000-000000000002",
+		)
+		wire.pop("legalName")
+		wire.update(over)
+		state = FakeRequestState(wire=wire)
+		self.requests[wire["provisioningRequestId"]] = state
+		return state
 
 	@staticmethod
 	def _ack_result(s: FakeRequestState, step: str) -> dict:
@@ -529,21 +556,29 @@ class FakeGateway:
 			return self._stage(s, args, secret)
 		if op == "confirm_credential":
 			return self._confirm(s)
+		if op == "ensure_vat":
+			return self._ensure_vat(s, args)
 		self._apply_op(s, op, args, secret)
 		return {"ok": True}
 
+	# Operations whose only effect is one flag on the site.
+	_FLAG_OPS: ClassVar[dict[str, str]] = {
+		"reset_admin_password": "admin_reset",
+		"enable_scheduler": "scheduler",
+		"ensure_finance_reader": "finance_reader",
+		"ensure_opening_writer": "opening_writer",
+	}
+
 	@staticmethod
 	def _apply_op(s: dict, op: str, args: dict, secret: str | None) -> None:
-		if op == "reset_admin_password":
-			s["admin_reset"] = True
+		if op in FakeGateway._FLAG_OPS:
+			s[FakeGateway._FLAG_OPS[op]] = True
 		elif op == "setup_wizard":
 			s.update(
 				setup_complete=True, companies=[args["company_name"]], default_company=args["company_name"]
 			)
 		elif op == "apply_template":
 			s["template"] = {"id": args["template_id"], "version": args["template_version"]}
-		elif op == "enable_scheduler":
-			s["scheduler"] = True
 		elif op == "bootstrap_stores":
 			assert args.get("cash_mode_of_payment") == "Cash"
 			s["tenders"] = ["cash"]
@@ -553,8 +588,6 @@ class FakeGateway:
 					"warehouse": f"{st['displayName']} - RT",
 					"customer": "Retail Walk-in",
 				}
-		elif op == "ensure_finance_reader":
-			s["finance_reader"] = True
 		elif op == "bind_credential":
 			if not secret:
 				raise RuntimeError("bind without secret")
@@ -646,11 +679,38 @@ class FakeGateway:
 				{
 					"finance_reader_pending": []
 					if s.get("finance_reader")
-					else ["ensure_role:RT Finance Reader"]
+					else ["ensure_role:RT Finance Reader"],
+					# RT-1703: what the opening write identity lacks
+					"opening_writer_pending": []
+					if s.get("opening_writer")
+					else ["ensure_role:RT Opening Writer"],
 				}
 				if len(s["companies"]) == 1
 				else {}
 			),
+			**({"vat": self._vat_block(s)} if len(s["companies"]) == 1 else {}),
+		}
+
+	@staticmethod
+	def _ensure_vat(s: dict, args: dict) -> dict:
+		"""RT-1694: the structure, then the fenced switch, with ``vat.py``'s real ordering rule."""
+		s["vat_structure"] = True
+		revision = args["revision_id"]
+		if vat.comes_after(revision, s.get("vat_recorded")):
+			s["vat_on"] = args["registered"]
+			s["vat_recorded"] = vat.Recorded(revision, args["registered"])
+		return {"ok": True}
+
+	@staticmethod
+	def _vat_block(s: dict) -> dict:
+		recorded = s.get("vat_recorded")
+		return {
+			"version": vat.VERSION,
+			"pending": [] if s.get("vat_structure") else ["create_account:Output VAT 14%"],
+			"registered": bool(s.get("vat_on")),
+			"recorded": None
+			if recorded is None
+			else {"revisionId": recorded.revision_id, "registered": recorded.registered},
 		}
 
 	def count_sites(self) -> int:

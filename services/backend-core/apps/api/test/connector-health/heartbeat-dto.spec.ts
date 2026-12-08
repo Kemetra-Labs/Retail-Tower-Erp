@@ -75,6 +75,20 @@ describe("HeartbeatReportSchema count activation evidence (RT-1427)", () => {
     expect(parsed.acceptedWorkItemKinds).toEqual(expect.arrayContaining(purchase));
   });
 
+  it("accepts the two opening kinds (RT-1703)", () => {
+    const opening = ["opening_stock", "opening_ledger"];
+    const parsed = HeartbeatReportSchema.parse({ acceptedWorkItemKinds: ["sale_post", ...opening] });
+    expect(parsed.acceptedWorkItemKinds).toEqual(expect.arrayContaining(opening));
+  });
+
+  it("still rejects an opening-like kind that is not in the contract", () => {
+    for (const kind of ["opening", "opening_balance", "opening_invoice", "opening_stock "]) {
+      expect(HeartbeatReportSchema.safeParse({ acceptedWorkItemKinds: [kind] }).success).toBe(
+        false,
+      );
+    }
+  });
+
   it("still rejects a purchase-like kind that is not in the contract", () => {
     for (const kind of ["purchase", "supplier_invoice", "goods_receipt", "purchase_receipt "]) {
       expect(HeartbeatReportSchema.safeParse({ acceptedWorkItemKinds: [kind] }).success).toBe(

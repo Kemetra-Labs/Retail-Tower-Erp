@@ -10,11 +10,12 @@ import { ErpnextPostingModule } from "../../../src/catalog/erpnext-posting/erpne
 import { ConnectorModule } from "../../../src/connector/connector.module";
 import { ErpProvisioningModule } from "../../../src/erp-provisioning/erp-provisioning.module";
 import { TenantAccessEntitlementModule } from "../../../src/tenant-access-entitlement/tenant-access-entitlement.module";
+import { TenantVatSourceModule } from "../../../src/tenant-vat-setting/tenant-vat-source.module";
 import { TENANT_A } from "../../catalog/__support__/isolation-harness";
 
 process.env["DEPLOYMENT_ENVIRONMENT"] = "dev";
 
-@Module({ imports: [ErpProvisioningModule, TenantAccessEntitlementModule, ConnectorModule, ErpnextPostingModule] })
+@Module({ imports: [ErpProvisioningModule, TenantAccessEntitlementModule, ConnectorModule, ErpnextPostingModule, TenantVatSourceModule] })
 export class ProvisioningTestModule {}
 
 export const SYSTEM_ACTOR = "00000000-0000-7000-8000-000000001357";

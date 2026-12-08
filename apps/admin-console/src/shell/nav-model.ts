@@ -1,3 +1,4 @@
+import { canReadBooksCutover } from "@/books-cutover/booksCutoverLogic";
 import { canReadBrands } from "@/brands/brandLogic";
 import { canImportCatalog } from "@/catalog-import/catalogImportLogic";
 import { canReadCatalog } from "@/catalog/catalogLogic";
@@ -10,13 +11,14 @@ import { canReadInventory } from "@/inventory/inventoryLogic";
 import { canReadOffers } from "@/offers/offerLogic";
 import { canReadPayers } from "@/payers/payerAccess";
 import { canUseProductReconciliation } from "@/product-reconciliation/productReconLogic";
+import { canUseStorePurchasing } from "@/purchasing/purchasingLogic";
 import { canReadRedistribution } from "@/redistribution/redistributionLogic";
 import { canOpenAnyReport } from "@/reports/reportsLogic";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
-import { canReadSales } from "@/sales/saleLogic";
+import { canReadSales } from "@/sales-core/saleLogic";
 import { canOpenSettings } from "@/settings/settingsLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
-import { canReadStockDiscrepancies } from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 import { showTrackingNav } from "@/tracking/trackingLogic";
 import { canReadUnknownItems } from "@/unknown-items/unknownItemAccess";
 import { canReadVouchers } from "@/vouchers/voucherLogic";
@@ -32,8 +34,8 @@ import { canReadVouchers } from "@/vouchers/voucherLogic";
  * RT-270 (UX-09): a destination is listed only once it is built. Role-gated
  * entries mirror the API's roles (RT-178, RT-18, RT-560, RT-371, RT-421,
  * RT-587, RT-724, RT-726, RT-727, RT-728, RT-765); the nav is not an
- * authorization decision. The groups follow the owner-approved canvas: daily
- * operations without a heading, then Integration, then Management.
+ * authorization decision. RT-1708 phase 1: the groups are the seven areas of
+ * DESIGN.md §13.5 (see `TENANT_NAV`).
  */
 
 /** Nav glyphs all sit on the md (20) grid (RT-263 doc 25 §2 rule 7). */
@@ -62,6 +64,12 @@ export interface NavSignals {
   readonly trackedSellingOn?: boolean;
   /** RT-1468: a platform admin gets the way back to the platform directory. */
   readonly platformAdmin?: boolean;
+  /**
+   * RT-1726 (RT-1725 C2): the membership's store access (`storeAccessOf`). The audit log admits a
+   * tenant admin only with all-store access (RT-1720), so a store-limited one is not shown a link
+   * that always ends in 403. Undefined (unknown) keeps the entry, as before this signal existed.
+   */
+  readonly storeAccess?: "all" | "specific";
 }
 
 type Gate = (role: string | null | undefined, signals: NavSignals) => boolean;
@@ -84,18 +92,40 @@ interface GatedGroup {
   readonly entries: readonly GatedEntry[];
 }
 
+/**
+ * RT-1708 phase 1: the seven areas of DESIGN.md §13.5, in the order the owner approved
+ * (الرئيسية، المبيعات، الأصناف، المخزون، التقارير، المحاسبة، الإعدادات). A destination sits
+ * where the normative route-mapping table of §13.5 places it; the entries inside an area keep
+ * their old relative order. Only the grouping and the headings are new: every gate, route,
+ * label and navigator-only flag is the one `main` already had (no authorisation change).
+ *
+ * Held back on purpose (the §13.5 table marks their placement INVENTED, so the owner decides):
+ * tenants (top-bar organisation switch), payer accounts, vouchers and offers (Sales tab). They
+ * stay together in the old Management group, after the seven areas, until that decision is
+ * recorded. Alerts and Search stay in the Home area: §13.5 puts them in the top bar (a bell with
+ * a visible count and the search field), which needs an alert-count read this slice does not add.
+ * The area landing pages and tabs of §13.5 are not built here (they need routes and screens of
+ * later phases); the old URLs are unchanged, so no redirect or «انتقلت هذه الصفحة» notice is
+ * needed yet.
+ */
 const TENANT_NAV: readonly GatedGroup[] = [
   {
-    // RT-1291 (RT-1289 F1): the former unheaded first group, split in two. Entries
-    // keep their old relative order; only the grouping and the headings are new.
-    id: "daily",
-    heading: "shell.nav.section.daily",
+    // الرئيسية (§13.5 area 1). Alerts and Search wait for the top bar (see above).
+    id: "home",
+    heading: "shell.nav.area.home",
     entries: [
       { label: "shell.nav.overview", to: "/", icon: "dashboard", end: true, canRead: always },
       // The attention ledger on its own page (RT-559's panels, no new read).
       { label: "alerts.nav.label", to: "/alerts", icon: "bell", canRead: always },
       // Global data search: products, sales by receipt, operators.
       { label: "search.nav.label", to: "/search", icon: "search", canRead: always },
+    ],
+  },
+  {
+    // المبيعات (area 2).
+    id: "sales",
+    heading: "shell.nav.area.sales",
+    entries: [
       // RT-587 (spec 012 FR-012, OD-556-3): sales search and sale detail.
       { label: "sales.nav.label", to: "/sales", icon: "sale", canRead: canReadSales },
       {
@@ -104,9 +134,6 @@ const TENANT_NAV: readonly GatedGroup[] = [
         icon: "cash",
         canRead: canReadShiftCloses,
       },
-      // RT-1020: the reports index (the daily report, the review screens and
-      // the proposed reports). Listed only for a role that can open one.
-      { label: "reports.nav.label", to: "/reports", icon: "audit", canRead: canOpenAnyReport },
       // RT-821 / RT-1020 / RT-1054: the daily and by-store reports live under
       // /reports, so the sidebar omits them; navigator-only so Ctrl K finds
       // them by name. Same sales gate as /sales.
@@ -124,29 +151,12 @@ const TENANT_NAV: readonly GatedGroup[] = [
         canRead: canReadSales,
         navigatorOnly: true,
       },
-      // RT-371: the device registry, for the roles the RT-365 API lets read it.
-      { label: "devices.nav.label", to: "/devices", icon: "terminal", canRead: canReadDevices },
-      // RT-372: pairing codes and the POS download live on the device list,
-      // so the sidebar omits them; navigator-only so Ctrl K finds them.
-      {
-        label: "devices.list.pairingCodes",
-        to: "/devices/pairing-codes",
-        icon: "terminal",
-        canRead: canReadDevices,
-        navigatorOnly: true,
-      },
-      {
-        label: "devices.download.title",
-        to: "/devices/download-pos",
-        icon: "terminal",
-        canRead: canReadDevices,
-        navigatorOnly: true,
-      },
     ],
   },
   {
-    id: "stock",
-    heading: "shell.nav.section.stock",
+    // الأصناف (area 3).
+    id: "items",
+    heading: "shell.nav.area.items",
     entries: [
       // RT-765 (RT-752 AC 2): the catalog items; their child routes keep it selected.
       {
@@ -172,12 +182,30 @@ const TENANT_NAV: readonly GatedGroup[] = [
       },
       // RT-1338: the flat brands that classify the items (and that offers can target).
       { label: "brands.nav.label", to: "/catalog/brands", icon: "product", canRead: canReadBrands },
+    ],
+  },
+  {
+    // المخزون (area 4).
+    id: "stock",
+    heading: "shell.nav.area.stock",
+    entries: [
       // RT-728: the read-only movement ledger, locations and on-hand.
       {
         label: "inventory.nav.label",
         to: "/inventory",
         icon: "inventory",
         canRead: canReadInventory,
+      },
+      // RT-1693: suppliers, goods received, supplier invoices, payments and returns, one section
+      // with local tabs. Owner / tenant_admin see all five; a store_manager sees suppliers,
+      // receipts and returns (the contract's roles). Purchase posting is not live for any tenant
+      // yet, so the sidebar omits it; navigator-only so Ctrl K finds it.
+      {
+        label: "purchasing.nav.label",
+        to: "/purchasing",
+        icon: "inventory",
+        canRead: canUseStorePurchasing,
+        navigatorOnly: true,
       },
       // RT-1601: redistribution proposals ship dark (shadow / live allowlists, RT-1600), so the
       // sidebar omits them; navigator-only so Ctrl K finds them. Owner / tenant_admin only.
@@ -207,11 +235,20 @@ const TENANT_NAV: readonly GatedGroup[] = [
     ],
   },
   {
-    // RT-557 OD-2 (RT-560): ERP connection, its repair queue (RT-726) and product
-    // reconciliation (RT-727) share one Integration heading; the audit log joins
-    // them on the canvas.
-    id: "integration",
-    heading: "erp.nav.section",
+    // التقارير (area 5). RT-1020: the reports index (the daily report, the review screens and
+    // the proposed reports). Listed only for a role that can open one.
+    id: "reports",
+    heading: "shell.nav.area.reports",
+    entries: [
+      { label: "reports.nav.label", to: "/reports", icon: "audit", canRead: canOpenAnyReport },
+    ],
+  },
+  {
+    // المحاسبة (area 6). RT-557 OD-2 (RT-560): ERP connection, its repair queue (RT-726) and
+    // product reconciliation (RT-727). The audit log moved to Settings (§13.5). /posting-health
+    // has no nav entry on main and is not added (§13.5 marks it needs verification).
+    id: "accounting",
+    heading: "shell.nav.area.accounting",
     entries: [
       {
         label: "erp.nav.label",
@@ -238,15 +275,66 @@ const TENANT_NAV: readonly GatedGroup[] = [
         icon: "product",
         canRead: canUseProductReconciliation,
       },
-      { label: "shell.nav.audit", to: "/audit", icon: "audit", canRead: canSeeSystemDetail },
     ],
   },
   {
-    id: "management",
-    heading: "shell.nav.section.management",
+    // الإعدادات (area 7). Stores and Operators are `always` on main, so a role that cannot open
+    // Settings still has them here (route matrix finding 5); no gate changes.
+    id: "settings",
+    heading: "shell.nav.area.settings",
     entries: [
       { label: "shell.nav.stores", to: "/stores", icon: "store", canRead: always },
       { label: "shell.nav.operators", to: "/operators", icon: "people", canRead: always },
+      // RT-371: the device registry, for the roles the RT-365 API lets read it (D10a: a store
+      // manager keeps till management).
+      { label: "devices.nav.label", to: "/devices", icon: "terminal", canRead: canReadDevices },
+      // RT-372: pairing codes and the POS download live on the device list,
+      // so the sidebar omits them; navigator-only so Ctrl K finds them.
+      {
+        label: "devices.list.pairingCodes",
+        to: "/devices/pairing-codes",
+        icon: "terminal",
+        canRead: canReadDevices,
+        navigatorOnly: true,
+      },
+      {
+        label: "devices.download.title",
+        to: "/devices/download-pos",
+        icon: "terminal",
+        canRead: canReadDevices,
+        navigatorOnly: true,
+      },
+      {
+        label: "shell.nav.audit",
+        to: "/audit",
+        icon: "audit",
+        // RT-1720: Backend-Core answers 403 to a store-limited tenant admin; narrowing only.
+        canRead: (role, signals) => canSeeSystemDetail(role) && signals.storeAccess !== "specific",
+      },
+      // RT-1704: the books cutover (opening balances) is served for lab and synthetic tenants only
+      // (RT-1702 allowlist), so the sidebar omits it; navigator-only so Ctrl K finds it. Owner /
+      // tenant_admin only.
+      {
+        label: "booksCutover.nav.label",
+        to: "/books-cutover",
+        icon: "audit",
+        canRead: canReadBooksCutover,
+        navigatorOnly: true,
+      },
+      // RF-7 (spec 016): the Settings destination gathers the tenant sections
+      // (branding, cash policy, AI plan, tracked selling). Owner /
+      // tenant_admin only. The building glyph is shared with Tenants until a
+      // dedicated settings glyph is vendored (no Fluent `settings` path lives
+      // in the repo yet); the sidebar already reuses glyphs this way.
+      { label: "settings.nav.label", to: "/settings", icon: "tenant", canRead: canOpenSettings },
+    ],
+  },
+  {
+    // Held back (see the note above): the destinations whose §13.5 placement is INVENTED. Same
+    // entries, order, gates and heading as the Management group on main.
+    id: "management",
+    heading: "shell.nav.section.management",
+    entries: [
       { label: "shell.nav.tenants", to: "/tenants", icon: "tenant", canRead: always },
       // RT-421: the 017 payer accounts, owner / tenant_admin only.
       { label: "payers.nav.label", to: "/payer-accounts", icon: "cash", canRead: canReadPayers },
@@ -254,12 +342,6 @@ const TENANT_NAV: readonly GatedGroup[] = [
       { label: "vouchers.nav.label", to: "/vouchers", icon: "cash", canRead: canReadVouchers },
       // RT-1338: automatic offers (RT-286): owner / tenant_admin manage, store_manager reads and pauses.
       { label: "offers.nav.label", to: "/offers", icon: "cash", canRead: canReadOffers },
-      // RF-7 (spec 016): the Settings destination gathers the tenant sections
-      // (branding, cash policy, AI plan, tracked selling). Owner /
-      // tenant_admin only. The building glyph is shared with Tenants until a
-      // dedicated settings glyph is vendored (no Fluent `settings` path lives
-      // in the repo yet); the sidebar already reuses glyphs this way.
-      { label: "settings.nav.label", to: "/settings", icon: "tenant", canRead: canOpenSettings },
     ],
   },
 ];

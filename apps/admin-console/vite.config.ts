@@ -1,10 +1,45 @@
 import { URL, fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { type Plugin, defineConfig } from "vite";
+
+/**
+ * RT-1718: a preview-off build ships no VNext bytes. The compile-time switch in
+ * `src/shell/nextRoutes.tsx` already makes the VNext routes dead code, but Rollup still resolves
+ * (and loads the CSS and font files of) every `import()` it finds, even in a dead branch, so the
+ * VNext fonts would still land in `dist/`. This swaps the two VNext entry points, as imported by
+ * that one module, for a stub, so the VNext module graph is never built. The switch is read from
+ * the resolved config (`config.env`), the very value Vite substitutes for `import.meta.env`
+ * (process env, then the `.env*` files of `envDir`), so the plugin and `nextRoutes.tsx` cannot
+ * disagree. It applies only to `vite build`: the dev server and vitest keep the real modules. The
+ * stub throws if it is ever rendered, so a mismatch fails loudly instead of as a null component.
+ */
+function vnextPreviewGate(): Plugin {
+  const STUB = "\0vnext-preview-off";
+  let off = true;
+  return {
+    name: "rt-vnext-preview-gate",
+    apply: "build",
+    enforce: "pre",
+    configResolved(config) {
+      off = config.env.VITE_VNEXT_PREVIEW !== "on";
+    },
+    resolveId(source, importer) {
+      if (!off) return null;
+      if (!importer || !/[\\/]shell[\\/]nextRoutes\.tsx$/.test(importer)) return null;
+      // The alias plugin has already turned "@/..." into an absolute path by the time this runs.
+      return /[\\/]src[\\/](shell[\\/]NextArea|next)$/.test(source) ? STUB : null;
+    },
+    load(id) {
+      return id === STUB
+        ? 'const stub = () => { throw new Error("VNext is stubbed out of a preview-off build"); }; export const NextArea = stub, WorkspacePage = stub, FoundationGallery = stub;'
+        : null;
+    },
+  };
+}
 
 // D-1: React 19 + Vite 6, SPA mode (no SSR adapter).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), vnextPreviewGate()],
   // RT-633: Sentry `release` / `version` = the release SHA12. Only the commit
   // id is baked in; the tunnel and env arrive at runtime (src/observability/).
   define: {

@@ -7,8 +7,8 @@
  */
 import { type MessageKey, Money, formatNumber, useT } from "@/i18n";
 import type { MetricId, SalesKpis } from "@/metrics/metricRegistry";
+import type { DayState } from "@/sales-core/dailyLogic";
 import { BusinessDate } from "@/sales/SaleParts";
-import type { DayState } from "./dailyLogic";
 
 export type MoneyMetric = "receivedSales" | "voids" | "returns" | "legacyRefunds";
 export const MONEY_METRICS: readonly MoneyMetric[] = [

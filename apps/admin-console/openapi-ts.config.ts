@@ -586,6 +586,29 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "RedistributionProposals",
     path: "services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml",
   },
+  // Purchasing (RT-1690 contract, RT-1691 runtime #1003/#1004; RT-1693): suppliers, goods
+  // receipts, supplier invoices, supplier payments and returns to supplier, wrapped in
+  // src/lib/purchasing-queries.ts for the pages in src/purchasing/. Consume-only; no YAML authored
+  // here. NEW SOURCE at the repin to the RT-1691 merge commit (19d064d1b, #1005).
+  {
+    name: "Purchasing",
+    path: "services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml",
+  },
+  // Tenant VAT switch (RT-1694): the owner's "VAT registered" setting, its revisions and its apply
+  // status, wrapped in src/lib/vat-setting-queries.ts for src/vat-setting/. Consume-only; no YAML
+  // authored here. NEW SOURCE at the repin to the RT-1694 activation merge commit (4fd1a7f85, #1013).
+  {
+    name: "TenantVatSetting",
+    path: "services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml",
+  },
+  // Books cutover (RT-1704): the owner's opening balance batch (cutover date, opening stock with cost,
+  // the accountant's opening Trial Balance, AR and AP) and its status per store, wrapped in
+  // src/lib/books-cutover-queries.ts for src/books-cutover/. Consume-only; no YAML authored here.
+  // NEW SOURCE at the repin to the RT-1702 runtime merge commit (0cf50f254, #1019).
+  {
+    name: "BooksCutover",
+    path: "services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */

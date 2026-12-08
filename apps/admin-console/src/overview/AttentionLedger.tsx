@@ -1,3 +1,14 @@
+import type { PageCount } from "@/attention/overviewLogic";
+import {
+  type OverviewSession,
+  type StockPanel,
+  useForceClosedPanel,
+  useReadinessPanel,
+  useShiftPanel,
+  useStockPanel,
+  useUnknownItemsPanel,
+} from "@/attention/useOverviewPanels";
+import type { PanelState } from "@/attention/usePanelQuery";
 /**
  * RT-559 attention ledger (spec 009 P-1…P-4, §7 "Precision Ledger"). One row
  * per domain with work waiting in the current scope: label, count or state,
@@ -14,24 +25,9 @@
 import { loadFailureDetail } from "@/components/loadFailureCopy";
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type { StoreNegativeOnHandSummary } from "@/lib/stock-discrepancy-queries";
-import {
-  asOfTime,
-  negativeCountLabel,
-  statusView,
-} from "@/stock-discrepancies/stockDiscrepancyLogic";
+import { asOfTime, negativeCountLabel, statusView } from "@/stock-core/stockDiscrepancyLogic";
 import { useId } from "react";
 import { Link } from "react-router";
-import type { PageCount } from "./overviewLogic";
-import {
-  type OverviewSession,
-  type StockPanel,
-  useForceClosedPanel,
-  useReadinessPanel,
-  useShiftPanel,
-  useStockPanel,
-  useUnknownItemsPanel,
-} from "./useOverviewPanels";
-import type { PanelState } from "./usePanelQuery";
 
 interface RowLink {
   to: string;

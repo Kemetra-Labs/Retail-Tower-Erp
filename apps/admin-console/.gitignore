@@ -3,6 +3,8 @@ node_modules/
 
 # Build output
 dist/
+dist-e2e/
+dist-landing-e2e/
 
 # Test artifacts
 coverage/

@@ -482,7 +482,7 @@ Never force-push unless the owner explicitly instructs it.
 
 ### Sync with main and batch fixes before a PR push (RT-948 option 1a)
 
-Since RT-1173 the CI plan selects jobs from what the PR adds (`git merge-base(base, head)..head`), so a branch behind `main` is no longer charged for `main`'s newer commits. Before that, a two-dot diff charged it (RT-921 c14837: about 500 extra Backend-Core runner-minutes across 20 branches), which is why step 1 used to require a sync on every push. Trade-off: jobs are selected from the PR's own paths, so the merge ref is not re-tested for jobs that only `main`'s newer changes would select. Each of those `main` changes was tested on its own PR, and the first run that selects every job is the merged commit's `push` to `main` (`FULL_EVENTS` in `pgraph/evaluate.py`).
+Since RT-1173 the CI plan selects jobs from what the PR adds (`git merge-base(base, head)..head`), so a branch behind `main` is no longer charged for `main`'s newer commits. Before that, a two-dot diff charged it (RT-921 c14837: about 500 extra Backend-Core runner-minutes across 20 branches), which is why step 1 used to require a sync on every push. Trade-off: jobs are selected from the PR's own paths, so the merge ref is not re-tested for jobs that only `main`'s newer changes would select. Each of those `main` changes was tested on its own PR. Since RT-1471 (2026-11-21) a `push` to `main` also selects only its first-parent diff, so the first run that tests the whole of `main` is the nightly scheduled full run (`FULL_EVENTS` = `schedule`, `workflow_dispatch` in `pgraph/evaluate.py`).
 
 For every push to a PR that targets `main` (the first push and each corrective push), when that push is otherwise authorized:
 
@@ -492,26 +492,9 @@ For every push to a PR that targets `main` (the first push and each corrective p
 4. Each new head SHA needs its own green `required` on GitHub.
    - **No pre-merge sync (owner decision 2026-11-05, RT-1238):** the up-to-date rule (`strict`) is off on the `main` ruleset during the development stage. A PR may merge while behind `main`; do not merge `origin/main` and push only to bring it up to date.
    - **Still sync:** only when GitHub reports a merge conflict. In the step 3 cases (a stacked PR, uncommitted work, or a `main` change to shared, contract, security or policy paths), stop and report instead of syncing.
-   - **After merging:** check the merged commit's `push` run on `main`. It is the first test of the PR combined with `main`'s newer changes. If it is red, report it on the PR and the Jira issue, then open a fix-forward or revert PR when that is authorized; otherwise stop and ask the owner. Do not leave a red `main` unowned.
+   - **After merging:** check the merged commit's `push` run on `main`. It re-runs the PR's own selected jobs on top of `main`'s newer changes; the next nightly full run tests the whole of `main`. If either is red, report it on the PR and the Jira issue, then open a fix-forward or revert PR when that is authorized; otherwise stop and ask the owner. Do not leave a red `main` unowned.
    - **Revisit:** the owner turns `strict` back on before pilot or production hardening ([Confluence ADR](https://rahmaqanater.atlassian.net/wiki/spaces/RETAIL/pages/69140481)). Restore the pre-merge sync then.
-5. **Heavy tests before the push, on CircleCI (smart CI Phase 1).** When a fix touches code covered by a CircleCI `remote_suite` (`api`, `db-package`, `backend-fast`, `admin`, `admin-e2e`, `pos`), run that suite on CircleCI before pushing to the PR branch.
-   - **When it applies:** only when pushing and triggering CircleCI are already authorized (the owner's standing authorization, or the task's own). This step never grants either.
-   - **Exception:** for Backend-Core db + worker work that is still **uncommitted**, use Depot CI instead (see "Provider selection" below). Depot replaces only the `db-package` run: `api`, `backend-fast` and every other suite still follow this step on CircleCI, and so does db + worker work that is already committed (only uncommitted work was proven on Depot).
-   - **How:** push the fix to a separate branch with no PR (`<pr-branch>-preflight`), then trigger `remote_suite` under the RT-981 rules (RT-981 comment 14612):
-     - the full 40-character expected SHA, taken from `git ls-remote`;
-     - `.circleci/` equal to `origin/main` (the remote guard refuses otherwise);
-     - no existing result for that SHA;
-     - one run at a time, at most 30 triggers per Cairo day across all sessions;
-     - never `rerun_workflow`, never the TIA parameters (`advisory_enabled`, `full_tia_analysis`, `tia_probe`); a `remote_suite=api` run records the TIA shadow by itself, with no parameter (RT-1188), and the guard, selection and miss report land in its `tia` artifact;
-     - log each run on the work's Jira issue.
-   - **Then:** push to the PR branch only when the suite is green. The laptop runs only light checks.
-   - **Limits:** this never replaces GitHub `required`.
-   - **Provider selection (RT-1366, ACTIVE since 2026-11-12: the live run passed, Depot run `jslc8wzr34`, and the owner approved activation in chat):**
-     1. **Depot CI** only for the proven family, Backend-Core db + worker (RT-1365), on **uncommitted** work, through the opt-in `.depot/workflows/preflight.yml`. Each run needs the owner's per-run authorization. Do not check or ask about the remaining Depot minutes or balance (owner decision 2026-11-12). How to run it, its traps and its fallback: skill `merging-rt-pull-requests`.
-     2. **CircleCI `remote_suite`** for every other suite, and for any pushed branch. It stays the preflight of record, and Depot replaces it for a suite only when equivalent Depot coverage is independently verified **and** the owner approves the replacement.
-     3. **Local:** light checks only.
-     4. **STOP** and report when neither remote provider covers the change.
-     - Never run both providers on the same test by default. A CircleCI run for the same change still follows every RT-981 limit and fail-closed rule above, and a push still needs its authorization. Depot never replaces GitHub `required`. The "Exception" line above is that amendment for db + worker.
+5. **No mandatory remote preflight (retired 2026-12-04, owner decision, ENG-14 review, RT-1555).** The CircleCI `remote_suite` preflight before a PR push is no longer required: PR wall time to `required` is about 11–12 minutes median (RT-1472), and the `remote-dev-*` lanes had no runs after 2026-11-27. Run the relevant local light checks, push once per review round (step 2), and let the PR's own CI test the change. The `remote_suite` lanes and the Depot preflight (`.depot/workflows/preflight.yml`) still exist until RT-1555 decides whether to remove them; use them only when the owner asks for a run, under the RT-981 and RT-1366 limits recorded in the `merging-rt-pull-requests` skill. They never replace GitHub `required`.
 6. **Merge only on a completed green `required` (smart CI Phase 0).**
    - **When:** merge only when the newest (latest `started_at`) `required` check-run on the PR's current head SHA is `completed` with conclusion `success`. Check this with `gh api "repos/<owner>/<repo>/commits/<head>/check-runs?check_name=required&filter=all" --jq '.check_runs'` (keep the quotes), not only `gh pr checks`.
    - **How:** always pass `--match-head-commit <head>`. Never pass `--admin` or use any ruleset bypass; the bypass is the owner's, for a stated emergency written on the PR.
