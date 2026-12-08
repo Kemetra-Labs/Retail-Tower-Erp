@@ -1,7 +1,7 @@
--- Domain-role grants for the cashier AI operator sessions (RT-1700, migrations 0152 and 0156).
+-- Domain-role grants for the cashier AI operator sessions (RT-1700, migrations 0152 and 0160).
 -- See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0152 and 0156 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0152 and 0160 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on this table). This file holds NO credential. Give psql
 -- the connection through libpq environment variables

@@ -1,5 +1,5 @@
 /**
- * RT-1699 (0152) and RT-1700 (0156): the cashier AI operator session table (RT-1645 slices b and d). The domain role
+ * RT-1699 (0152) and RT-1700 (0160): the cashier AI operator session table (RT-1645 slices b and d). The domain role
  * mints sessions (INSERT), reads them for the mint idempotency and the per-call live check (SELECT), and ends or
  * re-issues them (UPDATE). The RLS policies fence each tenant to its own rows; the grants only open the door. Never
  * DELETE (rows are ended, never removed) or TRUNCATE (not subject to row security). The auth lookup role has

@@ -1,7 +1,7 @@
 /**
- * RT-1700: `0156_ai_operator_sessions_mint_key` migration test (RT-1645 slice d).
+ * RT-1700: `0160_ai_operator_sessions_mint_key` migration test (RT-1645 slice d).
  *
- * Validates `packages/db/drizzle/0156_ai_operator_sessions_mint_key.sql` (+ `.down.sql`) on a real PostgreSQL,
+ * Validates `packages/db/drizzle/0160_ai_operator_sessions_mint_key.sql` (+ `.down.sql`) on a real PostgreSQL,
  * applied on top of every earlier migration with an `ai_operator_sessions` row already present (the UPGRADE path):
  *   - no backfill: an existing session keeps a NULL `mint_key_hash`;
  *   - the CHECK stores only a 32-byte digest (or NULL), and the partial lookup index exists;
@@ -17,9 +17,9 @@ import { applyMigrationsBefore, asApp, errorCode } from "../_helpers/migration-s
 import { ensureAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const DRIZZLE_DIR = resolve(__dirname, "..", "..", "drizzle");
-const UP_NAME = "0156_ai_operator_sessions_mint_key.sql";
+const UP_NAME = "0160_ai_operator_sessions_mint_key.sql";
 const UP_PATH = resolve(DRIZZLE_DIR, UP_NAME);
-const DOWN_PATH = resolve(DRIZZLE_DIR, "0156_ai_operator_sessions_mint_key.down.sql");
+const DOWN_PATH = resolve(DRIZZLE_DIR, "0160_ai_operator_sessions_mint_key.down.sql");
 
 const id = (n: string): string => `17000000-0000-7000-8000-0000000${n}`;
 const TENANT_A = id("0a001");
@@ -99,7 +99,7 @@ beforeAll(async () => {
     dockerSkipReason = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
       // eslint-disable-next-line no-console
-      console.warn(`\n[0156-ai-operator-sessions-mint-key.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
+      console.warn(`\n[0160-ai-operator-sessions-mint-key.spec] Docker NOT AVAILABLE, skipping. Reason: ${dockerSkipReason}\n`);
       return;
     }
     throw new Error(`Container start failed: ${dockerSkipReason}`);
@@ -121,14 +121,14 @@ afterEach(async () => {
   await env.admin.query(`DELETE FROM ${T} WHERE id = $1`, [NEW_SESSION]);
 });
 
-describe("0156: files exist", () => {
+describe("0160: files exist", () => {
   it("up + down migration files are present", () => {
     expect(existsSync(UP_PATH)).toBe(true);
     expect(existsSync(DOWN_PATH)).toBe(true);
   });
 });
 
-describe("0156: column, CHECK and index", () => {
+describe("0160: column, CHECK and index", () => {
   it("adds a nullable bytea column and backfills nothing", async () => {
     if (skip()) return;
     const a = guard().admin;
@@ -158,7 +158,7 @@ describe("0156: column, CHECK and index", () => {
   });
 });
 
-describe("0156: the app role under the 0152 RLS policies", () => {
+describe("0160: the app role under the 0152 RLS policies", () => {
   it("reads the key in its own tenant only", async () => {
     if (skip()) return;
     await insertWithKey("ef".repeat(32));
@@ -173,7 +173,7 @@ describe("0156: the app role under the 0152 RLS policies", () => {
   });
 });
 
-describe("0156: down and up again", () => {
+describe("0160: down and up again", () => {
   it("the down drops only the column, CHECK and index, and keeps every row; the up re-applies", async () => {
     if (skip()) return;
     const a = guard().admin;

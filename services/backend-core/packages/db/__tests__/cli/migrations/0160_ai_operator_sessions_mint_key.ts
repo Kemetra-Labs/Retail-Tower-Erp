@@ -1,11 +1,11 @@
 /**
- * 0156_ai_operator_sessions_mint_key (RT-1700): [the `mint_key_hash` column of `ai_operator_sessions`, its length
+ * 0160_ai_operator_sessions_mint_key (RT-1700): [the `mint_key_hash` column of `ai_operator_sessions`, its length
  * CHECK and its partial index].
  */
 import { countColumns, countConstraints, countIndexes, type MigrationEntry } from "../migration-probes";
 
 export const MIGRATION: MigrationEntry = {
-  id: "0156_ai_operator_sessions_mint_key",
+  id: "0160_ai_operator_sessions_mint_key",
   probe: {
     measure: async (db) => [
       await countColumns(db, "ai_operator_sessions", ["mint_key_hash"]),

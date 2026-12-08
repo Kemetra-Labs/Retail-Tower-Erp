@@ -1,5 +1,5 @@
 /**
- * Persistence for cashier AI operator sessions (RT-1700, RT-1645 slice d; tables from migrations 0152 and 0156).
+ * Persistence for cashier AI operator sessions (RT-1700, RT-1645 slice d; tables from migrations 0152 and 0160).
  *
  * Every method runs on the caller's tenant-scoped `PoolClient` (inside `runWithTenantContext`), so the 0152 RLS
  * policies apply, and every query also names `tenant_id`. Times are the request's one clock reading (`at`), taken

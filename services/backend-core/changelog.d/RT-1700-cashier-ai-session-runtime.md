@@ -5,6 +5,6 @@
   admission on one device. `AiOperatorAuthGuard` re-checks the session, admission, eligibility and
   suspension on every call and answers 401 `ai_session_invalid`. The new `ai_operator` principal is
   accepted by the AI Gateway and the entitlement checker only for the static POS cashier features
-  and exactly the device's store. Migration 0156 adds the mint idempotency key digest; the domain
+  and exactly the device's store. Migration 0160 adds the mint idempotency key digest; the domain
   role gets SELECT, INSERT and UPDATE on `ai_operator_sessions`
   (`docs/operations/sql/ai-operator-sessions-domain-grants.sql`).

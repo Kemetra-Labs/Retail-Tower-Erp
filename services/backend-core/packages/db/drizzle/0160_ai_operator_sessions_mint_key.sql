@@ -1,4 +1,4 @@
--- 0156_ai_operator_sessions_mint_key.sql
+-- 0160_ai_operator_sessions_mint_key.sql
 --
 -- RT-1700 — `[GATED: migration]`. RT-1645 slice d (Confluence 104988673 §3.1).
 -- Adds the mint idempotency key to `ai_operator_sessions` (0152, RT-1699).
@@ -25,7 +25,7 @@
 -- panel; rows live at most 900 s). Adding a nullable column with no default
 -- rewrites nothing. lock_timeout 2s fails the migration instead of queueing.
 --
--- Reversal: 0156_ai_operator_sessions_mint_key.down.sql drops the index, the
+-- Reversal: 0160_ai_operator_sessions_mint_key.down.sql drops the index, the
 -- CHECK and the column. The RT-1700 mint route reads and writes the column, so
 -- roll the API back FIRST, then apply the down; with the column gone and the
 -- runtime still deployed, every mint fails.

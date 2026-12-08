@@ -55,7 +55,7 @@ export const aiOperatorSessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason").$type<AiOperatorSessionEndReason>(),
-    // 0156 (RT-1700): sha256(idempotency_key) of the mint that created the row; never the raw key.
+    // 0160 (RT-1700): sha256(idempotency_key) of the mint that created the row; never the raw key.
     mintKeyHash: sha256Digest("mint_key_hash"),
   },
   (t) => [

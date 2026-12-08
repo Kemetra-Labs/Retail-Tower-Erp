@@ -1,4 +1,4 @@
--- 0156_ai_operator_sessions_mint_key.down.sql — reverses 0156 (RT-1700).
+-- 0160_ai_operator_sessions_mint_key.down.sql — reverses 0160 (RT-1700).
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 DROP INDEX IF EXISTS idx_ai_operator_sessions_mint_key;
