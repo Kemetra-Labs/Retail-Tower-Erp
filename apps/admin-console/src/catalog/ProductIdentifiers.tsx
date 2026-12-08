@@ -21,7 +21,7 @@ import { Identifiers } from "./CatalogDetailSections";
 import { IdentifierAdd } from "./IdentifierAdd";
 import { IdentifierRetire } from "./IdentifierRetire";
 import { isIdentifierType } from "./identifierFormLogic";
-import { useIdentifierStores } from "./useIdentifierWrites";
+import { useIdentifierStores } from "./useIdentifierStores";
 
 export interface ProductIdentifiersProps {
   product: CatalogProductDetail;

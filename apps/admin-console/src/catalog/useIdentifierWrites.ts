@@ -17,7 +17,6 @@ import { markListsStale } from "@/catalog-core/useProductWrites";
  * product is marked stale without a read now: the drawer keeps its banner, and
  * the page reads the item again when the drawer closes.
  */
-import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { type ApiResult, errorCodeOf, requestIdOf } from "@/lib/backend-envelope";
 import {
   type CatalogIdentifierKey,
@@ -25,8 +24,6 @@ import {
   consoleAddProductIdentifier,
   consoleRetireProductIdentifier,
 } from "@/lib/catalog-queries";
-import { type ScopeMembership, scopeMenuStores } from "@/shell/scope-stores";
-import { useStoreList } from "@/stores/useStoreQueries";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type IdentifierWriteOp,
@@ -87,29 +84,4 @@ export function useRetireIdentifier(tenantId: string | null, productId: string) 
       resultOf("retire", await consoleRetireProductIdentifier(productId, key)),
     onSuccess: (result) => settle(qc, tenantId, productId, result),
   });
-}
-
-export interface ScopeStoreOption {
-  id: string;
-  name: string | null;
-}
-
-/**
- * The stores an identifier can be scoped to: the caller's own roster, narrowed
- * by their membership grant (the scope menu's rule, RT-354). Read only while
- * the add drawer is open. A roster that fails to load reads as empty, so only
- * the tenant-wide scope is offered: nothing is invented, and the server still
- * refuses a store outside the caller's scope (non-disclosing 404).
- */
-export function useIdentifierStores(tenantId: string | null, enabled: boolean): ScopeStoreOption[] {
-  const { context } = useActiveContextValue();
-  const { result } = useStoreList(enabled ? tenantId : null);
-  const rows = result?.kind === "rows" && Array.isArray(result.rows) ? result.rows : [];
-  const membership = context?.memberships?.find((m) => m.tenant_id === tenantId) as
-    | ScopeMembership
-    | undefined;
-  return scopeMenuStores(rows, membership, context?.active_store ?? null).map((s) => ({
-    id: s.id,
-    name: s.name ?? null,
-  }));
 }

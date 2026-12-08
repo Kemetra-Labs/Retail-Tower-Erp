@@ -44,7 +44,8 @@ import {
   sameKey,
   validateIdentifierForm,
 } from "./identifierFormLogic";
-import { type ScopeStoreOption, useAddIdentifier } from "./useIdentifierWrites";
+import type { ScopeStoreOption } from "./useIdentifierStores";
+import { useAddIdentifier } from "./useIdentifierWrites";
 
 export const IDENTIFIER_FIELD_IDS = {
   identifierType: "identifier-type",
