@@ -418,3 +418,33 @@
     inset-block-end: 88px;
   }
 }
+
+/* RT-1741 (S3b) a store's values form in the drawer, the codes' row action. */
+[data-ui="vnext"] .d-prod-drawer .d-prod-storeedit {
+  padding: var(--d-3);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+}
+[data-ui="vnext"] .d-prod-legend {
+  font: 600 var(--d-t-sm) / 1.4 var(--d-font);
+  color: var(--d-ink);
+}
+[data-ui="vnext"] .d-prod-storeedit__f {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--d-2);
+}
+/* Positioned, so the visually hidden text in it stays inside the table's scroll region. */
+[data-ui="vnext"] .d-prod-rowact {
+  position: relative;
+  text-align: end;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-prod-storeedit__f .d-btn,
+  [data-ui="vnext"] .d-prod-drawer .d-prod-store h3 .d-btn,
+  [data-ui="vnext"] .d-prod-rowact .d-btn {
+    min-block-size: var(--d-size-touch);
+  }
+}

@@ -36,7 +36,7 @@ const MARK: Record<"refused" | "retired", MessageKey> = {
 };
 
 /** A select over a list the edit sheet reads (categories, brands), as `[value, text]` pairs. */
-function RefSelect({
+export function RefSelect({
   label,
   hint,
   error,

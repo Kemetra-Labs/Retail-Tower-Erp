@@ -1,6 +1,4 @@
 import { inventoryPath, isProductId } from "@/catalog-core/catalogDetailLogic";
-import { canWriteCatalog } from "@/catalog-core/productFormLogic";
-import { canWriteOverrides } from "@/catalog-core/storeOverrideLogic";
 import type { CatalogMoney, CatalogProduct } from "@/lib/catalog-queries";
 import { allowedLink } from "../links";
 
@@ -30,6 +28,8 @@ export const STORE_VALUES_PARAM = "panel";
 export const STORE_VALUES_VALUE = "stores";
 /** RT-1741 (S3a) the product edit sheet: the same param, so one panel is open at a time. */
 export const EDIT_VALUE = "edit";
+/** RT-1741 (S3b) `?panel=codes`: the add-code sheet. */
+export const CODES_VALUE = "codes";
 
 /** The product page with its store values drawer open. */
 export const storeValuesPath = (productId: string): string =>
@@ -76,39 +76,25 @@ export function workspaceLinks(allowed: ReadonlySet<string>): Array<[string, Lin
   return all.filter(([to]) => allowed.has(to));
 }
 
-export type ProductLinkKey = "identifiers" | "storeValues" | "stock";
+export type ProductLinkKey = "stock";
 
 interface ProductLinkInput {
   role: string | null | undefined;
   productId: string;
-  retired: boolean;
   /** The store in scope; null for All stores / My stores. */
   storeId: string | null;
   allowed: ReadonlySet<string>;
 }
 
 /**
- * The product page's links to the current console. A retired product gets no write link. Edit and
- * retire are on the page itself since RT-1741 (S3a). Identifiers are owner and tenant admin only
- * (as the current page); store values are
- * every role that may set a store's values; stock detail needs a store in scope and the inventory
- * read role. Each is offered only when its nav parent is open to this person.
+ * The product page's links to the current console. Since RT-1741 every catalog write (edit, retire,
+ * identifiers, store values) is on the page itself, so only stock detail is left: it needs a store
+ * in scope and the inventory read role, and is offered only when its nav parent is open to this
+ * person. Stock stays readable for a retired product.
  */
 export function productLinks(p: Readonly<ProductLinkInput>): Array<[string, ProductLinkKey]> {
-  const detail = `/catalog/products/${encodeURIComponent(p.productId)}`;
-  const writer = canWriteCatalog(p.role) && !p.retired;
-  const candidates: Array<[string | null, ProductLinkKey]> = [
-    [writer ? `${detail}#catalog-detail-identifiers` : null, "identifiers"],
-    [
-      canWriteOverrides(p.role) && !p.retired ? `${detail}#catalog-detail-overrides` : null,
-      "storeValues",
-    ],
-    [inventoryPath(p.role, p.storeId, p.productId), "stock"],
-  ];
-  return candidates.flatMap(([to, key]) => {
-    const ok = allowedLink(to ?? undefined, p.allowed);
-    return ok ? [[ok, key] as [string, ProductLinkKey]] : [];
-  });
+  const ok = allowedLink(inventoryPath(p.role, p.storeId, p.productId) ?? undefined, p.allowed);
+  return ok ? [[ok, "stock"]] : [];
 }
 
 /**

@@ -120,8 +120,6 @@ export interface ProductsCopy {
   pageClassic: string;
   editProduct: string;
   retireProduct: string;
-  linkIdentifiers: string;
-  linkStoreValues: string;
   linkStock: (store: string) => string;
   // S2: store values drawer and tracking profile (RT-1740)
   storeValuesOpen: string;
@@ -147,6 +145,14 @@ export interface ProductsCopy {
   saved: string;
   retiredToast: string;
   retireStores: string;
+  // S3b store values
+  orgValue: string;
+  taxFollowHint: string;
+  followsOrg: string;
+  priceNotHere: string;
+  changeStore: string;
+  setForStore: (store: string) => string;
+  chooseStore: string;
 }
 
 const en: ProductsCopy = {
@@ -275,13 +281,11 @@ const en: ProductsCopy = {
   pageClassic: "Change it in the current console",
   editProduct: "Edit product",
   retireProduct: "Retire product",
-  linkIdentifiers: "Add or remove codes",
-  linkStoreValues: "Set store values",
   linkStock: (store) => `Stock in ${store}`,
   storeValuesOpen: "See store values",
   storeValuesSets: (fields) =>
     `Sets its own: ${new Intl.ListFormat("en", { type: "conjunction" }).format(fields)}`,
-  storeValuesViewOnly: "View only. Store values are changed in the current console.",
+  storeValuesViewOnly: "View only.",
   storeInView: "Store in view",
   trackingProfile: "Tracking profile",
   profileState: "Profile",
@@ -304,6 +308,13 @@ const en: ProductsCopy = {
   saved: "Changes saved",
   retiredToast: "Product retired",
   retireStores: "Its store values stay as they are.",
+  orgValue: "Organization value",
+  taxFollowHint: "Leave empty to follow the organization.",
+  followsOrg: "Follows the organization",
+  priceNotHere: "The store price is not changed here.",
+  changeStore: "Change",
+  setForStore: (store) => `Set values for ${store}`,
+  chooseStore: "Choose a store at the top of the page to set its values.",
 };
 
 const ar: ProductsCopy = {
@@ -430,13 +441,11 @@ const ar: ProductsCopy = {
   pageClassic: "غيّره في الواجهة الحالية",
   editProduct: "تعديل الصنف",
   retireProduct: "إخراج الصنف من الكتالوج",
-  linkIdentifiers: "إضافة رموز أو إزالتها",
-  linkStoreValues: "ضبط قيم الفرع",
   linkStock: (store) => `المخزون في ${store}`,
   storeValuesOpen: "عرض قيم الفروع",
   storeValuesSets: (fields) =>
     `يضبط قيمه الخاصة: ${new Intl.ListFormat("ar", { type: "conjunction" }).format(fields)}`,
-  storeValuesViewOnly: "للعرض فقط. تُغيَّر قيم الفروع في الواجهة الحالية.",
+  storeValuesViewOnly: "للعرض فقط.",
   storeInView: "الفرع المعروض",
   trackingProfile: "ملف التتبع",
   profileState: "الملف",
@@ -458,6 +467,13 @@ const ar: ProductsCopy = {
   saved: "تم حفظ التغييرات",
   retiredToast: "أُخرج الصنف من الكتالوج",
   retireStores: "تبقى قيم الفروع كما هي.",
+  orgValue: "قيمة المؤسسة",
+  taxFollowHint: "اتركه فارغاً ليتبع المؤسسة.",
+  followsOrg: "يتبع المؤسسة",
+  priceNotHere: "لا يُغيَّر سعر الفرع هنا.",
+  changeStore: "تغيير",
+  setForStore: (store) => `تعيين قيم ${store}`,
+  chooseStore: "اختر فرعاً من أعلى الصفحة لتعيين قيمه.",
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };

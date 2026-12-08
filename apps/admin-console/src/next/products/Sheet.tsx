@@ -58,7 +58,7 @@ export function Sheet({
           </button>
         </div>
         <div className="d-insp__b">{children}</div>
-        <div className="d-insp__f d-prod-drawer__f">{footer}</div>
+        {footer ? <div className="d-insp__f d-prod-drawer__f">{footer}</div> : null}
       </div>
     </Overlay>
   );
