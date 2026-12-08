@@ -30,6 +30,7 @@ function searchWith(params: URLSearchParams, value: string | null): string {
 interface Latest {
   url: string | null;
   params: URLSearchParams;
+  hash: string;
   state: unknown;
   alive: boolean;
 }
@@ -45,23 +46,24 @@ function hasBeenActive(): boolean {
   return ua === undefined || ua.hasBeenActive;
 }
 
-/** Run `then` now if the page has had a user activation, else on the first click or key. */
-function afterActivation(then: () => void): () => void {
+/** Events that can activate the page (a touch activates on pointerup, not on pointerdown). */
+const ACTIVATING = ["keydown", "pointerdown", "pointerup", "click"] as const;
+
+/**
+ * Run `then` now if the page has had a user activation, else after the first event that really
+ * activated it (a touch that only scrolled does not).
+ */
+function afterActivation(then: () => void): void {
   if (hasBeenActive()) {
     then();
-    return () => {};
+    return;
   }
-  const once = () => {
-    stop();
+  const check = () => {
+    if (!hasBeenActive()) return;
+    for (const type of ACTIVATING) window.removeEventListener(type, check, true);
     then();
   };
-  const stop = () => {
-    window.removeEventListener("pointerdown", once, true);
-    window.removeEventListener("keydown", once, true);
-  };
-  window.addEventListener("pointerdown", once, true);
-  window.addEventListener("keydown", once, true);
-  return stop;
+  for (const type of ACTIVATING) window.addEventListener(type, check, true);
 }
 
 /**
@@ -92,12 +94,15 @@ function useDeepLinkEntry(
       if (!now.alive || now.url !== url || isMarked(now.state)) return;
       setHeld(url);
       const base = stateObject(now.state);
-      await navigate({ search: searchWith(now.params, null) }, { replace: true, state: base });
+      await navigate(
+        { search: searchWith(now.params, null), hash: now.hash },
+        { replace: true, state: base },
+      );
       // The page re-renders later than the router commits, so `latest` may not show the replace
       // yet: only an unmount or a close asked in between stops the push.
       if (latest.current.alive && !cancelled.current) {
         await navigate(
-          { search: searchWith(now.params, url) },
+          { search: searchWith(now.params, url), hash: now.hash },
           { state: { ...base, [PANEL_MARK]: true } },
         );
       }
@@ -114,8 +119,9 @@ function useDeepLinkEntry(
 
 /**
  * RT-1744 a panel whose form has a write in flight stays shown when Back takes `?panel` off the URL.
- * Saved: the hold ends and the panel closes where it is. Failed: the page goes forward again to the
- * panel's entry (the form keeps its values and error) and the hold ends once the URL has it back.
+ * Saved: the hold ends and the panel closes where it is. Failed: the panel's entry is pushed again
+ * from where the page is now (its old entry need not be the next one; the push replaces what was
+ * ahead), the form keeps its values and error, and the hold ends once the URL has it.
  */
 function useWriteHold(
   latest: { current: Latest },
@@ -138,7 +144,11 @@ function useWriteHold(
       }
       if (write === "failed" && latest.current.url !== value && latest.current.alive) {
         returning.current = value;
-        void navigate(1);
+        const now = latest.current;
+        void navigate(
+          { search: searchWith(now.params, value), hash: now.hash },
+          { state: { ...stateObject(now.state), [PANEL_MARK]: true } },
+        );
         return;
       }
       setHeld(null);
@@ -172,8 +182,9 @@ export function usePanel(
   const location = useLocation();
   const navigate = useNavigate();
   const url = params.get(STORE_VALUES_PARAM);
-  const latest = useRef<Latest>({ url, params, state: location.state, alive: true });
-  latest.current = { url, params, state: location.state, alive: latest.current.alive };
+  const seen = { url, params, hash: location.hash, state: location.state };
+  const latest = useRef<Latest>({ ...seen, alive: true });
+  latest.current = { ...seen, alive: latest.current.alive };
   useEffect(() => {
     const now = latest.current;
     now.alive = true;
@@ -206,7 +217,7 @@ export function usePanel(
     hold: write.hold,
     open: (value) => {
       void navigate(
-        { search: searchWith(latest.current.params, value) },
+        { search: searchWith(latest.current.params, value), hash: latest.current.hash },
         { state: { [PANEL_MARK]: true } },
       );
     },
@@ -227,7 +238,10 @@ export function usePanel(
       }
       // Not yet given its own entry (a linked panel before the first click or key): never push it.
       linked.cancel();
-      void navigate({ search: searchWith(now.params, null) }, { replace: true, state: now.state });
+      void navigate(
+        { search: searchWith(now.params, null), hash: now.hash },
+        { replace: true, state: now.state },
+      );
     },
   };
 }

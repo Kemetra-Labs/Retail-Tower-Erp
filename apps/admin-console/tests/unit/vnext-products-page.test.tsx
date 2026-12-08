@@ -1756,6 +1756,13 @@ describe("RT-1744 review follow-ups", () => {
       const router = mountData(["/elsewhere", `/next/products/product/${P1}?panel=stores`]);
       expect(await screen.findByRole("dialog", { name: /Store values/ })).toBeTruthy();
       expect(router.state.historyAction).toBe("POP");
+      // An event that did not activate the page (a touch that scrolled) changes nothing.
+      fireEvent.pointerDown(window);
+      expect(router.state.historyAction).toBe("POP");
+      Object.defineProperty(navigator, "userActivation", {
+        configurable: true,
+        value: { hasBeenActive: true },
+      });
       fireEvent.keyDown(window, { key: "Tab" });
       await waitFor(() => expect(router.state.historyAction).toBe("PUSH"));
       // The router commits before React renders the location.
