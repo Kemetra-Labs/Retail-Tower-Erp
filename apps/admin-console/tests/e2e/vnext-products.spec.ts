@@ -319,7 +319,9 @@ test.describe("VNext Products: owner", () => {
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       const gap = await page.evaluate(() => {
         const bar = document.querySelector<HTMLElement>("[data-ui=vnext] .d-bottom");
-        const panels = [...document.querySelectorAll<HTMLElement>("[data-ui=vnext] .d-ws .d-panel")];
+        const panels = [
+          ...document.querySelectorAll<HTMLElement>("[data-ui=vnext] .d-ws .d-panel"),
+        ];
         const last = panels[panels.length - 1];
         // A fixed element has no offsetParent: ask its computed display instead.
         if (!bar || !last || getComputedStyle(bar).display === "none") return null;
@@ -330,7 +332,9 @@ test.describe("VNext Products: owner", () => {
     }
     // The slide-over sits above the bar: its footer action is the element actually hit.
     await page.goto(`/next/products?sel=${P1}`);
-    const open = page.getByRole("complementary").getByRole("link", { name: productsCopyFor(appLocale).openPage });
+    const open = page
+      .getByRole("complementary")
+      .getByRole("link", { name: productsCopyFor(appLocale).openPage });
     await expect(open).toBeVisible();
     const hit = await open.evaluate((el) => {
       const r = el.getBoundingClientRect();
