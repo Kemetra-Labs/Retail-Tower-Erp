@@ -218,8 +218,13 @@ export class CashierAiSessionsService {
 
     // A replay whose session was ended meanwhile (an `end` or a per-call check takes none of the mint locks) mints a
     // new session instead of answering with a token that was never stored.
-    const reissued = replay === null ? null : await this.reissue(ctx, replay);
-    return reissued ?? this.mintNew(ctx, admission!);
+    if (replay !== null) {
+      const reissued = await this.reissue(ctx, replay);
+      if (reissued !== null) return reissued;
+      // The replay fell back to a new session: it skipped the mint budget above, so charge it now.
+      if (!(await this.ports.mintLimit.allow(ctx.scope.deviceId, ctx.policy.mintLimit))) return { kind: "rate_limited" };
+    }
+    return this.mintNew(ctx, admission!);
   }
 
   private async cashierRefusal(ctx: MintContext): Promise<AiMintRefusal | null> {

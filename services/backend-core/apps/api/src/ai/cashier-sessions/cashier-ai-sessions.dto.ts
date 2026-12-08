@@ -8,12 +8,13 @@ import { z } from "zod";
 
 export const MintRequestSchema = z
   .object({
-    admission_id: z.string().uuid(),
-    user_id: z.string().uuid(),
+    // Lowercased after validation: the service compares ids with the database's canonical (lowercase) form.
+    admission_id: z.string().uuid().transform((v) => v.toLowerCase()),
+    user_id: z.string().uuid().transform((v) => v.toLowerCase()),
     idempotency_key: z.string().regex(/^[\x21-\x7E]{16,128}$/),
   })
   .strict();
 
-export type MintRequestInput = z.infer<typeof MintRequestSchema>;
+export type MintRequestInput = z.output<typeof MintRequestSchema>;
 
 export const AiSessionIdSchema = z.string().uuid();

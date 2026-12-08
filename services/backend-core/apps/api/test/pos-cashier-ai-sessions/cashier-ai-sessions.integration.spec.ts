@@ -7,7 +7,7 @@
  * `CashierAiSessionsModule` (mint and end) and one probe route guarded exactly as a future Cashier Copilot route is
  * (`PosDeviceAuthGuard` then `AiOperatorAuthGuard`), which echoes the resolved context. The AI-side gate (kill switch,
  * tenant entitlement) is a controllable fake here; its real mapping is unit-tested in
- * `test/ai/cashier-sessions/cashier-ai-sessions.unit.spec.ts`.
+ * `test/ai/cashier-ai-principal.unit.spec.ts`.
  *
  * Cases map to the RT-1645 F-7 matrix (Confluence 104988673 §12): 1-4, 9-11, 12-13 (as a live eligibility loss),
  * 14-20, 22, 29. Cases 5-8, 21, 23, 24, 28 and 30 are in the unit specs or need a Copilot route or the slice c ledger.
@@ -194,7 +194,11 @@ async function suspend(userId: string): Promise<void> {
 
 const AI_ENV = ["CASHIER_AI_SESSION_TTL_SECONDS", "CASHIER_AI_SESSION_MINT_RATE_LIMIT", "CASHIER_AI_SESSION_MINT_RATE_WINDOW_SECONDS"];
 
+const savedAiEnv = new Map<string, string | undefined>(AI_ENV.map((name) => [name, process.env[name]]));
+
 beforeAll(async () => {
+  // The default-policy cases must not inherit a TTL or rate limit from the runner's environment.
+  for (const name of AI_ENV) delete process.env[name];
   await startHarness("cashier-ai-sessions.integration.spec", {
     imports: [CashierAiSessionsModule, CashierProbeModule],
     overrides: [{ token: CashierAiMintGate, value: fakeGate }],
@@ -203,6 +207,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await stopHarness();
+  for (const [name, value] of savedAiEnv) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 }, 60_000);
 
 afterEach(async () => {
@@ -258,9 +266,13 @@ describe("mint", () => {
     const admissionId = await admit(DEV_A1, CASHIER.id);
     const scoped = await mintAs(DEV_A1, { ...mintBody(admissionId), store_id: STORE_A1 });
     expect(scoped.status).toBe(400);
-    expect((await mintAs(DEV_A1, mintBody("not-a-uuid"))).status).toBe(400);
+    expectSchema("Error", scoped.body);
+    const malformed = await mintAs(DEV_A1, mintBody("not-a-uuid"));
+    expect(malformed.status).toBe(400);
+    expectSchema("Error", malformed.body);
     const unauth = await http().post(MINT).send({ ...mintBody(admissionId), store_id: STORE_A1 });
     expect(unauth.status).toBe(401);
+    expectSchema("Error", unauth.body);
   });
 
   it.each([
@@ -383,6 +395,42 @@ describe("idempotency and the mint rate limit", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("a replay that falls back to a new session is charged to the mint budget: 429 when the budget is spent", async () => {
+    if (skipped()) return;
+    process.env["CASHIER_AI_SESSION_MINT_RATE_LIMIT"] = "1";
+    const admissionId = await admit(DEV_A1, CASHIER.id);
+    const body = mintBody(admissionId);
+    const first = minted(await mintAs(DEV_A1, body));
+    const original = AiSessionsRepository.prototype.findByMintKey;
+    const spy = jest.spyOn(AiSessionsRepository.prototype, "findByMintKey").mockImplementationOnce(async function (
+      this: AiSessionsRepository,
+      ...args: Parameters<AiSessionsRepository["findByMintKey"]>
+    ) {
+      const row = await original.apply(this, args);
+      await h().admin.query("UPDATE ai_operator_sessions SET ended_at = now(), end_reason = 'client_end' WHERE id = $1", [row!.id]);
+      return row;
+    });
+    try {
+      const res = await mintAs(DEV_A1, body);
+      expect(res.status).toBe(429);
+      expectSchema("Error", res.body);
+      expect(await sessionCount()).toBe(1);
+      expect((await session(first.ai_session_id)).end_reason).toBe("client_end");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("uppercase ids are accepted and normalized: an identical uppercase retry is a replay, not a 409", async () => {
+    if (skipped()) return;
+    const admissionId = await admit(DEV_A1, CASHIER.id);
+    const body = { ...mintBody(admissionId), admission_id: admissionId.toUpperCase(), user_id: CASHIER.id.toUpperCase() };
+    const first = minted(await mintAs(DEV_A1, body));
+    const replay = minted(await mintAs(DEV_A1, body));
+    expect(replay.ai_session_id).toBe(first.ai_session_id);
+    expect(await sessionCount()).toBe(1);
   });
 
   it("the same key with a different body → 409, nothing applied", async () => {
@@ -590,13 +638,18 @@ describe("end", () => {
       expect(res.body).toEqual({ kind: "ended" });
     }
     const unknown = await http().post(endPath(randomUUID())).set("authorization", `Bearer ${DEV_A1.token}`);
+    expect(unknown.status).toBe(200);
     expect(unknown.body).toEqual({ kind: "ended" });
     expect((await session(body.ai_session_id)).ended_at).toBeNull();
   });
 
   it("401 before 400; a malformed id is a 400", async () => {
     if (skipped()) return;
-    expect((await http().post(endPath("not-a-uuid"))).status).toBe(401);
-    expect((await http().post(endPath("not-a-uuid")).set("authorization", `Bearer ${DEV_A1.token}`)).status).toBe(400);
+    const unauth = await http().post(endPath("not-a-uuid"));
+    expect(unauth.status).toBe(401);
+    expectSchema("Error", unauth.body);
+    const malformed = await http().post(endPath("not-a-uuid")).set("authorization", `Bearer ${DEV_A1.token}`);
+    expect(malformed.status).toBe(400);
+    expectSchema("Error", malformed.body);
   });
 });
