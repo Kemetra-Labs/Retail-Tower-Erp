@@ -345,6 +345,7 @@
   font: 400 var(--d-t-sm) / 1.4 var(--d-font);
 }
 [data-ui="vnext"] .d-prod-drawer__f {
+  padding-block-end: max(var(--d-4), env(safe-area-inset-bottom));
   align-items: center;
   justify-content: space-between;
   background: var(--d-surface);
@@ -361,8 +362,7 @@
   [data-ui="vnext"] .d-prod-drawer .d-prod-devs > div {
     grid-template-columns: minmax(0, 1fr);
   }
-  [data-ui="vnext"] .d-prod-drawer__f .d-btn,
-  [data-ui="vnext"] .d-insp__f .d-btn {
+  [data-ui="vnext"] .d-prod-drawer__f .d-btn {
     min-block-size: var(--d-size-touch);
   }
 }

@@ -494,6 +494,12 @@ test.describe("VNext Products: owner", () => {
     await expect(drawer.getByRole("button", { name: c.close })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
+    // Opened from the page, the browser's Back closes the drawer and stays on the product page.
+    await opener.click();
+    await expect(drawer).toBeVisible();
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
     expect(apiCalls(calls).length).toBe(before);
     expect(apiCalls(calls).filter((x) => x.method !== "GET")).toEqual([]);
     // The tracking profile section (owner) says the profile is locked.

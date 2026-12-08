@@ -56,6 +56,36 @@ function Failed({
   return <ReadError c={today} requestId={failure.requestId} retry={retry} />;
 }
 
+type ProfileRead = ReturnType<typeof useTrackingProfile>;
+
+const failureOf = (error: unknown): Failure | undefined => {
+  if (!error) return undefined;
+  return error instanceof TrackingFetchError ? error.detail : { kind: "generic" };
+};
+
+function Profile({ c, locked }: Readonly<{ c: ProductsCopy; locked: boolean }>) {
+  return (
+    <>
+      <dl className="d-kv d-prod-kv">
+        <dt>{c.profileState}</dt>
+        <dd>{locked ? c.profileLocked : c.profileOpen}</dd>
+      </dl>
+      <p className="d-muted d-prod-note">{locked ? c.profileLockedNote : c.profileOpenNote}</p>
+    </>
+  );
+}
+
+function TrackingBody({ c, read }: Readonly<{ c: ProductsCopy; read: ProfileRead }>) {
+  const failure = failureOf(read.error);
+  // A first read, or a retry in flight, shows the skeleton (not the old error with a dead button).
+  if (read.isLoading || (failure && read.isFetching)) {
+    return <PanelSkeleton height={56} label={c.trackingLoading} />;
+  }
+  if (failure) return <Failed c={c} failure={failure} retry={() => void read.refetch()} />;
+  // Values only from a read that has not failed: never a profile the server refused.
+  return read.data ? <Profile c={c} locked={read.data.profile_locked} /> : null;
+}
+
 export function TrackingSection({
   c,
   tenantId,
@@ -72,29 +102,10 @@ export function TrackingSection({
   const read = useTrackingProfile(tenantId, productId, allowed);
   // No read is made without the role or a tenant, so there is nothing to show either.
   if (!allowed) return null;
-  const failure: Failure | undefined = read.error
-    ? read.error instanceof TrackingFetchError
-      ? read.error.detail
-      : { kind: "generic" }
-    : undefined;
-  const data = read.data;
   return (
     <Panel id="d-prod-track-h" title={c.trackingProfile}>
       <div className="d-prod-pad">
-        {read.isLoading ? <PanelSkeleton height={56} label={c.trackingLoading} /> : null}
-        {failure ? <Failed c={c} failure={failure} retry={() => void read.refetch()} /> : null}
-        {/* A refetch that failed hides the earlier values: never show a profile the server refused. */}
-        {data && !failure ? (
-          <>
-            <dl className="d-kv d-prod-kv">
-              <dt>{c.profileState}</dt>
-              <dd>{data.profile_locked ? c.profileLocked : c.profileOpen}</dd>
-            </dl>
-            <p className="d-muted d-prod-note">
-              {data.profile_locked ? c.profileLockedNote : c.profileOpenNote}
-            </p>
-          </>
-        ) : null}
+        <TrackingBody c={c} read={read} />
       </div>
     </Panel>
   );

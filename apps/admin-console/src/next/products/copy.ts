@@ -268,7 +268,8 @@ const en: ProductsCopy = {
   linkStoreValues: "Set store values",
   linkStock: (store) => `Stock in ${store}`,
   storeValuesOpen: "See store values",
-  storeValuesSets: (fields) => `Sets its own ${fields.join(", ").toLowerCase()}`,
+  storeValuesSets: (fields) =>
+    `Sets its own: ${new Intl.ListFormat("en", { type: "conjunction" }).format(fields)}`,
   storeValuesViewOnly: "View only. Store values are changed in the current console.",
   storeInView: "Store in view",
   trackingProfile: "Tracking profile",
@@ -411,7 +412,8 @@ const ar: ProductsCopy = {
   linkStoreValues: "ضبط قيم الفرع",
   linkStock: (store) => `المخزون في ${store}`,
   storeValuesOpen: "عرض قيم الفروع",
-  storeValuesSets: (fields) => `يضبط قيمته الخاصة لـ: ${fields.join("، ")}`,
+  storeValuesSets: (fields) =>
+    `يضبط قيمه الخاصة: ${new Intl.ListFormat("ar", { type: "conjunction" }).format(fields)}`,
   storeValuesViewOnly: "للعرض فقط. تُغيَّر قيم الفروع في الواجهة الحالية.",
   storeInView: "الفرع المعروض",
   trackingProfile: "ملف التتبع",

@@ -8,7 +8,7 @@ import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
 import { useLocale } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useEffect, useRef } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
 import { type StoreName, StoreValuesDrawer, fieldLabel } from "../products/StoreValuesDrawer";
@@ -251,27 +251,39 @@ function Sections({
     storeDeviations(product.storeOverrides, product.summary),
     ctx.scope.activeStoreId,
   );
-  // Opened by the page's own button, focus returns there by itself (useOverlayFocus); opened by a
-  // link (the inspector, a deep link), nothing on this page invoked it, so focus lands on the opener.
-  const byButton = useRef(false);
+  const navigate = useNavigate();
+  // Opened by the page's own button: a history entry is pushed, so Back (a phone's back gesture)
+  // closes the drawer, and closing it goes back one entry. Opened by a link (the inspector, a deep
+  // link): closing replaces the URL and stays on the page.
+  const pushed = useRef(false);
   const wasOpen = useRef(open);
-  // After the drawer has unmounted (the router may commit the URL change later than the click).
+  // After the drawer has unmounted (the router may commit the URL change later than the click), focus
+  // goes to the opener, or the section heading when there is none. Not left to the overlay's own
+  // restore: Safari does not focus a clicked button, so its captured invoker can be <body>.
   useEffect(() => {
-    if (wasOpen.current && !open && !byButton.current) {
-      // No opener when no store sets its own values: the section's heading takes focus instead.
+    if (wasOpen.current && !open) {
       const target =
         document.getElementById(STORE_VALUES_OPENER) ??
         document.getElementById(STORE_VALUES_HEADING);
       if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });
     }
-    if (!open) byButton.current = false;
+    if (!open) pushed.current = false;
     wasOpen.current = open;
   }, [open]);
-  const setOpen = (next: boolean) => {
+  const openDrawer = () => {
     const p = new URLSearchParams(params);
-    if (next) p.set(STORE_VALUES_PARAM, STORE_VALUES_VALUE);
-    else p.delete(STORE_VALUES_PARAM);
+    p.set(STORE_VALUES_PARAM, STORE_VALUES_VALUE);
+    pushed.current = true;
+    setParams(p);
+  };
+  const closeDrawer = () => {
+    if (pushed.current) {
+      navigate(-1);
+      return;
+    }
+    const p = new URLSearchParams(params);
+    p.delete(STORE_VALUES_PARAM);
     setParams(p, { replace: true });
   };
   return (
@@ -284,15 +296,7 @@ function Sections({
         productId={product.summary.productId}
       />
       <Identifiers c={c} product={product} storeName={storeName} />
-      <StoreValues
-        c={c}
-        stores={stores}
-        storeName={storeName}
-        onOpen={() => {
-          byButton.current = true;
-          setOpen(true);
-        }}
-      />
+      <StoreValues c={c} stores={stores} storeName={storeName} onOpen={openDrawer} />
       {open ? (
         <StoreValuesDrawer
           c={c}
@@ -301,7 +305,7 @@ function Sections({
           activeStoreId={ctx.scope.activeStoreId}
           storeName={storeName}
           classicHref={ctx.classicStoreValues}
-          onClose={() => setOpen(false)}
+          onClose={closeDrawer}
         />
       ) : null}
     </>

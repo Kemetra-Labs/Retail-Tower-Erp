@@ -474,7 +474,7 @@ describe("AC6 product page", () => {
     mount(`/next/products/product/${P1}`);
     const panel = await screen.findByRole("region", { name: "Store values" });
     expect(within(panel).getByText("Nasr City")).toBeTruthy();
-    expect(within(panel).getByText("Sets its own availability, price")).toBeTruthy();
+    expect(within(panel).getByText("Sets its own: Availability and Price")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "See store values" })).toBeTruthy();
   });
   test("owner: every classic link, gated by its nav parent", async () => {
@@ -688,6 +688,25 @@ describe("S2 AC2 and AC3 no request, no editable control", () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Store values" })),
     );
+  });
+  test("focus returns to the opener even when the click did not focus it (Safari)", async () => {
+    mount(`/next/products/product/${P1}`);
+    const opener = await screen.findByRole("button", { name: "See store values" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(opener);
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+  test("opened from the page, closing goes back one history entry (Back closes it)", async () => {
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "See store values" }));
+    await screen.findByRole("dialog", { name: /Store values/ });
+    expect(screen.getByTestId("where").textContent).toContain("panel=stores");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
   });
   test("a retired product: the drawer shows the values and no change link", async () => {
     detailRead.mockResolvedValue(detail({}, { status: "retired" }));
