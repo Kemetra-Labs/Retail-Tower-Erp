@@ -117,6 +117,33 @@ explicit `DD_SITE` still wins. Older connector setups and monitors may still poi
 org, which receives nothing. Before concluding anything, confirm the reader is on the EU org
 (hosts include `retail-tower-lab-01`) and, with the owner's yes, read the agent's `DD_SITE` only.
 
+## lab-02 Postgres listening on localhost only (RT-1244, RT-1736)
+
+Symptom: Backend-Core api/worker log `connect ECONNREFUSED <lab-02 private IP>:5432`, while
+`postgresql@16-main` is `active` and the Datadog postgres check (which uses `127.0.0.1`) is OK.
+Check on lab-02 through SSM: `ss -ltn | grep 5432`. If only `127.0.0.1:5432` listens, the Postgres
+log has `could not bind IPv4 address ... Cannot assign requested address`.
+
+Cause seen on 2026-12-08: unattended-upgrades ran needrestart (stock config), which restarted
+`postgresql@16-main` and `systemd-networkd` in one batch. ens5 is DHCP, and networkd
+deletes and re-adds the address on restart (8-15 ms gap), so Postgres lost the bind race. Postgres
+never retries a failed bind. Recovery: `systemctl restart postgresql@16-main` (owner approval), then
+re-check `ss`, lab-01 `/api/v1/health/ready` and Sentry.
+
+Prevention (RT-1737, RT-1739): lab-02 has `/etc/sysctl.d/60-rt-postgres-nonlocal-bind.conf`
+(`net.ipv4.ip_nonlocal_bind = 1`), so Postgres can bind its private address even in the few ms
+networkd has removed it. netplan `critical: true` (`KeepConfiguration=true`) was tried and does
+**not** close the gap on systemd 255: `ip -ts monitor` still shows networkd delete and re-add the
+DHCP address on every restart (8-15 ms), so it was reverted. `apt-daily-upgrade.timer` has a fixed,
+staggered drop-in (lab-03 23:00, lab-01 00:00, lab-02 01:00 UTC, `RandomizedDelaySec=15m`).
+Detection (RT-1738): a lab-02 agent `tcp_check` (instance `lab02_postgres_private`) to its own
+private address and the `p1-lab02-postgres-listener` monitor (filters by `host`, so keep it the only
+`tcp_check` on lab-02); the existing `p1-api-down` and
+`p1-worker-no-data` monitors also fired on 2026-12-08. A test that runs
+`systemctl restart systemd-networkd postgresql@16-main` does not reproduce the race (Postgres takes
+~200 ms to stop, so it binds after the address is back). Do not fix this by `listen_addresses='*'`
+or by disabling automatic updates (owner constraint, 2026-12-08).
+
 ## GitHub OIDC trust for an AWS role
 
 The repo's `sub` is the immutable form

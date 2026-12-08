@@ -54,6 +54,23 @@
     }
   },
   {
+    "key": "p1-lab02-postgres-listener",
+    "name": "lab-02 Postgres not reachable on its private address",
+    "type": "service check",
+    "query": "\"tcp.can_connect\".over(\"env:staging\",\"host:retail-tower-lab-02\").by(\"host\").last(3).count_by_status()",
+    "message": "{{#is_alert}}lab-02 Postgres does not accept TCP connections on its private address (tcp_check instance lab02_postgres_private). Backend-Core on lab-01 most likely cannot reach its database, so expect the lab API and worker to fail.{{/is_alert}}\n{{#is_no_data}}No tcp_check result from lab-02 for 5 minutes: the agent or the check is down. No telemetry is not healthy.{{/is_no_data}}\n{{#is_recovery}}lab-02 Postgres accepts connections on its private address again.{{/is_recovery}}\n\nFirst check on lab-02: ss -ltn | grep 5432. If Postgres listens on 127.0.0.1 only, restart postgresql@16-main (2026-12-08 incident, RT-1244, RT-1736).\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RT-1738).\n__ALERT_RECIPIENTS__",
+    "tags": ["env:staging", "role:db", "rt:rt-1738", "priority:p1", "managed-by:deploy-datadog"],
+    "priority": 1,
+    "options": {
+      "thresholds": { "ok": 1, "critical": 2 },
+      "notify_no_data": true,
+      "no_data_timeframe": 5,
+      "renotify_interval": 60,
+      "notify_audit": false,
+      "include_tags": false
+    }
+  },
+  {
     "key": "p2-api-5xx-rate",
     "name": "backend-api 5xx rate high (lab)",
     "type": "query alert",
