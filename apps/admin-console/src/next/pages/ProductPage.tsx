@@ -256,6 +256,8 @@ function Sections({
   // closes the drawer, and closing it goes back one entry. Opened by a link (the inspector, a deep
   // link): closing replaces the URL and stays on the page.
   const pushed = useRef(false);
+  // A Back traversal is pending: a second close (held Escape) must not go back past the page.
+  const closing = useRef(false);
   const wasOpen = useRef(open);
   // After the drawer has unmounted (the router may commit the URL change later than the click), focus
   // goes to the opener, or the section heading when there is none. Not left to the overlay's own
@@ -268,7 +270,10 @@ function Sections({
       if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });
     }
-    if (!open) pushed.current = false;
+    if (!open) {
+      pushed.current = false;
+      closing.current = false;
+    }
     wasOpen.current = open;
   }, [open]);
   const openDrawer = () => {
@@ -278,7 +283,9 @@ function Sections({
     setParams(p);
   };
   const closeDrawer = () => {
+    if (closing.current) return;
     if (pushed.current) {
+      closing.current = true;
       navigate(-1);
       return;
     }

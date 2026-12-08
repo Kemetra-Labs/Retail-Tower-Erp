@@ -6,7 +6,7 @@ import { productsCopyFor } from "@/next/products/copy";
 import type { ScopeInfo, VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -168,10 +168,10 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
-function mount(path: string, allowed: string[] = ALL_PATHS) {
+function mount(path: string | string[], allowed: string[] = ALL_PATHS) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={Array.isArray(path) ? path : [path]}>
         <ShellProvider
           value={{ adapter: adapter(allowed), workspaces: [], pickScope: async () => true }}
         >
@@ -705,6 +705,18 @@ describe("S2 AC2 and AC3 no request, no editable control", () => {
     await screen.findByRole("dialog", { name: /Store values/ });
     expect(screen.getByTestId("where").textContent).toContain("panel=stores");
     fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+  });
+  test("two close requests before the URL updates go back only one entry", async () => {
+    mount(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "See store values" }));
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    const close = within(drawer).getByRole("button", { name: "Close" });
+    act(() => {
+      close.click();
+      close.click();
+    });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
   });
