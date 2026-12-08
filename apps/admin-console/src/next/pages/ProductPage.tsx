@@ -653,7 +653,9 @@ export function ProductPage({ c, scope, productId }: Readonly<Props>): React.JSX
     body = <Loading c={c} height={360} />;
   } else if (read.product && read.error?.kind !== "not-found") {
     // A failed re-read (Reload after a stale write) keeps the product on screen: the form says so.
-    body = <Loaded c={c} scope={scope} product={read.product} reload={read.reload} />;
+    body = (
+      <Loaded key={productId} c={c} scope={scope} product={read.product} reload={read.reload} />
+    );
   } else if (read.error) {
     body = <FailureView c={c} failure={read.error} retry={read.retry} />;
   } else {

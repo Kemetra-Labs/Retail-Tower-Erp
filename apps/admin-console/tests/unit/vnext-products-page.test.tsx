@@ -8,6 +8,7 @@ import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
+  type InitialEntry,
   MemoryRouter,
   Outlet,
   Route,
@@ -1571,7 +1572,7 @@ describe("S3b codes: add and retire for owner and tenant admin", () => {
 // ---------------------------------------------------------------------------------------------
 // RT-1744 Back on the product page, in a data router (navigate resolves after the router commits).
 
-function mountData(entries: string[]) {
+function mountData(entries: InitialEntry[]) {
   const router = createMemoryRouter(
     [
       {
@@ -1725,5 +1726,93 @@ describe("RT-1744 AC3 Back during a save keeps the panel until it settles", () =
       answer.resolve(detail({}, { name: "Olive oil 2L", updatedAt: "2026-12-08T10:00:00Z" }));
     });
     expect(where()).toBe("/elsewhere");
+  });
+});
+
+describe("RT-1744 review follow-ups", () => {
+  test("a pushed entry (reload, Forward) is kept: one Back closes, the next leaves", async () => {
+    mountData([
+      "/elsewhere",
+      `/next/products/product/${P1}`,
+      {
+        pathname: `/next/products/product/${P1}`,
+        search: "?panel=stores",
+        state: { vnextPanel: true },
+      },
+    ]);
+    expect(await screen.findByRole("dialog", { name: /Store values/ })).toBeTruthy();
+    back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(`/next/products/product/${P1}`);
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("before any click or key, a pasted link keeps its entry; the first key gives the panel one", async () => {
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { hasBeenActive: false },
+    });
+    try {
+      const router = mountData(["/elsewhere", `/next/products/product/${P1}?panel=stores`]);
+      expect(await screen.findByRole("dialog", { name: /Store values/ })).toBeTruthy();
+      expect(router.state.historyAction).toBe("POP");
+      fireEvent.keyDown(window, { key: "Tab" });
+      await waitFor(() => expect(router.state.historyAction).toBe("PUSH"));
+      expect(where()).toContain("panel=stores");
+      back();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(where()).toBe(`/next/products/product/${P1}`);
+    } finally {
+      Reflect.deleteProperty(navigator, "userActivation");
+    }
+  });
+  test("store values: Back during a save keeps the drawer; saved closes it with the toast", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
+    const answer = deferred<unknown>();
+    upsertWrite.mockReturnValue(answer.promise);
+    mountData(["/elsewhere", `/next/products/product/${P1}`]);
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Change Nasr City" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() => expect(upsertWrite).toHaveBeenCalledTimes(1));
+    back();
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    expect(screen.getByRole("dialog", { name: /Store values/ })).toBeTruthy();
+    await act(async () => {
+      answer.resolve(
+        detail({
+          storeOverrides: [noPriceOverride({ isActive: true, updatedAt: "2026-12-08T10:00:00Z" })],
+        }),
+      );
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("add code: Back during the add, refused: the sheet keeps the value and the URL has it again", async () => {
+    const answer = deferred<unknown>();
+    addCodeWrite.mockReturnValue(answer.promise);
+    mountData(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "Add identifier" }));
+    const sheet = await screen.findByRole("dialog", { name: /Add identifier/ });
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "00ABc-1" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    await waitFor(() => expect(addCodeWrite).toHaveBeenCalledTimes(1));
+    back();
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    expect(screen.getByRole("dialog", { name: /Add identifier/ })).toBeTruthy();
+    await act(async () => {
+      answer.resolve(failed(500));
+    });
+    await waitFor(() => expect(where()).toContain("panel=codes"));
+    expect(within(sheet).getByRole("textbox", { name: /Value/ })).toHaveProperty(
+      "value",
+      "00ABc-1",
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

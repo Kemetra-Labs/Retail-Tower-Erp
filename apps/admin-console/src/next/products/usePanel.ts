@@ -35,40 +35,81 @@ interface Latest {
 }
 
 /**
+ * Whether the page has had a user activation. Chrome skips, on its own Back button, an entry that
+ * pushed another without one (its history-manipulation intervention), so a pasted link waits for
+ * the first click or key before it gets its entry. Where the API is missing, act at once.
+ */
+function hasBeenActive(): boolean {
+  const ua = (globalThis.navigator as { userActivation?: { hasBeenActive: boolean } } | undefined)
+    ?.userActivation;
+  return ua === undefined || ua.hasBeenActive;
+}
+
+/** Run `then` now if the page has had a user activation, else on the first click or key. */
+function afterActivation(then: () => void): () => void {
+  if (hasBeenActive()) {
+    then();
+    return () => {};
+  }
+  const once = () => {
+    stop();
+    then();
+  };
+  const stop = () => {
+    window.removeEventListener("pointerdown", once, true);
+    window.removeEventListener("keydown", once, true);
+  };
+  window.addEventListener("pointerdown", once, true);
+  window.addEventListener("keydown", once, true);
+  return stop;
+}
+
+/**
  * RT-1744 a panel opened by a link (the inspector, a pasted URL) gets its own history entry: the
  * entry is rewritten once to the page without the panel and the panel's entry is pushed, so Back
  * closes the panel and stays on the page, as for the page's own button. The panel is held shown
  * meanwhile (no flicker, no focus jump). Only a panel that shows is rewritten, and only an entry
- * this page did not push itself (a reload or Forward onto a pushed entry keeps it).
+ * this page did not push itself (a reload or Forward onto a pushed entry keeps it). A close asked
+ * between the two steps is kept: the panel's entry is then not pushed.
  */
 function useDeepLinkEntry(
   latest: { current: Latest },
   navigate: NavigateFunction,
   shows: (value: string) => boolean,
-): string | null {
+): { held: string | null; cancel: () => void } {
   const [held, setHeld] = useState<string | null>(null);
   const started = useRef(false);
+  const cancelled = useRef(false);
   const showsRef = useRef(shows);
   showsRef.current = shows;
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const { url, params, state } = latest.current;
+    const { url, state } = latest.current;
     if (!url || isMarked(state) || !showsRef.current(url)) return;
-    setHeld(url);
-    const base = stateObject(state);
-    void (async () => {
-      await navigate({ search: searchWith(params, null) }, { replace: true, state: base });
-      if (latest.current.alive) {
+    const rewrite = async () => {
+      const now = latest.current;
+      if (!now.alive || now.url !== url || isMarked(now.state)) return;
+      setHeld(url);
+      const base = stateObject(now.state);
+      await navigate({ search: searchWith(now.params, null) }, { replace: true, state: base });
+      // The page re-renders later than the router commits, so `latest` may not show the replace
+      // yet: only an unmount or a close asked in between stops the push.
+      if (latest.current.alive && !cancelled.current) {
         await navigate(
-          { search: searchWith(params, url) },
+          { search: searchWith(now.params, url) },
           { state: { ...base, [PANEL_MARK]: true } },
         );
       }
       if (latest.current.alive) setHeld(null);
-    })();
+    };
+    afterActivation(() => void rewrite());
   }, [latest, navigate]);
-  return held;
+  const cancel = useCallback(() => {
+    cancelled.current = true;
+    setHeld(null);
+  }, []);
+  return { held, cancel };
 }
 
 /**
@@ -142,7 +183,7 @@ export function usePanel(
   }, []);
   const linked = useDeepLinkEntry(latest, navigate, shows);
   const write = useWriteHold(latest, navigate);
-  const panel = url ?? linked ?? write.held;
+  const panel = url ?? linked.held ?? write.held;
   const closing = useRef(false);
   const was = useRef(panel);
   const focusRef = useRef(focus);
@@ -173,8 +214,10 @@ export function usePanel(
       const now = latest.current;
       if (closing.current || !now.alive) return;
       if (now.url === null) {
-        // Back already took the panel off the URL while a write was in flight: close where it is.
+        // Back took the panel off the URL while a write was in flight, or a linked panel is between
+        // its two history steps: close where it is.
         write.release();
+        linked.cancel();
         return;
       }
       if (isMarked(now.state)) {
@@ -182,6 +225,8 @@ export function usePanel(
         void navigate(-1);
         return;
       }
+      // Not yet given its own entry (a linked panel before the first click or key): never push it.
+      linked.cancel();
       void navigate({ search: searchWith(now.params, null) }, { replace: true, state: now.state });
     },
   };
