@@ -7,7 +7,7 @@
  * monitor watches the lab-02 agent's tcp_check to the private address instead.
  * Datadog has no local evaluator, so this spec pins the definition:
  *   - it is a P1 service check on `tcp.can_connect`, scoped by OBS-1 tags only;
- *   - it alerts on 2 of the last 3 failed runs and on missing data;
+ *   - it alerts on 2 consecutive failed runs and on missing data;
  *   - the message carries only the recipient placeholder (no addresses).
  */
 import { readFileSync } from "node:fs";
@@ -56,7 +56,7 @@ describe("RT-1738: p1-lab02-postgres-listener monitor", () => {
     expect(Number(m![2])).toBe(3);
   });
 
-  it("alerts on 2 failed runs of the last 3 and on missing data", () => {
+  it("alerts on 2 consecutive failed runs and on missing data", () => {
     expect(monitor.options.thresholds).toEqual({ ok: 1, critical: 2 });
     expect(monitor.options.notify_no_data).toBe(true);
     expect(monitor.options.no_data_timeframe).toBeLessThanOrEqual(5);

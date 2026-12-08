@@ -125,8 +125,8 @@ Check on lab-02 through SSM: `ss -ltn | grep 5432`. If only `127.0.0.1:5432` lis
 log has `could not bind IPv4 address ... Cannot assign requested address`.
 
 Cause seen on 2026-12-08: unattended-upgrades ran needrestart (stock config), which restarted
-`postgresql@16-main` and `systemd-networkd` in one batch. ens5 is DHCP, so without
-`KeepConfiguration` the address was gone for milliseconds and Postgres lost the bind race. Postgres
+`postgresql@16-main` and `systemd-networkd` in one batch. ens5 is DHCP, and networkd
+deletes and re-adds the address on restart (8-15 ms gap), so Postgres lost the bind race. Postgres
 never retries a failed bind. Recovery: `systemctl restart postgresql@16-main` (owner approval), then
 re-check `ss`, lab-01 `/api/v1/health/ready` and Sentry.
 
@@ -137,7 +137,8 @@ networkd has removed it. netplan `critical: true` (`KeepConfiguration=true`) was
 DHCP address on every restart (8-15 ms), so it was reverted. `apt-daily-upgrade.timer` has a fixed,
 staggered drop-in (lab-03 23:00, lab-01 00:00, lab-02 01:00 UTC, `RandomizedDelaySec=15m`).
 Detection (RT-1738): a lab-02 agent `tcp_check` (instance `lab02_postgres_private`) to its own
-private address and the `p1-lab02-postgres-listener` monitor; the existing `p1-api-down` and
+private address and the `p1-lab02-postgres-listener` monitor (filters by `host`, so keep it the only
+`tcp_check` on lab-02); the existing `p1-api-down` and
 `p1-worker-no-data` monitors also fired on 2026-12-08. A test that runs
 `systemctl restart systemd-networkd postgresql@16-main` does not reproduce the race (Postgres takes
 ~200 ms to stop, so it binds after the address is back). Do not fix this by `listen_addresses='*'`
