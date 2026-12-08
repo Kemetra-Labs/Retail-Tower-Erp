@@ -176,10 +176,12 @@ export function StoreValuesDrawer({
     editing && open !== null && open.toLowerCase() === id.toLowerCase()
       ? editing.render(open, storeName(open), done)
       : null;
+  // The open form when its store is not listed: new values for the store in scope, or a store whose
+  // values went meanwhile (a Reload), so the form and its Cancel stay reachable.
+  const openListed =
+    open !== null && stores.some((s) => s.storeId.toLowerCase() === open.toLowerCase());
   const newForActive =
-    editing && open !== null && !activeListed && open.toLowerCase() === active
-      ? editing.render(open, storeName(open), done)
-      : null;
+    editing && open !== null && !openListed ? editing.render(open, storeName(open), done) : null;
   return (
     <Sheet
       title={c.storeValues}

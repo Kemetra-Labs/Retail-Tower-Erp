@@ -175,6 +175,13 @@ function Identifiers({
                     <bdi dir="ltr" className="d-mono">
                       {i.value}
                     </bdi>
+                    {/* Two external POS ids may share a value: the source tells them apart. */}
+                    {i.sourceSystem ? (
+                      <span className="d-muted">
+                        {" "}
+                        (<bdi dir="ltr">{i.sourceSystem}</bdi>)
+                      </span>
+                    ) : null}
                   </td>
                   <td className="d-prod-wrap">
                     {i.storeId ? <bdi>{storeName(i.storeId)}</bdi> : c.tenantWide}
@@ -379,6 +386,7 @@ function storeEditing(
         product={product}
         storeId={storeId}
         storeName={storeName}
+        mayCreate={ctx.scope.activeStoreId?.toLowerCase() === storeId.toLowerCase()}
         role={ctx.scope.role}
         tenantId={edit.tenantId}
         draft={edit.draft}

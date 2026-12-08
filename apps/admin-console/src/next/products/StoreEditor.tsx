@@ -62,6 +62,8 @@ interface Props {
   draft: DraftRef;
   panel: string;
   reload: () => Promise<CatalogProductDetail | undefined>;
+  /** New values may be created here (only for the store in scope). */
+  mayCreate: boolean;
   /** Where the drawer asks this form to be left (Esc, the backdrop, Close): see StoreEditing. */
   guard: MutableRefObject<((then: () => void) => void) | null>;
   /** Close the whole drawer: a discard after Back brought the form back ends there. */
@@ -96,6 +98,37 @@ function useRetire(p: Props, base: Base, setNotice: (n: WriteNotice | undefined)
     title: t("catalog.override.retire.prompt", { store: `⁨${p.storeName}⁩` }),
     run,
   };
+}
+
+/**
+ * Save and remove for this form. New values only for the store in scope: a store whose values went
+ * meanwhile cannot get new ones here. A deviation that holds a price cannot be removed here.
+ */
+function gatesOf(
+  base: Base,
+  role: string | null,
+  mayCreate: boolean,
+  locked: boolean,
+  held: boolean,
+): { canSave: boolean; retirable: boolean } {
+  const createBlocked = base.override === null && !mayCreate;
+  const hasPrice = base.override?.price != null;
+  return {
+    canSave: !locked && !held && !createBlocked,
+    retirable: canRetireOverride(role, base.override) && !hasPrice && !locked,
+  };
+}
+
+/** Registers this form with the drawer: how to leave it when the drawer is asked to close. */
+function useDrawerGuard(guard: Props["guard"], fn: (then: () => void) => void): void {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    guard.current = (then) => latest.current(then);
+    return () => {
+      guard.current = null;
+    };
+  }, [guard]);
 }
 
 /** The form's fields: availability, the tax category (owner and tenant admin), the price as read. */
@@ -201,7 +234,13 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   const [values, setValues] = useState<OverrideFormValues>(() => restored?.values ?? base.values);
   const [notice, setNotice] = useState<WriteNotice | undefined>();
   const [submitted, setSubmitted] = useState(false);
-  const [locked, setLocked] = useState(false);
+  // A form brought back by Back over a product found retired stays locked.
+  const [locked, setLocked] = useState(() => product.summary.status === "retired");
+  // The editor takes focus when it opens in place of the Change button that opened it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const removal = useRetire(p, base, setNotice);
   const taxEditable = canOverrideTax(role);
   const body = buildOverrideBody(
@@ -212,9 +251,8 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   );
   form.sync({ storeId, base, values }, body !== null);
   const busy = upsert.isPending || removal.retire.isPending;
+  const { canSave, retirable } = gatesOf(base, role, p.mayCreate, locked, busy || waiting);
   const taxError = submitted ? overrideTaxError(values) : undefined;
-  const hasPrice = base.override?.price != null;
-  const retirable = canRetireOverride(role, base.override) && !hasPrice && !locked;
 
   // What a discard leads to: closing the drawer when the drawer (or Back) asked, else the form only.
   const after = useRef<(() => void) | null>(form.restored && restored ? p.closePanel : null);
@@ -225,7 +263,7 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
     if (then && note === null) then();
     else p.onDone(note);
   }
-  const guardFn = (then: () => void): void => {
+  useDrawerGuard(p.guard, (then) => {
     if (busy) return;
     if (body === null) {
       form.settle();
@@ -234,16 +272,7 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
     }
     after.current = then;
     form.setAsk(true);
-  };
-  const guardRef = useRef(guardFn);
-  guardRef.current = guardFn;
-  const { guard } = p;
-  useEffect(() => {
-    guard.current = (then) => guardRef.current(then);
-    return () => {
-      guard.current = null;
-    };
-  }, [guard]);
+  });
   function requestLeave(): void {
     if (busy) return;
     if (body !== null) form.setAsk(true);
@@ -261,7 +290,7 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
 
   async function save(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (busy || locked || waiting) return;
+    if (!canSave) return;
     setSubmitted(true);
     if (overrideTaxError(values)) {
       focusInvalid();
@@ -293,7 +322,9 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
 
   return (
     <section className="d-prod-store d-prod-storeedit" aria-label={p.storeName}>
-      <h3>{t("catalog.override.drawer.title", { store: p.storeName })}</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        {t("catalog.override.drawer.title", { store: p.storeName })}
+      </h3>
       {notice ? (
         <WriteNoticeLine
           notice={notice}
@@ -330,7 +361,7 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
           type="submit"
           form={formId}
           variant="primary"
-          disabled={locked || busy || waiting}
+          disabled={!canSave}
           aria-busy={upsert.isPending || undefined}
         >
           {t("catalog.override.save")}

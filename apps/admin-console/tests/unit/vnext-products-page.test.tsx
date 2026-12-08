@@ -1334,6 +1334,30 @@ describe("S3b store values: one store at a time, only what changed", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+  test("Change moves focus into that store's form", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole("heading", { name: /Values for Nasr City/ }),
+      ),
+    );
+  });
+  test("a store whose values went meanwhile keeps its form (Cancel reachable), but cannot create", async () => {
+    activeStore = { id: OTHER, name: "Maadi" };
+    upsertWrite.mockResolvedValue(failed(409, "stale_write"));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    const reload = await within(drawer).findByRole("button", { name: /Reload/ });
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    fireEvent.click(reload);
+    await waitFor(() => expect(detailRead).toHaveBeenCalledTimes(2));
+    const save = await within(drawer).findByRole("button", { name: "Save store values" });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(true));
+    expect(within(drawer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
   test("Cancel leaves the form only; focus returns to that store's Change", async () => {
     mount(`/next/products/product/${P1}`);
     const drawer = await changeStore();
@@ -1465,6 +1489,24 @@ describe("S3b codes: add and retire for owner and tenant admin", () => {
       target: { value: "sku" },
     });
     expect(within(sheet).queryByText("Already used by another item.")).toBeNull();
+  });
+  test("an external POS id shows its source system in the row and the retire action", async () => {
+    detailRead.mockResolvedValue(
+      detail({
+        identifiers: [
+          {
+            identifierType: "external_pos_id",
+            value: "123",
+            storeId: null,
+            sourceSystem: "legacy",
+            createdAt: "2026-11-01T10:00:00Z",
+          },
+        ],
+      }),
+    );
+    mount(`/next/products/product/${P1}`);
+    expect(await screen.findByText("legacy")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Retire .*123 \(legacy\)/ })).toBeTruthy();
   });
   test("retire a code: a confirm naming it, then one POST with its full key", async () => {
     retireCodeWrite.mockResolvedValue(detail({ identifiers: [] }));

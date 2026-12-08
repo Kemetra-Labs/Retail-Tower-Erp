@@ -317,6 +317,7 @@ export function RetireCode({
   const [notice, setNotice] = useState<WriteNotice | undefined>();
   const [stale, setStale] = useState(false);
   const typeLabel = c.idTypeLabel(identifier.identifierType);
+  const source = identifier.sourceSystem ? ` (${identifier.sourceSystem})` : "";
 
   function close(): void {
     // The answer of a retire in flight must reach the dialog, so it cannot close meanwhile.
@@ -352,6 +353,7 @@ export function RetireCode({
         <span className="d-sr">
           {" "}
           {typeLabel} {identifier.value}
+          {source}
         </span>
       </Button>
       {open ? (
@@ -363,8 +365,8 @@ export function RetireCode({
                 {typeLabel}:{" "}
                 <bdi dir="ltr" className="d-mono">
                   {identifier.value}
-                </bdi>{" "}
-                ({storeLabel})
+                </bdi>
+                {source ? <bdi dir="ltr">{source}</bdi> : null} ({storeLabel})
               </p>
               <p>{t("catalog.identifier.retire.consequence")}</p>
               {notice ? <WriteNoticeLine notice={notice} keys={IDENTIFIER_KEYS} /> : null}

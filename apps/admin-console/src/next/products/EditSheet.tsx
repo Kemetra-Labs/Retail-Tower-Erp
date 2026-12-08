@@ -91,7 +91,8 @@ export function EditSheet({
   const [refusedCategory, setRefusedCategory] = useState<Refused>(null);
   const [refusedBrand, setRefusedBrand] = useState<Refused>(null);
   const [notice, setNotice] = useState<WriteNotice | undefined>();
-  const [locked, setLocked] = useState(false);
+  // A form brought back by Back over a product found retired stays locked.
+  const [locked, setLocked] = useState(() => product.summary.status === "retired");
   const focusInvalid = useFocusFirstInvalid(formId);
 
   const errors: ProductFieldErrors = {
