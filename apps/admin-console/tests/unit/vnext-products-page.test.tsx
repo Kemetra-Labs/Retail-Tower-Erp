@@ -7,7 +7,7 @@ import type { ScopeInfo, VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
@@ -42,8 +42,12 @@ vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: rateActive
 const listRead = vi.fn();
 const detailRead = vi.fn();
 const categoriesRead = vi.fn();
+const updateWrite = vi.fn();
+const retireWrite = vi.fn();
 vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),
+  consoleUpdateCatalogProduct: (...a: unknown[]) => updateWrite(...a),
+  consoleRetireCatalogProduct: (...a: unknown[]) => retireWrite(...a),
   consoleListCatalogProducts: (...a: unknown[]) => listRead(...a),
   consoleGetCatalogProduct: (...a: unknown[]) => detailRead(...a),
   consoleListCatalogCategories: (...a: unknown[]) => categoriesRead(...a),
@@ -165,7 +169,15 @@ function adapter(allowed: string[]): VNextAdapter {
 
 function Where() {
   const loc = useLocation();
-  return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>
+      <button type="button" data-testid="history-back" onClick={() => navigate(-1)}>
+        history back
+      </button>
+    </>
+  );
 }
 
 function mount(path: string | string[], allowed: string[] = ALL_PATHS) {
@@ -207,6 +219,8 @@ beforeEach(() => {
   categoriesRead.mockReset().mockResolvedValue({ status: 200, data: { items: [] } });
   brandsRead.mockReset().mockResolvedValue({ status: 200, data: { items: [] } });
   trackingRead.mockReset().mockResolvedValue(profile(false));
+  updateWrite.mockReset();
+  retireWrite.mockReset();
 });
 afterEach(cleanup);
 
@@ -477,14 +491,12 @@ describe("AC6 product page", () => {
     expect(within(panel).getByText("Sets its own: Availability and Price")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "See store values" })).toBeTruthy();
   });
-  test("owner: every classic link, gated by its nav parent", async () => {
+  test("owner: Edit and Retire on the page (S3a), the other classic links gated by nav", async () => {
     mount(`/next/products/product/${P1}`);
     await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
-    expect(screen.getByRole("link", { name: /Edit product/ })).toHaveProperty(
-      "href",
-      expect.stringContaining(`/catalog/products/${P1}/edit`),
-    );
-    expect(screen.getByRole("link", { name: /Retire product/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit product" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retire product" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Edit product|Retire product/ })).toBeNull();
     expect(screen.getByRole("link", { name: /Add or remove codes/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Set store values/ })).toBeTruthy();
     // no store in scope: no stock detail link
@@ -497,8 +509,8 @@ describe("AC6 product page", () => {
     access = "specific";
     mount(`/next/products/product/${P1}`);
     await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
-    expect(screen.queryByRole("link", { name: /Edit product/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Retire product/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit product" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retire product" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Add or remove codes/ })).toBeNull();
     expect(screen.getByRole("link", { name: /Set store values/ })).toBeTruthy();
   });
@@ -823,5 +835,312 @@ describe("S2 AC5 tracking profile states", () => {
     fireEvent.click(within(section).getByRole("button"));
     expect(await within(section).findByText("Locked")).toBeTruthy();
     expect(trackingRead).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// RT-1741 (S3a) edit and retire on the product page.
+
+const failed = (status: number, code?: string, requestId = "req-w") => ({
+  status,
+  data: undefined,
+  error: { error: { code, request_id: requestId } },
+});
+
+async function openEdit() {
+  mount(`/next/products/product/${P1}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit product" }));
+  return screen.findByRole("dialog", { name: /Edit product/ });
+}
+
+const nameBox = (sheet: HTMLElement) => within(sheet).getByRole("textbox", { name: /Name/ });
+
+describe("S3a AC1 roles: edit and retire for owner and tenant admin only", () => {
+  for (const r of ["owner", "tenant_admin"]) {
+    test(`${r}: Edit and Retire`, async () => {
+      role = r;
+      mount(`/next/products/product/${P1}`);
+      expect(await screen.findByRole("button", { name: "Edit product" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Retire product" })).toBeTruthy();
+    });
+  }
+  test("store manager: neither (store staff are denied the workspace, AC1 of S1)", async () => {
+    role = "store_manager";
+    access = "specific";
+    mount(`/next/products/product/${P1}?panel=edit`);
+    await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
+    expect(screen.queryByRole("button", { name: "Edit product" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retire product" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  test("a retired product: no write control, even with ?panel=edit", async () => {
+    detailRead.mockResolvedValue(detail({}, { status: "retired" }));
+    mount(`/next/products/product/${P1}?panel=edit`);
+    expect(await screen.findByText(/This product is retired/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit product" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retire product" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("S3a AC2 one command, only what changed, the detail from its answer", () => {
+  test("edit: one PATCH with the precondition and the name only; no follow-up read", async () => {
+    updateWrite.mockResolvedValue(
+      detail({}, { name: "Olive oil 2L", updatedAt: "2026-12-08T10:00:00Z" }),
+    );
+    const sheet = await openEdit();
+    await waitFor(() => expect(document.activeElement).toBe(nameBox(sheet)));
+    fireEvent.change(nameBox(sheet), { target: { value: "Olive oil 2L " } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(updateWrite).toHaveBeenCalledTimes(1);
+    expect(updateWrite).toHaveBeenCalledWith(P1, {
+      expectedUpdatedAt: "2026-12-06T10:00:00Z",
+      name: "Olive oil 2L",
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "Olive oil 2L" })).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText("Changes saved").length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit product" })),
+    );
+  });
+  test("edit: the enabled switch and the brand clear are sent as such", async () => {
+    updateWrite.mockResolvedValue(detail({}, { status: "inactive" }));
+    detailRead.mockResolvedValue(detail({}, { brandId: OTHER, brandName: "Nile" }));
+    const sheet = await openEdit();
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Enabled" }));
+    fireEvent.change(within(sheet).getByRole("combobox", { name: "Brand" }), {
+      target: { value: "" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateWrite).toHaveBeenCalledTimes(1));
+    expect(updateWrite.mock.calls[0]?.[1]).toEqual({
+      expectedUpdatedAt: "2026-12-06T10:00:00Z",
+      brandId: null,
+      isActive: false,
+    });
+  });
+  test("retire: one command with the precondition after a confirm that states the consequence", async () => {
+    retireWrite.mockResolvedValue(detail({}, { status: "retired" }));
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Retire product" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Retire \u2068?Olive oil 1L/ });
+    expect(within(dialog).getByText(/The POS stops offering this item/)).toBeTruthy();
+    expect(within(dialog).getByText("Its store values stay as they are.")).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes, retire item" }));
+    expect(await screen.findByText(/This product is retired/)).toBeTruthy();
+    expect(retireWrite).toHaveBeenCalledTimes(1);
+    expect(retireWrite).toHaveBeenCalledWith(P1, "2026-12-06T10:00:00Z");
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Edit product" })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  });
+  test("retire: Cancel sends nothing", async () => {
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Retire product" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(retireWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe("S3a AC3 concurrency and errors, nothing retried on its own", () => {
+  test("a stale edit keeps what was typed; Reload reads once and merges", async () => {
+    updateWrite.mockResolvedValue(failed(409, "stale_write"));
+    const sheet = await openEdit();
+    fireEvent.change(nameBox(sheet), { target: { value: "Mine" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    expect(await within(sheet).findByText(/changed since you opened it/)).toBeTruthy();
+    expect(nameBox(sheet)).toHaveProperty("value", "Mine");
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    detailRead.mockResolvedValue(
+      detail({ description: "fresh" }, { updatedAt: "2026-12-07T10:00:00Z" }),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reload" }));
+    expect(await within(sheet).findByText(/The latest version is loaded/)).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(2);
+    expect(nameBox(sheet)).toHaveProperty("value", "Mine");
+    expect(within(sheet).getByRole("textbox", { name: /Description/ })).toHaveProperty(
+      "value",
+      "fresh",
+    );
+    updateWrite.mockResolvedValue(detail({}, { name: "Mine" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateWrite).toHaveBeenCalledTimes(2));
+    expect(updateWrite.mock.calls[1]?.[1]).toEqual({
+      expectedUpdatedAt: "2026-12-07T10:00:00Z",
+      name: "Mine",
+    });
+  });
+  test("a refused brand returns to its field, which takes focus", async () => {
+    updateWrite.mockResolvedValue(failed(422, "brand_unavailable"));
+    // Listed on the first read; the read after the refusal no longer has it.
+    brandsRead.mockResolvedValueOnce({
+      status: 200,
+      data: { items: [{ brandId: OTHER, name: "Gone", status: "active" }] },
+    });
+    const sheet = await openEdit();
+    const brand = within(sheet).getByRole("combobox", { name: "Brand" });
+    await within(sheet).findByRole("option", { name: "Gone" });
+    fireEvent.change(brand, { target: { value: OTHER } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(brand.getAttribute("aria-invalid")).toBe("true"));
+    await waitFor(() => expect(document.activeElement).toBe(brand));
+    expect(updateWrite).toHaveBeenCalledTimes(1);
+    // The list is read again without the brand: the refused option keeps its name, never the id.
+    await waitFor(() => expect(brandsRead).toHaveBeenCalledTimes(2));
+    expect(within(sheet).getByRole("option", { name: "Gone (unavailable)" })).toBeTruthy();
+  });
+  test("a stale edit whose Reload finds the product retired: the sheet stays, says so, locks", async () => {
+    updateWrite.mockResolvedValue(failed(409, "stale_write"));
+    mount(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit product" }));
+    const sheet = await screen.findByRole("dialog", { name: /Edit product/ });
+    fireEvent.change(nameBox(sheet), { target: { value: "Mine" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await within(sheet).findByText(/changed since you opened it/);
+    detailRead.mockResolvedValue(detail({}, { status: "retired" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reload" }));
+    expect(await within(sheet).findByText(/can no longer be changed/)).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Save changes" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText(/This product is retired/)).toBeTruthy();
+    // Back now leaves the page: nothing holds it.
+    fireEvent.click(screen.getByTestId("history-back"));
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("during the shared rate-limit window Save and the retire confirm are disabled", async () => {
+    rateActive = true;
+    const sheet = await openEdit();
+    fireEvent.change(nameBox(sheet), { target: { value: "X" } });
+    const save = within(sheet).getByRole("button", { name: "Save changes" });
+    expect(save).toHaveProperty("disabled", true);
+    // Enter in a field submits the form even with the button disabled: still nothing is sent.
+    fireEvent.submit((save as HTMLButtonElement).form as HTMLFormElement);
+    expect(updateWrite).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Retire product" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "Yes, retire item" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+  for (const [status, code, text] of [
+    [404, undefined, /no longer available to you/],
+    [429, undefined, /Too many requests/],
+    [403, "origin_rejected", /./],
+    [500, undefined, /nothing was saved/],
+  ] as const) {
+    test(`${status}: a persistent line with the request id, no retry`, async () => {
+      updateWrite.mockResolvedValue(failed(status, code, "req-77"));
+      const sheet = await openEdit();
+      fireEvent.change(nameBox(sheet), { target: { value: "X" } });
+      fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+      const line = await within(sheet).findByRole("alert");
+      expect(line.textContent).toMatch(text);
+      expect(line.textContent).toContain("req-77");
+      expect(updateWrite).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("dialog", { name: /Edit product/ })).toBeTruthy();
+    });
+  }
+  test("a stale retire stays in the dialog; Reload reads again and asks again", async () => {
+    retireWrite.mockResolvedValue(failed(409, "stale_write"));
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Retire product" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Yes, retire item" }));
+    expect(await within(dialog).findByText(/then decide again/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+    expect(await within(dialog).findByText(/Retire again if you still want to/)).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(2);
+    expect(retireWrite).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("S3a AC7 the form: focus, Esc and unsaved changes", () => {
+  test("a blocked submit sends nothing and focuses the first invalid field", async () => {
+    const sheet = await openEdit();
+    fireEvent.change(nameBox(sheet), { target: { value: "  " } });
+    within(sheet).getByRole("button", { name: "Save changes" }).focus();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(document.activeElement).toBe(nameBox(sheet)));
+    expect(within(sheet).getByText("Enter the item name.")).toBeTruthy();
+    expect(updateWrite).not.toHaveBeenCalled();
+  });
+  test("no change: says so and sends nothing", async () => {
+    const sheet = await openEdit();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save changes" }));
+    expect(await within(sheet).findByText("There are no changes to save.")).toBeTruthy();
+    expect(updateWrite).not.toHaveBeenCalled();
+  });
+  test("Esc with no change closes at once", async () => {
+    await openEdit();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  test("Esc with changes asks; Keep editing keeps them; Discard closes", async () => {
+    const sheet = await openEdit();
+    fireEvent.change(nameBox(sheet), { target: { value: "Typed" } });
+    fireEvent.keyDown(document, { key: "Escape" });
+    const ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(nameBox(sheet)).toHaveProperty("value", "Typed");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+    expect(updateWrite).not.toHaveBeenCalled();
+  });
+  test("Back with changes comes back to the sheet with what was typed, and asks", async () => {
+    const sheet = await openEdit();
+    fireEvent.change(nameBox(sheet), { target: { value: "Typed" } });
+    fireEvent.click(screen.getByTestId("history-back"));
+    const ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    expect(screen.getByTestId("where").textContent).toContain("panel=edit");
+    expect(nameBox(screen.getByRole("dialog", { name: /Edit product/ }))).toHaveProperty(
+      "value",
+      "Typed",
+    );
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+  });
+  test("after Back brought the sheet back, Discard leaves no extra history entry", async () => {
+    mount(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit product" }));
+    const sheet = await screen.findByRole("dialog", { name: /Edit product/ });
+    fireEvent.change(nameBox(sheet), { target: { value: "Typed" } });
+    fireEvent.click(screen.getByTestId("history-back"));
+    const ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+    fireEvent.click(screen.getByTestId("history-back"));
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("Back with no change simply closes", async () => {
+    await openEdit();
+    fireEvent.click(screen.getByTestId("history-back"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

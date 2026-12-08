@@ -320,6 +320,9 @@ export function Overlay({ children }: Readonly<{ children: ReactNode }>): React.
 
 /** Tab stays inside the overlay: from the last control to the first, from the first to the last. */
 export function trapTab(node: HTMLElement, e: KeyboardEvent): void {
+  // A dialog opened over this overlay (a discard question over a sheet) keeps its own Tab.
+  const owner = (document.activeElement as HTMLElement | null)?.closest('[aria-modal="true"]');
+  if (owner && owner !== node) return;
   const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (x) => !x.hasAttribute("hidden"),
   );
@@ -496,6 +499,8 @@ export interface DialogProps {
   cancelLabel: string;
   destructive?: boolean;
   busy?: boolean;
+  /** The confirm is not available now (the shared rate-limit window runs). */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -508,6 +513,7 @@ export function ConfirmDialog({
   cancelLabel,
   destructive,
   busy,
+  confirmDisabled,
   onConfirm,
   onCancel,
 }: Readonly<DialogProps>): React.JSX.Element {
@@ -538,7 +544,7 @@ export function ConfirmDialog({
             variant={destructive ? "destructive" : "primary"}
             onClick={onConfirm}
             aria-busy={busy || undefined}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
           >
             {confirmLabel}
           </Button>

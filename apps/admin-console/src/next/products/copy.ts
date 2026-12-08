@@ -118,8 +118,8 @@ export interface ProductsCopy {
   tenantHas: string;
   storeLabel: (name: string | null, id: string) => string;
   pageClassic: string;
-  linkEdit: string;
-  linkRetire: string;
+  editProduct: string;
+  retireProduct: string;
   linkIdentifiers: string;
   linkStoreValues: string;
   linkStock: (store: string) => string;
@@ -136,6 +136,17 @@ export interface ProductsCopy {
   profileOpenNote: string;
   trackingNotAvailable: string;
   trackingLoading: string;
+  pageActions: string;
+  editNote: string;
+  optional: string;
+  cancel: string;
+  discardTitle: string;
+  discardBody: string;
+  discard: string;
+  keepEditing: string;
+  saved: string;
+  retiredToast: string;
+  retireStores: string;
 }
 
 const en: ProductsCopy = {
@@ -262,8 +273,8 @@ const en: ProductsCopy = {
   tenantHas: "Organization",
   storeLabel: (name, id) => name ?? `A store not in your list (…${id.slice(-6)})`,
   pageClassic: "Change it in the current console",
-  linkEdit: "Edit product",
-  linkRetire: "Retire product",
+  editProduct: "Edit product",
+  retireProduct: "Retire product",
   linkIdentifiers: "Add or remove codes",
   linkStoreValues: "Set store values",
   linkStock: (store) => `Stock in ${store}`,
@@ -282,6 +293,17 @@ const en: ProductsCopy = {
     "Its tracking and expiry rule can change until the product's first stock movement or sale.",
   trackingNotAvailable: "The tracking profile is not available.",
   trackingLoading: "Loading the tracking profile",
+  pageActions: "Product actions",
+  editNote: "Only what you change is saved. Prices and store values are not changed here.",
+  optional: "optional",
+  cancel: "Cancel",
+  discardTitle: "Discard your changes?",
+  discardBody: "What you typed in this form will be lost.",
+  discard: "Discard",
+  keepEditing: "Keep editing",
+  saved: "Changes saved",
+  retiredToast: "Product retired",
+  retireStores: "Its store values stay as they are.",
 };
 
 const ar: ProductsCopy = {
@@ -406,8 +428,8 @@ const ar: ProductsCopy = {
   tenantHas: "المؤسسة",
   storeLabel: (name, id) => name ?? `فرع ليس في قائمتك (…${id.slice(-6)})`,
   pageClassic: "غيّره في الواجهة الحالية",
-  linkEdit: "تعديل الصنف",
-  linkRetire: "إخراج الصنف من الكتالوج",
+  editProduct: "تعديل الصنف",
+  retireProduct: "إخراج الصنف من الكتالوج",
   linkIdentifiers: "إضافة رموز أو إزالتها",
   linkStoreValues: "ضبط قيم الفرع",
   linkStock: (store) => `المخزون في ${store}`,
@@ -425,6 +447,17 @@ const ar: ProductsCopy = {
   profileOpenNote: "يمكن تغيير التتبع واشتراط تاريخ الصلاحية حتى أول حركة مخزون أو بيع للصنف.",
   trackingNotAvailable: "ملف التتبع غير متاح.",
   trackingLoading: "جارٍ تحميل ملف التتبع",
+  pageActions: "إجراءات الصنف",
+  editNote: "يُحفظ ما تغيّره فقط. لا تتغير الأسعار ولا قيم الفروع هنا.",
+  optional: "اختياري",
+  cancel: "إلغاء",
+  discardTitle: "تجاهل التغييرات؟",
+  discardBody: "سيُفقد ما كتبته في هذا النموذج.",
+  discard: "تجاهل",
+  keepEditing: "متابعة التعديل",
+  saved: "تم حفظ التغييرات",
+  retiredToast: "أُخرج الصنف من الكتالوج",
+  retireStores: "تبقى قيم الفروع كما هي.",
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };

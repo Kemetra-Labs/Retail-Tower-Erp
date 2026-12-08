@@ -11,6 +11,7 @@ import {
 } from "@/catalog-core/productFormLogic";
 import { brandQueryKeys, useCatalogBrands } from "@/catalog-core/useBrands";
 import { catalogQueryKeys, useCatalogCategories } from "@/catalog-core/useCatalog";
+import { useUpdateProduct } from "@/catalog-core/useProductWrites";
 /**
  * RT-768 product edit form (CAT-C2a, RT-752 AC 3, decisions D5 and D7). A full
  * page form on its own route, with the shared error summary, on the RT-971 form
@@ -45,7 +46,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { ProductEditAside } from "./ProductEditAside";
 import { FIELD_IDS, ProductFields } from "./ProductFormFields";
-import { useUpdateProduct } from "./useProductWrites";
 import "./catalog.css";
 
 /** The one banner above the form: a failed write, or a state of the page. */

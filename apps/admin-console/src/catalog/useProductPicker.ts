@@ -1,3 +1,4 @@
+import { pickerQueryKeys } from "@/catalog-core/useCatalogProduct";
 import { dataOrThrow, requestIdOf, statusKindOf } from "@/lib/backend-envelope";
 /**
  * RT-767 query for the shared product picker: one page of ACTIVE products from
@@ -18,10 +19,9 @@ export interface PickerError {
   requestId?: string;
 }
 
-export const pickerQueryKeys = {
-  all: (tenantId: string | null) => ["catalog", "picker", tenantId] as const,
-  search: (tenantId: string | null, q: string) => ["catalog", "picker", tenantId, q] as const,
-};
+// The keys live in catalog-core, beside the product key, so the product write hooks can mark the
+// picker stale without importing this folder (RT-1741). Re-exported for the unknown-items link.
+export { pickerQueryKeys };
 
 class PickerFetchError extends Error {
   constructor(readonly detail: PickerError) {

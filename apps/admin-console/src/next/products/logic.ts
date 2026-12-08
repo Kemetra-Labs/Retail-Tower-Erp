@@ -28,6 +28,8 @@ export const productPath = (productId: string): string =>
  */
 export const STORE_VALUES_PARAM = "panel";
 export const STORE_VALUES_VALUE = "stores";
+/** RT-1741 (S3a) the product edit sheet: the same param, so one panel is open at a time. */
+export const EDIT_VALUE = "edit";
 
 /** The product page with its store values drawer open. */
 export const storeValuesPath = (productId: string): string =>
@@ -74,7 +76,7 @@ export function workspaceLinks(allowed: ReadonlySet<string>): Array<[string, Lin
   return all.filter(([to]) => allowed.has(to));
 }
 
-export type ProductLinkKey = "edit" | "retire" | "identifiers" | "storeValues" | "stock";
+export type ProductLinkKey = "identifiers" | "storeValues" | "stock";
 
 interface ProductLinkInput {
   role: string | null | undefined;
@@ -86,8 +88,9 @@ interface ProductLinkInput {
 }
 
 /**
- * The product page's links to the current console. A retired product gets no write link. Edit,
- * Retire and identifiers are owner and tenant admin only (as the current page); store values are
+ * The product page's links to the current console. A retired product gets no write link. Edit and
+ * retire are on the page itself since RT-1741 (S3a). Identifiers are owner and tenant admin only
+ * (as the current page); store values are
  * every role that may set a store's values; stock detail needs a store in scope and the inventory
  * read role. Each is offered only when its nav parent is open to this person.
  */
@@ -95,8 +98,6 @@ export function productLinks(p: Readonly<ProductLinkInput>): Array<[string, Prod
   const detail = `/catalog/products/${encodeURIComponent(p.productId)}`;
   const writer = canWriteCatalog(p.role) && !p.retired;
   const candidates: Array<[string | null, ProductLinkKey]> = [
-    [writer ? `${detail}/edit` : null, "edit"],
-    [writer ? `${detail}#catalog-retire-title` : null, "retire"],
     [writer ? `${detail}#catalog-detail-identifiers` : null, "identifiers"],
     [
       canWriteOverrides(p.role) && !p.retired ? `${detail}#catalog-detail-overrides` : null,

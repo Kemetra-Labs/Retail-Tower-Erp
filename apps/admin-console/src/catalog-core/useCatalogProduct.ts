@@ -20,6 +20,12 @@ export type CatalogProductError = {
 export const catalogProductKey = (tenantId: string | null, productId: string) =>
   ["catalog", "product", tenantId, productId] as const;
 
+/** The shared product picker's keys (RT-767): every write that changes a name or a status marks them stale. */
+export const pickerQueryKeys = {
+  all: (tenantId: string | null) => ["catalog", "picker", tenantId] as const,
+  search: (tenantId: string | null, q: string) => ["catalog", "picker", tenantId, q] as const,
+};
+
 class ProductFetchError extends Error {
   constructor(readonly detail: CatalogProductError) {
     super("catalog-product");

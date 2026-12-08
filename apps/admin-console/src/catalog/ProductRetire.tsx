@@ -1,4 +1,5 @@
 import type { ProductWriteRender } from "@/catalog-core/productFormLogic";
+import { useRetireProduct } from "@/catalog-core/useProductWrites";
 /**
  * RT-768 retire an item (CAT-C2a, RT-752 AC 3). Retiring cannot be undone on
  * this surface: the item reads `retired` from then on, the POS stops publishing
@@ -16,7 +17,6 @@ import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useEffect, useRef, useState } from "react";
-import { useRetireProduct } from "./useProductWrites";
 import "../components/confirm-delete.css";
 
 export interface ProductRetireProps {

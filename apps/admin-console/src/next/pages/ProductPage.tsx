@@ -3,29 +3,35 @@ import {
   identifierKey,
   storeDeviations,
 } from "@/catalog-core/catalogDetailLogic";
+import { canWriteCatalog } from "@/catalog-core/productFormLogic";
 import type { CatalogScope } from "@/catalog-core/useCatalog";
 import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
 import { useLocale } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
-import { useEffect, useRef } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
+import { type EditDraft, EditSheet, draftIsDirty } from "../products/EditSheet";
+import { RetireAction } from "../products/Retire";
 import { type StoreName, StoreValuesDrawer, fieldLabel } from "../products/StoreValuesDrawer";
+import { SavedToast, type ToastNote } from "../products/Toast";
 import { TrackingSection } from "../products/Tracking";
 import { type ProductsCopy, trackingLabel } from "../products/copy";
 import {
+  EDIT_VALUE,
   PRODUCTS_BASE,
   type ProductLinkKey,
-  STORE_VALUES_PARAM,
   STORE_VALUES_VALUE,
   orderStores,
   productLinks,
 } from "../products/logic";
 import { FailureView, Loading, Message, Price, StatusPill, TaxCode } from "../products/parts";
+import { type PanelFocus, usePanel } from "../products/usePanel";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
+import { Button } from "../ui";
 import { ClassicLinks } from "../workspace";
 
 /**
@@ -48,6 +54,8 @@ interface Props {
 
 const STORE_VALUES_OPENER = "d-prod-stores-open";
 const STORE_VALUES_HEADING = "d-prod-stores-h";
+const EDIT_OPENER = "d-prod-edit-open";
+const PAGE_TITLE = "d-prod-title";
 
 function BackLink({ c }: Readonly<{ c: ProductsCopy }>) {
   return (
@@ -197,8 +205,6 @@ function StoreValues({
 }
 
 const LINK_TEXT: Record<Exclude<ProductLinkKey, "stock">, keyof ProductsCopy> = {
-  edit: "linkEdit",
-  retire: "linkRetire",
   identifiers: "linkIdentifiers",
   storeValues: "linkStoreValues",
 };
@@ -209,17 +215,12 @@ function ClassicActions({
   storeName,
 }: Readonly<{ c: ProductsCopy; links: Array<[string, ProductLinkKey]>; storeName: string }>) {
   if (links.length === 0) return null;
-  // Quiet text links, as on the Catalog; the destructive one (Retire) goes last.
-  const ordered = [
-    ...links.filter(([, k]) => k !== "retire"),
-    ...links.filter(([, k]) => k === "retire"),
-  ];
   return (
     <nav aria-label={c.pageClassic}>
       <ClassicLinks
         className="d-prod-actions"
         label={c.pageClassic}
-        links={ordered.map(([to, key]) => [
+        links={links.map(([to, key]) => [
           to,
           key === "stock" ? c.linkStock(storeName) : (c[LINK_TEXT[key]] as string),
         ])}
@@ -228,10 +229,78 @@ function ClassicActions({
   );
 }
 
-/** What the sections need beyond the product: the scope and the classic store-values link. */
+/** What the sections need beyond the product: the scope, the classic store-values link, the panel. */
 interface SectionCtx {
   scope: CatalogScope;
   classicStoreValues: string | null;
+  panel: ReturnType<typeof usePanel>;
+}
+
+const PANEL_FOCUS: PanelFocus = {
+  [STORE_VALUES_VALUE]: { opener: STORE_VALUES_OPENER, fallback: STORE_VALUES_HEADING },
+  [EDIT_VALUE]: { opener: EDIT_OPENER, fallback: PAGE_TITLE },
+};
+
+/**
+ * RT-1741 (S3a) the edit sheet's open form outlives the sheet: Back while it holds changes goes
+ * forward again and the sheet returns with what was typed and the discard question. The shell's
+ * unsaved-work guard does not reach a sheet (it is outside the content area), so the page keeps it.
+ */
+function useEditDraft(
+  panel: ReturnType<typeof usePanel>,
+  canEdit: boolean,
+): MutableRefObject<EditDraft | null> {
+  const navigate = useNavigate();
+  const draft = useRef<EditDraft | null>(null);
+  const before = useRef(panel.panel);
+  const { markPushed } = panel;
+  useEffect(() => {
+    const left = before.current === EDIT_VALUE && panel.panel !== EDIT_VALUE;
+    before.current = panel.panel;
+    if (!left) return;
+    const d = draft.current;
+    // Only when the sheet will render again on the entry ahead; never a loop on a page without it.
+    if (canEdit && d && draftIsDirty(d)) {
+      draft.current = { ...d, ask: true };
+      markPushed();
+      navigate(1);
+    } else {
+      draft.current = null;
+    }
+  }, [panel.panel, canEdit, markPushed, navigate]);
+  return draft;
+}
+
+/** Edit and Retire, owner and tenant admin only, on a product that is not retired. */
+function PageActions({
+  c,
+  product,
+  tenantId,
+  reload,
+  onEdit,
+  onRetired,
+}: Readonly<{
+  c: ProductsCopy;
+  product: CatalogProductDetail;
+  tenantId: string;
+  reload: () => Promise<CatalogProductDetail | undefined>;
+  onEdit: () => void;
+  onRetired: () => void;
+}>) {
+  return (
+    <fieldset className="d-group d-prod-headacts" aria-label={c.pageActions}>
+      <Button id={EDIT_OPENER} aria-haspopup="dialog" onClick={onEdit}>
+        {c.editProduct}
+      </Button>
+      <RetireAction
+        c={c}
+        product={product}
+        tenantId={tenantId}
+        reload={reload}
+        onRetired={onRetired}
+      />
+    </fieldset>
+  );
 }
 
 function Sections({
@@ -245,54 +314,11 @@ function Sections({
   storeName: StoreName;
   ctx: SectionCtx;
 }>) {
-  const [params, setParams] = useSearchParams();
-  const open = params.get(STORE_VALUES_PARAM) === STORE_VALUES_VALUE;
+  const open = ctx.panel.panel === STORE_VALUES_VALUE;
   const stores = orderStores(
     storeDeviations(product.storeOverrides, product.summary),
     ctx.scope.activeStoreId,
   );
-  const navigate = useNavigate();
-  // Opened by the page's own button: a history entry is pushed, so Back (a phone's back gesture)
-  // closes the drawer, and closing it goes back one entry. Opened by a link (the inspector, a deep
-  // link): closing replaces the URL and stays on the page.
-  const pushed = useRef(false);
-  // A Back traversal is pending: a second close (held Escape) must not go back past the page.
-  const closing = useRef(false);
-  const wasOpen = useRef(open);
-  // After the drawer has unmounted (the router may commit the URL change later than the click), focus
-  // goes to the opener, or the section heading when there is none. Not left to the overlay's own
-  // restore: Safari does not focus a clicked button, so its captured invoker can be <body>.
-  useEffect(() => {
-    if (wasOpen.current && !open) {
-      const target =
-        document.getElementById(STORE_VALUES_OPENER) ??
-        document.getElementById(STORE_VALUES_HEADING);
-      if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
-      target?.focus({ preventScroll: true });
-    }
-    if (!open) {
-      pushed.current = false;
-      closing.current = false;
-    }
-    wasOpen.current = open;
-  }, [open]);
-  const openDrawer = () => {
-    const p = new URLSearchParams(params);
-    p.set(STORE_VALUES_PARAM, STORE_VALUES_VALUE);
-    pushed.current = true;
-    setParams(p);
-  };
-  const closeDrawer = () => {
-    if (closing.current) return;
-    if (pushed.current) {
-      closing.current = true;
-      navigate(-1);
-      return;
-    }
-    const p = new URLSearchParams(params);
-    p.delete(STORE_VALUES_PARAM);
-    setParams(p, { replace: true });
-  };
   return (
     <>
       <Facts c={c} product={product} />
@@ -303,7 +329,12 @@ function Sections({
         productId={product.summary.productId}
       />
       <Identifiers c={c} product={product} storeName={storeName} />
-      <StoreValues c={c} stores={stores} storeName={storeName} onOpen={openDrawer} />
+      <StoreValues
+        c={c}
+        stores={stores}
+        storeName={storeName}
+        onOpen={() => ctx.panel.open(STORE_VALUES_VALUE)}
+      />
       {open ? (
         <StoreValuesDrawer
           c={c}
@@ -312,7 +343,7 @@ function Sections({
           activeStoreId={ctx.scope.activeStoreId}
           storeName={storeName}
           classicHref={ctx.classicStoreValues}
-          onClose={closeDrawer}
+          onClose={ctx.panel.close}
         />
       ) : null}
     </>
@@ -344,10 +375,25 @@ function Loaded({
   c,
   scope,
   product,
-}: Readonly<{ c: ProductsCopy; scope: CatalogScope; product: CatalogProductDetail }>) {
+  reload,
+}: Readonly<{
+  c: ProductsCopy;
+  scope: CatalogScope;
+  product: CatalogProductDetail;
+  reload: () => Promise<CatalogProductDetail | undefined>;
+}>) {
   const { adapter } = useShell();
   const s = product.summary;
   const retired = s.status === "retired";
+  const panel = usePanel(PANEL_FOCUS);
+  const canEdit = canWriteCatalog(scope.role) && scope.tenantId !== null;
+  const writer = canEdit && !retired;
+  const draft = useEditDraft(panel, canEdit);
+  const [toast, setToast] = useState<ToastNote | null>(null);
+  const clearToast = useCallback(() => setToast(null), []);
+  const note = (text: string) => setToast((t) => ({ text, seq: (t?.seq ?? 0) + 1 }));
+  // An open sheet stays open when a Reload finds the product retired: it shows that and locks.
+  const editing = canEdit && panel.panel === EDIT_VALUE && (!retired || draft.current !== null);
   const fallback: StoreName = (id) =>
     c.storeLabel(id === scope.activeStoreId ? scope.activeStoreName : null, id);
   const namesStores =
@@ -362,18 +408,35 @@ function Loaded({
   const ctx: SectionCtx = {
     scope,
     classicStoreValues: links.find(([, k]) => k === "storeValues")?.[0] ?? null,
+    panel,
+  };
+  const onRetired = () => {
+    note(c.retiredToast);
+    // The actions are gone: the page title (with the retired banner under it) takes focus.
+    const title = document.getElementById(PAGE_TITLE);
+    title?.focus({ preventScroll: true });
   };
   return (
     <>
       <div className="d-wshead d-prod-pagehead">
         <div>
-          <h1>
+          <h1 id={PAGE_TITLE} tabIndex={-1}>
             <bdi dir="auto">{s.name}</bdi>
           </h1>
           <div className="sub">
             <StatusPill c={c} status={s.status} />
           </div>
         </div>
+        {writer && scope.tenantId ? (
+          <PageActions
+            c={c}
+            product={product}
+            tenantId={scope.tenantId}
+            reload={reload}
+            onEdit={() => panel.open(EDIT_VALUE)}
+            onRetired={onRetired}
+          />
+        ) : null}
       </div>
       {retired ? (
         <output className="d-linebanner">
@@ -387,6 +450,21 @@ function Loaded({
       ) : (
         <Sections c={c} product={product} storeName={fallback} ctx={ctx} />
       )}
+      {editing && scope.tenantId ? (
+        <EditSheet
+          c={c}
+          product={product}
+          tenantId={scope.tenantId}
+          reload={reload}
+          draft={draft}
+          onClose={panel.close}
+          onSaved={() => {
+            note(c.saved);
+            panel.close();
+          }}
+        />
+      ) : null}
+      <SavedToast note={toast} onDone={clearToast} />
     </>
   );
 }
@@ -398,15 +476,17 @@ export function ProductPage({ c, scope, productId }: Readonly<Props>): React.JSX
     body = <Message title={c.notAvailableTitle} body={c.notAvailableBody} />;
   } else if (read.isLoading) {
     body = <Loading c={c} height={360} />;
+  } else if (read.product && read.error?.kind !== "not-found") {
+    // A failed re-read (Reload after a stale write) keeps the product on screen: the form says so.
+    body = <Loaded c={c} scope={scope} product={read.product} reload={read.reload} />;
   } else if (read.error) {
     body = <FailureView c={c} failure={read.error} retry={read.retry} />;
-  } else if (read.product) {
-    body = <Loaded c={c} scope={scope} product={read.product} />;
   } else {
     body = null;
   }
   // The loaded page is headed by the product's name; every other state by the workspace's.
-  const named = productId !== null && read.product !== undefined && !read.error;
+  const named =
+    productId !== null && read.product !== undefined && read.error?.kind !== "not-found";
   return (
     <div className="d-stack">
       <BackLink c={c} />

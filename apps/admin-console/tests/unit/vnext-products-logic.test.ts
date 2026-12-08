@@ -54,9 +54,9 @@ describe("AC6 product links by role", () => {
   const base = { productId: P, retired: false, storeId: null as string | null, allowed: ALL };
   const keys = (role: string, over: Partial<typeof base> = {}) =>
     productLinks({ ...base, ...over, role }).map(([, k]) => k);
-  test("owner and tenant admin: edit, retire, codes, store values", () => {
-    expect(keys("owner")).toEqual(["edit", "retire", "identifiers", "storeValues"]);
-    expect(keys("tenant_admin")).toEqual(["edit", "retire", "identifiers", "storeValues"]);
+  test("owner and tenant admin: codes and store values (edit and retire are on the page, S3a)", () => {
+    expect(keys("owner")).toEqual(["identifiers", "storeValues"]);
+    expect(keys("tenant_admin")).toEqual(["identifiers", "storeValues"]);
   });
   test("store manager: store values only", () => {
     expect(keys("store_manager")).toEqual(["storeValues"]);
