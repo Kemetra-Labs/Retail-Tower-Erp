@@ -24,7 +24,7 @@ import { Button, ConfirmDialog, Field, Segmented, TextInput } from "../ui";
 import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
 import { type DraftRef, useDraftForm } from "./draft";
-import { DiscardDialog, useReloadWrite } from "./formParts";
+import { DiscardDialog, useFocusFirstInvalid, useReloadWrite } from "./formParts";
 import { Price } from "./parts";
 
 const OVERRIDE_KEYS = {
@@ -192,6 +192,7 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
   const { c, product, storeId, role } = p;
   const t = useT();
   const formId = useId();
+  const focusInvalid = useFocusFirstInvalid(formId);
   const waiting = useRateLimit().active;
   const upsert = useUpsertStoreOverride(p.tenantId, product.summary.productId);
   const form = useDraftForm<StoreEditData>(p.draft, p.panel);
@@ -262,7 +263,10 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
     e.preventDefault();
     if (busy || locked || waiting) return;
     setSubmitted(true);
-    if (overrideTaxError(values)) return;
+    if (overrideTaxError(values)) {
+      focusInvalid();
+      return;
+    }
     if (body === null) {
       setNotice({ kind: "info", messageKey: "catalog.edit.noChanges" });
       return;

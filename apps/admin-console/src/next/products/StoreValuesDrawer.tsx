@@ -110,21 +110,45 @@ interface Props {
   onClose: () => void;
 }
 
-/** After a store's form closes, focus goes back to what opened it (or the drawer's close button). */
+const changeButtonOf = (storeId: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("[data-store-change]")].find(
+    (el) => el.dataset.storeChange === storeId,
+  );
+
+/**
+ * After a store's form closes, focus goes back to what opened it: that store's Change, else "Set
+ * values" or the drawer's close button. A first save adds the store's block a moment after the form
+ * closes (the page's detail updates after the command's answer), so focus moves on to the new
+ * Change once it appears, unless the person has already moved it.
+ */
 function useReturnFocus(editingId: string | null): void {
   const last = useRef<string | null>(editingId);
+  const pending = useRef<{ id: string; at: HTMLElement | null } | null>(null);
   useEffect(() => {
     const left = last.current;
     last.current = editingId;
-    if (left === null || editingId !== null) return;
-    const opener =
-      [...document.querySelectorAll<HTMLElement>("[data-store-change]")].find(
-        (el) => el.dataset.storeChange === left,
-      ) ??
-      document.querySelector<HTMLElement>("[data-store-new]") ??
-      document.querySelector<HTMLElement>(".d-prod-drawer [data-drawer-close]");
-    opener?.focus();
-  }, [editingId]);
+    if (editingId !== null) {
+      pending.current = null;
+      return;
+    }
+    if (left !== null) {
+      const at =
+        changeButtonOf(left) ??
+        document.querySelector<HTMLElement>("[data-store-new]") ??
+        document.querySelector<HTMLElement>(".d-prod-drawer [data-drawer-close]");
+      at?.focus();
+      pending.current = changeButtonOf(left) ? null : { id: left, at: at ?? null };
+      return;
+    }
+    const p = pending.current;
+    if (!p) return;
+    const target = changeButtonOf(p.id);
+    const lost = document.activeElement === document.body || document.activeElement === p.at;
+    if (target && lost) {
+      target.focus();
+      pending.current = null;
+    }
+  });
 }
 
 export function StoreValuesDrawer({
@@ -162,7 +186,11 @@ export function StoreValuesDrawer({
       productName={productName}
       closeLabel={c.close}
       onClose={requestClose}
-      footer={editing?.writable ? null : <span className="d-muted">{c.storeValuesViewOnly}</span>}
+      footer={
+        editing?.writable || open !== null ? null : (
+          <span className="d-muted">{c.storeValuesViewOnly}</span>
+        )
+      }
     >
       <p className="d-muted">{c.storeValuesNote}</p>
       {writable && open === null && activeStoreId && !activeListed ? (
@@ -171,23 +199,26 @@ export function StoreValuesDrawer({
         </Button>
       ) : null}
       {writable && !activeStoreId ? <p className="d-muted">{c.chooseStore}</p> : null}
-      {newForActive}
       {stores.length === 0 && newForActive === null ? (
         <p className="d-muted">{c.noOverrides}</p>
       ) : null}
-      {stores.map(
-        (s) =>
-          editorFor(s.storeId) ?? (
-            <StoreBlock
-              key={s.storeId}
-              c={c}
-              store={s}
-              name={storeName(s.storeId)}
-              inView={active !== null && s.storeId.toLowerCase() === active}
-              onChange={writable && open === null ? () => setOpen(s.storeId) : null}
-            />
-          ),
-      )}
+      {/* One list, keyed by store: the form for new values stays the same form once its store is listed. */}
+      {[
+        newForActive,
+        ...stores.map(
+          (s) =>
+            editorFor(s.storeId) ?? (
+              <StoreBlock
+                key={s.storeId.toLowerCase()}
+                c={c}
+                store={s}
+                name={storeName(s.storeId)}
+                inView={active !== null && s.storeId.toLowerCase() === active}
+                onChange={writable && open === null ? () => setOpen(s.storeId) : null}
+              />
+            ),
+        ),
+      ]}
       {anyAvailability ? <p className="d-muted">{c.enabledNote}</p> : null}
     </Sheet>
   );

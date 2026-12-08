@@ -1233,6 +1233,19 @@ describe("S3b store values: one store at a time, only what changed", () => {
       expect(overrideRetireWrite).toHaveBeenCalledWith(P1, STORE, "2026-11-02T10:00:00Z"),
     );
   });
+  test("Esc on the remove confirm closes the confirm only, not the drawer or the form", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: /Remove/ }));
+    const confirm = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByRole("dialog", { name: /Store values/ })).toBe(drawer);
+    expect(within(drawer).getByRole("button", { name: "Save store values" })).toBeTruthy();
+    expect(overrideRetireWrite).not.toHaveBeenCalled();
+  });
   test("with a price the remove action is not offered", async () => {
     mount(`/next/products/product/${P1}`);
     const drawer = await changeStore();
@@ -1260,6 +1273,35 @@ describe("S3b store values: one store at a time, only what changed", () => {
         isActive: false,
       }),
     );
+  });
+  test("saving the first store value keeps the drawer; focus goes to the new Change", async () => {
+    activeStore = { id: STORE, name: "Nasr City" };
+    detailRead.mockResolvedValue(detail({ storeOverrides: [], identifiers: [] }));
+    upsertWrite.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()], identifiers: [] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Set values for Nasr City" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Not available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole("button", { name: "Change Nasr City" }),
+      ),
+    );
+    expect(drawer.isConnected).toBe(true);
+    // The saved form left no draft: Back closes the drawer without asking.
+    fireEvent.click(screen.getByTestId("history-back"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  test("a tax category that is too long is named and takes focus; nothing is sent", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    const tax = within(drawer).getByRole("textbox", { name: /Tax category/ });
+    fireEvent.change(tax, { target: { value: "x".repeat(300) } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() => expect(document.activeElement).toBe(tax));
+    expect(upsertWrite).not.toHaveBeenCalled();
   });
   test("unsaved changes: Esc asks first, Keep editing keeps them, Discard closes", async () => {
     mount(`/next/products/product/${P1}`);
@@ -1410,6 +1452,19 @@ describe("S3b codes: add and retire for owner and tenant admin", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
     expect(await within(sheet).findByText("Already used by another item.")).toBeTruthy();
     expect(detailRead).toHaveBeenCalledTimes(1);
+  });
+  test("the taken error goes once the type changes (another key was never refused)", async () => {
+    addCodeWrite.mockResolvedValue(failed(409, "alias_conflict"));
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "123" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    expect(await within(sheet).findByText("Already used by another item.")).toBeTruthy();
+    fireEvent.change(within(sheet).getByRole("combobox", { name: /Type/ }), {
+      target: { value: "sku" },
+    });
+    expect(within(sheet).queryByText("Already used by another item.")).toBeNull();
   });
   test("retire a code: a confirm naming it, then one POST with its full key", async () => {
     retireCodeWrite.mockResolvedValue(detail({ identifiers: [] }));

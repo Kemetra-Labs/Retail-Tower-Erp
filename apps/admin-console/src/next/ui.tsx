@@ -364,6 +364,11 @@ export function useOverlayFocus(
     first?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
+        // Only the topmost overlay answers: a dialog over a sheet takes Escape for itself.
+        const owner = (document.activeElement as HTMLElement | null)?.closest(
+          '[aria-modal="true"]',
+        );
+        if (owner && owner !== node && !node.contains(owner)) return;
         e.preventDefault();
         e.stopPropagation();
         closeRef.current();

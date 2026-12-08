@@ -374,7 +374,7 @@ function storeEditing(
     guard,
     render: (storeId, storeName, done) => (
       <StoreEditor
-        key={storeId}
+        key={storeId.toLowerCase()}
         c={c}
         product={product}
         storeId={storeId}
@@ -444,26 +444,34 @@ function Sections({
   );
 }
 
-/** Names from the shell's store list; mounted only when the product names a store. */
-function NamedSections({
-  c,
-  product,
-  fallback,
-  ctx,
-}: Readonly<{
-  c: ProductsCopy;
-  product: CatalogProductDetail;
-  fallback: StoreName;
-  ctx: SectionCtx;
-}>) {
+type NameRows = ReadonlyArray<readonly [string, string]>;
+
+/**
+ * Reads the shell's store list, mounted only when the product names a store, and hands the names
+ * up. It sits beside the sections (never around them), so the sections and an open drawer keep
+ * their state when the first store value or store code appears or the last one goes.
+ */
+function StoreNames({ onRows }: Readonly<{ onRows: (rows: NameRows) => void }>) {
   const { adapter } = useShell();
   const rows = adapter.useStores().rows;
-  const storeName: StoreName = (id) => {
-    const row = rows.find((r) => r.id.toLowerCase() === id.toLowerCase());
-    return row?.name ?? fallback(id);
-  };
-  return <Sections c={c} product={product} storeName={storeName} ctx={ctx} />;
+  const key = rows.map((r) => `${r.id}\u0000${r.name ?? ""}`).join("\u0001");
+  const latest = useRef(onRows);
+  latest.current = onRows;
+  useEffect(() => {
+    latest.current(
+      key === "" ? [] : key.split("\u0001").map((x) => x.split("\u0000") as [string, string]),
+    );
+  }, [key]);
+  return null;
 }
+
+/** A store's name from the shell's list, else the fallback label. */
+const namedBy =
+  (rows: NameRows, fallback: StoreName): StoreName =>
+  (id) => {
+    const row = rows.find(([rid, name]) => rid.toLowerCase() === id.toLowerCase() && name !== "");
+    return row?.[1] ?? fallback(id);
+  };
 
 /** Which forms this person may open, and so which panels a form brought back by Back renders in. */
 function formPanels(scope: CatalogScope) {
@@ -534,6 +542,7 @@ function Loaded({
   const codes = useCodeEdit(reload, () => panel.open(CODES_VALUE), note);
   const fallback: StoreName = (id) =>
     c.storeLabel(id === scope.activeStoreId ? scope.activeStoreName : null, id);
+  const [nameRows, setNameRows] = useState<NameRows>([]);
   const namesStores =
     product.storeOverrides.length > 0 || product.identifiers.some((i) => i.storeId !== null);
   const links = productLinks({
@@ -586,11 +595,8 @@ function Loaded({
         </output>
       ) : null}
       <ClassicActions c={c} links={links} storeName={fallback(scope.activeStoreId ?? "")} />
-      {namesStores ? (
-        <NamedSections c={c} product={product} fallback={fallback} ctx={ctx} />
-      ) : (
-        <Sections c={c} product={product} storeName={fallback} ctx={ctx} />
-      )}
+      {namesStores ? <StoreNames onRows={setNameRows} /> : null}
+      <Sections c={c} product={product} storeName={namedBy(nameRows, fallback)} ctx={ctx} />
       {editing && scope.tenantId ? (
         <EditSheet
           c={c}

@@ -8,11 +8,16 @@ import {
   identifierKeyOf,
   needsSourceSystem,
   retireKeyOf,
+  sameKey,
   validateIdentifierForm,
 } from "@/catalog-core/identifierFormLogic";
 import { useAddIdentifier, useRetireIdentifier } from "@/catalog-core/useIdentifierWrites";
 import { type MessageKey, useT } from "@/i18n";
-import type { CatalogIdentifier, CatalogIdentifierType } from "@/lib/catalog-queries";
+import type {
+  CatalogIdentifier,
+  CatalogIdentifierKey,
+  CatalogIdentifierType,
+} from "@/lib/catalog-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useId, useState } from "react";
 import { useShell } from "../frame/context";
@@ -29,9 +34,9 @@ const IDENTIFIER_KEYS = {
   gone: "catalog.identifier.error.gone",
 } as const;
 
-/** A value the server refused as taken (409 `alias_conflict`): the error stays on that value. */
+/** A key the server refused as taken (409 `alias_conflict`): the error stays while it is unchanged. */
 interface Refused {
-  value: string;
+  key: CatalogIdentifierKey;
   messageKey: MessageKey;
 }
 
@@ -186,7 +191,8 @@ export function AddCodeSheet(p: Readonly<AddProps>): React.JSX.Element {
   const errors = validateIdentifierForm(values);
   const shown = submitted ? errors : {};
   const valueError =
-    shown.value ?? (refused && refused.value === values.value ? refused.messageKey : undefined);
+    shown.value ??
+    (refused && sameKey(refused.key, identifierKeyOf(values)) ? refused.messageKey : undefined);
   const busy = add.isPending;
 
   const focusInvalid = useFocusFirstInvalid(formId);
@@ -222,7 +228,7 @@ export function AddCodeSheet(p: Readonly<AddProps>): React.JSX.Element {
         form.settle();
         p.onAdded();
       } else if (res.render.kind === "field") {
-        setRefused({ value: values.value, messageKey: res.render.messageKey });
+        setRefused({ key: identifierKeyOf(values), messageKey: res.render.messageKey });
         focusInvalid();
       } else {
         if (res.render.kind === "retired") setLocked(true);
@@ -313,6 +319,8 @@ export function RetireCode({
   const typeLabel = c.idTypeLabel(identifier.identifierType);
 
   function close(): void {
+    // The answer of a retire in flight must reach the dialog, so it cannot close meanwhile.
+    if (retire.isPending) return;
     setOpen(false);
     setNotice(undefined);
     if (stale) {
