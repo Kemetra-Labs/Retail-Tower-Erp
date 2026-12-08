@@ -7,7 +7,7 @@ import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { dateTimeLabel } from "../today/format";
 import { Scrim, trapTab } from "../ui";
 import { type ProductsCopy, trackingLabel } from "./copy";
-import { productPath } from "./logic";
+import { productPath, storeValuesPath } from "./logic";
 import { Availability, Price, StatusPill, TaxCode } from "./parts";
 
 /**
@@ -15,7 +15,9 @@ import { Availability, Price, StatusPill, TaxCode } from "./parts";
  * already loaded (`ConsoleCatalogProductSummary`): opening it makes no request. Values are the
  * server's: the tenant's own, and with a store in scope the store's resolved `storeView`. From 1280px
  * it sits beside the list; below that it is a slide-over that keeps focus inside and closes on Esc,
- * returning focus to the row that opened it. Its one action is the deep link to the product page.
+ * returning focus to the row that opened it. Its action is the deep link to the product page; with a
+ * store in scope a second link opens that page with its store values drawer (RT-1740), still with
+ * no request from the inspector.
  */
 const INSPECTOR_SHEET_QUERY = "(max-width: 1279.98px)";
 
@@ -177,6 +179,13 @@ export function Inspector({ c, product, storeInScope, onClose }: Readonly<Props>
             {c.openPage}
             <Ic name="arrow" size="sm" flip />
           </Link>
+          {/* RT-1740: a link, not a read. The row holds resolved values for one store only; the
+              raw values of every store come from the product page's one detail read. */}
+          {storeInScope ? (
+            <Link className="d-btn" to={storeValuesPath(id)}>
+              {c.storeValuesOpen}
+            </Link>
+          ) : null}
         </div>
       </aside>
     </>

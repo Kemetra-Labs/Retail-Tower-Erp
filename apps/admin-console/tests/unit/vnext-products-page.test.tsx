@@ -1,9 +1,12 @@
 import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
 import ProductsPage from "@/next/pages/ProductsPage";
+import { TrackingSection } from "@/next/products/Tracking";
+import { productsCopyFor } from "@/next/products/copy";
 import type { ScopeInfo, VNextAdapter } from "@/next/types";
+import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -44,6 +47,11 @@ vi.mock("@/lib/catalog-queries", async (orig) => ({
   consoleListCatalogProducts: (...a: unknown[]) => listRead(...a),
   consoleGetCatalogProduct: (...a: unknown[]) => detailRead(...a),
   consoleListCatalogCategories: (...a: unknown[]) => categoriesRead(...a),
+}));
+const trackingRead = vi.fn();
+vi.mock("@/lib/tracking-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/tracking-queries")>()),
+  getTrackingProfile: (...a: unknown[]) => trackingRead(...a),
 }));
 const brandsRead = vi.fn();
 vi.mock("@/lib/brand-queries", async (orig) => ({
@@ -103,6 +111,15 @@ const detail = (over: Record<string, unknown> = {}, summary: Record<string, unkn
   },
 });
 
+const profile = (locked: boolean, status = 200) => ({
+  status,
+  data:
+    status === 200
+      ? { product_id: P1, tracking_mode: "none", expiry_required: false, profile_locked: locked }
+      : undefined,
+  error: status === 200 ? undefined : { error: { request_id: "req-7" } },
+});
+
 const scopeOf = (): ScopeInfo => ({
   storeId: activeStore?.id ?? null,
   storeName: activeStore?.name ?? null,
@@ -151,18 +168,20 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
-function mount(path: string, allowed: string[] = ALL_PATHS) {
+function mount(path: string | string[], allowed: string[] = ALL_PATHS) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={Array.isArray(path) ? path : [path]}>
         <ShellProvider
           value={{ adapter: adapter(allowed), workspaces: [], pickScope: async () => true }}
         >
-          <Routes>
-            <Route path="/next/products/:view?/:item?" element={<ProductsPage />} />
-            <Route path="*" element={<p>elsewhere</p>} />
-          </Routes>
-          <Where />
+          <OverlayRootProvider value={document.body}>
+            <Routes>
+              <Route path="/next/products/:view?/:item?" element={<ProductsPage />} />
+              <Route path="*" element={<p>elsewhere</p>} />
+            </Routes>
+            <Where />
+          </OverlayRootProvider>
         </ShellProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -187,6 +206,7 @@ beforeEach(() => {
   detailRead.mockReset().mockResolvedValue(detail());
   categoriesRead.mockReset().mockResolvedValue({ status: 200, data: { items: [] } });
   brandsRead.mockReset().mockResolvedValue({ status: 200, data: { items: [] } });
+  trackingRead.mockReset().mockResolvedValue(profile(false));
 });
 afterEach(cleanup);
 
@@ -450,14 +470,12 @@ describe("AC5 inspector and detail reads", () => {
 });
 
 describe("AC6 product page", () => {
-  test("store deviations are raw, beside the tenant value; nothing resolved", async () => {
+  test("the page names each store that sets its own values; the values sit in the drawer", async () => {
     mount(`/next/products/product/${P1}`);
-    const store = await screen.findByRole("region", { name: "Nasr City" });
-    expect(within(store).getByText("99.00 EGP")).toBeTruthy();
-    expect(within(store).getByText("120.50 EGP")).toBeTruthy();
-    expect(within(store).getByText("Off")).toBeTruthy();
-    // the tax category is not overridden, so it is no deviation
-    expect(within(store).queryByText("Tax category")).toBeNull();
+    const panel = await screen.findByRole("region", { name: "Store values" });
+    expect(within(panel).getByText("Nasr City")).toBeTruthy();
+    expect(within(panel).getByText("Sets its own: Availability and Price")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "See store values" })).toBeTruthy();
   });
   test("owner: every classic link, gated by its nav parent", async () => {
     mount(`/next/products/product/${P1}`);
@@ -529,5 +547,281 @@ describe("AC7 classic access", () => {
     expect(screen.queryByRole("link", { name: /Import/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Brands/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /New/ })).toBeNull();
+  });
+});
+
+/** RT-1740 (S2) the view-only store values drawer and the tracking profile read. */
+const storeRequests = () => productRequests() + trackingRead.mock.calls.length;
+const twoStores = () =>
+  detail({
+    storeOverrides: [
+      {
+        storeId: OTHER,
+        price: null,
+        isActive: true,
+        taxCategory: "reduced",
+        updatedAt: "2026-11-03T10:00:00Z",
+      },
+      {
+        storeId: STORE,
+        price: money("99.00"),
+        isActive: false,
+        taxCategory: null,
+        updatedAt: "2026-11-02T10:00:00Z",
+      },
+    ],
+  });
+
+async function openDrawer() {
+  fireEvent.click(await screen.findByRole("button", { name: "See store values" }));
+  return screen.findByRole("dialog", { name: /Store values/ });
+}
+
+describe("S2 AC1 the store values drawer", () => {
+  test("opens from the page: each store's raw value beside the organization value", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    const store = within(drawer).getByRole("region", { name: "Nasr City" });
+    expect(within(store).getByText("99.00 EGP")).toBeTruthy();
+    expect(within(store).getByText("120.50 EGP")).toBeTruthy();
+    expect(within(store).getByText("Off")).toBeTruthy();
+    expect(within(store).getByText("Enabled")).toBeTruthy();
+    // the tax category is not overridden, so it is no deviation (nothing resolved)
+    expect(within(store).queryByText("Tax category")).toBeNull();
+    expect(screen.getByTestId("where").textContent).toContain("panel=stores");
+  });
+  test("lists only the stores in the detail response, the store in scope first and marked", async () => {
+    activeStore = { id: STORE, name: "Nasr City" };
+    detailRead.mockResolvedValue(twoStores());
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    const regions = within(drawer).getAllByRole("region");
+    expect(regions.map((r) => r.getAttribute("aria-label"))).toEqual(["Nasr City", "Maadi"]);
+    expect(within(regions[0]).getByText("Store in view")).toBeTruthy();
+    expect(within(regions[1]).queryByText("Store in view")).toBeNull();
+    expect(within(regions[1]).getByText("reduced")).toBeTruthy();
+    expect(within(regions[1]).getByText("standard")).toBeTruthy();
+  });
+  test("a product no store changes has no opener; the page says so", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    mount(`/next/products/product/${P1}`);
+    expect(await screen.findByText(/No store sets its own values/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "See store values" })).toBeNull();
+  });
+  test("from the inspector with a store in scope: a link to the page's drawer", async () => {
+    activeStore = { id: STORE, name: "Nasr City" };
+    listRead.mockResolvedValue(
+      page([
+        row(P1, "Olive oil 1L", {
+          storeView: {
+            effectivePrice: money("99.00"),
+            effectiveActive: false,
+            effectiveTaxCategory: "standard",
+            hasOverride: true,
+          },
+        }),
+      ]),
+    );
+    mount("/next/products");
+    fireEvent.click(await screen.findByRole("link", { name: "Olive oil 1L" }));
+    const insp = await screen.findByRole("complementary");
+    const link = within(insp).getByRole("link", { name: "See store values" });
+    expect(link).toHaveProperty(
+      "href",
+      expect.stringContaining(`/next/products/product/${P1}?panel=stores`),
+    );
+    // the inspector itself still reads nothing
+    expect(detailRead).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    expect(within(drawer).getByRole("region", { name: "Nasr City" })).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(1);
+  });
+  test("All stores: the inspector offers no store values link", async () => {
+    mount("/next/products");
+    fireEvent.click(await screen.findByRole("link", { name: "Olive oil 1L" }));
+    const insp = await screen.findByRole("complementary");
+    expect(within(insp).queryByRole("link", { name: "See store values" })).toBeNull();
+  });
+});
+
+describe("S2 AC2 and AC3 no request, no editable control", () => {
+  test("opening and closing the drawer makes no request", async () => {
+    mount(`/next/products/product/${P1}`);
+    await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
+    await waitFor(() => expect(trackingRead).toHaveBeenCalledTimes(1));
+    const before = storeRequests();
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openDrawer();
+    expect(storeRequests()).toBe(before);
+    expect(detailRead).toHaveBeenCalledTimes(1);
+  });
+  test("a deep link opens the drawer on the page's one detail read", async () => {
+    mount(`/next/products/product/${P1}?panel=stores`);
+    expect(await screen.findByRole("dialog", { name: /Store values/ })).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    expect(listRead).not.toHaveBeenCalled();
+  });
+  test("the drawer has no input or save; the only change path is the role-gated classic link", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    expect(within(drawer).queryAllByRole("textbox")).toHaveLength(0);
+    expect(within(drawer).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(within(drawer).queryAllByRole("combobox")).toHaveLength(0);
+    expect(within(drawer).queryAllByRole("spinbutton")).toHaveLength(0);
+    expect(within(drawer).queryByRole("button", { name: /save/i })).toBeNull();
+    expect(within(drawer).getByText(/View only/)).toBeTruthy();
+    expect(within(drawer).getByRole("link", { name: "Set store values" })).toHaveProperty(
+      "href",
+      expect.stringContaining(`/catalog/products/${P1}#catalog-detail-overrides`),
+    );
+  });
+  test("a deep link with no store values: closing lands focus on the section heading", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    mount(`/next/products/product/${P1}?panel=stores`);
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    expect(within(drawer).getByText(/No store sets its own values/)).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Store values" })),
+    );
+  });
+  test("focus returns to the opener even when the click did not focus it (Safari)", async () => {
+    mount(`/next/products/product/${P1}`);
+    const opener = await screen.findByRole("button", { name: "See store values" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.click(opener);
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+  test("opened from the page, closing goes back one history entry (Back closes it)", async () => {
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "See store values" }));
+    await screen.findByRole("dialog", { name: /Store values/ });
+    expect(screen.getByTestId("where").textContent).toContain("panel=stores");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+  });
+  test("two close requests before the URL updates go back only one entry", async () => {
+    mount(["/elsewhere", `/next/products/product/${P1}`]);
+    fireEvent.click(await screen.findByRole("button", { name: "See store values" }));
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    const close = within(drawer).getByRole("button", { name: "Close" });
+    act(() => {
+      close.click();
+      close.click();
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe(`/next/products/product/${P1}`);
+  });
+  test("a retired product: the drawer shows the values and no change link", async () => {
+    detailRead.mockResolvedValue(detail({}, { status: "retired" }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    expect(within(drawer).getByRole("region", { name: "Nasr City" })).toBeTruthy();
+    expect(within(drawer).queryByRole("link", { name: "Set store values" })).toBeNull();
+  });
+  test("Esc closes the drawer and focus returns to the opener", async () => {
+    mount(`/next/products/product/${P1}`);
+    const opener = await screen.findByRole("button", { name: "See store values" });
+    opener.focus();
+    fireEvent.click(opener);
+    const drawer = await screen.findByRole("dialog", { name: /Store values/ });
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(screen.getByTestId("where").textContent).not.toContain("panel=");
+  });
+});
+
+describe("S2 AC4 tracking profile: one read, owner and tenant admin only", () => {
+  for (const [r, a] of [
+    ["owner", "all"],
+    ["tenant_admin", "all"],
+    ["tenant_admin", "specific"],
+  ] as const) {
+    test(`${r} (${a} stores): exactly one read and a Tracking profile section`, async () => {
+      role = r;
+      access = a;
+      mount(`/next/products/product/${P1}`);
+      const section = await screen.findByRole("region", { name: "Tracking profile" });
+      expect(await within(section).findByText("Can still change")).toBeTruthy();
+      expect(trackingRead).toHaveBeenCalledTimes(1);
+      expect(trackingRead).toHaveBeenCalledWith(P1);
+    });
+  }
+  test("store manager: no read and no section", async () => {
+    role = "store_manager";
+    access = "specific";
+    mount(`/next/products/product/${P1}`);
+    await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
+    expect(screen.queryByRole("region", { name: "Tracking profile" })).toBeNull();
+    expect(trackingRead).not.toHaveBeenCalled();
+  });
+});
+
+describe("S2 AC5 tracking profile states", () => {
+  test("loaded and locked: says why", async () => {
+    trackingRead.mockResolvedValue(profile(true));
+    mount(`/next/products/product/${P1}`);
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByText("Locked")).toBeTruthy();
+    expect(within(section).getByText(/stock movements or sales/)).toBeTruthy();
+  });
+  test("a 404 reads as not available, non-disclosing", async () => {
+    trackingRead.mockResolvedValue(profile(false, 404));
+    mount(`/next/products/product/${P1}`);
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByText("The tracking profile is not available.")).toBeTruthy();
+    expect(within(section).queryByText(/req-7/)).toBeNull();
+  });
+  test("a 429 says wait while the shared window runs, with no retry", async () => {
+    trackingRead.mockResolvedValue(profile(false, 429));
+    rateActive = true;
+    mount(`/next/products/product/${P1}`);
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByText(/Too many requests for now/)).toBeTruthy();
+    expect(within(section).queryByRole("button")).toBeNull();
+  });
+  test("after the window a 429 offers a retry", async () => {
+    trackingRead.mockResolvedValue(profile(false, 429));
+    mount(`/next/products/product/${P1}`);
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+  test("a later 404 hides the values read before", async () => {
+    trackingRead.mockResolvedValueOnce(profile(true)).mockResolvedValue(profile(false, 404));
+    const qc = createQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <TrackingSection
+          c={productsCopyFor("en")}
+          tenantId="t1"
+          memberRole="owner"
+          productId={P1}
+        />
+      </QueryClientProvider>,
+    );
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByText("Locked")).toBeTruthy();
+    await qc.invalidateQueries({ queryKey: ["catalog"] });
+    expect(await within(section).findByText("The tracking profile is not available.")).toBeTruthy();
+    expect(within(section).queryByText("Locked")).toBeNull();
+  });
+  test("any other failure: the request id and a retry that reads again", async () => {
+    trackingRead.mockResolvedValueOnce(profile(false, 500)).mockResolvedValue(profile(true));
+    mount(`/next/products/product/${P1}`);
+    const section = await screen.findByRole("region", { name: "Tracking profile" });
+    expect(await within(section).findByText("req-7")).toBeTruthy();
+    fireEvent.click(within(section).getByRole("button"));
+    expect(await within(section).findByText("Locked")).toBeTruthy();
+    expect(trackingRead).toHaveBeenCalledTimes(2);
   });
 });

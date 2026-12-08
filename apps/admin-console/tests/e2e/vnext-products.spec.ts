@@ -128,6 +128,16 @@ async function mockProducts(page: Page, inStore: boolean, retired = false) {
       }),
     ),
   );
+  await page.route(`**/api/v1/catalog/products/${P1}/tracking-profile`, (r) =>
+    r.fulfill(
+      json({
+        product_id: P1,
+        tracking_mode: "none",
+        expiry_required: true,
+        profile_locked: true,
+      }),
+    ),
+  );
   await page.route("**/api/v1/catalog/categories", (r) =>
     r.fulfill(
       json({
@@ -285,6 +295,7 @@ test.describe("VNext Products: owner", () => {
         "/next/products",
         `/next/products?sel=${P1}`,
         `/next/products/product/${P1}`,
+        `/next/products/product/${P1}?panel=stores`,
       ]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
@@ -395,6 +406,7 @@ test.describe("VNext Products: owner", () => {
         "/next/products",
         `/next/products?sel=${P1}`,
         `/next/products/product/${P1}`,
+        `/next/products/product/${P1}?panel=stores`,
       ]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
@@ -412,7 +424,11 @@ test.describe("VNext Products: owner", () => {
   test("axe finds nothing in forced colours, with reduced motion", async ({ page, appLocale }) => {
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await mockProducts(page, true);
-    for (const path of ["/next/products", `/next/products/product/${P1}`]) {
+    for (const path of [
+      "/next/products",
+      `/next/products/product/${P1}`,
+      `/next/products/product/${P1}?panel=stores`,
+    ]) {
       await page.goto(path);
       await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
       await page.waitForLoadState("networkidle");
@@ -431,6 +447,106 @@ test.describe("VNext Products: owner", () => {
       ).toEqual([]);
     }
   });
+
+  test("S2: the inspector links to the page's store values drawer; no request opens it", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/next/products");
+    await page.getByRole("link", { name: "Olive oil 1L" }).click();
+    const insp = page.getByRole("complementary");
+    await expect(insp).toBeVisible();
+    await insp.getByRole("link", { name: c.storeValuesOpen }).click();
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}\\?panel=stores$`));
+    const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
+    await expect(drawer).toBeVisible();
+    // The store in scope first, marked; each store's own value beside the organization value.
+    const stores = drawer.getByRole("region");
+    await expect(stores).toHaveCount(2);
+    await expect(stores.first().getByText(c.storeInView)).toBeVisible();
+    await expect(stores.first().getByText("99.00 EGP")).toBeVisible();
+    await expect(stores.first().getByText("120.50 EGP")).toBeVisible();
+    await expect(stores.nth(1).getByText("reduced")).toBeVisible();
+    await expect(drawer.getByRole("textbox")).toHaveCount(0);
+    await expect(drawer.getByRole("link", { name: c.linkStoreValues })).toHaveAttribute(
+      "href",
+      `/catalog/products/${P1}#catalog-detail-overrides`,
+    );
+    await shot(page, "products-drawer", appLocale);
+    // One detail read and one tracking-profile read in all; closing and reopening asks for nothing.
+    const detailReads = () =>
+      apiCalls(calls).filter((x) => x.url.endsWith(`/catalog/products/${P1}`)).length;
+    const trackReads = () =>
+      apiCalls(calls).filter((x) => x.url.endsWith(`/catalog/products/${P1}/tracking-profile`))
+        .length;
+    await expect.poll(trackReads).toBe(1);
+    expect(detailReads()).toBe(1);
+    const before = apiCalls(calls).length;
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    const opener = page.getByRole("button", { name: c.storeValuesOpen });
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("button", { name: c.close })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+    // Opened from the page, the browser's Back closes the drawer and stays on the product page.
+    await opener.click();
+    await expect(drawer).toBeVisible();
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
+    expect(apiCalls(calls).length).toBe(before);
+    expect(apiCalls(calls).filter((x) => x.method !== "GET")).toEqual([]);
+    // The tracking profile section (owner) says the profile is locked.
+    const track = page.getByRole("region", { name: c.trackingProfile });
+    await expect(track.getByText(c.profileLocked, { exact: true })).toBeVisible();
+  });
+
+  for (const [w, h] of [
+    [1024, 768],
+    [390, 844],
+  ] as const) {
+    test(`S2 drawer at ${w}: a backdrop click closes it and the bottom bar never covers it`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = productsCopyFor(appLocale);
+      await mockProducts(page, true);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`/next/products/product/${P1}`);
+      const opener = page.getByRole("button", { name: c.storeValuesOpen });
+      await opener.click();
+      const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
+      await expect(drawer).toBeVisible();
+      // Its close button and its footer link are the elements actually hit, inside the viewport.
+      for (const target of [
+        drawer.getByRole("button", { name: c.close }),
+        drawer.getByRole("link", { name: c.linkStoreValues }),
+      ]) {
+        const hit = await target.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.bottom <= window.innerHeight && (at === el || el.contains(at));
+        });
+        expect(hit, "drawer control is on top and inside the viewport").toBe(true);
+      }
+      if (w > 760) {
+        // The backdrop is live: a click on the dimmed page beside the drawer closes it.
+        const box = await drawer.boundingBox();
+        const x = box && box.x > 200 ? 40 : w - 40;
+        await page.mouse.click(x, h / 2);
+      } else {
+        await drawer.getByRole("button", { name: c.close }).click();
+      }
+      await expect(drawer).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    });
+  }
 
   test("keyboard: the row link opens the inspector and focus returns to it", async ({ page }) => {
     await mockProducts(page, false);
@@ -465,6 +581,7 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
         ["catalog", "/next/products"],
         ["inspector", `/next/products?sel=${P1}`],
         ["page", `/next/products/product/${P1}`],
+        ["drawer", `/next/products/product/${P1}?panel=stores`],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
