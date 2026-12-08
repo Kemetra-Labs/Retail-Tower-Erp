@@ -1,22 +1,28 @@
-import { type Deviation, identifierKey, storeDeviations } from "@/catalog-core/catalogDetailLogic";
+import {
+  type StoreDeviations,
+  identifierKey,
+  storeDeviations,
+} from "@/catalog-core/catalogDetailLogic";
 import type { CatalogScope } from "@/catalog-core/useCatalog";
 import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
 import { useLocale } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
-import { Link } from "react-router";
+import { useEffect, useRef } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
+import { type StoreName, StoreValuesDrawer, fieldLabel } from "../products/StoreValuesDrawer";
+import { TrackingSection } from "../products/Tracking";
 import { type ProductsCopy, trackingLabel } from "../products/copy";
-import { PRODUCTS_BASE, type ProductLinkKey, productLinks } from "../products/logic";
 import {
-  Availability,
-  FailureView,
-  Loading,
-  Message,
-  Price,
-  StatusPill,
-  TaxCode,
-} from "../products/parts";
+  PRODUCTS_BASE,
+  type ProductLinkKey,
+  STORE_VALUES_PARAM,
+  STORE_VALUES_VALUE,
+  orderStores,
+  productLinks,
+} from "../products/logic";
+import { FailureView, Loading, Message, Price, StatusPill, TaxCode } from "../products/parts";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
@@ -26,8 +32,10 @@ import { ClassicLinks } from "../workspace";
  * RT-1735 the product page (RT-1734 S1): a deep link, a child of the workspace. ONE
  * `consoleGetCatalogProduct` read. It shows the tenant's facts, the active identifiers, and each
  * store's override as the raw deviation it is, beside the tenant value it replaces: a store value is
- * never computed (`override ?? tenant` is never evaluated; RT-752 D8). No tracking profile in S1
- * (deferred to S2, owner D8). Every change is a role-gated link to the current console; a retired
+ * never computed (`override ?? tenant` is never evaluated; RT-752 D8). RT-1740 (S2): the store
+ * values sit in a view-only drawer opened from the page (its state is `?panel=stores`, so the
+ * inspector links straight to it with no request of its own), and owner and tenant admin get the
+ * tracking profile from one read of its own. Every change is a role-gated link to the current console; a retired
  * product gets none. Store names come from the shell's own store list, asked for only when the
  * product names a store.
  */
@@ -38,7 +46,7 @@ interface Props {
   productId: string | null;
 }
 
-type StoreName = (id: string) => string;
+const STORE_VALUES_OPENER = "d-prod-stores-open";
 
 function BackLink({ c }: Readonly<{ c: ProductsCopy }>) {
   return (
@@ -135,61 +143,54 @@ function Identifiers({
   );
 }
 
-function DeviationValue({
-  c,
-  d,
-  side,
-}: Readonly<{ c: ProductsCopy; d: Deviation; side: "override" | "tenant" }>) {
-  if (d.field === "availability") return <Availability c={c} enabled={d[side]} />;
-  if (d.field === "price") return <Price c={c} money={d[side]} />;
-  return <TaxCode code={d[side]} />;
-}
-
-const FIELD_LABEL: Record<Deviation["field"], keyof ProductsCopy> = {
-  availability: "availability",
-  taxCategory: "tax",
-  price: "price",
-};
-
+/**
+ * RT-1740 (S2) the page's store values summary: which store sets which of its own values, and the
+ * opener of the view-only drawer that shows them beside the organization value. Everything comes
+ * from the one detail read already on screen.
+ */
 function StoreValues({
   c,
-  product,
+  stores,
   storeName,
-}: Readonly<{ c: ProductsCopy; product: CatalogProductDetail; storeName: StoreName }>) {
-  const stores = storeDeviations(product.storeOverrides, product.summary);
+  onOpen,
+}: Readonly<{
+  c: ProductsCopy;
+  stores: readonly StoreDeviations[];
+  storeName: StoreName;
+  onOpen: () => void;
+}>) {
+  const opener =
+    stores.length > 0 ? (
+      <button
+        type="button"
+        id={STORE_VALUES_OPENER}
+        className="d-btn d-btn--sm"
+        aria-haspopup="dialog"
+        onClick={onOpen}
+      >
+        {c.storeValuesOpen}
+      </button>
+    ) : null;
   return (
-    <Panel id="d-prod-stores-h" title={c.storeValues}>
-      <p className="d-muted d-prod-pad">{c.storeValuesNote}</p>
-      {stores.length === 0 ? <p className="d-muted d-prod-pad">{c.noOverrides}</p> : null}
-      {stores.map((s) => (
-        <section key={s.storeId} className="d-prod-store" aria-label={storeName(s.storeId)}>
-          <h3 className="d-h3">
-            <bdi>{storeName(s.storeId)}</bdi>
-          </h3>
-          {s.deviations.length === 0 ? (
-            <p className="d-muted">{c.setsNothing}</p>
-          ) : (
-            <dl className="d-prod-devs">
-              {s.deviations.map((d) => (
-                <div key={d.field}>
-                  <dt>{c[FIELD_LABEL[d.field]] as string}</dt>
-                  <dd>
-                    <span className="d-muted">{c.storeSets}: </span>
-                    <DeviationValue c={c} d={d} side="override" />
-                  </dd>
-                  <dd>
-                    <span className="d-muted">{c.tenantHas}: </span>
-                    <DeviationValue c={c} d={d} side="tenant" />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </section>
-      ))}
-      {stores.some((s) => s.deviations.some((d) => d.field === "availability")) ? (
-        <p className="d-muted d-prod-pad">{c.enabledNote}</p>
-      ) : null}
+    <Panel id="d-prod-stores-h" title={c.storeValues} aside={opener}>
+      {stores.length === 0 ? (
+        <p className="d-muted d-prod-pad">{c.noOverrides}</p>
+      ) : (
+        <ul className="d-lines d-prod-pad d-prod-storelist">
+          {stores.map((s) => (
+            <li key={s.storeId}>
+              <span>
+                <bdi>{storeName(s.storeId)}</bdi>
+              </span>
+              <span className="d-muted">
+                {s.deviations.length === 0
+                  ? c.setsNothing
+                  : c.storeValuesSets(s.deviations.map((d) => fieldLabel(c, d.field)))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Panel>
   );
 }
@@ -226,16 +227,77 @@ function ClassicActions({
   );
 }
 
+/** What the sections need beyond the product: the scope and the classic store-values link. */
+interface SectionCtx {
+  scope: CatalogScope;
+  classicStoreValues: string | null;
+}
+
 function Sections({
   c,
   product,
   storeName,
-}: Readonly<{ c: ProductsCopy; product: CatalogProductDetail; storeName: StoreName }>) {
+  ctx,
+}: Readonly<{
+  c: ProductsCopy;
+  product: CatalogProductDetail;
+  storeName: StoreName;
+  ctx: SectionCtx;
+}>) {
+  const [params, setParams] = useSearchParams();
+  const open = params.get(STORE_VALUES_PARAM) === STORE_VALUES_VALUE;
+  const stores = orderStores(
+    storeDeviations(product.storeOverrides, product.summary),
+    ctx.scope.activeStoreId,
+  );
+  // Opened by the page's own button, focus returns there by itself (useOverlayFocus); opened by a
+  // link (the inspector, a deep link), nothing on this page invoked it, so focus lands on the opener.
+  const byButton = useRef(false);
+  const wasOpen = useRef(open);
+  // After the drawer has unmounted (the router may commit the URL change later than the click).
+  useEffect(() => {
+    if (wasOpen.current && !open && !byButton.current) {
+      document.getElementById(STORE_VALUES_OPENER)?.focus({ preventScroll: true });
+    }
+    if (!open) byButton.current = false;
+    wasOpen.current = open;
+  }, [open]);
+  const setOpen = (next: boolean) => {
+    const p = new URLSearchParams(params);
+    if (next) p.set(STORE_VALUES_PARAM, STORE_VALUES_VALUE);
+    else p.delete(STORE_VALUES_PARAM);
+    setParams(p, { replace: true });
+  };
   return (
     <>
       <Facts c={c} product={product} />
+      <TrackingSection
+        c={c}
+        tenantId={ctx.scope.tenantId}
+        role={ctx.scope.role}
+        productId={product.summary.productId}
+      />
       <Identifiers c={c} product={product} storeName={storeName} />
-      <StoreValues c={c} product={product} storeName={storeName} />
+      <StoreValues
+        c={c}
+        stores={stores}
+        storeName={storeName}
+        onOpen={() => {
+          byButton.current = true;
+          setOpen(true);
+        }}
+      />
+      {open ? (
+        <StoreValuesDrawer
+          c={c}
+          productName={product.summary.name}
+          stores={stores}
+          activeStoreId={ctx.scope.activeStoreId}
+          storeName={storeName}
+          classicHref={ctx.classicStoreValues}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -245,14 +307,20 @@ function NamedSections({
   c,
   product,
   fallback,
-}: Readonly<{ c: ProductsCopy; product: CatalogProductDetail; fallback: StoreName }>) {
+  ctx,
+}: Readonly<{
+  c: ProductsCopy;
+  product: CatalogProductDetail;
+  fallback: StoreName;
+  ctx: SectionCtx;
+}>) {
   const { adapter } = useShell();
   const rows = adapter.useStores().rows;
   const storeName: StoreName = (id) => {
     const row = rows.find((r) => r.id.toLowerCase() === id.toLowerCase());
     return row?.name ?? fallback(id);
   };
-  return <Sections c={c} product={product} storeName={storeName} />;
+  return <Sections c={c} product={product} storeName={storeName} ctx={ctx} />;
 }
 
 function Loaded({
@@ -274,6 +342,10 @@ function Loaded({
     storeId: scope.activeStoreId,
     allowed: adapter.allowedPaths,
   });
+  const ctx: SectionCtx = {
+    scope,
+    classicStoreValues: links.find(([, k]) => k === "storeValues")?.[0] ?? null,
+  };
   return (
     <>
       <div className="d-wshead d-prod-pagehead">
@@ -294,9 +366,9 @@ function Loaded({
       ) : null}
       <ClassicActions c={c} links={links} storeName={fallback(scope.activeStoreId ?? "")} />
       {namesStores ? (
-        <NamedSections c={c} product={product} fallback={fallback} />
+        <NamedSections c={c} product={product} fallback={fallback} ctx={ctx} />
       ) : (
-        <Sections c={c} product={product} storeName={fallback} />
+        <Sections c={c} product={product} storeName={fallback} ctx={ctx} />
       )}
     </>
   );

@@ -123,6 +123,19 @@ export interface ProductsCopy {
   linkIdentifiers: string;
   linkStoreValues: string;
   linkStock: (store: string) => string;
+  // S2: store values drawer and tracking profile (RT-1740)
+  storeValuesOpen: string;
+  storeValuesSets: (fields: string[]) => string;
+  storeValuesViewOnly: string;
+  storeInView: string;
+  trackingProfile: string;
+  profileState: string;
+  profileLocked: string;
+  profileOpen: string;
+  profileLockedNote: string;
+  profileOpenNote: string;
+  trackingNotAvailable: string;
+  trackingLoading: string;
 }
 
 const en: ProductsCopy = {
@@ -254,6 +267,20 @@ const en: ProductsCopy = {
   linkIdentifiers: "Add or remove codes",
   linkStoreValues: "Set store values",
   linkStock: (store) => `Stock in ${store}`,
+  storeValuesOpen: "See store values",
+  storeValuesSets: (fields) => `Sets its own ${fields.join(", ").toLowerCase()}`,
+  storeValuesViewOnly: "View only. Store values are changed in the current console.",
+  storeInView: "Store in view",
+  trackingProfile: "Tracking profile",
+  profileState: "Profile",
+  profileLocked: "Locked",
+  profileOpen: "Can still change",
+  profileLockedNote:
+    "Locked because the product has stock movements or sales. Its tracking and expiry rule can no longer change.",
+  profileOpenNote:
+    "Its tracking and expiry rule can change until the product's first stock movement or sale.",
+  trackingNotAvailable: "The tracking profile is not available.",
+  trackingLoading: "Loading the tracking profile",
 };
 
 const ar: ProductsCopy = {
@@ -383,6 +410,19 @@ const ar: ProductsCopy = {
   linkIdentifiers: "إضافة رموز أو إزالتها",
   linkStoreValues: "ضبط قيم الفرع",
   linkStock: (store) => `المخزون في ${store}`,
+  storeValuesOpen: "عرض قيم الفروع",
+  storeValuesSets: (fields) => `يضبط قيمته الخاصة لـ: ${fields.join("، ")}`,
+  storeValuesViewOnly: "للعرض فقط. تُغيَّر قيم الفروع في الواجهة الحالية.",
+  storeInView: "الفرع المعروض",
+  trackingProfile: "ملف التتبع",
+  profileState: "الملف",
+  profileLocked: "مقفل",
+  profileOpen: "يمكن تغييره",
+  profileLockedNote:
+    "مقفل لأن للصنف حركات مخزون أو مبيعات. لم يعد ممكناً تغيير التتبع أو اشتراط تاريخ الصلاحية.",
+  profileOpenNote: "يمكن تغيير التتبع واشتراط تاريخ الصلاحية حتى أول حركة مخزون أو بيع للصنف.",
+  trackingNotAvailable: "ملف التتبع غير متاح.",
+  trackingLoading: "جارٍ تحميل ملف التتبع",
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };

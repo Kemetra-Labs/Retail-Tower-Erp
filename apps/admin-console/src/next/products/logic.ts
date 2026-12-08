@@ -21,6 +21,36 @@ export const PRODUCTS_BASE = "/next/products";
 export const productPath = (productId: string): string =>
   `${PRODUCTS_BASE}/product/${encodeURIComponent(productId)}`;
 
+/**
+ * RT-1740 (S2) the store values drawer belongs to the product page, which already holds the one
+ * detail read: its open state is this search param, so the inspector can link straight to it
+ * without a request of its own (the row it holds has no raw override values).
+ */
+export const STORE_VALUES_PARAM = "panel";
+export const STORE_VALUES_VALUE = "stores";
+
+/** The product page with its store values drawer open. */
+export const storeValuesPath = (productId: string): string =>
+  `${productPath(productId)}?${STORE_VALUES_PARAM}=${STORE_VALUES_VALUE}`;
+
+/**
+ * The stores the detail names, the store in scope first, the rest in the server's order. Only
+ * stores present in the response are listed; nothing is added or inferred.
+ */
+export function orderStores<T extends { storeId: string }>(
+  stores: readonly T[],
+  activeStoreId: string | null,
+): T[] {
+  if (!activeStoreId) return [...stores];
+  const active = activeStoreId.toLowerCase();
+  const first = stores.filter((s) => s.storeId.toLowerCase() === active);
+  return [...first, ...stores.filter((s) => s.storeId.toLowerCase() !== active)];
+}
+
+/** The tracking-profile read is owner and tenant admin only (any other role is refused). */
+export const canReadTrackingProfile = (role: string | null | undefined): boolean =>
+  role === "owner" || role === "tenant_admin";
+
 /** The two routes of S1: the catalog list (default) and one product's page. */
 export type ProductsView = "catalog" | "product";
 

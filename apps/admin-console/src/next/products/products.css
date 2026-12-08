@@ -291,3 +291,83 @@
     min-block-size: var(--d-size-touch);
   }
 }
+/* RT-1740 (S2) the store values summary on the page, and the view-only drawer. */
+[data-ui="vnext"] .d-prod-storelist li {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: baseline;
+}
+[data-ui="vnext"] .d-prod-storelist li:last-child {
+  border-block-end: 0;
+}
+[data-ui="vnext"] .d-prod-drawer {
+  position: fixed;
+  z-index: 62;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: min(480px, 100vw);
+  max-block-size: none;
+  border-radius: 0;
+  border-block: 0;
+  border-inline-end: 0;
+  box-shadow: var(--d-shadow-ovl);
+  display: flex;
+  flex-direction: column;
+}
+[data-ui="vnext"] .d-prod-drawer .d-insp__b {
+  flex: 1;
+  align-content: start;
+  gap: var(--d-4);
+}
+[data-ui="vnext"] .d-prod-drawer .d-prod-store {
+  margin: 0;
+}
+[data-ui="vnext"] .d-prod-drawer .d-prod-store h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-prod-drawer .d-prod-store .d-prod-tag {
+  margin-inline-start: 0;
+}
+/* The drawer is narrow: the field on its own line, the two values side by side under it. */
+[data-ui="vnext"] .d-prod-drawer .d-prod-devs > div {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--d-1) var(--d-3);
+}
+[data-ui="vnext"] .d-prod-drawer .d-prod-devs dt {
+  grid-column: 1 / -1;
+}
+[data-ui="vnext"] .d-prod-drawer__sub {
+  display: block;
+  margin-block-start: 2px;
+  color: var(--d-ink-2);
+  font: 400 var(--d-t-sm) / 1.4 var(--d-font);
+}
+[data-ui="vnext"] .d-prod-drawer__f {
+  align-items: center;
+  justify-content: space-between;
+  background: var(--d-surface);
+  font-size: var(--d-t-sm);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-prod-drawer {
+    inline-size: 100vw;
+  }
+  [data-ui="vnext"] .d-prod-storelist li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--d-1);
+  }
+  [data-ui="vnext"] .d-prod-drawer .d-prod-devs > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-ui="vnext"] .d-prod-drawer__f .d-btn,
+  [data-ui="vnext"] .d-insp__f .d-btn {
+    min-block-size: var(--d-size-touch);
+  }
+}
+@media (forced-colors: active) {
+  [data-ui="vnext"] .d-prod-drawer {
+    border-inline-start: 1px solid CanvasText;
+  }
+}

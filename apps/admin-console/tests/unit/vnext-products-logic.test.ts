@@ -1,10 +1,13 @@
 import { allowedLink } from "@/next/links";
 import {
+  canReadTrackingProfile,
+  orderStores,
   productLinks,
   productPath,
   readableProductId,
   rowCode,
   rowPrice,
+  storeValuesPath,
   viewOf,
   workspaceLinks,
 } from "@/next/products/logic";
@@ -104,5 +107,26 @@ describe("routes and values", () => {
       value: "01",
     });
     expect(rowCode({ primarySku: null, primaryBarcode: null }).kind).toBe("none");
+  });
+});
+
+describe("RT-1740 (S2) store values and tracking profile rules", () => {
+  test("the drawer's deep link is the product page with panel=stores", () => {
+    expect(storeValuesPath(P)).toBe(`/next/products/product/${P}?panel=stores`);
+  });
+  test("the store in scope comes first; nothing is added or dropped", () => {
+    const a = { storeId: "a" };
+    const b = { storeId: S };
+    const c = { storeId: "c" };
+    expect(orderStores([a, b, c], S.toUpperCase())).toEqual([b, a, c]);
+    expect(orderStores([a, b, c], null)).toEqual([a, b, c]);
+    expect(orderStores([a, c], S)).toEqual([a, c]);
+  });
+  test("only owner and tenant admin may read the tracking profile", () => {
+    expect(canReadTrackingProfile("owner")).toBe(true);
+    expect(canReadTrackingProfile("tenant_admin")).toBe(true);
+    for (const r of ["store_manager", "store_staff", "platform_admin", "", null, undefined]) {
+      expect(canReadTrackingProfile(r)).toBe(false);
+    }
   });
 });
