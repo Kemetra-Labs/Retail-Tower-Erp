@@ -97,7 +97,8 @@ export function FailureView({
     return <Message title={c.sessionTitle} body={c.sessionBody} alert />;
   }
   if (failure.kind === "rejected" && rejected) return <>{rejected}</>;
-  if (failure.kind === "rate-limited" || rate.active) {
+  // The wait is said only while the shared Retry-After window runs; after it, a retry is offered.
+  if (rate.active) {
     return (
       <section className="d-panel d-prod-line">
         <p className="d-muted">{c.rateLimited}</p>

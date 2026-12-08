@@ -129,19 +129,25 @@ export function LoadingPanel({
   );
 }
 
-/** "Load more" for a keyset list; while the next page is on its way it says so and ignores clicks. */
+/**
+ * "Load more" for a keyset list; while the next page is on its way it says so and ignores clicks, and
+ * during a rate-limit window it waits.
+ */
 export function LoadMoreButton({
   busy,
   onLoad,
   label,
   busyLabel,
 }: Readonly<{ busy: boolean; onLoad: () => void; label: string; busyLabel: string }>) {
+  // A user-started request waits out the shared Retry-After window (GatedButton's rule).
+  const waiting = useRateLimit().active;
+  const blocked = busy || waiting;
   return (
     <button
       type="button"
       className="d-btn d-btn--sm"
-      aria-disabled={busy}
-      onClick={() => !busy && onLoad()}
+      aria-disabled={blocked}
+      onClick={() => !blocked && onLoad()}
     >
       {busy ? busyLabel : label}
     </button>

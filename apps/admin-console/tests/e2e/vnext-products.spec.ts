@@ -344,6 +344,31 @@ test.describe("VNext Products: owner", () => {
     expect(hit, "the inspector's footer link is on top and inside the viewport").toBe(true);
   });
 
+  test("slide-over: a backdrop click closes it, focus returns, and widening frees the list", async ({
+    page,
+  }) => {
+    await mockProducts(page, false);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto("/next/products");
+    const row = page.locator(`a[data-prod-row="${P1}"]`);
+    await row.click();
+    const insp = page.getByRole("complementary");
+    await expect(insp).toBeVisible();
+    // The backdrop stays live while the list is inert; a click on the dimmed page closes the sheet.
+    // Click the page on the side the sheet does not cover (the sheet sits at the inline end).
+    const box = await insp.boundingBox();
+    const x = box && box.x > 200 ? 40 : 1024 - 40;
+    await page.mouse.click(x, 700);
+    await expect(insp).toHaveCount(0);
+    await expect(row).toBeFocused();
+    // Opened as a sheet, then widened past 1280: the list is no longer inert.
+    await row.click();
+    await expect(insp).toBeVisible();
+    await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(false);
+  });
+
   test("the inspector is a slide-over below 1280 and beside the list from 1280", async ({
     page,
   }) => {
@@ -425,7 +450,9 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
   test.setTimeout(300_000);
   await mockProducts(page, true);
   for (const theme of ["light", "dark"] as const) {
-    await page.addInitScript((t) => window.localStorage.setItem("rt.theme.v1:user:u1", t), theme);
+    // One stored choice per pass (no stacked init scripts), then every capture checks it applied.
+    await page.goto("/next/products");
+    await page.evaluate((t) => window.localStorage.setItem("rt.theme.v1:user:u1", t), theme);
     for (const [w, h] of [
       [1440, 900],
       [1280, 800],
@@ -441,6 +468,9 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
+        if (theme === "dark")
+          await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        else await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
         await page.screenshot({
           path: `${SHOTS}/matrix-${name}-${w}-${theme}-${appLocale}.png`,
           fullPage: true,

@@ -381,6 +381,13 @@ describe("AC4 paging and errors", () => {
     mount("/next/products");
     expect(await screen.findByText(/Too many requests/)).toBeTruthy();
   });
+  test("after the rate-limit window a 429 offers a retry", async () => {
+    rateActive = false;
+    listRead.mockResolvedValueOnce(page([], null, 429));
+    mount("/next/products");
+    expect(await screen.findByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
+    expect(screen.queryByText(/Too many requests/)).toBeNull();
+  });
 });
 
 describe("AC9 states", () => {

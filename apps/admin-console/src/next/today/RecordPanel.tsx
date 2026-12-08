@@ -13,7 +13,7 @@ import {
 } from "@/attention/usePanelQuery";
 import type { Locale } from "@/i18n";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { Note, trapTab } from "../ui";
@@ -243,7 +243,8 @@ function inertAround(node: HTMLElement, root: HTMLElement | null): HTMLElement[]
   for (let el: HTMLElement | null = node; el && el !== root; el = el.parentElement) {
     for (const sib of Array.from(el.parentElement?.children ?? [])) {
       if (sib === el || !(sib instanceof HTMLElement) || sib.hasAttribute("inert")) continue;
-      if (sib.classList.contains("d-toast")) continue;
+      // A toast, and a sheet's own backdrop (a click there closes it), stay live.
+      if (sib.classList.contains("d-toast") || sib.hasAttribute("data-sheet-keep")) continue;
       sib.setAttribute("inert", "");
       marked.push(sib);
     }
@@ -255,15 +256,25 @@ export function useSheetContainment(
   ref: React.RefObject<HTMLElement | null>,
   query: string = SHEET_QUERY,
 ): void {
+  // Follows the breakpoint: widening past it releases the page, narrowing contains it again.
+  const [sheet, setSheet] = useState(() => isSheet(query));
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    const onChange = () => setSheet(mq.matches);
+    onChange();
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [query]);
   useEffect(() => {
     const node = ref.current;
-    if (!node || !isSheet(query)) return;
+    if (!node || !sheet) return;
     const root = node.closest<HTMLElement>("[data-ui=vnext]");
     const inerted = inertAround(node, root);
     return () => {
       for (const sib of inerted) sib.removeAttribute("inert");
     };
-  }, [ref, query]);
+  }, [ref, sheet]);
 }
 
 export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {

@@ -133,6 +133,8 @@ function Facts({ c, product, storeInScope }: Readonly<Omit<Props, "onClose">>) {
 export function Inspector({ c, product, storeInScope, onClose }: Readonly<Props>) {
   const ref = useRef<HTMLElement>(null);
   const id = product.productId;
+  // Declared first so its cleanup (the list stops being inert) runs before the focus return below.
+  useSheetContainment(ref, INSPECTOR_SHEET_QUERY);
   // Opening moves focus into the inspector; closing returns it to the row link that opened it.
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -141,11 +143,10 @@ export function Inspector({ c, product, storeInScope, onClose }: Readonly<Props>
       for (const a of rows) if (a.dataset.prodRow === id) a.focus({ preventScroll: true });
     };
   }, [id]);
-  useSheetContainment(ref, INSPECTOR_SHEET_QUERY);
   return (
     <>
       {/* Below 1280px the inspector is a slide-over: a dimmed page behind it, a click there closes. */}
-      <div className="d-prod-scrim">
+      <div className="d-prod-scrim" data-sheet-keep="">
         <Scrim onClose={onClose} />
       </div>
       <aside
