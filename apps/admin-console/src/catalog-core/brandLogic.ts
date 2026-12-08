@@ -1,3 +1,6 @@
+import type { MessageKey } from "@/i18n";
+import type { CatalogBrand } from "@/lib/brand-queries";
+import { type WrapperResult, errorCodeOf, errorRequestIdOf } from "@/lib/write-outcome";
 /**
  * RT-1338 brands (RT-1334 contract): pure rules of the brand list and editor. No React, no fetch.
  *
@@ -9,11 +12,8 @@
  *
  * Helpers return message keys, never copy (RT-399).
  */
-import { canReadCatalog } from "@/catalog/catalogLogic";
-import { canWriteCatalog } from "@/catalog/productFormLogic";
-import type { MessageKey } from "@/i18n";
-import type { CatalogBrand } from "@/lib/brand-queries";
-import { type WrapperResult, errorCodeOf, errorRequestIdOf } from "@/lib/write-outcome";
+import { canReadCatalog } from "./catalogLogic";
+import { canWriteCatalog } from "./productFormLogic";
 
 export const BRAND_NAME_MAX = 200;
 

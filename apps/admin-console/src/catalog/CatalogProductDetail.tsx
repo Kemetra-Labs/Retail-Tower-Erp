@@ -1,3 +1,14 @@
+import { inventoryPath, isProductId } from "@/catalog-core/catalogDetailLogic";
+import { canReadCatalog, statusBadgeClass, statusKey } from "@/catalog-core/catalogLogic";
+import { canWriteCatalog } from "@/catalog-core/productFormLogic";
+import { canWriteOverrides } from "@/catalog-core/storeOverrideLogic";
+import { type CatalogScope, useCatalogScope } from "@/catalog-core/useCatalog";
+import {
+  type CatalogProductError,
+  type StoreLabel,
+  useCatalogProduct,
+  useStoreLabels,
+} from "@/catalog-core/useCatalogProduct";
 import { BackArrow } from "@/components/BackArrow";
 import { Banner } from "@/components/Banner";
 /**
@@ -43,17 +54,6 @@ import { ProductIdentifiers } from "./ProductIdentifiers";
 import { ProductRetire } from "./ProductRetire";
 import { type OverrideOutcome, StoreOverrideDrawer } from "./StoreOverrideDrawer";
 import { TrackingProfileSection } from "./TrackingProfileSection";
-import { inventoryPath, isProductId } from "./catalogDetailLogic";
-import { canReadCatalog, statusBadgeClass, statusKey } from "./catalogLogic";
-import { canWriteCatalog } from "./productFormLogic";
-import { canWriteOverrides } from "./storeOverrideLogic";
-import { type CatalogScope, useCatalogScope } from "./useCatalog";
-import {
-  type CatalogProductError,
-  type StoreLabel,
-  useCatalogProduct,
-  useStoreLabels,
-} from "./useCatalogProduct";
 import "../shell/surface.css";
 import "./catalog.css";
 

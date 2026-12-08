@@ -1,3 +1,5 @@
+import { identifierTypeKey } from "@/catalog-core/catalogDetailLogic";
+import type { StoreLabel } from "@/catalog-core/useCatalogProduct";
 /**
  * RT-769 retire an identifier (CAT-C2b). A drawer over the item's detail, one
  * write: `consoleRetireProductIdentifier` with the identifier's FULL key exactly
@@ -14,9 +16,7 @@ import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
 import type { CatalogIdentifier } from "@/lib/catalog-queries";
 import { useState } from "react";
-import { identifierTypeKey } from "./catalogDetailLogic";
 import { type IdentifierWriteRender, retireKeyOf } from "./identifierFormLogic";
-import type { StoreLabel } from "./useCatalogProduct";
 import { useRetireIdentifier } from "./useIdentifierWrites";
 
 export interface IdentifierRetireProps {

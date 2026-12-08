@@ -1,4 +1,4 @@
-import { classifyBrandWrite, validateBrandName } from "@/brands/brandLogic";
+import { classifyBrandWrite, validateBrandName } from "@/catalog-core/brandLogic";
 import { KeyedAttempt, errorCodeOf, errorRequestIdOf } from "@/lib/write-outcome";
 import { classifyOfferResult, issueKey, noticeOf } from "@/offers/offerOutcomes";
 import { buildSimulation } from "@/offers/offerSimulationLogic";

@@ -8,7 +8,7 @@ import {
   mapProductWriteError,
   mergeReload,
   validateProductForm,
-} from "@/catalog/productFormLogic";
+} from "@/catalog-core/productFormLogic";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { describe, expect, test } from "vitest";
 import { CATEGORY_1, CATEGORY_2, detail as detailFixture } from "./catalog-fixtures";

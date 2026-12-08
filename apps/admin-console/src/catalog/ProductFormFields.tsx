@@ -1,3 +1,11 @@
+import {
+  type ExtraCategoryOption,
+  NO_BRAND,
+  NO_CATEGORY,
+  type ProductFormValues,
+  extraBrandOption,
+  extraCategoryOptions,
+} from "@/catalog-core/productFormLogic";
 /**
  * RT-768 fields of the product edit form (CAT-C2a, RT-752 AC 3): name,
  * description, category, tax category, tenant availability, and the price as
@@ -12,14 +20,6 @@ import { type MessageKey, useT } from "@/i18n";
 import type { CatalogBrand } from "@/lib/brand-queries";
 import type { CatalogCategory, CatalogProductDetail } from "@/lib/catalog-queries";
 import { TenantPrice } from "./CatalogDetailSections";
-import {
-  type ExtraCategoryOption,
-  NO_BRAND,
-  NO_CATEGORY,
-  type ProductFormValues,
-  extraBrandOption,
-  extraCategoryOptions,
-} from "./productFormLogic";
 
 /** A category or brand as the form knows it: an id, and a name when the read gave one. */
 type NamedRef = { id: string; name: string | null };

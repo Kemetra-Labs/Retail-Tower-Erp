@@ -3,7 +3,7 @@
  * neutral. Every status mapper that feeds a `.badge` is enumerated here with an
  * unrecognised code and must answer with the danger variant.
  */
-import { statusBadgeClass } from "@/catalog/catalogLogic";
+import { statusBadgeClass } from "@/catalog-core/catalogLogic";
 import { lastSeenView, trustBadgeClass } from "@/devices/deviceLogic";
 import { ar } from "@/i18n/messages/ar";
 import { en } from "@/i18n/messages/en";

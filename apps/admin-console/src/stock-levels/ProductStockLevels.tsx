@@ -14,7 +14,7 @@
  * - Thresholds are Retail Tower data owned by Backend-Core: nothing here reads
  *   or writes ERPNext (TH-1).
  */
-import { useStoreLabels } from "@/catalog/useCatalogProduct";
+import { useStoreLabels } from "@/catalog-core/useCatalogProduct";
 import { Banner } from "@/components/Banner";
 import { DetailPanel, LedgerField, PanelBody } from "@/components/DetailPanel";
 import { GatedButton } from "@/components/GatedButton";

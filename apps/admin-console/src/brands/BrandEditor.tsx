@@ -1,3 +1,10 @@
+import {
+  BRAND_NAME_MAX,
+  type BrandWriteOutcome,
+  normalizeBrandName,
+  validateBrandName,
+} from "@/catalog-core/brandLogic";
+import { useCreateBrand, useRenameBrand } from "@/catalog-core/useBrands";
 /**
  * RT-1338 brand drawer: create a brand, or rename one. One name field, a client check of what the
  * contract refuses (empty, longer than 200), and the server's answer by outcome.
@@ -12,13 +19,6 @@ import { FormSection } from "@/components/FormPage";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogBrand } from "@/lib/brand-queries";
 import { useState } from "react";
-import {
-  BRAND_NAME_MAX,
-  type BrandWriteOutcome,
-  normalizeBrandName,
-  validateBrandName,
-} from "./brandLogic";
-import { useCreateBrand, useRenameBrand } from "./useBrands";
 
 export interface BrandEditorProps {
   tenantId: string;

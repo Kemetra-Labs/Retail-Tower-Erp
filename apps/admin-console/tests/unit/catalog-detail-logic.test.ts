@@ -6,7 +6,7 @@ import {
   storeDeviations,
   storeNameMap,
   tenantAvailable,
-} from "@/catalog/catalogDetailLogic";
+} from "@/catalog-core/catalogDetailLogic";
 import { describe, expect, test } from "vitest";
 import { CAIRO_STORE, NEW_YORK_STORE, PRODUCT_1, override, product } from "./catalog-fixtures";
 

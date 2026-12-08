@@ -1,3 +1,9 @@
+import {
+  availabilityKey,
+  statusBadgeClass,
+  statusKey,
+  trackingKey,
+} from "@/catalog-core/catalogLogic";
 /**
  * RT-1707 (Premium Living, DESIGN.md §14.6): the contextual product inspector of
  * the catalog list. It is optional and collapsible, and it reads only what the
@@ -19,7 +25,6 @@ import type { CatalogProduct } from "@/lib/catalog-queries";
 import { useId, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { Code } from "./CatalogResults";
-import { availabilityKey, statusBadgeClass, statusKey, trackingKey } from "./catalogLogic";
 import "./catalog-inspector.css";
 
 /** The width from which the inspector sits beside the list instead of over it. */

@@ -1,4 +1,4 @@
-import { useStoreLabels } from "@/catalog/useCatalogProduct";
+import { useStoreLabels } from "@/catalog-core/useCatalogProduct";
 /**
  * RT-455 — one batch or serial (board `Inventory-item*.dc.html`, RT-972 notes
  * §4), owner / tenant_admin only. Any other role, and an identity of another

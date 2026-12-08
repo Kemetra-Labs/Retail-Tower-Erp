@@ -1,4 +1,4 @@
-import type { CatalogScope } from "@/catalog/useCatalog";
+import type { CatalogScope } from "@/catalog-core/useCatalog";
 /**
  * RT-1509: Products → «استيراد المنتجات». Shown to an owner or tenant_admin only (store roles never
  * see the entry, spec 049 §8.6); the server stays authoritative (the import routes answer the

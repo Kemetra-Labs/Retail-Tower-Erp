@@ -1,4 +1,16 @@
-import { brandQueryKeys, useCatalogBrands } from "@/brands/useBrands";
+import {
+  FIELD_ORDER,
+  type ProductFieldErrors,
+  type ProductFormValues,
+  type ProductPatch,
+  type ProductWriteRender,
+  buildPatch,
+  formValuesOf,
+  mergeReload,
+  validateProductForm,
+} from "@/catalog-core/productFormLogic";
+import { brandQueryKeys, useCatalogBrands } from "@/catalog-core/useBrands";
+import { catalogQueryKeys, useCatalogCategories } from "@/catalog-core/useCatalog";
 /**
  * RT-768 product edit form (CAT-C2a, RT-752 AC 3, decisions D5 and D7). A full
  * page form on its own route, with the shared error summary, on the RT-971 form
@@ -33,18 +45,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { ProductEditAside } from "./ProductEditAside";
 import { FIELD_IDS, ProductFields } from "./ProductFormFields";
-import {
-  FIELD_ORDER,
-  type ProductFieldErrors,
-  type ProductFormValues,
-  type ProductPatch,
-  type ProductWriteRender,
-  buildPatch,
-  formValuesOf,
-  mergeReload,
-  validateProductForm,
-} from "./productFormLogic";
-import { catalogQueryKeys, useCatalogCategories } from "./useCatalog";
 import { useUpdateProduct } from "./useProductWrites";
 import "./catalog.css";
 

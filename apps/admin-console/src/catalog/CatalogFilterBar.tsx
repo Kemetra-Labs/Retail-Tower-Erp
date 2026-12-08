@@ -1,3 +1,12 @@
+import {
+  type CatalogFilters,
+  type FilterErrors,
+  MAX_QUERY_LENGTH,
+  STATUS_FILTERS,
+  defaultFilters,
+  statusFilterKey,
+  validateFilters,
+} from "@/catalog-core/catalogLogic";
 import { FilterBar, type FilterChip, FilterField, isolate } from "@/components/FilterBar";
 import { type MessageKey, useT } from "@/i18n";
 /**
@@ -15,15 +24,6 @@ import { type MessageKey, useT } from "@/i18n";
 import type { CatalogBrand } from "@/lib/brand-queries";
 import type { CatalogCategory } from "@/lib/catalog-queries";
 import { useState } from "react";
-import {
-  type CatalogFilters,
-  type FilterErrors,
-  MAX_QUERY_LENGTH,
-  STATUS_FILTERS,
-  defaultFilters,
-  statusFilterKey,
-  validateFilters,
-} from "./catalogLogic";
 import "./catalog.css";
 
 export interface CatalogFilterBarProps {

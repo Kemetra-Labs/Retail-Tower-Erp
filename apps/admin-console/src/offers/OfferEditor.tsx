@@ -6,8 +6,8 @@
  * There is no error before the first Save; after a blocked Save the summary lists every error in
  * field order, takes focus, and clears live as fields are fixed. The editor holds no business logic.
  */
-import { useCatalogBrands } from "@/brands/useBrands";
-import { useCatalogCategories } from "@/catalog/useCatalog";
+import { useCatalogBrands } from "@/catalog-core/useBrands";
+import { useCatalogCategories } from "@/catalog-core/useCatalog";
 import { FormErrorSummary, useSummaryFocus } from "@/components/FormErrorSummary";
 import { FormPage, FormPanel, FormSection } from "@/components/FormPage";
 import { GatedButton } from "@/components/GatedButton";

@@ -14,7 +14,7 @@ import {
   statusKey,
   trackingKey,
   validateFilters,
-} from "@/catalog/catalogLogic";
+} from "@/catalog-core/catalogLogic";
 import { describe, expect, test } from "vitest";
 import {
   BRAND_1,

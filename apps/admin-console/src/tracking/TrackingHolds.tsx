@@ -26,7 +26,7 @@
  * Every rule stays in Backend-Core; this screen reads.
  */
 import { ScopedNoAccess } from "@/auth/NoAccess";
-import { useStoreLabels } from "@/catalog/useCatalogProduct";
+import { useStoreLabels } from "@/catalog-core/useCatalogProduct";
 import { Banner } from "@/components/Banner";
 import { DetailPanel } from "@/components/DetailPanel";
 import { GatedButton } from "@/components/GatedButton";
