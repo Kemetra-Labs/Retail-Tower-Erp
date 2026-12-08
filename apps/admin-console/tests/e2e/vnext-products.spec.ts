@@ -309,6 +309,37 @@ test.describe("VNext Products: owner", () => {
     }
   });
 
+  test("the phone bottom bar never covers content (390)", async ({ page, appLocale }) => {
+    await mockProducts(page, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Scrolled to the end, the page's last content sits above the fixed bottom bar.
+    for (const path of ["/next/products", `/next/products/product/${P1}`]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const gap = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>("[data-ui=vnext] .d-bottom");
+        const panels = [...document.querySelectorAll<HTMLElement>("[data-ui=vnext] .d-ws .d-panel")];
+        const last = panels[panels.length - 1];
+        // A fixed element has no offsetParent: ask its computed display instead.
+        if (!bar || !last || getComputedStyle(bar).display === "none") return null;
+        return bar.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+      });
+      expect(gap, `${path}: bottom bar is shown and clear of the last panel`).not.toBeNull();
+      expect(gap as number, path).toBeGreaterThanOrEqual(0);
+    }
+    // The slide-over sits above the bar: its footer action is the element actually hit.
+    await page.goto(`/next/products?sel=${P1}`);
+    const open = page.getByRole("complementary").getByRole("link", { name: productsCopyFor(appLocale).openPage });
+    await expect(open).toBeVisible();
+    const hit = await open.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.bottom <= window.innerHeight && (at === el || el.contains(at));
+    });
+    expect(hit, "the inspector's footer link is on top and inside the viewport").toBe(true);
+  });
+
   test("the inspector is a slide-over below 1280 and beside the list from 1280", async ({
     page,
   }) => {
