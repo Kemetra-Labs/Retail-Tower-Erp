@@ -3,7 +3,11 @@ import {
   type ProductWriteRender,
   mapProductWriteError,
 } from "@/catalog-core/productFormLogic";
-import { catalogProductKey, normalizeProduct } from "@/catalog-core/useCatalogProduct";
+import {
+  catalogProductKey,
+  normalizeProduct,
+  pickerQueryKeys,
+} from "@/catalog-core/useCatalogProduct";
 import { type ApiResult, errorCodeOf, requestIdOf } from "@/lib/backend-envelope";
 /**
  * RT-768 mutation hooks for the two product writes (CAT-C2a): edit (PATCH) and
@@ -27,7 +31,6 @@ import {
   consoleUpdateCatalogProduct,
 } from "@/lib/catalog-queries";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
-import { pickerQueryKeys } from "./useProductPicker";
 
 export type ProductWriteResult =
   | { ok: true; detail: CatalogProductDetail }
