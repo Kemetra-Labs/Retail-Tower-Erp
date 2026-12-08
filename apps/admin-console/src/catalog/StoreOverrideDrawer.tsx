@@ -15,6 +15,10 @@ import {
   overrideTaxError,
   overrideValuesOf,
 } from "@/catalog-core/storeOverrideLogic";
+import {
+  useRetireStoreOverride,
+  useUpsertStoreOverride,
+} from "@/catalog-core/useStoreOverrideWrites";
 /**
  * RT-770 store-override drawer (CAT-C2c, RT-752 AC 3 and D8). Sets or clears one
  * store's deviation from the tenant for this item: availability as a tri-state
@@ -37,7 +41,6 @@ import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail, CatalogStoreOverride } from "@/lib/catalog-queries";
 import { useEffect, useRef, useState } from "react";
-import { useRetireStoreOverride, useUpsertStoreOverride } from "./useStoreOverrideWrites";
 import "../components/confirm-delete.css";
 import "../components/inline-error.css";
 

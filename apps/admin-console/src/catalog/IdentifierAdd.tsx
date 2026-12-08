@@ -1,4 +1,21 @@
 import { identifierTypeKey } from "@/catalog-core/catalogDetailLogic";
+import {
+  EMPTY_IDENTIFIER_FORM,
+  IDENTIFIER_TYPES,
+  type IdentifierField,
+  type IdentifierFieldErrors,
+  type IdentifierFormValues,
+  type IdentifierWriteRender,
+  TENANT_WIDE,
+  digitWarning,
+  firstErrorField,
+  hasScope,
+  identifierKeyOf,
+  needsSourceSystem,
+  sameKey,
+  validateIdentifierForm,
+} from "@/catalog-core/identifierFormLogic";
+import { useAddIdentifier } from "@/catalog-core/useIdentifierWrites";
 /**
  * RT-769 add an identifier (CAT-C2b, RT-752 AC 3 "Identifier drawer form", D6).
  * A drawer over the item's detail, one write: `consoleAddProductIdentifier`.
@@ -28,24 +45,7 @@ import { useT } from "@/i18n";
 import type { CatalogIdentifierKey, CatalogIdentifierType } from "@/lib/catalog-queries";
 import { useEffect, useState } from "react";
 import { Field } from "./ProductFormFields";
-import {
-  EMPTY_IDENTIFIER_FORM,
-  IDENTIFIER_TYPES,
-  type IdentifierField,
-  type IdentifierFieldErrors,
-  type IdentifierFormValues,
-  type IdentifierWriteRender,
-  TENANT_WIDE,
-  digitWarning,
-  firstErrorField,
-  hasScope,
-  identifierKeyOf,
-  needsSourceSystem,
-  sameKey,
-  validateIdentifierForm,
-} from "./identifierFormLogic";
 import type { ScopeStoreOption } from "./useIdentifierStores";
-import { useAddIdentifier } from "./useIdentifierWrites";
 
 export const IDENTIFIER_FIELD_IDS = {
   identifierType: "identifier-type",

@@ -1,9 +1,3 @@
-import {
-  type OverrideWriteOp,
-  type OverrideWriteRender,
-  mapOverrideWriteError,
-} from "@/catalog-core/storeOverrideLogic";
-import { catalogProductKey, normalizeProduct } from "@/catalog-core/useCatalogProduct";
 import { type ApiResult, errorCodeOf, requestIdOf } from "@/lib/backend-envelope";
 /**
  * RT-770 mutation hooks for the two store-override writes (CAT-C2c): upsert
@@ -28,6 +22,12 @@ import {
   consoleUpsertStoreOverride,
 } from "@/lib/catalog-queries";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  type OverrideWriteOp,
+  type OverrideWriteRender,
+  mapOverrideWriteError,
+} from "./storeOverrideLogic";
+import { catalogProductKey, normalizeProduct } from "./useCatalogProduct";
 
 export type OverrideWriteResult =
   | { ok: true; detail: CatalogProductDetail }

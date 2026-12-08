@@ -1,5 +1,3 @@
-import { catalogProductKey, normalizeProduct } from "@/catalog-core/useCatalogProduct";
-import { markListsStale } from "@/catalog-core/useProductWrites";
 /**
  * RT-769 mutation hooks for the two identifier writes (CAT-C2b): add and
  * retire, each by the identifier's full key. Neither takes an Idempotency-Key
@@ -30,6 +28,8 @@ import {
   type IdentifierWriteRender,
   mapIdentifierWriteError,
 } from "./identifierFormLogic";
+import { catalogProductKey, normalizeProduct } from "./useCatalogProduct";
+import { markListsStale } from "./useProductWrites";
 
 export type IdentifierWriteResult =
   | { ok: true; detail: CatalogProductDetail }

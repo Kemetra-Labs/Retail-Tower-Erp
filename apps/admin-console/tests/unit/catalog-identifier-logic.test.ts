@@ -11,7 +11,7 @@ import {
   sourceSystemError,
   validateIdentifierForm,
   valueError,
-} from "@/catalog/identifierFormLogic";
+} from "@/catalog-core/identifierFormLogic";
 import type { CatalogIdentifier } from "@/lib/catalog-queries";
 import { describe, expect, test } from "vitest";
 import { CAIRO_STORE } from "./catalog-fixtures";
