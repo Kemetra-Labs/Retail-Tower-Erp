@@ -12,7 +12,7 @@ import type { OverviewSession } from "@/attention/useOverviewPanels";
  *   «قريبًا» state and no invented figure (read: RT-1053).
  * - Low stock (RT-1073) reads `consoleListLowStock` (RT-1055 contract, RT-1069).
  */
-import { canReadCatalog } from "@/catalog/catalogLogic";
+import { canReadCatalog } from "@/catalog-core/catalogLogic";
 import { type MessageKey, useT } from "@/i18n";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
 import { canReadSales } from "@/sales-core/saleLogic";

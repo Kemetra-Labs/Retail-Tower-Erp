@@ -1,3 +1,10 @@
+import {
+  availabilityKey,
+  statusBadgeClass,
+  statusKey,
+  trackingKey,
+} from "@/catalog-core/catalogLogic";
+import type { CatalogError, CatalogListState } from "@/catalog-core/useCatalog";
 /**
  * RT-765 list results (CAT-C1a, RT-752 AC 4): the cards, their loading skeleton,
  * the error views and the empty states. Completeness is honest: only
@@ -33,8 +40,6 @@ import type { CatalogProduct } from "@/lib/catalog-queries";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 import { Notice, Pager, StoreStale, Unavailable } from "./CatalogPager";
-import { availabilityKey, statusBadgeClass, statusKey, trackingKey } from "./catalogLogic";
-import type { CatalogError, CatalogListState } from "./useCatalog";
 
 /** A machine value (SKU, barcode, tax category): isolated LTR, "—" when absent. */
 export function Code({ value }: Readonly<{ value: string | null }>): React.JSX.Element {

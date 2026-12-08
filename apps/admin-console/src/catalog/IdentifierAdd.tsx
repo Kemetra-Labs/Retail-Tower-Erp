@@ -1,3 +1,4 @@
+import { identifierTypeKey } from "@/catalog-core/catalogDetailLogic";
 /**
  * RT-769 add an identifier (CAT-C2b, RT-752 AC 3 "Identifier drawer form", D6).
  * A drawer over the item's detail, one write: `consoleAddProductIdentifier`.
@@ -27,7 +28,6 @@ import { useT } from "@/i18n";
 import type { CatalogIdentifierKey, CatalogIdentifierType } from "@/lib/catalog-queries";
 import { useEffect, useState } from "react";
 import { Field } from "./ProductFormFields";
-import { identifierTypeKey } from "./catalogDetailLogic";
 import {
   EMPTY_IDENTIFIER_FORM,
   IDENTIFIER_TYPES,

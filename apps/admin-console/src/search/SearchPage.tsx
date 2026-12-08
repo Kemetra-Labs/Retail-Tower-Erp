@@ -1,5 +1,5 @@
-import { canReadCatalog, statusBadgeClass, statusKey } from "@/catalog/catalogLogic";
-import { type CatalogListState, useCatalogList, useCatalogScope } from "@/catalog/useCatalog";
+import { canReadCatalog, statusBadgeClass, statusKey } from "@/catalog-core/catalogLogic";
+import { type CatalogListState, useCatalogList, useCatalogScope } from "@/catalog-core/useCatalog";
 /**
  * Global search: one term across the three things the contracts can actually
  * search, one page per section, no stitching and no invented figures.

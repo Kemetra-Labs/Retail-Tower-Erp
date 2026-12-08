@@ -8,6 +8,8 @@
  * prompt; any other role gets NoAccess and nothing is requested.
  */
 import { NoAccess } from "@/auth/NoAccess";
+import { canManageBrands, canReadBrands } from "@/catalog-core/brandLogic";
+import { type BrandListState, useCatalogBrands } from "@/catalog-core/useBrands";
 import { Banner } from "@/components/Banner";
 import { TableScrollRegion } from "@/components/DataTableScroll";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
@@ -21,8 +23,6 @@ import type { CatalogBrand } from "@/lib/brand-queries";
 import { useSignOut } from "@/shell/useSignOut";
 import { useState } from "react";
 import { BrandEditor } from "./BrandEditor";
-import { canManageBrands, canReadBrands } from "./brandLogic";
-import { type BrandListState, useCatalogBrands } from "./useBrands";
 import "../shell/surface.css";
 
 type Editing = { kind: "none" } | { kind: "create" } | { kind: "rename"; brand: CatalogBrand };

@@ -3,6 +3,7 @@ import type { Locale } from "@/i18n";
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { allowedLink } from "../links";
 import { dateTimeLabel, shortRef } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
@@ -11,7 +12,6 @@ import type { StockCopy } from "./copy";
 import {
   type CountsAudience,
   type CountsSetting,
-  allowedLink,
   groupBlockers,
   resolveOf,
   subjectOf,

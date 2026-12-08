@@ -1,3 +1,13 @@
+import {
+  type Deviation,
+  deviationFieldKey,
+  identifierKey,
+  identifierTypeKey,
+  storeDeviations,
+  tenantAvailable,
+} from "@/catalog-core/catalogDetailLogic";
+import { availabilityKey, trackingKey } from "@/catalog-core/catalogLogic";
+import type { StoreLabel } from "@/catalog-core/useCatalogProduct";
 /**
  * RT-766 detail sections (CAT-C1b, RT-752 AC 2): the tenant's values, the
  * item's identifiers and each store's override. Read-only text throughout: the
@@ -21,16 +31,6 @@ import { DataTableScroll, useCaptionId } from "@/components/DataTableScroll";
 import { DetailPanel, LedgerField, PanelBody } from "@/components/DetailPanel";
 import { DateTime, Money, type T, useT } from "@/i18n";
 import type { CatalogIdentifier, CatalogMoney, CatalogProductDetail } from "@/lib/catalog-queries";
-import {
-  type Deviation,
-  deviationFieldKey,
-  identifierKey,
-  identifierTypeKey,
-  storeDeviations,
-  tenantAvailable,
-} from "./catalogDetailLogic";
-import { availabilityKey, trackingKey } from "./catalogLogic";
-import type { StoreLabel } from "./useCatalogProduct";
 
 /** A machine value (identifier, tax category, id): LTR-isolated, exactly as stored. */
 function Code({ value }: Readonly<{ value: string }>): React.JSX.Element {

@@ -1,7 +1,7 @@
 import { canReadBooksCutover } from "@/books-cutover/booksCutoverLogic";
-import { canReadBrands } from "@/brands/brandLogic";
+import { canReadBrands } from "@/catalog-core/brandLogic";
+import { canReadCatalog } from "@/catalog-core/catalogLogic";
 import { canImportCatalog } from "@/catalog-import/catalogImportLogic";
-import { canReadCatalog } from "@/catalog/catalogLogic";
 import type { IconNameFor } from "@/components/icons/Icon";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { canReadDevices } from "@/devices/deviceLogic";

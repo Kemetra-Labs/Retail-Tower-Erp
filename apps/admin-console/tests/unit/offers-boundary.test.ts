@@ -29,7 +29,11 @@ const sourceOf = (dir: string) =>
     .join("\n");
 
 const offerSrc = sourceOf("src/offers");
-const brandSrc = sourceOf("src/brands");
+const brandSrc = [
+  sourceOf("src/brands"),
+  read("src/catalog-core/useBrands.ts"),
+  read("src/catalog-core/brandLogic.ts"),
+].join("\n");
 
 describe("offer wrappers", () => {
   test("exactly the ten Console operations are wrapped; the POS pack read is not", () => {

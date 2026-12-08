@@ -9,19 +9,19 @@
     "auth": ["operators"],
     "books-cutover": ["people", "shell", "stores"],
     "branding": ["auth", "shell"],
-    "brands": ["auth", "catalog", "shell"],
+    "brands": ["auth", "catalog-core", "shell"],
     "cash-policy": ["shift-closes"],
     "catalog": [
-      "brands",
+      "catalog-core",
       "catalog-import",
-      "inventory",
       "shell",
       "stock-levels",
       "stores",
       "tracked-selling",
       "tracking"
     ],
-    "catalog-import": ["catalog", "shell"],
+    "catalog-core": ["inventory", "stores"],
+    "catalog-import": ["catalog-core", "shell"],
     "components": ["auth", "shell"],
     "count-sessions": ["auth", "inventory", "people", "shell", "stock-core"],
     "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
@@ -37,14 +37,14 @@
       "shift-closes"
     ],
     "inventory": ["auth", "catalog", "shell", "stock-core", "stores", "tracking"],
-    "next": ["attention", "sales-core", "stock-core"],
+    "next": ["attention", "catalog-core", "sales-core", "stock-core"],
     "observability": ["shell"],
-    "offers": ["auth", "brands", "catalog", "payers", "shell", "stock-levels"],
+    "offers": ["auth", "catalog", "catalog-core", "payers", "shell", "stock-levels"],
     "operators": ["shell"],
     "overview": [
       "ai-manager-sales",
       "attention",
-      "catalog",
+      "catalog-core",
       "devices",
       "erp-status",
       "metrics",
@@ -73,7 +73,7 @@
     ],
     "sales-core": ["metrics", "shift-closes"],
     "sales-daily": ["metrics", "sales", "sales-core", "shell", "shift-closes"],
-    "search": ["catalog", "operators", "sales", "sales-core", "shell", "shift-closes"],
+    "search": ["catalog-core", "operators", "sales", "sales-core", "shell", "shift-closes"],
     "settings": [
       "ai-entitlements",
       "branding",
@@ -84,7 +84,7 @@
     ],
     "shift-closes": ["people", "shell", "stores"],
     "stock-discrepancies": ["shell", "stock-core"],
-    "stock-levels": ["catalog"],
+    "stock-levels": ["catalog-core"],
     "store-deletion": ["devices", "stores"],
     "stores": ["cash-policy", "force-actions", "shell", "store-deletion"],
     "tenants": [
@@ -96,7 +96,15 @@
       "vat-setting"
     ],
     "tracked-selling": ["people", "shell"],
-    "tracking": ["auth", "catalog", "inventory", "operators", "shell", "tracked-selling"],
+    "tracking": [
+      "auth",
+      "catalog",
+      "catalog-core",
+      "inventory",
+      "operators",
+      "shell",
+      "tracked-selling"
+    ],
     "unknown-items": ["catalog"],
     "vat-setting": ["people"],
     "vouchers": ["auth", "payers", "shell", "stock-levels"]

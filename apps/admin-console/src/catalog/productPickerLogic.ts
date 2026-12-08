@@ -1,3 +1,4 @@
+import { MAX_QUERY_LENGTH } from "@/catalog-core/catalogLogic";
 /**
  * RT-767 pure helpers for the shared product picker. No React, no fetch; helpers
  * return catalog message keys, never copy (RT-399).
@@ -8,7 +9,6 @@
  */
 import type { MessageKey } from "@/i18n";
 import type { CatalogListQuery } from "@/lib/catalog-queries";
-import { MAX_QUERY_LENGTH } from "./catalogLogic";
 
 /** The page size asked for. Without a total, a longer list is narrowed by searching. */
 export const PICKER_PAGE_SIZE = 25;

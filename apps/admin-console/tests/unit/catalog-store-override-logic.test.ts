@@ -11,7 +11,7 @@ import {
   overrideOf,
   overrideTaxError,
   overrideValuesOf,
-} from "@/catalog/storeOverrideLogic";
+} from "@/catalog-core/storeOverrideLogic";
 import type { CatalogStoreOverride } from "@/lib/catalog-queries";
 import { describe, expect, test } from "vitest";
 import { CAIRO_STORE, NEW_YORK_STORE, override } from "./catalog-fixtures";

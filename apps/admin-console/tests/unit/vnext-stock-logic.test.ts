@@ -1,6 +1,6 @@
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
+import { allowedLink } from "@/next/links";
 import {
-  allowedLink,
   countsAudience,
   groupBlockers,
   parseCountsSetting,

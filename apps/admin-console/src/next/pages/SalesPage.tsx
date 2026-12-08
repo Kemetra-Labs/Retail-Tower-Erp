@@ -14,8 +14,8 @@ import { ByStore } from "../sales/ByStore";
 import { Receipts } from "../sales/Receipts";
 import { type SalesCopy, useSalesCopy } from "../sales/copy";
 import { isFetchingSales, useReadFreshness } from "../sales/useFreshness";
-import { timeLabel } from "../today/format";
-import { ClassicLinks, RefreshAction, StaleBanners, useRefreshState } from "../workspace";
+import { ClassicLinks, StaleBanners, useRefreshState } from "../workspace";
+import { NoAccessPage, WorkspaceHead } from "./parts";
 import "../sales/sales.css";
 
 /**
@@ -52,32 +52,6 @@ function viewOf(urlView: string | undefined, single: boolean): View {
   return single ? "receipts" : "day";
 }
 
-function NoAccess({ c }: Readonly<{ c: SalesCopy }>) {
-  return (
-    <>
-      <div className="d-wshead">
-        <h1>{c.title}</h1>
-      </div>
-      <section className="d-panel">
-        <div className="d-empty">
-          <h3>{c.noAccessTitle}</h3>
-          <p>{c.noAccessBody}</p>
-        </div>
-      </section>
-    </>
-  );
-}
-
-/** Nothing until a read has succeeded: a page that never loaded must not say when it was updated. */
-function UpdatedAt({
-  c,
-  readAt,
-  stale,
-}: Readonly<{ c: SalesCopy; readAt: number | null; stale: boolean }>) {
-  if (readAt === null) return null;
-  return <span className={stale ? "d-crit" : undefined}>{c.updated(timeLabel(readAt))}</span>;
-}
-
 export default function SalesPage(): React.JSX.Element {
   const shell = useCopy();
   const c = useSalesCopy();
@@ -88,7 +62,6 @@ export default function SalesPage(): React.JSX.Element {
   const [clock, setClock] = useState(0);
   const { readAt, fetching } = useReadFreshness();
   const rs = useRefreshState(readAt, fetching);
-  const { stale } = rs;
   const stores = adapter.useStores();
   const today = useMemo(() => {
     const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -111,7 +84,7 @@ export default function SalesPage(): React.JSX.Element {
   }, [c.title, label, read, shell.noAccessTitle, shell.previewTitle]);
 
   if (!read) {
-    return <NoAccess c={c} />;
+    return <NoAccessPage title={c.title} heading={c.noAccessTitle} body={c.noAccessBody} />;
   }
 
   const refresh = () => {
@@ -129,24 +102,15 @@ export default function SalesPage(): React.JSX.Element {
 
   return (
     <>
-      <div className="d-wshead">
-        <div>
-          <h1>{c.title}</h1>
-          <div className="sub">
-            <span className="d-scopenote">
-              {shell.showing}: <bdi>{scopeName}</bdi>
-            </span>
-            <UpdatedAt c={c} readAt={readAt} stale={stale} />
-          </div>
-        </div>
-        <RefreshAction
-          refresh={refresh}
-          refreshing={fetching}
-          disabled={rs.disabled}
-          label={c.refresh}
-          busyLabel={c.refreshing}
-        />
-      </div>
+      <WorkspaceHead
+        c={c}
+        showing={shell.showing}
+        scopeName={scopeName}
+        readAt={readAt}
+        state={rs}
+        fetching={fetching}
+        onRefresh={refresh}
+      />
       <Tabs c={c} view={view} links={links} />
       <div className="d-today-body">
         <StaleBanners c={c} state={rs} refresh={refresh} />

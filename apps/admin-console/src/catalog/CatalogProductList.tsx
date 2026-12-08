@@ -1,3 +1,13 @@
+import {
+  type CatalogFilters,
+  buildListQuery,
+  canReadCatalog,
+  filtersFromSearch,
+  filtersToSearch,
+  isDefaultFilters,
+  statusFilterKey,
+  validateFilters,
+} from "@/catalog-core/catalogLogic";
 /**
  * RT-765 — Catalog product list «الأصناف» (CAT-C1a, RT-752 AC 2 and AC 4),
  * read-only. The tenant's products, keyset paged, in the server's order (name
@@ -23,7 +33,14 @@
  * row (`CatalogInspector`). The reads, the URL filters, the cursor and every
  * server value are unchanged.
  */
-import { type BrandListState, useCatalogBrands } from "@/brands/useBrands";
+import { type BrandListState, useCatalogBrands } from "@/catalog-core/useBrands";
+import {
+  type CatalogCategoriesState,
+  type CatalogScope,
+  useCatalogCategories,
+  useCatalogList,
+  useCatalogScope,
+} from "@/catalog-core/useCatalog";
 import { CatalogImportLink } from "@/catalog-import/CatalogImportLink";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { useT } from "@/i18n";
@@ -33,23 +50,6 @@ import { CatalogFilterBar } from "./CatalogFilterBar";
 import { CatalogInspector } from "./CatalogInspector";
 import { Unavailable } from "./CatalogPager";
 import { Results } from "./CatalogResults";
-import {
-  type CatalogFilters,
-  buildListQuery,
-  canReadCatalog,
-  filtersFromSearch,
-  filtersToSearch,
-  isDefaultFilters,
-  statusFilterKey,
-  validateFilters,
-} from "./catalogLogic";
-import {
-  type CatalogCategoriesState,
-  type CatalogScope,
-  useCatalogCategories,
-  useCatalogList,
-  useCatalogScope,
-} from "./useCatalog";
 import "../shell/surface.css";
 import "./catalog.css";
 

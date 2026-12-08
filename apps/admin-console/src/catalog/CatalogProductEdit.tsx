@@ -1,3 +1,8 @@
+import { isProductId } from "@/catalog-core/catalogDetailLogic";
+import { canReadCatalog } from "@/catalog-core/catalogLogic";
+import { canWriteCatalog } from "@/catalog-core/productFormLogic";
+import { type CatalogScope, useCatalogScope } from "@/catalog-core/useCatalog";
+import { type CatalogProductError, useCatalogProduct } from "@/catalog-core/useCatalogProduct";
 import { BackArrow } from "@/components/BackArrow";
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
@@ -21,11 +26,6 @@ import { useRef } from "react";
 import { Link, useParams } from "react-router";
 import { Notice } from "./CatalogPager";
 import { ProductEditForm } from "./ProductEditForm";
-import { isProductId } from "./catalogDetailLogic";
-import { canReadCatalog } from "./catalogLogic";
-import { canWriteCatalog } from "./productFormLogic";
-import { type CatalogScope, useCatalogScope } from "./useCatalog";
-import { type CatalogProductError, useCatalogProduct } from "./useCatalogProduct";
 import "../shell/surface.css";
 import "./catalog.css";
 

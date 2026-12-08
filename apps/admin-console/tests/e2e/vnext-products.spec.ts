@@ -1,0 +1,498 @@
+import AxeBuilder from "@axe-core/playwright";
+import { productsCopyFor } from "../../src/next/products/copy";
+import { stockCopyFor } from "../../src/next/stock/copy";
+import { expectNoAxeViolations } from "./axe";
+import { STORE, mockRealisticApi } from "./compact-shell-data";
+import { type Page, expect, test } from "./fixtures";
+
+/**
+ * RT-1735: the VNext Products workspace (S1) in the real built shell (owner preview), against a mocked
+ * Backend-Core. Catalog, inspector, product page and the Stock link; GET only and only console
+ * catalog reads; no sideways scroll and 44px targets at 1440/1280/1024/768/390; axe in light, dark
+ * and forced colours. When `PRODUCTS_SHOTS_DIR` is set the journeys also write review screenshots.
+ * Store manager and store-limited tenant admin evidence is in tests/unit/vnext-products-page.test.tsx:
+ * the preview itself is owner-only, so the real shell never renders it for them.
+ */
+const SHOTS = process.env.PRODUCTS_SHOTS_DIR;
+const P1 = "0190f000-0000-7000-8000-0000000000a1";
+const P2 = "0190f000-0000-7000-8000-0000000000a2";
+const OTHER = "0190f000-0000-7000-8000-0000000005a2";
+const json = (body: unknown, status = 200) => ({
+  status,
+  contentType: "application/json",
+  body: JSON.stringify(body),
+});
+const ctx = (activeStore: { id: string; name: string } | null) => ({
+  user: {
+    id: "u1",
+    email: "amal@northstar.eg",
+    display_name: "Amal Saleh",
+    is_platform_admin: false,
+  },
+  active_tenant: { id: "t1", name: "Northstar Retail" },
+  active_store: activeStore,
+  active_role_code: "owner",
+  memberships: [
+    {
+      tenant_id: "t1",
+      tenant_name: "Northstar Retail",
+      role_code: "owner",
+      store_access_kind: "all",
+    },
+  ],
+});
+const money = (amount: string) => ({ amount, currencyCode: "EGP" });
+const summary = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+  productId: id,
+  name,
+  status: "active",
+  categoryId: "0190f000-0000-7000-8000-0000000000c1",
+  categoryName: "Pantry",
+  brandId: "0190f000-0000-7000-8000-0000000000b1",
+  brandName: "Nile Valley",
+  primarySku: "OIL-1L",
+  primaryBarcode: "0006221000011",
+  defaultPrice: money("120.50"),
+  taxCategory: "standard",
+  trackingMode: "none",
+  updatedAt: "2026-12-06T10:00:00Z",
+  ...over,
+});
+const storeView = (price: string, active: boolean, override: boolean) => ({
+  storeId: STORE,
+  effectivePrice: money(price),
+  effectiveActive: active,
+  effectiveTaxCategory: "standard",
+  hasOverride: override,
+});
+
+async function mockProducts(page: Page, inStore: boolean, retired = false) {
+  const calls: { method: string; url: string }[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) calls.push({ method: r.method(), url: r.url() });
+  });
+  await mockRealisticApi(page, ctx(inStore ? { id: STORE, name: "Nasr City" } : null));
+  await page.route("**/api/v1/catalog/products?**", (r) => {
+    const store = new URL(r.request().url()).searchParams.get("store_id");
+    const rows = [
+      summary(P1, "Olive oil 1L", store ? { storeView: storeView("99.00", true, true) } : {}),
+      summary(P2, "Basmati rice 5kg with a long descriptive name for wrapping", {
+        status: retired ? "retired" : "inactive",
+        primarySku: null,
+        defaultPrice: null,
+        ...(store ? { storeView: { ...storeView("0", false, false), effectivePrice: null } } : {}),
+      }),
+    ];
+    return r.fulfill(json({ items: rows, nextCursor: "next-1" }));
+  });
+  await page.route(`**/api/v1/catalog/products/${P1}`, (r) =>
+    r.fulfill(
+      json({
+        summary: summary(P1, "Olive oil 1L", retired ? { status: "retired" } : {}),
+        description: "Extra virgin, cold pressed.",
+        expiryRequired: true,
+        sourceGlobalProductId: null,
+        createdAt: "2026-11-01T10:00:00Z",
+        identifiers: [
+          {
+            identifierType: "barcode",
+            value: "0006221000011",
+            storeId: null,
+            sourceSystem: null,
+            createdAt: "2026-11-01T10:00:00Z",
+          },
+          {
+            identifierType: "plu",
+            value: "0042",
+            storeId: STORE,
+            sourceSystem: null,
+            createdAt: "2026-11-01T10:00:00Z",
+          },
+        ],
+        storeOverrides: [
+          {
+            storeId: STORE,
+            price: money("99.00"),
+            isActive: null,
+            taxCategory: null,
+            updatedAt: "2026-11-02T10:00:00Z",
+          },
+          {
+            storeId: OTHER,
+            price: null,
+            isActive: false,
+            taxCategory: "reduced",
+            updatedAt: "2026-11-02T10:00:00Z",
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route("**/api/v1/catalog/categories", (r) =>
+    r.fulfill(
+      json({
+        items: [
+          {
+            categoryId: "0190f000-0000-7000-8000-0000000000c1",
+            name: "Pantry",
+            description: null,
+            updatedAt: "2026-11-01T10:00:00Z",
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route("**/api/v1/catalog/brands", (r) =>
+    r.fulfill(
+      json({
+        items: [
+          {
+            brandId: "0190f000-0000-7000-8000-0000000000b1",
+            name: "Nile Valley",
+            updatedAt: "2026-11-01T10:00:00Z",
+          },
+        ],
+      }),
+    ),
+  );
+  return calls;
+}
+
+const shot = async (page: Page, name: string, locale: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${locale}.png`, fullPage: true });
+};
+const apiCalls = (calls: { method: string; url: string }[]) =>
+  calls.filter((x) => !x.url.includes("/context/") && !x.url.includes("/telemetry/"));
+
+test.describe("VNext Products: owner", () => {
+  test("Catalog, inspector and product page on console catalog reads, GET only", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/next/products");
+    await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
+    await expect(page.getByText("Olive oil 1L")).toBeVisible();
+    await expect(page.getByText(`${c.loaded(2)} · ${c.moreExist}`)).toBeVisible();
+    await shot(page, "products-catalog", appLocale);
+    const listCalls = apiCalls(calls).filter((x) => x.url.includes("/catalog/products?"));
+    expect(listCalls).toHaveLength(1);
+    const q = new URL(listCalls[0]?.url ?? "").searchParams;
+    expect(q.get("status")).toBe("active");
+    expect(q.get("limit")).toBe("50");
+    expect(q.has("store_id")).toBe(false);
+
+    const before = apiCalls(calls).length;
+    await page.getByRole("link", { name: "Olive oil 1L" }).click();
+    const insp = page.getByRole("complementary");
+    await expect(insp).toBeVisible();
+    await expect(insp.getByText("OIL-1L")).toBeVisible();
+    expect(apiCalls(calls).length).toBe(before);
+    await shot(page, "products-inspector", appLocale);
+
+    await insp.getByRole("link", { name: c.openPage }).click();
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Olive oil 1L" })).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp(c.linkEdit) })).toHaveAttribute(
+      "href",
+      `/catalog/products/${P1}/edit`,
+    );
+    await shot(page, "products-page", appLocale);
+    expect(apiCalls(calls).filter((x) => x.url.endsWith(`/catalog/products/${P1}`))).toHaveLength(
+      1,
+    );
+    // GET only, and the only catalog reads are the list, its two filter lists and the one detail.
+    expect(apiCalls(calls).filter((x) => x.method !== "GET")).toEqual([]);
+    expect(
+      apiCalls(calls)
+        .filter((x) => x.url.includes("/api/v1/catalog/"))
+        // The shell's own nav signal (NextArea), read on every VNext page, not by this workspace.
+        .filter((x) => !x.url.endsWith("/api/v1/catalog/tracking-summary"))
+        .filter((x) => !/\/api\/v1\/catalog\/(products(\?|\/)|categories$|brands$)/.test(x.url)),
+    ).toEqual([]);
+  });
+
+  test("a store in scope: the server's store values, the stock detail link", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, true);
+    await page.goto("/next/products");
+    await expect(page.getByText("99.00 EGP")).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: c.availability })).toBeVisible();
+    const list = apiCalls(calls).find((x) => x.url.includes("/catalog/products?"));
+    expect(new URL(list?.url ?? "").searchParams.get("store_id")).toBe(STORE);
+    await shot(page, "products-catalog-store", appLocale);
+    await page.goto(`/next/products/product/${P1}`);
+    await expect(
+      page.getByRole("link", { name: new RegExp(c.linkStock("Nasr City")) }),
+    ).toHaveAttribute("href", `/inventory/stores/${STORE}/products/${P1}`);
+  });
+
+  test("a retired product has its banner and no write links", async ({ page, appLocale }) => {
+    const c = productsCopyFor(appLocale);
+    await mockProducts(page, false, true);
+    await page.goto(`/next/products/product/${P1}`);
+    await expect(page.getByText(c.retiredBanner)).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp(c.linkEdit) })).toHaveCount(0);
+    await shot(page, "products-retired", appLocale);
+  });
+
+  test("Stock's Open Products link opens the VNext Products workspace", async ({
+    page,
+    appLocale,
+  }) => {
+    const s = stockCopyFor(appLocale);
+    await mockProducts(page, false);
+    await page.route("**/api/v1/inventory/low-stock**", (r) =>
+      r.fulfill(
+        json({
+          asOf: new Date().toISOString(),
+          completeness: "received_only",
+          storeId: null,
+          limit: 50,
+          evaluatedCount: 0,
+          belowReorderCount: 0,
+          criticalCount: 0,
+          unknownOnHandCount: 0,
+          negativeOnHandCount: 0,
+          truncated: false,
+          items: [],
+        }),
+      ),
+    );
+    await page.goto("/next/stock/low");
+    await expect(page.getByRole("link", { name: s.openProducts })).toHaveAttribute(
+      "href",
+      "/next/products",
+    );
+  });
+
+  test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
+    await mockProducts(page, true);
+    for (const [w, h] of [
+      [1440, 900],
+      [1280, 800],
+      [1024, 768],
+      [768, 1024],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      for (const path of [
+        "/next/products",
+        `/next/products?sel=${P1}`,
+        `/next/products/product/${P1}`,
+      ]) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        const over = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(over, `${path} at ${w}px`).toBeLessThanOrEqual(0);
+        if (w === 390) {
+          const small = await page.evaluate(() =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                "main a, main button, [data-ui=vnext] .d-insp a, [data-ui=vnext] .d-insp button",
+              ),
+            ]
+              .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+              .map((el) => ({ t: el.textContent?.trim(), h: el.getBoundingClientRect().height }))
+              .filter((x) => x.h > 0 && x.h < 44),
+          );
+          expect(small, `${path} targets at 390`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  test("the phone bottom bar never covers content (390)", async ({ page, appLocale }) => {
+    await mockProducts(page, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Scrolled to the end, the page's last content sits above the fixed bottom bar.
+    for (const path of ["/next/products", `/next/products/product/${P1}`]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const gap = await page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>("[data-ui=vnext] .d-bottom");
+        const panels = [
+          ...document.querySelectorAll<HTMLElement>("[data-ui=vnext] .d-ws .d-panel"),
+        ];
+        const last = panels[panels.length - 1];
+        // A fixed element has no offsetParent: ask its computed display instead.
+        if (!bar || !last || getComputedStyle(bar).display === "none") return null;
+        return bar.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+      });
+      expect(gap, `${path}: bottom bar is shown and clear of the last panel`).not.toBeNull();
+      expect(gap as number, path).toBeGreaterThanOrEqual(0);
+    }
+    // The slide-over sits above the bar: its footer action is the element actually hit.
+    await page.goto(`/next/products?sel=${P1}`);
+    const open = page
+      .getByRole("complementary")
+      .getByRole("link", { name: productsCopyFor(appLocale).openPage });
+    await expect(open).toBeVisible();
+    const hit = await open.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.bottom <= window.innerHeight && (at === el || el.contains(at));
+    });
+    expect(hit, "the inspector's footer link is on top and inside the viewport").toBe(true);
+  });
+
+  test("slide-over: a backdrop click closes it, focus returns, and widening frees the list", async ({
+    page,
+  }) => {
+    await mockProducts(page, false);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto("/next/products");
+    const row = page.locator(`a[data-prod-row="${P1}"]`);
+    await row.click();
+    const insp = page.getByRole("complementary");
+    await expect(insp).toBeVisible();
+    // The backdrop stays live while the list is inert; a click on the dimmed page closes the sheet.
+    // Click the page on the side the sheet does not cover (the sheet sits at the inline end).
+    const box = await insp.boundingBox();
+    const x = box && box.x > 200 ? 40 : 1024 - 40;
+    await page.mouse.click(x, 700);
+    await expect(insp).toHaveCount(0);
+    await expect(row).toBeFocused();
+    // Opened as a sheet, then widened past 1280: the list is no longer inert.
+    await row.click();
+    await expect(insp).toBeVisible();
+    await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => row.evaluate((el) => el.closest("[inert]") !== null)).toBe(false);
+  });
+
+  test("the inspector is a slide-over below 1280 and beside the list from 1280", async ({
+    page,
+  }) => {
+    await mockProducts(page, false);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/next/products?sel=${P1}`);
+    const insp = page.getByRole("complementary");
+    await expect(insp).toBeVisible();
+    expect(await insp.evaluate((el) => getComputedStyle(el).position)).not.toBe("fixed");
+    await page.setViewportSize({ width: 1279, height: 800 });
+    await expect.poll(() => insp.evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
+    await page.keyboard.press("Escape");
+    await expect(insp).toHaveCount(0);
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`axe finds nothing, ${theme}`, async ({ page, appLocale }) => {
+      await mockProducts(page, true);
+      await page.addInitScript((t) => {
+        window.localStorage.setItem("rt.theme.v1:last", t);
+        window.localStorage.setItem("rt.theme.v1:user:u1", t);
+      }, theme);
+      for (const path of [
+        "/next/products",
+        `/next/products?sel=${P1}`,
+        `/next/products/product/${P1}`,
+      ]) {
+        await page.goto(path);
+        await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        if (theme === "dark") {
+          await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        } else {
+          await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
+        }
+        await expectNoAxeViolations(page, `products ${path} ${theme} ${appLocale}`);
+      }
+    });
+  }
+
+  test("axe finds nothing in forced colours, with reduced motion", async ({ page, appLocale }) => {
+    await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+    await mockProducts(page, true);
+    for (const path of ["/next/products", `/next/products/product/${P1}`]) {
+      await page.goto(path);
+      await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      // Forced colours: every WCAG rule except color-contrast, which axe cannot compute against the
+      // system palette (store-list.spec.ts notes the same page-wide). Pixel contrast stays under RT-1727.
+      const results = await new AxeBuilder({
+        page: page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"],
+      })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .disableRules(["color-contrast"])
+        .analyze();
+      expect(results.passes.length).toBeGreaterThan(10);
+      expect(
+        results.violations.map((v) => v.id),
+        `${path} forced ${appLocale}`,
+      ).toEqual([]);
+    }
+  });
+
+  test("keyboard: the row link opens the inspector and focus returns to it", async ({ page }) => {
+    await mockProducts(page, false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/next/products");
+    const link = page.getByRole("link", { name: "Olive oil 1L" });
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("complementary")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(link).toBeFocused();
+  });
+});
+
+test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ page, appLocale }) => {
+  test.skip(!SHOTS, "PRODUCTS_SHOTS_DIR not set");
+  test.setTimeout(300_000);
+  await mockProducts(page, true);
+  for (const theme of ["light", "dark"] as const) {
+    // One stored choice per pass (no stacked init scripts), then every capture checks it applied.
+    await page.goto("/next/products");
+    await page.evaluate((t) => window.localStorage.setItem("rt.theme.v1:user:u1", t), theme);
+    for (const [w, h] of [
+      [1440, 900],
+      [1280, 800],
+      [1024, 768],
+      [768, 1024],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      for (const [name, path] of [
+        ["catalog", "/next/products"],
+        ["inspector", `/next/products?sel=${P1}`],
+        ["page", `/next/products/product/${P1}`],
+      ] as const) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        if (theme === "dark")
+          await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        else await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
+        await page.screenshot({
+          path: `${SHOTS}/matrix-${name}-${w}-${theme}-${appLocale}.png`,
+          fullPage: true,
+        });
+      }
+    }
+  }
+});
+
+test.describe("VNext Products: preview gate", () => {
+  test("a store manager never reaches the preview workspace (owner-only)", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    await mockRealisticApi(page, {
+      ...ctx(null),
+      active_role_code: "store_manager",
+      memberships: [{ tenant_id: "t1", role_code: "store_manager", store_access_kind: "specific" }],
+    });
+    await page.goto("/next/products");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("heading", { level: 1, name: c.title })).toHaveCount(0);
+  });
+});

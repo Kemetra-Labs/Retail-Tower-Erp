@@ -1,3 +1,20 @@
+import { tenantAvailable } from "@/catalog-core/catalogDetailLogic";
+import { availabilityKey } from "@/catalog-core/catalogLogic";
+import {
+  AVAILABILITY_CHOICES,
+  type OverrideFormValues,
+  type OverrideWriteOp,
+  type OverrideWriteRender,
+  availabilityChoiceKey,
+  buildOverrideBody,
+  canOverrideTax,
+  canRetireOverride,
+  expectedUpdatedAtOf,
+  mergeOverrideReload,
+  overrideOf,
+  overrideTaxError,
+  overrideValuesOf,
+} from "@/catalog-core/storeOverrideLogic";
 /**
  * RT-770 store-override drawer (CAT-C2c, RT-752 AC 3 and D8). Sets or clears one
  * store's deviation from the tenant for this item: availability as a tri-state
@@ -20,23 +37,6 @@ import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail, CatalogStoreOverride } from "@/lib/catalog-queries";
 import { useEffect, useRef, useState } from "react";
-import { tenantAvailable } from "./catalogDetailLogic";
-import { availabilityKey } from "./catalogLogic";
-import {
-  AVAILABILITY_CHOICES,
-  type OverrideFormValues,
-  type OverrideWriteOp,
-  type OverrideWriteRender,
-  availabilityChoiceKey,
-  buildOverrideBody,
-  canOverrideTax,
-  canRetireOverride,
-  expectedUpdatedAtOf,
-  mergeOverrideReload,
-  overrideOf,
-  overrideTaxError,
-  overrideValuesOf,
-} from "./storeOverrideLogic";
 import { useRetireStoreOverride, useUpsertStoreOverride } from "./useStoreOverrideWrites";
 import "../components/confirm-delete.css";
 import "../components/inline-error.css";

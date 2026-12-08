@@ -18,7 +18,7 @@ import { readSource, sourcesUnder } from "./source-scan";
  * stripped.
  */
 const wrapperSrc = readSource("src/lib/catalog-queries.ts");
-const feature = sourcesUnder("src/catalog");
+const feature = [...sourcesUnder("src/catalog"), ...sourcesUnder("src/catalog-core")];
 const surface = [{ file: "src/lib/catalog-queries.ts", src: wrapperSrc }, ...feature];
 
 /** What no file of the catalog surface (the wrapper included) may contain. */
@@ -89,7 +89,9 @@ describe("console catalog boundary (RT-765, RT-766, RT-768, RT-769, RT-770)", ()
     const upsert = wrapperSrc.slice(wrapperSrc.indexOf("interface CatalogStoreOverrideUpsert"));
     const shape = upsert.slice(0, upsert.indexOf("}"));
     expect(shape).not.toMatch(/price/i);
-    const feature = sourcesUnder("src/catalog").filter(({ file }) => /[Oo]verride/.test(file));
+    const feature = [...sourcesUnder("src/catalog"), ...sourcesUnder("src/catalog-core")].filter(
+      ({ file }) => /[Oo]verride/.test(file),
+    );
     expect(feature.length).toBeGreaterThan(0);
     for (const { file, src } of feature) {
       expect(src, file).not.toMatch(/\bprice\s*:/);

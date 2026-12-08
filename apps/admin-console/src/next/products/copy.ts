@@ -1,0 +1,423 @@
+import { type Locale, useLocale } from "@/i18n";
+
+/**
+ * RT-1735 the Products workspace's own copy (RT-1734 design, D5: "Enabled / Off", with the note that
+ * an enabled product also needs a price). Local to the workspace so the shared catalogs stay
+ * untouched; Latin digits in both languages (owner decision 2026-12-05). No API identifier appears
+ * in operator-facing text. Native Arabic review by a person is deferred to RT-1727.
+ */
+export interface ProductsCopy {
+  title: string;
+  views: string;
+  tCatalog: string;
+  classic: string;
+  linkImport: string;
+  linkBrands: string;
+  linkUnmatched: string;
+  refresh: string;
+  refreshing: string;
+  updated: (time: string) => string;
+  staleBanner: (minutes: number) => string;
+  rateLimited: string;
+  noAccessTitle: string;
+  noAccessBody: string;
+  loadingLabel: string;
+  // Filters
+  filters: string;
+  search: string;
+  searchGo: string;
+  searchClear: string;
+  qTooLong: string;
+  status: string;
+  statusActive: string;
+  statusInactive: string;
+  statusRetired: string;
+  statusAny: string;
+  statusUnknown: string;
+  category: string;
+  brand: string;
+  clear: string;
+  clearFilters: string;
+  filterIdInvalid: string;
+  listsUnavailable: string;
+  scope: string;
+  // Table
+  product: string;
+  code: string;
+  sku: string;
+  barcode: string;
+  noCode: string;
+  noCategory: string;
+  noBrand: string;
+  price: string;
+  storePrice: string;
+  tenantPrice: string;
+  noPrice: string;
+  notKnown: string;
+  availability: string;
+  enabled: string;
+  off: string;
+  enabledNote: string;
+  storeValue: string;
+  // Paging
+  loaded: (n: number) => string;
+  moreExist: string;
+  endOfList: string;
+  loadMore: string;
+  loadingMore: string;
+  nextFailed: string;
+  cursorRejected: string;
+  retry: string;
+  startAgain: string;
+  // States
+  emptyTitle: string;
+  emptyBody: string;
+  filteredEmptyTitle: string;
+  filteredEmptyBody: string;
+  notAvailableTitle: string;
+  notAvailableBody: string;
+  sessionTitle: string;
+  sessionBody: string;
+  rejectedTitle: string;
+  rejectedBody: string;
+  // Inspector
+  inspectorTitle: string;
+  close: string;
+  openPage: string;
+  tax: string;
+  tracking: string;
+  trackingNone: string;
+  trackingBatch: string;
+  trackingSerial: string;
+  trackingUnknown: string;
+  updatedAt: string;
+  allStoresNote: string;
+  // Product page
+  back: string;
+  facts: string;
+  description: string;
+  noDescription: string;
+  expiry: string;
+  yes: string;
+  no: string;
+  created: string;
+  retiredBanner: string;
+  identifiers: string;
+  idType: string;
+  idValue: string;
+  idStore: string;
+  tenantWide: string;
+  noIdentifiers: string;
+  idTypeLabel: (type: string) => string;
+  storeValues: string;
+  storeValuesNote: string;
+  noOverrides: string;
+  setsNothing: string;
+  field: string;
+  storeSets: string;
+  tenantHas: string;
+  storeLabel: (name: string | null, id: string) => string;
+  pageClassic: string;
+  linkEdit: string;
+  linkRetire: string;
+  linkIdentifiers: string;
+  linkStoreValues: string;
+  linkStock: (store: string) => string;
+}
+
+const en: ProductsCopy = {
+  title: "Products",
+  views: "Products views",
+  tCatalog: "Catalog",
+  classic: "In the current console",
+  linkImport: "Import",
+  linkBrands: "Brands",
+  linkUnmatched: "Unmatched barcodes",
+  refresh: "Refresh",
+  refreshing: "Refreshing",
+  updated: (time) => `Updated ${time}`,
+  staleBanner: (m) => `These values were read ${m} minutes ago. Refresh to see the latest.`,
+  rateLimited: "Too many requests for now. Wait a moment, then try again.",
+  noAccessTitle: "You don't have access to Products",
+  noAccessBody:
+    "Your role can't view the catalog. Ask an owner or an organization admin if you need it.",
+  loadingLabel: "Loading products",
+  filters: "Filter products",
+  search: "Search by name or code",
+  searchGo: "Search",
+  searchClear: "Clear search",
+  qTooLong: "Search text can be at most 100 characters. Shorten it to search.",
+  status: "Status",
+  statusActive: "Active",
+  statusInactive: "Inactive",
+  statusRetired: "Retired",
+  statusAny: "Any status",
+  statusUnknown: "Unrecognised status",
+  category: "Category",
+  brand: "Brand",
+  clear: "Clear",
+  clearFilters: "Clear filters",
+  filterIdInvalid: "This link has a filter that is not valid. Clear the filters to continue.",
+  listsUnavailable:
+    "The category or brand list could not be read, so its filter has no choices right now.",
+  scope: "Store",
+  product: "Product",
+  code: "Code",
+  sku: "SKU",
+  barcode: "Barcode",
+  noCode: "No code",
+  noCategory: "No category",
+  noBrand: "No brand",
+  price: "Price",
+  storePrice: "Store price",
+  tenantPrice: "Organization price",
+  noPrice: "No price",
+  notKnown: "Not known",
+  availability: "Availability",
+  enabled: "Enabled",
+  off: "Off",
+  enabledNote: "Enabled does not by itself mean the till sells it: it also needs a price.",
+  storeValue: "Store value",
+  loaded: (n) => `${n} loaded`,
+  moreExist: "more exist, total not known",
+  endOfList: "end of list",
+  loadMore: "Load more",
+  loadingMore: "Loading more",
+  nextFailed: "The next products could not be read. The ones above are still shown.",
+  cursorRejected: "The list changed while it was being read. Start again from the top.",
+  retry: "Try again",
+  startAgain: "Start again",
+  emptyTitle: "No products yet",
+  emptyBody: "Products added in the current console appear here.",
+  filteredEmptyTitle: "No products match these filters",
+  filteredEmptyBody: "Change or clear the filters to see more.",
+  notAvailableTitle: "Not available",
+  notAvailableBody: "This can't be shown to you here. It may be outside your access.",
+  sessionTitle: "Your session has ended",
+  sessionBody: "Sign in again to continue.",
+  rejectedTitle: "These filters could not be used",
+  rejectedBody: "Clear the filters and try again.",
+  inspectorTitle: "Product",
+  close: "Close",
+  openPage: "Open product page",
+  tax: "Tax category",
+  tracking: "Tracking",
+  trackingNone: "None",
+  trackingBatch: "By batch",
+  trackingSerial: "By serial number",
+  trackingUnknown: "Unrecognised tracking",
+  updatedAt: "Last changed",
+  allStoresNote: "Choose a store at the top to see that store's price and whether it is enabled.",
+  back: "Back to Catalog",
+  facts: "Details",
+  description: "Description",
+  noDescription: "No description",
+  expiry: "Expiry date needed",
+  yes: "Yes",
+  no: "No",
+  created: "Created",
+  retiredBanner: "This product is retired. It is kept for history and can't be changed or sold.",
+  identifiers: "Codes",
+  idType: "Type",
+  idValue: "Code",
+  idStore: "Applies to",
+  tenantWide: "All stores",
+  noIdentifiers: "This product has no codes.",
+  idTypeLabel: (type) => {
+    switch (type) {
+      case "barcode":
+        return "Barcode";
+      case "sku":
+        return "SKU";
+      case "plu":
+        return "Quick-sale code (PLU)";
+      case "supplier_code":
+        return "Supplier code";
+      case "external_pos_id":
+        return "External till id";
+      default:
+        return "Unrecognised type";
+    }
+  },
+  storeValues: "Store values",
+  storeValuesNote:
+    "Each store's own value is shown beside the organization value it replaces, as the store set it. What a till uses is worked out by the server.",
+  noOverrides: "No store sets its own values for this product.",
+  setsNothing: "This store sets nothing of its own.",
+  field: "Value",
+  storeSets: "Store sets",
+  tenantHas: "Organization",
+  storeLabel: (name, id) => name ?? `A store not in your list (…${id.slice(-6)})`,
+  pageClassic: "Change it in the current console",
+  linkEdit: "Edit product",
+  linkRetire: "Retire product",
+  linkIdentifiers: "Add or remove codes",
+  linkStoreValues: "Set store values",
+  linkStock: (store) => `Stock in ${store}`,
+};
+
+const ar: ProductsCopy = {
+  title: "الأصناف",
+  views: "عروض الأصناف",
+  tCatalog: "الكتالوج",
+  classic: "في الواجهة الحالية",
+  linkImport: "الاستيراد",
+  linkBrands: "العلامات التجارية",
+  linkUnmatched: "باركودات غير معروفة",
+  refresh: "تحديث",
+  refreshing: "جارٍ التحديث",
+  updated: (time) => `آخر تحديث ${time}`,
+  staleBanner: (m) => `قُرئت هذه القيم منذ ${m} دقيقة. حدّث الصفحة لترى الأحدث.`,
+  rateLimited: "طلبات كثيرة الآن. انتظر قليلاً ثم حاول مرة أخرى.",
+  noAccessTitle: "لا تملك صلاحية الأصناف",
+  noAccessBody: "دورك لا يسمح بعرض الكتالوج. اطلبها من المالك أو مسؤول المؤسسة إن احتجت إليها.",
+  loadingLabel: "جارٍ تحميل الأصناف",
+  filters: "تصفية الأصناف",
+  search: "ابحث بالاسم أو الرمز",
+  searchGo: "بحث",
+  searchClear: "مسح البحث",
+  qTooLong: "نص البحث 100 حرف كحد أقصى. اختصره لتبحث.",
+  status: "الحالة",
+  statusActive: "نشط",
+  statusInactive: "غير نشط",
+  statusRetired: "أُخرج من الكتالوج",
+  statusAny: "أي حالة",
+  statusUnknown: "حالة غير مدعومة",
+  category: "الفئة",
+  brand: "العلامة التجارية",
+  clear: "مسح",
+  clearFilters: "مسح عوامل التصفية",
+  filterIdInvalid: "في هذا الرابط عامل تصفية غير صالح. امسح عوامل التصفية للمتابعة.",
+  listsUnavailable: "تعذّرت قراءة قائمة الفئات أو العلامات، فلا خيارات لتصفيتها الآن.",
+  scope: "الفرع",
+  product: "الصنف",
+  code: "الرمز",
+  sku: "SKU",
+  barcode: "الباركود",
+  noCode: "بلا رمز",
+  noCategory: "بلا فئة",
+  noBrand: "بلا علامة",
+  price: "السعر",
+  storePrice: "سعر الفرع",
+  tenantPrice: "سعر المؤسسة",
+  noPrice: "بلا سعر",
+  notKnown: "غير معروف",
+  availability: "التوفر في الفرع",
+  enabled: "مفعّل",
+  off: "متوقف",
+  enabledNote: "التفعيل وحده لا يعني أن الكاشير يبيعه: يحتاج أيضاً إلى سعر.",
+  storeValue: "قيمة الفرع",
+  loaded: (n) => `تم تحميل ${n}`,
+  moreExist: "يوجد المزيد، والعدد الكلي غير معروف",
+  endOfList: "نهاية القائمة",
+  loadMore: "تحميل المزيد",
+  loadingMore: "جارٍ تحميل المزيد",
+  nextFailed: "تعذّرت قراءة الأصناف التالية. ما زالت الأصناف أعلاه معروضة.",
+  cursorRejected: "تغيّرت القائمة أثناء قراءتها. ابدأ من جديد من الأعلى.",
+  retry: "حاول مرة أخرى",
+  startAgain: "ابدأ من جديد",
+  emptyTitle: "لا توجد أصناف بعد",
+  emptyBody: "الأصناف التي تُضاف في الواجهة الحالية تظهر هنا.",
+  filteredEmptyTitle: "لا أصناف تطابق عوامل التصفية",
+  filteredEmptyBody: "غيّر عوامل التصفية أو امسحها لترى المزيد.",
+  notAvailableTitle: "غير متاح",
+  notAvailableBody: "لا يمكن عرض هذا لك هنا. قد يكون خارج صلاحياتك.",
+  sessionTitle: "انتهت جلستك",
+  sessionBody: "سجّل الدخول مرة أخرى للمتابعة.",
+  rejectedTitle: "تعذّر استخدام عوامل التصفية هذه",
+  rejectedBody: "امسح عوامل التصفية وحاول مرة أخرى.",
+  inspectorTitle: "الصنف",
+  close: "إغلاق",
+  openPage: "افتح صفحة الصنف",
+  tax: "فئة الضريبة",
+  tracking: "التتبع",
+  trackingNone: "بلا تتبع",
+  trackingBatch: "بالتشغيلة",
+  trackingSerial: "بالرقم المسلسل",
+  trackingUnknown: "تتبع غير مدعوم",
+  updatedAt: "آخر تغيير",
+  allStoresNote: "اختر فرعاً من الأعلى لترى سعره وهل الصنف مفعّل فيه.",
+  back: "العودة إلى الكتالوج",
+  facts: "التفاصيل",
+  description: "الوصف",
+  noDescription: "بلا وصف",
+  expiry: "يحتاج تاريخ صلاحية",
+  yes: "نعم",
+  no: "لا",
+  created: "أُنشئ",
+  retiredBanner: "أُخرج هذا الصنف من الكتالوج. يبقى للسجل، ولا يمكن تغييره أو بيعه.",
+  identifiers: "الرموز",
+  idType: "النوع",
+  idValue: "الرمز",
+  idStore: "ينطبق على",
+  tenantWide: "كل الفروع",
+  noIdentifiers: "لا رموز لهذا الصنف.",
+  idTypeLabel: (type) => {
+    switch (type) {
+      case "barcode":
+        return "الباركود";
+      case "sku":
+        return "SKU";
+      case "plu":
+        return "رمز البيع السريع";
+      case "supplier_code":
+        return "رمز المورّد";
+      case "external_pos_id":
+        return "معرّف كاشير خارجي";
+      default:
+        return "نوع غير مدعوم";
+    }
+  },
+  storeValues: "قيم الفروع",
+  storeValuesNote:
+    "قيمة كل فرع معروضة كما ضبطها الفرع بجانب قيمة المؤسسة التي تحلّ محلها. ما يستخدمه الكاشير يحدده الخادم.",
+  noOverrides: "لا يضبط أي فرع قيماً خاصة به لهذا الصنف.",
+  setsNothing: "هذا الفرع لا يضبط شيئاً خاصاً به.",
+  field: "القيمة",
+  storeSets: "يضبط الفرع",
+  tenantHas: "المؤسسة",
+  storeLabel: (name, id) => name ?? `فرع ليس في قائمتك (…${id.slice(-6)})`,
+  pageClassic: "غيّره في الواجهة الحالية",
+  linkEdit: "تعديل الصنف",
+  linkRetire: "إخراج الصنف من الكتالوج",
+  linkIdentifiers: "إضافة رموز أو إزالتها",
+  linkStoreValues: "ضبط قيم الفرع",
+  linkStock: (store) => `المخزون في ${store}`,
+};
+
+const COPY: Record<Locale, ProductsCopy> = { ar, en };
+
+export function productsCopyFor(locale: Locale): ProductsCopy {
+  return COPY[locale];
+}
+
+export function useProductsCopy(): ProductsCopy {
+  return productsCopyFor(useLocale());
+}
+
+/** A product status by its code; an unrecognised one is said so, never shown as Active. */
+export function statusLabel(c: ProductsCopy, status: string): string {
+  switch (status) {
+    case "active":
+      return c.statusActive;
+    case "inactive":
+      return c.statusInactive;
+    case "retired":
+      return c.statusRetired;
+    default:
+      return c.statusUnknown;
+  }
+}
+
+export function trackingLabel(c: ProductsCopy, mode: string): string {
+  switch (mode) {
+    case "none":
+      return c.trackingNone;
+    case "batch":
+      return c.trackingBatch;
+    case "serial":
+      return c.trackingSerial;
+    default:
+      return c.trackingUnknown;
+  }
+}

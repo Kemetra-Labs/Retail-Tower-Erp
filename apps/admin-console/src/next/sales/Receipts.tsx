@@ -13,6 +13,7 @@ import { shortRef, timeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStoreRow, ScopeStores } from "../types";
 import { Pill, type PillKind } from "../ui";
+import { LoadMoreButton } from "../workspace";
 import { RecordPanel } from "./RecordPanel";
 import type { SalesCopy } from "./copy";
 import { Amt, FailurePanel, Loading } from "./parts";
@@ -372,14 +373,12 @@ function ListFoot({ c, list }: Readonly<{ c: SalesCopy; list: ListView }>) {
         </button>
       ) : null}
       {list.hasMore ? (
-        <button
-          type="button"
-          className="d-btn d-btn--sm"
-          aria-disabled={list.isFetchingNextPage}
-          onClick={() => !list.isFetchingNextPage && list.loadMore()}
-        >
-          {list.isFetchingNextPage ? c.loadingMore : c.loadMore}
-        </button>
+        <LoadMoreButton
+          busy={list.isFetchingNextPage}
+          onLoad={list.loadMore}
+          label={c.loadMore}
+          busyLabel={c.loadingMore}
+        />
       ) : null}
     </div>
   );

@@ -1,3 +1,4 @@
+import type { CatalogError, CatalogListState } from "@/catalog-core/useCatalog";
 /**
  * RT-765 list notices and paging (CAT-C1a). The result notices are polite status
  * messages; the pager shows the loaded count (never a total: the contract has
@@ -9,7 +10,6 @@ import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { formatNumber, useLocale, useT } from "@/i18n";
 import { useEffect, useRef } from "react";
-import type { CatalogError, CatalogListState } from "./useCatalog";
 
 /**
  * A result notice (empty, not available): the list-state look, announced as a

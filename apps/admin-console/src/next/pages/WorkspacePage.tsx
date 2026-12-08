@@ -13,6 +13,8 @@ const TodayPage = lazy(() => import("./TodayPage"));
 const SalesPage = lazy(() => import("./SalesPage"));
 // RT-1733: and Stock.
 const StockPage = lazy(() => import("./StockPage"));
+// RT-1735: and Products.
+const ProductsPage = lazy(() => import("./ProductsPage"));
 
 /**
  * RT-1717: the page every workspace route renders until its own issue builds it. It is a real,
@@ -62,6 +64,14 @@ export function WorkspacePage(): React.JSX.Element {
     return (
       <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
         <SalesPage />
+      </Suspense>
+    );
+  }
+
+  if (id === "products") {
+    return (
+      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
+        <ProductsPage />
       </Suspense>
     );
   }

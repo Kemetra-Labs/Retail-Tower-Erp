@@ -1,3 +1,4 @@
+import { trackingKey } from "@/catalog-core/catalogLogic";
 /**
  * RT-455 part 2 (item 4): a product's tracking profile, read only, on the
  * product page (`tenantAdminGetTrackingProfile`). The setter is not here: the
@@ -16,7 +17,6 @@ import { trackedSellingOn } from "@/tracked-selling/trackedSellingLogic";
 import { useTrackedSellingQuery } from "@/tracked-selling/useTrackedSelling";
 import { canReadHolds } from "@/tracking/trackingLogic";
 import { useQuery } from "@tanstack/react-query";
-import { trackingKey } from "./catalogLogic";
 
 export function TrackingProfileSection({
   productId,
