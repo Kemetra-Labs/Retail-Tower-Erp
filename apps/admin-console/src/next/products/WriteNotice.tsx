@@ -1,24 +1,38 @@
-import type { ProductWriteRender } from "@/catalog-core/productFormLogic";
 import { type MessageKey, useT } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { Ic } from "../icons";
 import { useTodayCopy } from "../today/copy";
 
-/** What a product write puts above its form or in its dialog: a failure, or a page state. */
-export type WriteNotice =
-  | { kind: "render"; render: Exclude<ProductWriteRender, { kind: "field" }> }
-  | { kind: "info"; messageKey: MessageKey };
+/** A mapped write failure that is not a field error (product, identifier or store values). */
+type NoticeRender =
+  | { kind: "stale" | "retired" | "gone" | "empty"; requestId?: string }
+  | { kind: "banner"; messageKey: MessageKey; requestId?: string; variant?: string };
 
-const RENDER_KEY: Record<"stale" | "retired", MessageKey> = {
-  stale: "catalog.write.error.stale",
-  retired: "catalog.write.error.retired",
+/** A failure that never reached the server (offline, aborted): still visible, never silent. */
+export const SERVER_FAILURE: WriteNotice = {
+  kind: "render",
+  render: { kind: "banner", messageKey: "catalog.write.error.server" },
 };
 
-function messageOf(notice: WriteNotice, staleKey: MessageKey): MessageKey {
+/** What a write puts above its form or in its dialog: a failure, or a page state. */
+export type WriteNotice =
+  | { kind: "render"; render: NoticeRender }
+  | { kind: "info"; messageKey: MessageKey };
+
+type StateKind = Exclude<NoticeRender["kind"], "banner">;
+
+/** The product writes' words; identifier and store-value writes pass their own. */
+const PRODUCT_KEYS: Record<StateKind, MessageKey> = {
+  stale: "catalog.write.error.stale",
+  retired: "catalog.write.error.retired",
+  gone: "catalog.write.error.notFound",
+  empty: "catalog.write.error.conflict",
+};
+
+function messageOf(notice: WriteNotice, keys: Record<StateKind, MessageKey>): MessageKey {
   if (notice.kind === "info") return notice.messageKey;
   const { render } = notice;
-  if (render.kind === "banner") return render.messageKey;
-  return render.kind === "stale" ? staleKey : RENDER_KEY[render.kind];
+  return render.kind === "banner" ? render.messageKey : keys[render.kind];
 }
 
 /**
@@ -29,13 +43,16 @@ function messageOf(notice: WriteNotice, staleKey: MessageKey): MessageKey {
  */
 export function WriteNoticeLine({
   notice,
-  staleKey = "catalog.write.error.stale",
+  keys,
   onReload,
   reloading,
   reloadLabel,
+  action,
 }: Readonly<{
   notice: WriteNotice;
-  staleKey?: MessageKey;
+  keys?: Partial<Record<StateKind, MessageKey>>;
+  /** A further control on the line (store values: remove the deviation instead). */
+  action?: React.ReactNode;
   onReload?: () => void;
   reloading?: boolean;
   reloadLabel?: string;
@@ -53,7 +70,7 @@ export function WriteNoticeLine({
     >
       <Ic name={info ? "info" : "alert"} size="sm" />
       <span className="sp">
-        {t(messageOf(notice, staleKey))}
+        {t(messageOf(notice, { ...PRODUCT_KEYS, ...keys }))}
         {requestId ? (
           <>
             {" "}
@@ -72,6 +89,7 @@ export function WriteNoticeLine({
           {reloadLabel ?? t("catalog.edit.reload")}
         </button>
       ) : null}
+      {action}
     </div>
   );
 }

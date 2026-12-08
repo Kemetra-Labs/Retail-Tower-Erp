@@ -44,10 +44,18 @@ const detailRead = vi.fn();
 const categoriesRead = vi.fn();
 const updateWrite = vi.fn();
 const retireWrite = vi.fn();
+const upsertWrite = vi.fn();
+const overrideRetireWrite = vi.fn();
+const addCodeWrite = vi.fn();
+const retireCodeWrite = vi.fn();
 vi.mock("@/lib/catalog-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/catalog-queries")>()),
   consoleUpdateCatalogProduct: (...a: unknown[]) => updateWrite(...a),
   consoleRetireCatalogProduct: (...a: unknown[]) => retireWrite(...a),
+  consoleUpsertStoreOverride: (...a: unknown[]) => upsertWrite(...a),
+  consoleRetireStoreOverride: (...a: unknown[]) => overrideRetireWrite(...a),
+  consoleAddProductIdentifier: (...a: unknown[]) => addCodeWrite(...a),
+  consoleRetireProductIdentifier: (...a: unknown[]) => retireCodeWrite(...a),
   consoleListCatalogProducts: (...a: unknown[]) => listRead(...a),
   consoleGetCatalogProduct: (...a: unknown[]) => detailRead(...a),
   consoleListCatalogCategories: (...a: unknown[]) => categoriesRead(...a),
@@ -221,6 +229,10 @@ beforeEach(() => {
   trackingRead.mockReset().mockResolvedValue(profile(false));
   updateWrite.mockReset();
   retireWrite.mockReset();
+  upsertWrite.mockReset();
+  overrideRetireWrite.mockReset();
+  addCodeWrite.mockReset();
+  retireCodeWrite.mockReset();
 });
 afterEach(cleanup);
 
@@ -491,28 +503,33 @@ describe("AC6 product page", () => {
     expect(within(panel).getByText("Sets its own: Availability and Price")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "See store values" })).toBeTruthy();
   });
-  test("owner: Edit and Retire on the page (S3a), the other classic links gated by nav", async () => {
+  test("owner: every catalog write is on the page (S3a, S3b), no classic write link", async () => {
     mount(`/next/products/product/${P1}`);
     await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
     expect(screen.getByRole("button", { name: "Edit product" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retire product" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Edit product|Retire product/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /Add or remove codes/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Set store values/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add identifier" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Retire (Barcode|SKU)/ }).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByRole("link", { name: /codes|store values/i })).toBeNull();
     // no store in scope: no stock detail link
     expect(screen.queryByRole("link", { name: /Stock in/ })).toBeNull();
     // the page itself offers no price edit
     expect(screen.queryByRole("textbox")).toBeNull();
   });
-  test("store manager: no edit, retire or identifier links; store values stay", async () => {
+  test("store manager: no edit, retire or code controls; store values can be changed", async () => {
     role = "store_manager";
     access = "specific";
     mount(`/next/products/product/${P1}`);
     await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
     expect(screen.queryByRole("button", { name: "Edit product" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Retire product" })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Add or remove codes/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /Set store values/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add identifier" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Retire (Barcode|SKU)/ })).toBeNull();
+    const drawer = await openDrawer();
+    expect(within(drawer).getAllByRole("button", { name: /^Change/ }).length).toBeGreaterThan(0);
   });
   test("a retired product: banner and no write links", async () => {
     detailRead.mockResolvedValue(detail({}, { status: "retired" }));
@@ -521,11 +538,14 @@ describe("AC6 product page", () => {
     for (const name of [
       /Edit product/,
       /Retire product/,
-      /Add or remove codes/,
-      /Set store values/,
+      /Add identifier/,
+      /^Retire (Barcode|SKU)/,
     ]) {
-      expect(screen.queryByRole("link", { name })).toBeNull();
+      expect(screen.queryByRole("button", { name })).toBeNull();
     }
+    const drawer = await openDrawer();
+    expect(within(drawer).queryByRole("button", { name: /^Change/ })).toBeNull();
+    expect(within(drawer).getByText("View only.")).toBeTruthy();
   });
   test("a link is offered only when its nav parent is open to the person", async () => {
     mount(`/next/products/product/${P1}`, []);
@@ -614,11 +634,17 @@ describe("S2 AC1 the store values drawer", () => {
     expect(within(regions[1]).getByText("reduced")).toBeTruthy();
     expect(within(regions[1]).getByText("standard")).toBeTruthy();
   });
-  test("a product no store changes has no opener; the page says so", async () => {
-    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+  test("a retired product no store changes has no opener; the page says so", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }, { status: "retired" }));
     mount(`/next/products/product/${P1}`);
     expect(await screen.findByText(/No store sets its own values/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "See store values" })).toBeNull();
+  });
+  test("S3b a person who may set store values gets the opener even when no store sets any", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    mount(`/next/products/product/${P1}`);
+    expect(await screen.findByText(/No store sets its own values/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "See store values" })).toBeTruthy();
   });
   test("from the inspector with a store in scope: a link to the page's drawer", async () => {
     activeStore = { id: STORE, name: "Nasr City" };
@@ -676,7 +702,7 @@ describe("S2 AC2 and AC3 no request, no editable control", () => {
     expect(detailRead).toHaveBeenCalledTimes(1);
     expect(listRead).not.toHaveBeenCalled();
   });
-  test("the drawer has no input or save; the only change path is the role-gated classic link", async () => {
+  test("the drawer has no input or save until a store's Change; no classic link", async () => {
     mount(`/next/products/product/${P1}`);
     const drawer = await openDrawer();
     expect(within(drawer).queryAllByRole("textbox")).toHaveLength(0);
@@ -684,14 +710,10 @@ describe("S2 AC2 and AC3 no request, no editable control", () => {
     expect(within(drawer).queryAllByRole("combobox")).toHaveLength(0);
     expect(within(drawer).queryAllByRole("spinbutton")).toHaveLength(0);
     expect(within(drawer).queryByRole("button", { name: /save/i })).toBeNull();
-    expect(within(drawer).getByText(/View only/)).toBeTruthy();
-    expect(within(drawer).getByRole("link", { name: "Set store values" })).toHaveProperty(
-      "href",
-      expect.stringContaining(`/catalog/products/${P1}#catalog-detail-overrides`),
-    );
+    expect(within(drawer).queryByRole("link")).toBeNull();
   });
-  test("a deep link with no store values: closing lands focus on the section heading", async () => {
-    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+  test("a deep link with no store values and no opener: closing lands focus on the heading", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }, { status: "retired" }));
     mount(`/next/products/product/${P1}?panel=stores`);
     const drawer = await screen.findByRole("dialog", { name: /Store values/ });
     expect(within(drawer).getByText(/No store sets its own values/)).toBeTruthy();
@@ -1142,5 +1164,397 @@ describe("S3a AC7 the form: focus, Esc and unsaved changes", () => {
     fireEvent.click(screen.getByTestId("history-back"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+// RT-1741 (S3b) store values and codes on the product page.
+
+const noPriceOverride = (over: Record<string, unknown> = {}) => ({
+  storeId: STORE,
+  price: null,
+  isActive: false,
+  taxCategory: null,
+  updatedAt: "2026-11-02T10:00:00Z",
+  ...over,
+});
+
+async function changeStore(name = "Nasr City") {
+  const drawer = await openDrawer();
+  fireEvent.click(within(drawer).getByRole("button", { name: `Change ${name}` }));
+  return drawer;
+}
+
+describe("S3b store values: one store at a time, only what changed", () => {
+  test("availability change: one PUT with the precondition; the drawer shows the answer", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
+    upsertWrite.mockResolvedValue(
+      detail({
+        storeOverrides: [noPriceOverride({ isActive: true, updatedAt: "2026-12-08T10:00:00Z" })],
+      }),
+    );
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() => expect(upsertWrite).toHaveBeenCalledTimes(1));
+    expect(upsertWrite).toHaveBeenCalledWith(P1, STORE, {
+      expectedUpdatedAt: "2026-11-02T10:00:00Z",
+      isActive: true,
+    });
+    await waitFor(() =>
+      expect(within(drawer).queryByRole("button", { name: "Available" })).toBeNull(),
+    );
+    expect(detailRead).toHaveBeenCalledTimes(1);
+  });
+  test("the price is read-only: no price input, the organization price beside it", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    expect(within(drawer).queryByRole("spinbutton")).toBeNull();
+    expect(within(drawer).queryByRole("textbox", { name: /price/i })).toBeNull();
+    expect(within(drawer).getByText(/has its own price/)).toBeTruthy();
+  });
+  test("store manager: availability only, no tax category input", async () => {
+    role = "store_manager";
+    access = "specific";
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    expect(within(drawer).getByRole("button", { name: "Available" })).toBeTruthy();
+    expect(within(drawer).queryByRole("textbox")).toBeNull();
+  });
+  test("a deviation with a price cannot be removed here; one without can, after a confirm", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
+    overrideRetireWrite.mockResolvedValue(detail({ storeOverrides: [] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: /Remove/ }));
+    const confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: /Yes/ }));
+    await waitFor(() =>
+      expect(overrideRetireWrite).toHaveBeenCalledWith(P1, STORE, "2026-11-02T10:00:00Z"),
+    );
+  });
+  test("Esc on the remove confirm closes the confirm only, not the drawer or the form", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: /Remove/ }));
+    const confirm = await screen.findByRole("alertdialog");
+    await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByRole("dialog", { name: /Store values/ })).toBe(drawer);
+    expect(within(drawer).getByRole("button", { name: "Save store values" })).toBeTruthy();
+    expect(overrideRetireWrite).not.toHaveBeenCalled();
+  });
+  test("with a price the remove action is not offered", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    expect(within(drawer).queryByRole("button", { name: /Remove/ })).toBeNull();
+  });
+  test("new values only for the store in scope; without one, the drawer says to choose", async () => {
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    expect(within(drawer).getByText(/Choose a store at the top/)).toBeTruthy();
+    expect(within(drawer).queryByRole("button", { name: /Set values for/ })).toBeNull();
+  });
+  test("the store in scope with no values: Set values creates one with a null precondition", async () => {
+    activeStore = { id: STORE, name: "Nasr City" };
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    upsertWrite.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Set values for Nasr City" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Not available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() =>
+      expect(upsertWrite).toHaveBeenCalledWith(P1, STORE, {
+        expectedUpdatedAt: null,
+        isActive: false,
+      }),
+    );
+  });
+  test("saving the first store value keeps the drawer; focus goes to the new Change", async () => {
+    activeStore = { id: STORE, name: "Nasr City" };
+    detailRead.mockResolvedValue(detail({ storeOverrides: [], identifiers: [] }));
+    upsertWrite.mockResolvedValue(detail({ storeOverrides: [noPriceOverride()], identifiers: [] }));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Set values for Nasr City" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Not available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole("button", { name: "Change Nasr City" }),
+      ),
+    );
+    expect(drawer.isConnected).toBe(true);
+    // The saved form left no draft: Back closes the drawer without asking.
+    fireEvent.click(screen.getByTestId("history-back"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  test("a tax category that is too long is named and takes focus; nothing is sent", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    const tax = within(drawer).getByRole("textbox", { name: /Tax category/ });
+    fireEvent.change(tax, { target: { value: "x".repeat(300) } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    await waitFor(() => expect(document.activeElement).toBe(tax));
+    expect(upsertWrite).not.toHaveBeenCalled();
+  });
+  test("unsaved changes: Esc asks first, Keep editing keeps them, Discard closes", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    const ask = await screen.findByRole("alertdialog", { name: /Discard/ });
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect(
+      within(drawer).getByRole("button", { name: "Available" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(upsertWrite).not.toHaveBeenCalled();
+  });
+  test("Back with unsaved store values: the drawer comes back with the form and asks", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.click(screen.getByTestId("history-back"));
+    const ask = await screen.findByRole("alertdialog", { name: /Discard/ });
+    expect(screen.getByTestId("where").textContent).toContain("panel=stores");
+    const back = screen.getByRole("dialog", { name: /Store values/ });
+    expect(
+      within(back).getByRole("button", { name: "Available" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  test("Change moves focus into that store's form", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole("heading", { name: /Values for Nasr City/ }),
+      ),
+    );
+  });
+  test("a store whose values went meanwhile keeps its form (Cancel reachable), but cannot create", async () => {
+    activeStore = { id: OTHER, name: "Maadi" };
+    upsertWrite.mockResolvedValue(failed(409, "stale_write"));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    const reload = await within(drawer).findByRole("button", { name: /Reload/ });
+    detailRead.mockResolvedValue(detail({ storeOverrides: [] }));
+    fireEvent.click(reload);
+    await waitFor(() => expect(detailRead).toHaveBeenCalledTimes(2));
+    const save = await within(drawer).findByRole("button", { name: "Save store values" });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(true));
+    expect(within(drawer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+  test("Cancel leaves the form only; focus returns to that store's Change", async () => {
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(drawer).getByRole("button", { name: "Change Nasr City" }),
+      ),
+    );
+  });
+  test("a stale write keeps the change and offers Reload; nothing is read on its own", async () => {
+    upsertWrite.mockResolvedValue(failed(409, "stale_write"));
+    mount(`/next/products/product/${P1}`);
+    const drawer = await changeStore();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Available" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save store values" }));
+    expect(await within(drawer).findByRole("button", { name: /Reload/ })).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    expect(
+      within(drawer).getByRole("button", { name: "Available" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+});
+
+async function openAddCode() {
+  mount(`/next/products/product/${P1}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Add identifier" }));
+  return screen.findByRole("dialog", { name: /Add identifier/ });
+}
+
+describe("S3b codes: add and retire for owner and tenant admin", () => {
+  test("add: the value exactly as typed, tenant-wide by default, one POST", async () => {
+    addCodeWrite.mockResolvedValue(detail());
+    const sheet = await openAddCode();
+    expect(screen.getByTestId("where").textContent).toContain("panel=codes");
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "00ABc-1" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    await waitFor(() => expect(addCodeWrite).toHaveBeenCalledTimes(1));
+    expect(addCodeWrite).toHaveBeenCalledWith(P1, {
+      identifierType: "barcode",
+      value: "00ABc-1",
+      storeId: null,
+      sourceSystem: null,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  test("a store-scoped code names the chosen store", async () => {
+    addCodeWrite.mockResolvedValue(detail());
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("combobox", { name: /Applies to/ }), {
+      target: { value: OTHER },
+    });
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "77" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    await waitFor(() => expect(addCodeWrite.mock.calls[0]?.[1]).toMatchObject({ storeId: OTHER }));
+  });
+  test("external POS id: source system required, no store choice", async () => {
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("combobox", { name: /Type/ }), {
+      target: { value: "external_pos_id" },
+    });
+    expect(within(sheet).queryByRole("combobox", { name: /Applies to/ })).toBeNull();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "X1" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    expect(await within(sheet).findByText("Enter the source system.")).toBeTruthy();
+    expect(addCodeWrite).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(sheet).getByRole("textbox", { name: /Source system/ }),
+      ),
+    );
+  });
+  test("a value with spaces at its ends is named, never trimmed", async () => {
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: " 12" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    expect(await within(sheet).findByText(/starts or ends with a space/)).toBeTruthy();
+    expect(addCodeWrite).not.toHaveBeenCalled();
+  });
+  test("Arabic-Indic digits in a barcode: a warning, still sent as typed", async () => {
+    addCodeWrite.mockResolvedValue(detail());
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "٠١٢" },
+    });
+    expect(within(sheet).getByText(/digits other than 0-9/)).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    await waitFor(() => expect(addCodeWrite.mock.calls[0]?.[1]).toMatchObject({ value: "٠١٢" }));
+  });
+  test("Back with an unsaved code: the sheet comes back with what was typed and asks", async () => {
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "55" },
+    });
+    fireEvent.click(screen.getByTestId("history-back"));
+    await screen.findByRole("alertdialog", { name: /Discard/ });
+    const back = screen.getByRole("dialog", { name: /Add identifier/ });
+    expect((within(back).getByRole("textbox", { name: /Value/ }) as HTMLInputElement).value).toBe(
+      "55",
+    );
+  });
+  test("a taken value (409 alias_conflict) is an error on the value, naming no other product", async () => {
+    addCodeWrite.mockResolvedValue(failed(409, "alias_conflict"));
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "123" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    expect(await within(sheet).findByText("Already used by another item.")).toBeTruthy();
+    expect(detailRead).toHaveBeenCalledTimes(1);
+  });
+  test("the taken error goes once the type changes (another key was never refused)", async () => {
+    addCodeWrite.mockResolvedValue(failed(409, "alias_conflict"));
+    const sheet = await openAddCode();
+    fireEvent.change(within(sheet).getByRole("textbox", { name: /Value/ }), {
+      target: { value: "123" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add identifier" }));
+    expect(await within(sheet).findByText("Already used by another item.")).toBeTruthy();
+    fireEvent.change(within(sheet).getByRole("combobox", { name: /Type/ }), {
+      target: { value: "sku" },
+    });
+    expect(within(sheet).queryByText("Already used by another item.")).toBeNull();
+  });
+  test("an external POS id shows its source system in the row and the retire action", async () => {
+    detailRead.mockResolvedValue(
+      detail({
+        identifiers: [
+          {
+            identifierType: "external_pos_id",
+            value: "123",
+            storeId: null,
+            sourceSystem: "legacy",
+            createdAt: "2026-11-01T10:00:00Z",
+          },
+        ],
+      }),
+    );
+    mount(`/next/products/product/${P1}`);
+    expect(await screen.findByText("legacy")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Retire .*123 \(legacy\)/ })).toBeTruthy();
+  });
+  test("retire a code: a confirm naming it, then one POST with its full key", async () => {
+    retireCodeWrite.mockResolvedValue(detail({ identifiers: [] }));
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Retire Barcode 0006221" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Retire identifier" });
+    expect(within(confirm).getByText("0006221")).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Yes, retire identifier" }));
+    await waitFor(() =>
+      expect(retireCodeWrite).toHaveBeenCalledWith(P1, {
+        identifierType: "barcode",
+        value: "0006221",
+        storeId: null,
+        sourceSystem: null,
+      }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add identifier" })),
+    );
+  });
+  test("a code no longer active (404): says so, locks, reads the product when closed", async () => {
+    retireCodeWrite.mockResolvedValue(failed(404));
+    mount(`/next/products/product/${P1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Retire Barcode 0006221" }));
+    const confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Yes, retire identifier" }));
+    expect(await within(confirm).findByText(/no longer active on this item/)).toBeTruthy();
+    expect(
+      (within(confirm).getByRole("button", { name: "Yes, retire identifier" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(detailRead).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(detailRead).toHaveBeenCalledTimes(2));
+  });
+  test("store manager and a retired product: no code controls, even with ?panel=codes", async () => {
+    role = "store_manager";
+    access = "specific";
+    mount(`/next/products/product/${P1}?panel=codes`);
+    await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
+    expect(screen.queryByRole("button", { name: "Add identifier" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    role = "owner";
+    access = "all";
+    detailRead.mockResolvedValue(detail({}, { status: "retired" }));
+    mount(`/next/products/product/${P1}?panel=codes`);
+    expect(await screen.findByText(/This product is retired/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

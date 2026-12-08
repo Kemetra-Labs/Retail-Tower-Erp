@@ -1,4 +1,5 @@
 import { identifierTypeKey } from "@/catalog-core/catalogDetailLogic";
+import { isIdentifierType } from "@/catalog-core/identifierFormLogic";
 import type { StoreLabel } from "@/catalog-core/useCatalogProduct";
 /**
  * RT-769 the item's identifiers section with its writes (CAT-C2b, RT-752 AC 2:
@@ -20,8 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { Identifiers } from "./CatalogDetailSections";
 import { IdentifierAdd } from "./IdentifierAdd";
 import { IdentifierRetire } from "./IdentifierRetire";
-import { isIdentifierType } from "./identifierFormLogic";
-import { useIdentifierStores } from "./useIdentifierWrites";
+import { useIdentifierStores } from "./useIdentifierStores";
 
 export interface ProductIdentifiersProps {
   product: CatalogProductDetail;

@@ -4,7 +4,7 @@ import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useEffect, useState } from "react";
 import { Button, ConfirmDialog } from "../ui";
-import { type WriteNotice, WriteNoticeLine } from "./WriteNotice";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
 
 /**
@@ -48,10 +48,7 @@ export function RetireAction({
         setNotice({ kind: "render", render: result.render });
       }
     } catch {
-      setNotice({
-        kind: "render",
-        render: { kind: "banner", variant: "danger", messageKey: "catalog.write.error.server" },
-      });
+      setNotice(SERVER_FAILURE);
     }
   }
 
@@ -86,7 +83,7 @@ export function RetireAction({
               {notice ? (
                 <WriteNoticeLine
                   notice={notice}
-                  staleKey="catalog.write.error.staleRetire"
+                  keys={{ stale: "catalog.write.error.staleRetire" }}
                   onReload={() => void onReload()}
                   reloading={reloading}
                 />

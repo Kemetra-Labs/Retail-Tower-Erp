@@ -51,25 +51,21 @@ describe("AC7 a deeper page is checked against its nav parent", () => {
 });
 
 describe("AC6 product links by role", () => {
-  const base = { productId: P, retired: false, storeId: null as string | null, allowed: ALL };
+  const base = { productId: P, storeId: null as string | null, allowed: ALL };
   const keys = (role: string, over: Partial<typeof base> = {}) =>
     productLinks({ ...base, ...over, role }).map(([, k]) => k);
-  test("owner and tenant admin: codes and store values (edit and retire are on the page, S3a)", () => {
-    expect(keys("owner")).toEqual(["identifiers", "storeValues"]);
-    expect(keys("tenant_admin")).toEqual(["identifiers", "storeValues"]);
-  });
-  test("store manager: store values only", () => {
-    expect(keys("store_manager")).toEqual(["storeValues"]);
-  });
-  test("retired: no write link, stock detail stays", () => {
-    expect(keys("owner", { retired: true, storeId: S })).toEqual(["stock"]);
+  test("every catalog write is on the page (S3a, S3b): no write link for any role", () => {
+    for (const role of ["owner", "tenant_admin", "store_manager"]) {
+      expect(keys(role)).toEqual([]);
+    }
   });
   test("store staff and unknown roles: nothing", () => {
     expect(keys("store_staff", { storeId: S })).toEqual([]);
   });
-  test("stock detail needs a store in scope", () => {
-    expect(keys("owner", { storeId: S })).toContain("stock");
+  test("stock detail needs a store in scope and an open nav parent", () => {
+    expect(keys("owner", { storeId: S })).toEqual(["stock"]);
     expect(keys("owner")).not.toContain("stock");
+    expect(keys("owner", { storeId: S, allowed: new Set() })).toEqual([]);
   });
 });
 

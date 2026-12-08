@@ -16,12 +16,14 @@ import type { CatalogBrand } from "@/lib/brand-queries";
 import type { CatalogCategory, CatalogProductDetail } from "@/lib/catalog-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useQueryClient } from "@tanstack/react-query";
-import { type MutableRefObject, useEffect, useId, useRef, useState } from "react";
-import { Button, ConfirmDialog } from "../ui";
+import { useId, useState } from "react";
+import { Button } from "../ui";
 import { EditFields, type Refused } from "./EditFields";
 import { Sheet } from "./Sheet";
-import { type WriteNotice, WriteNoticeLine } from "./WriteNotice";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
+import { type DraftRef, useDraftForm } from "./draft";
+import { DiscardDialog, useFocusFirstInvalid, useReloadWrite } from "./formParts";
 
 /** What the server last said the product is: every patch is measured against it. */
 interface Baseline {
@@ -36,45 +38,24 @@ const baselineOf = (product: CatalogProductDetail): Baseline => ({
   updatedAt: product.summary.updatedAt,
 });
 
-/**
- * The open form, kept by the page so it outlives the sheet: Back while it holds changes closes the
- * sheet for a moment, the page goes forward again and the sheet comes back with what was typed and
- * the discard question (`ask`). Null when there is no open form or it was saved or discarded.
- */
-export interface EditDraft {
+/** The edit sheet's side of the page's draft (see `draft.ts`). */
+interface EditData {
   base: Baseline;
   values: ProductFormValues;
-  ask: boolean;
 }
-
-export const draftIsDirty = (d: EditDraft | null): boolean =>
-  d !== null && Object.keys(buildPatch(d.base.values, d.values)).length > 0;
 
 interface Props {
   c: ProductsCopy;
   product: CatalogProductDetail;
   tenantId: string;
   reload: () => Promise<CatalogProductDetail | undefined>;
-  draft: MutableRefObject<EditDraft | null>;
+  draft: DraftRef;
+  /** The panel value the sheet is open under. */
+  panel: string;
   /** Close the sheet (the page's panel). */
   onClose: () => void;
   /** Saved: the cache already holds the server's answer. */
   onSaved: () => void;
-}
-
-const SERVER_FAILURE: WriteNotice = {
-  kind: "render",
-  render: { kind: "banner", variant: "danger", messageKey: "catalog.write.error.server" },
-};
-
-/** The first field in error takes focus after a blocked submit (AC7). */
-function useFocusFirstInvalid(formId: string): () => void {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (tick === 0) return;
-    document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [tick, formId]);
-  return () => setTick((n) => n + 1);
 }
 
 /**
@@ -91,6 +72,7 @@ export function EditSheet({
   tenantId,
   reload,
   draft,
+  panel,
   onClose,
   onSaved,
 }: Readonly<Props>): React.JSX.Element {
@@ -99,23 +81,19 @@ export function EditSheet({
   const formId = useId();
   const update = useUpdateProduct(tenantId, product.summary.productId);
   const waiting = useRateLimit().active;
-  const [base, setBase] = useState<Baseline>(() => draft.current?.base ?? baselineOf(product));
+  const form = useDraftForm<EditData>(draft, panel);
+  const { ask, setAsk } = form;
+  const [base, setBase] = useState<Baseline>(() => form.restored?.base ?? baselineOf(product));
   const [values, setValues] = useState<ProductFormValues>(
-    () => draft.current?.values ?? base.values,
+    () => form.restored?.values ?? base.values,
   );
-  const [ask, setAsk] = useState(() => draft.current?.ask ?? false);
   const [submitted, setSubmitted] = useState(false);
   const [refusedCategory, setRefusedCategory] = useState<Refused>(null);
   const [refusedBrand, setRefusedBrand] = useState<Refused>(null);
   const [notice, setNotice] = useState<WriteNotice | undefined>();
-  const [locked, setLocked] = useState(false);
-  const [reloading, setReloading] = useState(false);
+  // A form brought back by Back over a product found retired stays locked.
+  const [locked, setLocked] = useState(() => product.summary.status === "retired");
   const focusInvalid = useFocusFirstInvalid(formId);
-  const settled = useRef(false);
-
-  useEffect(() => {
-    if (!settled.current) draft.current = { base, values, ask: false };
-  });
 
   const errors: ProductFieldErrors = {
     ...validateProductForm(values),
@@ -123,10 +101,10 @@ export function EditSheet({
     ...(refusedBrand ? { brandId: "catalog.form.error.brandUnavailable" as const } : {}),
   };
   const dirty = Object.keys(buildPatch(base.values, values)).length > 0;
+  form.sync({ base, values }, dirty);
 
   function leave(): void {
-    settled.current = true;
-    draft.current = null;
+    form.settle();
     onClose();
   }
 
@@ -143,24 +121,13 @@ export function EditSheet({
     if (field === "brandId") setRefusedBrand(null);
   }
 
-  async function onReload(): Promise<void> {
-    setReloading(true);
-    const fresh = await reload();
-    setReloading(false);
-    if (!fresh) {
-      setNotice({ kind: "info", messageKey: "catalog.edit.reloadFailed" });
-      return;
-    }
-    const next = baselineOf(fresh);
-    setValues((v) => mergeReload(base.values, v, next.values));
-    setBase(next);
-    const retired = fresh.summary.status === "retired";
-    setLocked(retired);
-    setNotice(
-      retired
-        ? { kind: "render", render: { kind: "retired" } }
-        : { kind: "info", messageKey: "catalog.edit.reloaded" },
-    );
+  const reloader = useReloadWrite(reload, "catalog.edit.reloaded", setNotice, setLocked);
+  function onReload(): Promise<void> {
+    return reloader.run((fresh) => {
+      const next = baselineOf(fresh);
+      setValues((v) => mergeReload(base.values, v, next.values));
+      setBase(next);
+    });
   }
 
   function refuse(render: Extract<ProductWriteRender, { kind: "field" }>, patch: ProductPatch) {
@@ -185,8 +152,7 @@ export function EditSheet({
     try {
       const result = await update.mutateAsync({ expectedUpdatedAt: base.updatedAt, ...patch });
       if (result.ok) {
-        settled.current = true;
-        draft.current = null;
+        form.settle();
         onSaved();
       } else if (result.render.kind === "field") {
         refuse(result.render, patch);
@@ -243,7 +209,11 @@ export function EditSheet({
       >
         <p className="d-muted">{c.editNote}</p>
         {notice ? (
-          <WriteNoticeLine notice={notice} onReload={() => void onReload()} reloading={reloading} />
+          <WriteNoticeLine
+            notice={notice}
+            onReload={() => void onReload()}
+            reloading={reloader.reloading}
+          />
         ) : null}
         <form id={formId} onSubmit={onSubmit} noValidate>
           <EditFields
@@ -259,17 +229,7 @@ export function EditSheet({
           />
         </form>
       </Sheet>
-      {ask ? (
-        <ConfirmDialog
-          title={c.discardTitle}
-          body={<p>{c.discardBody}</p>}
-          confirmLabel={c.discard}
-          cancelLabel={c.keepEditing}
-          destructive
-          onConfirm={leave}
-          onCancel={() => setAsk(false)}
-        />
-      ) : null}
+      {ask ? <DiscardDialog c={c} onDiscard={leave} onKeep={() => setAsk(false)} /> : null}
     </>
   );
 }

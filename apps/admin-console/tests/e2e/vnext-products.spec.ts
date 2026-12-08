@@ -295,6 +295,7 @@ test.describe("VNext Products: owner", () => {
         `/next/products/product/${P1}`,
         `/next/products/product/${P1}?panel=stores`,
         `/next/products/product/${P1}?panel=edit`,
+        `/next/products/product/${P1}?panel=codes`,
       ]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
@@ -407,6 +408,7 @@ test.describe("VNext Products: owner", () => {
         `/next/products/product/${P1}`,
         `/next/products/product/${P1}?panel=stores`,
         `/next/products/product/${P1}?panel=edit`,
+        `/next/products/product/${P1}?panel=codes`,
       ]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
@@ -429,6 +431,7 @@ test.describe("VNext Products: owner", () => {
       `/next/products/product/${P1}`,
       `/next/products/product/${P1}?panel=stores`,
       `/next/products/product/${P1}?panel=edit`,
+      `/next/products/product/${P1}?panel=codes`,
     ]) {
       await page.goto(path);
       await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
@@ -472,10 +475,11 @@ test.describe("VNext Products: owner", () => {
     await expect(stores.first().getByText("120.50 EGP")).toBeVisible();
     await expect(stores.nth(1).getByText("reduced")).toBeVisible();
     await expect(drawer.getByRole("textbox")).toHaveCount(0);
-    await expect(drawer.getByRole("link", { name: c.linkStoreValues })).toHaveAttribute(
-      "href",
-      `/catalog/products/${P1}#catalog-detail-overrides`,
+    // S3b: each store has its own Change; no classic link is left.
+    await expect(drawer.getByRole("button", { name: new RegExp(`^${c.changeStore}`) })).toHaveCount(
+      2,
     );
+    await expect(drawer.getByRole("link")).toHaveCount(0);
     await shot(page, "products-drawer", appLocale);
     // One detail read and one tracking-profile read in all; closing and reopening asks for nothing.
     const detailReads = () =>
@@ -524,10 +528,10 @@ test.describe("VNext Products: owner", () => {
       await opener.click();
       const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
       await expect(drawer).toBeVisible();
-      // Its close button and its footer link are the elements actually hit, inside the viewport.
+      // Its close button and a store's Change are the elements actually hit, inside the viewport.
       for (const target of [
         drawer.getByRole("button", { name: c.close }),
-        drawer.getByRole("link", { name: c.linkStoreValues }),
+        drawer.getByRole("button", { name: new RegExp(`^${c.changeStore}`) }).last(),
       ]) {
         const hit = await target.evaluate((el) => {
           const r = el.getBoundingClientRect();
@@ -667,6 +671,164 @@ test.describe("VNext Products: owner", () => {
     await shot(page, "products-retired-now", appLocale);
   });
 
+  test("S3b: a store's values change in the drawer: one PUT with only the change, no read follows", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, true);
+    const sent: unknown[] = [];
+    await page.route(`**/api/v1/catalog/products/${P1}/store-overrides/${OTHER}`, (r) => {
+      sent.push(r.request().postDataJSON());
+      return r.fulfill(
+        json({
+          summary: summary(P1, "Olive oil 1L"),
+          description: null,
+          expiryRequired: true,
+          sourceGlobalProductId: null,
+          createdAt: "2026-11-01T10:00:00Z",
+          identifiers: [],
+          storeOverrides: [
+            {
+              storeId: OTHER,
+              price: null,
+              isActive: true,
+              taxCategory: "reduced",
+              updatedAt: "2026-12-08T10:00:00Z",
+            },
+          ],
+        }),
+      );
+    });
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`/next/products/product/${P1}?panel=stores`);
+      const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
+      await drawer
+        .getByRole("button", { name: new RegExp(`^${c.changeStore}`) })
+        .last()
+        .click();
+      const form = drawer
+        .getByRole("region")
+        .filter({ has: page.getByRole("button", { name: t("catalog.override.save") }) });
+      await expect(form).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await expectNoAxeViolations(page, `products store edit ${w} ${appLocale}`);
+      await shot(page, `products-store-edit-${w}`, appLocale);
+    }
+    const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
+    await drawer
+      .getByRole("button", { name: t("catalog.override.availability.available"), exact: true })
+      .click();
+    await drawer.getByRole("button", { name: t("catalog.override.save") }).click();
+    await expect(drawer.getByRole("button", { name: t("catalog.override.save") })).toHaveCount(0);
+    expect(sent).toEqual([{ expectedUpdatedAt: "2026-11-02T10:00:00Z", isActive: true }]);
+    const writes = apiCalls(calls).filter((x) => x.method !== "GET");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.method).toBe("PUT");
+  });
+
+  test("S3b: unsaved store values are never dropped silently (Esc, Back)", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    const calls = await mockProducts(page, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/next/products/product/${P1}`);
+    await page.getByRole("button", { name: c.storeValuesOpen }).click();
+    const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
+    await drawer
+      .getByRole("button", { name: new RegExp(`^${c.changeStore}`) })
+      .first()
+      .click();
+    const available = drawer.getByRole("button", {
+      name: t("catalog.override.availability.available"),
+      exact: true,
+    });
+    await available.click();
+    await page.keyboard.press("Escape");
+    const ask = page.getByRole("alertdialog", { name: c.discardTitle });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: c.keepEditing }).click();
+    await expect(available).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await expect(ask).toBeVisible();
+    await expect(page).toHaveURL(/panel=stores/);
+    await expect(available).toHaveAttribute("aria-pressed", "true");
+    await ask.getByRole("button", { name: c.discard }).click();
+    await expect(drawer).toHaveCount(0);
+    expect(apiCalls(calls).filter((x) => x.method !== "GET")).toHaveLength(0);
+  });
+
+  test("S3b: add a code exactly as typed, retire one after a confirm", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    const calls = await mockProducts(page, false);
+    const added: unknown[] = [];
+    const retired: unknown[] = [];
+    const answer = (identifiers: unknown[]) =>
+      json({
+        summary: summary(P1, "Olive oil 1L"),
+        description: null,
+        expiryRequired: true,
+        sourceGlobalProductId: null,
+        createdAt: "2026-11-01T10:00:00Z",
+        identifiers,
+        storeOverrides: [],
+      });
+    await page.route(`**/api/v1/catalog/products/${P1}/identifiers`, (r) => {
+      added.push(r.request().postDataJSON());
+      return r.fulfill({ ...answer([]), status: 201 });
+    });
+    await page.route(`**/api/v1/catalog/products/${P1}/identifiers/retire`, (r) => {
+      retired.push(r.request().postDataJSON());
+      return r.fulfill(answer([]));
+    });
+    await page.goto(`/next/products/product/${P1}`);
+    await page.getByRole("button", { name: t("catalog.identifier.add.start") }).click();
+    const sheet = page.getByRole("dialog", { name: new RegExp(t("catalog.identifier.add.title")) });
+    await expect(page).toHaveURL(/panel=codes/);
+    await sheet
+      .getByRole("textbox", { name: new RegExp(t("catalog.identifier.field.value")) })
+      .fill("٠١٢ 9");
+    await expect(
+      sheet.getByText(t("catalog.identifier.warning.arabicDigits"), { exact: false }),
+    ).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await shot(page, "products-code-add", appLocale);
+    await sheet.getByRole("button", { name: t("catalog.identifier.add.submit") }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(added).toEqual([
+      { identifierType: "barcode", value: "٠١٢ 9", storeId: null, sourceSystem: null },
+    ]);
+    await page.goto(`/next/products/product/${P1}`);
+    await page
+      .getByRole("button", {
+        name: new RegExp(`^${t("catalog.identifier.retire.start")}.*0006221000011`),
+      })
+      .click();
+    const confirm = page.getByRole("alertdialog", { name: t("catalog.identifier.retire.title") });
+    await expect(confirm.getByText(t("catalog.identifier.retire.consequence"))).toBeVisible();
+    await shot(page, "products-code-retire", appLocale);
+    await confirm.getByRole("button", { name: t("catalog.identifier.retire.confirm") }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: t("catalog.identifier.add.start") }),
+    ).toBeFocused();
+    expect(retired).toEqual([
+      { identifierType: "barcode", value: "0006221000011", storeId: null, sourceSystem: null },
+    ]);
+    expect(apiCalls(calls).filter((x) => x.method === "POST")).toHaveLength(2);
+  });
+
   test("keyboard: the row link opens the inspector and focus returns to it", async ({ page }) => {
     await mockProducts(page, false);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -702,6 +864,7 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
         ["page", `/next/products/product/${P1}`],
         ["drawer", `/next/products/product/${P1}?panel=stores`],
         ["edit", `/next/products/product/${P1}?panel=edit`],
+        ["codes", `/next/products/product/${P1}?panel=codes`],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
