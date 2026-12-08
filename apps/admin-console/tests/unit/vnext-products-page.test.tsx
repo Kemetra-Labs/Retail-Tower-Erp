@@ -1758,7 +1758,8 @@ describe("RT-1744 review follow-ups", () => {
       expect(router.state.historyAction).toBe("POP");
       fireEvent.keyDown(window, { key: "Tab" });
       await waitFor(() => expect(router.state.historyAction).toBe("PUSH"));
-      expect(where()).toContain("panel=stores");
+      // The router commits before React renders the location.
+      await waitFor(() => expect(where()).toContain("panel=stores"));
       back();
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(where()).toBe(`/next/products/product/${P1}`);
