@@ -3,6 +3,7 @@ import "reflect-metadata";
 import { HttpException, NotFoundException } from "@nestjs/common";
 import type { Request, Response } from "express";
 
+import { clientIpIdentifier } from "../../src/auth/public-auth-keys";
 import type { RateLimiter } from "../../src/common/rate-limit/rate-limit";
 import { PairingController } from "../../src/pos-terminal-pairing/pairing.controller";
 import type { PairingService } from "../../src/pos-terminal-pairing/pairing.service";
@@ -43,10 +44,55 @@ describe("PairingController source-IP limiter", () => {
 
     expect(check).toHaveBeenCalledWith(
       "pairing_ip",
-      "192.0.2.10",
+      clientIpIdentifier("192.0.2.10"),
       expect.objectContaining({ limit: 30 }),
     );
     expect(pair).toHaveBeenCalledTimes(1);
+  });
+
+  describe("per-IP bucket key (public-auth client-IP identifier)", () => {
+    async function pairingIpKey(ip: string): Promise<unknown> {
+      const check = jest.fn().mockResolvedValue({
+        allowed: true,
+        count: 1,
+        remaining: 29,
+        resetMs: 60_000,
+      });
+      const controller = new PairingController(
+        { pair: jest.fn().mockResolvedValue({ kind: "invalid" }) } as unknown as PairingService,
+        { check } as unknown as RateLimiter,
+      );
+      await expect(
+        controller.pair(
+          { pairing_code: "UNKNOWN-004" },
+          requestWithIp(ip),
+          responseStub() as unknown as Response,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(check.mock.calls[0]?.[0]).toBe("pairing_ip");
+      return check.mock.calls[0]?.[1];
+    }
+
+    it("two IPv6 addresses in the same /64 share one bucket key", async () => {
+      const a = await pairingIpKey("2001:db8:1:2::1");
+      const b = await pairingIpKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd");
+      expect(a).toBe(b);
+      expect(a).toBe(clientIpIdentifier("2001:db8:1:2::1"));
+    });
+
+    it("IPv6 addresses in different /64 prefixes get different keys", async () => {
+      const a = await pairingIpKey("2001:db8:1:2::1");
+      const b = await pairingIpKey("2001:db8:1:3::1");
+      expect(a).not.toBe(b);
+    });
+
+    it("an IPv4 address still keys per address", async () => {
+      const a = await pairingIpKey("192.0.2.10");
+      const b = await pairingIpKey("192.0.2.11");
+      expect(a).not.toBe(b);
+      expect(a).toBe(clientIpIdentifier("192.0.2.10"));
+      expect(a).not.toBe("192.0.2.10");
+    });
   });
 
   it("returns 429 with bounded Retry-After before code lookup", async () => {
@@ -101,8 +147,8 @@ describe("PairingController source-IP limiter", () => {
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
 
-    expect(check.mock.calls[0]?.[1]).toBe("192.0.2.12");
-    expect(check.mock.calls[0]?.[1]).not.toBe("203.0.113.250");
+    expect(check.mock.calls[0]?.[1]).toBe(clientIpIdentifier("192.0.2.12"));
+    expect(check.mock.calls[0]?.[1]).not.toBe(clientIpIdentifier("203.0.113.250"));
   });
 });
 

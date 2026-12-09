@@ -168,3 +168,74 @@ describe("invitationRefusal", () => {
     );
   });
 });
+
+describe("store scope (owner decision 2026-12-09): a store-scoped actor never grants beyond its own stores", () => {
+  const STORE_A = "0193c000-0000-7000-8000-0000000051a0";
+  const STORE_B = "0193c000-0000-7000-8000-0000000051b0";
+  const scoped = (roleCode: string, isPlatformAdmin = false): MembershipActor => ({
+    ...actor(roleCode, isPlatformAdmin),
+    storeAccess: { kind: "specific", storeIds: [STORE_A] },
+  });
+
+  it("invite: a store-scoped tenant_admin may not grant all-store access", () => {
+    expect(invitationRefusal(scoped("tenant_admin"), { roleCode: "tenant_admin", storeAccessKind: "all" })).toBe(
+      "store_access_beyond_actor",
+    );
+  });
+
+  it("invite: it may not grant a store outside its own set", () => {
+    expect(
+      invitationRefusal(scoped("tenant_admin"), {
+        roleCode: "store_staff",
+        storeAccessKind: "specific",
+        storeIds: [STORE_A, STORE_B],
+      }),
+    ).toBe("store_access_beyond_actor");
+  });
+
+  it("invite: it may grant stores within its own set", () => {
+    expect(
+      invitationRefusal(scoped("tenant_admin"), {
+        roleCode: "tenant_admin",
+        storeAccessKind: "specific",
+        storeIds: [STORE_A],
+      }),
+    ).toBeNull();
+  });
+
+  it("invite: a 'specific' grant with unknown stores is refused (fail closed)", () => {
+    expect(invitationRefusal(scoped("tenant_admin"), { roleCode: "store_staff", storeAccessKind: "specific" })).toBe(
+      "store_access_beyond_actor",
+    );
+  });
+
+  it("update: a role-only change that leaves an all-store grant behind is refused", () => {
+    expect(
+      membershipUpdateRefusal(
+        scoped("tenant_admin"),
+        target("store_manager"),
+        { roleCode: "tenant_admin", storeAccessKind: "all" },
+        2,
+      ),
+    ).toBe("store_access_beyond_actor");
+  });
+
+  it("update: widening a peer to a store the actor does not hold is refused; within its set is allowed", () => {
+    const widen = { roleCode: "store_manager", storeAccessKind: "specific", storeIds: [STORE_B] };
+    const within = { roleCode: "store_manager", storeAccessKind: "specific", storeIds: [STORE_A] };
+    expect(membershipUpdateRefusal(scoped("tenant_admin"), target("store_staff"), widen, 2)).toBe(
+      "store_access_beyond_actor",
+    );
+    expect(membershipUpdateRefusal(scoped("tenant_admin"), target("store_staff"), within, 2)).toBeNull();
+  });
+
+  it("an all-store tenant_admin and a platform admin are not limited", () => {
+    const allStores: MembershipActor = { ...actor("tenant_admin"), storeAccess: { kind: "all" } };
+    expect(invitationRefusal(allStores, { roleCode: "tenant_admin", storeAccessKind: "all" })).toBeNull();
+    expect(invitationRefusal(scoped("tenant_admin", true), { roleCode: "tenant_admin", storeAccessKind: "all" })).toBeNull();
+  });
+
+  it("revoke is not a grant: a store-scoped tenant_admin may still revoke a non-owner", () => {
+    expect(membershipRevokeRefusal(scoped("tenant_admin"), target("store_manager"), 2)).toBeNull();
+  });
+});

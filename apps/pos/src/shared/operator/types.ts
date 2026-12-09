@@ -4,39 +4,6 @@ import type { ForcedCloseReason } from '../audit/payload-schemas.js';
 import type { Role } from './role.js';
 
 /**
- * T048 — `operator.emitAuditEvent` bridge surface.
- *
- * The renderer supplies only the fields it owns. Trusted enrichment
- * (acting_operator_id, tenant_id, branch_id, originating_terminal_id,
- * session_id, created_at) is applied by the main-process handler
- * from SessionManager and PairingStore — these MUST NOT cross the
- * renderer→main direction (FR-013 / Constitution VII).
- *
- * `action_category` is typed as `string` here (not `ActionCategory`)
- * so the preload layer remains forward-compatible if new categories
- * are added to the server contract before a client rebuild. The
- * main-process handler validates it at the AuditEmitter boundary.
- */
-export interface EmitAuditEventRequest {
-  /** Client-generated UUID v4 (P5 idempotency key). */
-  event_id: string;
-  /** Closed-set action category (validated main-side). */
-  action_category: string;
-  /** Shift id; omit for non-shift-scoped categories. */
-  shift_id?: string;
-  /** Optional second identity for supervisor-approved actions. */
-  approving_supervisor_id?: string;
-  /** Per-category structured payload. Forbidden keys refused main-side. */
-  payload: Record<string, unknown>;
-}
-
-export interface EmitAuditEventResponse {
-  kind: 'emitted';
-  /** Echoes the client-supplied event_id for idempotency confirmation. */
-  event_id: string;
-}
-
-/**
  * 004-operator-session T014 — `operator.*` namespace skeleton.
  *
  * Per `specs/004-operator-session/contracts/bridge-api.md`. S1 wires
@@ -569,32 +536,6 @@ export interface OperatorBridgeAPI {
    * Returns an unsubscribe function.
    */
   onSessionStateChanged(cb: (event: SessionStateEvent) => void): () => void;
-
-  /**
-   * T048 — Emit one audit event to the local outbox.
-   *
-   * The renderer supplies only the fields it owns (`EmitAuditEventRequest`);
-   * the main-process handler enriches the trusted fields from session
-   * state and pairing state before delegating to `AuditEmitter.emit()`.
-   *
-   * Resolves with `{ kind: 'emitted', event_id }` on success.
-   * Resolves with `{ kind: 'refused', category }` on any failure
-   * (no session → `not_signed_in`; bad payload / forbidden key →
-   * `invalid_input`). Never rejects.
-   *
-   * Idempotent: submitting the same `event_id` twice is a no-op (P5 /
-   * INSERT OR IGNORE at the SQL layer).
-   */
-  emitAuditEvent(req: EmitAuditEventRequest): Promise<EmitAuditEventResponse | OperatorRefusal>;
-
-  /**
-   * T051 — Debug bridge smoke. Main generates the event_id; renderer
-   * supplies nothing. Gated by `process.env.NODE_ENV !== 'production'`
-   * in the main-process handler — returns `invalid_input` refusal in
-   * production builds. Manager / admin roles only; cashier → `role_mismatch`.
-   * Hardcoded `action_category: 'shift.open'`, `payload: { smoke: true }`.
-   */
-  _emitAuditEventSmoke(): Promise<EmitAuditEventResponse | OperatorRefusal>;
 
   /**
    * T070b — list cashiers on the terminal's paired branch.

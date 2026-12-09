@@ -235,8 +235,6 @@ export function operatorBridge(params: OneFrameProofParams): OperatorBridgeAPI {
     signOut: () => Promise.resolve({ kind: 'signed_out' as const }),
     getCurrentSession: () => Promise.resolve(null),
     _reportActivity: () => undefined,
-    emitAuditEvent: refused(),
-    _emitAuditEventSmoke: refused(),
     listBranchRoster: () => Promise.resolve({ kind: 'roster' as const, cashiers: [] }),
     confirmTakeover: refused(),
     cancelTakeover: () => Promise.resolve({ kind: 'cancelled' as const }),

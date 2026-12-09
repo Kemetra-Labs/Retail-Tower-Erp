@@ -27,3 +27,16 @@ export interface ShippedAppInput {
 export function isShippedApp(input: ShippedAppInput): boolean {
   return input.isPackaged || input.appPath.toLowerCase().endsWith('.asar');
 }
+
+/**
+ * Dev mode (Vite dev-server renderer origin, dev CSP, DevTools, the IPC sender
+ * guard trusting `http://localhost:5173`).
+ *
+ * `NODE_ENV` is a plain environment variable: a User-scope `NODE_ENV=development`
+ * on a till would otherwise flip a shipped app into dev mode. So a shipped app
+ * is NEVER in dev mode, whatever `NODE_ENV` says; `NODE_ENV` only matters for an
+ * unshipped build (`electron .`).
+ */
+export function resolveIsDev(shippedApp: boolean, nodeEnv: string | undefined): boolean {
+  return !shippedApp && nodeEnv === 'development';
+}

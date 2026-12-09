@@ -83,7 +83,6 @@ describe('RT-117 createSessionLockGuardedIpcMain', () => {
     OPERATOR_IPC_CHANNELS.RESET_CASHIER_PIN,
     OPERATOR_IPC_CHANNELS.UNLOCK_CASHIER,
     OPERATOR_IPC_CHANNELS.FORCE_CLOSE_SHIFT,
-    OPERATOR_IPC_CHANNELS.EMIT_AUDIT_EVENT,
     // RT-15 S2 — returns are default-denied while locked.
     ...Object.values(RETURNS_IPC_CHANNELS),
   ])('refuses %s while locked', async (channel) => {

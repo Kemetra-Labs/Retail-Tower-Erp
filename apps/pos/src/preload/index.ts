@@ -21,8 +21,6 @@ import type {
   CancelTakeoverResponse,
   ConfirmTakeoverRequest,
   ConfirmTakeoverResponse,
-  EmitAuditEventRequest,
-  EmitAuditEventResponse,
   ForceCloseShiftRequest,
   ForceCloseShiftResponse,
   ListBranchRosterResponse,
@@ -55,7 +53,6 @@ import { subscribeSessionState } from './session-state.js';
 import { subscribePairingStatus } from './pairing-status.js';
 import { invokePairingRecheck } from './pairing-recheck.js';
 import { printer } from './printer.js';
-import type { OperatorRefusal } from '../shared/audit/event-shape';
 import type { LogRecord } from '../shared/log-record';
 import type { AppConfig } from '../shared/app-config';
 import type { RendererErrorReport } from '../shared/renderer-error-report';
@@ -147,14 +144,6 @@ const operator: OperatorBridgeAPI = {
   // RT-352 — the draft cart main re-attached at sign-in (ids + a count only).
   getResumeState: () =>
     ipcRenderer.invoke(RESUME_STATE_IPC_CHANNELS.GET_RESUME_STATE) as Promise<ResumeStateView>,
-  emitAuditEvent: (req: EmitAuditEventRequest) =>
-    ipcRenderer.invoke(OPERATOR_IPC_CHANNELS.EMIT_AUDIT_EVENT, req) as Promise<
-      EmitAuditEventResponse | OperatorRefusal
-    >,
-  _emitAuditEventSmoke: () =>
-    ipcRenderer.invoke(OPERATOR_IPC_CHANNELS.EMIT_AUDIT_EVENT_SMOKE) as Promise<
-      EmitAuditEventResponse | OperatorRefusal
-    >,
   listBranchRoster: () =>
     ipcRenderer.invoke(
       OPERATOR_IPC_CHANNELS.LIST_BRANCH_ROSTER,

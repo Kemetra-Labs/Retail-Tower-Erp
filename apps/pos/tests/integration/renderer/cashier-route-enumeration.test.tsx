@@ -72,12 +72,6 @@ function makeOperatorBridge(overrides?: Partial<OperatorBridgeAPI>): OperatorBri
     signOut: vi.fn(() => Promise.resolve({ kind: 'signed_out' as const })),
     getCurrentSession: vi.fn(() => Promise.resolve(null)),
     _reportActivity: vi.fn(),
-    emitAuditEvent: vi.fn(() =>
-      Promise.resolve({ kind: 'refused' as const, category: 'not_signed_in' as const }),
-    ),
-    _emitAuditEventSmoke: vi.fn(() =>
-      Promise.resolve({ kind: 'refused' as const, category: 'not_signed_in' as const }),
-    ),
     listBranchRoster: vi.fn(() =>
       Promise.resolve({ kind: 'refused' as const, category: 'not_signed_in' as const }),
     ),

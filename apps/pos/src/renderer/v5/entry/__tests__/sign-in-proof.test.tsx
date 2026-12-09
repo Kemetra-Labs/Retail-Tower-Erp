@@ -147,8 +147,6 @@ describe('makeProofOperator — the in-memory bridge', () => {
     // The request shapes do not matter: every one of these refuses unread.
     const calls = operator as unknown as Record<string, () => Promise<unknown>>;
     for (const name of [
-      'emitAuditEvent',
-      '_emitAuditEventSmoke',
       'confirmTakeover',
       'resetCashierPin',
       'provisionCashierPin',

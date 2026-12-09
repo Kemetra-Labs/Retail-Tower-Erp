@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 import type {
@@ -8,8 +6,6 @@ import type {
   CashierSignInRequest,
   ConfirmTakeoverRequest,
   ConfirmTakeoverResponse,
-  EmitAuditEventRequest,
-  EmitAuditEventResponse,
   ForceCloseShiftRequest,
   ForceCloseShiftResponse,
   ListBranchRosterResponse,
@@ -32,11 +28,7 @@ import type { RosterHandler } from '../operator/roster-handler.js';
 import type { SessionManager } from '../operator/session-manager.js';
 import type { InactivityMonitor } from '../operator/inactivity-monitor.js';
 import type { PairingStore } from '../pairing/store.js';
-import {
-  OperatorRefusalError,
-  type OperatorRefusal,
-  type ActionCategory,
-} from '../../shared/audit/event-shape.js';
+import { OperatorRefusalError, type OperatorRefusal } from '../../shared/audit/event-shape.js';
 import type { AuditEmitter } from '../audit/audit-emitter.js';
 import type { TakeoverHandler } from '../operator/takeover-handler.js';
 import type { PinManagementHandler } from '../operator/pin-management.js';
@@ -61,7 +53,12 @@ export interface OperatorHandlerDeps {
   rosterHandler: RosterHandler;
   sessionManager: SessionManager;
   inactivityMonitor: InactivityMonitor;
-  /** T048 — audit-event emission. */
+  /**
+   * Unused by these handlers since the renderer audit-write channels were
+   * removed (a renderer could forge or pre-plant audit rows). Kept only so
+   * the existing caller in index.ts still type-checks; drop it when index.ts
+   * is next touched.
+   */
   auditEmitter: AuditEmitter;
   /** T048 — source of originating_terminal_id (trusted enrichment). */
   pairingStore: PairingStore;
@@ -115,103 +112,6 @@ function asCashierRequest(value: unknown): CashierSignInRequest | null {
     pin: v['pin'] as string,
     display_name: v['display_name'],
   };
-}
-
-/**
- * RT-117 §A4 L1 — categories only main may emit. The lock audit records a
- * main-side state change; a renderer must not be able to forge one. RT-113
- * P1.2: so does the offline grant invalidation. RT-215: likewise the
- * device-revoked pairing events (system-attributed).
- */
-const MAIN_ONLY_AUDIT_CATEGORIES: ReadonlySet<string> = new Set([
-  'operator.session.locked',
-  'operator.session.unlocked',
-  'operator.offline_grant.invalidated',
-  // RT-308 — emitted only by the offline cashier admission.
-  'operator.signin.offline_admitted',
-  'operator.signin.offline_refused',
-  // RT-309 — emitted only by the offline reconcile on `admitted`.
-  'operator.session.offline_reconciled',
-  'operator.session.offline_reconcile_failed',
-  // RT-309 D9 — emitted only by the authority-conflict resolver.
-  'operator.session.authority_conflict',
-  'pairing.device_revoked',
-  'pairing.device_revoked_cleared',
-  // RT-438 (MA-1) — manager PIN lifecycle, emitted only by the credential store.
-  'manager_credential.enrolled',
-  'manager_credential.revoked',
-  'manager_credential.locked_out',
-  'manager_credential.disabled',
-  // RT-443 (MA-2) — approvals, emitted only by the approval service.
-  'manager_approval.granted',
-  'manager_approval.refused',
-  // RT-444 (RT-116 §4) — emitted only by the sign-in admission guard.
-  'operator.signin.refused_unresolved_payment',
-  // RT-441 (RT-116 §5.2) — emitted only by manager recovery.
-  'cart.held_cancelled_by_manager',
-  'payment.recovery_completed',
-  'payment.recovery_cancelled',
-  // RT-196 S1 — the unknown-cause record feeds what the returns list shows
-  // (`lastCause`); emitted only by the returns dispatcher / service.
-  'sale.return.attempt_unknown',
-  'sale.return.resend_requested',
-  // RT-1498 S4 — written only by the returns dispatcher / service (a forged one would fake support).
-  'sale.return.needs_support',
-  // RT-1498 close slice — the status read, the close and the late-commit finding are written only by
-  // the returns service (a forged one would fake a server verdict, a close or a mismatch).
-  'sale.return.status_read',
-  'sale.return.closed_not_recorded',
-  'sale.return.late_commit_after_close',
-  // RT-546 — emitted only by the sales/receipts role gate (sale-access-policy).
-  'sale.access.refused',
-  // RT-551 — the sale-number day-rule switch, written only by the finalize
-  // transaction. A forged row would also suppress the genuine one.
-  'sale.number_day_rule.switched',
-  // RT-542 — emitted only by the store-history reprint (sale-history-reprint).
-  'sale.history.reprinted',
-  // RT-15 S2/S4 — the cashier-return facts, written only by main's returns-audit
-  // (journal, Backend-Core answer, payout, drawer kick, return slip). A forged
-  // row would fake a confirmed return or a paid-out cash refund.
-  'sale.return.attempted',
-  'sale.return.refused',
-  'sale.return.confirmed',
-  // RT-1498 S7: the unresolved-returns counts of a committed shift close (main writes them).
-  'shift.close.unresolved_returns',
-  'sale.return.payout_ready',
-  'sale.return.payout_started',
-  'sale.return.drawer_opened',
-  'sale.return.drawer_failed',
-  'sale.return.paid_out',
-  'sale.return.slip_printed',
-  'sale.return.slip_print_failed',
-  'sale.return.slip_reprinted',
-  // RT-886 — the printer choice and its test page, written only by main's
-  // printer service after it checked the session.
-  'terminal.printer.selected',
-  'terminal.printer.test_printed',
-  // RT-906 — a held discount's resolved approver role, written only by main's
-  // sale-sync resolver. A forged row would claim a role that releases a sale.
-  'sale.discount.approver_role_resolved',
-]);
-
-function asEmitAuditEventRequest(value: unknown): EmitAuditEventRequest | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const v = value as Record<string, unknown>;
-  if (typeof v['event_id'] !== 'string') return null;
-  if (typeof v['action_category'] !== 'string') return null;
-  if (typeof v['payload'] !== 'object' || v['payload'] === null || Array.isArray(v['payload'])) {
-    return null;
-  }
-  const req: EmitAuditEventRequest = {
-    event_id: v['event_id'],
-    action_category: v['action_category'],
-    payload: v['payload'] as Record<string, unknown>,
-  };
-  if (typeof v['shift_id'] === 'string') req.shift_id = v['shift_id'];
-  if (typeof v['approving_supervisor_id'] === 'string') {
-    req.approving_supervisor_id = v['approving_supervisor_id'];
-  }
-  return req;
 }
 
 function asConfirmTakeoverRequest(value: unknown): ConfirmTakeoverRequest | null {
@@ -291,12 +191,6 @@ function asForceCloseShiftRequest(value: unknown): ForceCloseShiftRequest | null
 // function; registration order is not significant (distinct channels).
 // ---------------------------------------------------------------------------
 
-/** Trusted enrichment: terminal_id comes from pairing state ('' when unpaired). */
-async function resolveOriginatingTerminalId(pairingStore: PairingStore): Promise<string> {
-  const pairingStatus = await pairingStore.getStatus();
-  return pairingStatus.kind === 'paired' ? pairingStatus.terminal_id : '';
-}
-
 function registerSignInHandler(ipcMain: IpcMain, deps: OperatorHandlerDeps): void {
   const { signInHandler, cashierSignInHandler } = deps;
 
@@ -361,97 +255,6 @@ function registerSessionHandlers(ipcMain: IpcMain, deps: OperatorHandlerDeps): v
       return;
     }
   });
-}
-
-function registerAuditHandlers(ipcMain: IpcMain, deps: OperatorHandlerDeps): void {
-  const { sessionManager, pairingStore, auditEmitter } = deps;
-
-  ipcMain.handle(
-    OPERATOR_IPC_CHANNELS.EMIT_AUDIT_EVENT,
-    async (
-      _event: IpcMainInvokeEvent,
-      request: unknown,
-    ): Promise<EmitAuditEventResponse | OperatorRefusal> => {
-      // Session gate: acting_operator_id comes from main-process session only.
-      const session = sessionManager.getCurrent();
-      if (session === null) {
-        return { kind: 'refused', category: 'not_signed_in' };
-      }
-
-      const req = asEmitAuditEventRequest(request);
-      if (req === null || MAIN_ONLY_AUDIT_CATEGORIES.has(req.action_category)) {
-        return refuseInvalid();
-      }
-
-      const originating_terminal_id = await resolveOriginatingTerminalId(pairingStore);
-
-      try {
-        auditEmitter.emit({
-          event_id: req.event_id,
-          tenant_id: session.tenant_id,
-          branch_id: session.branch_id,
-          originating_terminal_id,
-          acting_operator_id: session.operator_id,
-          session_id: session.id,
-          shift_id: req.shift_id ?? null,
-          action_category: req.action_category as ActionCategory,
-          created_at: new Date().toISOString(),
-          approving_supervisor_id: req.approving_supervisor_id ?? null,
-          payload: req.payload,
-        });
-        return { kind: 'emitted', event_id: req.event_id };
-      } catch {
-        // Generic refusal — error message MUST NOT cross the bridge (PR-2 / NFR-003).
-        return refuseInvalid();
-      }
-    },
-  );
-}
-
-function registerAuditSmokeHandler(ipcMain: IpcMain, deps: OperatorHandlerDeps): void {
-  const { sessionManager, pairingStore, auditEmitter } = deps;
-
-  ipcMain.handle(
-    OPERATOR_IPC_CHANNELS.EMIT_AUDIT_EVENT_SMOKE,
-    async (): Promise<EmitAuditEventResponse | OperatorRefusal> => {
-      // Production guard: this path is for S3 quickstart smoke only.
-      if (process.env['NODE_ENV'] === 'production') {
-        return refuseInvalid();
-      }
-
-      const session = sessionManager.getCurrent();
-      if (session === null) {
-        return { kind: 'refused', category: 'not_signed_in' };
-      }
-
-      // Manager-tier gate: cashier cannot call this debug path.
-      if (session.role === 'cashier') {
-        return { kind: 'refused', category: 'role_mismatch' };
-      }
-
-      const originating_terminal_id = await resolveOriginatingTerminalId(pairingStore);
-
-      const event_id = randomUUID();
-      try {
-        auditEmitter.emit({
-          event_id,
-          tenant_id: session.tenant_id,
-          branch_id: session.branch_id,
-          originating_terminal_id,
-          acting_operator_id: session.operator_id,
-          session_id: session.id,
-          shift_id: null,
-          action_category: 'shift.open',
-          created_at: new Date().toISOString(),
-          approving_supervisor_id: null,
-          payload: { smoke: true },
-        });
-        return { kind: 'emitted', event_id };
-      } catch {
-        return refuseInvalid();
-      }
-    },
-  );
 }
 
 function registerRosterHandler(ipcMain: IpcMain, deps: OperatorHandlerDeps): void {
@@ -588,8 +391,6 @@ function registerShiftAdminHandlers(ipcMain: IpcMain, deps: OperatorHandlerDeps)
 export function registerOperatorHandlers(ipcMain: IpcMain, deps: OperatorHandlerDeps): void {
   registerSignInHandler(ipcMain, deps);
   registerSessionHandlers(ipcMain, deps);
-  registerAuditHandlers(ipcMain, deps);
-  registerAuditSmokeHandler(ipcMain, deps);
   registerRosterHandler(ipcMain, deps);
   registerTakeoverHandlers(ipcMain, deps);
   registerPinManagementHandlers(ipcMain, deps);

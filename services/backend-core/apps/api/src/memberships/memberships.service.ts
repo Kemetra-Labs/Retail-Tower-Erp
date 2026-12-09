@@ -158,9 +158,18 @@ export class MembershipsService {
 
       // Step 5b: role hierarchy on the post-change grant
       const actor = await this.hierarchy.actorFor(client, ctx);
+      const nextKind = dto.store_access_kind ?? existing.storeAccessKind;
+      // The stores the grant would hold: read only when a store-scoped actor
+      // leaves a 'specific' grant's stores unchanged (the store-scope rule).
+      const nextStoreIds =
+        storeIds ??
+        (actor.storeAccess?.kind === "specific" && nextKind === "specific"
+          ? await this.hierarchy.grantedStoreIds(client, existing.id, tenantId)
+          : undefined);
       const next = {
         roleCode: dto.role_code ?? existing.roleCode,
-        storeAccessKind: dto.store_access_kind ?? existing.storeAccessKind,
+        storeAccessKind: nextKind,
+        ...(nextStoreIds ? { storeIds: nextStoreIds } : {}),
       };
       const reason = membershipUpdateRefusal(actor, existing, next, activeOwners);
       if (reason) {

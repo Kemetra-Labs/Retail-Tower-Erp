@@ -23,6 +23,7 @@
 import "reflect-metadata";
 import {
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
@@ -563,15 +564,39 @@ describe("TenantsService.update", () => {
     tenantsRepo.update.mockResolvedValue(row);
 
     const result = await service.update(sessionPrincipal, TENANT_ID, {
-      status: "suspended",
+      name: "Renamed",
     });
 
     expect(result).toBe(row);
     const txCall = tx.mock.calls[0]!;
     expect(txCall[1]).toEqual({ tenantId: TENANT_ID, isPlatformAdmin: false });
     expect(tenantsRepo.update).toHaveBeenCalledWith(fakeClient, TENANT_ID, {
-      status: "suspended",
+      name: "Renamed",
     });
+  });
+
+  it.each(["suspended", "active"] as const)(
+    "UP4: non-admin setting status=%s → ForbiddenException; no tx, no write",
+    async (status) => {
+      const { service, tenantsRepo, membershipsRepo, tx } = buildService();
+      membershipsRepo.isPlatformAdmin.mockResolvedValue(false);
+
+      await expect(
+        service.update(sessionPrincipal, TENANT_ID, { name: "Renamed", status }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx).not.toHaveBeenCalled();
+      expect(tenantsRepo.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("UP5: platform admin setting status=suspended → written", async () => {
+    const { service, tenantsRepo, membershipsRepo } = buildService();
+    membershipsRepo.isPlatformAdmin.mockResolvedValue(true);
+    const row = makeTenantRecord({ id: TENANT_ID });
+    tenantsRepo.update.mockResolvedValue(row);
+
+    await expect(service.update(sessionPrincipal, TENANT_ID, { status: "suspended" })).resolves.toBe(row);
+    expect(tenantsRepo.update).toHaveBeenCalledWith(fakeClient, TENANT_ID, { status: "suspended" });
   });
 
   it("UP3: tenants.update returns null → NotFoundException", async () => {

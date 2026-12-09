@@ -33,6 +33,7 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 
+import { clientIpIdentifier } from "../auth/public-auth-keys";
 import { RATE_LIMIT_BUCKETS, RateLimiter } from "../common/rate-limit/rate-limit";
 import {
   TerminalPairRequestSchema,
@@ -64,11 +65,14 @@ export class PairingController {
     // Source-IP throttling runs before validation and code lookup so malformed
     // bodies and unknown codes cannot be used as an unlimited enumeration path.
     // req.ip is derived by Express from the explicitly configured trust-proxy
-    // policy; this code never reads X-Forwarded-For directly.
+    // policy; this code never reads X-Forwarded-For directly. The bucket key is
+    // the shared public-auth client-IP identifier (RT-1043): an IPv6 client is
+    // bucketed by its /64, so a host cannot rotate addresses inside its own
+    // prefix to dodge the budget, and Redis holds no raw address.
     const ip = String(req.ip ?? req.socket?.remoteAddress ?? "unknown");
     const ipDecision = await this.rateLimiter.check(
       "pairing_ip",
-      ip,
+      clientIpIdentifier(ip),
       RATE_LIMIT_BUCKETS.pairingPerIp,
     );
     if (!ipDecision.allowed) throw rateLimited(res, ipDecision.resetMs);

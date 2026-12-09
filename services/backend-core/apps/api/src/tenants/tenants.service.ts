@@ -50,6 +50,7 @@
  */
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -257,6 +258,16 @@ export class TenantsService {
   ): Promise<TenantRecord> {
     const userId = await this.resolveActingUserId(principal);
     const isAdmin = await this.isPlatformAdmin(principal, userId);
+
+    // Owner decision 2026-12-09: only a platform admin changes `status`.
+    // Suspending a tenant locks out every member (the role lookup needs an
+    // active tenant) and every till, and only a platform admin can undo it,
+    // so a tenant member may rename the tenant but not suspend or reactivate
+    // it. The caller already passed `RolesGuard` as a member of this tenant,
+    // so a 403 here tells them nothing they could not already see.
+    if (next.status !== undefined && !isAdmin) {
+      throw new ForbiddenException("Only a platform admin can change a tenant's status.");
+    }
 
     return this.tx(
       this.pool,

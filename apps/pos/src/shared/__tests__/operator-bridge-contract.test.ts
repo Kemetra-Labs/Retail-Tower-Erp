@@ -7,8 +7,6 @@ import type {
   CancelTakeoverResponse,
   ConfirmTakeoverRequest,
   ConfirmTakeoverResponse,
-  EmitAuditEventRequest,
-  EmitAuditEventResponse,
   ForceCloseShiftRequest,
   ForceCloseShiftResponse,
   ListBranchRosterResponse,
@@ -55,8 +53,6 @@ describe('operator bridge typed surface (T008)', () => {
       | 'signOut'
       | 'getCurrentSession'
       | '_reportActivity'
-      | 'emitAuditEvent'
-      | '_emitAuditEventSmoke'
       | 'listBranchRoster'
       | 'confirmTakeover'
       | 'cancelTakeover'
@@ -190,13 +186,14 @@ describe('operator bridge typed surface (T008)', () => {
     expectTypeOf<Awaited<ReturnType<OperatorBridgeAPI['unlockCashier']>>>().toEqualTypeOf<
       UnlockCashierResponse | OperatorRefusal
     >();
+  });
 
-    expectTypeOf<
-      Parameters<OperatorBridgeAPI['emitAuditEvent']>[0]
-    >().toEqualTypeOf<EmitAuditEventRequest>();
-    expectTypeOf<Awaited<ReturnType<OperatorBridgeAPI['emitAuditEvent']>>>().toEqualTypeOf<
-      EmitAuditEventResponse | OperatorRefusal
-    >();
+  it('operator namespace has no audit-write method (renderer cannot write audit rows)', () => {
+    // The renderer once had `emitAuditEvent` / `_emitAuditEventSmoke`, which let it forge
+    // audit rows (any approving supervisor) or pre-plant an event_id that suppressed a
+    // genuine main-side audit. Audit rows are written by main only.
+    expectTypeOf<OperatorBridgeAPI>().not.toHaveProperty('emitAuditEvent');
+    expectTypeOf<OperatorBridgeAPI>().not.toHaveProperty('_emitAuditEventSmoke');
   });
 
   it('OperatorSessionBridgeView omits credential / token fields', () => {

@@ -236,8 +236,6 @@ const EXPECTED_STARTUP_CHANNELS: readonly string[] = [
   'operator:get-current-session',
   'operator:_report-activity',
   'operator:dismiss-shift-closed-notice',
-  'operator:emit-audit-event',
-  'operator:_emit-audit-event-smoke',
   'operator:list-branch-roster',
   'operator:takeover-confirm',
   'operator:takeover-cancel',

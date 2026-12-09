@@ -25,6 +25,7 @@ import { Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from "@nestjs/c
 import type { Request, Response } from "express";
 
 import { assertTrustedOrigin } from "../auth/origin-check";
+import { clientIpIdentifier } from "../auth/public-auth-keys";
 import { RateLimiter } from "../common/rate-limit/rate-limit";
 import { Public } from "../auth/route-auth";
 import { ConsoleTelemetryForwarder } from "./console-telemetry.forwarder";
@@ -70,7 +71,7 @@ export class ConsoleTelemetryController {
     assertTrustedOrigin(req);
     const ip = String(req.ip ?? req.socket?.remoteAddress ?? "unknown");
     const withinBudget = await withinTelemetryBudget(this.rateLimiter, res, [
-      ["console_telemetry_ip", ip, CONSOLE_TELEMETRY_BUCKETS.perIp],
+      ["console_telemetry_ip", clientIpIdentifier(ip), CONSOLE_TELEMETRY_BUCKETS.perIp],
       ["console_telemetry_global", "global", CONSOLE_TELEMETRY_BUCKETS.global],
     ]);
     if (!withinBudget) return;

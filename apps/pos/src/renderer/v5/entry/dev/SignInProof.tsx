@@ -149,8 +149,6 @@ export function makeProofOperator(params: HarnessParams): OperatorBridgeAPI {
     listBranchRoster: () => Promise.resolve(rosterFor(params.roster)),
     signOut: () => Promise.resolve({ kind: 'signed_out' as const }),
     _reportActivity: () => undefined,
-    emitAuditEvent: refusedOperatorCall,
-    _emitAuditEventSmoke: refusedOperatorCall,
     confirmTakeover: refusedOperatorCall,
     cancelTakeover: () => Promise.resolve({ kind: 'cancelled' as const }),
     resetCashierPin: refusedOperatorCall,

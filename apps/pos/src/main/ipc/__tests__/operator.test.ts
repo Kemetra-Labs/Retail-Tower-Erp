@@ -229,6 +229,51 @@ describe('registerOperatorHandlers — channel registration', () => {
       expect(registered.filter((c) => c === channel)).toHaveLength(1);
     }
   });
+
+  // The renderer once had `operator:emit-audit-event` (a denylist let it write any other
+  // category with its own event_id, approving_supervisor_id and payload) and a smoke channel
+  // gated only on NODE_ENV. A forged row could name any manager as approver, or pre-plant an
+  // event_id so the genuine main-side audit was silently dropped (INSERT OR IGNORE).
+  it('registers no renderer audit-write channel, and no handler forwards a forged audit row', async () => {
+    const { ipcMain, handlers } = makeIpcMain();
+    const emit = vi.fn();
+    const auditEmitter = { emit } as unknown as AuditEmitter;
+    const signedInManager = {
+      getCurrent: vi.fn(() => SAMPLE_VIEW),
+      getCurrentBridgeView: vi.fn(() => SAMPLE_VIEW),
+    } as unknown as SessionManager;
+    registerOperatorHandlers(ipcMain, {
+      signInHandler: fakeSignInHandler({ kind: 'refused', category: 'invalid_input' }),
+      cashierSignInHandler: fakeCashierSignInHandler(),
+      signOutHandler: fakeSignOutHandler({ kind: 'signed_out' }),
+      rosterHandler: fakeRosterHandler(),
+      sessionManager: signedInManager,
+      inactivityMonitor: fakeInactivityMonitor().monitor,
+      auditEmitter,
+      pairingStore: fakePairingStore(),
+      takeoverHandler: fakeTakeoverHandler(),
+      pinManagementHandler: fakePinManagementHandler(),
+      forcedCloseHandler: fakeForcedCloseHandler(),
+      stuckShiftsHandler: fakeStuckShiftsHandler(),
+    });
+
+    expect(handlers.has('operator:emit-audit-event')).toBe(false);
+    expect(handlers.has('operator:_emit-audit-event-smoke')).toBe(false);
+    expect(Object.values(OPERATOR_IPC_CHANNELS)).not.toContain('operator:emit-audit-event');
+    expect(Object.values(OPERATOR_IPC_CHANNELS)).not.toContain('operator:_emit-audit-event-smoke');
+
+    const forged = {
+      event_id: 'evt-planted',
+      action_category: 'cart.discount.manager_authorized',
+      approving_supervisor_id: 'some-manager',
+      shift_id: 'shift-1',
+      payload: { discount_minor: 1 },
+    };
+    for (const handler of handlers.values()) {
+      await handler(FAKE_EVENT, forged);
+    }
+    expect(emit).not.toHaveBeenCalled();
+  });
 });
 
 describe('operator:sign-in boundary input validation', () => {

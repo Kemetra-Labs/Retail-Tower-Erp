@@ -11,7 +11,7 @@ import { Banner } from "@/components/Banner";
 import { useT } from "@/i18n";
 import { confirmPasswordReset } from "@/lib/client";
 import type { FormEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import { AuthHead, AuthLayout } from "./AuthLayout";
 import { PasswordInput } from "./PasswordInput";
 import {
@@ -25,10 +25,13 @@ import {
   resolvePasswordResetConfirm,
   validateResetPasswordForm,
 } from "./password-reset-flow";
+import { useUrlToken } from "./useUrlToken";
+
+const TOKEN_KEYS = ["t", "token"] as const;
 
 export function ResetPassword(): React.JSX.Element {
-  const [params] = useSearchParams();
-  const token = extractResetToken(params);
+  // The token is kept in state and removed from the address bar (history).
+  const token = useUrlToken(extractResetToken, TOKEN_KEYS);
   const t = useT();
   const { phase, setPhase, run, disabled } = useResetSubmission("auth.resetPassword.errors.failed");
 
