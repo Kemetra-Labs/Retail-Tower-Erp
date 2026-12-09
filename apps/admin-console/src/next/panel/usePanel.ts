@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type NavigateFunction, useLocation, useNavigate, useSearchParams } from "react-router";
-import { STORE_VALUES_PARAM } from "./logic";
+import { PANEL_PARAM } from "./param";
 
 /** Where focus goes when a panel closes: its opener, else a fallback (the section heading). */
 export type PanelFocus = Record<string, { opener: string; fallback: string }>;
@@ -21,8 +21,8 @@ function isMarked(state: unknown): boolean {
 
 function searchWith(params: URLSearchParams, value: string | null): string {
   const p = new URLSearchParams(params);
-  if (value === null) p.delete(STORE_VALUES_PARAM);
-  else p.set(STORE_VALUES_PARAM, value);
+  if (value === null) p.delete(PANEL_PARAM);
+  else p.set(PANEL_PARAM, value);
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -181,7 +181,7 @@ export function usePanel(
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const url = params.get(STORE_VALUES_PARAM);
+  const url = params.get(PANEL_PARAM);
   const seen = { url, params, hash: location.hash, state: location.state };
   const latest = useRef<Latest>({ ...seen, alive: true });
   latest.current = { ...seen, alive: latest.current.alive };

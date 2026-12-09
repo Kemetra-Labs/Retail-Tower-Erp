@@ -17,13 +17,14 @@ import type { CatalogCategory, CatalogProductDetail } from "@/lib/catalog-querie
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { Sheet } from "../panel/Sheet";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
+import { type DraftRef, useDraftForm } from "../panel/draft";
+import { DiscardDialog, useFocusFirstInvalid } from "../panel/formParts";
 import { Button } from "../ui";
 import { EditFields, type Refused } from "./EditFields";
-import { Sheet } from "./Sheet";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
-import { type DraftRef, useDraftForm } from "./draft";
-import { DiscardDialog, useFocusFirstInvalid, useReloadWrite } from "./formParts";
+import { useReloadWrite } from "./formParts";
 
 /** What the server last said the product is: every patch is measured against it. */
 interface Baseline {

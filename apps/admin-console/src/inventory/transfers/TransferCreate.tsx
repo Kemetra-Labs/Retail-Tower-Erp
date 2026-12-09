@@ -15,6 +15,7 @@ import { Drawer } from "@/components/Drawer";
 import { InlineError } from "@/components/InlineError";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
+import { useLineStocks } from "@/stock-core/useLineStocks";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { useRef, useState } from "react";
 import { RetryButton } from "../parts";
@@ -30,7 +31,6 @@ import {
   hasCreateErrors,
   validateCreate,
 } from "./transferWriteLogic";
-import { useLineStocks } from "./useLineStocks";
 import { useCreateTransfer } from "./useTransferWrites";
 
 const NO_ERRORS: CreateErrors = { perLine: {} };

@@ -11,42 +11,38 @@
  */
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
-import {
-  type ApiResult,
-  errorCodeStringOf,
-  requestIdOf,
-  dataOrThrow as sharedDataOrThrow,
-} from "@/lib/backend-envelope";
-import {
-  type OnHand,
-  type PageQuery,
-  type StockLocationList,
-  type StockMovement,
-  type StockMovementList,
-  type TrackingIdentity,
-  type TrackingIdentityList,
-  getOnHand,
-  listStockLocations,
-  listStoreMovements,
-  listTrackingIdentities,
+import type {
+  OnHand,
+  StockMovement,
+  StockMovementList,
+  TrackingIdentity,
+  TrackingIdentityList,
 } from "@/lib/inventory-queries";
+import { getOnHand, listStoreMovements, listTrackingIdentities } from "@/lib/inventory-queries";
+import {
+  type InventoryScope,
+  type PagedState,
+  type ProductTarget,
+  type ReadState,
+  type StoreTarget,
+  inventoryQueryKeys,
+  useInventoryPages,
+  useInventoryRead,
+} from "@/stock-core/inventoryRead";
 import { useStoreList } from "@/stores/useStoreQueries";
-import { type UseQueryResult, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { type ReadErrorKind, nextCursorOf, readErrorKind } from "./inventoryLogic";
 
-export type InventoryError = {
-  kind: ReadErrorKind;
-  requestId?: string;
-  retryAfter?: number;
-  /** RT-1515: the envelope's `error.code`, for views that key their copy by it. */
-  code?: string;
-};
-
-export interface InventoryScope {
-  tenantId: string | null;
-  activeStoreId: string | null;
-  role: string | null;
-}
+// RT-1752 the read plumbing lives in stock-core, shared with VNext Stock; these paths stay for
+// the inventory, count and tracking screens and their tests.
+export {
+  type InventoryError,
+  type InventoryScope,
+  type PagedState,
+  type ProductTarget,
+  type ReadState,
+  useInventoryPages,
+  useInventoryRead,
+  useStockLocations,
+} from "@/stock-core/inventoryRead";
 
 /** Active tenant + store (the query scope) and the active role, from RF-1's context. */
 export function useInventoryScope(): InventoryScope {
@@ -70,175 +66,12 @@ export function useStoreTimeZone(tenantId: string | null, storeId: string): stri
   return result?.kind === "rows" ? result.rows.find((s) => s.id === storeId)?.timezone : undefined;
 }
 
-/** One store's inventory, read within the active scope. */
-export interface StoreTarget {
-  scope: InventoryScope;
-  storeId: string;
-}
-
-/** One product at one store, reached from a movement row. */
-export interface ProductTarget extends StoreTarget {
-  productId: string;
-}
-
-function scopeKey({ scope }: StoreTarget) {
-  return ["inventory", scope.tenantId, scope.activeStoreId] as const;
-}
-
-export const inventoryQueryKeys = {
-  movements: (t: StoreTarget) => [...scopeKey(t), "movements", t.storeId] as const,
-  locations: (t: StoreTarget) => [...scopeKey(t), "locations", t.storeId] as const,
-  onHand: (t: ProductTarget) => [...scopeKey(t), "on-hand", t.storeId, t.productId] as const,
-  // Identities are tenant-wide, not store-scoped.
-  tracking: (t: ProductTarget) => [...scopeKey(t), "tracking", t.productId] as const,
-};
-
-class InventoryFetchError extends Error {
-  constructor(readonly detail: InventoryError) {
-    super("inventory");
-  }
-}
-
-function errorOf(error: unknown): InventoryError | undefined {
-  if (!error) return undefined;
-  return error instanceof InventoryFetchError ? error.detail : { kind: "generic" };
-}
-
-function dataOrThrow<P>(res: ApiResult<P>): P {
-  return sharedDataOrThrow(
-    res,
-    (r) =>
-      new InventoryFetchError({
-        kind: readErrorKind(r.status),
-        requestId: requestIdOf(r.error),
-        retryAfter: r.retryAfter,
-        code: errorCodeStringOf(r.error),
-      }),
-  );
-}
-
-// --- Single reads -------------------------------------------------------------------
-
-export interface ReadState<T> {
-  data?: T;
-  isLoading: boolean;
-  /** A failure with nothing on screen. */
-  error?: InventoryError;
-  /** A re-read failed while the earlier answer stays on screen. */
-  inlineError?: InventoryError;
-  retry: () => void;
-}
-
-function readState<T>(result: UseQueryResult<T>): ReadState<T> {
-  const failure = errorOf(result.error);
-  const has = result.data !== undefined;
-  return {
-    data: result.data,
-    isLoading: result.isLoading,
-    error: has ? undefined : failure,
-    inlineError: has ? failure : undefined,
-    retry: () => void result.refetch(),
-  };
-}
-
-/** One read: requested only with a tenant, never retried on its own. */
-export function useInventoryRead<T>(read: {
-  queryKey: readonly unknown[];
-  scope: InventoryScope;
-  load: () => Promise<ApiResult<T>>;
-}): ReadState<T> {
-  const result = useQuery({
-    queryKey: read.queryKey,
-    enabled: Boolean(read.scope.tenantId),
-    queryFn: () => read.load().then(dataOrThrow),
-    retry: false,
-  });
-  return readState(result);
-}
-
-export function useStockLocations(target: StoreTarget): ReadState<StockLocationList> {
-  return useInventoryRead({
-    queryKey: inventoryQueryKeys.locations(target),
-    scope: target.scope,
-    load: () => listStockLocations(target.storeId),
-  });
-}
-
 export function useOnHand(target: ProductTarget): ReadState<OnHand> {
   return useInventoryRead({
     queryKey: inventoryQueryKeys.onHand(target),
     scope: target.scope,
     load: () => getOnHand(target.storeId, target.productId),
   });
-}
-
-// --- Paged reads --------------------------------------------------------------------
-
-export interface PagedState<T> {
-  rows: T[];
-  isLoading: boolean;
-  /** A failure with nothing loaded yet. */
-  error?: InventoryError;
-  /** A later page (or a re-read) failed: the loaded rows stay. */
-  inlineError?: InventoryError;
-  /** Retries what failed: the failed page after a Load more, else the read. */
-  retry: () => void;
-  hasMore: boolean;
-  isFetchingNextPage: boolean;
-  /** Any fetch in flight: the first page, a re-read or a later page. */
-  isFetching: boolean;
-  loadMore: () => void;
-}
-
-interface InfiniteLike<P> {
-  data?: { pages: P[] };
-  error: unknown;
-  isLoading: boolean;
-  isFetchNextPageError: boolean;
-  hasNextPage: boolean;
-  isFetchingNextPage: boolean;
-  isFetching: boolean;
-  fetchNextPage: () => Promise<unknown>;
-  refetch: () => Promise<unknown>;
-}
-
-function pagedState<T, P extends { items: T[] }>(result: InfiniteLike<P>): PagedState<T> {
-  const pages = result.data?.pages ?? [];
-  const failure = errorOf(result.error);
-  const loadMore = () => {
-    if (result.hasNextPage && !result.isFetchingNextPage) void result.fetchNextPage();
-  };
-  return {
-    rows: pages.flatMap((p) => p.items),
-    isLoading: result.isLoading,
-    error: pages.length === 0 ? failure : undefined,
-    inlineError: pages.length > 0 ? failure : undefined,
-    retry: () => (result.isFetchNextPageError ? loadMore() : void result.refetch()),
-    hasMore: result.hasNextPage,
-    isFetchingNextPage: result.isFetchingNextPage,
-    isFetching: result.isFetching,
-    loadMore,
-  };
-}
-
-const FIRST_PAGE: string | undefined = undefined;
-
-/** A keyset-paged read: Load more follows `nextCursor`; a null cursor ends it. */
-export function useInventoryPages<T, P extends { items: T[]; nextCursor?: string | null }>(read: {
-  queryKey: readonly unknown[];
-  scope: InventoryScope;
-  fetchPage: (query: PageQuery) => Promise<ApiResult<P>>;
-}): PagedState<T> {
-  const result = useInfiniteQuery({
-    queryKey: read.queryKey,
-    enabled: Boolean(read.scope.tenantId),
-    initialPageParam: FIRST_PAGE,
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      read.fetchPage(pageParam ? { cursor: pageParam } : {}).then(dataOrThrow<P>),
-    getNextPageParam: nextCursorOf,
-    retry: false,
-  });
-  return pagedState<T, P>(result);
 }
 
 /** The store's whole ledger (`scope=all`), newest first. */

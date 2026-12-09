@@ -18,6 +18,9 @@ import type {
   SafetyFinding,
 } from "@/lib/tracking-queries";
 
+// RT-1752 the reason list lives in lib, shared with the transfer and VNext Stock writes.
+export { REASON_CODES } from "@/lib/trackingReasonCodes";
+
 // --- Roles --------------------------------------------------------------------
 
 /** `getTenantTrackingSummary` and `listInventorySafetyFindings`: owner, tenant_admin, store_manager. */
@@ -78,14 +81,6 @@ export function showTrackingNav(
 function keyOf(map: Record<string, MessageKey>, code: string): MessageKey | undefined {
   return Object.hasOwn(map, code) ? map[code] : undefined;
 }
-
-/** The fixed command list (`SafetyReasonCodeInput`, TR-5); reads keep a pattern. */
-export const REASON_CODES = [
-  "supplier_notice",
-  "authority_notice",
-  "label_misprint",
-  "other",
-] as const;
 
 const REASON_KEYS: Record<string, MessageKey> = {
   supplier_notice: "tracking.reason.supplier_notice",

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { Ic } from "../icons";
+import { CloseButton } from "../panel/CloseButton";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { Scrim, trapTab } from "../ui";
 
@@ -9,24 +9,6 @@ import { Scrim, trapTab } from "../ui";
  * list; below that it is a slide-over that keeps focus inside and closes on Esc. Opening moves focus
  * into it; closing returns focus to the row link that opened it (`a[data-prod-row="<rowId>"]`).
  */
-/** The quiet x of a panel's head (inspector, sheet). */
-export function CloseButton({
-  label,
-  onClose,
-  ...rest
-}: Readonly<{ label: string; onClose: () => void } & Record<`data-${string}`, string>>) {
-  return (
-    <button
-      type="button"
-      className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
-      aria-label={label}
-      onClick={onClose}
-      {...rest}
-    >
-      <Ic name="x" size="sm" />
-    </button>
-  );
-}
 
 const INSPECTOR_SHEET_QUERY = "(max-width: 1279.98px)";
 

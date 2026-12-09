@@ -19,11 +19,11 @@ import {
   type TrackingIdentityList,
   listTrackingIdentities,
 } from "@/lib/inventory-queries";
+import type { LineStock } from "@/stock-core/useLineStocks";
 import { useState } from "react";
 import { LoadMore, Machine, Quantity, ReadError, RetryButton } from "../parts";
 import { type InventoryScope, useInventoryPages } from "../useInventory";
 import { type LineDraft, type LineErrors, MAX_LINES, isDuplicateLine } from "./transferWriteLogic";
-import type { LineStock } from "./useLineStocks";
 
 function IdentityChoice({
   scope,

@@ -7,6 +7,6 @@
   "knipUnlistedDependencies": 0,
   "knipDuplicateExports": 0,
   "jscpdClones": 78,
-  "jscpdDuplicatedLines": 883,
+  "jscpdDuplicatedLines": 882,
   "biomeCognitiveComplexity": 16
 }

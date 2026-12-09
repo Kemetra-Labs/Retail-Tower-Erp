@@ -7,8 +7,8 @@
  * quantity (1 to 999, default 1). 1 to 100 lines. Arabic-Indic digits and «٫» are accepted.
  */
 import type { MessageKey } from "@/i18n";
+import { normalizeLevel } from "@/lib/levelInput";
 import type { OfferSimulationRequest } from "@/lib/offer-queries";
-import { normalizeLevel } from "@/stock-levels/stockLevelLogic";
 
 export const MAX_SIM_LINES = 100;
 const MAX_SIM_QUANTITY = 999;

@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { type PanelCopy, panelCopyFor } from "../panel/copy";
 
 /**
  * RT-1735 the Products workspace's own copy (RT-1734 design, D5: "Enabled / Off", with the note that
@@ -6,7 +7,7 @@ import { type Locale, useLocale } from "@/i18n";
  * untouched; Latin digits in both languages (owner decision 2026-12-05). No API identifier appears
  * in operator-facing text. Native Arabic review by a person is deferred to RT-1727.
  */
-export interface ProductsCopy {
+export interface ProductsCopy extends PanelCopy {
   title: string;
   views: string;
   tCatalog: string;
@@ -83,7 +84,6 @@ export interface ProductsCopy {
   rejectedBody: string;
   // Inspector
   inspectorTitle: string;
-  close: string;
   openPage: string;
   tax: string;
   tracking: string;
@@ -138,11 +138,6 @@ export interface ProductsCopy {
   pageActions: string;
   editNote: string;
   optional: string;
-  cancel: string;
-  discardTitle: string;
-  discardBody: string;
-  discard: string;
-  keepEditing: string;
   saved: string;
   retiredToast: string;
   retireStores: string;
@@ -201,6 +196,7 @@ export interface ProductsCopy {
 }
 
 const en: ProductsCopy = {
+  ...panelCopyFor("en"),
   title: "Products",
   views: "Products views",
   tCatalog: "Catalog",
@@ -274,7 +270,6 @@ const en: ProductsCopy = {
   rejectedTitle: "These filters could not be used",
   rejectedBody: "Clear the filters and try again.",
   inspectorTitle: "Product",
-  close: "Close",
   openPage: "Open product page",
   tax: "Tax category",
   tracking: "Tracking",
@@ -346,11 +341,6 @@ const en: ProductsCopy = {
   pageActions: "Product actions",
   editNote: "Only what you change is saved. Prices and store values are not changed here.",
   optional: "optional",
-  cancel: "Cancel",
-  discardTitle: "Discard your changes?",
-  discardBody: "What you typed in this form will be lost.",
-  discard: "Discard",
-  keepEditing: "Keep editing",
   saved: "Changes saved",
   retiredToast: "Product retired",
   retireStores: "Its store values stay as they are.",
@@ -413,6 +403,7 @@ const en: ProductsCopy = {
 };
 
 const ar: ProductsCopy = {
+  ...panelCopyFor("ar"),
   title: "الأصناف",
   views: "عروض الأصناف",
   tCatalog: "الكتالوج",
@@ -484,7 +475,6 @@ const ar: ProductsCopy = {
   rejectedTitle: "تعذّر استخدام عوامل التصفية هذه",
   rejectedBody: "امسح عوامل التصفية وحاول مرة أخرى.",
   inspectorTitle: "الصنف",
-  close: "إغلاق",
   openPage: "افتح صفحة الصنف",
   tax: "فئة الضريبة",
   tracking: "التتبع",
@@ -555,11 +545,6 @@ const ar: ProductsCopy = {
   pageActions: "إجراءات الصنف",
   editNote: "يُحفظ ما تغيّره فقط. لا تتغير الأسعار ولا قيم الفروع هنا.",
   optional: "اختياري",
-  cancel: "إلغاء",
-  discardTitle: "تجاهل التغييرات؟",
-  discardBody: "سيُفقد ما كتبته في هذا النموذج.",
-  discard: "تجاهل",
-  keepEditing: "متابعة التعديل",
   saved: "تم حفظ التغييرات",
   retiredToast: "أُخرج الصنف من الكتالوج",
   retireStores: "تبقى قيم الفروع كما هي.",

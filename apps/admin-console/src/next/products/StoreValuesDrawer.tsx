@@ -1,7 +1,7 @@
 import type { Deviation, StoreDeviations } from "@/catalog-core/catalogDetailLogic";
 import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from "react";
+import { Sheet } from "../panel/Sheet";
 import { Button } from "../ui";
-import { Sheet } from "./Sheet";
 import type { ProductsCopy } from "./copy";
 import { Availability, Price, TaxCode } from "./parts";
 

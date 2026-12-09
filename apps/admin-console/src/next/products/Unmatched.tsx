@@ -9,12 +9,12 @@ import {
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { FilterChip, ScopeChip } from "../filters";
+import { SavedToast, type ToastNote } from "../panel/Toast";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import { Segmented } from "../ui";
 import { LoadMoreButton } from "../workspace";
-import { SavedToast, type ToastNote } from "./Toast";
 import { BulkBar, Outcomes } from "./UnmatchedBulk";
 import { UnmatchedInspector } from "./UnmatchedInspector";
 import type { ProductsCopy } from "./copy";

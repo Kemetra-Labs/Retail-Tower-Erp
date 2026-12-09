@@ -7,7 +7,7 @@
  */
 import { type OnHand, getOnHand } from "@/lib/inventory-queries";
 import { useQueries } from "@tanstack/react-query";
-import { type InventoryScope, inventoryQueryKeys } from "../useInventory";
+import { type InventoryScope, inventoryQueryKeys } from "./inventoryRead";
 
 export interface LineStock {
   state: "loading" | "ready" | "failed";
