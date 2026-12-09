@@ -12,7 +12,7 @@ import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-que
  * is the 007 8th category, a 404 is the uniform non-disclosing copy. Success is
  * surfaced by the parent (the list invalidates and the drawer closes).
  */
-import { useUnknownItemDismiss } from "./useUnknownItemQueries";
+import { useUnknownItemDismiss } from "@/lib/useUnknownItemQueries";
 
 export interface UnknownItemDismissProps {
   item: ReviewQueueItem;

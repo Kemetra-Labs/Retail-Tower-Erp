@@ -9,12 +9,13 @@ import { useRowSelection } from "@/components/useRowSelection";
 import { DateTime, type MessageKey, type T, useT } from "@/i18n";
 import {
   BULK_DISMISS_MAX,
-  type BulkDismissOutcome,
   type ListUnknownItemsParams,
   type ReviewQueueItem,
   type UnknownItemErrorRender,
   identifierTypeKey,
 } from "@/lib/unknown-items-queries";
+import { type BulkCounts, bulkCounts } from "@/lib/unknownItemOutcomes";
+import { useUnknownItemBulkDismiss, useUnknownItemList } from "@/lib/useUnknownItemQueries";
 /**
  * SF-4a-1 — Unknown-items review queue (T006). The backend-scoped pending page
  * rendered as a table (tables-over-cards); no client-side authorization filter.
@@ -51,7 +52,6 @@ import { useMemo, useState } from "react";
 import { UnknownItemBarcodeGlyph } from "./UnknownItemBarcodeGlyph";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
 import { UnknownItemInspectDrawer } from "./UnknownItemInspectDrawer";
-import { useUnknownItemBulkDismiss, useUnknownItemList } from "./useUnknownItemQueries";
 import { useUnknownItemScope } from "./useUnknownItemScope";
 import "./unknown-items.css";
 
@@ -62,23 +62,6 @@ function identifierTypeLabel(t: T, type: ReviewQueueItem["identifier_type"]): st
 }
 
 type Status = NonNullable<ListUnknownItemsParams["status"]>;
-
-/** Per-outcome counts of a bulk dismiss, for the result banners. */
-interface BulkSummary {
-  dismissed: number;
-  alreadyReconciled: number;
-  notFound: number;
-}
-
-function summarize(outcomes: ReadonlyArray<BulkDismissOutcome>): BulkSummary {
-  const count = (o: BulkDismissOutcome["outcome"]) =>
-    outcomes.filter((x) => x.outcome === o).length;
-  return {
-    dismissed: count("dismissed"),
-    alreadyReconciled: count("already_reconciled"),
-    notFound: count("not_found"),
-  };
-}
 
 function columns(t: T) {
   return [
@@ -219,7 +202,7 @@ export function UnknownItemList(): React.JSX.Element {
       setDraft((current) => ({ ...current, [key]: value }));
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [notice, setNotice] = useState<MessageKey | null>(null);
-  const [bulkSummary, setBulkSummary] = useState<BulkSummary | null>(null);
+  const [bulkSummary, setBulkCounts] = useState<BulkCounts | null>(null);
 
   // Compose the 007 list params. `status` defaults to `pending` per the
   // contract; an active store narrows the queue (RLS still applies server-side).
@@ -262,11 +245,11 @@ export function UnknownItemList(): React.JSX.Element {
   function onBulkConfirm(): void {
     const ids = selectedIds;
     setNotice(null);
-    setBulkSummary(null);
+    setBulkCounts(null);
     bulk.mutate(ids, {
       onSuccess: (res) => {
         if (!res.ok) return; // the error renders above the bar; the selection stays
-        setBulkSummary(summarize(res.value));
+        setBulkCounts(bulkCounts(res.value));
         setSelected(new Set());
       },
     });
@@ -446,7 +429,7 @@ export function UnknownItemList(): React.JSX.Element {
           onClose={() => setInspectId(null)}
           onCompleted={(next) => {
             setInspectId(null);
-            setBulkSummary(null);
+            setBulkCounts(null);
             setNotice(next);
             refetch();
           }}

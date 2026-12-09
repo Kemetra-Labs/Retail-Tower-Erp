@@ -6,7 +6,7 @@ import {
   nextOptionIndex,
   pickerErrorKey,
   validatePickerQuery,
-} from "@/catalog/productPickerLogic";
+} from "@/catalog-core/productPickerLogic";
 import { describe, expect, test } from "vitest";
 
 /**

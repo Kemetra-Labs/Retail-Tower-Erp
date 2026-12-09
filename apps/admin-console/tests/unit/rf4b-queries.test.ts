@@ -7,7 +7,7 @@ import {
   type UnknownItemOp,
   mapUnknownItemError,
 } from "@/lib/unknown-items-queries";
-import { keepsKey } from "@/unknown-items/unknownItemIdempotency";
+import { keepsKey } from "@/lib/unknownItemIdempotency";
 
 /**
  * RT-724 (RF-4b) error mapping for create-product / reopen / bulk-dismiss. Each

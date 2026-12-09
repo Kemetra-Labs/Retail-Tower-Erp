@@ -448,3 +448,77 @@
     min-block-size: var(--d-size-touch);
   }
 }
+
+/* RT-1742 (S4) Unmatched barcodes: the select column, group rows, the bulk bar and the link picker. */
+[data-ui="vnext"] .d-prod-check {
+  inline-size: 1%;
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-prod-check input {
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+  accent-color: var(--d-act);
+}
+/* The checkbox's hit area is the whole label: a 44px target on touch widths (UX touch rule). */
+[data-ui="vnext"] .d-prod-hit {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  cursor: pointer;
+}
+[data-ui="vnext"] .d-prod-group th {
+  font: 600 var(--d-t-sm) / 1.4 var(--d-font);
+  color: var(--d-ink-2);
+  background: var(--d-sunk);
+  text-align: start;
+}
+[data-ui="vnext"] .d-prod-bulk {
+  display: grid;
+  gap: var(--d-2);
+  padding: var(--d-3) var(--d-4);
+}
+[data-ui="vnext"] .d-prod-bulk__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-prod-picks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--d-1);
+}
+[data-ui="vnext"] .d-prod-pick {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+  min-block-size: var(--d-size-touch);
+  padding: var(--d-2) var(--d-3);
+  text-align: start;
+  font: inherit;
+  color: var(--d-ink);
+  background: var(--d-surface);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+  cursor: pointer;
+}
+[data-ui="vnext"] .d-prod-pick:hover {
+  background: var(--d-sunk);
+}
+[data-ui="vnext"] .d-prod-pick:focus-visible {
+  outline: 2px solid var(--d-focus);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-prod-hit {
+    min-inline-size: var(--d-size-touch);
+    min-block-size: var(--d-size-touch);
+  }
+  [data-ui="vnext"] .d-prod-bulk__row .d-btn {
+    min-block-size: var(--d-size-touch);
+  }
+}

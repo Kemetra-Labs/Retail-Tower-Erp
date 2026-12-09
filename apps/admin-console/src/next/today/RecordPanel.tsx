@@ -56,7 +56,8 @@ export function targetHref(id: SourceId, storeIds: readonly string[], variance: 
     case "variance":
       return variance;
     case "unknown":
-      return "/unknown-items";
+      // RT-1742 (D8 amendment 1): the Products workspace's Unmatched barcodes view.
+      return "/next/products/unmatched";
     case "stockdiff":
       return one ? `/next/stock/diff/${one}` : "/next/stock/diff";
     case "forced":

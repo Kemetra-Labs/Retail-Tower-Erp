@@ -1,5 +1,7 @@
 import { useRateLimit } from "@/lib/useRateLimit";
+import { useEffect } from "react";
 import { Link } from "react-router";
+import { useCopy } from "./copy";
 import { Ic } from "./icons";
 import { PanelSkeleton } from "./today/parts";
 import { useMinutesSince } from "./useMinutesSince";
@@ -152,4 +154,15 @@ export function LoadMoreButton({
       {busy ? busyLabel : label}
     </button>
   );
+}
+
+/**
+ * A workspace page's document title: "<workspace> · <view>" (or the no-access title) · the preview
+ * name. Set on every change, so a view switch renames the tab.
+ */
+export function useWorkspaceTitle(title: string, view: string, readable: boolean): void {
+  const shell = useCopy();
+  useEffect(() => {
+    document.title = `${readable ? `${title} · ${view}` : shell.noAccessTitle} · ${shell.previewTitle}`;
+  }, [title, view, readable, shell.noAccessTitle, shell.previewTitle]);
 }

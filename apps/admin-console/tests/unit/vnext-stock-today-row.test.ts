@@ -72,8 +72,11 @@ describe("Today retargets into Stock", () => {
     expect(targetHref("low", [], "")).toBe("/next/stock/low");
     expect(targetHref("counts", [], "")).toBe("/next/stock/counts");
   });
+  test("RT-1742: unmatched barcodes open the Products workspace's Unmatched view", () => {
+    expect(targetHref("unknown", [], "")).toBe("/next/products/unmatched");
+    expect(targetHref("unknown", ["s1"], "")).toBe("/next/products/unmatched");
+  });
   test("the other rows still open their current screens", () => {
-    expect(targetHref("unknown", [], "")).toBe("/unknown-items");
     expect(targetHref("posting", [], "")).toBe("/sales-needing-repair");
   });
 });

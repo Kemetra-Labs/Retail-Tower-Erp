@@ -9,6 +9,7 @@ import {
   resolutionActionKey,
   resolutionStatusKey,
 } from "@/lib/unknown-items-queries";
+import { useUnknownItemInspect, useUnknownItemReopen } from "@/lib/useUnknownItemQueries";
 /**
  * SF-4a-2 — inspect drawer (T007). Reuses the shared Drawer (right-side panel,
  * focus-trapped, Escape closes) to render the `ReviewQueueItem` projection
@@ -37,7 +38,6 @@ import { UnknownItemCreateProduct } from "./UnknownItemCreateProduct";
 import { UnknownItemDismiss } from "./UnknownItemDismiss";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
 import { UnknownItemLinkProduct } from "./UnknownItemLinkProduct";
-import { useUnknownItemInspect, useUnknownItemReopen } from "./useUnknownItemQueries";
 import "./unknown-items.css";
 
 export interface UnknownItemInspectDrawerProps {
