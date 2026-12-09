@@ -280,6 +280,8 @@ test.describe("VNext Products: owner", () => {
   });
 
   test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
+    // 30 navigations, each waiting for network idle: about 30s locally, so the default 30s is too tight.
+    test.setTimeout(90_000);
     await mockProducts(page, true);
     for (const [w, h] of [
       [1440, 900],

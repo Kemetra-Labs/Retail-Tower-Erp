@@ -582,10 +582,11 @@ describe("AC7 classic access", () => {
     await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
     expect(screen.queryByRole("link", { name: /Stock in/ })).toBeNull();
   });
-  test("workspace links: import, brands, unmatched only when offered", async () => {
+  test("workspace links: import and brands only when offered; unmatched barcodes is a view (RT-1742)", async () => {
     mount("/next/products", ["/catalog/products", "/unknown-items"]);
     await screen.findByText("Olive oil 1L");
-    expect(screen.getByRole("link", { name: /Unmatched barcodes/ })).toBeTruthy();
+    const unmatched = screen.getByRole("link", { name: /Unmatched barcodes/ });
+    expect(unmatched.getAttribute("href")).toBe("/next/products/unmatched");
     expect(screen.queryByRole("link", { name: /Import/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Brands/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /New/ })).toBeNull();

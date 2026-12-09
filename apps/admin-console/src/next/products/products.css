@@ -448,3 +448,72 @@
     min-block-size: var(--d-size-touch);
   }
 }
+
+/* RT-1742 (S4) Unmatched barcodes: the selection column, group rows, bulk bar and picker options. */
+[data-ui="vnext"] .d-unm-table .d-unm-check {
+  inline-size: var(--d-size-touch);
+  text-align: center;
+}
+[data-ui="vnext"] .d-unm-table .d-unm-check {
+  padding-block: 0;
+  padding-inline: 0;
+}
+[data-ui="vnext"] .d-unm-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--d-size-touch);
+  block-size: var(--d-size-touch);
+  cursor: pointer;
+}
+[data-ui="vnext"] .d-unm-check input,
+[data-ui="vnext"] .d-unm-option input {
+  inline-size: 20px;
+  block-size: 20px;
+  margin: 0;
+  accent-color: var(--d-act);
+}
+[data-ui="vnext"] .d-unm-group th {
+  background: var(--d-sunk);
+  font-size: var(--d-t-sm);
+  font-weight: 600;
+  text-align: start;
+}
+[data-ui="vnext"] .d-unm-bulk {
+  display: grid;
+  gap: var(--d-2);
+  padding: var(--d-3) var(--d-4);
+}
+[data-ui="vnext"] .d-unm-bulk__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-unm-bulk__bar .sp {
+  flex: 1;
+}
+[data-ui="vnext"] .d-unm-options {
+  display: grid;
+  gap: var(--d-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+[data-ui="vnext"] .d-unm-option {
+  display: flex;
+  align-items: center;
+  gap: var(--d-3);
+  min-block-size: var(--d-size-touch);
+  padding-inline: var(--d-2);
+  border-radius: var(--d-r-ctl);
+  cursor: pointer;
+}
+[data-ui="vnext"] .d-unm-option:hover {
+  background: var(--d-hover);
+}
+[data-ui="vnext"] .d-unm-option span {
+  display: grid;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

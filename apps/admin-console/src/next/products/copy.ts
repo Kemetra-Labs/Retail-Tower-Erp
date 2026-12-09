@@ -13,7 +13,6 @@ export interface ProductsCopy {
   classic: string;
   linkImport: string;
   linkBrands: string;
-  linkUnmatched: string;
   refresh: string;
   refreshing: string;
   updated: (time: string) => string;
@@ -162,7 +161,6 @@ const en: ProductsCopy = {
   classic: "In the current console",
   linkImport: "Import",
   linkBrands: "Brands",
-  linkUnmatched: "Unmatched barcodes",
   refresh: "Refresh",
   refreshing: "Refreshing",
   updated: (time) => `Updated ${time}`,
@@ -324,7 +322,6 @@ const ar: ProductsCopy = {
   classic: "في الواجهة الحالية",
   linkImport: "الاستيراد",
   linkBrands: "العلامات التجارية",
-  linkUnmatched: "باركودات غير معروفة",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث",
   updated: (time) => `آخر تحديث ${time}`,

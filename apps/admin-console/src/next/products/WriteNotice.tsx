@@ -1,4 +1,4 @@
-import { type MessageKey, useT } from "@/i18n";
+import { type MessageKey, type Params, useT } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { Ic } from "../icons";
 import { useTodayCopy } from "../today/copy";
@@ -48,8 +48,11 @@ export function WriteNoticeLine({
   reloading,
   reloadLabel,
   action,
+  params,
 }: Readonly<{
   notice: WriteNotice;
+  /** Values for the message's placeholders (RT-1742: the bulk ceiling). */
+  params?: Params;
   keys?: Partial<Record<StateKind, MessageKey>>;
   /** A further control on the line (store values: remove the deviation instead). */
   action?: React.ReactNode;
@@ -70,7 +73,7 @@ export function WriteNoticeLine({
     >
       <Ic name={info ? "info" : "alert"} size="sm" />
       <span className="sp">
-        {t(messageOf(notice, { ...PRODUCT_KEYS, ...keys }))}
+        {t(messageOf(notice, { ...PRODUCT_KEYS, ...keys }), params)}
         {requestId ? (
           <>
             {" "}

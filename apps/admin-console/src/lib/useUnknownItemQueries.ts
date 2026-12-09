@@ -29,7 +29,13 @@ import {
  * dismiss, none is retried automatically (the query client sets
  * `mutations.retry: false`); the operator decides whether to try again.
  */
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useRef } from "react";
 import { keepsKey } from "./unknownItemIdempotency";
 
@@ -57,6 +63,83 @@ export function useUnknownItemList(activeTenantId: string | null, params: ListUn
     },
   });
   return { result: query.data, isLoading: query.isLoading, refetch: () => void query.refetch() };
+}
+
+class UnknownItemPageError extends Error {
+  constructor(readonly render: UnknownItemErrorRender) {
+    super("unknown-items-page");
+  }
+}
+
+type QueuePage = { items: ReviewQueueItem[]; nextCursor: string | null };
+
+const pageRender = (error: unknown): UnknownItemErrorRender | undefined => {
+  if (!error) return undefined;
+  if (error instanceof UnknownItemPageError) return error.render;
+  return { kind: "generic", messageKey: "errors.generic" };
+};
+
+export interface UnknownItemPagesState {
+  rows: ReviewQueueItem[];
+  isLoading: boolean;
+  /** The first page failed: nothing is shown. */
+  error?: UnknownItemErrorRender;
+  /** A Load more failed: the loaded rows stay. */
+  nextError?: UnknownItemErrorRender;
+  hasMore: boolean;
+  isFetchingNextPage: boolean;
+  loadMore: () => void;
+  retry: () => void;
+}
+
+/**
+ * RT-1742 — the same queue read walked by cursor ("Load more"), for the VNext Unmatched view. Keyed
+ * under the tenant's queue key, so every write's invalidation covers it. A row seen twice across
+ * pages is shown once; no total is inferred (the contract serves none). Not retried on its own.
+ */
+export function useUnknownItemPages(
+  activeTenantId: string | null,
+  params: ListUnknownItemsParams,
+): UnknownItemPagesState {
+  const enabled = Boolean(activeTenantId);
+  const query = useInfiniteQuery({
+    queryKey: [...unknownItemsQueryKeys.list(activeTenantId, params), "pages"],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }): Promise<QueuePage> => {
+      const res = await listUnknownItems(pageParam ? { ...params, cursor: pageParam } : params);
+      if (res.status >= 400) {
+        throw new UnknownItemPageError(mapUnknownItemError({ ...res, op: "list" }));
+      }
+      const data = res.data as
+        | { items?: ReviewQueueItem[]; next_cursor?: string | null }
+        | undefined;
+      return { items: data?.items ?? [], nextCursor: data?.next_cursor ?? null };
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    retry: false,
+  });
+  const seen = new Set<string>();
+  const rows: ReviewQueueItem[] = [];
+  for (const page of query.data?.pages ?? []) {
+    for (const item of page.items) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        rows.push(item);
+      }
+    }
+  }
+  const nextFailed = query.isFetchNextPageError;
+  return {
+    rows,
+    isLoading: enabled && query.isLoading,
+    error: query.data ? undefined : pageRender(query.error),
+    nextError: nextFailed ? pageRender(query.error) : undefined,
+    hasMore: query.hasNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+    retry: () => void (nextFailed ? query.fetchNextPage() : query.refetch()),
+  };
 }
 
 /** SF-4a-2 — inspect one item. 404 renders uniformly (SI-004). */

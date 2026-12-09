@@ -73,6 +73,7 @@ describe("routes and values", () => {
   test("view and id", () => {
     expect(viewOf(undefined)).toBe("catalog");
     expect(viewOf("product")).toBe("product");
+    expect(viewOf("unmatched")).toBe("unmatched");
     expect(viewOf("brands")).toBe("catalog");
     expect(readableProductId(P)).toBe(P);
     expect(readableProductId("x")).toBeNull();

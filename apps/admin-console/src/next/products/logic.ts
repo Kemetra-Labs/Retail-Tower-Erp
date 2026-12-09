@@ -53,25 +53,28 @@ export function orderStores<T extends { storeId: string }>(
 export const canReadTrackingProfile = (role: string | null | undefined): boolean =>
   role === "owner" || role === "tenant_admin";
 
-/** The two routes of S1: the catalog list (default) and one product's page. */
-export type ProductsView = "catalog" | "product";
+/** The routes: the catalog list (default), one product's page, and (RT-1742) unmatched barcodes. */
+export type ProductsView = "catalog" | "product" | "unmatched";
 
 export function viewOf(urlView: string | undefined): ProductsView {
-  return urlView === "product" ? "product" : "catalog";
+  if (urlView === "product" || urlView === "unmatched") return urlView;
+  return "catalog";
 }
 
 /** A product route id the API would refuse (not a UUID) reads as "not available", with no request. */
 export const readableProductId = (id: string | undefined): string | null =>
   isProductId(id) ? id : null;
 
-export type LinkKey = "import" | "brands" | "unmatched";
+export type LinkKey = "import" | "brands";
 
-/** The workspace's "In the current console" links: import, brands and unmatched barcodes. */
+/**
+ * The workspace's "In the current console" links: import and brands. Unmatched barcodes is a view
+ * of the workspace since RT-1742 (S4).
+ */
 export function workspaceLinks(allowed: ReadonlySet<string>): Array<[string, LinkKey]> {
   const all: Array<[string, LinkKey]> = [
     ["/catalog/import", "import"],
     ["/catalog/brands", "brands"],
-    ["/unknown-items", "unmatched"],
   ];
   return all.filter(([to]) => allowed.has(to));
 }
