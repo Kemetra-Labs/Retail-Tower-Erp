@@ -88,7 +88,7 @@ export const CLASSIC_UNMATCHED = "/unknown-items";
 
 /** FR-044: a bulk dismiss over this many ids is rejected whole; the view never clamps. */
 export { BULK_DISMISS_MAX } from "@/lib/unknown-items-queries";
-export { type BulkCounts, bulkCounts } from "@/catalog-core/unknownItemOutcomes";
+export { type BulkCounts, bulkCounts } from "@/lib/unknownItemOutcomes";
 
 /** The group a row belongs to under the current grouping, or null when not grouped. */
 export function groupOf(

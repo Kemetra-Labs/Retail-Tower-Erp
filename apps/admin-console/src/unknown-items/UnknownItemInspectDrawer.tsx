@@ -1,4 +1,3 @@
-import { useUnknownItemInspect, useUnknownItemReopen } from "@/catalog-core/useUnknownItemQueries";
 import { Banner } from "@/components/Banner";
 import { Drawer } from "@/components/Drawer";
 import { GatedButton } from "@/components/GatedButton";
@@ -10,6 +9,7 @@ import {
   resolutionActionKey,
   resolutionStatusKey,
 } from "@/lib/unknown-items-queries";
+import { useUnknownItemInspect, useUnknownItemReopen } from "@/lib/useUnknownItemQueries";
 /**
  * SF-4a-2 — inspect drawer (T007). Reuses the shared Drawer (right-side panel,
  * focus-trapped, Escape closes) to render the `ReviewQueueItem` projection

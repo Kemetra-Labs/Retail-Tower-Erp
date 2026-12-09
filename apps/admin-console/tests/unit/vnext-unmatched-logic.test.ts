@@ -89,6 +89,14 @@ describe("roles, groups and bulk outcomes", () => {
         { id: "c", outcome: "not_found" },
         { id: "d", outcome: "dismissed" },
       ]),
-    ).toEqual({ dismissed: 2, alreadyReconciled: 1, notFound: 1 });
+    ).toEqual({ dismissed: 2, alreadyReconciled: 1, notFound: 1, unanswered: 0 });
+  });
+  test("an id that was sent but has no outcome is counted as unanswered, never as done", () => {
+    expect(bulkCounts([{ id: "a", outcome: "dismissed" }], ["a", "b", "c"])).toEqual({
+      dismissed: 1,
+      alreadyReconciled: 0,
+      notFound: 0,
+      unanswered: 2,
+    });
   });
 });

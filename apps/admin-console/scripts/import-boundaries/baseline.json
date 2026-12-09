@@ -105,7 +105,7 @@
       "shell",
       "tracked-selling"
     ],
-    "unknown-items": ["catalog", "catalog-core"],
+    "unknown-items": ["catalog"],
     "vat-setting": ["people"],
     "vouchers": ["auth", "payers", "shell", "stock-levels"]
   }

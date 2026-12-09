@@ -1,8 +1,3 @@
-import { type BulkCounts, bulkCounts } from "@/catalog-core/unknownItemOutcomes";
-import {
-  useUnknownItemBulkDismiss,
-  useUnknownItemList,
-} from "@/catalog-core/useUnknownItemQueries";
 import { Banner } from "@/components/Banner";
 import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { DataTable } from "@/components/DataTable";
@@ -19,6 +14,8 @@ import {
   type UnknownItemErrorRender,
   identifierTypeKey,
 } from "@/lib/unknown-items-queries";
+import { type BulkCounts, bulkCounts } from "@/lib/unknownItemOutcomes";
+import { useUnknownItemBulkDismiss, useUnknownItemList } from "@/lib/useUnknownItemQueries";
 /**
  * SF-4a-1 — Unknown-items review queue (T006). The backend-scoped pending page
  * rendered as a table (tables-over-cards); no client-side authorization filter.

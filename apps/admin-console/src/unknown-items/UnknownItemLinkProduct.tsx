@@ -1,14 +1,11 @@
-import { pickerQueryKeys } from "@/catalog-core/useProductPicker";
-import {
-  type UnknownItemWriteResult,
-  useUnknownItemLink,
-} from "@/catalog-core/useUnknownItemQueries";
 import { ProductPicker } from "@/catalog/ProductPicker";
+import { pickerQueryKeys } from "@/catalog/useProductPicker";
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-queries";
+import { type UnknownItemWriteResult, useUnknownItemLink } from "@/lib/useUnknownItemQueries";
 /**
  * RT-767 — link a pending unknown item to an existing product. A step in the
  * inspect drawer: the shared product picker (active products only), then an

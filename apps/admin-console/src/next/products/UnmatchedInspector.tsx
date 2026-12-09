@@ -1,12 +1,12 @@
 import type { CatalogScope } from "@/catalog-core/useCatalog";
+import { useLocale, useT } from "@/i18n";
+import { type ReviewQueueItem, resolutionActionKey } from "@/lib/unknown-items-queries";
+import { useRateLimit } from "@/lib/useRateLimit";
 import {
   useUnknownItemDismiss,
   useUnknownItemInspect,
   useUnknownItemReopen,
-} from "@/catalog-core/useUnknownItemQueries";
-import { useLocale, useT } from "@/i18n";
-import { type ReviewQueueItem, resolutionActionKey } from "@/lib/unknown-items-queries";
-import { useRateLimit } from "@/lib/useRateLimit";
+} from "@/lib/useUnknownItemQueries";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";

@@ -181,6 +181,7 @@ export interface ProductsCopy {
   uInspectorTitle: string;
   uSettledElsewhere: string;
   uOutcomes: string;
+  uUnanswered: (n: number) => string;
   uGroupStore: (name: string) => string;
   uGroupSource: (name: string) => string;
 }
@@ -375,6 +376,10 @@ const en: ProductsCopy = {
   uSettledElsewhere:
     "This entry was settled elsewhere, so nothing changed. Its current state is shown.",
   uOutcomes: "Result",
+  uUnanswered: (n) =>
+    n === 1
+      ? "1 item got no answer from the server; refresh to see its state."
+      : `${n} items got no answer from the server; refresh to see their state.`,
   uGroupStore: (name) => `Store: \u2068${name}\u2069`,
   uGroupSource: (name) => `Source system: \u2068${name}\u2069`,
 };
@@ -565,6 +570,7 @@ const ar: ProductsCopy = {
   uInspectorTitle: "باركود غير معروف",
   uSettledElsewhere: "سُوّي هذا الإدخال من مكان آخر، فلم يتغير شيء. تظهر حالته الحالية.",
   uOutcomes: "النتيجة",
+  uUnanswered: (n) => `لم يرد الخادم بحالة ${n} من العناصر؛ حدّث القائمة لمعرفة حالتها.`,
   uGroupStore: (name) => `الفرع: \u2068${name}\u2069`,
   uGroupSource: (name) => `نظام المصدر: \u2068${name}\u2069`,
 };

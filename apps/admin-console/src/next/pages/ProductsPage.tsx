@@ -1,6 +1,6 @@
 import { canReadCatalog } from "@/catalog-core/catalogLogic";
-import { canReadUnknownItems } from "@/catalog-core/unknownItemAccess";
 import { useCatalogScope } from "@/catalog-core/useCatalog";
+import { canReadUnknownItems } from "@/lib/unknownItemAccess";
 import { useQueryClient } from "@tanstack/react-query";
 import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";

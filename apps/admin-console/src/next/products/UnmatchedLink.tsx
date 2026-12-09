@@ -4,11 +4,11 @@ import {
   validatePickerQuery,
 } from "@/catalog-core/productPickerLogic";
 import { pickerQueryKeys, useProductPicker } from "@/catalog-core/useProductPicker";
-import { useUnknownItemLink } from "@/catalog-core/useUnknownItemQueries";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { ReviewQueueItem } from "@/lib/unknown-items-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { useUnknownItemLink } from "@/lib/useUnknownItemQueries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui";

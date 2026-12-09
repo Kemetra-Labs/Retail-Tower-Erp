@@ -8,14 +8,21 @@ export interface BulkCounts {
   dismissed: number;
   alreadyReconciled: number;
   notFound: number;
+  /** Ids that were sent but have no outcome in the answer: their state is not known. */
+  unanswered: number;
 }
 
-export function bulkCounts(outcomes: ReadonlyArray<BulkDismissOutcome>): BulkCounts {
+export function bulkCounts(
+  outcomes: ReadonlyArray<BulkDismissOutcome>,
+  sent: ReadonlyArray<string> = [],
+): BulkCounts {
+  const answered = new Set(outcomes.map((o) => o.id));
   const count = (o: BulkDismissOutcome["outcome"]) =>
     outcomes.filter((x) => x.outcome === o).length;
   return {
     dismissed: count("dismissed"),
     alreadyReconciled: count("already_reconciled"),
     notFound: count("not_found"),
+    unanswered: sent.filter((id) => !answered.has(id)).length,
   };
 }

@@ -3,7 +3,7 @@ import {
   useUnknownItemDismiss,
   useUnknownItemLink,
   useUnknownItemReopen,
-} from "@/catalog-core/useUnknownItemQueries";
+} from "@/lib/useUnknownItemQueries";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -28,6 +28,7 @@ vi.mock("@/lib/unknown-items-queries", async (orig) => ({
 const SCOPE = { tenantId: "t1", activeStoreId: null, role: "owner" };
 const TODAY = [...overviewKey("today-unknown", SCOPE)];
 const QUEUE = ["rf4a", "unknown-items", "t1", {}];
+const ITEM = ["rf4a", "unknown-item", "u1"];
 const OTHER = [...overviewKey("today-stock", SCOPE)];
 
 let qc: QueryClient;
@@ -38,7 +39,7 @@ const stale = (key: unknown[]) => qc.getQueryState(key)?.isInvalidated ?? false;
 
 beforeEach(() => {
   qc = new QueryClient();
-  for (const key of [TODAY, QUEUE, OTHER]) qc.setQueryData(key, { x: 1 });
+  for (const key of [TODAY, QUEUE, OTHER, ITEM]) qc.setQueryData(key, { x: 1 });
   dismissWrite.mockReset();
   linkWrite.mockReset();
   reopenWrite.mockReset();
@@ -52,6 +53,24 @@ describe("after a write", () => {
     const { result } = renderHook(() => useUnknownItemDismiss("t1"), { wrapper });
     await act(() => result.current.mutateAsync("u1"));
     expect([stale(QUEUE), stale(TODAY), stale(OTHER)]).toEqual([true, true, false]);
+  });
+  test("a dismiss shows the answered item at once, so an open inspector stops offering pending actions", async () => {
+    dismissWrite.mockResolvedValue({
+      status: 200,
+      data: { id: "u1", resolution_status: "dismissed" },
+    });
+    const { result } = renderHook(() => useUnknownItemDismiss("t1"), { wrapper });
+    await act(() => result.current.mutateAsync("u1"));
+    expect(qc.getQueryData(ITEM)).toEqual({
+      kind: "item",
+      item: { id: "u1", resolution_status: "dismissed" },
+    });
+  });
+  test("a 409 already_reconciled also reads the item again", async () => {
+    dismissWrite.mockResolvedValue(conflict);
+    const { result } = renderHook(() => useUnknownItemDismiss("t1"), { wrapper });
+    await act(() => result.current.mutateAsync("u1"));
+    expect(stale(ITEM)).toBe(true);
   });
   test("a 409 already_reconciled reads the queue and the Today count again (dismiss, link, reopen)", async () => {
     dismissWrite.mockResolvedValue(conflict);
@@ -78,5 +97,24 @@ describe("after a write", () => {
     const { result } = renderHook(() => useUnknownItemDismiss("t1"), { wrapper });
     await act(() => result.current.mutateAsync("u1"));
     expect([stale(QUEUE), stale(TODAY)]).toEqual([false, false]);
+  });
+});
+
+describe("keyed retries survive the screen closing", () => {
+  test("a reopen retried after a 503 reuses its key, even from a new screen", async () => {
+    reopenWrite
+      .mockResolvedValueOnce({ status: 503, error: { error: { code: "unavailable" } } })
+      .mockResolvedValueOnce({ status: 201, data: { id: "u9", resolution_status: "pending" } })
+      .mockResolvedValueOnce({ status: 201, data: { id: "u10", resolution_status: "pending" } });
+    const first = renderHook(() => useUnknownItemReopen("t1"), { wrapper });
+    await act(() => first.result.current.mutateAsync("u1"));
+    first.unmount();
+    const second = renderHook(() => useUnknownItemReopen("t1"), { wrapper });
+    await act(() => second.result.current.mutateAsync("u1"));
+    const keys = reopenWrite.mock.calls.map((c) => c[1]);
+    expect(keys[1]).toBe(keys[0]);
+    // The 201 settled it: the next reopen of the same item is a new attempt with a new key.
+    await act(() => second.result.current.mutateAsync("u1"));
+    expect(reopenWrite.mock.calls[2]?.[1]).not.toBe(keys[0]);
   });
 });

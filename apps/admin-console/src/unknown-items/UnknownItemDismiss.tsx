@@ -1,3 +1,7 @@
+import { Banner } from "@/components/Banner";
+import { ConfirmDelete } from "@/components/ConfirmDelete";
+import { useT } from "@/i18n";
+import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-queries";
 /**
  * SF-4a-3 — dismiss confirm (T008). Reuses the shared ConfirmDelete affordance
  * (inline confirm, not a reflexive modal) naming the item's identifier before
@@ -8,11 +12,7 @@
  * is the 007 8th category, a 404 is the uniform non-disclosing copy. Success is
  * surfaced by the parent (the list invalidates and the drawer closes).
  */
-import { useUnknownItemDismiss } from "@/catalog-core/useUnknownItemQueries";
-import { Banner } from "@/components/Banner";
-import { ConfirmDelete } from "@/components/ConfirmDelete";
-import { useT } from "@/i18n";
-import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-queries";
+import { useUnknownItemDismiss } from "@/lib/useUnknownItemQueries";
 
 export interface UnknownItemDismissProps {
   item: ReviewQueueItem;

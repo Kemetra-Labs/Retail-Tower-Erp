@@ -36,7 +36,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRef } from "react";
 import { keepsKey } from "./unknownItemIdempotency";
 
 export type UnknownItemListResult =
@@ -192,8 +191,14 @@ export type UnknownItemWriteResult<T> =
 function refreshAfter(
   qc: QueryClient,
   activeTenantId: string | null,
-  result: { ok: true } | { ok: false; render: UnknownItemErrorRender },
+  result:
+    | { ok: true; item?: ReviewQueueItem; value?: ReviewQueueItem }
+    | { ok: false; render: UnknownItemErrorRender },
 ): void {
+  // The answer carries the item as it is now: show it at once (an open inspector stops offering
+  // pending actions), then read everything again.
+  const now = result.ok ? (result.item ?? result.value) : undefined;
+  if (now?.id) qc.setQueryData(unknownItemsQueryKeys.item(now.id), { kind: "item", item: now });
   if (result.ok || result.render.kind === "already-reconciled") {
     invalidateAfterWrite(qc, activeTenantId);
   }
@@ -265,18 +270,31 @@ export function useUnknownItemLink(activeTenantId: string | null) {
 }
 
 /**
+ * Keyed attempts per query client, by slot (`reopen:<id>`, `bulk-dismiss`): kept outside the
+ * component, so a manual retry after an uncertain answer (5xx, 425) reuses the key even when the
+ * screen that started it was closed and opened again (RT-1742).
+ */
+const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
+
+/**
  * Hold one keyed attempt across manual retries: reuse the key for the same
  * fingerprint while the last outcome was unsettled, drop it on a final one.
  */
-function useKeyedAttempt() {
-  const attempt = useRef<KeyedAttempt | undefined>(undefined);
+function useKeyedAttempt(qc: QueryClient) {
+  let attempts = attemptsByClient.get(qc);
+  if (!attempts) {
+    attempts = new Map();
+    attemptsByClient.set(qc, attempts);
+  }
+  const held = attempts;
   return {
-    keyFor(fingerprint: string): string {
-      attempt.current = reuseOrNewKey(attempt.current, fingerprint);
-      return attempt.current.key;
+    keyFor(slot: string, fingerprint: string): string {
+      const next = reuseOrNewKey(held.get(slot), fingerprint);
+      held.set(slot, next);
+      return next.key;
     },
-    settle(render?: UnknownItemErrorRender): void {
-      if (!render || !keepsKey(render)) attempt.current = undefined;
+    settle(slot: string, render?: UnknownItemErrorRender): void {
+      if (!render || !keepsKey(render)) held.delete(slot);
     },
   };
 }
@@ -287,16 +305,17 @@ function useKeyedAttempt() {
  */
 export function useUnknownItemReopen(activeTenantId: string | null) {
   const qc = useQueryClient();
-  const attempt = useKeyedAttempt();
+  const attempt = useKeyedAttempt(qc);
   return useMutation({
     mutationFn: async (id: string): Promise<UnknownItemWriteResult<ReviewQueueItem>> => {
-      const res = await reopenUnknownItem(id, attempt.keyFor(`reopen:${id}`));
+      const slot = `reopen:${id}`;
+      const res = await reopenUnknownItem(id, attempt.keyFor(slot, slot));
       if (res.status >= 400) {
         const render = mapUnknownItemError({ ...res, op: "reopen" });
-        attempt.settle(render);
+        attempt.settle(slot, render);
         return { ok: false, render };
       }
-      attempt.settle();
+      attempt.settle(slot);
       return { ok: true, value: res.data as ReviewQueueItem };
     },
     onSuccess: (result) => refreshAfter(qc, activeTenantId, result),
@@ -309,19 +328,23 @@ export function useUnknownItemReopen(activeTenantId: string | null) {
  */
 export function useUnknownItemBulkDismiss(activeTenantId: string | null) {
   const qc = useQueryClient();
-  const attempt = useKeyedAttempt();
+  const attempt = useKeyedAttempt(qc);
+  const slot = `bulk-dismiss:${activeTenantId}`;
   return useMutation({
     mutationFn: async (ids: string[]): Promise<UnknownItemWriteResult<BulkDismissOutcome[]>> => {
       // One normalized body serves both the key fingerprint and the request, so
       // a retry of the same selection replays the exact body its key was minted for.
       const sorted = [...ids].sort((a, b) => a.localeCompare(b));
-      const res = await bulkDismissUnknownItems(sorted, attempt.keyFor(JSON.stringify(sorted)));
+      const res = await bulkDismissUnknownItems(
+        sorted,
+        attempt.keyFor(slot, JSON.stringify(sorted)),
+      );
       if (res.status >= 400) {
         const render = mapUnknownItemError({ ...res, op: "bulkDismiss" });
-        attempt.settle(render);
+        attempt.settle(slot, render);
         return { ok: false, render };
       }
-      attempt.settle();
+      attempt.settle(slot);
       const data = res.data as { outcomes?: BulkDismissOutcome[] } | undefined;
       return { ok: true, value: data?.outcomes ?? [] };
     },

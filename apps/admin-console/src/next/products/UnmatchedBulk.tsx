@@ -1,6 +1,6 @@
-import type { useUnknownItemBulkDismiss } from "@/catalog-core/useUnknownItemQueries";
 import { useT } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
+import type { useUnknownItemBulkDismiss } from "@/lib/useUnknownItemQueries";
 import { useState } from "react";
 import { ConfirmDialog } from "../ui";
 import type { ProductsCopy } from "./copy";
@@ -28,6 +28,7 @@ export function Outcomes({ c, counts }: Readonly<{ c: ProductsCopy; counts: Bulk
       ? t("unknownItems.bulk.result.alreadyReconciled", { count: counts.alreadyReconciled })
       : null,
     counts.notFound > 0 ? t("unknownItems.bulk.result.notFound", { count: counts.notFound }) : null,
+    counts.unanswered > 0 ? c.uUnanswered(counts.unanswered) : null,
   ].filter((x): x is string => x !== null);
   return (
     <output className="d-linebanner">
@@ -62,12 +63,13 @@ export function BulkBar({
     if (bulk.isPending || waiting) return;
     setFailure(null);
     try {
-      const res = await bulk.mutateAsync([...selection.ids]);
+      const sent = [...selection.ids];
+      const res = await bulk.mutateAsync(sent);
       if (!res.ok) {
         setFailure({ kind: "render", render: res.render });
         return;
       }
-      onCounts(bulkCounts(res.value));
+      onCounts(bulkCounts(res.value, sent));
       setOpen(false);
       selection.clear();
     } catch {

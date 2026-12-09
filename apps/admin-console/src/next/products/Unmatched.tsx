@@ -1,11 +1,11 @@
 import type { CatalogScope } from "@/catalog-core/useCatalog";
+import { useLocale, useT } from "@/i18n";
+import type { ReviewQueueItem } from "@/lib/unknown-items-queries";
 import {
   type UnknownItemPagesState,
   useUnknownItemBulkDismiss,
   useUnknownItemPages,
-} from "@/catalog-core/useUnknownItemQueries";
-import { useLocale, useT } from "@/i18n";
-import type { ReviewQueueItem } from "@/lib/unknown-items-queries";
+} from "@/lib/useUnknownItemQueries";
 import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { FilterChip, ScopeChip } from "../filters";

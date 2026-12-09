@@ -1,7 +1,6 @@
 import { canReadBooksCutover } from "@/books-cutover/booksCutoverLogic";
 import { canReadBrands } from "@/catalog-core/brandLogic";
 import { canReadCatalog } from "@/catalog-core/catalogLogic";
-import { canReadUnknownItems } from "@/catalog-core/unknownItemAccess";
 import { canImportCatalog } from "@/catalog-import/catalogImportLogic";
 import type { IconNameFor } from "@/components/icons/Icon";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
@@ -9,6 +8,7 @@ import { canReadDevices } from "@/devices/deviceLogic";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
+import { canReadUnknownItems } from "@/lib/unknownItemAccess";
 import { canReadOffers } from "@/offers/offerLogic";
 import { canReadPayers } from "@/payers/payerAccess";
 import { canUseProductReconciliation } from "@/product-reconciliation/productReconLogic";
