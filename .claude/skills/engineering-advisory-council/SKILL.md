@@ -1,6 +1,6 @@
 ---
 name: engineering-advisory-council
-description: Use when a software idea, strategy, design, architecture, plan, review, performance question, readiness check or long-term direction is non-trivial, contested, hard to reverse or high-impact, or when the user says COUNCIL or asks for an advisory board, expert panel, second opinion or trade-off analysis. Convenes a multidisciplinary advisory council that frames the real problem, selects only the experts that matter, investigates independently, weighs alternatives including no change and reuse, challenges conclusions adversarially, and returns an evidence-graded verdict with risks, dissent and one next action. Scales from a focused consultation to a deep investigation. Advisory and read-only; never edits code, creates work items, merges or deploys. Not for routine edits, single-fact lookups, checklists or work with a mandated procedure.
+description: Use when a software idea, strategy, design, architecture, plan, performance question, readiness check or long-term direction is non-trivial, contested, hard to reverse or high-impact and needs several expert lenses, or when the user says COUNCIL or asks for an advisory board, expert panel or multi-lens trade-off analysis of a decision. Convenes a multidisciplinary advisory council that frames the real problem, selects only the experts that matter, investigates independently, weighs alternatives including no change and reuse, challenges conclusions adversarially, and returns an evidence-graded verdict with risks, dissent and one next action. Scales from a focused consultation to a deep investigation. Advisory and read-only; never edits code, creates work items, merges or deploys. Not for code, diff or pull request review, a single-reviewer second opinion, routine edits, single-fact lookups, checklists or work with a mandated procedure.
 ---
 
 # Engineering Advisory Council (COUNCIL)
@@ -43,8 +43,9 @@ Start at the lowest depth that can answer the question. Escalate only on a state
 | Expert Council | Complex feature, architecture choice, workflow problem, cross-functional trade-off, readiness review on known facts | 2–4 independent specialists + 1 validator |
 | Deep Investigation | System audit, strategic decision, scaling problem, readiness that needs evidence gathered or reproduced | Up to about 6 specialists + 1 validator, with evidence gathering or reproduction |
 
-Escalate past Focused when the decision is hard to reverse, or has a large blast radius (money,
-data, security, users, many teams) and the facts are unclear, or the evidence or experts conflict.
+Escalate past Focused when the facts are unclear and the decision is hard to reverse or has a
+large blast radius (money, data, security, users, many teams), or when the evidence or experts
+conflict.
 A high-stakes or one-way-door question whose facts are clear stays Focused but gets Phase F
 validation and a stated rollback or exit plan. Escalate to Deep only when the
 answer depends on evidence that must be gathered or reproduced. The numbers are ceilings, not
@@ -126,14 +127,16 @@ again. If the platform cannot choose models or run agents, do the same work sequ
   the consultation. It names those as next actions for the project's existing workflow and owners.
 - Keep advice, verification, implementation and release authorization separate. A verdict is
   never approval to execute. If a request would bypass an approval, a boundary or a safety rule,
-  decline that part, say which rule it conflicts with, and give the compliant path.
+  decline that part, say which rule it conflicts with, and give the compliant path. If the owner
+  explicitly wants the council itself to execute, stop and ask how to hand the work to the
+  project's normal execution workflow instead of acting or silently refusing.
 - Do not create parallel backlogs, dispatch systems or replacement governance.
 
 ## Output contract
 
 Lead with the five header lines, then only the sections that carry information; omit the rest.
 A Focused answer is often the header plus alternatives and one or two findings. Caps: Focused
-about 250 words, Council about 900, Deep as needed but with a one-screen summary first. The caps
+about 250 words, Expert Council about 900, Deep as needed but with a one-screen summary first. The caps
 are guides: exceed one only to keep a material risk or dissent. Shorter is better when nothing is
 lost. Verdicts: GO WITH CONDITIONS when named conditions make it safe to proceed now; DEFER when
 the decision should wait for a gate or event; NEEDS EVIDENCE when a missing check decides it.
@@ -142,7 +145,7 @@ the decision should wait for a gate or event; NEEDS EVIDENCE when a missing chec
 VERDICT: <recommendation in one sentence> — <GO | GO WITH CONDITIONS | NO-GO | DEFER | NEEDS EVIDENCE>
 WHY: <the deciding reason in one sentence>
 CONFIDENCE: <high | medium | low> because <main evidence or gap>
-DEPTH: <Focused | Council | Deep> — <why>; participants: <roles; independent agents or perspective passes>
+DEPTH: <Focused | Expert Council | Deep> — <why>; participants: <roles; independent agents or perspective passes>
 NEXT ACTION: <exactly one safe next step, and who or which existing workflow owns it>
 
 Problem as framed: <real objective; what was challenged or reframed>

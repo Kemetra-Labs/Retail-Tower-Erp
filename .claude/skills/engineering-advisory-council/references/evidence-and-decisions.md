@@ -24,8 +24,9 @@ Rules:
   hypothesis.
 - Documentation states intent, not runtime behavior. Cite it as such.
 - Another agent's or an earlier report's statement is a lead, not evidence, until checked.
-- A recommendation resting only on Hypothesis, Estimate or Expert judgment is labeled
-  NEEDS EVIDENCE, and names the cheapest check that would settle it.
+- A material or one-way-door recommendation resting only on Hypothesis, Estimate or Expert
+  judgment is labeled NEEDS EVIDENCE, and names the cheapest check that would settle it. For a
+  small two-way-door decision, expert judgment is enough if it is labeled as such.
 
 ## Finding record
 
