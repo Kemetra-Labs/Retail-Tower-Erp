@@ -1,3 +1,15 @@
+import {
+  MAX_PICKER_QUERY_LENGTH,
+  isChooseKey,
+  nextOptionIndex,
+  pickerErrorKey,
+  validatePickerQuery,
+} from "@/catalog-core/productPickerLogic";
+import {
+  type PickerError,
+  type ProductPickerState,
+  useProductPicker,
+} from "@/catalog-core/useProductPicker";
 /**
  * RT-767 shared product picker (CAT-C1c): search the tenant's ACTIVE products
  * and choose one. It reads through `consoleListCatalogProducts` only, shows no
@@ -16,14 +28,6 @@ import { InlineError } from "@/components/InlineError";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  MAX_PICKER_QUERY_LENGTH,
-  isChooseKey,
-  nextOptionIndex,
-  pickerErrorKey,
-  validatePickerQuery,
-} from "./productPickerLogic";
-import { type PickerError, type ProductPickerState, useProductPicker } from "./useProductPicker";
 import "./catalog.css";
 
 export interface ProductPickerProps {

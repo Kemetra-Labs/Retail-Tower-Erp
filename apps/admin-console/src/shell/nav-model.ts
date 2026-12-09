@@ -8,6 +8,7 @@ import { canReadDevices } from "@/devices/deviceLogic";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
+import { canReadUnknownItems } from "@/lib/unknownItemAccess";
 import { canReadOffers } from "@/offers/offerLogic";
 import { canReadPayers } from "@/payers/payerAccess";
 import { canUseProductReconciliation } from "@/product-reconciliation/productReconLogic";
@@ -20,7 +21,6 @@ import { canOpenSettings } from "@/settings/settingsLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 import { showTrackingNav } from "@/tracking/trackingLogic";
-import { canReadUnknownItems } from "@/unknown-items/unknownItemAccess";
 import { canReadVouchers } from "@/vouchers/voucherLogic";
 
 /**

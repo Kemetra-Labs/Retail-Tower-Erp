@@ -6,6 +6,10 @@ import type {
   CreateProductFromUnknownItemRequest,
   ReviewQueueItem,
 } from "@/lib/unknown-items-queries";
+import {
+  type UnknownItemWriteResult,
+  useUnknownItemCreateProduct,
+} from "@/lib/useUnknownItemQueries";
 /**
  * RT-724 (RF-4b) — create a tenant product from a pending unknown item. An
  * inline form in the inspect drawer: product name + tax category, both
@@ -20,7 +24,6 @@ import type {
  */
 import { useState } from "react";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
-import { type UnknownItemWriteResult, useUnknownItemCreateProduct } from "./useUnknownItemQueries";
 
 export interface UnknownItemCreateProductProps {
   item: ReviewQueueItem;

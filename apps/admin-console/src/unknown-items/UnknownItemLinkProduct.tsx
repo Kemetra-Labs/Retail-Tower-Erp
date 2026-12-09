@@ -5,6 +5,7 @@ import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-queries";
+import { type UnknownItemWriteResult, useUnknownItemLink } from "@/lib/useUnknownItemQueries";
 /**
  * RT-767 — link a pending unknown item to an existing product. A step in the
  * inspect drawer: the shared product picker (active products only), then an
@@ -20,7 +21,6 @@ import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-que
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
-import { type UnknownItemWriteResult, useUnknownItemLink } from "./useUnknownItemQueries";
 
 export interface UnknownItemLinkProductProps {
   item: ReviewQueueItem;

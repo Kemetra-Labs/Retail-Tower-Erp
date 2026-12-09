@@ -15,6 +15,7 @@ import {
   type UnknownItemErrorRender,
   identifierTypeKey,
 } from "@/lib/unknown-items-queries";
+import { useUnknownItemBulkDismiss, useUnknownItemList } from "@/lib/useUnknownItemQueries";
 /**
  * SF-4a-1 — Unknown-items review queue (T006). The backend-scoped pending page
  * rendered as a table (tables-over-cards); no client-side authorization filter.
@@ -51,7 +52,6 @@ import { useMemo, useState } from "react";
 import { UnknownItemBarcodeGlyph } from "./UnknownItemBarcodeGlyph";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
 import { UnknownItemInspectDrawer } from "./UnknownItemInspectDrawer";
-import { useUnknownItemBulkDismiss, useUnknownItemList } from "./useUnknownItemQueries";
 import { useUnknownItemScope } from "./useUnknownItemScope";
 import "./unknown-items.css";
 
