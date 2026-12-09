@@ -135,6 +135,27 @@ export function previewProblems(
 }
 
 /**
+ * RT-1727: the proof of what was built. `vnextPreviewGate` (vite.config.ts) stubs
+ * `shell/NextArea` out of a preview-off build, so only a preview-on build emits a
+ * `assets/NextArea-<hash>.js` chunk.
+ */
+const NEXT_AREA_CHUNK = /^assets\/NextArea-[^/]+\.js$/;
+
+/** RT-1727: the built files (POSIX paths under `dist/`) must match the workflow's decision. */
+export function bundlePreviewProblems(
+  files: readonly string[],
+  expected: string | undefined,
+): string[] {
+  const hasVNext = files.some((f) => NEXT_AREA_CHUNK.test(f));
+  if (expected === "on") {
+    return hasVNext ? [] : ["the bundle has no NextArea chunk, so it is not a preview build"];
+  }
+  return hasVNext
+    ? ["the bundle has a NextArea chunk, so VNext was built into a normal release"]
+    : [];
+}
+
+/**
  * The `VITE_*` values `vite build` (mode production) inlines: root `.env`,
  * `.env.local`, `.env.production` and `.env.production.local` plus
  * `process.env`. Checking `process.env` alone would miss a committed env file.
@@ -160,10 +181,12 @@ async function main(): Promise<void> {
   if (!existsSync(distDir)) fail(["dist/ not found; run `pnpm build` first"]);
 
   const buildEnv = releaseBuildEnv(repoRoot);
+  const files = listFiles(distDir);
   const problems = [
+    ...bundlePreviewProblems(files, process.env.RELEASE_VNEXT_PREVIEW),
     ...sameOriginProblems(buildEnv),
     ...previewProblems(buildEnv, process.env.RELEASE_VNEXT_PREVIEW),
-    ...checkDistLayout(listFiles(distDir)),
+    ...checkDistLayout(files),
   ];
   if (problems.length > 0) fail(problems);
 

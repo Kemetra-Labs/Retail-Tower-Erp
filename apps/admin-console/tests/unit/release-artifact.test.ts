@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Release tooling runs in Node (it imports Vite's loadEnv, whose esbuild
 // dependency refuses to load under jsdom).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import {
   SHORT_SHA_LENGTH,
   artifactName,
   buildVersionInfo,
+  bundlePreviewProblems,
   checkDistLayout,
   previewProblems,
   releaseBuildEnv,
@@ -191,5 +192,26 @@ describe("previewProblems (RT-1727)", () => {
     expect(previewProblems({}, "on")).toHaveLength(1);
     expect(previewProblems({ VITE_VNEXT_PREVIEW: "yes" }, "on")).toHaveLength(1);
     expect(previewProblems({}, "maybe")).toHaveLength(1);
+  });
+});
+
+describe("bundlePreviewProblems (RT-1727)", () => {
+  const normal = ["index.html", "assets/index-AbC123.js"];
+  const preview = [...normal, "assets/NextArea-Xy9_8z.js"];
+
+  it("accepts a normal bundle without the NextArea chunk and a preview bundle with it", () => {
+    expect(bundlePreviewProblems(normal, undefined)).toEqual([]);
+    expect(bundlePreviewProblems(normal, "off")).toEqual([]);
+    expect(bundlePreviewProblems(preview, "on")).toEqual([]);
+  });
+
+  it("refuses a bundle that does not match the decision", () => {
+    expect(bundlePreviewProblems(preview, "off")).toHaveLength(1);
+    expect(bundlePreviewProblems(normal, "on")).toHaveLength(1);
+  });
+
+  it("relies on the gate that stubs shell/NextArea out of a preview-off build", () => {
+    const config = readFileSync(join(__dirname, "../../vite.config.ts"), "utf8");
+    expect(config).toContain("shell[\\\\/]NextArea");
   });
 });
