@@ -24,9 +24,10 @@
 // the refusal prints the one exact-SHA proof that exists (the main-pinned workflow_dispatch of RT-1471
 // Phase 1) as a hint. It never runs it.
 //
-// This is the POS-side sibling of compat-gate.cjs (Backend-Core, RT-871), whose newest-run and
-// head_sha rules it follows. It is separate on purpose: that guard also judges Backend-Core's
-// contracts-compat files and must not change here. Reads files only; makes no network call.
+// The Backend-Core release guard, compat-gate.cjs (RT-871), requires this module and hands its
+// required checks (bound to backend-core.yml) to judgeChecks; it keeps only MR-3 and the
+// contracts-compat files to itself. The lab deploys (deploy-lab.yml, deploy-system-lab.yml) run this
+// CLI on the Backend-Core release SHA. Reads files only; makes no network call.
 //
 // CLI:
 //   node .github/release/ci-check-gate.cjs --checks FILE --runs FILE --jobs FILE --required JSON --sha SHA --repo OWNER/NAME
