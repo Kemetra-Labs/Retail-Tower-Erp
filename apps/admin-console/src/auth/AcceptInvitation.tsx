@@ -21,13 +21,17 @@ import { useAcceptInvitation } from "@/operators/useMembers";
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AuthHead, AuthLayout } from "./AuthLayout";
 import { PasswordInput } from "./PasswordInput";
+import { useUrlToken } from "./useUrlToken";
+
+const TOKEN_KEYS = ["token"] as const;
+const readToken = (params: URLSearchParams): string => params.get("token") ?? "";
 
 export function AcceptInvitation(): React.JSX.Element {
-  const [params] = useSearchParams();
-  const token = params.get("token") ?? "";
+  // The token is kept in state and removed from the address bar (history).
+  const token = useUrlToken(readToken, TOKEN_KEYS);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const accept = useAcceptInvitation();

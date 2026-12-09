@@ -203,7 +203,13 @@ function checkCompare(cmp, sha, label = "release") {
   return problems;
 }
 
-/** The most recent github-actions run of each required check must be a success. */
+/**
+ * The most recent github-actions run of each required check must be a success. A name and an app
+ * slug are not provenance: any workflow run holding `checks: write` can create such a check run.
+ * The provenance (an Actions job of a backend-core.yml run on main for this SHA) is judged by the
+ * deploy workflows with the repository's release CI gate (ci-check-gate.cjs, which a product script
+ * may not require across the boundary); its refusals reach this verifier as collect-error.txt lines.
+ */
 function checkCiRuns(runs, required = REQUIRED_CHECKS) {
   if (!Array.isArray(runs)) return ["CI check-run evidence missing or not a list"];
   return required.flatMap((name) => {

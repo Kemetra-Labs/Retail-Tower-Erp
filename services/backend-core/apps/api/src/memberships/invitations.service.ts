@@ -182,7 +182,11 @@ export class InvitationsService {
       // no change), then audited in its own transaction and thrown.
       await hierarchy.lockActorMembership(client, ctx);
       const actor = await hierarchy.actorFor(client, ctx);
-      const reason = invitationRefusal(actor, { roleCode: dto.role_code, storeAccessKind: dto.store_access_kind });
+      const reason = invitationRefusal(actor, {
+        roleCode: dto.role_code,
+        storeAccessKind: dto.store_access_kind,
+        storeIds,
+      });
       if (reason) {
         const refusal = new MembershipChangeRefusedError({
           operation: "invitation.create",
@@ -616,7 +620,10 @@ export class InvitationsService {
     await hierarchy.lockActorMembership(client, inviterCtx);
     const inviter = await hierarchy.actorFor(client, inviterCtx);
     const roleCode = await getRoleCode(client, invitation.roleId, invitation.tenantId);
-    const grant = { roleCode, storeAccessKind: invitation.storeAccessKind };
+    const invitedStoreIds: readonly string[] = Array.isArray(invitation.invitedStoreIds)
+      ? invitation.invitedStoreIds
+      : [];
+    const grant = { roleCode, storeAccessKind: invitation.storeAccessKind, storeIds: invitedStoreIds };
     const reason = invitationRefusal(inviter, grant);
     if (!reason) return null;
     return new MembershipChangeRefusedError({

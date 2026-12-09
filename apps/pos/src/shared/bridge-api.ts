@@ -124,8 +124,6 @@ export type {
   CashierSignInRequest,
   ConfirmTakeoverRequest,
   ConfirmTakeoverResponse,
-  EmitAuditEventRequest,
-  EmitAuditEventResponse,
   ForceCloseShiftRequest,
   ForceCloseShiftResponse,
   ListBranchRosterResponse,

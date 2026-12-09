@@ -33,7 +33,7 @@ import type { PoolClient } from "pg";
 
 import { createApiLogger } from "../common/api-logger";
 import { MembershipRepository } from "../context/membership.repository";
-import type { ResolvedContext } from "../context/types";
+import type { ResolvedContext, StoreAccess } from "../context/types";
 
 export const OWNER_ROLE_CODE = "owner";
 const TENANT_ADMIN_ROLE_CODE = "tenant_admin";
@@ -53,6 +53,7 @@ export type MembershipRefusalReason =
   | "owner_managed_by_owner_only"
   | "self_change"
   | "owner_requires_all_stores"
+  | "store_access_beyond_actor"
   | "last_owner";
 
 export type MembershipOperation =
@@ -66,6 +67,7 @@ const REFUSAL_MESSAGES: Readonly<Record<MembershipRefusalReason, string>> = {
   owner_managed_by_owner_only: "Only an owner can grant, change or revoke the owner role.",
   self_change: "You cannot change your own role or store access.",
   owner_requires_all_stores: "An owner membership must have access to all stores.",
+  store_access_beyond_actor: "You can only grant access to stores you have access to.",
   last_owner: "A tenant must keep at least one active owner.",
 };
 
@@ -75,6 +77,12 @@ export interface MembershipActor {
   /** The actor's active role code in the tenant; null when it has none. */
   readonly roleCode: string | null;
   readonly isPlatformAdmin: boolean;
+  /**
+   * The actor's own store authority, as `actorFor` reads it in the caller's
+   * transaction. The store-scope rule applies only when this is `'specific'`;
+   * `actorFor` always sets it for an actor with an active membership.
+   */
+  readonly storeAccess?: StoreAccess;
 }
 
 export interface MembershipTarget {
@@ -86,6 +94,23 @@ export interface MembershipTarget {
 export interface MembershipGrant {
   readonly roleCode: string;
   readonly storeAccessKind: string;
+  /** The stores a `'specific'` grant would hold. Read only by the store-scope rule. */
+  readonly storeIds?: readonly string[];
+}
+
+/**
+ * Store scope (owner decision 2026-12-09): an actor whose own membership is
+ * limited to specific stores never leaves behind a grant wider than its own:
+ * not `'all'`, and no store outside its set. Without this a store-scoped
+ * tenant_admin could invite a second account, or change a peer, to all-store
+ * access. Owners (always `'all'`, D5a), all-store actors and platform admins
+ * are not limited. A `'specific'` grant with unknown stores is refused.
+ */
+function storeScopeRefusal(actor: MembershipActor, grant: MembershipGrant): MembershipRefusalReason | null {
+  if (actor.isPlatformAdmin || actor.storeAccess?.kind !== "specific") return null;
+  if (grant.storeAccessKind !== "specific" || grant.storeIds === undefined) return "store_access_beyond_actor";
+  const held = new Set(actor.storeAccess.storeIds);
+  return grant.storeIds.every((id) => held.has(id)) ? null : "store_access_beyond_actor";
 }
 
 /** D2: may this actor manage memberships at all, and owner memberships in particular? */
@@ -112,6 +137,8 @@ export function membershipUpdateRefusal(
   if (byActor) return byActor;
   if (isSelf(actor, target)) return "self_change";
   if (next.roleCode === OWNER_ROLE_CODE && next.storeAccessKind !== "all") return "owner_requires_all_stores";
+  const byScope = storeScopeRefusal(actor, next);
+  if (byScope) return byScope;
   const demotesOwner = target.roleCode === OWNER_ROLE_CODE && next.roleCode !== OWNER_ROLE_CODE;
   if (demotesOwner && activeOwnerCount <= 1) return "last_owner";
   return null;
@@ -135,7 +162,7 @@ export function invitationRefusal(actor: MembershipActor, grant: MembershipGrant
   const byActor = actorRefusal(actor, grant.roleCode === OWNER_ROLE_CODE);
   if (byActor) return byActor;
   if (grant.roleCode === OWNER_ROLE_CODE && grant.storeAccessKind !== "all") return "owner_requires_all_stores";
-  return null;
+  return storeScopeRefusal(actor, grant);
 }
 
 /** One refusal's audit payload: identifiers and categories only, never an email (Constitution §XIV). */
@@ -196,7 +223,36 @@ export class MembershipHierarchy {
       ctx.userId && ctx.tenantId
         ? await this.contextMemberships.findRoleCodeForUserInTenant(ctx.userId, ctx.tenantId, client)
         : null;
-    return { userId: ctx.userId, roleCode, isPlatformAdmin: ctx.isPlatformAdmin };
+    const storeAccess = await this.actorStoreAccess(client, ctx);
+    // Fail closed: a role with no readable store access (the membership was
+    // revoked between the two reads) is treated as no role, so the actor is
+    // refused instead of escaping the store-scope rule.
+    const actorRole = storeAccess || ctx.isPlatformAdmin ? roleCode : null;
+    return {
+      userId: ctx.userId,
+      roleCode: actorRole,
+      isPlatformAdmin: ctx.isPlatformAdmin,
+      ...(storeAccess ? { storeAccess } : {}),
+    };
+  }
+
+  /**
+   * The actor's own store authority, read from its membership in the caller's
+   * transaction (not from the request context: at accept time the actor is
+   * the inviter, who has no request). Undefined when it has no active
+   * membership; the role check has already refused such an actor.
+   */
+  private async actorStoreAccess(client: PoolClient, ctx: ResolvedContext): Promise<StoreAccess | undefined> {
+    if (!ctx.userId || !ctx.tenantId) return undefined;
+    const membership = await this.contextMemberships.findActiveMembership(ctx.userId, ctx.tenantId, client);
+    if (!membership) return undefined;
+    if (membership.storeAccessKind === "all") return { kind: "all" };
+    return { kind: "specific", storeIds: await this.grantedStoreIds(client, membership.membershipId, ctx.tenantId) };
+  }
+
+  /** The stores a `'specific'` membership holds today (the store-scope rule's view of an unchanged grant). */
+  async grantedStoreIds(client: PoolClient, membershipId: string, tenantId: string): Promise<readonly string[]> {
+    return this.contextMemberships.listGrantedStoreIds(membershipId, tenantId, client);
   }
 
   /**

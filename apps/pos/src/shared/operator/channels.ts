@@ -11,9 +11,10 @@ export const OPERATOR_IPC_CHANNELS = {
   SIGN_OUT: 'operator:sign-out',
   GET_CURRENT_SESSION: 'operator:get-current-session',
   REPORT_ACTIVITY: 'operator:_report-activity',
-  EMIT_AUDIT_EVENT: 'operator:emit-audit-event',
-  /** T051 — debug bridge smoke; never reachable in production builds. */
-  EMIT_AUDIT_EVENT_SMOKE: 'operator:_emit-audit-event-smoke',
+  // No audit-write channel: the renderer cannot emit audit events. The former
+  // `operator:emit-audit-event` and `operator:_emit-audit-event-smoke` were
+  // removed because a renderer could forge rows (any approving supervisor) or
+  // pre-plant an event_id that silently suppressed a genuine main-side audit.
   /** T070b — list cashiers on the terminal's paired branch. */
   LIST_BRANCH_ROSTER: 'operator:list-branch-roster',
   /** T070 — confirm a pending takeover via capability token. */

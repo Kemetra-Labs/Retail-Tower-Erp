@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { isShippedApp } from '../shipped-app.js';
+import { isShippedApp, resolveIsDev } from '../shipped-app.js';
 
 /**
  * RT-165 — the trusted "shipped app" identity for security-sensitive runtime
@@ -35,4 +35,34 @@ describe('isShippedApp', () => {
     expect(isShippedApp({ isPackaged: false, appPath: 'C:\\asar-lab\\POS' })).toBe(false);
     expect(isShippedApp({ isPackaged: false, appPath: 'C:\\lab\\app.asar.unpacked' })).toBe(false);
   });
+});
+
+/**
+ * A shipped till must never run in dev mode: `NODE_ENV` is an ordinary
+ * (User-scope) environment variable, so `NODE_ENV=development` on a till would
+ * otherwise load the Vite dev origin, apply the dev CSP, open DevTools and make
+ * the IPC sender guard trust `http://localhost:5173`.
+ */
+describe('resolveIsDev', () => {
+  it('is false for a shipped app even when NODE_ENV=development', () => {
+    expect(resolveIsDev(true, 'development')).toBe(false);
+  });
+
+  it('is true for an unshipped build with NODE_ENV=development', () => {
+    expect(resolveIsDev(false, 'development')).toBe(true);
+  });
+
+  it.each([undefined, '', 'production', 'test', 'Development'])(
+    'is false for an unshipped build with NODE_ENV=%j',
+    (nodeEnv) => {
+      expect(resolveIsDev(false, nodeEnv)).toBe(false);
+    },
+  );
+
+  it.each([undefined, 'production', 'test'])(
+    'is false for a shipped app with NODE_ENV=%j',
+    (nodeEnv) => {
+      expect(resolveIsDev(true, nodeEnv)).toBe(false);
+    },
+  );
 });

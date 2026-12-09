@@ -12,7 +12,11 @@
 #             `success`, the release commit's contracts-compat fleet baseline must be fresh, and
 #             replay NOT_PROVEN is recorded, not blocking, until every supported snapshot has a
 #             recorded fixture. Red or missing refuses. Each run must also report the release SHA
-#             as its head_sha (RT-1471 Phase 2). The guard is read-only and dispatches nothing: a
+#             as its head_sha (RT-1471 Phase 2), and must be the check run of an Actions job of a
+#             backend-core.yml run on main for that SHA (push, schedule or workflow_dispatch): a check
+#             run with the right name and app slug from any other workflow run, branch, event or the
+#             Checks API refuses (the provenance rules of .github/release/ci-check-gate.cjs, which
+#             compat-gate.cjs reuses). The guard is read-only and dispatches nothing: a
 #             refusal for a missing or running check names the one exact-SHA proof, the main-pinned
 #             workflow_dispatch of backend-core.yml (RT-1471 Phase 1); an older SHA is proven by a
 #             nightly or manual full run, or not at all. It runs in dry-runs too, so a dry-run
@@ -40,7 +44,8 @@
 #             dispatched ref; from anything but a backend-core/v* tag it must never start.
 #
 # Every job is environment-free and secret-free except publish and env-probe. The token is
-# read-only (workflow `permissions: {}`; contents: read per job, plus checks: read for guard).
+# read-only (workflow `permissions: {}`; contents: read per job, plus checks: read and actions: read
+# for guard and the publish re-check: check runs, workflow runs and their jobs).
 # Only publish, admitted by the environment, gets contents/packages/attestations write and
 # id-token: these scopes are repo-wide (a monorepo token is never confined to
 # services/backend-core); the boundary is the tag-only environment and this job's steps.
@@ -119,6 +124,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      actions: read # the workflow-run and job lists that prove where each check came from
     outputs:
       verdict: ${{ steps.gate.outputs.verdict }}
       evidence: ${{ steps.gate.outputs.evidence }}
@@ -138,16 +144,29 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Read the check runs of the release SHA
+      # Not printed here: check-run names are written by whoever created the check run. The guard
+      # prints its judgement of each required check, as clean single lines.
+      - name: Read the check runs and workflow runs of the release SHA
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ needs.resolve.outputs.sha }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-            --jq '.check_runs[] | {name, conclusion, slug: .app.slug, started_at, head_sha}' | jq -s . > "$RUNNER_TEMP/check-runs.json"
-          jq -r '.[] | "\(.name): \(.conclusion) (\(.slug))"' "$RUNNER_TEMP/check-runs.json"
+          # filter=all: the default (latest) can hide a queued re-run attempt behind an older completed one.
+          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100&filter=all" \
+            --jq '.check_runs[] | {id, name, status, conclusion, slug: .app.slug, started_at, head_sha, details_url}' | jq -s . > "$RUNNER_TEMP/check-runs.json"
+          gh api --paginate "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+            --jq '.workflow_runs[] | {id, path, event, head_branch, head_sha, repository: .repository.full_name, head_repository: .head_repository.full_name}' | jq -s . > "$RUNNER_TEMP/workflow-runs.json"
+          # The Actions jobs of every backend-core.yml run (compat-gate.cjs BC_WORKFLOW): a check run counts only if it is one of these jobs.
+          RUN_IDS="$(jq -r '.[] | select(.path == ".github/workflows/backend-core.yml") | .id' "$RUNNER_TEMP/workflow-runs.json" | tr -d '\r')"
+          : > "$RUNNER_TEMP/jobs.stream"
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100&filter=all" \
+              --jq '.jobs[] | {id, run_id, name, status, conclusion, head_sha, check_run_url}' >> "$RUNNER_TEMP/jobs.stream"
+          done <<<"$RUN_IDS"
+          jq -s . "$RUNNER_TEMP/jobs.stream" > "$RUNNER_TEMP/jobs.json"
 
       - name: Compat guard
         id: gate
@@ -155,13 +174,16 @@ jobs:
           # Root graph jobs that run on every push to main (backend-core.yml), plus the compat
           # job (MR-3). bc/oasdiff and bc/schemathesis also run on a push to main today, but
           # they gate at merge time through `required`, so this guard does not list them.
+          # compat-gate.cjs binds each name to a backend-core.yml run on main (BC_WORKFLOW).
           REQUIRED_CHECKS: '["bc/fast","bc/db-integration","bc/db-package","bc/contracts-compat"]'
           SHA: ${{ needs.resolve.outputs.sha }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/compat-gate.txt"
           status=0
-          node .github/release/compat-gate.cjs --checks "$RUNNER_TEMP/check-runs.json" --required "$REQUIRED_CHECKS" --sha "$SHA" \
+          node .github/release/compat-gate.cjs --checks "$RUNNER_TEMP/check-runs.json" --runs "$RUNNER_TEMP/workflow-runs.json" \
+            --jobs "$RUNNER_TEMP/jobs.json" --required "$REQUIRED_CHECKS" --sha "$SHA" --repo "$REPO" \
             --source services/backend-core --lib services/backend-core/contracts-compat/lib > "$out" || status=$?
           cat "$out"
           {
@@ -338,6 +360,7 @@ jobs:
       id-token: write # attestation signing (Sigstore)
       attestations: write
       checks: read # compat guard re-check
+      actions: read # compat guard re-check: the workflow runs and jobs behind each check run
     env:
       SHA: ${{ needs.resolve.outputs.sha }}
       TAG: ${{ needs.resolve.outputs.tag }}
@@ -392,17 +415,31 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # Environment approval can wait: the fleet freshness the guard judged is judged again
-      # before anything irreversible.
+      # Environment approval can wait: the checks and the fleet freshness the guard judged are
+      # judged again before anything irreversible. The gate runs in an empty environment: the
+      # job's token and OIDC request variables never reach it (it reads files only).
       - name: Re-check the compat guard before publishing
         env:
           GH_TOKEN: ${{ github.token }}
           REQUIRED_CHECKS: '["bc/fast","bc/db-integration","bc/db-package","bc/contracts-compat"]'
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-            --jq '.check_runs[] | {name, conclusion, slug: .app.slug, started_at, head_sha}' | jq -s . > "$RUNNER_TEMP/check-runs.json"
-          env -u GH_TOKEN node .github/release/compat-gate.cjs --checks "$RUNNER_TEMP/check-runs.json" --required "$REQUIRED_CHECKS" --sha "$SHA" \
+          # filter=all: the default (latest) can hide a queued re-run attempt behind an older completed one.
+          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100&filter=all" \
+            --jq '.check_runs[] | {id, name, status, conclusion, slug: .app.slug, started_at, head_sha, details_url}' | jq -s . > "$RUNNER_TEMP/check-runs.json"
+          gh api --paginate "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+            --jq '.workflow_runs[] | {id, path, event, head_branch, head_sha, repository: .repository.full_name, head_repository: .head_repository.full_name}' | jq -s . > "$RUNNER_TEMP/workflow-runs.json"
+          # The Actions jobs of every backend-core.yml run (compat-gate.cjs BC_WORKFLOW): a check run counts only if it is one of these jobs.
+          RUN_IDS="$(jq -r '.[] | select(.path == ".github/workflows/backend-core.yml") | .id' "$RUNNER_TEMP/workflow-runs.json" | tr -d '\r')"
+          : > "$RUNNER_TEMP/jobs.stream"
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100&filter=all" \
+              --jq '.jobs[] | {id, run_id, name, status, conclusion, head_sha, check_run_url}' >> "$RUNNER_TEMP/jobs.stream"
+          done <<<"$RUN_IDS"
+          jq -s . "$RUNNER_TEMP/jobs.stream" > "$RUNNER_TEMP/jobs.json"
+          env -i PATH="$PATH" node .github/release/compat-gate.cjs --checks "$RUNNER_TEMP/check-runs.json" --runs "$RUNNER_TEMP/workflow-runs.json" \
+            --jobs "$RUNNER_TEMP/jobs.json" --required "$REQUIRED_CHECKS" --sha "$SHA" --repo "$REPO" \
             --source services/backend-core --lib services/backend-core/contracts-compat/lib
 
       - name: Download the images

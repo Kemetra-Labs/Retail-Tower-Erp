@@ -12,9 +12,14 @@
 //     verification that exists (the main-pinned workflow_dispatch of RT-1471 Phase 1) as the way
 //     to prove the SHA before re-running the release; it never runs it.
 //   - The release SHA's own compat check run must be green, together with the other required
-//     checks. The product reads them in release-images.yml with jq; here the same rule
-//     (latest github-actions run per name must be `success`) is judged in judgeChecks so the
-//     spec can cover it. Missing, failed, cancelled, skipped, timed out: all refuse.
+//     checks. Missing, failed, cancelled, skipped, timed out, pending: all refuse.
+//   - Provenance (the same binding the POS, Admin Console and Connector releases use): a check
+//     run counts only when it is the one GitHub made for an Actions job of a backend-core.yml
+//     run on main for this exact SHA (push, schedule or workflow_dispatch, this repository, not a
+//     fork). A check run that merely has the right name and the github-actions app slug, which
+//     any workflow run holding `checks: write` can create, never counts. That judgement is not
+//     re-implemented here: judgeChecks hands every required name, bound to BC_WORKFLOW, to
+//     ci-check-gate.cjs (same directory), and keeps only the MR-3 rule on top.
 //   - The fleet baseline in the release commit's contracts-compat/pos-supported.yaml must be
 //     fresh NOW (FAIL_STALE_FLEET), and not dated in the future.
 //   - Until every supported snapshot has a `recorded` replay fixture, envelope/replay is
@@ -29,13 +34,16 @@
 //     the matrix references snapshots by commits of this repository (re-keyed through
 //     tools/history/crosswalk/ after the RT-715 cutover).
 //
-// Reads only files and a check-run list; makes no network call and fails closed: anything it
-// cannot read or parse is a refusal. Parsing is never re-implemented: contracts-compat's own
-// parseYamlSubset + validateStructure + snapshotId + PROVENANCE run in a child node process.
+// Reads only files (check runs, workflow runs, jobs, the release commit's compat files); makes no
+// network call and fails closed: anything it cannot read or parse is a refusal. Parsing is never
+// re-implemented: contracts-compat's own parseYamlSubset + validateStructure + snapshotId +
+// PROVENANCE run in a child node process.
 //
 // CLI:
-//   node .github/release/compat-gate.cjs --checks FILE --required JSON --source DIR --lib DIR --sha SHA [--now ISO]
-// --checks: JSON array of {name, conclusion, slug, started_at, head_sha} for the release SHA.
+//   node .github/release/compat-gate.cjs --checks FILE --runs FILE --jobs FILE --required JSON --sha SHA --repo OWNER/NAME
+//     --source DIR --lib DIR [--now ISO]
+// --checks, --runs, --jobs: the evidence files ci-check-gate.cjs reads (see its header), for the release SHA.
+// --required: JSON array of check names; each must be a job of BC_WORKFLOW.
 // --sha: the 40-character release SHA; every required run must report it as head_sha.
 // Prints the decision; exit 0 = pass, 1 = refused, 2 = usage error.
 "use strict";
@@ -45,19 +53,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
+const ciGate = require("./ci-check-gate.cjs");
+
 const COMPAT_CHECK = "bc/contracts-compat";
-const TRUSTED_SLUG = "github-actions";
+// The root workflow whose jobs are the required Backend-Core checks (tools/project-graph/graph.yaml).
+const BC_WORKFLOW = ".github/workflows/backend-core.yml";
 const MAX_CLOCK_SKEW_DAYS = 1 / 24;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const MATRIX = path.join("contracts-compat", "pos-supported.yaml");
 const REPLAY = path.join("contracts-compat", "replay");
 const MAX_FILE_BYTES = 1024 * 1024;
+// The GitHub API evidence (filter=all check runs, every job of every run) can outgrow the compat-file cap.
+const MAX_EVIDENCE_BYTES = 8 * 1024 * 1024;
 
 /** A regular file under the size cap, never through a symlink; null otherwise. */
-function readRegular(file) {
+function readRegular(file, maxBytes = MAX_FILE_BYTES) {
   try {
     const st = fs.lstatSync(file);
-    return st.isFile() && st.size <= MAX_FILE_BYTES ? fs.readFileSync(file, "utf8") : null;
+    return st.isFile() && st.size <= maxBytes ? fs.readFileSync(file, "utf8") : null;
   } catch {
     return null;
   }
@@ -72,43 +85,19 @@ function isRealDir(dir) {
 }
 
 /**
- * The latest run per required name, from the trusted app only, must be `success`, and must belong
- * to the release SHA: a run that reports another head_sha (or none) is a refusal, never a pass and
- * never silently ignored.
+ * The required check runs of the release SHA. MR-3 is judged here; everything else (exact SHA,
+ * provenance from a backend-core.yml run on main, the Actions job behind each check run, newest run
+ * decides, completed success) is ci-check-gate.cjs's judgeChecks, with every name bound to BC_WORKFLOW.
  * @returns {{ problems: string[], notes: string[], needsProof: boolean }} needsProof: some required
- *   check is missing or still running, so a full exact-SHA run could settle it (a red one could not).
+ *   check is missing or still running and nothing else blocks, so a full exact-SHA run could settle it.
  */
-function judgeChecks(runs, required, sha) {
-  const problems = [];
-  const notes = [];
-  let sawMissing = false; // a required check is missing or still running
-  let blocked = false; // something a dispatch cannot clear: a red check or a foreign head SHA
-  if (typeof sha !== "string" || !SHA_RE.test(sha)) problems.push("release SHA is not a 40-character lowercase hex SHA");
-  if (!Array.isArray(runs)) return { problems: [...problems, "check runs for the release SHA are unreadable"], notes, needsProof: false };
-  if (!Array.isArray(required) || required.length === 0) return { problems: [...problems, "no required checks configured"], notes, needsProof: false };
-  if (!required.includes(COMPAT_CHECK)) problems.push(`required checks do not include ${COMPAT_CHECK} (MR-3)`);
-  const valid = runs.filter((r) => r && typeof r === "object");
-  for (const name of required) {
-    const trusted = valid.filter((r) => r.name === name && r.slug === TRUSTED_SLUG);
-    const foreign = trusted.filter((r) => r.head_sha !== sha);
-    for (const r of foreign) {
-      problems.push(`check '${name}' reports head SHA '${r.head_sha ?? "none"}', not the release SHA ${sha}`);
-      blocked = true;
-    }
-    // The newest run decides. A run with no started_at is the newest (a queued re-run), and every run
-    // that ties for the newest time must be green: the answer never depends on the API's array order.
-    const own = trusted.filter((r) => r.head_sha === sha);
-    const when = (r) => (typeof r.started_at === "string" && r.started_at !== "" ? r.started_at : "\uffff");
-    const newest = own.reduce((max, r) => (when(r) > max ? when(r) : max), "");
-    const deciding = own.filter((r) => when(r) === newest);
-    const bad = deciding.find((r) => r.conclusion !== "success");
-    const result = own.length === 0 ? "missing" : bad ? (bad.conclusion ?? "pending") : "success";
-    notes.push(`check '${name}': ${result}`);
-    if (result !== "success") problems.push(`required check '${name}' is '${result}' on the release SHA`);
-    if (result === "missing" || result === "pending") sawMissing = true;
-    else if (result !== "success") blocked = true;
+function judgeChecks({ checks, runs, jobs, required, sha, repo }) {
+  if (!Array.isArray(required) || required.length === 0 || !required.every((n) => typeof n === "string" && n !== "")) {
+    return { problems: ["no required checks configured"], notes: [], needsProof: false };
   }
-  return { problems, notes, needsProof: sawMissing && !blocked };
+  const own = required.includes(COMPAT_CHECK) ? [] : [`required checks do not include ${COMPAT_CHECK} (MR-3)`];
+  const result = ciGate.judgeChecks({ checks, runs, jobs, required: required.map((name) => ({ name, workflow: BC_WORKFLOW })), sha, repo });
+  return { problems: [...own, ...result.problems], notes: result.notes, needsProof: result.needsProof && own.length === 0 };
 }
 
 /** replay/<dir>/*.yaml texts by directory name; a dir maps to null when anything in it is unreadable. */
@@ -231,12 +220,12 @@ function evaluateCompat(sourceDir, libDir, now = new Date()) {
 }
 
 /** Both halves: the check runs and the release commit's compat files. */
-function evaluateGuard({ runs, sha, required, sourceDir, libDir, now = new Date() }) {
-  const checks = judgeChecks(runs, required, sha);
+function evaluateGuard({ checks, runs, jobs, sha, repo, required, sourceDir, libDir, now = new Date() }) {
+  const judged = judgeChecks({ checks, runs, jobs, required, sha, repo });
   const compat = evaluateCompat(sourceDir, libDir, now);
-  const problems = [...checks.problems, ...compat.problems];
-  const notes = [...checks.notes, ...compat.notes];
-  if (checks.needsProof && SHA_RE.test(sha)) notes.push(proofHint(sha));
+  const problems = [...judged.problems, ...compat.problems];
+  const notes = [...judged.notes, ...compat.notes];
+  if (judged.needsProof && SHA_RE.test(sha)) notes.push(proofHint(sha));
   return { verdict: problems.length ? "REFUSED" : "PASS", mode: compat.mode, problems, notes };
 }
 
@@ -249,27 +238,32 @@ function proofHint(sha) {
   );
 }
 
+/** An evidence file as JSON; null when it is missing, not a regular file, too large or not JSON. */
+function readEvidence(file) {
+  try {
+    return JSON.parse(readRegular(file, MAX_EVIDENCE_BYTES) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
 function main(argv) {
   const get = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
-  const [checksFile, requiredJson, source, lib, sha] = ["--checks", "--required", "--source", "--lib", "--sha"].map(get);
+  const flags = ["--checks", "--runs", "--jobs", "--required", "--source", "--lib", "--sha", "--repo"];
+  const [checksFile, runsFile, jobsFile, requiredJson, source, lib, sha, repo] = flags.map(get);
   const now = get("--now") ? new Date(get("--now")) : new Date();
-  if (!checksFile || !requiredJson || !source || !lib || !sha || Number.isNaN(now.getTime()) || argv.length % 2 !== 0) {
-    console.error("usage: compat-gate.cjs --checks FILE --required JSON --source DIR --lib DIR --sha SHA [--now ISO]");
+  if (!checksFile || !runsFile || !jobsFile || !requiredJson || !source || !lib || !sha || !repo || Number.isNaN(now.getTime()) || argv.length % 2 !== 0) {
+    console.error("usage: compat-gate.cjs --checks FILE --runs FILE --jobs FILE --required JSON --sha SHA --repo OWNER/NAME --source DIR --lib DIR [--now ISO]");
     return 2;
   }
-  let runs = null;
   let required = null;
-  try {
-    runs = JSON.parse(readRegular(checksFile) ?? "null");
-  } catch {
-    runs = null;
-  }
   try {
     required = JSON.parse(requiredJson);
   } catch {
     required = null;
   }
-  const result = evaluateGuard({ runs, sha, required, sourceDir: source, libDir: lib, now });
+  const evidence = { checks: readEvidence(checksFile), runs: readEvidence(runsFile), jobs: readEvidence(jobsFile) };
+  const result = evaluateGuard({ ...evidence, sha, repo, required, sourceDir: source, libDir: lib, now });
   result.notes.forEach((n) => console.log(n));
   result.problems.forEach((p) => console.log(`::error::${p}`));
   console.log(`POS compat gate: ${result.verdict} (mode ${result.mode ?? "unknown"})`);
@@ -278,4 +272,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { SHA_RE, proofHint, COMPAT_CHECK, MAX_CLOCK_SKEW_DAYS, judgeChecks, evaluateCompat, evaluateGuard, main };
+module.exports = { SHA_RE, proofHint, COMPAT_CHECK, BC_WORKFLOW, MAX_CLOCK_SKEW_DAYS, judgeChecks, evaluateCompat, evaluateGuard, main };

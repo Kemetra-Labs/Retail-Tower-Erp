@@ -153,6 +153,9 @@ jobs:
           LEGACY_SRC: ${{ github.workspace }}/legacy-source
           BACKEND_RELEASE: ${{ inputs.backend_release }}
           CURRENT_RELEASE: ${{ inputs.current_release }}
+          # The checks verify-release.cjs requires (REQUIRED_CHECKS), each bound to the workflow that runs it, for
+          # the provenance gate at the end of this step.
+          CI_REQUIRED_CHECKS: '[{"name":"bc/fast","workflow":".github/workflows/backend-core.yml"},{"name":"bc/db-integration","workflow":".github/workflows/backend-core.yml"},{"name":"bc/db-package","workflow":".github/workflows/backend-core.yml"},{"name":"bc/contracts-compat","workflow":".github/workflows/backend-core.yml"}]'
         run: |
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/evidence"
@@ -292,6 +295,35 @@ jobs:
           else
             echo '{"status":"unknown","reviewers":0}' > "$EVIDENCE/environment.json"
           fi
+
+          # CI provenance (the binding of the release guards, RT-1471): each required bc/* check must be the check
+          # run of an Actions job of a backend-core.yml run on main for this SHA (push, schedule or workflow_dispatch).
+          # A check run with the right name and app slug from any other run, branch or event, or made through the
+          # Checks API, is refused. .github/release/ci-check-gate.cjs judges it, from this main checkout (a product
+          # script may not require it), in an empty environment. A refusal lands in collect-error.txt, which the
+          # verifier puts first in the ledger; a gh failure here trips the ERR trap above, which records it too.
+          CI="$RUNNER_TEMP/ci-gate"
+          mkdir -p "$CI"
+          # filter=all: every attempt, so a queued re-run is never hidden behind an older completed one.
+          gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100&filter=all" \
+            --jq '.check_runs[] | {id, name, status, conclusion, slug: .app.slug, started_at, head_sha, details_url}' | jq -s . > "$CI/check-runs.json"
+          gh api --paginate "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+            --jq '.workflow_runs[] | {id, path, event, head_branch, head_sha, repository: .repository.full_name, head_repository: .head_repository.full_name}' | jq -s . > "$CI/workflow-runs.json"
+          # The Actions jobs of every run of the required workflow: a check run counts only if it is one of these jobs.
+          RUN_IDS="$(jq -r --argjson req "$CI_REQUIRED_CHECKS" '($req | map(.workflow)) as $wfs | .[] | select(.path as $p | $wfs | index($p)) | .id' "$CI/workflow-runs.json" | tr -d '\r')"
+          : > "$CI/jobs.stream"
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100&filter=all" \
+              --jq '.jobs[] | {id, run_id, name, status, conclusion, head_sha, check_run_url}' >> "$CI/jobs.stream"
+          done <<<"$RUN_IDS"
+          jq -s . "$CI/jobs.stream" > "$CI/jobs.json"
+          if ! env -i PATH="$PATH" node "$SRC/.github/release/ci-check-gate.cjs" --checks "$CI/check-runs.json" --runs "$CI/workflow-runs.json" \
+            --jobs "$CI/jobs.json" --required "$CI_REQUIRED_CHECKS" --sha "$SHA" --repo "$REPO" > "$CI/verdict.txt" 2>&1; then
+            sed -n 's/^::error::/CI provenance (ci-check-gate.cjs): /p' "$CI/verdict.txt" >> "$EVIDENCE/collect-error.txt"
+            echo "CI provenance (ci-check-gate.cjs): the required bc/* checks of $SHA are not proven by backend-core.yml runs on main" >> "$EVIDENCE/collect-error.txt"
+          fi
+          cat "$CI/verdict.txt"
 
       # Drops the registry credential however evidence collection ended, before
       # the verifier reads any release content.

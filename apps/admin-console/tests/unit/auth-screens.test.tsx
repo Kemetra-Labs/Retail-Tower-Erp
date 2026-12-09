@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/lib/client", () => ({
@@ -14,6 +14,7 @@ vi.mock("@/lib/client", () => ({
 import { AcceptInvitation } from "@/auth/AcceptInvitation";
 import { SignIn } from "@/auth/SignIn";
 import { getLocale, setLocale } from "@/i18n/locale";
+import * as client from "@/lib/client";
 import { createQueryClient } from "@/lib/query";
 import { readSource } from "./source-scan";
 
@@ -30,11 +31,19 @@ afterEach(() => {
   setLocale("en");
 });
 
+function LocationProbe(): React.JSX.Element {
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="location">{`${pathname}${search}${hash}`}</output>;
+}
+
+const currentLocation = (): string => screen.getByTestId("location").textContent ?? "";
+
 function renderAccept(entry: string): void {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
         <AcceptInvitation />
+        <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -143,6 +152,31 @@ describe("accept-invitation screen", () => {
     expect(document.getElementById("password-hint")?.textContent).toBe(
       "Required for a new account.",
     );
+  });
+
+  test("removes the token from the URL and still submits it (error outcome stays clean)", async () => {
+    vi.mocked(client.acceptInvitation).mockResolvedValue({ status: 400 } as never);
+    renderAccept("/accept-invitation?token=invite-tok&x=1");
+
+    await waitFor(() => expect(currentLocation()).toBe("/accept-invitation?x=1"));
+    // The form is still shown (token kept in state), not the invalid-link state.
+    fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
+
+    await waitFor(() =>
+      expect(client.acceptInvitation).toHaveBeenCalledWith({
+        token: "invite-tok",
+        password: undefined,
+        display_name: undefined,
+      }),
+    );
+    await screen.findByRole("alert");
+    expect(currentLocation()).not.toContain("invite-tok");
+  });
+
+  test("a reload after the strip has no token and shows the invalid link", () => {
+    renderAccept("/accept-invitation");
+    expect(screen.getByRole("heading", { level: 1, name: "Invitation" })).toBeDefined();
+    expect(currentLocation()).toBe("/accept-invitation");
   });
 
   test("an invalid link keeps the frame and a way to sign in", () => {

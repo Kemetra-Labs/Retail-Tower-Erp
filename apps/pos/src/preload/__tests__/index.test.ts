@@ -163,12 +163,10 @@ describe('preload bridge', () => {
 
     expect(Object.keys(api.operator).sort()).toEqual(
       [
-        '_emitAuditEventSmoke',
         '_reportActivity',
         'cancelTakeover',
         'confirmTakeover',
         'dismissShiftClosedNotice',
-        'emitAuditEvent',
         'forceCloseShift',
         'getCurrentSession',
         'listBranchRoster',
@@ -195,6 +193,19 @@ describe('preload bridge', () => {
         'dismissAccessEndedNotice',
       ].sort(),
     );
+  });
+
+  it('operator namespace has no audit-write method (renderer cannot write audit rows)', async () => {
+    await import('../index');
+
+    const call = exposeInMainWorld.mock.calls[0];
+    expect(call).toBeDefined();
+    const [, api] = call as [string, PreloadBridgeAPI];
+
+    // A renderer-reachable audit write let it forge rows (any approving supervisor) or
+    // pre-plant an event_id that suppressed a genuine main-side audit; main writes them only.
+    expect(api.operator).not.toHaveProperty('emitAuditEvent');
+    expect(api.operator).not.toHaveProperty('_emitAuditEventSmoke');
   });
 
   it('RT-358: operator.reauthenticate invokes operator:reauthenticate with the request', async () => {

@@ -40,12 +40,6 @@ function stubBridge(status: PairingStatus): PreloadBridgeAPI {
       signOut: vi.fn(() => Promise.resolve({ kind: 'signed_out' as const })),
       getCurrentSession: vi.fn(() => Promise.resolve(null)),
       _reportActivity: vi.fn(),
-      emitAuditEvent: vi.fn(() =>
-        Promise.resolve({ kind: 'refused' as const, category: 'not_signed_in' as const }),
-      ),
-      _emitAuditEventSmoke: vi.fn(() =>
-        Promise.resolve({ kind: 'refused' as const, category: 'not_signed_in' as const }),
-      ),
       listBranchRoster: vi.fn(() => Promise.resolve({ kind: 'roster' as const, cashiers: [] })),
       confirmTakeover: vi.fn(() =>
         Promise.resolve({ kind: 'refused' as const, category: 'invalid_input' as const }),

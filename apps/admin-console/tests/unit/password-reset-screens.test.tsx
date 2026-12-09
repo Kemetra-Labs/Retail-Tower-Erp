@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/lib/client", () => ({
@@ -32,13 +32,22 @@ function renderForgot(): ReturnType<typeof render> {
   );
 }
 
+function LocationProbe(): React.JSX.Element {
+  const { pathname, search, hash } = useLocation();
+  // A span, not <output>: <output> has the implicit role "status" the alerts are queried by.
+  return <span data-testid="location">{`${pathname}${search}${hash}`}</span>;
+}
+
 function renderReset(entry: string): ReturnType<typeof render> {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <ResetPassword />
+      <LocationProbe />
     </MemoryRouter>,
   );
 }
+
+const currentLocation = (): string => screen.getByTestId("location").textContent ?? "";
 
 describe("SignIn forgot-password link (RT-1497)", () => {
   test("renders link to /forgot-password in Arabic and English", () => {
@@ -154,6 +163,45 @@ describe("ResetPassword screen (RT-1497)", () => {
     expect(screen.getByRole("link", { name: "العودة إلى تسجيل الدخول" }).getAttribute("href")).toBe(
       "/signin",
     );
+  });
+
+  test.each([
+    ["?t=strip-tok-t", "strip-tok-t"],
+    ["?token=strip-tok-native", "strip-tok-native"],
+  ])("removes the %s token from the URL and still submits it", async (query, token) => {
+    vi.mocked(client.confirmPasswordReset).mockResolvedValue({ status: 204 } as never);
+    renderReset(`/reset-password${query}`);
+
+    await waitFor(() => expect(currentLocation()).toBe("/reset-password"));
+    expect(currentLocation()).not.toContain(token);
+
+    fireEvent.change(screen.getByLabelText("كلمة المرور الجديدة"), {
+      target: { value: "StrongPass1!" },
+    });
+    fireEvent.change(screen.getByLabelText("تأكيد كلمة المرور الجديدة"), {
+      target: { value: "StrongPass1!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "حفظ كلمة المرور الجديدة" }));
+
+    await waitFor(() =>
+      expect(client.confirmPasswordReset).toHaveBeenCalledWith({
+        token,
+        new_password: "StrongPass1!",
+      }),
+    );
+  });
+
+  test("the token strip keeps other query params and the hash", async () => {
+    renderReset("/reset-password?t=tok-keep&lang=ar#top");
+    await waitFor(() => expect(currentLocation()).toBe("/reset-password?lang=ar#top"));
+    // Still the form, not the invalid-link state.
+    expect(screen.getByLabelText("كلمة المرور الجديدة")).toBeDefined();
+  });
+
+  test("a reload after the strip has no token and shows the invalid-link state", () => {
+    renderReset("/reset-password");
+    expect(screen.getByRole("heading", { level: 1, name: "رابط غير صالح" })).toBeDefined();
+    expect(currentLocation()).toBe("/reset-password");
   });
 
   test("validates password mismatch before calling backend and keeps inputs LTR", async () => {

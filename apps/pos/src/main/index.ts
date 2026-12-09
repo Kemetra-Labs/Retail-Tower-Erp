@@ -102,7 +102,7 @@ import {
   resolveFeatureFlags,
 } from './app/feature-flags.js';
 import { assessLaunchSwitches } from './app/launch-switch-guard.js';
-import { isShippedApp } from './app/shipped-app.js';
+import { isShippedApp, resolveIsDev } from './app/shipped-app.js';
 import { acquireSingleInstance, restoreAndFocus } from './app/single-instance.js';
 import { openDatabase, readSynchronous } from './db/client.js';
 import { bindMigrationsDb, readMigrationsFromDisk } from './db/migrate.js';
@@ -209,8 +209,6 @@ const DEVICE_TOKEN_KEY = makeSecretKey('terminal.device-token');
 // __dirname is a CJS global; ESM (NodeNext output) requires this polyfill.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const isDev = process.env['NODE_ENV'] === 'development';
-
 /**
  * RT-165 — the trusted shipped-app identity. Every dev/production security
  * decision below (dev bypasses, SecretStore refusal, migrations source) keys
@@ -221,6 +219,8 @@ const shippedApp = isShippedApp({
   isPackaged: app.isPackaged,
   appPath: app.getAppPath(),
 });
+/** A shipped app is never in dev mode, whatever NODE_ENV says (`resolveIsDev`). */
+const isDev = resolveIsDev(shippedApp, process.env['NODE_ENV']);
 
 /** RT-164 — longest a refused launch waits for its log line to reach disk. */
 const LAUNCH_REFUSAL_LOG_DRAIN_MS = 2000;

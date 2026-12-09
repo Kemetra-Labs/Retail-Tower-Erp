@@ -684,6 +684,63 @@ describe("MembershipsService — role hierarchy (RT-1028)", () => {
     });
   });
 
+  describe("store scope (owner decision 2026-12-09)", () => {
+    const HELD = "0193c000-0000-7000-8000-0000000051a0";
+    const OTHER = "0193c000-0000-7000-8000-0000000051b0";
+    const scopedAdmin = (grantedStoreIds: readonly string[] = []) =>
+      makeFakeHierarchy({
+        actorRole: "tenant_admin",
+        actorStoreAccess: { kind: "specific", storeIds: [HELD] },
+        grantedStoreIds,
+      });
+
+    it("S1: a store-scoped tenant_admin widening a member to all stores → 403, no update", async () => {
+      const { service, repo } = buildService({ hierarchy: scopedAdmin() });
+      repo.findActive.mockResolvedValue(
+        makeExistingMembership({ roleCode: "store_manager", storeAccessKind: "specific" }),
+      );
+
+      const err = await refusal(
+        service.update(makeCtx(), MEMBERSHIP_ID, { store_access_kind: "all" } as MembershipUpdateDto),
+      );
+      expect(err.audit.reason).toBe("store_access_beyond_actor");
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("S2: a role-only change is judged on the target's existing stores, read in the transaction", async () => {
+      const hierarchy = scopedAdmin([OTHER]);
+      const { service, repo } = buildService({ hierarchy });
+      repo.findRoleId.mockResolvedValue(NEW_ROLE_ID);
+      repo.findActive.mockResolvedValue(
+        makeExistingMembership({ roleCode: "store_staff", storeAccessKind: "specific" }),
+      );
+
+      const err = await refusal(
+        service.update(makeCtx(), MEMBERSHIP_ID, { role_code: "store_manager" } as MembershipUpdateDto),
+      );
+      expect(err.audit.reason).toBe("store_access_beyond_actor");
+      expect(hierarchy.grantedStoreIds).toHaveBeenCalledTimes(1);
+      expect(hierarchy.grantedStoreIds.mock.calls[0]!.slice(1)).toEqual([MEMBERSHIP_ID, TENANT_ID]);
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it("S3: granting a store outside the actor's own set → 403", async () => {
+      const { service, repo } = buildService({ hierarchy: scopedAdmin() });
+      repo.findActive.mockResolvedValue(
+        makeExistingMembership({ roleCode: "store_staff", storeAccessKind: "specific" }),
+      );
+      repo.findInvalidStoreIds.mockResolvedValue([]);
+
+      const err = await refusal(
+        service.update(makeCtx(), MEMBERSHIP_ID, {
+          store_access_kind: "specific",
+          store_ids: [HELD, OTHER],
+        } as MembershipUpdateDto),
+      );
+      expect(err.audit.reason).toBe("store_access_beyond_actor");
+    });
+  });
+
   it("H2: tenant_admin changing an owner's store access → 403", async () => {
     const { service, repo } = buildService({ hierarchy: makeFakeHierarchy({ actorRole: "tenant_admin" }) });
     repo.findActive.mockResolvedValue(makeExistingMembership({ roleCode: "owner" }));

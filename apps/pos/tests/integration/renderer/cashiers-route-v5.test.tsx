@@ -44,8 +44,6 @@ function operatorBridge(
     signOut: vi.fn(() => Promise.resolve({ kind: 'signed_out' as const })),
     getCurrentSession: vi.fn(() => Promise.resolve(null)),
     _reportActivity: vi.fn(),
-    emitAuditEvent: vi.fn(refused),
-    _emitAuditEventSmoke: vi.fn(refused),
     listBranchRoster: vi.fn(refused),
     confirmTakeover: vi.fn(refused),
     cancelTakeover: vi.fn(() => Promise.resolve({ kind: 'cancelled' as const })),
