@@ -8,6 +8,10 @@
  *   - `pos-sales/sale-history.yaml` 1.2.0-draft and `console-sales.openapi.yaml` 1.4.0-draft:
  *     `SaleHistoryLine.discount` is optional, the same facts WITHOUT the approver's user id, identical in both;
  *   - the vocabularies match the capture DTO, so a stored value always reads back inside the contract.
+ *
+ * 1.32.0-draft (owner decision 2026-12-09, security audit, "accept and flag"): `SaleLineDiscount` gains the
+ * optional, server-derived `approverCheck` (the 0161 vocabulary); the request does not, and the history and
+ * console discount stays without it.
  */
 import "reflect-metadata";
 
@@ -79,7 +83,7 @@ const historyLine = {
 
 describe("pos-sales/sales.yaml — RT-1571 version and note", () => {
   it("is 1.30.0-draft with a note citing the authorization, OQ-8, the unchanged hash and the read rule", () => {
-    expect(sales.info?.version).toBe("1.31.0-draft");
+    expect(sales.info?.version).toBe("1.32.0-draft");
     const info = flat(sales.info?.description);
     expect(info).toContain("RT-1571 (1.30.0-draft; [GATED: contract] authorized under the owner's delegation");
     expect(info).toContain("RT-1588 comment 18881 item 9 and RT-1571 comment 18901");
@@ -120,10 +124,12 @@ describe("pos-sales/sales.yaml — RT-1571 SaleLine.discount", () => {
     );
   });
 
-  it("SaleLineDiscount is strict and carries the capture's fields, approverUserId optional", () => {
+  it("SaleLineDiscount is strict and carries the capture's fields plus the server's approverCheck, approverUserId optional", () => {
     const d = schemaOf(sales, "SaleLineDiscount");
     expect((d as { additionalProperties?: unknown }).additionalProperties).toBe(false);
-    expect(Object.keys(props(d)).sort()).toEqual(Object.keys(props(schemaOf(sales, "CaptureSaleLineDiscount"))).sort());
+    expect(Object.keys(props(d)).sort()).toEqual(
+      [...Object.keys(props(schemaOf(sales, "CaptureSaleLineDiscount"))), "approverCheck"].sort(),
+    );
     expect(required(d).sort()).toEqual(required(schemaOf(sales, "CaptureSaleLineDiscount")).sort());
     expect(props(d)["approverUserId"]).toMatchObject({ type: "string", format: "uuid" });
   });
@@ -197,6 +203,49 @@ describe("sale history and console detail — RT-1571 SaleHistoryLine.discount",
       expect({ id, ok: v(historyLine) }).toEqual({ id, ok: true });
       expect({ id, ok: v({ ...historyLine, discount: STORED }) }).toEqual({ id, ok: true });
       expect({ id, ok: v({ ...historyLine, discount: { ...STORED, approverUserId: UUID } }) }).toEqual({ id, ok: false });
+    }
+  });
+});
+
+describe("pos-sales/sales.yaml — 1.32.0-draft SaleLineDiscount.approverCheck (owner decision 2026-12-09)", () => {
+  const CHECKS = ["verified", "approver_not_sent", "inactive_membership", "not_manager", "no_store_access"];
+
+  it("has a version note citing the decision, the unchanged request and hash, and the frozen read rule", () => {
+    const info = flat(sales.info?.description);
+    expect(info).toContain('1.32.0-draft ([GATED: contract] owner decision 2026-12-09, security audit, "accept and flag"');
+    expect(info).toContain("it stays part of the payload hash exactly as before");
+    expect(info).toContain("(migration 0161)");
+    expect(info).toContain("frozen at the first capture and a replay returns the stored value");
+  });
+
+  it("is an optional, closed enum on the response only, never on the request", () => {
+    const d = schemaOf(sales, "SaleLineDiscount");
+    expect(props(d)["approverCheck"]).toMatchObject({ type: "string", enum: CHECKS });
+    expect(required(d)).not.toContain("approverCheck");
+    expect(Object.keys(props(schemaOf(sales, "CaptureSaleLineDiscount")))).not.toContain("approverCheck");
+    const text = flat(props(d)["approverCheck"]?.description);
+    expect(text).toContain("never sent by the till, never part of the payload hash");
+    expect(text).toContain("a neutral fact, not an alarm");
+    expect(text).toContain('Absent on every line captured before 1.32.0-draft ("not recorded")');
+  });
+
+  it("validates every verdict and the absent one, and refuses an unknown verdict", () => {
+    const v = validatorFor(sales, "sales", "SaleLineDiscount");
+    for (const approverCheck of CHECKS) expect({ approverCheck, ok: v({ ...STORED, approverCheck }) }).toEqual({ approverCheck, ok: true });
+    expect(v(STORED)).toBe(true);
+    expect(v({ ...STORED, approverCheck: "check_unavailable" })).toBe(false);
+  });
+
+  it("is refused by the strict request schema and by the history and console discount", () => {
+    const capture = validatorFor(sales, "sales", "CaptureSaleLineDiscount");
+    expect(capture({ ...STORED, value: "10", amount: "9.00" })).toBe(true);
+    expect(capture({ ...STORED, value: "10", amount: "9.00", approverCheck: "verified" })).toBe(false);
+    for (const [doc, id] of [
+      [history, "sale-history"],
+      [consoleSales, "console-sales"],
+    ] as const) {
+      const v = validatorFor(doc, id, "SaleHistoryLine");
+      expect({ id, ok: v({ ...historyLine, discount: { ...STORED, approverCheck: "verified" } }) }).toEqual({ id, ok: false });
     }
   });
 });

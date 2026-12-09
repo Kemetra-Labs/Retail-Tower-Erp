@@ -63,6 +63,11 @@ import {
 } from "./sale-tender-writes";
 import { insertSaleHeader, insertSaleLines } from "./sale-capture-writes";
 import {
+  checkLineDiscountApprovers,
+  reportDiscountApproverFindings,
+  type DiscountApproverChecks,
+} from "./sale-discount-approver-check";
+import {
   NO_ATTRIBUTION,
   resolveSaleAttribution,
   type ResolvedSaleAttribution,
@@ -380,6 +385,8 @@ export class SalesService {
     const result = await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>
       captureSaleInTransaction(client, input),
     );
+    // 0161: after commit, only for a first capture (a replay carries no findings); a signal, never thrown.
+    reportDiscountApproverFindings(result.discountFindings ?? []);
     const projection = await this.readSaleProjection(tenantId, storeId, result.saleId);
     return { projection, created: result.created };
   }
@@ -849,7 +856,7 @@ function lineTrackingField(l: SaleLineRow): { tracking?: SaleLineTrackingProject
 export async function captureSaleInTransaction(
   client: PoolClient,
   input: CaptureSaleInput,
-): Promise<{ saleId: string; created: boolean }> {
+): Promise<{ saleId: string; created: boolean; discountFindings?: DiscountApproverChecks["findings"] }> {
   const { tenantId, storeId, actorUserId, body } = input;
   const payloadHash = sha256CanonicalHex(body);
   const tenders = body.tenders ?? [];
@@ -888,6 +895,12 @@ export async function captureSaleInTransaction(
     { tenantId, storeId, occurredAt: body.occurredAt },
     input.attribution ?? NO_ATTRIBUTION,
   );
+  // 0161 (owner decision 2026-12-09): each discounted line's approver check, frozen here, never on a replay.
+  const approvers = await checkLineDiscountApprovers(client, {
+    scope: { tenantId, storeId },
+    operatorUserId: actorUserId,
+    lines: body.lines,
+  });
   await insertCaptureRows(client, {
     saleId,
     tenantId,
@@ -899,11 +912,12 @@ export async function captureSaleInTransaction(
     tracking,
     promotions,
     attribution,
+    approverChecks: approvers.checks,
   });
   // ONLY the created path emits: a replay returned above, so a
   // re-delivery does NOT double-emit.
   await emitSaleCaptured(client, { saleId, tenantId, storeId });
-  return { saleId, created: true };
+  return { saleId, created: true, discountFindings: approvers.findings };
 }
 
 /**
@@ -1015,6 +1029,7 @@ async function insertCaptureRows(
     readonly promotions: PromotionPlan | null;
     /** RT-1565: the checked sellers (per line) and receivers (per tender), in body order. */
     readonly attribution: ResolvedSaleAttribution;
+    readonly approverChecks: DiscountApproverChecks["checks"];
   },
 ): Promise<void> {
   const { saleId, tenantId, storeId, body, tenders, responsibilities, tracking, attribution } = sale;
@@ -1025,6 +1040,7 @@ async function insertCaptureRows(
     lines: body.lines,
     classes: tracking.classes,
     sellers: attribution.lineSellers,
+    approverChecks: sale.approverChecks,
   });
   // RT-1337: the frozen automatic-offer facts (and the OD-9 review flag), once the lines exist.
   if (sale.promotions !== null) {

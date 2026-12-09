@@ -12,8 +12,14 @@
  *
  * A line captured before 0134 has no stored discount even when its net is below its gross: it reads with no
  * `discount` ("not recorded"); nothing is inferred or backfilled.
+ *
+ * Owner decision 2026-12-09 (migration 0161, sales.yaml 1.32.0-draft): `SaleLine.discount.approverCheck` is the
+ * server's verdict on the approver, frozen at first capture (`sale-discount-approver-check.ts`); absent on a line
+ * captured before 0161 ("not recorded"). The history and console shapes are separate strict schemas and do not
+ * carry it.
  */
 import type { CaptureSaleLineDiscountDto } from "./dto/capture-sale-request.dto";
+import type { DiscountApproverCheck } from "./sale-discount-approver-check";
 
 type Discount = CaptureSaleLineDiscountDto;
 
@@ -40,7 +46,8 @@ export const DISCOUNT_SELECT_SQL = `sl.discount_kind,
          CASE WHEN sl.discount_kind = 'percent' THEN sl.discount_value::integer::text
               ELSE sl.discount_value::text END AS discount_value,
          sl.discount_amount::text AS discount_amount, sl.discount_reason_code, sl.discount_authority_source,
-         sl.discount_approver_role, sl.discount_approver_user_id::text AS discount_approver_user_id`;
+         sl.discount_approver_role, sl.discount_approver_user_id::text AS discount_approver_user_id,
+         sl.discount_approver_check`;
 
 /** The discount columns of a line row; optional so a unit-test row double may omit them. */
 export interface DiscountRow {
@@ -51,9 +58,10 @@ export interface DiscountRow {
   readonly discount_authority_source?: Discount["authoritySource"] | null;
   readonly discount_approver_role?: Discount["approverRole"] | null;
   readonly discount_approver_user_id?: string | null;
+  readonly discount_approver_check?: DiscountApproverCheck | null;
 }
 
-/** Contract `SaleLineDiscount` (sales.yaml 1.30.0-draft). */
+/** Contract `SaleLineDiscount` (sales.yaml 1.32.0-draft). */
 export interface SaleLineDiscountProjection {
   readonly kind: Discount["kind"];
   readonly value: string;
@@ -62,10 +70,13 @@ export interface SaleLineDiscountProjection {
   readonly authoritySource: Discount["authoritySource"];
   readonly approverRole: Discount["approverRole"];
   readonly approverUserId?: string;
+  readonly approverCheck?: DiscountApproverCheck;
 }
 
+type StoredDiscount = Omit<SaleLineDiscountProjection, "approverUserId" | "approverCheck">;
+
 /** The stored discount, or null when the line has none recorded (the CHECK keeps it whole or absent). */
-function storedDiscount(row: DiscountRow): Omit<SaleLineDiscountProjection, "approverUserId"> | null {
+function storedDiscount(row: DiscountRow): StoredDiscount | null {
   const kind = row.discount_kind ?? null;
   if (kind === null) return null;
   return {
@@ -78,18 +89,29 @@ function storedDiscount(row: DiscountRow): Omit<SaleLineDiscountProjection, "app
   };
 }
 
-/** `SaleLine.discount` (readSale, captureSale): present only when recorded, with the approver's id if sent. */
+/**
+ * `SaleLine.discount` (readSale, captureSale): present only when recorded, with the approver's id if sent and
+ * the server's frozen approver check when recorded (0161).
+ */
 export function lineDiscountField(row: DiscountRow): { discount?: SaleLineDiscountProjection } {
   const discount = storedDiscount(row);
   if (discount === null) return {};
   const approverUserId = row.discount_approver_user_id ?? null;
-  return { discount: approverUserId === null ? discount : { ...discount, approverUserId } };
+  const approverCheck = row.discount_approver_check ?? null;
+  return {
+    discount: {
+      ...discount,
+      ...(approverUserId === null ? {} : { approverUserId }),
+      ...(approverCheck === null ? {} : { approverCheck }),
+    },
+  };
 }
 
-/** `SaleHistoryLine.discount` (sale history, console detail): present only when recorded, never the approver's id. */
-export function historyLineDiscountField(row: DiscountRow): {
-  discount?: Omit<SaleLineDiscountProjection, "approverUserId">;
-} {
+/**
+ * `SaleHistoryLine.discount` (sale history, console detail): present only when recorded, never the approver's
+ * id, and not the approver check (those contracts' strict discount schema does not carry it).
+ */
+export function historyLineDiscountField(row: DiscountRow): { discount?: StoredDiscount } {
   const discount = storedDiscount(row);
   return discount === null ? {} : { discount };
 }

@@ -6,6 +6,9 @@
  */
 export { countStoreOpenShifts, listStoreOpenShifts, openShiftStoreIds, readStoreOpenShifts } from "./open-shifts";
 export { ShiftCashUpError } from "./shift-cash-up.errors";
+export { standingFinding } from "./shift-close-approver";
+export { ShiftStoreUserReader } from "./shift-store-user";
+export type { ApproverStanding } from "./shift-store-user";
 export type { ShiftWriteResult } from "./shift-cash-up.service";
 export { previewFingerprint, readForceCloseFacts } from "./shift-force-close.facts";
 export type { ForceCloseFacts } from "./shift-force-close.facts";

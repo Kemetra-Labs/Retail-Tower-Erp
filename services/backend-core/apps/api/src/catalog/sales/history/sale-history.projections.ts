@@ -187,7 +187,7 @@ export interface SaleHistoryDetail {
       readonly discountAmount: string;
     };
     /** RT-1571: present only when a manual discount was recorded; never the approver's user id. */
-    readonly discount?: Omit<SaleLineDiscountProjection, "approverUserId">;
+    readonly discount?: Omit<SaleLineDiscountProjection, "approverUserId" | "approverCheck">;
   }>;
   readonly lineOrder: "recorded" | "not_recorded";
   readonly tenderState: "recorded" | "unknown";

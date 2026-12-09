@@ -20,6 +20,12 @@
  *     id is its own column, never merged;
  *   - RLS: another tenant cannot read the stored discount.
  *
+ * Owner decision 2026-12-09 (security audit, "accept and flag"; migration 0161, sales.yaml 1.32.0-draft): each
+ * discounted line also stores the server's approver check and `readSale` returns it as `approverCheck`. In this
+ * harness the sent APPROVER has no membership (`inactive_membership`) and the harness actor is `store_staff`
+ * (`not_manager`, for `manager_session`); the sale is captured all the same. The check is frozen at the first
+ * capture: a replay after the approver's membership is revoked returns the stored `verified`.
+ *
  * Docker policy: missing Docker is a HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1 (CI MUST NOT set it).
  */
 import { resolve } from "node:path";
@@ -33,6 +39,7 @@ import { CaptureSaleRequestWithTendersSchema } from "../../../../src/catalog/sal
 import { loadDetail } from "../../../../src/catalog/sales/history/sale-history.reads";
 import { splitSaleAttribution } from "../../../../src/catalog/sales/sale-attribution";
 import { loadOpenApiContracts } from "../../../../src/openapi/loader";
+import { STORE_A_Y } from "../../__support__/isolation-harness";
 import { cleanReturnsFixtures, disableReturns, enableReturns, postReturn, returnBody } from "../terminal/__returns-support";
 import {
   captureBody,
@@ -71,9 +78,16 @@ const AMOUNT = {
   approverRole: "admin",
 } as const;
 
-/** What readSale returns for PERCENT and AMOUNT: money at the stored scale, the percent as a whole number. */
-const PERCENT_READ = { ...PERCENT, amount: "9.0000" };
-const AMOUNT_READ = { ...AMOUNT, value: "5.0000", amount: "5.0000" };
+/** What the history and console return for PERCENT and AMOUNT: money at the stored scale, the percent whole. */
+const { approverUserId: _sentId, ...PERCENT_WITHOUT_ID } = PERCENT;
+const PERCENT_HISTORY = { ...PERCENT_WITHOUT_ID, amount: "9.0000" };
+const AMOUNT_HISTORY = { ...AMOUNT, value: "5.0000", amount: "5.0000" };
+/**
+ * What readSale returns: the same with the approver's id, and the 0161 check (APPROVER is not a member of the
+ * tenant; the harness actor, who applied the manager_session discount, is store_staff).
+ */
+const PERCENT_READ = { ...PERCENT_HISTORY, approverUserId: APPROVER, approverCheck: "inactive_membership" };
+const AMOUNT_READ = { ...AMOUNT_HISTORY, approverCheck: "not_manager" };
 
 /** A two-line EGP sale: 2 × 45.00 at 10% (net 81.00) and 1 × 20.00 less 5.00 (net 15.00); total 96.00. */
 function discountedSale(externalId: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -124,13 +138,15 @@ interface StoredDiscount {
   readonly source: string | null;
   readonly role: string | null;
   readonly approver: string | null;
+  readonly check: string | null;
 }
 
 async function stored(externalId: string): Promise<StoredDiscount[]> {
   const r = await h.harness!.env.admin.query<StoredDiscount>(
     `SELECT sl.discount_kind AS kind, sl.discount_value::text AS value, sl.discount_amount::text AS amount,
             sl.discount_reason_code AS reason, sl.discount_authority_source AS source,
-            sl.discount_approver_role AS role, sl.discount_approver_user_id::text AS approver
+            sl.discount_approver_role AS role, sl.discount_approver_user_id::text AS approver,
+            sl.discount_approver_check AS check
        FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id
       WHERE s.external_id = $1 ORDER BY sl.line_seq`,
     [`${PREFIX}${externalId}`],
@@ -138,7 +154,16 @@ async function stored(externalId: string): Promise<StoredDiscount[]> {
   return r.rows;
 }
 
-const NONE: StoredDiscount = { kind: null, value: null, amount: null, reason: null, source: null, role: null, approver: null };
+const NONE: StoredDiscount = {
+  kind: null,
+  value: null,
+  amount: null,
+  reason: null,
+  source: null,
+  role: null,
+  approver: null,
+  check: null,
+};
 const PERCENT_ROW: StoredDiscount = {
   kind: "percent",
   value: "10.0000",
@@ -147,6 +172,7 @@ const PERCENT_ROW: StoredDiscount = {
   source: "cashier_approval",
   role: "manager",
   approver: APPROVER,
+  check: "inactive_membership",
 };
 const AMOUNT_ROW: StoredDiscount = {
   kind: "amount",
@@ -156,6 +182,7 @@ const AMOUNT_ROW: StoredDiscount = {
   source: "manager_session",
   role: "admin",
   approver: null,
+  check: "not_manager",
 };
 
 async function historyLines(saleRef: string, tenantId = TENANT_A) {
@@ -244,7 +271,7 @@ describe("RT-1571 — old payloads and old sales", () => {
     await h.harness!.env.admin.query(
       `UPDATE sale_lines SET discount_kind = NULL, discount_value = NULL, discount_amount = NULL,
               discount_reason_code = NULL, discount_authority_source = NULL, discount_approver_role = NULL,
-              discount_approver_user_id = NULL
+              discount_approver_user_id = NULL, discount_approver_check = NULL
         WHERE sale_id = $1`,
       [res.body.saleRef],
     );
@@ -349,12 +376,108 @@ describe("RT-1571 — history and console detail (least disclosure)", () => {
     const res = await post(discountedSale("history"), "rt1571history");
     expect(res.status).toBe(201);
     const lines = (await historyLines(res.body.saleRef))!;
-    const { approverUserId: _id, ...percentWithoutId } = PERCENT_READ;
-    expect(lines.map((l) => l.discount)).toEqual([percentWithoutId, AMOUNT_READ]);
+    expect(lines.map((l) => l.discount)).toEqual([PERCENT_HISTORY, AMOUNT_HISTORY]);
     for (const line of lines) {
       expectValid(validateHistoryLine, line);
       expect(JSON.stringify(line)).not.toContain(APPROVER);
+      expect(JSON.stringify(line)).not.toContain("approverCheck");
     }
+  });
+});
+
+describe("0161 — the approver check is frozen at the first capture", () => {
+  // A store manager of tenant A with access to the harness store, seeded here so revoking it touches no other spec.
+  const MANAGER = "0a000000-0000-7000-8000-000000016111";
+
+  async function seedManager(): Promise<void> {
+    const admin = h.harness!.env.admin;
+    await admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rt0161-manager@example.test') ON CONFLICT DO NOTHING`, [
+      MANAGER,
+    ]);
+    const exists = await admin.query(`SELECT 1 FROM memberships WHERE user_id = $1 AND tenant_id = $2`, [MANAGER, TENANT_A]);
+    if (exists.rowCount === 0) {
+      const m = await admin.query<{ id: string }>(
+        `INSERT INTO memberships (id, tenant_id, user_id, role_id, store_access_kind)
+         SELECT gen_random_uuid(), $1, $2, r.id, 'specific' FROM roles r WHERE r.tenant_id = $1 AND r.code = 'store_manager'
+         RETURNING id::text AS id`,
+        [TENANT_A, MANAGER],
+      );
+      await admin.query(`INSERT INTO store_access (membership_id, store_id, tenant_id) VALUES ($1, $2, $3)`, [
+        m.rows[0]!.id,
+        STORE_A_X,
+        TENANT_A,
+      ]);
+    }
+    await admin.query(`UPDATE memberships SET revoked_at = NULL WHERE user_id = $1`, [MANAGER]);
+  }
+
+  /** Both lines approved by MANAGER: the cashier_approval line names it, and MANAGER rings the sale. */
+  function managerSale(externalId: string): Record<string, unknown> {
+    const body = discountedSale(externalId);
+    (body["lines"] as Array<Record<string, unknown>>)[0]!["discount"] = { ...PERCENT, approverUserId: MANAGER };
+    return body;
+  }
+
+  const verdicts = (r: { body: { lines: Array<{ discount?: { approverCheck?: string } }> } }): Array<string | undefined> =>
+    r.body.lines.map((l) => l.discount?.approverCheck);
+
+  it("stores verified; a replay after the membership is revoked still returns verified; a new sale reads the revocation", async () => {
+    if (skip()) return;
+    await seedManager();
+    h.harness!.contextGuard.userId = MANAGER;
+    try {
+      const first = await post(managerSale("frozen"), "rt0161frozen1");
+      expect(first.status).toBe(201);
+      expectValid(validateSale, first.body);
+      expect(verdicts(first)).toEqual(["verified", "verified"]);
+      expect((await stored("frozen")).map((r) => r.check)).toEqual(["verified", "verified"]);
+
+      await h.harness!.env.admin.query(`UPDATE memberships SET revoked_at = now() WHERE user_id = $1`, [MANAGER]);
+
+      const replay = await post(managerSale("frozen"), "rt0161frozen2");
+      expect(replay.status).toBe(200);
+      expect(replay.body.saleRef).toBe(first.body.saleRef);
+      expect(replay.body.lines).toEqual(first.body.lines);
+      expect((await stored("frozen")).map((r) => r.check)).toEqual(["verified", "verified"]);
+      expect(verdicts(await read(first.body.saleRef))).toEqual(["verified", "verified"]);
+
+      // A new sale by the revoked manager is still captured (never refused), with the current verdict.
+      const later = await post(managerSale("revoked"), "rt0161revoked");
+      expect(later.status).toBe(201);
+      expect(verdicts(later)).toEqual(["inactive_membership", "inactive_membership"]);
+    } finally {
+      await h.harness!.env.admin.query(`UPDATE memberships SET revoked_at = NULL WHERE user_id = $1`, [MANAGER]);
+    }
+  });
+
+  it("records no_store_access for a manager without access to the sale's store, and still captures", async () => {
+    if (skip()) return;
+    await seedManager();
+    const admin = h.harness!.env.admin;
+    const moveAccess = (storeId: string) =>
+      admin.query(
+        `UPDATE store_access SET store_id = $2 WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = $1)`,
+        [MANAGER, storeId],
+      );
+    await moveAccess(STORE_A_Y);
+    h.harness!.contextGuard.userId = MANAGER;
+    try {
+      const res = await post(managerSale("nostore"), "rt0161nostore");
+      expect(res.status).toBe(201);
+      expect(verdicts(res)).toEqual(["no_store_access", "no_store_access"]);
+    } finally {
+      await moveAccess(STORE_A_X);
+    }
+  });
+
+  it("records approver_not_sent for cashier_approval without an approver id", async () => {
+    if (skip()) return;
+    const body = discountedSale("notsent");
+    (body["lines"] as Array<Record<string, unknown>>)[0]!["discount"] = PERCENT_WITHOUT_ID;
+    const res = await post(body, "rt0161notsent");
+    expect(res.status).toBe(201);
+    expectValid(validateSale, res.body);
+    expect(res.body.lines[0].discount).toEqual({ ...PERCENT_HISTORY, approverCheck: "approver_not_sent" });
   });
 });
 

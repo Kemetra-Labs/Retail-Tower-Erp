@@ -8,6 +8,9 @@
  *   - the history shape never carries the approver's id;
  *   - a line with no stored discount (none, or captured before 0134) has no `discount` key at all;
  *   - the SELECT reads a percent back as the whole number the contract allows.
+ *
+ * 0161 (owner decision 2026-12-09, sales.yaml 1.32.0-draft): `readSale` echoes the stored approver check when
+ * one was recorded (absent: "not recorded"); the history shape never carries it; the SELECT reads it.
  */
 import { CaptureSaleLineDiscountSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
 import {
@@ -77,12 +80,29 @@ describe("RT-1571 lineDiscountField — SaleLine.discount (readSale, captureSale
     expect(lineDiscountField({ ...ROW, discount_kind: null })).toEqual({});
     expect(lineDiscountField({})).toEqual({});
   });
+
+  it("0161: echoes the stored approver check, with or without the approver's id", () => {
+    expect(lineDiscountField({ ...ROW, discount_approver_check: "verified" })).toEqual({
+      discount: { ...STORED, approverUserId: APPROVER, approverCheck: "verified" },
+    });
+    expect(lineDiscountField({ ...ROW, discount_approver_user_id: null, discount_approver_check: "approver_not_sent" })).toEqual({
+      discount: { ...STORED, approverCheck: "approver_not_sent" },
+    });
+  });
+
+  it("0161: omits approverCheck on a line captured before 0161 (null): not recorded", () => {
+    expect(lineDiscountField({ ...ROW, discount_approver_check: null }).discount).not.toHaveProperty("approverCheck");
+  });
 });
 
 describe("RT-1571 historyLineDiscountField — SaleHistoryLine.discount (history, console)", () => {
   it("never carries the approver's id", () => {
     expect(historyLineDiscountField(ROW)).toEqual({ discount: STORED });
     expect(JSON.stringify(historyLineDiscountField(ROW))).not.toContain(APPROVER);
+  });
+
+  it("0161: never carries the approver check (the history and console schemas are strict without it)", () => {
+    expect(historyLineDiscountField({ ...ROW, discount_approver_check: "not_manager" })).toEqual({ discount: STORED });
   });
 
   it("has no discount key when none was recorded", () => {
@@ -96,5 +116,6 @@ describe("RT-1571 DISCOUNT_SELECT_SQL", () => {
     expect(sql).toContain("CASE WHEN sl.discount_kind = 'percent' THEN sl.discount_value::integer::text");
     expect(sql).toContain("ELSE sl.discount_value::text END AS discount_value");
     expect(sql).toContain("sl.discount_approver_user_id::text AS discount_approver_user_id");
+    expect(sql).toContain("sl.discount_approver_check");
   });
 });
