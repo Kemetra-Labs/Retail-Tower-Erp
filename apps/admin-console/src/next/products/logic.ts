@@ -53,11 +53,14 @@ export function orderStores<T extends { storeId: string }>(
 export const canReadTrackingProfile = (role: string | null | undefined): boolean =>
   role === "owner" || role === "tenant_admin";
 
-/** The routes: the catalog list (default), one product's page and (RT-1742, S4) unmatched barcodes. */
-export type ProductsView = "catalog" | "product" | "unmatched";
+/**
+ * The routes: the catalog list (default), one product's page, (RT-1742, S4) unmatched barcodes and
+ * (RT-1743, S5) brands.
+ */
+export type ProductsView = "catalog" | "product" | "unmatched" | "brands";
 
 export function viewOf(urlView: string | undefined): ProductsView {
-  if (urlView === "product" || urlView === "unmatched") return urlView;
+  if (urlView === "product" || urlView === "unmatched" || urlView === "brands") return urlView;
   return "catalog";
 }
 
@@ -65,17 +68,14 @@ export function viewOf(urlView: string | undefined): ProductsView {
 export const readableProductId = (id: string | undefined): string | null =>
   isProductId(id) ? id : null;
 
-export type LinkKey = "import" | "brands";
+export type LinkKey = "import";
 
 /**
- * The workspace's "In the current console" links: import and brands. Unmatched barcodes is a view
- * of the workspace since RT-1742 (S4).
+ * The workspace's "In the current console" links: import. Unmatched barcodes (RT-1742, S4) and
+ * brands (RT-1743, S5) are views of the workspace.
  */
 export function workspaceLinks(allowed: ReadonlySet<string>): Array<[string, LinkKey]> {
-  const all: Array<[string, LinkKey]> = [
-    ["/catalog/import", "import"],
-    ["/catalog/brands", "brands"],
-  ];
+  const all: Array<[string, LinkKey]> = [["/catalog/import", "import"]];
   return all.filter(([to]) => allowed.has(to));
 }
 

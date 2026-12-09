@@ -9,7 +9,7 @@ import {
   consoleListCatalogBrands,
   consoleRenameCatalogBrand,
 } from "@/lib/brand-queries";
-import { KeyedAttempt } from "@/lib/write-outcome";
+import { KeyedAttempt, errorRequestIdOf } from "@/lib/write-outcome";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { type BrandWriteOutcome, classifyBrandWrite } from "./brandLogic";
@@ -23,13 +23,25 @@ export interface BrandListState {
   isLoading: boolean;
   /** The list could not be read: forms keep working without it. */
   failed: boolean;
+  /** RT-1743: what the failed read answered (VNext names the request id); absent when it did not fail. */
+  failure?: { status: number; requestId?: string };
   retry: () => void;
 }
 
 class BrandReadFailure extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly requestId?: string,
+  ) {
     super("brand-read");
   }
+}
+
+/** A read that threw without an answer (offline, aborted) reads as status 0. */
+function failureOf(error: Error): { status: number; requestId?: string } {
+  return error instanceof BrandReadFailure
+    ? { status: error.status, requestId: error.requestId }
+    : { status: 0 };
 }
 
 export function useCatalogBrands(tenantId: string | null, enabled = true): BrandListState {
@@ -38,7 +50,9 @@ export function useCatalogBrands(tenantId: string | null, enabled = true): Brand
     enabled: enabled && Boolean(tenantId),
     queryFn: async () => {
       const res = await consoleListCatalogBrands();
-      if (res.status >= 400 || !res.data) throw new BrandReadFailure(res.status);
+      if (res.status >= 400 || !res.data) {
+        throw new BrandReadFailure(res.status, errorRequestIdOf(res.error));
+      }
       return res.data.items;
     },
     retry: false,
@@ -47,6 +61,7 @@ export function useCatalogBrands(tenantId: string | null, enabled = true): Brand
     brands: result.data ?? [],
     isLoading: result.isLoading && Boolean(tenantId),
     failed: result.isError,
+    ...(result.error ? { failure: failureOf(result.error) } : {}),
     retry: () => void result.refetch(),
   };
 }

@@ -1,5 +1,6 @@
 import { type MutableRefObject, useEffect, useRef, useState } from "react";
-import type { PanelWrite } from "./usePanel";
+import { useNavigate } from "react-router";
+import type { PanelWrite, usePanel } from "./usePanel";
 
 /**
  * RT-1741 an open form on the product page (the edit sheet, a store's values, a new code), kept by
@@ -8,7 +9,7 @@ import type { PanelWrite } from "./usePanel";
  * The shell's unsaved-work guard does not reach a panel (it sits outside `<main>`), and VNext may
  * not import the shell, so the page keeps it. Null when no form is open or it was saved or dropped.
  */
-export interface PanelDraft<T = unknown> {
+interface PanelDraft<T = unknown> {
   panel: string;
   data: T;
   dirty: boolean;
@@ -82,4 +83,36 @@ export function useDraftForm<T>(
       }
     },
   };
+}
+
+/**
+ * RT-1741 the page keeps the open form of a panel (see above). When Back closes a panel whose form
+ * holds changes, and that panel can render again, the page goes forward again to the entry it left
+ * and the form comes back asking. Otherwise the draft is dropped. Shared by the product page and the
+ * Brands view (RT-1743).
+ */
+export function usePanelDraft(
+  panel: ReturnType<typeof usePanel>,
+  renders: (value: string) => boolean,
+): DraftRef {
+  const navigate = useNavigate();
+  const draft: DraftRef = useRef<PanelDraft | null>(null);
+  draft.hold = panel.hold;
+  const before = useRef(panel.panel);
+  const rendersRef = useRef(renders);
+  rendersRef.current = renders;
+  useEffect(() => {
+    const left = before.current;
+    before.current = panel.panel;
+    const d = draft.current;
+    if (!left || left === panel.panel || d?.panel !== left) return;
+    if (d.dirty && rendersRef.current(left)) {
+      // Forward again to the marked entry it left: Back from it closes the panel once more.
+      draft.current = { ...d, ask: true };
+      void navigate(1);
+    } else {
+      draft.current = null;
+    }
+  }, [panel.panel, navigate]);
+  return draft;
 }

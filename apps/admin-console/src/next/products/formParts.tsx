@@ -1,9 +1,11 @@
 import type { MessageKey } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
-import { useEffect, useState } from "react";
-import { ConfirmDialog } from "../ui";
+import { type ReactNode, useEffect, useState } from "react";
+import { Button, ConfirmDialog } from "../ui";
+import { Sheet } from "./Sheet";
 import type { WriteNotice } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
+import type { useDraftForm } from "./draft";
 
 /**
  * RT-1741 what the product page's forms share (the edit sheet, a store's values, a new code): the
@@ -68,4 +70,83 @@ export function useReloadWrite(
     );
   }
   return { reloading, run };
+}
+
+/** What a sheet form needs of its draft (`useDraftForm`) to close safely. */
+type SheetDraft = Pick<ReturnType<typeof useDraftForm>, "ask" | "setAsk" | "settle">;
+
+/**
+ * A form in the side sheet (a new code, a brand): Cancel and the submit in the footer, and the
+ * discard question before unsaved changes are dropped. Close (the button, Esc, the backdrop,
+ * Cancel) does nothing while a write is in flight, and asks first when the form has changes.
+ */
+export function FormSheet({
+  c,
+  form,
+  dirty,
+  busy,
+  onClose,
+  title,
+  productName,
+  initialFocus,
+  formId,
+  submitLabel,
+  submitDisabled,
+  children,
+}: Readonly<{
+  c: ProductsCopy;
+  form: SheetDraft;
+  dirty: boolean;
+  busy: boolean;
+  onClose: () => void;
+  title: string;
+  productName?: string;
+  initialFocus: string;
+  formId: string;
+  submitLabel: string;
+  /** Besides `busy`: a locked form or the shared rate-limit window. */
+  submitDisabled: boolean;
+  children: ReactNode;
+}>): React.JSX.Element {
+  function leave(): void {
+    form.settle();
+    onClose();
+  }
+  function requestClose(): void {
+    if (form.ask || busy) return;
+    if (dirty) form.setAsk(true);
+    else leave();
+  }
+  return (
+    <>
+      <Sheet
+        title={title}
+        productName={productName}
+        closeLabel={c.close}
+        initialFocus={initialFocus}
+        onClose={requestClose}
+        footer={
+          <>
+            <Button onClick={requestClose} disabled={busy}>
+              {c.cancel}
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              disabled={busy || submitDisabled}
+              aria-busy={busy || undefined}
+            >
+              {submitLabel}
+            </Button>
+          </>
+        }
+      >
+        {children}
+      </Sheet>
+      {form.ask ? (
+        <DiscardDialog c={c} onDiscard={leave} onKeep={() => form.setAsk(false)} />
+      ) : null}
+    </>
+  );
 }

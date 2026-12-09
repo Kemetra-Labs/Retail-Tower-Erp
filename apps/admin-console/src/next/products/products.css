@@ -522,3 +522,24 @@
     min-block-size: var(--d-size-touch);
   }
 }
+/* RT-1743 (S5) the Brands view: the search and Add brand on one bar, Rename at the row's end. */
+[data-ui="vnext"] .d-brands-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-brands-bar .d-prod-search {
+  flex: 1 1 260px;
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-brands-act {
+  text-align: end;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-brands-act .d-btn,
+  [data-ui="vnext"] .d-brands-bar .d-btn {
+    min-block-size: var(--d-size-touch);
+  }
+}

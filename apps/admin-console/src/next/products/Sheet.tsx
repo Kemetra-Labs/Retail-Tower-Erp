@@ -4,8 +4,8 @@ import { CloseButton } from "./InspectorFrame";
 
 /**
  * RT-1741 the product page's side sheet: the view-only store values drawer (S2) and the edit sheet
- * (S3a) share it. A positioned panel in the shell's overlay root with a title, the product's name
- * under it, a close button, a scrolling body and a footer. Focus moves in, Tab stays inside, Esc
+ * (S3a) share it, and the Brands view's forms (RT-1743). A positioned panel in the shell's overlay
+ * root with a title, the product's (or brand's) name under it when there is one, a close button, a scrolling body and a footer. Focus moves in, Tab stays inside, Esc
  * and the backdrop ask `onClose` (which may refuse, for unsaved changes), and focus returns.
  */
 export function Sheet({
@@ -18,7 +18,8 @@ export function Sheet({
   children,
 }: Readonly<{
   title: string;
-  productName: string;
+  /** The name under the title; none for a form that creates something new. */
+  productName?: string;
   closeLabel: string;
   initialFocus?: string;
   onClose: () => void;
@@ -42,9 +43,11 @@ export function Sheet({
         <div className="d-insp__h">
           <h2 id={hid}>
             {title}
-            <span className="d-prod-drawer__sub">
-              <bdi dir="auto">{productName}</bdi>
-            </span>
+            {productName === undefined ? null : (
+              <span className="d-prod-drawer__sub">
+                <bdi dir="auto">{productName}</bdi>
+              </span>
+            )}
           </h2>
           <span className="sp" />
           <CloseButton label={closeLabel} onClose={onClose} data-drawer-close="" />
