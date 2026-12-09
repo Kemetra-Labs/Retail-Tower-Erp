@@ -21,6 +21,11 @@ export interface VersionInfo {
   sha: string;
   builtAt: string;
   backendContractPin: string;
+  /**
+   * RT-1727: present (and true) only in a VNext preview build, which is for the lab only. A normal
+   * build's version.json is unchanged.
+   */
+  vnextPreview?: true;
 }
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
@@ -38,6 +43,7 @@ export function buildVersionInfo(input: {
   sha: string;
   builtAt: string;
   backendContractPin: string;
+  vnextPreview?: boolean;
 }): VersionInfo {
   if (!ISO_UTC.test(input.builtAt)) {
     throw new Error(`builtAt must be an ISO-8601 UTC timestamp, got "${input.builtAt}"`);
@@ -52,6 +58,7 @@ export function buildVersionInfo(input: {
     sha: requireFullSha(input.sha),
     builtAt: input.builtAt,
     backendContractPin: input.backendContractPin,
+    ...(input.vnextPreview ? { vnextPreview: true as const } : {}),
   };
 }
 
@@ -104,6 +111,51 @@ export function sameOriginProblems(env: Readonly<Record<string, string | undefin
 }
 
 /**
+ * RT-1727: the release workflow decides whether a build has the VNext preview on (`on` or `off`,
+ * from the tag annotation or a dry-run input) and the build's own `VITE_VNEXT_PREVIEW` must agree.
+ * A committed `.env*` file that turns the preview on, or any other value, is refused.
+ */
+export function previewProblems(
+  env: Readonly<Record<string, string | undefined>>,
+  expected: string | undefined,
+): string[] {
+  const want = expected ?? "off";
+  if (want !== "on" && want !== "off") {
+    return [`RELEASE_VNEXT_PREVIEW must be "on" or "off", got "${want}"`];
+  }
+  const value = env.VITE_VNEXT_PREVIEW;
+  if (want === "on") {
+    return value === "on"
+      ? []
+      : [`a VNext preview build needs VITE_VNEXT_PREVIEW=on, got "${value}"`];
+  }
+  return value === undefined
+    ? []
+    : [`VITE_VNEXT_PREVIEW must not be set for a normal release build, got "${value}"`];
+}
+
+/**
+ * RT-1727: the proof of what was built. `vnextPreviewGate` (vite.config.ts) stubs
+ * `shell/NextArea` out of a preview-off build, so only a preview-on build emits a
+ * `assets/NextArea-<hash>.js` chunk.
+ */
+const NEXT_AREA_CHUNK = /^assets\/NextArea-[^/]+\.js$/;
+
+/** RT-1727: the built files (POSIX paths under `dist/`) must match the workflow's decision. */
+export function bundlePreviewProblems(
+  files: readonly string[],
+  expected: string | undefined,
+): string[] {
+  const hasVNext = files.some((f) => NEXT_AREA_CHUNK.test(f));
+  if (expected === "on") {
+    return hasVNext ? [] : ["the bundle has no NextArea chunk, so it is not a preview build"];
+  }
+  return hasVNext
+    ? ["the bundle has a NextArea chunk, so VNext was built into a normal release"]
+    : [];
+}
+
+/**
  * The `VITE_*` values `vite build` (mode production) inlines: root `.env`,
  * `.env.local`, `.env.production` and `.env.production.local` plus
  * `process.env`. Checking `process.env` alone would miss a committed env file.
@@ -128,9 +180,13 @@ async function main(): Promise<void> {
   const distDir = resolve(repoRoot, "dist");
   if (!existsSync(distDir)) fail(["dist/ not found; run `pnpm build` first"]);
 
+  const buildEnv = releaseBuildEnv(repoRoot);
+  const files = listFiles(distDir);
   const problems = [
-    ...sameOriginProblems(releaseBuildEnv(repoRoot)),
-    ...checkDistLayout(listFiles(distDir)),
+    ...bundlePreviewProblems(files, process.env.RELEASE_VNEXT_PREVIEW),
+    ...sameOriginProblems(buildEnv),
+    ...previewProblems(buildEnv, process.env.RELEASE_VNEXT_PREVIEW),
+    ...checkDistLayout(files),
   ];
   if (problems.length > 0) fail(problems);
 
@@ -144,10 +200,13 @@ async function main(): Promise<void> {
     sha,
     builtAt: new Date().toISOString(),
     backendContractPin: DATA_PULSE_2_PIN,
+    vnextPreview: process.env.RELEASE_VNEXT_PREVIEW === "on",
   });
 
   writeFileSync(join(distDir, "version.json"), `${JSON.stringify(info, null, 2)}\n`, "utf8");
-  console.log(`Wrote dist/version.json for ${info.sha} (contract pin ${info.backendContractPin})`);
+  console.log(
+    `Wrote dist/version.json for ${info.sha} (contract pin ${info.backendContractPin}, VNext preview ${info.vnextPreview ? "on" : "off"})`,
+  );
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(

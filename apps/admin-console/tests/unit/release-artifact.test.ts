@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Release tooling runs in Node (it imports Vite's loadEnv, whose esbuild
 // dependency refuses to load under jsdom).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,9 @@ import {
   SHORT_SHA_LENGTH,
   artifactName,
   buildVersionInfo,
+  bundlePreviewProblems,
   checkDistLayout,
+  previewProblems,
   releaseBuildEnv,
   sameOriginProblems,
 } from "../../release-artifact";
@@ -31,6 +33,12 @@ describe("buildVersionInfo", () => {
       builtAt: BUILT_AT,
       backendContractPin: PIN,
     });
+  });
+
+  it("marks a VNext preview build, and only that (RT-1727)", () => {
+    const base = { sha: SHA, builtAt: BUILT_AT, backendContractPin: PIN };
+    expect(buildVersionInfo({ ...base, vnextPreview: true }).vnextPreview).toBe(true);
+    expect(buildVersionInfo({ ...base, vnextPreview: false })).not.toHaveProperty("vnextPreview");
   });
 
   it("rejects a SHA that is not a full 40-character lowercase hex commit id", () => {
@@ -165,5 +173,45 @@ describe("releaseBuildEnv", () => {
     withRoot({ ".env": "VITE_UNRELATED=1\n" }, (root) => {
       expect(sameOriginProblems(releaseBuildEnv(root))).toEqual([]);
     });
+  });
+});
+
+describe("previewProblems (RT-1727)", () => {
+  it("accepts a normal build with the preview unset, and a preview build with it on", () => {
+    expect(previewProblems({}, undefined)).toEqual([]);
+    expect(previewProblems({}, "off")).toEqual([]);
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "on" }, "on")).toEqual([]);
+  });
+
+  it("refuses a normal build whose env turns the preview on or sets it at all", () => {
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "on" }, "off")).toHaveLength(1);
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "" }, undefined)).toHaveLength(1);
+  });
+
+  it("refuses a preview build without the flag, and an unknown expectation", () => {
+    expect(previewProblems({}, "on")).toHaveLength(1);
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "yes" }, "on")).toHaveLength(1);
+    expect(previewProblems({}, "maybe")).toHaveLength(1);
+  });
+});
+
+describe("bundlePreviewProblems (RT-1727)", () => {
+  const normal = ["index.html", "assets/index-AbC123.js"];
+  const preview = [...normal, "assets/NextArea-Xy9_8z.js"];
+
+  it("accepts a normal bundle without the NextArea chunk and a preview bundle with it", () => {
+    expect(bundlePreviewProblems(normal, undefined)).toEqual([]);
+    expect(bundlePreviewProblems(normal, "off")).toEqual([]);
+    expect(bundlePreviewProblems(preview, "on")).toEqual([]);
+  });
+
+  it("refuses a bundle that does not match the decision", () => {
+    expect(bundlePreviewProblems(preview, "off")).toHaveLength(1);
+    expect(bundlePreviewProblems(normal, "on")).toHaveLength(1);
+  });
+
+  it("relies on the gate that stubs shell/NextArea out of a preview-off build", () => {
+    const config = readFileSync(join(__dirname, "../../vite.config.ts"), "utf8");
+    expect(config).toContain("shell[\\\\/]NextArea");
   });
 });
