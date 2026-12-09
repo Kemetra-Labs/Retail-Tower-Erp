@@ -53,6 +53,11 @@ export interface DiscountApproverChecks {
 }
 
 const FINDINGS: ReadonlySet<string> = new Set<DiscountApproverFinding>(["inactive_membership", "not_manager", "no_store_access"]);
+
+/** Narrows a standing finding or verdict to the stored finding vocabulary. */
+function isFinding(value: string): value is DiscountApproverFinding {
+  return FINDINGS.has(value);
+}
 const defaultReader: ApproverStandingReader = new ShiftStoreUserReader();
 
 /**
@@ -68,8 +73,8 @@ function verdictOf(standing: ApproverStanding | null): DiscountApproverCheck {
   const finding = standingFinding(standing);
   if (finding === null) return "verified";
   // standingFinding never returns the shift-close-only reasons; refuse to store anything outside the CHECK.
-  if (!FINDINGS.has(finding)) throw new Error(`unexpected standing finding for a discount approver: ${finding}`);
-  return finding as DiscountApproverFinding;
+  if (!isFinding(finding)) throw new Error(`unexpected standing finding for a discount approver: ${finding}`);
+  return finding;
 }
 
 /**
@@ -103,7 +108,7 @@ export async function checkLineDiscountApprovers(
       verdict = known;
     }
     checks.push(verdict);
-    if (FINDINGS.has(verdict)) findings.push({ reason: verdict as DiscountApproverFinding, authoritySource: discount.authoritySource });
+    if (isFinding(verdict)) findings.push({ reason: verdict, authoritySource: discount.authoritySource });
   }
   return { checks, findings };
 }
