@@ -12,7 +12,7 @@ export interface ProductsCopy {
   tCatalog: string;
   classic: string;
   linkImport: string;
-  linkBrands: string;
+  tBrands: string;
   tUnmatched: string;
   refresh: string;
   refreshing: string;
@@ -185,6 +185,18 @@ export interface ProductsCopy {
   uUnanswered: (n: number) => string;
   uGroupStore: (name: string) => string;
   uGroupSource: (name: string) => string;
+  // Brands (RT-1743, S5)
+  bSearch: string;
+  bShown: (shown: number, all: number) => string;
+  bNoMatchTitle: string;
+  bNoMatchBody: string;
+  bEmptyTitle: string;
+  bScopeTitle: string;
+  bCreated: string;
+  bRenamed: string;
+  bStale: string;
+  bCurrentName: (name: string) => string;
+  bNotAvailableBody: string;
 }
 
 const en: ProductsCopy = {
@@ -193,7 +205,7 @@ const en: ProductsCopy = {
   tCatalog: "Catalog",
   classic: "In the current console",
   linkImport: "Import",
-  linkBrands: "Brands",
+  tBrands: "Brands",
   tUnmatched: "Unmatched barcodes",
   refresh: "Refresh",
   refreshing: "Refreshing",
@@ -384,6 +396,18 @@ const en: ProductsCopy = {
       : `${n} items got no answer from the server; refresh to see their state.`,
   uGroupStore: (name) => `Store: \u2068${name}\u2069`,
   uGroupSource: (name) => `Source system: \u2068${name}\u2069`,
+  bSearch: "Find a brand",
+  bShown: (shown, all) => `Showing ${shown} of ${all} brands`,
+  bNoMatchTitle: "No brand matches",
+  bNoMatchBody: "Check the spelling, or clear the search.",
+  bEmptyTitle: "No brands yet",
+  bScopeTitle: "Choose an organization",
+  bCreated: "Brand added",
+  bRenamed: "Brand renamed",
+  bStale:
+    "Someone changed this brand while you were editing. The current name is shown below and your text is kept. Save again to apply it.",
+  bCurrentName: (name) => `Current name: \u2068${name}\u2069`,
+  bNotAvailableBody: "This brand is not in the list. It may have been renamed or never existed.",
 };
 
 const ar: ProductsCopy = {
@@ -392,7 +416,7 @@ const ar: ProductsCopy = {
   tCatalog: "الكتالوج",
   classic: "في الواجهة الحالية",
   linkImport: "الاستيراد",
-  linkBrands: "العلامات التجارية",
+  tBrands: "العلامات التجارية",
   tUnmatched: "باركودات غير معروفة",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث",
@@ -576,6 +600,18 @@ const ar: ProductsCopy = {
   uUnanswered: (n) => `لم يرد الخادم بحالة ${n} من العناصر؛ حدّث القائمة لمعرفة حالتها.`,
   uGroupStore: (name) => `الفرع: \u2068${name}\u2069`,
   uGroupSource: (name) => `نظام المصدر: \u2068${name}\u2069`,
+  bSearch: "ابحث عن علامة تجارية",
+  bShown: (shown, all) => `تظهر ${shown} من ${all} علامة تجارية`,
+  bNoMatchTitle: "لا توجد علامة مطابقة",
+  bNoMatchBody: "راجع الكتابة أو امسح البحث.",
+  bEmptyTitle: "لا توجد علامات تجارية بعد",
+  bScopeTitle: "اختر مؤسسة",
+  bCreated: "أُضيفت العلامة التجارية",
+  bRenamed: "تغيّر اسم العلامة التجارية",
+  bStale:
+    "غيّر شخص آخر هذه العلامة أثناء التعديل. يظهر الاسم الحالي أدناه وما كتبته محفوظ. احفظ مرة أخرى لتطبيقه.",
+  bCurrentName: (name) => `الاسم الحالي: \u2068${name}\u2069`,
+  bNotAvailableBody: "هذه العلامة ليست في القائمة. ربما تغيّر اسمها أو لم تكن موجودة.",
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };

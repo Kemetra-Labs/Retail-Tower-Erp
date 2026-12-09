@@ -23,11 +23,10 @@ import { useId, useState } from "react";
 import { useShell } from "../frame/context";
 import { Button, ConfirmDialog, Field, TextInput } from "../ui";
 import { RefSelect } from "./EditFields";
-import { Sheet } from "./Sheet";
 import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
 import { type DraftRef, useDraftForm } from "./draft";
-import { DiscardDialog, useFocusFirstInvalid } from "./formParts";
+import { FormSheet, useFocusFirstInvalid } from "./formParts";
 
 const IDENTIFIER_KEYS = {
   retired: "catalog.identifier.error.retired",
@@ -197,15 +196,6 @@ export function AddCodeSheet(p: Readonly<AddProps>): React.JSX.Element {
 
   const focusInvalid = useFocusFirstInvalid(formId);
 
-  function leave(): void {
-    form.settle();
-    p.onClose();
-  }
-  function requestClose(): void {
-    if (form.ask || busy) return;
-    if (dirty) form.setAsk(true);
-    else leave();
-  }
   function change<K extends keyof IdentifierFormValues>(
     field: K,
     value: IdentifierFormValues[K],
@@ -242,51 +232,31 @@ export function AddCodeSheet(p: Readonly<AddProps>): React.JSX.Element {
   }
 
   return (
-    <>
-      <Sheet
-        title={t("catalog.identifier.add.title")}
-        productName={p.productName}
-        closeLabel={c.close}
-        initialFocus="select"
-        onClose={requestClose}
-        footer={
-          <>
-            <Button onClick={requestClose} disabled={busy}>
-              {c.cancel}
-            </Button>
-            <Button
-              type="submit"
-              form={formId}
-              variant="primary"
-              disabled={locked || busy || waiting}
-              aria-busy={busy || undefined}
-            >
-              {t("catalog.identifier.add.submit")}
-            </Button>
-          </>
-        }
-      >
-        {notice ? <WriteNoticeLine notice={notice} keys={IDENTIFIER_KEYS} /> : null}
-        <form
-          id={formId}
-          onSubmit={(e) => void onSubmit(e)}
-          noValidate
-          className="d-prod-editfields"
-        >
-          <CodeFields
-            c={c}
-            values={values}
-            sourceError={shown.sourceSystem}
-            valueError={valueError}
-            disabled={locked || busy}
-            onChange={change}
-          />
-        </form>
-      </Sheet>
-      {form.ask ? (
-        <DiscardDialog c={c} onDiscard={leave} onKeep={() => form.setAsk(false)} />
-      ) : null}
-    </>
+    <FormSheet
+      c={c}
+      form={form}
+      dirty={dirty}
+      busy={busy}
+      onClose={p.onClose}
+      title={t("catalog.identifier.add.title")}
+      productName={p.productName}
+      initialFocus="select"
+      formId={formId}
+      submitLabel={t("catalog.identifier.add.submit")}
+      submitDisabled={locked || waiting}
+    >
+      {notice ? <WriteNoticeLine notice={notice} keys={IDENTIFIER_KEYS} /> : null}
+      <form id={formId} onSubmit={(e) => void onSubmit(e)} noValidate className="d-prod-editfields">
+        <CodeFields
+          c={c}
+          values={values}
+          sourceError={shown.sourceSystem}
+          valueError={valueError}
+          disabled={locked || busy}
+          onChange={change}
+        />
+      </form>
+    </FormSheet>
   );
 }
 

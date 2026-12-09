@@ -10,7 +10,7 @@ import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
 import { useLocale, useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
 import { AddCodeSheet, RetireCode } from "../products/Codes";
@@ -26,7 +26,7 @@ import {
 import { SavedToast, type ToastNote } from "../products/Toast";
 import { TrackingSection } from "../products/Tracking";
 import { type ProductsCopy, trackingLabel } from "../products/copy";
-import type { DraftRef, PanelDraft } from "../products/draft";
+import { type DraftRef, usePanelDraft } from "../products/draft";
 import {
   CODES_VALUE,
   EDIT_VALUE,
@@ -302,37 +302,6 @@ const PANEL_FOCUS: PanelFocus = {
   [EDIT_VALUE]: { opener: EDIT_OPENER, fallback: PAGE_TITLE },
   [CODES_VALUE]: { opener: CODES_OPENER, fallback: CODES_HEADING },
 };
-
-/**
- * RT-1741 the page keeps the open form of a panel (see `draft.ts`). When Back closes a panel whose
- * form holds changes, and that panel can render again, the page goes forward again to the entry it
- * left and the form comes back asking. Otherwise the draft is dropped.
- */
-function usePanelDraft(
-  panel: ReturnType<typeof usePanel>,
-  renders: (value: string) => boolean,
-): DraftRef {
-  const navigate = useNavigate();
-  const draft: DraftRef = useRef<PanelDraft | null>(null);
-  draft.hold = panel.hold;
-  const before = useRef(panel.panel);
-  const rendersRef = useRef(renders);
-  rendersRef.current = renders;
-  useEffect(() => {
-    const left = before.current;
-    before.current = panel.panel;
-    const d = draft.current;
-    if (!left || left === panel.panel || d?.panel !== left) return;
-    if (d.dirty && rendersRef.current(left)) {
-      // Forward again to the marked entry it left: Back from it closes the panel once more.
-      draft.current = { ...d, ask: true };
-      void navigate(1);
-    } else {
-      draft.current = null;
-    }
-  }, [panel.panel, navigate]);
-  return draft;
-}
 
 /** Edit and Retire, owner and tenant admin only, on a product that is not retired. */
 function PageActions({

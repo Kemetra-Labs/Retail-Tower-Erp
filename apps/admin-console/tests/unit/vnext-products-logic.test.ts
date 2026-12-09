@@ -73,13 +73,14 @@ describe("routes and values", () => {
   test("view and id", () => {
     expect(viewOf(undefined)).toBe("catalog");
     expect(viewOf("product")).toBe("product");
-    expect(viewOf("brands")).toBe("catalog");
+    expect(viewOf("brands")).toBe("brands");
     expect(readableProductId(P)).toBe(P);
     expect(readableProductId("x")).toBeNull();
     expect(productPath(P)).toBe(`/next/products/product/${P}`);
   });
-  test("workspace links follow the nav model", () => {
-    expect(workspaceLinks(new Set(["/catalog/brands"]))).toEqual([["/catalog/brands", "brands"]]);
+  test("workspace links follow the nav model; brands is a view since RT-1743", () => {
+    expect(workspaceLinks(new Set(["/catalog/import"]))).toEqual([["/catalog/import", "import"]]);
+    expect(workspaceLinks(new Set(["/catalog/brands"]))).toEqual([]);
   });
   test("AC3 the price is the tenant's with All stores, the store's resolved one with a store", () => {
     expect(rowPrice(summary, false)).toEqual({ known: true, money: summary.defaultPrice });

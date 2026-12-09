@@ -19,9 +19,9 @@ describe("route and links", () => {
     expect(viewOf("unmatched")).toBe("unmatched");
     expect(viewOf("other")).toBe("catalog");
   });
-  test("the classic unmatched link is gone; import and brands stay", () => {
+  test("the classic unmatched link is gone; import stays (brands is a view since RT-1743)", () => {
     const all = new Set(["/catalog/import", "/catalog/brands", "/unknown-items"]);
-    expect(workspaceLinks(all).map(([to]) => to)).toEqual(["/catalog/import", "/catalog/brands"]);
+    expect(workspaceLinks(all).map(([to]) => to)).toEqual(["/catalog/import"]);
   });
 });
 
