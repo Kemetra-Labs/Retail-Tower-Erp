@@ -243,12 +243,18 @@ function PendingActions({
   const t = useT();
   const { adapter } = useShell();
   const [linking, setLinking] = useState(false);
+  const waiting = useRateLimit().active;
   const create = canCreateFromUnmatched(scope.role)
     ? allowedLink(CLASSIC_UNMATCHED, adapter.allowedPaths)
     : null;
   return (
     <>
-      <Button id="d-prod-unm-link" variant="primary" onClick={() => setLinking(true)}>
+      <Button
+        id="d-prod-unm-link"
+        variant="primary"
+        disabled={waiting}
+        onClick={() => setLinking(true)}
+      >
         {t("unknownItems.link.action")}
       </Button>
       <DismissAction
@@ -318,6 +324,7 @@ export function UnmatchedInspector({ c, id, scope, onClose, onOpen, say }: Reado
       closeLabel={c.close}
       onClose={onClose}
       footer={footer}
+      footerKey={item?.resolution_status}
     >
       {isLoading ? <Loading c={c} height={200} /> : null}
       {error ? <FailureLine render={error} /> : null}

@@ -1,3 +1,4 @@
+import { overviewKey } from "@/attention/usePanelQuery";
 import {
   useUnknownItemDismiss,
   useUnknownItemLink,
@@ -23,9 +24,11 @@ vi.mock("@/lib/unknown-items-queries", async (orig) => ({
   reopenUnknownItem: (...a: unknown[]) => reopenWrite(...a),
 }));
 
-const TODAY = ["overview", "today-unknown", "t1", null, "owner"];
+// Built with the Today panel's own key helper, so a change of its shape cannot leave this test green.
+const SCOPE = { tenantId: "t1", activeStoreId: null, role: "owner" };
+const TODAY = [...overviewKey("today-unknown", SCOPE)];
 const QUEUE = ["rf4a", "unknown-items", "t1", {}];
-const OTHER = ["overview", "today-stock", "t1", null, "owner"];
+const OTHER = [...overviewKey("today-stock", SCOPE)];
 
 let qc: QueryClient;
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -50,21 +53,25 @@ describe("after a write", () => {
     await act(() => result.current.mutateAsync("u1"));
     expect([stale(QUEUE), stale(TODAY), stale(OTHER)]).toEqual([true, true, false]);
   });
-  test("a 409 already_reconciled reads the queue again (dismiss, link, reopen)", async () => {
+  test("a 409 already_reconciled reads the queue and the Today count again (dismiss, link, reopen)", async () => {
     dismissWrite.mockResolvedValue(conflict);
     linkWrite.mockResolvedValue(conflict);
     reopenWrite.mockResolvedValue(conflict);
+    const fresh = () => {
+      qc.setQueryData(QUEUE, { x: 2 });
+      qc.setQueryData(TODAY, { x: 2 });
+    };
     const d = renderHook(() => useUnknownItemDismiss("t1"), { wrapper }).result;
     await act(() => d.current.mutateAsync("u1"));
-    expect(stale(QUEUE)).toBe(true);
-    qc.setQueryData(QUEUE, { x: 2 });
+    expect([stale(QUEUE), stale(TODAY)]).toEqual([true, true]);
+    fresh();
     const l = renderHook(() => useUnknownItemLink("t1"), { wrapper }).result;
     await act(() => l.current.mutateAsync({ id: "u1", productId: "p1" }));
-    expect(stale(QUEUE)).toBe(true);
-    qc.setQueryData(QUEUE, { x: 3 });
+    expect([stale(QUEUE), stale(TODAY)]).toEqual([true, true]);
+    fresh();
     const r = renderHook(() => useUnknownItemReopen("t1"), { wrapper }).result;
     await act(() => r.current.mutateAsync("u1"));
-    expect(stale(QUEUE)).toBe(true);
+    expect([stale(QUEUE), stale(TODAY)]).toEqual([true, true]);
   });
   test("any other refusal changes nothing and reads nothing", async () => {
     dismissWrite.mockResolvedValue({ status: 404, error: { error: { code: "not_found" } } });

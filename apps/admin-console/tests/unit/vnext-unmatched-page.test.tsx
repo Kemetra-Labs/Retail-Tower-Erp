@@ -18,6 +18,8 @@ const U1 = "0190f000-0000-7000-8000-0000000000b1";
 const U2 = "0190f000-0000-7000-8000-0000000000b2";
 const U3 = "0190f000-0000-7000-8000-0000000000b3";
 const P1 = "0190f000-0000-7000-8000-0000000000a1";
+// The row label isolates the identifier (FSI … PDI), so match around the isolate marks.
+const ROW_ONE = /^Select \u2068?6221000000017\u2069?$/;
 
 let role = "owner";
 let activeStore: { id: string; name: string } | null = null;
@@ -253,7 +255,7 @@ describe("AC2 requests and AC4 honesty", () => {
       .mockResolvedValueOnce(page([entry(U3, "777")]));
     mount(PATH);
     await screen.findByText("6221000000017");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select 6221000000017" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: ROW_ONE }));
     expect(screen.getByText("1 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await screen.findByText("777");
@@ -264,7 +266,7 @@ describe("AC2 requests and AC4 honesty", () => {
   test("selection resets when the status filter changes", async () => {
     mount(PATH);
     await screen.findByText("6221000000017");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select 6221000000017" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: ROW_ONE }));
     fireEvent.click(screen.getByRole("button", { name: "Dismissed" }));
     await waitFor(() => expect(where()).toContain("status=dismissed"));
     fireEvent.click(screen.getByRole("button", { name: "Pending" }));
@@ -368,11 +370,32 @@ describe("bulk dismiss (behavioral tier)", () => {
     expect(key.length).toBeGreaterThanOrEqual(16);
     expect(await screen.findByText(/1 item dismissed\..*already resolved/)).toBeTruthy();
   });
+  test("the outcome stays on screen when the dismiss empties the queue", async () => {
+    bulkWrite.mockImplementation(async () => {
+      listRead.mockResolvedValue(page([]));
+      return ok({
+        outcomes: [
+          { id: U1, outcome: "dismissed" },
+          { id: U2, outcome: "not_found" },
+        ],
+      });
+    });
+    mount(PATH);
+    await screen.findByText("6221000000017");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select every loaded row" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Dismiss selected" }),
+    );
+    await waitFor(() => expect(screen.queryByText("6221000000017")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Dismiss selected" })).toBeNull();
+    expect(screen.getByText(/1 item dismissed\./)).toBeTruthy();
+  });
   test("an uncertain failure keeps the key for a manual retry of the same selection", async () => {
     bulkWrite.mockResolvedValueOnce(fail(503)).mockResolvedValueOnce(ok({ outcomes: [] }));
     mount(PATH);
     await screen.findByText("6221000000017");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select 6221000000017" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: ROW_ONE }));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
     const confirm = () =>
       within(screen.getByRole("alertdialog")).getByRole("button", { name: "Dismiss selected" });

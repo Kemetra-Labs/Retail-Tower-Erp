@@ -36,6 +36,7 @@ export function InspectorFrame({
   closeLabel,
   onClose,
   footer,
+  footerKey,
   children,
 }: Readonly<{
   /** The row the inspector belongs to: focus returns to its link on close. */
@@ -44,6 +45,11 @@ export function InspectorFrame({
   closeLabel: string;
   onClose: () => void;
   footer?: ReactNode;
+  /**
+   * Names the footer's current set of actions. When it changes (a write settles the entry and its
+   * actions unmount), focus that fell to the page comes back to the inspector.
+   */
+  footerKey?: string;
   children: ReactNode;
 }>): React.JSX.Element {
   const ref = useRef<HTMLElement>(null);
@@ -56,6 +62,13 @@ export function InspectorFrame({
       for (const a of rows) if (a.dataset.prodRow === rowId) a.focus({ preventScroll: true });
     };
   }, [rowId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when the footer's actions change.
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !el.contains(document.activeElement) && document.activeElement === document.body) {
+      el.focus({ preventScroll: true });
+    }
+  }, [footerKey]);
   return (
     <>
       {/* Below 1280px the inspector is a slide-over: a dimmed page behind it, a click there closes. */}

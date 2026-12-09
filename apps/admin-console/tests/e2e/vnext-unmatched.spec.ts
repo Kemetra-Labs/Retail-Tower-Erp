@@ -212,16 +212,19 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
 
     await page.getByRole("checkbox", { name: c.uSelectPage }).check();
     await expect(page.getByText(c.uSelected(2))).toBeVisible();
-    await page.locator(".d-prod-bulk").getByRole("button").last().click();
-    await page.getByRole("alertdialog").getByRole("button").last().click();
+    // The bulk labels come from the shared i18n catalog, not ProductsCopy: select by role of button.
+    await page.locator(".d-prod-bulk .d-btn--destructive").click();
+    await page.getByRole("alertdialog").locator(".d-btn--destructive").click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     const bulk = writes(calls).find((x) => x.url.endsWith("/bulk-dismiss"));
     expect(JSON.parse(bulk?.body ?? "{}").ids).toEqual([U2, U3].sort());
     expect(bulk?.key?.length ?? 0).toBeGreaterThanOrEqual(16);
     await expect(page.getByText(c.uEmptyTitle)).toBeVisible();
+    // The per-id outcome outlives the bulk bar when the dismiss empties the queue.
+    await expect(page.locator("output.d-linebanner")).toContainText(c.uOutcomes);
 
     await page.goto(`${PATH}?status=dismissed&sel=${UD}`);
-    await page.getByRole("complementary").getByRole("button").last().click();
+    await page.getByRole("complementary").locator(".d-insp__f .d-btn--primary").click();
     await expect(page).toHaveURL(/sel=0190f000-0000-7000-8000-0000000000e9/);
     const reopen = writes(calls).find((x) => x.url.endsWith(`/${UD}/reopen`));
     expect(reopen?.key?.length ?? 0).toBeGreaterThanOrEqual(16);

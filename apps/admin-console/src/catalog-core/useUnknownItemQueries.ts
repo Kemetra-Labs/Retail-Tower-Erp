@@ -81,7 +81,7 @@ export interface UnknownItemPagesState {
   isLoading: boolean;
   /** The first page failed: nothing to show. */
   error?: UnknownItemErrorRender;
-  /** A later page failed: the loaded rows stay. */
+  /** A later page, or a refresh of the loaded pages, failed: the loaded rows stay. */
   nextError?: UnknownItemErrorRender;
   hasMore: boolean;
   isFetchingNextPage: boolean;
@@ -130,11 +130,13 @@ export function useUnknownItemPages(
     rows,
     isLoading: query.isLoading || (firstFailed && query.isFetching),
     error: firstFailed && !query.isFetching ? renderOf(query.error) : undefined,
-    nextError: query.isFetchNextPageError ? renderOf(query.error) : undefined,
+    nextError:
+      query.isFetchNextPageError || query.isRefetchError ? renderOf(query.error) : undefined,
     hasMore: query.hasNextPage,
     isFetchingNextPage: query.isFetchingNextPage,
     loadMore: () => void query.fetchNextPage(),
-    retry: () => void (pages.length === 0 ? query.refetch() : query.fetchNextPage()),
+    retry: () =>
+      void (pages.length === 0 || query.isRefetchError ? query.refetch() : query.fetchNextPage()),
   };
 }
 

@@ -15,11 +15,12 @@ import { Panel } from "../today/parts";
 import { Segmented } from "../ui";
 import { LoadMoreButton } from "../workspace";
 import { SavedToast, type ToastNote } from "./Toast";
-import { BulkBar } from "./UnmatchedBulk";
+import { BulkBar, Outcomes } from "./UnmatchedBulk";
 import { UnmatchedInspector } from "./UnmatchedInspector";
 import type { ProductsCopy } from "./copy";
 import { Loading, Message } from "./parts";
 import {
+  type BulkCounts,
   DEFAULT_UNMATCHED,
   GROUPS,
   SORTS,
@@ -429,6 +430,24 @@ function useSelection(scopeKey: string, rows: readonly ReviewQueueItem[]) {
   return selection;
 }
 
+/**
+ * The last bulk-dismiss outcome, kept here so it stays on screen when the dismiss empties the list
+ * (the bulk bar then unmounts). A change of scope or filters clears it.
+ */
+function useBulkOutcome(scopeKey: string) {
+  const [state, setState] = useState<{ key: string; counts: BulkCounts | null }>({
+    key: scopeKey,
+    counts: null,
+  });
+  if (state.key !== scopeKey) setState({ key: scopeKey, counts: null });
+  const counts = state.key === scopeKey ? state.counts : null;
+  const set = useCallback(
+    (next: BulkCounts | null) => setState({ key: scopeKey, counts: next }),
+    [scopeKey],
+  );
+  return [counts, set] as const;
+}
+
 export function Unmatched({ c, scope, scopeName }: Readonly<Props>): React.JSX.Element {
   const [params, setParams] = useSearchParams();
   const filters = unmatchedFromSearch(params);
@@ -438,6 +457,7 @@ export function Unmatched({ c, scope, scopeName }: Readonly<Props>): React.JSX.E
   const scopeKey = JSON.stringify([scope.tenantId, request]);
   const selection = useSelection(scopeKey, filters.status === "pending" ? list.rows : []);
   const bulk = useUnknownItemBulkDismiss(scope.tenantId);
+  const [outcome, setOutcome] = useBulkOutcome(scopeKey);
   const [toast, setToast] = useState<ToastNote | null>(null);
   const say = useCallback(
     (text: string) => setToast((n) => ({ text, seq: (n?.seq ?? 0) + 1 })),
@@ -454,7 +474,10 @@ export function Unmatched({ c, scope, scopeName }: Readonly<Props>): React.JSX.E
   return (
     <div className="d-stack">
       <Filters c={c} scopeName={scopeName} filters={filters} set={set} />
-      {pendingView ? <BulkBar c={c} selection={selection} bulk={bulk} /> : null}
+      {pendingView ? (
+        <BulkBar c={c} selection={selection} bulk={bulk} onCounts={setOutcome} />
+      ) : null}
+      {outcome ? <Outcomes c={c} counts={outcome} /> : null}
       <div className={sel ? "d-split d-prod-split" : undefined}>
         <div className="d-stack">
           <Body

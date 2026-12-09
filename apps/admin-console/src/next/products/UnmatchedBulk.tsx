@@ -18,7 +18,7 @@ interface BulkSelection {
   clear: () => void;
 }
 
-function Outcomes({ c, counts }: Readonly<{ c: ProductsCopy; counts: BulkCounts }>) {
+export function Outcomes({ c, counts }: Readonly<{ c: ProductsCopy; counts: BulkCounts }>) {
   const t = useT();
   const lines = [
     counts.dismissed > 0
@@ -43,16 +43,18 @@ export function BulkBar({
   c,
   selection,
   bulk,
+  onCounts,
 }: Readonly<{
   c: ProductsCopy;
   selection: BulkSelection;
   bulk: ReturnType<typeof useUnknownItemBulkDismiss>;
+  /** The outcome lives with the parent, so it outlives this bar when the dismiss empties the list. */
+  onCounts: (counts: BulkCounts | null) => void;
 }>): React.JSX.Element {
   const t = useT();
   const waiting = useRateLimit().active;
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [counts, setCounts] = useState<BulkCounts | null>(null);
   const n = selection.ids.size;
   const over = n > BULK_DISMISS_MAX;
 
@@ -65,7 +67,7 @@ export function BulkBar({
         setFailure({ kind: "render", render: res.render });
         return;
       }
-      setCounts(bulkCounts(res.value));
+      onCounts(bulkCounts(res.value));
       setOpen(false);
       selection.clear();
     } catch {
@@ -88,7 +90,7 @@ export function BulkBar({
           className="d-btn d-btn--sm d-btn--destructive"
           disabled={n === 0 || over || waiting}
           onClick={() => {
-            setCounts(null);
+            onCounts(null);
             setFailure(null);
             setOpen(true);
           }}
@@ -101,7 +103,6 @@ export function BulkBar({
           {t("unknownItems.bulk.overLimit", { max: BULK_DISMISS_MAX })}
         </p>
       ) : null}
-      {counts ? <Outcomes c={c} counts={counts} /> : null}
       {open ? (
         <ConfirmDialog
           title={c.uBulkTitle(n)}
