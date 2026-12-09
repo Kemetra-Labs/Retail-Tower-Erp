@@ -10,6 +10,7 @@ import {
   artifactName,
   buildVersionInfo,
   checkDistLayout,
+  previewProblems,
   releaseBuildEnv,
   sameOriginProblems,
 } from "../../release-artifact";
@@ -31,6 +32,12 @@ describe("buildVersionInfo", () => {
       builtAt: BUILT_AT,
       backendContractPin: PIN,
     });
+  });
+
+  it("marks a VNext preview build, and only that (RT-1727)", () => {
+    const base = { sha: SHA, builtAt: BUILT_AT, backendContractPin: PIN };
+    expect(buildVersionInfo({ ...base, vnextPreview: true }).vnextPreview).toBe(true);
+    expect(buildVersionInfo({ ...base, vnextPreview: false })).not.toHaveProperty("vnextPreview");
   });
 
   it("rejects a SHA that is not a full 40-character lowercase hex commit id", () => {
@@ -165,5 +172,24 @@ describe("releaseBuildEnv", () => {
     withRoot({ ".env": "VITE_UNRELATED=1\n" }, (root) => {
       expect(sameOriginProblems(releaseBuildEnv(root))).toEqual([]);
     });
+  });
+});
+
+describe("previewProblems (RT-1727)", () => {
+  it("accepts a normal build with the preview unset, and a preview build with it on", () => {
+    expect(previewProblems({}, undefined)).toEqual([]);
+    expect(previewProblems({}, "off")).toEqual([]);
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "on" }, "on")).toEqual([]);
+  });
+
+  it("refuses a normal build whose env turns the preview on or sets it at all", () => {
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "on" }, "off")).toHaveLength(1);
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "" }, undefined)).toHaveLength(1);
+  });
+
+  it("refuses a preview build without the flag, and an unknown expectation", () => {
+    expect(previewProblems({}, "on")).toHaveLength(1);
+    expect(previewProblems({ VITE_VNEXT_PREVIEW: "yes" }, "on")).toHaveLength(1);
+    expect(previewProblems({}, "maybe")).toHaveLength(1);
   });
 });

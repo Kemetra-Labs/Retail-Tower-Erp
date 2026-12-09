@@ -42,6 +42,10 @@ name: release-admin-console
         description: Dry-run (build + manifest, publish nothing). false needs a admin-console/vX.Y.Z tag ref.
         type: boolean
         default: true
+      vnext_preview:
+        description: Dry-run only. Build with the VNext preview on (VITE_VNEXT_PREVIEW=on). A release takes it from its tag annotation instead.
+        type: boolean
+        default: false
       probe_environment:
         description: Negative probe of the release-admin-console environment from the dispatched ref
         type: boolean
@@ -64,6 +68,7 @@ jobs:
       sha: ${{ steps.resolve.outputs.sha }}
       mode: ${{ steps.resolve.outputs.mode }}
       tag: ${{ steps.resolve.outputs.tag }}
+      vnext_preview: ${{ steps.resolve.outputs.vnext_preview }}
     steps:
       - name: Checkout (history only, for the main-ancestry check)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -79,6 +84,9 @@ jobs:
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PREVIEW_INPUT: ${{ inputs.vnext_preview }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -95,8 +103,23 @@ jobs:
           git merge-base --is-ancestor "$SHA" refs/remotes/origin/main || fail "$SHA is not on main"
           tag=""
           if [ "$mode" = release ]; then tag="${REF#refs/tags/}"; fi
-          { echo "sha=$SHA"; echo "mode=$mode"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
-          echo "### release-admin-console: $mode ${tag:-(no tag)} at \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          # RT-1727 (owner decision 2026-12-09): a VNext preview build is for the lab only. A release
+          # is a preview build only when its ANNOTATED tag's message holds the exact line
+          # `vnext-preview: on`, so the tag push and any re-run agree, and a plain tag never builds it.
+          # A dry-run takes the vnext_preview input. Everything else builds with the preview off.
+          preview=off
+          if [ "$mode" = release ]; then
+            obj="$(gh api "repos/$REPO/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha')" \
+              || fail "cannot read tag $tag"
+            if [ "${obj%% *}" = tag ]; then
+              msg="$(gh api "repos/$REPO/git/tags/${obj#* }" --jq .message)" || fail "cannot read the annotation of $tag"
+              if grep -qxF 'vnext-preview: on' <<<"$msg"; then preview=on; fi
+            fi
+          elif [ "$PREVIEW_INPUT" = "true" ]; then
+            preview=on
+          fi
+          { echo "sha=$SHA"; echo "mode=$mode"; echo "tag=$tag"; echo "vnext_preview=$preview"; } >> "$GITHUB_OUTPUT"
+          echo "### release-admin-console: $mode ${tag:-(no tag)} at \`$SHA\` (VNext preview: $preview)" >> "$GITHUB_STEP_SUMMARY"
 
   guard:
     name: release/ci-guard (mandatory CI checks of the release SHA, RT-1471)
@@ -208,13 +231,24 @@ jobs:
       # No env and no secrets: VITE_* values are inlined into the bundle, and same-origin hosting
       # (RT-315) needs VITE_API_BASE_URL unset. Vite reads it in this step, so it is refused here;
       # release-artifact.ts repeats the check and also covers committed .env* files.
+      # RT-1727: VITE_VNEXT_PREVIEW comes only from resolve (vnext_preview), never from the runner.
       - name: Build
+        env:
+          RELEASE_VNEXT_PREVIEW: ${{ needs.resolve.outputs.vnext_preview }}
         run: |
           if [ -n "${VITE_API_BASE_URL+set}" ]; then
             echo "::error::VITE_API_BASE_URL must not be set for a release build (same-origin hosting, RT-315)."
             exit 1
           fi
-          pnpm build
+          if [ -n "${VITE_VNEXT_PREVIEW+set}" ]; then
+            echo "::error::VITE_VNEXT_PREVIEW must not come from the environment; resolve decides it (RT-1727)."
+            exit 1
+          fi
+          case "$RELEASE_VNEXT_PREVIEW" in
+            on) VITE_VNEXT_PREVIEW=on pnpm build ;;
+            off) pnpm build ;;
+            *) echo "::error::unexpected vnext_preview '$RELEASE_VNEXT_PREVIEW'"; exit 1 ;;
+          esac
 
       # RT-1242: build.sourcemap is "hidden", so the build wrote dist/assets/*.js.map without any
       # sourceMappingURL comment. The maps (and a copy of the public JS they belong to) go to a
@@ -248,7 +282,10 @@ jobs:
         id: version
         env:
           RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
-        run: node --experimental-strip-types release-artifact.ts
+          RELEASE_VNEXT_PREVIEW: ${{ needs.resolve.outputs.vnext_preview }}
+        run: |
+          if [ "$RELEASE_VNEXT_PREVIEW" = on ]; then export VITE_VNEXT_PREVIEW=on; fi
+          node --experimental-strip-types release-artifact.ts
 
       # Deterministic tarball: sorted names, fixed mtime and owner, gzip without a timestamp.
       - name: Package dist/
@@ -469,6 +506,7 @@ jobs:
       - name: Create the GitHub release (never overwrites)
         env:
           GH_TOKEN: ${{ github.token }}
+          VNEXT_PREVIEW: ${{ needs.resolve.outputs.vnext_preview }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -479,11 +517,17 @@ jobs:
           # --verify-tag only proves the tag exists: it must still point at the SHA this run built.
           TAG_SHA="$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)" || fail "cannot resolve tag $TAG"
           [ "$TAG_SHA" = "$SHA" ] || fail "tag $TAG now points at $TAG_SHA, not $SHA"
+          TITLE="Admin Console $TAG"
+          NOTE=""
+          if [ "$VNEXT_PREVIEW" = on ]; then
+            TITLE="$TITLE (VNext preview, lab only)"
+            NOTE="VNext preview build (RT-1727): /next is on for tenant owners only. For the lab only; never deploy it to a pilot or production host. "
+          fi
           gh release create "$TAG" \
             --repo "$REPO" \
             --verify-tag \
-            --title "Admin Console $TAG" \
-            --notes "Static Admin Console bundle built from $SHA by $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID. Verify with the .sha256 file and gh attestation verify before use; see apps/admin-console/docs/release/admin-console-artifact.md." \
+            --title "$TITLE" \
+            --notes "${NOTE}Static Admin Console bundle built from $SHA by $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID. Verify with the .sha256 file and gh attestation verify before use; see apps/admin-console/docs/release/admin-console-artifact.md." \
             "$PKG/$ART" "$PKG/$ART.sha256" "$PKG/release-manifest.json"
           {
             echo "### Published $TAG"
