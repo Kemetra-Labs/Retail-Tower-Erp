@@ -227,7 +227,11 @@ describe("AC2 requests and AC4 honesty", () => {
     mount(PATH);
     await screen.findByText("6221000000017");
     expect(listRead).toHaveBeenCalledTimes(1);
-    expect(listRead.mock.calls[0]?.[0]).toEqual({ status: "pending", sort: "age_desc", limit: 50 });
+    expect(listRead.mock.calls[0]?.[0]).toEqual({
+      status: "pending",
+      sort: "age_desc",
+      limit: 200,
+    });
     expect(inspectRead).not.toHaveBeenCalled();
   });
   test("a store in scope, a source and a grouping from the URL", async () => {
@@ -240,7 +244,7 @@ describe("AC2 requests and AC4 honesty", () => {
       store_id: STORE,
       source_system: "pos-01",
       group_by: "store",
-      limit: 50,
+      limit: 200,
     });
   });
   test("store names come from the store list; a group row per store", async () => {
@@ -259,7 +263,7 @@ describe("AC2 requests and AC4 honesty", () => {
     expect(screen.getByText("1 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await screen.findByText("777");
-    expect(listRead.mock.calls[1]?.[0]).toMatchObject({ cursor: "c2", limit: 50 });
+    expect(listRead.mock.calls[1]?.[0]).toMatchObject({ cursor: "c2", limit: 200 });
     expect(screen.getByText("0 selected")).toBeTruthy();
     expect(screen.queryByText(/of \d+/)).toBeNull();
   });
@@ -431,6 +435,23 @@ describe("reopen (behavioral tier)", () => {
     await waitFor(() => expect(where()).toContain(`sel=${U3}`));
     expect(screen.getAllByText("A new pending entry was opened").length).toBeGreaterThan(0);
   });
+  test("close is held while a reopen is in flight", async () => {
+    dismissed();
+    let answer: (v: unknown) => void = () => {};
+    reopenWrite.mockImplementation(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    mount(`${PATH}?status=dismissed&sel=${U1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+    await waitFor(() => expect(reopenWrite).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(where()).toContain(`sel=${U1}`);
+    answer(ok(entry(U3, "6221000000017"), 201));
+    await waitFor(() => expect(where()).toContain(`sel=${U3}`));
+  });
   test("403 at store scope: the tenant-wide words and the switch hint", async () => {
     dismissed();
     activeStore = { id: STORE, name: "Nasr City" };
@@ -439,5 +460,28 @@ describe("reopen (behavioral tier)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
     await screen.findByText(/needs tenant-wide authority/);
     expect(screen.getByText(/switch the scope at the top of the page to All stores/)).toBeTruthy();
+  });
+});
+
+describe("honest reads", () => {
+  test("a full page with no cursor says more may exist, never end of list", async () => {
+    listRead.mockResolvedValue(
+      page(
+        Array.from({ length: 200 }, (_, i) =>
+          entry(`id-${i}`, `62210000${String(i).padStart(5, "0")}`),
+        ),
+      ),
+    );
+    mount(PATH);
+    expect(await screen.findByText(/showing the first 200; more may exist/)).toBeTruthy();
+    expect(screen.queryByText(/end of list/)).toBeNull();
+  });
+  test("an item read that fails before any answer shows a failure with Retry", async () => {
+    inspectRead.mockRejectedValue(new Error("network"));
+    mount(`${PATH}?sel=${U1}`);
+    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 4000 });
+    inspectRead.mockResolvedValue(ok(entry(U1, "6221000000017")));
+    fireEvent.click(retry);
+    expect(await screen.findByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 });

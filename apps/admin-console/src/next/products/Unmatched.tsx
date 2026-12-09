@@ -298,6 +298,11 @@ function Rows({
   return <tbody>{out}</tbody>;
 }
 
+function footNote(c: ProductsCopy, list: UnknownItemPagesState): string {
+  if (list.hasMore) return c.moreExist;
+  return list.capped ? c.uCapped(list.rows.length) : c.endOfList;
+}
+
 function Foot({
   c,
   list,
@@ -308,7 +313,7 @@ function Foot({
       <span className="d-muted">
         <span className="d-num">{c.loaded(list.rows.length)}</span>
         {" · "}
-        {list.hasMore ? c.moreExist : c.endOfList}
+        {footNote(c, list)}
       </span>
       {list.nextError ? (
         <FailureLine render={list.nextError}>

@@ -180,12 +180,15 @@ function ReopenAction({
   scope,
   onReopened,
   onSettled,
+  onBusy,
 }: Readonly<{
   c: ProductsCopy;
   item: ReviewQueueItem;
   scope: CatalogScope;
   onReopened: (next: ReviewQueueItem) => void;
   onSettled: () => void;
+  /** Holds the inspector open while the reopen is in flight (its answer opens the new entry). */
+  onBusy: (busy: boolean) => void;
 }>) {
   const t = useT();
   const reopen = useUnknownItemReopen(scope.tenantId);
@@ -198,6 +201,7 @@ function ReopenAction({
   async function run(): Promise<void> {
     if (reopen.isPending || waiting) return;
     setFailure(null);
+    onBusy(true);
     try {
       const res = await reopen.mutateAsync(item.id);
       if (res.ok) onReopened(res.value);
@@ -205,6 +209,8 @@ function ReopenAction({
       else setFailure({ kind: "render", render: res.render });
     } catch {
       setFailure({ kind: "server" });
+    } finally {
+      onBusy(false);
     }
   }
 
@@ -289,9 +295,13 @@ function PendingActions({
   );
 }
 
+/** The item read failed before any answer (network): the shared generic words, with Retry. */
+const READ_FAILED = { kind: "generic", messageKey: "errors.generic" } as const;
+
 export function UnmatchedInspector({ c, id, scope, onClose, onOpen, say }: Readonly<Props>) {
-  const { result, isLoading } = useUnknownItemInspect(id);
+  const { result, isLoading, failed, retry } = useUnknownItemInspect(id);
   const [settled, setSettled] = useState(false);
+  const [busy, setBusy] = useState(false);
   const item = result?.kind === "item" ? result.item : undefined;
   const error = result?.kind === "error" ? result.render : undefined;
   const onSettled = () => setSettled(true);
@@ -305,6 +315,7 @@ export function UnmatchedInspector({ c, id, scope, onClose, onOpen, say }: Reado
         item={item}
         scope={scope}
         onSettled={onSettled}
+        onBusy={setBusy}
         onReopened={(next) => {
           say(c.uReopened);
           onOpen(next.id);
@@ -322,12 +333,20 @@ export function UnmatchedInspector({ c, id, scope, onClose, onOpen, say }: Reado
         </>
       }
       closeLabel={c.close}
-      onClose={onClose}
+      // A reopen in flight is held: its answer opens the new entry (Browser Back is separate).
+      onClose={() => !busy && onClose()}
       footer={footer}
       footerKey={item?.resolution_status}
     >
       {isLoading ? <Loading c={c} height={200} /> : null}
       {error ? <FailureLine render={error} /> : null}
+      {failed ? (
+        <FailureLine render={READ_FAILED}>
+          <button type="button" className="d-btn d-btn--sm" onClick={retry}>
+            {c.retry}
+          </button>
+        </FailureLine>
+      ) : null}
       {settled ? <output className="d-linebanner">{c.uSettledElsewhere}</output> : null}
       {item ? <Facts c={c} item={item} /> : null}
     </InspectorFrame>

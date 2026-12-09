@@ -107,7 +107,10 @@ function Results({
   );
 }
 
-function Search({ onSearch }: Readonly<{ onSearch: (q: string) => void }>) {
+function Search({
+  applied,
+  onSearch,
+}: Readonly<{ applied: string; onSearch: (q: string) => void }>) {
   const t = useT();
   const [error, setError] = useState<MessageKey | undefined>();
   return (
@@ -131,6 +134,8 @@ function Search({ onSearch }: Readonly<{ onSearch: (q: string) => void }>) {
           dir="auto"
           autoComplete="off"
           maxLength={MAX_PICKER_QUERY_LENGTH}
+          // Back from the confirm step, the field shows the search its results came from.
+          defaultValue={applied}
           placeholder={t("catalog.picker.search")}
           aria-invalid={error ? true : undefined}
           data-sheet-first=""
@@ -233,7 +238,7 @@ export function LinkSheet({ c, item, tenantId, onClose, onLinked, onSettled }: R
         ) : (
           <>
             <p className="d-muted d-prod-note">{t("unknownItems.link.lead")}</p>
-            <Search onSearch={setApplied} />
+            <Search applied={applied} onSearch={setApplied} />
             <Results
               c={c}
               tenantId={tenantId}

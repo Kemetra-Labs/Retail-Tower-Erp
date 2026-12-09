@@ -26,6 +26,9 @@ export function useScopedFreshness(isOwn: (key: readonly unknown[]) => boolean):
   );
   const [readAt, setReadAt] = useState<number | null>(readNow);
   const [wasFetching, setWasFetching] = useState(false);
+  // A new `isOwn` (a page switching views) reads the time again, also when the view's list is
+  // served from a fresh cache and no request starts (RT-1742).
+  useEffect(() => setReadAt(readNow()), [readNow]);
   useEffect(() => {
     if (fetching) setWasFetching(true);
     else if (wasFetching) {

@@ -175,7 +175,7 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
     expect([q.get("status"), q.get("sort"), q.get("limit"), q.has("store_id")]).toEqual([
       "pending",
       "age_desc",
-      "50",
+      "200",
       false,
     ]);
     await page.getByRole("link", { name: "6221000000017" }).click();

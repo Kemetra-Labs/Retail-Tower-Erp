@@ -63,6 +63,7 @@ export interface ProductsCopy {
   loaded: (n: number) => string;
   moreExist: string;
   endOfList: string;
+  uCapped: (n: number) => string;
   loadMore: string;
   loadingMore: string;
   nextFailed: string;
@@ -242,6 +243,7 @@ const en: ProductsCopy = {
   loaded: (n) => `${n} loaded`,
   moreExist: "more exist, total not known",
   endOfList: "end of list",
+  uCapped: (n) => `showing the first ${n}; more may exist, narrow with the filters`,
   loadMore: "Load more",
   loadingMore: "Loading more",
   nextFailed: "The next products could not be read. The ones above are still shown.",
@@ -353,7 +355,7 @@ const en: ProductsCopy = {
   uSourceGo: "Apply",
   uNoSource: "No source system",
   uEmptyTitle: "No unmatched barcodes",
-  uEmptyBody: "Every barcode sold in this scope is in the catalog.",
+  uEmptyBody: "No barcodes are waiting for review in this scope.",
   uEmptyStatusTitle: "Nothing with this status",
   uEmptyStatusBody: "Choose another status, or clear the filters.",
   uSelectRow: (value) => `Select \u2068${value}\u2069`,
@@ -438,6 +440,7 @@ const ar: ProductsCopy = {
   loaded: (n) => `تم تحميل ${n}`,
   moreExist: "يوجد المزيد، والعدد الكلي غير معروف",
   endOfList: "نهاية القائمة",
+  uCapped: (n) => `يُعرض أول ${n}؛ قد يوجد المزيد، ضيّق النتائج بالمرشحات`,
   loadMore: "تحميل المزيد",
   loadingMore: "جارٍ تحميل المزيد",
   nextFailed: "تعذّرت قراءة الأصناف التالية. ما زالت الأصناف أعلاه معروضة.",
@@ -548,7 +551,7 @@ const ar: ProductsCopy = {
   uSourceGo: "تطبيق",
   uNoSource: "بلا نظام مصدر",
   uEmptyTitle: "لا توجد باركودات غير معروفة",
-  uEmptyBody: "كل باركود بيع في هذا النطاق موجود في الكتالوج.",
+  uEmptyBody: "لا توجد باركودات بانتظار المراجعة في هذا النطاق.",
   uEmptyStatusTitle: "لا شيء بهذه الحالة",
   uEmptyStatusBody: "اختر حالة أخرى أو امسح عوامل التصفية.",
   uSelectRow: (value) => `تحديد \u2068${value}\u2069`,

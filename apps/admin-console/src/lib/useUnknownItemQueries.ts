@@ -64,8 +64,12 @@ export function useUnknownItemList(activeTenantId: string | null, params: ListUn
   return { result: query.data, isLoading: query.isLoading, refetch: () => void query.refetch() };
 }
 
-/** RT-1742 the page size the VNext queue asks for (the contract serves no total). */
-const UNKNOWN_ITEMS_PAGE_SIZE = 50;
+/**
+ * RT-1742 the page size the VNext queue asks for: the contract's maximum. Backend-Core does not walk
+ * the cursor yet (`next_cursor` is always null, unknown-items.service.ts), so a full page means
+ * "there may be more" and the view says so instead of "end of list".
+ */
+const UNKNOWN_ITEMS_PAGE_SIZE = 200;
 
 /** One failed page of the walk: the mapped render, so the screen branches on data. */
 class UnknownItemPageError extends Error {
@@ -83,6 +87,8 @@ export interface UnknownItemPagesState {
   /** A later page, or a refresh of the loaded pages, failed: the loaded rows stay. */
   nextError?: UnknownItemErrorRender;
   hasMore: boolean;
+  /** The last page came back full with no cursor: more rows may match than are shown. */
+  capped: boolean;
   isFetchingNextPage: boolean;
   loadMore: () => void;
   retry: () => void;
@@ -132,6 +138,7 @@ export function useUnknownItemPages(
     nextError:
       query.isFetchNextPageError || query.isRefetchError ? renderOf(query.error) : undefined,
     hasMore: query.hasNextPage,
+    capped: !query.hasNextPage && (pages.at(-1)?.items.length ?? 0) >= UNKNOWN_ITEMS_PAGE_SIZE,
     isFetchingNextPage: query.isFetchingNextPage,
     loadMore: () => void query.fetchNextPage(),
     retry: () =>
@@ -152,7 +159,13 @@ export function useUnknownItemInspect(id: string | undefined) {
       return { kind: "item", item: res.data as ReviewQueueItem };
     },
   });
-  return { result: query.data, isLoading: query.isLoading };
+  return {
+    result: query.data,
+    isLoading: query.isLoading,
+    /** The read itself failed (network): nothing was answered. */
+    failed: query.isError,
+    retry: () => void query.refetch(),
+  };
 }
 
 /**
