@@ -19,8 +19,6 @@ interface Props {
   waiting: boolean;
   show: boolean;
   onClear: () => void;
-  onWritten: () => void;
-  onDone: (text: string) => void;
 }
 
 export function UnmatchedBulk(p: Readonly<Props>): React.JSX.Element | null {
@@ -35,18 +33,17 @@ export function UnmatchedBulk(p: Readonly<Props>): React.JSX.Element | null {
   const run = () => {
     setRefusal(null);
     setSummary(null);
-    bulk.mutate(p.selectedIds, {
+    const sent = p.selectedIds;
+    bulk.mutate(sent, {
       onSuccess: (res) => {
         setConfirming(false);
         if (!res.ok) {
           setRefusal(res.render);
           return;
         }
-        const s = summarizeBulk(res.value);
-        setSummary(s);
+        // One persistent line says what happened to each id; no toast repeats it.
+        setSummary(summarizeBulk(res.value, sent));
         p.onClear();
-        p.onWritten();
-        p.onDone(c.bulkResult(s));
       },
     });
   };

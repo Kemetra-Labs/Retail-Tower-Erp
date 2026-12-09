@@ -10,7 +10,7 @@ import { useRateLimit } from "@/lib/useRateLimit";
 import {
   useUnknownItemDismiss,
   useUnknownItemInspect,
-  useUnknownItemReopen,
+  type useUnknownItemReopen,
 } from "@/lib/useUnknownItemQueries";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -50,8 +50,11 @@ export interface InspectorProps {
   /** Reopen answered with a pending entry: the inspector follows its id. */
   onFollow: (id: string) => void;
   onDone: (text: string) => void;
-  /** A write changed the queue: the Today count is read again. */
-  onWritten: () => void;
+  /**
+   * The reopen mutation, held by the view so its idempotency key outlives this inspector: an
+   * uncertain answer retried after closing and reopening the item replays the same key.
+   */
+  reopen: ReturnType<typeof useUnknownItemReopen>;
 }
 
 function label(t: ReturnType<typeof useT>, key: MessageKey | null, raw: string): string {
@@ -126,7 +129,7 @@ type Notice = { render: UnmatchedNoticeRender; extra?: string };
 
 function useActions(p: Readonly<InspectorProps>) {
   const dismiss = useUnknownItemDismiss(p.tenantId);
-  const reopen = useUnknownItemReopen(p.tenantId);
+  const { reopen } = p;
   const [dialog, setDialog] = useState<Dialog>("none");
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -136,7 +139,6 @@ function useActions(p: Readonly<InspectorProps>) {
       onSuccess: (res) => {
         setDialog("none");
         if (res.ok) {
-          p.onWritten();
           p.onDone(p.c.dismissed);
         } else {
           setNotice({ render: res.render });
@@ -149,7 +151,6 @@ function useActions(p: Readonly<InspectorProps>) {
     reopen.mutate(item.id, {
       onSuccess: (res) => {
         if (res.ok) {
-          p.onWritten();
           p.onDone(p.c.reopened);
           p.onFollow(res.value.id);
           return;
@@ -345,7 +346,6 @@ export function UnmatchedInspector(p: Readonly<InspectorProps>): React.JSX.Eleme
           onClose={() => actions.setDialog("none")}
           onLinked={() => {
             actions.setDialog("none");
-            p.onWritten();
             p.onDone(p.c.linked);
           }}
           onResolvedMeanwhile={() => {

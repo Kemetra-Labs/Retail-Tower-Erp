@@ -214,7 +214,7 @@ test.describe("VNext Products: Unmatched barcodes (owner)", () => {
     await page.getByRole("button", { name: c.bulkDismiss }).click();
     await shot(page, "bulk", appLocale);
     await page.getByRole("alertdialog").getByRole("button", { name: c.bulkConfirm }).click();
-    const summary = c.bulkResult({ dismissed: 1, alreadyHandled: 1, notFound: 0 });
+    const summary = c.bulkResult({ dismissed: 1, alreadyHandled: 1, notFound: 0, noAnswer: 0 });
     await expect(page.locator("main").getByText(summary)).toBeVisible();
     const w = writes(calls);
     expect(w).toHaveLength(1);

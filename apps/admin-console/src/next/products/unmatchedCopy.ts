@@ -79,7 +79,7 @@ export interface UnmatchedCopy {
   pickerGo: string;
   pickerEmpty: string;
   pickerMore: string;
-  pickerFailed: string;
+  pickerLoading: string;
   pickerChosen: (name: string) => string;
   linkConfirm: string;
   linked: string;
@@ -111,7 +111,9 @@ const AGE_AR = (age: Age | null): string => {
   if (age.unit === "now") return "الآن";
   if (age.unit === "min") return `منذ ${age.n} د`;
   if (age.unit === "h") return `منذ ${age.n} س`;
-  return age.n === 1 ? "منذ يوم" : `منذ ${age.n} يوم`;
+  if (age.n === 1) return "منذ يوم";
+  if (age.n === 2) return "منذ يومين";
+  return age.n <= 10 ? `منذ ${age.n} أيام` : `منذ ${age.n} يوماً`;
 };
 
 const en: UnmatchedCopy = {
@@ -170,6 +172,7 @@ const en: UnmatchedCopy = {
       s.dismissed === 1 ? "1 dismissed" : `${s.dismissed} dismissed`,
       s.alreadyHandled > 0 ? `${s.alreadyHandled} already handled` : null,
       s.notFound > 0 ? `${s.notFound} no longer available` : null,
+      s.noAnswer > 0 ? `${s.noAnswer} without an answer: refresh to see them` : null,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -190,7 +193,7 @@ const en: UnmatchedCopy = {
   pickerGo: "Search",
   pickerEmpty: "No active product matches.",
   pickerMore: "More products match. Search to narrow the list.",
-  pickerFailed: "Products did not load.",
+  pickerLoading: "Loading products…",
   pickerChosen: (name) => `Chosen: ${name}`,
   linkConfirm: "Link",
   linked: "Code linked to the product.",
@@ -205,7 +208,8 @@ const en: UnmatchedCopy = {
   reopened: "A new entry to review was opened.",
   reopenAllStores: "A store is selected: switch to All stores, then try again.",
   create: "Create a product in the current console",
-  createHint: "Creating a product from a code stays in the current console for now.",
+  createHint:
+    "Creating a product from a code stays in the current console for now. Find this code in its list there.",
   cancel: "Cancel",
   resolvedMeanwhile: "This code was handled meanwhile. Its current state is shown.",
 };
@@ -264,6 +268,7 @@ const ar: UnmatchedCopy = {
       `تم تجاهل ${s.dismissed}`,
       s.alreadyHandled > 0 ? `${s.alreadyHandled} عولجت من قبل` : null,
       s.notFound > 0 ? `${s.notFound} لم تعد متاحة` : null,
+      s.noAnswer > 0 ? `${s.noAnswer} بلا رد: حدّث الصفحة لرؤيتها` : null,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -284,7 +289,7 @@ const ar: UnmatchedCopy = {
   pickerGo: "بحث",
   pickerEmpty: "لا يوجد منتج نشط مطابق.",
   pickerMore: "توجد منتجات أخرى مطابقة. ابحث لتضييق القائمة.",
-  pickerFailed: "لم تُحمَّل المنتجات.",
+  pickerLoading: "جارٍ تحميل المنتجات…",
   pickerChosen: (name) => `المختار: ${name}`,
   linkConfirm: "ربط",
   linked: "رُبط الرمز بالمنتج.",
@@ -298,7 +303,7 @@ const ar: UnmatchedCopy = {
   reopened: "فُتح إدخال جديد للمراجعة.",
   reopenAllStores: "يوجد فرع محدد: انتقل إلى كل الفروع ثم أعد المحاولة.",
   create: "إنشاء منتج في الواجهة الحالية",
-  createHint: "إنشاء منتج من رمز يبقى في الواجهة الحالية حالياً.",
+  createHint: "إنشاء منتج من رمز يبقى في الواجهة الحالية حالياً. ابحث عن هذا الرمز في قائمتها.",
   cancel: "إلغاء",
   resolvedMeanwhile: "عولج هذا الرمز في الأثناء. تظهر حالته الحالية.",
 };

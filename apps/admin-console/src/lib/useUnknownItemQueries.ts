@@ -177,14 +177,7 @@ export function useUnknownItemDismiss(activeTenantId: string | null) {
       }
       return { ok: true as const, item: res.data as ReviewQueueItem };
     },
-    onSuccess: (result) => {
-      if (result.ok) {
-        // Re-scope the active tenant's queue (any filter/sort/group variant).
-        void qc.invalidateQueries({
-          queryKey: ["rf4a", "unknown-items", activeTenantId],
-        });
-      }
-    },
+    onSuccess: (result) => refreshIfChanged(qc, activeTenantId, result),
   });
 }
 
@@ -193,10 +186,28 @@ export type UnknownItemWriteResult<T> =
   | { ok: true; value: T }
   | { ok: false; render: UnknownItemErrorRender };
 
-/** After a write: refresh the tenant's queue (every variant) and the item views. */
+/**
+ * After a write: refresh the tenant's queue (every variant), the item views and (RT-1742) the
+ * Today "barcodes sold but not in the catalog" count, which reads the same queue.
+ */
 function invalidateAfterWrite(qc: QueryClient, activeTenantId: string | null): void {
   void qc.invalidateQueries({ queryKey: ["rf4a", "unknown-items", activeTenantId] });
   void qc.invalidateQueries({ queryKey: ["rf4a", "unknown-item"] });
+  void qc.invalidateQueries({ queryKey: ["overview", "today-unknown"] });
+}
+
+/**
+ * A write that succeeded, or a 409 `already_reconciled` (the item changed meanwhile): the queue,
+ * the item views and the Today count are read again so they show the current state (RT-1742).
+ */
+function refreshIfChanged(
+  qc: QueryClient,
+  activeTenantId: string | null,
+  result: { ok: true } | { ok: false; render: UnknownItemErrorRender },
+): void {
+  if (result.ok || result.render.kind === "already-reconciled") {
+    invalidateAfterWrite(qc, activeTenantId);
+  }
 }
 
 /**
@@ -242,11 +253,7 @@ export function useUnknownItemLink(activeTenantId: string | null) {
       }
       return { ok: true, value: res.data as ReviewQueueItem };
     },
-    onSuccess: (result) => {
-      if (result.ok || result.render.kind === "already-reconciled") {
-        invalidateAfterWrite(qc, activeTenantId);
-      }
-    },
+    onSuccess: (result) => refreshIfChanged(qc, activeTenantId, result),
   });
 }
 
@@ -285,9 +292,7 @@ export function useUnknownItemReopen(activeTenantId: string | null) {
       attempt.settle();
       return { ok: true, value: res.data as ReviewQueueItem };
     },
-    onSuccess: (result) => {
-      if (result.ok) invalidateAfterWrite(qc, activeTenantId);
-    },
+    onSuccess: (result) => refreshIfChanged(qc, activeTenantId, result),
   });
 }
 

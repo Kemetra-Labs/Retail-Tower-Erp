@@ -5,8 +5,11 @@ import {
   resolutionStatusKey,
 } from "@/lib/unknown-items-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
-import { type UnknownItemPagesState, useUnknownItemPages } from "@/lib/useUnknownItemQueries";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  type UnknownItemPagesState,
+  useUnknownItemPages,
+  useUnknownItemReopen,
+} from "@/lib/useUnknownItemQueries";
 import { Fragment, useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { FilterChip, ScopeChip } from "../filters";
@@ -281,6 +284,9 @@ function Table(p: Readonly<TableProps>) {
                   <label className="d-unm-hit">
                     <input
                       type="checkbox"
+                      ref={(el) => {
+                        if (el) el.indeterminate = !allOn && selection.ids.size > 0;
+                      }}
                       checked={allOn}
                       aria-label={c.selectAll}
                       onChange={(e) => selection.setAll(list.rows, e.target.checked)}
@@ -307,7 +313,7 @@ function Table(p: Readonly<TableProps>) {
                 <Fragment key={item.id}>
                   {g !== null && g !== prev ? (
                     <tr className="d-unm-group">
-                      <th colSpan={cols} scope="colgroup">
+                      <th colSpan={cols} scope="rowgroup">
                         <bdi>{c.groupHead(groupLabel(c, g, p))}</bdi>
                       </th>
                     </tr>
@@ -398,18 +404,6 @@ function Body(
   return <Table {...p} />;
 }
 
-/** After a write: the Today unmatched count is read again (the queue hooks refresh the list). */
-function useTodayRefresh(): () => void {
-  const qc = useQueryClient();
-  return useCallback(
-    () =>
-      void qc.invalidateQueries({
-        predicate: (q) => q.queryKey[0] === "overview" && q.queryKey[1] === "today-unknown",
-      }),
-    [qc],
-  );
-}
-
 export function Unmatched({ c, scope, scopeName, stores, allowed }: Readonly<Props>) {
   const [params, setParams] = useSearchParams();
   const filters = unmatchedFromSearch(params);
@@ -418,7 +412,7 @@ export function Unmatched({ c, scope, scopeName, stores, allowed }: Readonly<Pro
   const selectionKey = JSON.stringify([scope.tenantId, listParams]);
   const selection = useSelection(selectionKey, list.rows);
   const storeName = useStoreName(stores, c);
-  const refreshToday = useTodayRefresh();
+  const reopen = useUnknownItemReopen(scope.tenantId);
   const waiting = useRateLimit().active;
   const [toast, setToast] = useState<ToastNote | null>(null);
   const done = useCallback(
@@ -448,8 +442,6 @@ export function Unmatched({ c, scope, scopeName, stores, allowed }: Readonly<Pro
         selectedIds={[...selection.ids]}
         waiting={waiting}
         onClear={selection.clear}
-        onWritten={refreshToday}
-        onDone={done}
         show={filters.status === "pending"}
       />
       <div className={rawItem ? "d-split d-prod-split" : undefined}>
@@ -475,9 +467,19 @@ export function Unmatched({ c, scope, scopeName, stores, allowed }: Readonly<Pro
             storeName={storeName}
             createHref={createHref}
             onClose={() => set(filters, null)}
-            onFollow={(id) => set(filters, id)}
+            onFollow={(id) =>
+              // The filters as they are when the answer lands, not when Reopen was pressed.
+              setParams(
+                (now) => {
+                  const next = new URLSearchParams(now);
+                  next.set(ITEM_PARAM, id);
+                  return next;
+                },
+                { replace: true },
+              )
+            }
             onDone={done}
-            onWritten={refreshToday}
+            reopen={reopen}
           />
         ) : null}
       </div>

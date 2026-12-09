@@ -122,15 +122,25 @@ export interface BulkSummary {
   dismissed: number;
   alreadyHandled: number;
   notFound: number;
+  /** Ids sent that the server gave no known outcome for: said so, never counted as dismissed. */
+  noAnswer: number;
 }
 
-/** One count per outcome the server returned; nothing is inferred for ids it did not answer. */
-export function summarizeBulk(outcomes: readonly BulkDismissOutcome[]): BulkSummary {
-  const out: BulkSummary = { dismissed: 0, alreadyHandled: 0, notFound: 0 };
+/** One count per outcome the server returned, and the sent ids it did not answer. */
+export function summarizeBulk(
+  outcomes: readonly BulkDismissOutcome[],
+  sent: readonly string[],
+): BulkSummary {
+  const out: BulkSummary = { dismissed: 0, alreadyHandled: 0, notFound: 0, noAnswer: 0 };
+  const answered = new Set<string>();
   for (const o of outcomes) {
+    if (!sent.includes(o.id) || answered.has(o.id)) continue;
     if (o.outcome === "dismissed") out.dismissed += 1;
     else if (o.outcome === "already_reconciled") out.alreadyHandled += 1;
     else if (o.outcome === "not_found") out.notFound += 1;
+    else continue;
+    answered.add(o.id);
   }
+  out.noAnswer = sent.filter((id) => !answered.has(id)).length;
   return out;
 }

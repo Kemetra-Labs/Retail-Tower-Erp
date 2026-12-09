@@ -1,10 +1,11 @@
 import { pickerErrorKey, validatePickerQuery } from "@/catalog-core/productPickerLogic";
-import { useProductPicker } from "@/catalog-core/useProductPicker";
+import { pickerQueryKeys, useProductPicker } from "@/catalog-core/useProductPicker";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { ReviewQueueItem, UnknownItemErrorRender } from "@/lib/unknown-items-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useUnknownItemLink } from "@/lib/useUnknownItemQueries";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Sheet } from "./Sheet";
 import type { UnmatchedCopy } from "./unmatchedCopy";
@@ -41,7 +42,7 @@ function Options({
 }>) {
   const t = useT();
   const picker = useProductPicker(tenantId, q);
-  if (picker.isLoading) return <p className="d-muted">{c.itemLoading}</p>;
+  if (picker.isLoading) return <p className="d-muted">{c.pickerLoading}</p>;
   if (picker.error) {
     return (
       <div className="d-linebanner d-linebanner--warn" role="alert">
@@ -123,6 +124,7 @@ function Search({
 export function UnmatchedLink(p: Readonly<Props>): React.JSX.Element {
   const { c, item } = p;
   const link = useUnknownItemLink(p.tenantId);
+  const qc = useQueryClient();
   const waiting = useRateLimit().active;
   const [q, setQ] = useState("");
   const [chosen, setChosen] = useState<CatalogProduct | null>(null);
@@ -137,7 +139,14 @@ export function UnmatchedLink(p: Readonly<Props>): React.JSX.Element {
         onSuccess: (res) => {
           if (res.ok) p.onLinked();
           else if (res.render.kind === "already-reconciled") p.onResolvedMeanwhile();
-          else setRefusal(res.render);
+          else {
+            setRefusal(res.render);
+            if (res.render.kind === "target-unavailable") {
+              // The chosen product is retired or off: choose again from a fresh list.
+              setChosen(null);
+              void qc.invalidateQueries({ queryKey: pickerQueryKeys.all(p.tenantId) });
+            }
+          }
         },
       },
     );

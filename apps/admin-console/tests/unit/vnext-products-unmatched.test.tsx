@@ -160,6 +160,8 @@ function mount(path: string, allowed: string[] = ALL_PATHS) {
 }
 
 const PATH = "/next/products/unmatched";
+/** Items the mocked server now reads as dismissed. */
+const dismissedIds = new Set<string>();
 const code = (id: string) => `62210${id.slice(-2)}`;
 
 beforeEach(() => {
@@ -174,7 +176,12 @@ beforeEach(() => {
   activeStore = null;
   rateActive = false;
   listRead.mockReset().mockResolvedValue(queue([item(I1), item(I2, { store_id: OTHER })]));
-  inspectRead.mockReset().mockImplementation(async (id: string) => ok(item(id)));
+  dismissedIds.clear();
+  inspectRead
+    .mockReset()
+    .mockImplementation(async (id: string) =>
+      ok(item(id, dismissedIds.has(id) ? { resolution_status: "dismissed" } : {})),
+    );
   linkWrite.mockReset();
   dismissWrite.mockReset();
   reopenWrite.mockReset();
@@ -230,13 +237,17 @@ describe("RT-1742 rules", () => {
     expect(canCreateFromUnmatched("tenant_admin")).toBe(true);
     expect(canCreateFromUnmatched("store_manager")).toBe(false);
     expect(
-      summarizeBulk([
-        { id: "a", outcome: "dismissed" },
-        { id: "b", outcome: "already_reconciled" },
-        { id: "c", outcome: "not_found" },
-        { id: "d", outcome: "dismissed" },
-      ]),
-    ).toEqual({ dismissed: 2, alreadyHandled: 1, notFound: 1 });
+      summarizeBulk(
+        [
+          { id: "a", outcome: "dismissed" },
+          { id: "b", outcome: "already_reconciled" },
+          { id: "c", outcome: "not_found" },
+          { id: "d", outcome: "dismissed" },
+          { id: "zz", outcome: "dismissed" },
+        ],
+        ["a", "b", "c", "d", "e"],
+      ),
+    ).toEqual({ dismissed: 2, alreadyHandled: 1, notFound: 1, noAnswer: 1 });
     expect(workspaceLinks(new Set(["/unknown-items", "/catalog/import"]))).toEqual([
       ["/catalog/import", "import"],
     ]);
@@ -366,6 +377,9 @@ describe("inspect, link, dismiss and reopen", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Link" }));
     expect(await within(sheet).findByText(words)).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
+    // The refusal line names no product (the other product's name is never served or shown).
+    const line = within(sheet).getByRole("alert");
+    expect(line.textContent).not.toContain("Olive oil");
   });
   test("link refused 403 origin_rejected and 400 have their own words", async () => {
     linkWrite
@@ -392,7 +406,10 @@ describe("inspect, link, dismiss and reopen", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
   test("dismiss asks first, states the consequence, then sends one command", async () => {
-    dismissWrite.mockResolvedValue(ok(item(I1, { resolution_status: "dismissed" })));
+    dismissWrite.mockImplementation(async (id: string) => {
+      dismissedIds.add(id);
+      return ok(item(id, { resolution_status: "dismissed" }));
+    });
     mount(`${PATH}?item=${I1}`);
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     const ask = await screen.findByRole("alertdialog");
@@ -402,6 +419,10 @@ describe("inspect, link, dismiss and reopen", () => {
     await waitFor(() => expect(dismissWrite).toHaveBeenCalledTimes(1));
     expect(dismissWrite).toHaveBeenCalledWith(I1);
     expect(await screen.findByText("Code dismissed.")).toBeTruthy();
+    // The item is read again: the inspector shows Dismissed and offers Reopen, not Dismiss.
+    await waitFor(() => expect(inspectRead).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "Reopen" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
   test("reopen is keyed and the inspector follows the returned entry", async () => {
     inspectRead.mockImplementation(async (id: string) =>
@@ -508,5 +529,112 @@ describe("bulk dismiss", () => {
     mount(`${PATH}?status=resolved`);
     await screen.findByText(code(I1));
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+});
+
+describe("RT-1742 review follow-ups", () => {
+  test("a dismiss 409 reads the item again and shows its current state", async () => {
+    dismissWrite.mockImplementation(async (id: string) => {
+      dismissedIds.add(id);
+      return refused(409, "already_reconciled");
+    });
+    mount(`${PATH}?item=${I1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Dismiss" }),
+    );
+    expect(await screen.findByText(/already been resolved/)).toBeTruthy();
+    await waitFor(() => expect(inspectRead).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "Reopen" })).toBeTruthy();
+  });
+  test("a reopen 409 (resolved meanwhile) reads the item again", async () => {
+    let resolved = false;
+    inspectRead.mockImplementation(async (id: string) =>
+      ok(item(id, { resolution_status: resolved ? "resolved" : "dismissed" })),
+    );
+    reopenWrite.mockImplementation(async () => {
+      resolved = true;
+      return refused(409, "already_reconciled");
+    });
+    mount(`${PATH}?item=${I1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+    expect(await screen.findByText(/only a dismissed item can be reopened/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull());
+  });
+  test("an uncertain reopen keeps its key after the inspector closes and reopens", async () => {
+    inspectRead.mockResolvedValue(ok(item(I1, { resolution_status: "dismissed" })));
+    reopenWrite.mockResolvedValueOnce(refused(503)).mockResolvedValueOnce(ok(item(I3), 201));
+    mount(`${PATH}?status=dismissed&item=${I1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+    await screen.findByText("req-5");
+    fireEvent.keyDown(screen.getByRole("complementary"), { key: "Escape" });
+    await waitFor(() => expect(where()).not.toContain("item="));
+    fireEvent.click(await screen.findByRole("link", { name: code(I1) }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+    await waitFor(() => expect(reopenWrite).toHaveBeenCalledTimes(2));
+    expect(reopenWrite.mock.calls[1]?.[1]).toBe(reopenWrite.mock.calls[0]?.[1]);
+  });
+  test("an uncertain bulk dismiss keeps its key for the same selection", async () => {
+    bulkWrite
+      .mockResolvedValueOnce(refused(503))
+      .mockResolvedValueOnce(ok({ outcomes: [{ id: I1, outcome: "dismissed" }] }));
+    mount(PATH);
+    await screen.findByText(code(I1));
+    fireEvent.click(screen.getByRole("checkbox", { name: `Select ${code(I1)}` }));
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Dismiss" }),
+      );
+      await waitFor(() => expect(bulkWrite).toHaveBeenCalledTimes(i + 1));
+    }
+    expect(bulkWrite.mock.calls[1]?.[1]).toBe(bulkWrite.mock.calls[0]?.[1]);
+  });
+  test("a write reads the Today unmatched count again", async () => {
+    const qc = createQueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    dismissWrite.mockResolvedValue(ok(item(I1, { resolution_status: "dismissed" })));
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[`${PATH}?item=${I1}`]}>
+          <ShellProvider
+            value={{ adapter: adapter(ALL_PATHS), workspaces: [], pickScope: async () => true }}
+          >
+            <OverlayRootProvider value={document.body}>
+              <Routes>
+                <Route path="/next/products/:view?/:item?" element={<ProductsPage />} />
+              </Routes>
+            </OverlayRootProvider>
+          </ShellProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Dismiss" }),
+    );
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith({ queryKey: ["overview", "today-unknown"] }),
+    );
+  });
+  test("closing the inspector returns focus to the row that opened it", async () => {
+    mount(PATH);
+    const rowLink = await screen.findByRole("link", { name: code(I1) });
+    fireEvent.click(rowLink);
+    await screen.findByRole("button", { name: "Link to a product" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("link", { name: code(I1) })),
+    );
+  });
+  test("link: target unavailable clears the choice", async () => {
+    linkWrite.mockResolvedValue(refused(409, "target_unavailable"));
+    mount(`${PATH}?item=${I1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Link to a product" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("radio", { name: /Olive oil 1L/ }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Link" }));
+    await within(sheet).findByText(/no longer available/);
+    expect(within(sheet).getByRole("button", { name: "Link" })).toHaveProperty("disabled", true);
   });
 });
