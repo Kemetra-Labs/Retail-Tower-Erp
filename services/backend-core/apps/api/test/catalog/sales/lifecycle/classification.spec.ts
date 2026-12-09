@@ -172,6 +172,10 @@ const BUSINESS_CLASS_COLUMNS: ReadonlyArray<{
       "discount_authority_source",
       "discount_approver_role",
       "discount_approver_user_id",
+      // 0161 (owner decision 2026-12-09, security audit) — reviewed under SI-012: the server's verdict on the
+      // discount's approver at first capture, one closed code (verified | approver_not_sent |
+      // inactive_membership | not_manager | no_store_access). No id, name or other personal data.
+      "discount_approver_check",
     ],
   },
   {

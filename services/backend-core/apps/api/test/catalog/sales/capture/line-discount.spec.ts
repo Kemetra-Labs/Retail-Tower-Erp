@@ -100,7 +100,8 @@ describe("RT-740 DEP-1 — a discounted line is captured with its net", () => {
     expect(res.status).toBe(201);
     expect(res.body.posTotal).toBe("93.5000");
     expect(res.body.lines.map((l: { lineAmount: string }) => l.lineAmount)).toEqual(["81.0000", "12.5000"]);
-    expect(res.body.lines[0].discount).toEqual({ ...discount(), amount: "9.0000" });
+    // 0161: a cashier_approval discount without an approver id records approver_not_sent.
+    expect(res.body.lines[0].discount).toEqual({ ...discount(), amount: "9.0000", approverCheck: "approver_not_sent" });
     expect(res.body.lines[1]).not.toHaveProperty("discount");
 
     const read = await h.harness!.http().get(`/api/pos/v1/sales/${res.body.saleRef}`);

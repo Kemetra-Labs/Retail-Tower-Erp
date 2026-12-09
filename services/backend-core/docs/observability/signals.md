@@ -130,6 +130,12 @@ they are not part of the original T444 platform catalogue.
 |---|---|---|---|
 | `shift_close_approver_unverified_total` | counter | `reason` ∈ {`approver_is_closer`, `inactive_membership`, `not_manager`, `no_store_access`, `check_unavailable`} — one increment when a shift close is first recorded (201, never a replay) with a `varianceApprovedByUserId` that is the closer, has no active membership, holds no `owner` / `tenant_admin` / `store_manager` role, has no access to the store, or could not be looked up. The close is recorded regardless (detect, never refuse). Paired with one `shift.close.approver_unverified` warning carrying the same `reason` and no ids | Jira RT-17 comment 10955, option A |
 
+### Sale discount approver signal (owner decision 2026-12-09)
+
+| Signal | Type | Labels (low-cardinality only) | Source |
+|---|---|---|---|
+| `sale_discount_approver_unverified_total` | counter | `reason` ∈ {`inactive_membership`, `not_manager`, `no_store_access`}; `authority_source` ∈ {`cashier_approval`, `manager_session`} (the till's claim) — one increment per discounted line of a FIRST sale capture (never a replay) whose approver (the Transaction Operator for `manager_session`, the sent `approverUserId` for `cashier_approval`) failed the standing check, emitted after the capture committed. `approver_not_sent` and `verified` are not counted. The sale is captured regardless and the verdict is stored on the line (`sale_lines.discount_approver_check`, migration 0161). Paired with one `sale.discount.approver_unverified` warning carrying the same two fields, `outcome` `recorded` and no ids or amounts | Owner decision 2026-12-09 (security audit, "accept and flag"); `pos-sales/sales.yaml` 1.32.0-draft |
+
 ## 1.3 Console rate-limit signals (RT-619)
 
 Emitted by `ConsoleRateLimitGuard` only when `CONSOLE_RATE_LIMIT_MODE` is `report` or `enforce` (default `off`: no emission, no Redis call). Decision record: `docs/decisions/rt-574-console-rate-limiting.md` D6.

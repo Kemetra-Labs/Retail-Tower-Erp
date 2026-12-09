@@ -10,6 +10,7 @@ import { newId } from "@data-pulse-2/shared";
 import type { CaptureSaleReceiptDto, CaptureSaleRequestDto } from "./dto/capture-sale-request.dto";
 import { SALE_SYNC_STATUS } from "./sale-sync-status";
 import type { SellerSnapshot } from "./sale-attribution";
+import type { DiscountApproverCheck } from "./sale-discount-approver-check";
 import { discountColumns } from "./sale-line-discount";
 import type { LineClassification } from "./tracked-lines/capture-tracking.rules";
 import type { CaptureSaleInput } from "./sales.service";
@@ -109,11 +110,20 @@ export async function insertSaleHeader(
   return inserted.rows.length > 0;
 }
 
+/** The eight `discount_*` values of a line ($24-$31): the till's discount as sent, then the server's check. */
+function lineDiscountValues(
+  discount: CaptureSaleRequestDto["lines"][number]["discount"],
+  approverCheck: DiscountApproverCheck | null | undefined,
+): ReadonlyArray<string | null> {
+  return [...discountColumns(discount), approverCheck ?? null];
+}
+
 /**
  * Write the frozen line snapshot in the capture transaction. RT-539
  * (sales.yaml 1.9.0): each line's 1-based position in lines[] is stored as its
  * receipt sequence (line_seq). RT-1571 (0134): a line's manual `discount` is
- * stored as sent ($24-$30), all null without one.
+ * stored as sent ($24-$30), all null without one. Owner decision 2026-12-09 (0161): the server's approver
+ * check of a discounted line ($31), computed once for this first capture; null without a discount.
  */
 export async function insertSaleLines(
   client: PoolClient,
@@ -126,6 +136,8 @@ export async function insertSaleLines(
     readonly classes: ReadonlyArray<LineClassification>;
     /** RT-1565: each line's checked seller snapshot (null when none), in line order. */
     readonly sellers?: ReadonlyArray<SellerSnapshot | null>;
+    /** 0161: each line's approver check (null without a discount), in line order. */
+    readonly approverChecks: ReadonlyArray<DiscountApproverCheck | null>;
   },
 ): Promise<string[]> {
   const ids: string[] = [];
@@ -145,12 +157,14 @@ export async function insertSaleLines(
           tracking_validation_id, tracking_class, tracking_unresolved_reason,
           seller_user_id, seller_store_id, seller_role_id,
           discount_kind, discount_value, discount_amount, discount_reason_code,
-          discount_authority_source, discount_approver_role, discount_approver_user_id)
+          discount_authority_source, discount_approver_role, discount_approver_user_id,
+          discount_approver_check)
        VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8::numeric,
                $9::numeric, $10, $11, $12, $13,
                $14, $15, $16::date, $17, $18, $19, $20,
                $21::uuid, $22::uuid, $23::uuid,
-               $24, $25::numeric, $26::numeric, $27, $28, $29, $30::uuid)`,
+               $24, $25::numeric, $26::numeric, $27, $28, $29, $30::uuid,
+               $31)`,
       [
         id,
         sale.saleId,
@@ -175,7 +189,7 @@ export async function insertSaleLines(
         s?.userId ?? null,
         s?.storeId ?? null,
         s?.roleId ?? null,
-        ...discountColumns(line.discount),
+        ...lineDiscountValues(line.discount, sale.approverChecks[index]),
       ],
     );
   }

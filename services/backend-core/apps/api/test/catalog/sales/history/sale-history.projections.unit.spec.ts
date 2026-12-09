@@ -363,9 +363,11 @@ describe("RT-1571: a line's manual discount (sale-history.yaml 1.2.0-draft)", ()
     discount_authority_source: "cashier_approval",
     discount_approver_role: "manager",
     discount_approver_user_id: CASHIER,
+    // 0161: the server's approver check is stored but never returned by the history or console shapes.
+    discount_approver_check: "inactive_membership",
   };
 
-  it("returns the recorded discount without the approver's user id", () => {
+  it("returns the recorded discount without the approver's user id or the approver check", () => {
     const lines = detail({ lines: [discounted, line(LINE_2, 2)] }).lines;
     expect(lines[0]!.discount).toEqual({
       kind: "percent",
@@ -376,6 +378,7 @@ describe("RT-1571: a line's manual discount (sale-history.yaml 1.2.0-draft)", ()
       approverRole: "manager",
     });
     expect(JSON.stringify(lines[0])).not.toContain(CASHIER);
+    expect(JSON.stringify(lines[0])).not.toContain("approverCheck");
   });
 
   it("omits it on a line with none recorded (no discount, or captured before 0134)", () => {

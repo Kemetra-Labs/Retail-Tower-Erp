@@ -91,6 +91,9 @@ export const saleLines = pgTable(
     discountAuthoritySource: text("discount_authority_source"),
     discountApproverRole: text("discount_approver_role"),
     discountApproverUserId: uuid("discount_approver_user_id"),
+    // 0161 (owner decision 2026-12-09, security audit, accept and flag): the server's verdict on the discount's
+    // approver, frozen at first capture; NULL without a discount and on every line captured before 0161.
+    discountApproverCheck: text("discount_approver_check"),
   },
   (t) => [
     check(
@@ -157,6 +160,11 @@ export const saleLines = pgTable(
     check(
       "sale_lines_discount_magnitude",
       sql`${t.discountKind} IS NULL OR (${t.discountValue} <> 'NaN'::numeric AND ${t.discountAmount} <> 'NaN'::numeric AND ${t.discountValue} > 0 AND ${t.discountAmount} >= 0 AND (${t.discountKind} <> 'percent' OR (${t.discountValue} = trunc(${t.discountValue}) AND ${t.discountValue} <= 100)) AND (${t.discountKind} <> 'amount' OR ${t.discountValue} = ${t.discountAmount}))`,
+    ),
+    // 0161 (NOT VALID): the approver check only on a recorded discount, in the server's closed vocabulary.
+    check(
+      "sale_lines_discount_approver_check_allowed",
+      sql`${t.discountApproverCheck} IS NULL OR (${t.discountKind} IS NOT NULL AND ${t.discountApproverCheck} IN ('verified', 'approver_not_sent', 'inactive_membership', 'not_manager', 'no_store_access'))`,
     ),
     index("idx_sale_lines_sale").on(t.saleId),
     index("idx_sale_lines_tenant_store").on(t.tenantId, t.storeId),
