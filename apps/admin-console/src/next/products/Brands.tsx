@@ -198,7 +198,11 @@ function useBrandFocus(brands: readonly CatalogBrand[]): PanelFocus {
   return useMemo(() => {
     const map: PanelFocus = { [BRAND_NEW]: { opener: NEW_OPENER, fallback: HEADING } };
     for (const b of brands) {
-      map[renameValue(b.brandId)] = { opener: renameOpener(b.brandId), fallback: NEW_OPENER };
+      const to = { opener: renameOpener(b.brandId), fallback: NEW_OPENER };
+      // A linked id may differ in case from the list's (it is matched without case).
+      for (const id of [b.brandId, b.brandId.toLowerCase(), b.brandId.toUpperCase()]) {
+        map[renameValue(id)] = to;
+      }
     }
     return map;
   }, [brands]);
@@ -254,6 +258,8 @@ function Sheets({
       panel={value}
       brand={brandById(list.brands, brandId)}
       loading={list.isLoading}
+      failed={list.failed}
+      retry={list.retry}
       onClose={panel.close}
       onSaved={() => {
         note(c.bRenamed);

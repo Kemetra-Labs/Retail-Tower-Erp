@@ -197,6 +197,7 @@ export interface ProductsCopy {
   bStale: string;
   bCurrentName: (name: string) => string;
   bNotAvailableBody: string;
+  bLoadFailedBody: string;
 }
 
 const en: ProductsCopy = {
@@ -408,6 +409,7 @@ const en: ProductsCopy = {
     "Someone changed this brand while you were editing. The current name is shown below and your text is kept. Save again to apply it.",
   bCurrentName: (name) => `Current name: \u2068${name}\u2069`,
   bNotAvailableBody: "This brand is not in the list. It may have been renamed or never existed.",
+  bLoadFailedBody: "The brand list could not be read, so this brand cannot be shown. Try again.",
 };
 
 const ar: ProductsCopy = {
@@ -612,6 +614,7 @@ const ar: ProductsCopy = {
     "غيّر شخص آخر هذه العلامة أثناء التعديل. يظهر الاسم الحالي أدناه وما كتبته محفوظ. احفظ مرة أخرى لتطبيقه.",
   bCurrentName: (name) => `الاسم الحالي: \u2068${name}\u2069`,
   bNotAvailableBody: "هذه العلامة ليست في القائمة. ربما تغيّر اسمها أو لم تكن موجودة.",
+  bLoadFailedBody: "تعذّرت قراءة قائمة العلامات التجارية، فلا يمكن عرض هذه العلامة. حاول مرة أخرى.",
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };

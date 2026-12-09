@@ -360,6 +360,73 @@ describe("AC2 AC3 rename", () => {
     expect(renameWrite.mock.calls[1]).toEqual([B2, "Mine", T2]);
   });
 
+  test("after a stale answer Save waits for the list re-read, then sends the newer updatedAt", async () => {
+    renameWrite
+      .mockResolvedValueOnce(fail(409, "stale_write"))
+      .mockResolvedValueOnce(ok(brand(B2, "Mine", T2)));
+    mount();
+    await openRename("Bravo");
+    let answer: (v: unknown) => void = () => {};
+    brandsRead.mockReturnValueOnce(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    type("Mine");
+    save(/Save name/);
+    const button = () => within(sheet()).getByRole("button", { name: "Save name" });
+    await waitFor(() => expect(button()).toHaveProperty("disabled", true));
+    await act(async () => answer(list(brand(B1, "Acme"), brand(B2, "Theirs", T2))));
+    await waitFor(() => expect(button()).toHaveProperty("disabled", false));
+    save(/Save name/);
+    await waitFor(() => expect(renameWrite).toHaveBeenCalledTimes(2));
+    expect(renameWrite.mock.calls[1]).toEqual([B2, "Mine", T2]);
+  });
+
+  test("a stale answer whose re-read brings nothing newer leaves Save usable (never stuck)", async () => {
+    renameWrite.mockResolvedValue(fail(409, "stale_write"));
+    mount();
+    await openRename("Bravo");
+    brandsRead.mockResolvedValue(fail(500));
+    type("Mine");
+    save(/Save name/);
+    await within(sheet()).findByText(/changed this brand/);
+    await waitFor(() =>
+      expect(within(sheet()).getByRole("button", { name: "Save name" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    save(/Save name/);
+    await waitFor(() => expect(renameWrite).toHaveBeenCalledTimes(2));
+    expect(renameWrite.mock.calls[1]).toEqual([B2, "Mine", T1]);
+  });
+
+  test("a background list re-read never moves the updatedAt the rename sends", async () => {
+    renameWrite.mockResolvedValue(fail(409, "stale_write"));
+    mount();
+    await openRename("Bravo");
+    brandsRead.mockResolvedValue(list(brand(B1, "Acme"), brand(B2, "Theirs", T2)));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(brandsRead).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(sheet()).getByText("Theirs")).toBeTruthy());
+    type("Mine");
+    save(/Save name/);
+    await waitFor(() => expect(renameWrite).toHaveBeenCalledTimes(1));
+    // Someone else's rename is not overwritten unseen: the form's own updatedAt is sent.
+    expect(renameWrite.mock.calls[0]).toEqual([B2, "Mine", T1]);
+  });
+
+  test("a linked rename when the list read failed says so, with a retry", async () => {
+    brandsRead.mockResolvedValueOnce(fail(500));
+    mount(`/next/products/brands?panel=brand-rename:${B1}`);
+    await waitFor(() =>
+      expect(within(sheet()).getByText("Couldn't load the brands.")).toBeTruthy(),
+    );
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(nameField()).toHaveProperty("value", "Acme"));
+  });
+
   test("gone: says so and locks the form", async () => {
     renameWrite.mockResolvedValue(fail(404));
     mount();
