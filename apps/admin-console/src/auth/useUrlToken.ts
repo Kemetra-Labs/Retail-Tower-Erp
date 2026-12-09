@@ -12,13 +12,15 @@
  * state for an empty string.
  */
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 export function useUrlToken(
   read: (params: URLSearchParams) => string,
   keys: readonly string[],
 ): string {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const { pathname, hash } = useLocation();
   const fromUrl = read(params);
   const [token, setToken] = useState(fromUrl);
   // A new link opened on the still-mounted screen replaces the held token.
@@ -28,8 +30,10 @@ export function useUrlToken(
     if (!keys.some((key) => params.has(key))) return;
     const next = new URLSearchParams(params);
     for (const key of keys) next.delete(key);
-    setParams(next, { replace: true });
-  }, [params, setParams, keys]);
+    // Not `setSearchParams`: a search-only navigation drops the hash.
+    const search = next.size > 0 ? `?${next.toString()}` : "";
+    navigate({ pathname, search, hash }, { replace: true });
+  }, [params, navigate, pathname, hash, keys]);
 
   return token;
 }

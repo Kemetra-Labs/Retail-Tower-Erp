@@ -23,9 +23,9 @@
  *   - read as user-less token            → 404
  *   - update: admin path returns the row
  *   - update: 404 if UPDATE returns null (race with concurrent delete)
- *   - update: non-admin caller succeeds when reached
- *     (single test — guard is responsible for filtering ineligible
- *      callers; service path no longer branches on role)
+ *   - update: non-admin caller may rename when reached (the guard
+ *     filters ineligible callers) but may not change `status`:
+ *     that is platform-admin only (owner decision 2026-12-09)
  *   - softDelete: invokes repo softDelete and returns void
  *
  * Tests removed in the RolesGuard refactor:
@@ -402,16 +402,22 @@ describe("TenantsService.update", () => {
   it("non-admin path: succeeds when reached (guard already authorized)", async () => {
     // RolesGuard would have rejected the call before it reached the
     // service for any caller without owner/tenant_admin. The service
-    // therefore no longer branches on role — it just commits via
-    // `runWithTenantContext` with `isPlatformAdmin: false` so RLS
-    // scopes the UPDATE to the active tenant.
+    // commits a rename via `runWithTenantContext` with
+    // `isPlatformAdmin: false` so RLS scopes the UPDATE to the active tenant.
     memberships.isPlatformAdminResult = false;
-    repo.updateResult = tenant({ status: "suspended" });
-    const out = await service.update(SESSION_PRINCIPAL, TENANT_ID, {
-      status: "suspended",
-    });
-    expect(out.status).toBe("suspended");
-    expect(repo.updateCalls[0]?.next).toEqual({ status: "suspended" });
+    repo.updateResult = tenant({ name: "New" });
+    const out = await service.update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" });
+    expect(out.name).toBe("New");
+    expect(repo.updateCalls[0]?.next).toEqual({ name: "New" });
+  });
+
+  it("non-admin path: a status change is refused with 403 and nothing is written", async () => {
+    memberships.isPlatformAdminResult = false;
+    const err = await service
+      .update(SESSION_PRINCIPAL, TENANT_ID, { status: "suspended" })
+      .catch((e: unknown) => e);
+    expect((err as { getStatus?: () => number }).getStatus?.()).toBe(403);
+    expect(repo.updateCalls).toHaveLength(0);
   });
 });
 

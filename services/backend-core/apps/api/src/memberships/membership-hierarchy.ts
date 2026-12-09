@@ -224,9 +224,13 @@ export class MembershipHierarchy {
         ? await this.contextMemberships.findRoleCodeForUserInTenant(ctx.userId, ctx.tenantId, client)
         : null;
     const storeAccess = await this.actorStoreAccess(client, ctx);
+    // Fail closed: a role with no readable store access (the membership was
+    // revoked between the two reads) is treated as no role, so the actor is
+    // refused instead of escaping the store-scope rule.
+    const actorRole = storeAccess || ctx.isPlatformAdmin ? roleCode : null;
     return {
       userId: ctx.userId,
-      roleCode,
+      roleCode: actorRole,
       isPlatformAdmin: ctx.isPlatformAdmin,
       ...(storeAccess ? { storeAccess } : {}),
     };

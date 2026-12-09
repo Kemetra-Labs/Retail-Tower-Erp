@@ -5,7 +5,7 @@
  */
 import type { PoolClient } from "pg";
 
-import type { ResolvedContext } from "../../src/context/types";
+import type { ResolvedContext, StoreAccess } from "../../src/context/types";
 import type {
   MembershipActor,
   MembershipHierarchy,
@@ -17,6 +17,10 @@ export interface FakeHierarchyOptions {
   readonly actorRole?: string | null;
   /** Active owners counted under the lock; defaults to 2. */
   readonly activeOwners?: number;
+  /** The actor's own store access; unset leaves the store-scope rule out of play. */
+  readonly actorStoreAccess?: StoreAccess;
+  /** The stores the target's existing 'specific' grant holds; defaults to none. */
+  readonly grantedStoreIds?: readonly string[];
 }
 
 export interface FakeMembershipHierarchy {
@@ -34,8 +38,9 @@ export function makeFakeHierarchy(opts: FakeHierarchyOptions = {}): FakeMembersh
       userId: ctx.userId,
       roleCode,
       isPlatformAdmin: ctx.isPlatformAdmin,
+      ...(opts.actorStoreAccess ? { storeAccess: opts.actorStoreAccess } : {}),
     })),
-    grantedStoreIds: jest.fn(async (_client: PoolClient, _membershipId: string, _tenantId: string) => []),
+    grantedStoreIds: jest.fn(async (_client: PoolClient, _membershipId: string, _tenantId: string) => opts.grantedStoreIds ?? []),
     lockActiveOwnerCount: jest.fn(async (_client: PoolClient, _tenantId: string) => opts.activeOwners ?? 2),
     lockActorMembership: jest.fn(async (_client: PoolClient, _ctx: ResolvedContext): Promise<void> => undefined),
     recordRefusal: jest.fn(
