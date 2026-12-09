@@ -112,6 +112,9 @@ jobs:
             obj="$(gh api "repos/$REPO/git/ref/tags/$tag" --jq '.object.type + " " + .object.sha')" \
               || fail "cannot read tag $tag"
             if [ "${obj%% *}" = tag ]; then
+              # The annotation must belong to the commit being built (a re-created tag could differ).
+              target="$(gh api "repos/$REPO/git/tags/${obj#* }" --jq '.object.sha')" || fail "cannot read the target of $tag"
+              [ "$target" = "$SHA" ] || fail "tag $tag points at $target, not the built $SHA"
               msg="$(gh api "repos/$REPO/git/tags/${obj#* }" --jq .message)" || fail "cannot read the annotation of $tag"
               if grep -qxF 'vnext-preview: on' <<<"$msg"; then preview=on; fi
             fi

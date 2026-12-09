@@ -116,11 +116,11 @@ re-pointing the host to the previously recorded artifact directory.
 
 ## VNext preview build (lab only, RT-1727)
 
-Every release is built with the VNext preview off, unless its tag says otherwise. Owner decision 2026-12-09: one isolated preview build may be deployed to the lab. It is never deployed to a pilot or production host.
+Every release is built with the VNext preview off, unless its tag says otherwise. Owner decision 2026-12-09: one isolated preview build may be deployed to the lab. It is never deployed to a pilot or production host; any future pilot or production deployer must refuse a `version.json` with `"vnextPreview": true`.
 
 - **Turning it on.** A release is a preview build only when its **annotated** tag message holds the exact line `vnext-preview: on`:
   `git tag -a admin-console/vX.Y.Z -m "VNext preview for the lab (RT-1727)" -m "vnext-preview: on"`.
-  A plain or lightweight tag always builds with the preview off. A dry-run can turn it on with the `vnext_preview` input.
+  A plain or lightweight tag always builds with the preview off. The line must match exactly, with no trailing spaces or CRLF; the resolve step summary shows the decision (`VNext preview: on|off`). A dry-run can turn it on with the `vnext_preview` input.
 - **What changes.**
   - The bundle is built with `VITE_VNEXT_PREVIEW=on`, so `/next` exists. Only tenant owners are admitted to it, and role-based landing is unchanged (`LANDING_ROLES` is empty).
   - Every classic screen and its CSS order is unchanged. RT-1727 G4 measured this.
