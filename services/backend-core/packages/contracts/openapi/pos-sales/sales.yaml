@@ -4322,9 +4322,11 @@ components:
           description: >
             The approver's Backend-Core user id, present only when the till
             sent one. A recorded claim: never used for authorization or
-            attribution (from 1.32.0-draft its standing is checked once and
-            recorded in `approverCheck`). Separate from the sale's Transaction
-            Operator, who requested the discount.
+            attribution. From 1.32.0-draft its standing is checked once and
+            recorded in `approverCheck` only on a `cashier_approval` line; on a
+            `manager_session` line this id is not checked and `approverCheck`
+            describes the sale's Transaction Operator instead. Separate from the
+            sale's Transaction Operator, who requested the discount.
         approverCheck:
           type: string
           enum: [verified, approver_not_sent, inactive_membership, not_manager, no_store_access]
