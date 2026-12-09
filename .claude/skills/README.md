@@ -20,7 +20,7 @@ that official and shared skills cannot know. Jira: RT-1268 (first skill), RT-127
 | `triaging-pr-comments` (general, copied) | Addressing or resolving review threads from any reviewer | — |
 | `requesting-external-review` (general, copied) | An independent second opinion on code, a plan or a decision | `superpowers:*` |
 | `handling-git-and-prs-safely` (general, copied) | Stacked or squash-merged PRs, branch or worktree cleanup, stash, revert | `superpowers:*` |
-| `engineering-advisory-council` (general, alias COUNCIL; owner-approved exception to rules 1 and 5, 2026-12-09) | A non-trivial, contested or hard-to-reverse engineering decision, design, plan, review or readiness question that needs several expert lenses and a validated verdict | — (self-contained; uses no other skill) |
+| `engineering-advisory-council` (general, alias COUNCIL; owner-approved exception to rules 1 and 5, 2026-12-09) | A non-trivial, contested or hard-to-reverse engineering decision, strategy, design, plan or readiness question that needs several expert lenses and a validated verdict (not PR or diff review) | — (self-contained; uses no other skill) |
 
 ## Rules for these skills
 
