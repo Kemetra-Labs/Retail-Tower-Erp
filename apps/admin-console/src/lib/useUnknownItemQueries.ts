@@ -206,7 +206,7 @@ function refreshAfter(
 
 /**
  * The Today panel's "barcodes sold but not in the catalog" count (`overviewKey("today-unknown")` in
- * attention, which catalog-core may not import): matched by its two leading key parts.
+ * attention, which lib may not import): matched by its two leading key parts.
  */
 const isTodayUnknownCount = (key: readonly unknown[]): boolean =>
   key[0] === "overview" && key[1] === "today-unknown";
@@ -272,7 +272,9 @@ export function useUnknownItemLink(activeTenantId: string | null) {
 /**
  * Keyed attempts per query client, by slot (`reopen:<id>`, `bulk-dismiss`): kept outside the
  * component, so a manual retry after an uncertain answer (5xx, 425) reuses the key even when the
- * screen that started it was closed and opened again (RT-1742).
+ * screen that started it was closed and opened again (RT-1742). They live as long as the query
+ * client; the server scopes keys by user and tenant, so a key left after sign-out is never replayed
+ * for someone else.
  */
 const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
 
@@ -280,7 +282,7 @@ const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
  * Hold one keyed attempt across manual retries: reuse the key for the same
  * fingerprint while the last outcome was unsettled, drop it on a final one.
  */
-function useKeyedAttempt(qc: QueryClient) {
+function keyedAttempts(qc: QueryClient) {
   let attempts = attemptsByClient.get(qc);
   if (!attempts) {
     attempts = new Map();
@@ -293,8 +295,10 @@ function useKeyedAttempt(qc: QueryClient) {
       held.set(slot, next);
       return next.key;
     },
-    settle(slot: string, render?: UnknownItemErrorRender): void {
-      if (!render || !keepsKey(render)) held.delete(slot);
+    /** Drops the slot on a final answer, unless a newer attempt (another body) holds it now. */
+    settle(slot: string, key: string, render?: UnknownItemErrorRender): void {
+      if (render && keepsKey(render)) return;
+      if (held.get(slot)?.key === key) held.delete(slot);
     },
   };
 }
@@ -305,17 +309,18 @@ function useKeyedAttempt(qc: QueryClient) {
  */
 export function useUnknownItemReopen(activeTenantId: string | null) {
   const qc = useQueryClient();
-  const attempt = useKeyedAttempt(qc);
+  const attempt = keyedAttempts(qc);
   return useMutation({
     mutationFn: async (id: string): Promise<UnknownItemWriteResult<ReviewQueueItem>> => {
       const slot = `reopen:${id}`;
-      const res = await reopenUnknownItem(id, attempt.keyFor(slot, slot));
+      const key = attempt.keyFor(slot, slot);
+      const res = await reopenUnknownItem(id, key);
       if (res.status >= 400) {
         const render = mapUnknownItemError({ ...res, op: "reopen" });
-        attempt.settle(slot, render);
+        attempt.settle(slot, key, render);
         return { ok: false, render };
       }
-      attempt.settle(slot);
+      attempt.settle(slot, key);
       return { ok: true, value: res.data as ReviewQueueItem };
     },
     onSuccess: (result) => refreshAfter(qc, activeTenantId, result),
@@ -328,23 +333,21 @@ export function useUnknownItemReopen(activeTenantId: string | null) {
  */
 export function useUnknownItemBulkDismiss(activeTenantId: string | null) {
   const qc = useQueryClient();
-  const attempt = useKeyedAttempt(qc);
+  const attempt = keyedAttempts(qc);
   const slot = `bulk-dismiss:${activeTenantId}`;
   return useMutation({
     mutationFn: async (ids: string[]): Promise<UnknownItemWriteResult<BulkDismissOutcome[]>> => {
       // One normalized body serves both the key fingerprint and the request, so
       // a retry of the same selection replays the exact body its key was minted for.
       const sorted = [...ids].sort((a, b) => a.localeCompare(b));
-      const res = await bulkDismissUnknownItems(
-        sorted,
-        attempt.keyFor(slot, JSON.stringify(sorted)),
-      );
+      const key = attempt.keyFor(slot, JSON.stringify(sorted));
+      const res = await bulkDismissUnknownItems(sorted, key);
       if (res.status >= 400) {
         const render = mapUnknownItemError({ ...res, op: "bulkDismiss" });
-        attempt.settle(slot, render);
+        attempt.settle(slot, key, render);
         return { ok: false, render };
       }
-      attempt.settle(slot);
+      attempt.settle(slot, key);
       const data = res.data as { outcomes?: BulkDismissOutcome[] } | undefined;
       return { ok: true, value: data?.outcomes ?? [] };
     },

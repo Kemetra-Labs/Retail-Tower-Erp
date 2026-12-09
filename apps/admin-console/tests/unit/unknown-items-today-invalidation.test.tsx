@@ -1,5 +1,6 @@
 import { overviewKey } from "@/attention/usePanelQuery";
 import {
+  useUnknownItemBulkDismiss,
   useUnknownItemDismiss,
   useUnknownItemLink,
   useUnknownItemReopen,
@@ -17,11 +18,13 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const dismissWrite = vi.fn();
 const linkWrite = vi.fn();
 const reopenWrite = vi.fn();
+const bulkWrite = vi.fn();
 vi.mock("@/lib/unknown-items-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/unknown-items-queries")>()),
   dismissUnknownItem: (...a: unknown[]) => dismissWrite(...a),
   linkUnknownItem: (...a: unknown[]) => linkWrite(...a),
   reopenUnknownItem: (...a: unknown[]) => reopenWrite(...a),
+  bulkDismissUnknownItems: (...a: unknown[]) => bulkWrite(...a),
 }));
 
 // Built with the Today panel's own key helper, so a change of its shape cannot leave this test green.
@@ -43,6 +46,7 @@ beforeEach(() => {
   dismissWrite.mockReset();
   linkWrite.mockReset();
   reopenWrite.mockReset();
+  bulkWrite.mockReset();
 });
 
 const conflict = { status: 409, error: { error: { code: "already_reconciled" } } };
@@ -116,5 +120,44 @@ describe("keyed retries survive the screen closing", () => {
     // The 201 settled it: the next reopen of the same item is a new attempt with a new key.
     await act(() => second.result.current.mutateAsync("u1"));
     expect(reopenWrite.mock.calls[2]?.[1]).not.toBe(keys[0]);
+  });
+  test("a bulk dismiss retried after a 503 reuses its key from a new screen", async () => {
+    bulkWrite
+      .mockResolvedValueOnce({ status: 503, error: { error: { code: "unavailable" } } })
+      .mockResolvedValueOnce({ status: 200, data: { outcomes: [] } });
+    const first = renderHook(() => useUnknownItemBulkDismiss("t1"), { wrapper });
+    await act(() => first.result.current.mutateAsync(["b", "a"]));
+    first.unmount();
+    const second = renderHook(() => useUnknownItemBulkDismiss("t1"), { wrapper });
+    await act(() => second.result.current.mutateAsync(["a", "b"]));
+    expect(bulkWrite.mock.calls[1]?.[1]).toBe(bulkWrite.mock.calls[0]?.[1]);
+  });
+  test("an older attempt that settles does not drop a newer attempt's key", async () => {
+    let answerFirst: (v: unknown) => void = () => {};
+    bulkWrite
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            answerFirst = r;
+          }),
+      )
+      .mockResolvedValueOnce({ status: 503, error: { error: { code: "unavailable" } } })
+      .mockResolvedValueOnce({ status: 200, data: { outcomes: [] } });
+    const { result } = renderHook(
+      () => [useUnknownItemBulkDismiss("t1"), useUnknownItemBulkDismiss("t1")] as const,
+      { wrapper },
+    );
+    const older = result.current[0].mutateAsync(["a"]);
+    await act(() => result.current[1].mutateAsync(["b"]));
+    answerFirst({ status: 200, data: { outcomes: [] } });
+    await act(() => older);
+    await act(() => result.current[1].mutateAsync(["b"]));
+    expect(bulkWrite.mock.calls[2]?.[1]).toBe(bulkWrite.mock.calls[1]?.[1]);
+  });
+  test("a refusal leaves the item cache as it was", async () => {
+    dismissWrite.mockResolvedValue({ status: 404, error: { error: { code: "not_found" } } });
+    const { result } = renderHook(() => useUnknownItemDismiss("t1"), { wrapper });
+    await act(() => result.current.mutateAsync("u1"));
+    expect(qc.getQueryData(ITEM)).toEqual({ x: 1 });
   });
 });
