@@ -1,3 +1,4 @@
+import { useUnknownItemInspect, useUnknownItemReopen } from "@/catalog-core/useUnknownItemQueries";
 import { Banner } from "@/components/Banner";
 import { Drawer } from "@/components/Drawer";
 import { GatedButton } from "@/components/GatedButton";
@@ -37,7 +38,6 @@ import { UnknownItemCreateProduct } from "./UnknownItemCreateProduct";
 import { UnknownItemDismiss } from "./UnknownItemDismiss";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
 import { UnknownItemLinkProduct } from "./UnknownItemLinkProduct";
-import { useUnknownItemInspect, useUnknownItemReopen } from "./useUnknownItemQueries";
 import "./unknown-items.css";
 
 export interface UnknownItemInspectDrawerProps {

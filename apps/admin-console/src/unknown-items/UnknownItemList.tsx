@@ -1,3 +1,7 @@
+import {
+  useUnknownItemBulkDismiss,
+  useUnknownItemList,
+} from "@/catalog-core/useUnknownItemQueries";
 import { Banner } from "@/components/Banner";
 import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { DataTable } from "@/components/DataTable";
@@ -51,7 +55,6 @@ import { useMemo, useState } from "react";
 import { UnknownItemBarcodeGlyph } from "./UnknownItemBarcodeGlyph";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
 import { UnknownItemInspectDrawer } from "./UnknownItemInspectDrawer";
-import { useUnknownItemBulkDismiss, useUnknownItemList } from "./useUnknownItemQueries";
 import { useUnknownItemScope } from "./useUnknownItemScope";
 import "./unknown-items.css";
 

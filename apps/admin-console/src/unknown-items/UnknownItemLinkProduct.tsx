@@ -1,5 +1,9 @@
+import { pickerQueryKeys } from "@/catalog-core/useProductPicker";
+import {
+  type UnknownItemWriteResult,
+  useUnknownItemLink,
+} from "@/catalog-core/useUnknownItemQueries";
 import { ProductPicker } from "@/catalog/ProductPicker";
-import { pickerQueryKeys } from "@/catalog/useProductPicker";
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
@@ -20,7 +24,6 @@ import { type ReviewQueueItem, identifierTypeKey } from "@/lib/unknown-items-que
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
-import { type UnknownItemWriteResult, useUnknownItemLink } from "./useUnknownItemQueries";
 
 export interface UnknownItemLinkProductProps {
   item: ReviewQueueItem;

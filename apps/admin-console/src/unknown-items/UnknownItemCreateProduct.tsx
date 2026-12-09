@@ -1,3 +1,7 @@
+import {
+  type UnknownItemWriteResult,
+  useUnknownItemCreateProduct,
+} from "@/catalog-core/useUnknownItemQueries";
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { InlineError } from "@/components/InlineError";
@@ -20,7 +24,6 @@ import type {
  */
 import { useState } from "react";
 import { UnknownItemErrorBanner } from "./UnknownItemErrorBanner";
-import { type UnknownItemWriteResult, useUnknownItemCreateProduct } from "./useUnknownItemQueries";
 
 export interface UnknownItemCreateProductProps {
   item: ReviewQueueItem;

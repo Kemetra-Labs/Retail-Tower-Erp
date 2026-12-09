@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { keepsKey } from "@/catalog-core/unknownItemIdempotency";
 import { translate } from "@/i18n";
 import { reuseOrNewKey } from "@/lib/idempotency-key";
 import {
@@ -7,7 +8,6 @@ import {
   type UnknownItemOp,
   mapUnknownItemError,
 } from "@/lib/unknown-items-queries";
-import { keepsKey } from "@/unknown-items/unknownItemIdempotency";
 
 /**
  * RT-724 (RF-4b) error mapping for create-product / reopen / bulk-dismiss. Each
