@@ -3,15 +3,14 @@ import { CloseButton } from "../panel/CloseButton";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { Scrim, trapTab } from "../ui";
 
+const INSPECTOR_SHEET_QUERY = "(max-width: 1279.98px)";
+
 /**
  * RT-1735 / RT-1742 the frame of a contextual inspector in the Products workspace (RT-1734 D1,
  * arrangement A), shared by the Catalog and Unmatched barcodes views. From 1280px it sits beside the
  * list; below that it is a slide-over that keeps focus inside and closes on Esc. Opening moves focus
  * into it; closing returns focus to the row link that opened it (`a[data-prod-row="<rowId>"]`).
  */
-
-const INSPECTOR_SHEET_QUERY = "(max-width: 1279.98px)";
-
 export function InspectorFrame({
   rowId,
   heading,

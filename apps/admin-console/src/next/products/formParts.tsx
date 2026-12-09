@@ -3,6 +3,9 @@ import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useState } from "react";
 import type { WriteNotice } from "../panel/WriteNotice";
 
+// RT-1741 what only the product page's forms share: Reload after a stale write. The other form
+// parts live in `next/panel/formParts.tsx` (RT-1752).
+
 /**
  * Reload after a stale write: read the product again and hand it to `apply` (which merges what was
  * typed). The notice says what came back; a product retired meanwhile locks the form.
