@@ -36,6 +36,10 @@ import { captureSchema } from "../sales/dto/capture-sale-request.pipe";
 import { splitSaleAttribution } from "../sales/sale-attribution";
 import { SaleNotFoundError } from "../sales/sale-errors";
 import { toCaptureHttpError } from "../sales/sales.controller";
+import {
+  reportDiscountApproverFindings,
+  type DiscountApproverChecks,
+} from "../sales/sale-discount-approver-check";
 import { captureSaleInTransaction } from "../sales/sales.service";
 import type { QuarantineStateValue } from "./dto/sale-quarantine-ops.dto";
 import {
@@ -52,7 +56,12 @@ export interface RepairInput extends ScopedReadInput {
   readonly repairerUserId: string;
 }
 
-type Resolved = { readonly kind: "captured" | "already-captured"; readonly saleId: string };
+type Resolved = {
+  readonly kind: "captured" | "already-captured";
+  readonly saleId: string;
+  /** 0161: a first capture's unverified discount approvers, signalled once the repair commits. */
+  readonly discountFindings?: DiscountApproverChecks["findings"];
+};
 type Refused = { readonly kind: "refused"; readonly httpStatus: number | null; readonly errorCode: string };
 type Attempt = Resolved | Refused;
 
@@ -66,12 +75,17 @@ export class SaleQuarantineRepairService {
   constructor(private readonly items: SaleQuarantineOpsService) {}
 
   /** `consoleRepairQuarantinedSale`: out of scope or absent → 404; not `open` → `RepairConflictError` (409). */
-  repair(input: RepairInput, quarantineRef: string): Promise<QuarantinedSaleBody> {
-    return this.items.withLockedItem(input, quarantineRef, async (client, item) => {
+  async repair(input: RepairInput, quarantineRef: string): Promise<QuarantinedSaleBody> {
+    let findings: DiscountApproverChecks["findings"] = [];
+    const body = await this.items.withLockedItem(input, quarantineRef, async (client, item) => {
       if (item.state !== "open") throw new RepairConflictError();
       const attempt = await attemptCapture(client, input, item);
+      if (attempt.kind === "captured") findings = attempt.discountFindings ?? [];
       return toQuarantinedSaleBody(await recordAttempt(client, input, item, attempt));
     });
+    // 0161: after commit, as the till's capture route does; a signal only, never thrown.
+    reportDiscountApproverFindings(findings);
+    return body;
   }
 }
 
@@ -121,13 +135,22 @@ async function attemptCapture(client: PoolClient, input: RepairInput, item: Item
         ...(safetySyncedAt === undefined ? {} : { safetySyncedAt }),
       },
       attribution,
+      // 0161: without a named cashier the recorded operator is the repairer, not who applied the discount.
+      tillOperatorUnknown: operatorUserId === undefined,
     });
     await client.query(`RELEASE SAVEPOINT ${SAVEPOINT}`);
-    return { kind: captured.created ? "captured" : "already-captured", saleId: captured.saleId };
+    return resolvedOf(captured);
   } catch (err) {
     await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
     return refusalOf(err);
   }
+}
+
+/** A capture's outcome as a repair result; only a first capture carries its discount approver findings (0161). */
+function resolvedOf(captured: Awaited<ReturnType<typeof captureSaleInTransaction>>): Resolved {
+  return captured.created
+    ? { kind: "captured", saleId: captured.saleId, discountFindings: captured.discountFindings ?? [] }
+    : { kind: "already-captured", saleId: captured.saleId };
 }
 
 /** A capture refusal (a 4xx the till would have got) as a repair outcome; anything else is unexpected and rethrown. */

@@ -55,8 +55,12 @@ export interface DiscountApproverChecks {
 const FINDINGS: ReadonlySet<string> = new Set<DiscountApproverFinding>(["inactive_membership", "not_manager", "no_store_access"]);
 const defaultReader: ApproverStandingReader = new ShiftStoreUserReader();
 
-/** The user whose standing decides the line's verdict; undefined when the server does not know the approver. */
-function approverOf(discount: CaptureSaleLineDiscountDto, operatorUserId: string): string | undefined {
+/**
+ * The user whose standing decides the line's verdict; undefined when the server does not know the approver.
+ * `operatorUserId` is undefined when the sale's recorded operator is not the till's (a Console repair of an
+ * envelope-path sale records the repairer): a `manager_session` line then reads `approver_not_sent`.
+ */
+function approverOf(discount: CaptureSaleLineDiscountDto, operatorUserId: string | undefined): string | undefined {
   return discount.authoritySource === "manager_session" ? operatorUserId : discount.approverUserId;
 }
 
@@ -76,7 +80,8 @@ export async function checkLineDiscountApprovers(
   client: PoolClient,
   sale: {
     readonly scope: { readonly tenantId: string; readonly storeId: string };
-    readonly operatorUserId: string;
+    /** The till's Transaction Operator; undefined when the server does not know who rang the sale. */
+    readonly operatorUserId: string | undefined;
     readonly lines: ReadonlyArray<{ readonly discount?: CaptureSaleLineDiscountDto | undefined }>;
   },
   reader: ApproverStandingReader = defaultReader,

@@ -87,6 +87,24 @@ describe("checkLineDiscountApprovers — manager_session: the Transaction Operat
   });
 });
 
+describe("checkLineDiscountApprovers — an unknown till operator (Console repair)", () => {
+  it("reads manager_session as approver_not_sent with no lookup, and still checks a sent approver", async () => {
+    const reader = readerOf({ [SENT_APPROVER]: MANAGER });
+    const result = await checkLineDiscountApprovers(
+      client,
+      {
+        scope: SCOPE,
+        operatorUserId: undefined,
+        lines: [discount("manager_session"), discount("cashier_approval", SENT_APPROVER)],
+      },
+      reader,
+    );
+    expect(result).toEqual({ checks: ["approver_not_sent", "verified"], findings: [] });
+    expect(reader.approverStanding).toHaveBeenCalledTimes(1);
+    expect(reader.approverStanding).toHaveBeenCalledWith(client, { scope: SCOPE, userId: SENT_APPROVER });
+  });
+});
+
 describe("checkLineDiscountApprovers — cashier_approval", () => {
   it("without approverUserId is approver_not_sent, with no lookup and no finding", async () => {
     const reader = readerOf({ [OPERATOR]: MANAGER });

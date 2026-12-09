@@ -168,6 +168,11 @@ export interface CaptureSaleInput {
    * (`splitSaleAttribution`). Checked and stored with a FIRST capture only; a replay ignores them.
    */
   readonly attribution?: SaleAttribution;
+  /**
+   * 0161: true when `actorUserId` is not the till's operator (a Console repair of an envelope-path sale records
+   * the repairer), so a `manager_session` discount's approver is unknown and reads `approver_not_sent`.
+   */
+  readonly tillOperatorUnknown?: boolean;
 }
 
 /** The `toBody` wire projection of a captured sale (snake-free, no secrets). */
@@ -898,7 +903,7 @@ export async function captureSaleInTransaction(
   // 0161 (owner decision 2026-12-09): each discounted line's approver check, frozen here, never on a replay.
   const approvers = await checkLineDiscountApprovers(client, {
     scope: { tenantId, storeId },
-    operatorUserId: actorUserId,
+    operatorUserId: input.tillOperatorUnknown === true ? undefined : actorUserId,
     lines: body.lines,
   });
   await insertCaptureRows(client, {

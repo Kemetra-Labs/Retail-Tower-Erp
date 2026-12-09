@@ -4345,7 +4345,10 @@ components:
             the sale's store. `approver_not_sent`: `cashier_approval` without
             `approverUserId`, so the server does not know the approver; a
             neutral fact, not an alarm (the till names the approver only as a
-            POS operator). The sale is captured whatever the verdict. Absent on
+            POS operator), and also a `manager_session` line of a sale a Console
+            repair captured without a named cashier (the recorded operator is
+            the repairer, not who applied the discount). The sale is captured
+            whatever the verdict. Absent on
             every line captured before 1.32.0-draft ("not recorded").
     SaleLineSeller:
       type: object
