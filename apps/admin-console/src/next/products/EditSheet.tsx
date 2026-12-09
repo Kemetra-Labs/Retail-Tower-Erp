@@ -149,20 +149,22 @@ export function EditSheet({
   }
 
   async function send(patch: ProductPatch): Promise<void> {
-    try {
-      const result = await update.mutateAsync({ expectedUpdatedAt: base.updatedAt, ...patch });
-      if (result.ok) {
-        form.settle();
-        onSaved();
-      } else if (result.render.kind === "field") {
-        refuse(result.render, patch);
-      } else {
-        if (result.render.kind === "retired") setLocked(true);
-        setNotice({ kind: "render", render: result.render });
-      }
-    } catch {
-      setNotice(SERVER_FAILURE);
-    }
+    await form.track(
+      async () => {
+        const result = await update.mutateAsync({ expectedUpdatedAt: base.updatedAt, ...patch });
+        if (result.ok) {
+          form.settle();
+          onSaved();
+        } else if (result.render.kind === "field") {
+          refuse(result.render, patch);
+        } else {
+          if (result.render.kind === "retired") setLocked(true);
+          setNotice({ kind: "render", render: result.render });
+        }
+        return result.ok;
+      },
+      () => setNotice(SERVER_FAILURE),
+    );
   }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {

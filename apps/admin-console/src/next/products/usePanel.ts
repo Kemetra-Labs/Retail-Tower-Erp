@@ -1,37 +1,202 @@
-import { useCallback, useEffect, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type NavigateFunction, useLocation, useNavigate, useSearchParams } from "react-router";
 import { STORE_VALUES_PARAM } from "./logic";
 
 /** Where focus goes when a panel closes: its opener, else a fallback (the section heading). */
 export type PanelFocus = Record<string, { opener: string; fallback: string }>;
 
+/** What a panel form's write reports: started, or settled as saved or failed. */
+export type PanelWrite = "busy" | "saved" | "failed";
+
+/** The history-state mark of an entry this page pushed for a panel (Back from it closes the panel). */
+const PANEL_MARK = "vnextPanel";
+
+function stateObject(state: unknown): Record<string, unknown> {
+  return typeof state === "object" && state !== null ? (state as Record<string, unknown>) : {};
+}
+
+function isMarked(state: unknown): boolean {
+  return stateObject(state)[PANEL_MARK] === true;
+}
+
+function searchWith(params: URLSearchParams, value: string | null): string {
+  const p = new URLSearchParams(params);
+  if (value === null) p.delete(STORE_VALUES_PARAM);
+  else p.set(STORE_VALUES_PARAM, value);
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+interface Latest {
+  url: string | null;
+  params: URLSearchParams;
+  hash: string;
+  state: unknown;
+  alive: boolean;
+}
+
 /**
- * RT-1740/RT-1741 the product page's one open panel (`?panel=stores`, `?panel=edit`). Opened by
- * the page's own button, a history entry is pushed, so Back (a phone's back gesture) closes it and
- * closing goes back one entry; a second close while that Back is pending is ignored (a held
- * Escape must not go back past the page). Opened by a link (the inspector, a deep link), closing
- * replaces the URL and stays on the page. After the panel has unmounted (the router may commit the
- * URL change later than the click), focus goes to its opener or the fallback: not left to the
- * overlay's own restore, because Safari does not focus a clicked button.
+ * Whether the page has had a user activation. Chrome skips, on its own Back button, an entry that
+ * pushed another without one (its history-manipulation intervention), so a pasted link waits for
+ * the first click or key before it gets its entry. Where the API is missing, act at once.
  */
-export function usePanel(focus: PanelFocus): {
+function hasBeenActive(): boolean {
+  const ua = (globalThis.navigator as { userActivation?: { hasBeenActive: boolean } } | undefined)
+    ?.userActivation;
+  return ua === undefined || ua.hasBeenActive;
+}
+
+/** Events that can activate the page (a touch activates on pointerup, not on pointerdown). */
+const ACTIVATING = ["keydown", "pointerdown", "pointerup", "click"] as const;
+
+/**
+ * Run `then` now if the page has had a user activation, else after the first event that really
+ * activated it (a touch that only scrolled does not).
+ */
+function afterActivation(then: () => void): void {
+  if (hasBeenActive()) {
+    then();
+    return;
+  }
+  const check = () => {
+    if (!hasBeenActive()) return;
+    for (const type of ACTIVATING) window.removeEventListener(type, check, true);
+    then();
+  };
+  for (const type of ACTIVATING) window.addEventListener(type, check, true);
+}
+
+/**
+ * RT-1744 a panel opened by a link (the inspector, a pasted URL) gets its own history entry: the
+ * entry is rewritten once to the page without the panel and the panel's entry is pushed, so Back
+ * closes the panel and stays on the page, as for the page's own button. The panel is held shown
+ * meanwhile (no flicker, no focus jump). Only a panel that shows is rewritten, and only an entry
+ * this page did not push itself (a reload or Forward onto a pushed entry keeps it). A close asked
+ * between the two steps is kept: the panel's entry is then not pushed.
+ */
+function useDeepLinkEntry(
+  latest: { current: Latest },
+  navigate: NavigateFunction,
+  shows: (value: string) => boolean,
+): { held: string | null; cancel: () => void } {
+  const [held, setHeld] = useState<string | null>(null);
+  const started = useRef(false);
+  const cancelled = useRef(false);
+  const showsRef = useRef(shows);
+  showsRef.current = shows;
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const { url, state } = latest.current;
+    if (!url || isMarked(state) || !showsRef.current(url)) return;
+    const rewrite = async () => {
+      const now = latest.current;
+      if (!now.alive || now.url !== url || isMarked(now.state)) return;
+      setHeld(url);
+      const base = stateObject(now.state);
+      await navigate(
+        { search: searchWith(now.params, null), hash: now.hash },
+        { replace: true, state: base },
+      );
+      // The page re-renders later than the router commits, so `latest` may not show the replace
+      // yet: only an unmount or a close asked in between stops the push.
+      if (latest.current.alive && !cancelled.current) {
+        await navigate(
+          { search: searchWith(now.params, url), hash: now.hash },
+          { state: { ...base, [PANEL_MARK]: true } },
+        );
+      }
+      if (latest.current.alive) setHeld(null);
+    };
+    afterActivation(() => void rewrite());
+  }, [latest, navigate]);
+  const cancel = useCallback(() => {
+    cancelled.current = true;
+    setHeld(null);
+  }, []);
+  return { held, cancel };
+}
+
+/**
+ * RT-1744 a panel whose form has a write in flight stays shown when Back takes `?panel` off the URL.
+ * Saved: the hold ends and the panel closes where it is. Failed: the panel's entry is pushed again
+ * from where the page is now (its old entry need not be the next one; the push replaces what was
+ * ahead), the form keeps its values and error, and the hold ends once the URL has it.
+ */
+function useWriteHold(
+  latest: { current: Latest },
+  navigate: NavigateFunction,
+): { held: string | null; hold: (value: string, write: PanelWrite) => void; release: () => void } {
+  const [held, setHeld] = useState<string | null>(null);
+  const returning = useRef<string | null>(null);
+  const url = latest.current.url;
+  useEffect(() => {
+    if (returning.current && url === returning.current) {
+      returning.current = null;
+      setHeld(null);
+    }
+  }, [url]);
+  const hold = useCallback(
+    (value: string, write: PanelWrite) => {
+      if (write === "busy") {
+        setHeld(value);
+        return;
+      }
+      if (write === "failed" && latest.current.url !== value && latest.current.alive) {
+        returning.current = value;
+        const now = latest.current;
+        void navigate(
+          { search: searchWith(now.params, value), hash: now.hash },
+          { state: { ...stateObject(now.state), [PANEL_MARK]: true } },
+        );
+        return;
+      }
+      setHeld(null);
+    },
+    [latest, navigate],
+  );
+  const release = useCallback(() => setHeld(null), []);
+  return { held, hold, release };
+}
+
+/**
+ * RT-1740/RT-1741 the product page's one open panel (`?panel=stores|edit|codes`). Opening pushes a
+ * marked history entry, so Back (a phone's back gesture) closes it and closing goes back one entry;
+ * a second close while that Back is pending is ignored (a held Escape must not go back past the
+ * page). A linked panel gets such an entry too (RT-1744). After the panel has unmounted, focus goes
+ * to its opener or the fallback: not left to the overlay's own restore, because Safari does not
+ * focus a clicked button. Navigation stops when the page unmounts (a late write callback must not
+ * move the page the person has gone to).
+ */
+export function usePanel(
+  focus: PanelFocus,
+  shows: (value: string) => boolean = () => true,
+): {
   panel: string | null;
-  /** True when the open panel was opened by the page's own button (Back closes it). */
-  pushed: () => boolean;
   open: (value: string) => void;
   close: () => void;
-  /** The page went forward again to a pushed entry (the edit draft's Back): closing goes back. */
-  markPushed: () => void;
+  /** A panel form's write started or settled (RT-1744). */
+  hold: (value: string, write: PanelWrite) => void;
 } {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
-  const panel = params.get(STORE_VALUES_PARAM);
-  const pushed = useRef(false);
+  const url = params.get(STORE_VALUES_PARAM);
+  const seen = { url, params, hash: location.hash, state: location.state };
+  const latest = useRef<Latest>({ ...seen, alive: true });
+  latest.current = { ...seen, alive: latest.current.alive };
+  useEffect(() => {
+    const now = latest.current;
+    now.alive = true;
+    return () => {
+      latest.current.alive = false;
+    };
+  }, []);
+  const linked = useDeepLinkEntry(latest, navigate, shows);
+  const write = useWriteHold(latest, navigate);
+  const panel = url ?? linked.held ?? write.held;
   const closing = useRef(false);
   const was = useRef(panel);
-  const markPushed = useCallback(() => {
-    pushed.current = true;
-  }, []);
   const focusRef = useRef(focus);
   focusRef.current = focus;
   useEffect(() => {
@@ -44,32 +209,39 @@ export function usePanel(focus: PanelFocus): {
       if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });
     }
-    if (!panel) {
-      pushed.current = false;
-      closing.current = false;
-    }
+    if (!panel) closing.current = false;
     was.current = panel;
   }, [panel]);
   return {
     panel,
-    pushed: () => pushed.current,
-    markPushed,
+    hold: write.hold,
     open: (value) => {
-      const p = new URLSearchParams(params);
-      p.set(STORE_VALUES_PARAM, value);
-      pushed.current = true;
-      setParams(p);
+      void navigate(
+        { search: searchWith(latest.current.params, value), hash: latest.current.hash },
+        { state: { [PANEL_MARK]: true } },
+      );
     },
     close: () => {
-      if (closing.current) return;
-      if (pushed.current) {
-        closing.current = true;
-        navigate(-1);
+      const now = latest.current;
+      if (closing.current || !now.alive) return;
+      if (now.url === null) {
+        // Back took the panel off the URL while a write was in flight, or a linked panel is between
+        // its two history steps: close where it is.
+        write.release();
+        linked.cancel();
         return;
       }
-      const p = new URLSearchParams(params);
-      p.delete(STORE_VALUES_PARAM);
-      setParams(p, { replace: true });
+      if (isMarked(now.state)) {
+        closing.current = true;
+        void navigate(-1);
+        return;
+      }
+      // Not yet given its own entry (a linked panel before the first click or key): never push it.
+      linked.cancel();
+      void navigate(
+        { search: searchWith(now.params, null), hash: now.hash },
+        { replace: true, state: now.state },
+      );
     },
   };
 }

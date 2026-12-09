@@ -313,24 +313,24 @@ function usePanelDraft(
   renders: (value: string) => boolean,
 ): DraftRef {
   const navigate = useNavigate();
-  const draft = useRef<PanelDraft | null>(null);
+  const draft: DraftRef = useRef<PanelDraft | null>(null);
+  draft.hold = panel.hold;
   const before = useRef(panel.panel);
   const rendersRef = useRef(renders);
   rendersRef.current = renders;
-  const { markPushed } = panel;
   useEffect(() => {
     const left = before.current;
     before.current = panel.panel;
     const d = draft.current;
     if (!left || left === panel.panel || d?.panel !== left) return;
     if (d.dirty && rendersRef.current(left)) {
+      // Forward again to the marked entry it left: Back from it closes the panel once more.
       draft.current = { ...d, ask: true };
-      markPushed();
-      navigate(1);
+      void navigate(1);
     } else {
       draft.current = null;
     }
-  }, [panel.panel, markPushed, navigate]);
+  }, [panel.panel, navigate]);
   return draft;
 }
 
@@ -533,10 +533,14 @@ function Loaded({
   const { adapter } = useShell();
   const s = product.summary;
   const retired = s.status === "retired";
-  const panel = usePanel(PANEL_FOCUS);
   const forms = formPanels(scope);
   const canEdit = forms.catalog;
   const writer = canEdit && !retired;
+  // A linked panel gets its own history entry only when it will show (RT-1744).
+  const panel = usePanel(
+    PANEL_FOCUS,
+    (v) => v === STORE_VALUES_VALUE || (writer && forms.renders(v)),
+  );
   const draft = usePanelDraft(panel, forms.renders);
   const [toast, setToast] = useState<ToastNote | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
@@ -649,7 +653,9 @@ export function ProductPage({ c, scope, productId }: Readonly<Props>): React.JSX
     body = <Loading c={c} height={360} />;
   } else if (read.product && read.error?.kind !== "not-found") {
     // A failed re-read (Reload after a stale write) keeps the product on screen: the form says so.
-    body = <Loaded c={c} scope={scope} product={read.product} reload={read.reload} />;
+    body = (
+      <Loaded key={productId} c={c} scope={scope} product={read.product} reload={read.reload} />
+    );
   } else if (read.error) {
     body = <FailureView c={c} failure={read.error} retry={read.retry} />;
   } else {

@@ -635,6 +635,61 @@ test.describe("VNext Products: owner", () => {
     expect(apiCalls(calls).filter((x) => x.method !== "GET")).toHaveLength(0);
   });
 
+  test("RT-1744: Back closes a linked panel on the page, and waits for a save in flight", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = productsCopyFor(appLocale);
+    await mockProducts(page, true);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route(`**/api/v1/catalog/products/${P1}`, async (r) => {
+      if (r.request().method() !== "PATCH") return r.fallback();
+      await gate;
+      return r.fulfill(
+        json({
+          summary: summary(P1, "Olive oil 2L", { updatedAt: "2026-12-08T10:00:00Z" }),
+          description: "Extra virgin, cold pressed.",
+          expiryRequired: true,
+          sourceGlobalProductId: null,
+          createdAt: "2026-11-01T10:00:00Z",
+          identifiers: [],
+          storeOverrides: [],
+        }),
+      );
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // The inspector's link opens the drawer; Back closes it on the page, a second Back leaves.
+    await page.goto("/next/products");
+    await page.getByRole("link", { name: "Olive oil 1L" }).click();
+    await page.getByRole("complementary").getByRole("link", { name: c.storeValuesOpen }).click();
+    const drawer = page.getByRole("dialog", { name: new RegExp(c.storeValues) });
+    await expect(drawer).toBeVisible();
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
+    await page.goBack();
+    await expect(page).toHaveURL(/\/next\/products(\?|$)/);
+    // A pasted edit link: Back during the save keeps the sheet; it closes when the save lands.
+    await page.goto(`/next/products/product/${P1}?panel=edit`);
+    const sheet = page.getByRole("dialog", { name: new RegExp(c.editProduct) });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("textbox").first().fill("Olive oil 2L");
+    await sheet.locator('button[type="submit"]').click();
+    await expect(sheet.locator('button[type="submit"]')).toHaveAttribute("aria-busy", "true");
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/next/products/product/${P1}$`));
+    await expect(sheet).toBeVisible();
+    release();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.locator(".d-prod-toast")).toHaveText(c.saved);
+    await expect(page.getByRole("heading", { level: 1, name: "Olive oil 2L" })).toBeVisible();
+    await expect(page.getByRole("button", { name: c.editProduct })).toBeFocused();
+  });
+
   test("S3a: retire asks once, states the consequence, sends one command", async ({
     page,
     appLocale,

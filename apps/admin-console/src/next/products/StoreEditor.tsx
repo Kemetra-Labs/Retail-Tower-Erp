@@ -301,16 +301,19 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
       return;
     }
     setNotice(undefined);
-    try {
-      const res = await upsert.mutateAsync({ storeId, body });
-      if (res.ok) leave(t("catalog.override.saved", { store: p.storeName }));
-      else {
+    await form.track(
+      async () => {
+        const res = await upsert.mutateAsync({ storeId, body });
+        if (res.ok) {
+          leave(t("catalog.override.saved", { store: p.storeName }));
+          return true;
+        }
         if (res.render.kind === "retired") setLocked(true);
         setNotice({ kind: "render", render: res.render });
-      }
-    } catch {
-      setNotice(SERVER_FAILURE);
-    }
+        return false;
+      },
+      () => setNotice(SERVER_FAILURE),
+    );
   }
 
   const emptyAction =
@@ -377,10 +380,15 @@ export function StoreEditor(p: Readonly<Props>): React.JSX.Element {
           busy={removal.retire.isPending}
           confirmDisabled={waiting}
           onConfirm={() =>
-            void removal.run().then((ok) => {
-              removal.setConfirming(false);
-              if (ok) leave(t("catalog.override.removed", { store: p.storeName }));
-            })
+            void form.track(
+              () =>
+                removal.run().then((ok) => {
+                  removal.setConfirming(false);
+                  if (ok) leave(t("catalog.override.removed", { store: p.storeName }));
+                  return ok;
+                }),
+              () => setNotice(SERVER_FAILURE),
+            )
           }
           onCancel={() => removal.setConfirming(false)}
         />

@@ -222,21 +222,23 @@ export function AddCodeSheet(p: Readonly<AddProps>): React.JSX.Element {
       return;
     }
     setNotice(undefined);
-    try {
-      const res = await add.mutateAsync(identifierKeyOf(values));
-      if (res.ok) {
-        form.settle();
-        p.onAdded();
-      } else if (res.render.kind === "field") {
-        setRefused({ key: identifierKeyOf(values), messageKey: res.render.messageKey });
-        focusInvalid();
-      } else {
-        if (res.render.kind === "retired") setLocked(true);
-        setNotice({ kind: "render", render: res.render });
-      }
-    } catch {
-      setNotice(SERVER_FAILURE);
-    }
+    await form.track(
+      async () => {
+        const res = await add.mutateAsync(identifierKeyOf(values));
+        if (res.ok) {
+          form.settle();
+          p.onAdded();
+        } else if (res.render.kind === "field") {
+          setRefused({ key: identifierKeyOf(values), messageKey: res.render.messageKey });
+          focusInvalid();
+        } else {
+          if (res.render.kind === "retired") setLocked(true);
+          setNotice({ kind: "render", render: res.render });
+        }
+        return res.ok;
+      },
+      () => setNotice(SERVER_FAILURE),
+    );
   }
 
   return (
