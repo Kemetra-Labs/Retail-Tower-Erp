@@ -13,7 +13,7 @@ export interface ProductsCopy {
   classic: string;
   linkImport: string;
   linkBrands: string;
-  linkUnmatched: string;
+  tUnmatched: string;
   refresh: string;
   refreshing: string;
   updated: (time: string) => string;
@@ -153,6 +153,36 @@ export interface ProductsCopy {
   changeStore: string;
   setForStore: (store: string) => string;
   chooseStore: string;
+  // RT-1742 (S4) Unmatched barcodes
+  uNoAccessTitle: string;
+  uNoAccessBody: string;
+  uFilters: string;
+  uSourceGo: string;
+  uNoSource: string;
+  uEmptyTitle: string;
+  uEmptyBody: string;
+  uEmptyStatusTitle: string;
+  uEmptyStatusBody: string;
+  uSelectRow: (value: string) => string;
+  uSelectPage: string;
+  uSelected: (n: number) => string;
+  uClearSelection: string;
+  uSelectNote: string;
+  uDismissOne: string;
+  uDismissTitle: string;
+  uBulkTitle: (n: number) => string;
+  uConsequence: string;
+  uReopenable: string;
+  uDismissed: string;
+  uLinked: string;
+  uReopened: string;
+  uReopenScopeHint: string;
+  uCreateClassic: string;
+  uInspectorTitle: string;
+  uSettledElsewhere: string;
+  uOutcomes: string;
+  uGroupStore: (name: string) => string;
+  uGroupSource: (name: string) => string;
 }
 
 const en: ProductsCopy = {
@@ -162,7 +192,7 @@ const en: ProductsCopy = {
   classic: "In the current console",
   linkImport: "Import",
   linkBrands: "Brands",
-  linkUnmatched: "Unmatched barcodes",
+  tUnmatched: "Unmatched barcodes",
   refresh: "Refresh",
   refreshing: "Refreshing",
   updated: (time) => `Updated ${time}`,
@@ -315,6 +345,38 @@ const en: ProductsCopy = {
   changeStore: "Change",
   setForStore: (store) => `Set values for ${store}`,
   chooseStore: "Choose a store at the top of the page to set its values.",
+  uNoAccessTitle: "Unmatched barcodes are not available",
+  uNoAccessBody:
+    "Owners, organization admins and store managers review barcodes that were sold but are not in the catalog.",
+  uFilters: "Unmatched barcode filters",
+  uSourceGo: "Apply",
+  uNoSource: "No source system",
+  uEmptyTitle: "No unmatched barcodes",
+  uEmptyBody: "Every barcode sold in this scope is in the catalog.",
+  uEmptyStatusTitle: "Nothing with this status",
+  uEmptyStatusBody: "Choose another status, or clear the filters.",
+  uSelectRow: (value) => `Select ${value}`,
+  uSelectPage: "Select every loaded row",
+  uSelected: (n) => `${n} selected`,
+  uClearSelection: "Clear selection",
+  uSelectNote: "Only loaded rows can be selected. Loading more clears the selection.",
+  uDismissOne: "Dismiss",
+  uDismissTitle: "Dismiss this barcode?",
+  uBulkTitle: (n) => (n === 1 ? "Dismiss 1 barcode?" : `Dismiss ${n} barcodes?`),
+  uConsequence:
+    "It leaves the review queue. If the same barcode is sold again, a new pending entry opens.",
+  uReopenable: "A dismissed entry can be reopened later.",
+  uDismissed: "Barcode dismissed",
+  uLinked: "Barcode linked to the product",
+  uReopened: "A new pending entry was opened",
+  uReopenScopeHint: "To reopen, switch the scope at the top of the page to All stores.",
+  uCreateClassic: "Create a product from it in the current console",
+  uInspectorTitle: "Unmatched barcode",
+  uSettledElsewhere:
+    "This entry was settled elsewhere, so nothing changed. Its current state is shown.",
+  uOutcomes: "Result",
+  uGroupStore: (name) => `Store: \u2068${name}\u2069`,
+  uGroupSource: (name) => `Source system: \u2068${name}\u2069`,
 };
 
 const ar: ProductsCopy = {
@@ -324,7 +386,7 @@ const ar: ProductsCopy = {
   classic: "في الواجهة الحالية",
   linkImport: "الاستيراد",
   linkBrands: "العلامات التجارية",
-  linkUnmatched: "باركودات غير معروفة",
+  tUnmatched: "باركودات غير معروفة",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث",
   updated: (time) => `آخر تحديث ${time}`,
@@ -474,6 +536,37 @@ const ar: ProductsCopy = {
   changeStore: "تغيير",
   setForStore: (store) => `تعيين قيم ${store}`,
   chooseStore: "اختر فرعاً من أعلى الصفحة لتعيين قيمه.",
+  uNoAccessTitle: "الباركودات غير المعروفة غير متاحة",
+  uNoAccessBody:
+    "يراجع المالكون ومديرو المؤسسة ومديرو الفروع الباركودات التي بيعت وليست في الكتالوج.",
+  uFilters: "عوامل تصفية الباركودات غير المعروفة",
+  uSourceGo: "تطبيق",
+  uNoSource: "بلا نظام مصدر",
+  uEmptyTitle: "لا توجد باركودات غير معروفة",
+  uEmptyBody: "كل باركود بيع في هذا النطاق موجود في الكتالوج.",
+  uEmptyStatusTitle: "لا شيء بهذه الحالة",
+  uEmptyStatusBody: "اختر حالة أخرى أو امسح عوامل التصفية.",
+  uSelectRow: (value) => `تحديد ${value}`,
+  uSelectPage: "تحديد كل الصفوف المحمّلة",
+  uSelected: (n) => `${n} محدد`,
+  uClearSelection: "مسح التحديد",
+  uSelectNote: "تُحدَّد الصفوف المحمّلة فقط. تحميل المزيد يمسح التحديد.",
+  uDismissOne: "تجاهل",
+  uDismissTitle: "تجاهل هذا الباركود؟",
+  uBulkTitle: (n) => (n === 1 ? "تجاهل باركود واحد؟" : `تجاهل ${n} باركود؟`),
+  uConsequence:
+    "يخرج من قائمة المراجعة. إذا بيع الباركود نفسه مرة أخرى يُفتح إدخال جديد قيد المراجعة.",
+  uReopenable: "يمكن إعادة فتح الإدخال المتجاهَل لاحقاً.",
+  uDismissed: "تم تجاهل الباركود",
+  uLinked: "رُبط الباركود بالصنف",
+  uReopened: "فُتح إدخال جديد قيد المراجعة",
+  uReopenScopeHint: "لإعادة الفتح، غيّر النطاق في أعلى الصفحة إلى كل الفروع.",
+  uCreateClassic: "أنشئ صنفاً منه في الواجهة الحالية",
+  uInspectorTitle: "باركود غير معروف",
+  uSettledElsewhere: "سُوّي هذا الإدخال من مكان آخر، فلم يتغير شيء. تظهر حالته الحالية.",
+  uOutcomes: "النتيجة",
+  uGroupStore: (name) => `الفرع: \u2068${name}\u2069`,
+  uGroupSource: (name) => `نظام المصدر: \u2068${name}\u2069`,
 };
 
 const COPY: Record<Locale, ProductsCopy> = { ar, en };

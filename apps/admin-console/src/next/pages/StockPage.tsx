@@ -4,7 +4,6 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type Locale, useLocale } from "@/i18n";
 import { isStoreId } from "@/stock-core/stockDiscrepancyLogic";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
@@ -19,7 +18,13 @@ import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
 import { timeLabel } from "../today/format";
 import type { ScopeStores } from "../types";
 import { useStoreAccess } from "../useStoreAccess";
-import { ClassicLinks, RefreshAction, StaleBanners, useRefreshState } from "../workspace";
+import {
+  ClassicLinks,
+  RefreshAction,
+  StaleBanners,
+  useRefreshState,
+  useWorkspaceTitle,
+} from "../workspace";
 import "../stock/stock.css";
 
 /**
@@ -179,9 +184,7 @@ export default function StockPage(): React.JSX.Element {
   const allowed = adapter.allowedPaths;
   const readable = access.low || access.diff || access.counts;
 
-  useEffect(() => {
-    document.title = `${readable ? `${c.title} · ${label}` : shell.noAccessTitle} · ${shell.previewTitle}`;
-  }, [c.title, label, readable, shell.noAccessTitle, shell.previewTitle]);
+  useWorkspaceTitle(c.title, label, readable);
 
   if (!readable) return <NoAccess c={c} title={c.noAccessTitle} body={c.noAccessBody} />;
 

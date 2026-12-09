@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useRef } from "react";
-import { Ic } from "../icons";
 import { Overlay, Scrim, useOverlayFocus } from "../ui";
+import { CloseButton } from "./InspectorFrame";
 
 /**
  * RT-1741 the product page's side sheet: the view-only store values drawer (S2) and the edit sheet
@@ -47,15 +47,7 @@ export function Sheet({
             </span>
           </h2>
           <span className="sp" />
-          <button
-            type="button"
-            data-drawer-close=""
-            className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
-            aria-label={closeLabel}
-            onClick={onClose}
-          >
-            <Ic name="x" size="sm" />
-          </button>
+          <CloseButton label={closeLabel} onClose={onClose} data-drawer-close="" />
         </div>
         <div className="d-insp__b">{children}</div>
         {footer ? <div className="d-insp__f d-prod-drawer__f">{footer}</div> : null}

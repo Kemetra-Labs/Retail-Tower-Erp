@@ -1,16 +1,25 @@
 import { canReadCatalog } from "@/catalog-core/catalogLogic";
+import { canReadUnknownItems } from "@/catalog-core/unknownItemAccess";
 import { useCatalogScope } from "@/catalog-core/useCatalog";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { Catalog } from "../products/Catalog";
+import { Unmatched } from "../products/Unmatched";
 import { type ProductsCopy, useProductsCopy } from "../products/copy";
-import { type LinkKey, readableProductId, viewOf, workspaceLinks } from "../products/logic";
+import {
+  type LinkKey,
+  type ProductsView,
+  readableProductId,
+  viewOf,
+  workspaceLinks,
+} from "../products/logic";
+import { Message } from "../products/parts";
+import { UNMATCHED_PATH } from "../products/unmatchedLogic";
 import { useScopedFreshness } from "../useScopedFreshness";
-import { ClassicLinks, StaleBanners, useRefreshState } from "../workspace";
+import { ClassicLinks, StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
 import { ProductPage } from "./ProductPage";
 import { NoAccessPage, WorkspaceHead } from "./parts";
 import "../products/products.css";
@@ -26,19 +35,32 @@ import "../products/products.css";
 
 /** The reads this page owns: the catalog list, categories, brands and a product's detail. */
 const isCatalogRead = (key: readonly unknown[]): boolean => key[0] === "catalog";
+/** RT-1742: the Unmatched view's reads, the unknown-items queue and its entries. */
+const isUnmatchedRead = (key: readonly unknown[]): boolean => key[0] === "rf4a";
 
 const LINK_TEXT: Record<LinkKey, keyof ProductsCopy> = {
   import: "linkImport",
   brands: "linkBrands",
-  unmatched: "linkUnmatched",
 };
 
-function Tabs({ c, links }: Readonly<{ c: ProductsCopy; links: string[][] }>) {
+function Tabs({
+  c,
+  view,
+  unmatched,
+  links,
+}: Readonly<{ c: ProductsCopy; view: ProductsView; unmatched: boolean; links: string[][] }>) {
   return (
     <nav className="d-tabs d-prod-tabs" aria-label={c.views}>
-      <NavLink to="/next/products" end aria-current="page">
+      <NavLink to="/next/products" end aria-current={view === "catalog" ? "page" : undefined}>
         {c.tCatalog}
       </NavLink>
+      {/* RT-1742: offered to the roles the queue's list route serves (owner, organization admin,
+          store manager); the server stays the authority. */}
+      {unmatched ? (
+        <NavLink to={UNMATCHED_PATH} aria-current={view === "unmatched" ? "page" : undefined}>
+          {c.tUnmatched}
+        </NavLink>
+      ) : null}
       <ClassicLinks className="d-prod-classic" label={c.classic} links={links} />
     </nav>
   );
@@ -53,13 +75,14 @@ export default function ProductsPage(): React.JSX.Element {
   const { view: urlView, item } = useParams();
   const view = viewOf(urlView);
   const readable = canReadCatalog(scope.role);
-  const { readAt, fetching } = useScopedFreshness(isCatalogRead);
+  const unmatched = canReadUnknownItems(scope.role);
+  const isOwn = view === "unmatched" ? isUnmatchedRead : isCatalogRead;
+  const { readAt, fetching } = useScopedFreshness(isOwn);
   const freshness = useRefreshState(readAt, fetching);
   const scopeName = scopeLabel(adapter.scope, shell).name;
 
-  useEffect(() => {
-    document.title = `${readable ? `${c.title} · ${c.tCatalog}` : shell.noAccessTitle} · ${shell.previewTitle}`;
-  }, [c.title, c.tCatalog, readable, shell.noAccessTitle, shell.previewTitle]);
+  const label = view === "unmatched" ? c.tUnmatched : c.tCatalog;
+  useWorkspaceTitle(c.title, label, readable);
 
   if (!readable) {
     return <NoAccessPage title={c.title} heading={c.noAccessTitle} body={c.noAccessBody} />;
@@ -67,6 +90,15 @@ export default function ProductsPage(): React.JSX.Element {
 
   // A new walk from the first page (never a refetch of every loaded page), and the other reads again.
   const refresh = () => {
+    if (view === "unmatched") {
+      void qc.resetQueries({
+        predicate: (q) => isUnmatchedRead(q.queryKey) && q.queryKey.at(-1) === "walk",
+      });
+      void qc.invalidateQueries({
+        predicate: (q) => isUnmatchedRead(q.queryKey) && q.queryKey.at(-1) !== "walk",
+      });
+      return;
+    }
     void qc.resetQueries({ queryKey: ["catalog", "products"] });
     void qc.invalidateQueries({
       predicate: (q) => isCatalogRead(q.queryKey) && q.queryKey[1] !== "products",
@@ -98,10 +130,16 @@ export default function ProductsPage(): React.JSX.Element {
         fetching={fetching}
         onRefresh={refresh}
       />
-      <Tabs c={c} links={links} />
+      <Tabs c={c} view={view} unmatched={unmatched} links={links} />
       <div className="d-today-body">
         {banners}
-        <Catalog c={c} scope={scope} scopeName={scopeName} />
+        {view !== "unmatched" ? <Catalog c={c} scope={scope} scopeName={scopeName} /> : null}
+        {view === "unmatched" && unmatched ? (
+          <Unmatched c={c} scope={scope} scopeName={scopeName} />
+        ) : null}
+        {view === "unmatched" && !unmatched ? (
+          <Message title={c.uNoAccessTitle} body={c.uNoAccessBody} />
+        ) : null}
       </div>
     </>
   );

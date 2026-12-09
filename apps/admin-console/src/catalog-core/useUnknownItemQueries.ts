@@ -29,7 +29,13 @@ import {
  * dismiss, none is retried automatically (the query client sets
  * `mutations.retry: false`); the operator decides whether to try again.
  */
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useRef } from "react";
 import { keepsKey } from "./unknownItemIdempotency";
 
@@ -57,6 +63,79 @@ export function useUnknownItemList(activeTenantId: string | null, params: ListUn
     },
   });
   return { result: query.data, isLoading: query.isLoading, refetch: () => void query.refetch() };
+}
+
+/** RT-1742 the page size the VNext queue asks for (the contract serves no total). */
+const UNKNOWN_ITEMS_PAGE_SIZE = 50;
+
+/** One failed page of the walk: the mapped render, so the screen branches on data. */
+class UnknownItemPageError extends Error {
+  constructor(readonly render: UnknownItemErrorRender) {
+    super("unknown-items-page");
+  }
+}
+
+export interface UnknownItemPagesState {
+  /** Every loaded row, in the server's order; a row seen twice (the queue moved) is shown once. */
+  rows: ReviewQueueItem[];
+  isLoading: boolean;
+  /** The first page failed: nothing to show. */
+  error?: UnknownItemErrorRender;
+  /** A later page failed: the loaded rows stay. */
+  nextError?: UnknownItemErrorRender;
+  hasMore: boolean;
+  isFetchingNextPage: boolean;
+  loadMore: () => void;
+  retry: () => void;
+}
+
+const renderOf = (error: unknown): UnknownItemErrorRender =>
+  error instanceof UnknownItemPageError
+    ? error.render
+    : { kind: "generic", messageKey: "errors.generic" };
+
+/**
+ * RT-1742 the queue as a keyset walk (`next_cursor`), for the VNext Unmatched view: Load more reads
+ * the next page; nothing reads on a timer and nothing is retried on its own. Keyed under the same
+ * tenant prefix as the classic list, so every write's invalidation reaches it.
+ */
+export function useUnknownItemPages(
+  activeTenantId: string | null,
+  params: ListUnknownItemsParams,
+): UnknownItemPagesState {
+  const query = useInfiniteQuery({
+    queryKey: [...unknownItemsQueryKeys.list(activeTenantId, params), "walk"],
+    enabled: activeTenantId !== null,
+    initialPageParam: undefined as string | undefined,
+    retry: false,
+    queryFn: async ({ pageParam }) => {
+      const res = await listUnknownItems({
+        ...params,
+        limit: UNKNOWN_ITEMS_PAGE_SIZE,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      });
+      if (res.status >= 400) {
+        throw new UnknownItemPageError(mapUnknownItemError({ ...res, op: "list" }));
+      }
+      return { items: res.data?.items ?? [], nextCursor: res.data?.next_cursor ?? null };
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+  const pages = query.data?.pages ?? [];
+  const byId = new Map<string, ReviewQueueItem>();
+  for (const r of pages.flatMap((p) => p.items)) if (!byId.has(r.id)) byId.set(r.id, r);
+  const rows = [...byId.values()];
+  const firstFailed = query.isError && pages.length === 0;
+  return {
+    rows,
+    isLoading: query.isLoading || (firstFailed && query.isFetching),
+    error: firstFailed && !query.isFetching ? renderOf(query.error) : undefined,
+    nextError: query.isFetchNextPageError ? renderOf(query.error) : undefined,
+    hasMore: query.hasNextPage,
+    isFetchingNextPage: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+    retry: () => void (pages.length === 0 ? query.refetch() : query.fetchNextPage()),
+  };
 }
 
 /** SF-4a-2 — inspect one item. 404 renders uniformly (SI-004). */
@@ -94,14 +173,7 @@ export function useUnknownItemDismiss(activeTenantId: string | null) {
       }
       return { ok: true as const, item: res.data as ReviewQueueItem };
     },
-    onSuccess: (result) => {
-      if (result.ok) {
-        // Re-scope the active tenant's queue (any filter/sort/group variant).
-        void qc.invalidateQueries({
-          queryKey: ["rf4a", "unknown-items", activeTenantId],
-        });
-      }
-    },
+    onSuccess: (result) => refreshAfter(qc, activeTenantId, result),
   });
 }
 
@@ -110,10 +182,37 @@ export type UnknownItemWriteResult<T> =
   | { ok: true; value: T }
   | { ok: false; render: UnknownItemErrorRender };
 
-/** After a write: refresh the tenant's queue (every variant) and the item views. */
+/**
+ * After a write that answered: a success, or a 409 `already_reconciled` (the item was settled
+ * elsewhere meanwhile, RT-1742), reads the queue, the item and the Today count again. Any other
+ * refusal changed nothing, so nothing is read.
+ */
+function refreshAfter(
+  qc: QueryClient,
+  activeTenantId: string | null,
+  result: { ok: true } | { ok: false; render: UnknownItemErrorRender },
+): void {
+  if (result.ok || result.render.kind === "already-reconciled") {
+    invalidateAfterWrite(qc, activeTenantId);
+  }
+}
+
+/**
+ * The Today panel's "barcodes sold but not in the catalog" count (`overviewKey("today-unknown")` in
+ * attention, which catalog-core may not import): matched by its two leading key parts.
+ */
+const isTodayUnknownCount = (key: readonly unknown[]): boolean =>
+  key[0] === "overview" && key[1] === "today-unknown";
+
+/**
+ * After a write: refresh the tenant's queue (every variant), the item views and, since RT-1742, the
+ * Today count. Run from the hooks' own `onSuccess`, so it happens even if the screen that started
+ * the write has gone (the operator navigated away while it was in flight).
+ */
 function invalidateAfterWrite(qc: QueryClient, activeTenantId: string | null): void {
   void qc.invalidateQueries({ queryKey: ["rf4a", "unknown-items", activeTenantId] });
   void qc.invalidateQueries({ queryKey: ["rf4a", "unknown-item"] });
+  void qc.invalidateQueries({ predicate: (q) => isTodayUnknownCount(q.queryKey) });
 }
 
 /**
@@ -159,11 +258,7 @@ export function useUnknownItemLink(activeTenantId: string | null) {
       }
       return { ok: true, value: res.data as ReviewQueueItem };
     },
-    onSuccess: (result) => {
-      if (result.ok || result.render.kind === "already-reconciled") {
-        invalidateAfterWrite(qc, activeTenantId);
-      }
-    },
+    onSuccess: (result) => refreshAfter(qc, activeTenantId, result),
   });
 }
 
@@ -202,9 +297,7 @@ export function useUnknownItemReopen(activeTenantId: string | null) {
       attempt.settle();
       return { ok: true, value: res.data as ReviewQueueItem };
     },
-    onSuccess: (result) => {
-      if (result.ok) invalidateAfterWrite(qc, activeTenantId);
-    },
+    onSuccess: (result) => refreshAfter(qc, activeTenantId, result),
   });
 }
 
