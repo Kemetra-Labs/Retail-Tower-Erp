@@ -34,7 +34,8 @@ function renderForgot(): ReturnType<typeof render> {
 
 function LocationProbe(): React.JSX.Element {
   const { pathname, search, hash } = useLocation();
-  return <output data-testid="location">{`${pathname}${search}${hash}`}</output>;
+  // A span, not <output>: <output> has the implicit role "status" the alerts are queried by.
+  return <span data-testid="location">{`${pathname}${search}${hash}`}</span>;
 }
 
 function renderReset(entry: string): ReturnType<typeof render> {

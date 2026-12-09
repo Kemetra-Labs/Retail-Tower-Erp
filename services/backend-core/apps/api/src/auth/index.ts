@@ -16,3 +16,5 @@ export { usersLiveAt } from "./users-live-at";
 export { PosDeviceAuthGuard } from "./pos-device-auth.guard";
 export { PosOperatorAuthGuard } from "./pos-operator-auth.guard";
 export { DeviceBearer } from "./route-auth";
+// The shared per-IP rate-limit key (IPv6 bucketed by /64) for a public route's own limiter.
+export { clientIpIdentifier } from "./public-auth-keys";

@@ -33,7 +33,7 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 
-import { clientIpIdentifier } from "../auth/public-auth-keys";
+import { clientIpIdentifier } from "../auth";
 import { RATE_LIMIT_BUCKETS, RateLimiter } from "../common/rate-limit/rate-limit";
 import {
   TerminalPairRequestSchema,

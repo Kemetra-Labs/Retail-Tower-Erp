@@ -25,7 +25,7 @@ import { Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from "@nestjs/c
 import type { Request, Response } from "express";
 
 import { assertTrustedOrigin } from "../auth/origin-check";
-import { clientIpIdentifier } from "../auth/public-auth-keys";
+import { clientIpIdentifier } from "../auth";
 import { RateLimiter } from "../common/rate-limit/rate-limit";
 import { Public } from "../auth/route-auth";
 import { ConsoleTelemetryForwarder } from "./console-telemetry.forwarder";
