@@ -14,17 +14,21 @@ import {
   type ShipmentTransferList,
   type ShipmentTransferReceipt,
   type ShipmentTransferReceiptList,
+  type TrackingIdentity,
+  type TrackingIdentityList,
   getShipmentTransfer,
   listShipmentTransferReceipts,
   listShipmentTransfers,
+  listTrackingIdentities,
 } from "@/lib/inventory-queries";
+import { useStoreList } from "@/lib/useStoreList";
 import {
   type InventoryScope,
   type PagedState,
   type ReadState,
   useInventoryPages,
   useInventoryRead,
-} from "../useInventory";
+} from "./inventoryRead";
 
 const base = (scope: InventoryScope) => ["transfers", scope.tenantId, scope.activeStoreId] as const;
 
@@ -65,4 +69,33 @@ export function useShipmentTransferReceipts(
     scope,
     fetchPage: (query) => listShipmentTransferReceipts(transferId, query),
   });
+}
+
+/** A batch product's tracking identities, for a Transfer line's batch choice (owner, tenant_admin). */
+export function useTransferIdentities(
+  scope: InventoryScope,
+  productId: string,
+): PagedState<TrackingIdentity> {
+  return useInventoryPages<TrackingIdentity, TrackingIdentityList>({
+    queryKey: [...base(scope), "identities", productId],
+    scope,
+    fetchPage: (page) => listTrackingIdentities(productId, page),
+  });
+}
+
+/**
+ * A new Transfer's destination choices: every ACTIVE store of the tenant except the source. It reads
+ * the tenant's store list, never the caller's own stores, so a store-limited caller may send
+ * anywhere (the API decides).
+ */
+export function useTransferDestinations(tenantId: string | null, sourceId: string) {
+  const { result, isError, refetch } = useStoreList(tenantId);
+  const rows = result?.kind === "rows" ? result.rows : [];
+  return {
+    options: rows
+      .filter((s) => s.id !== sourceId && s.is_active !== false)
+      .map((s) => ({ id: s.id, name: s.name })),
+    failed: isError || result?.kind === "error",
+    retry: refetch,
+  };
 }

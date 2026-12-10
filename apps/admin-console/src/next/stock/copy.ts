@@ -13,6 +13,10 @@ export interface StockCopy {
   tLow: string;
   tDiff: string;
   tCounts: string;
+  tTransfers: string;
+  backToTransfers: string;
+  transferActionsClassic: string;
+  openClassicTransfers: string;
   classic: string;
   linkLedger: string;
   linkPurchasing: string;
@@ -143,6 +147,11 @@ const en: StockCopy = {
   tLow: "Low stock",
   tDiff: "Differences",
   tCounts: "Counts",
+  tTransfers: "Transfers",
+  backToTransfers: "Transfers",
+  transferActionsClassic:
+    "Approve, dispatch, receive, close and cancel are on the current console for now.",
+  openClassicTransfers: "Open transfers on the current console",
   classic: "In the current console",
   linkLedger: "Stock ledger",
   linkPurchasing: "Purchasing",
@@ -305,6 +314,10 @@ const ar: StockCopy = {
   tLow: "المخزون المنخفض",
   tDiff: "الفروق",
   tCounts: "الجرد",
+  tTransfers: "التحويلات",
+  backToTransfers: "التحويلات",
+  transferActionsClassic: "الاعتماد والإرسال والاستلام والإغلاق والإلغاء في الواجهة الحالية حاليًا.",
+  openClassicTransfers: "افتح التحويلات في الواجهة الحالية",
   classic: "في اللوحة الحالية",
   linkLedger: "دفتر المخزون",
   linkPurchasing: "المشتريات",

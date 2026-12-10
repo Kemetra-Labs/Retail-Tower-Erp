@@ -34,7 +34,7 @@ export function canWriteTransfers(role: string | null | undefined): boolean {
   return (MOVE_ROLES as readonly string[]).includes(role ?? "");
 }
 
-export const MAX_LINES = 100;
+const MAX_LINES = 100;
 export const REASON_MAX_LENGTH = NOTE_MAX_LENGTH;
 const UNIT_MAX_LENGTH = 32;
 
@@ -89,6 +89,30 @@ export function isDuplicateLine(
   candidate: Pick<LineDraft, "productId" | "identityId">,
 ): boolean {
   return lines.some((l) => lineIdentity(l) === lineIdentity(candidate));
+}
+
+export type AddRefusal = Extract<
+  MessageKey,
+  | "transfers.create.add.serial"
+  | "transfers.create.add.duplicate"
+  | "transfers.create.add.tooMany"
+  | "transfers.create.add.unknownMode"
+>;
+
+/** Why a product cannot be added as a line, or undefined when it can. */
+export function addRefusal(
+  product: { productId: string; trackingMode: string },
+  lines: readonly LineDraft[],
+): AddRefusal | undefined {
+  if (product.trackingMode === "serial") return "transfers.create.add.serial";
+  if (product.trackingMode !== "none" && product.trackingMode !== "batch") {
+    return "transfers.create.add.unknownMode";
+  }
+  if (lines.length >= MAX_LINES) return "transfers.create.add.tooMany";
+  const untrackedTwice =
+    product.trackingMode === "none" &&
+    isDuplicateLine(lines, { productId: product.productId, identityId: null });
+  return untrackedTwice ? "transfers.create.add.duplicate" : undefined;
 }
 
 function unitError(unit: string | null | undefined): MessageKey | undefined {

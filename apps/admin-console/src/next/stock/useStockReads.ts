@@ -49,6 +49,7 @@ export function useCountsSetting(
 export const isFetchingStock = (key: readonly unknown[]): boolean =>
   key[0] === "stock-discrepancies" ||
   key[0] === "counts" ||
+  key[0] === "transfers" ||
   (key[0] === OVERVIEW_KEY[0] && typeof key[1] === "string" && key[1].startsWith("stock-"));
 
 /** The Stock page's "Updated" time and whether any of its reads is in flight (useScopedFreshness). */

@@ -11,12 +11,6 @@
  */
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer } from "@/lib/inventory-queries";
-import { useState } from "react";
-import type { InventoryScope } from "../useInventory";
-import { CloseForm, ShortCloseForm } from "./TransferClose";
-import { NoteField } from "./TransferNoteField";
-import { ReceiveForm } from "./TransferReceive";
-import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 import {
   DEFAULT_EXPIRY_DAYS,
   EXPIRY_DAYS,
@@ -29,8 +23,14 @@ import {
   cancelReasonError,
   expiryAt,
   noteError,
-} from "./transferWriteLogic";
-import type { TransferActionWrites, TransferWrite } from "./useTransferWrites";
+} from "@/stock-core/transferWriteLogic";
+import type { TransferActionWrites, TransferWrite } from "@/stock-core/useTransferWrites";
+import { useState } from "react";
+import type { InventoryScope } from "../useInventory";
+import { CloseForm, ShortCloseForm } from "./TransferClose";
+import { NoteField } from "./TransferNoteField";
+import { ReceiveForm } from "./TransferReceive";
+import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 
 interface FormProps<C> {
   write: TransferWrite<C>;

@@ -23,16 +23,16 @@ import { ListState } from "@/components/ListState";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, useT } from "@/i18n";
 import type { ShipmentTransfer, ShipmentTransferReceipt } from "@/lib/inventory-queries";
+import { type ReceiptRow, receiptRowsOf, timelineOf } from "@/stock-core/transferLogic";
+import type { TransferAction } from "@/stock-core/transferWriteLogic";
+import { type TransferActionWrites, useTransferActionWrites } from "@/stock-core/useTransferWrites";
+import { useShipmentTransfer, useShipmentTransferReceipts } from "@/stock-core/useTransfers";
 import { useState } from "react";
 import { inventoryStatusKey } from "../inventoryLogic";
 import { LoadMore, Machine, Quantity, StaleError } from "../parts";
 import type { InventoryScope, PagedState } from "../useInventory";
 import { TransferActions } from "./TransferActions";
 import { CaptionedTable, LegBadge, StateBadge, StoreName, TransferError } from "./TransferParts";
-import { type ReceiptRow, receiptRowsOf, timelineOf } from "./transferLogic";
-import type { TransferAction } from "./transferWriteLogic";
-import { type TransferActionWrites, useTransferActionWrites } from "./useTransferWrites";
-import { useShipmentTransfer, useShipmentTransferReceipts } from "./useTransfers";
 
 type StoreNames = ReadonlyMap<string, string>;
 

@@ -20,8 +20,8 @@ import type {
   ShipmentTransferReceipt,
   ShipmentTransferState,
 } from "@/lib/inventory-queries";
-import { type ReadErrorKind, isUuid } from "../inventoryLogic";
-import type { InventoryError } from "../useInventory";
+import type { InventoryError } from "./inventoryRead";
+import { type ReadErrorKind, isUuid } from "./inventoryReadLogic";
 
 /** The contract's states, in lifecycle order (the state filter's options). */
 export const TRANSFER_STATES: readonly ShipmentTransferState[] = [

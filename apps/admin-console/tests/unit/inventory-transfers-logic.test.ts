@@ -1,3 +1,4 @@
+import type { ShipmentTransfer, ShipmentTransferReceipt } from "@/lib/inventory-queries";
 import {
   filterFromParams,
   hasFilter,
@@ -10,8 +11,7 @@ import {
   transferErrorOf,
   transferStateKey,
   transferStateTone,
-} from "@/inventory/transfers/transferLogic";
-import type { ShipmentTransfer, ShipmentTransferReceipt } from "@/lib/inventory-queries";
+} from "@/stock-core/transferLogic";
 import { describe, expect, test } from "vitest";
 
 const STORE = "0190f000-0000-7000-8000-0000000007a1";

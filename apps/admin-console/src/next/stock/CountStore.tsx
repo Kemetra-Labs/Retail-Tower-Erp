@@ -5,11 +5,11 @@ import { usePeopleNames } from "@/lib/usePeopleNames";
 import { KeyedAttempt } from "@/lib/write-outcome";
 import { FILTER_STATES, countStateKey } from "@/stock-core/countLogic";
 import { useCountSessions } from "@/stock-core/useCounts";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { Ic } from "../icons";
 import { usePanelDraft } from "../panel/draft";
-import { PANEL_PARAM } from "../panel/param";
+import { useOpenCreated } from "../panel/useOpenCreated";
 import { usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel, fmtInt } from "../today/format";
@@ -192,24 +192,12 @@ export function CountStore({
 }: Readonly<Props>): React.JSX.Element {
   const t = useT();
   const scope = useOverviewSession();
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  // Read when the create answers, not when Save was pressed: Back may have closed the sheet since.
-  const paramsNow = useRef(params);
-  paramsNow.current = params;
   const shows = (v: string) => v === OPEN_PANEL;
   const focus = useMemo(() => ({ [OPEN_PANEL]: { opener: OPENER, fallback: LIST_H } }), []);
   const panel = usePanel(focus, shows);
   const draft = usePanelDraft(panel, shows);
   const openAttempt = useRef(new KeyedAttempt());
-  // A create that answers after the caller left this page (Back twice) must not pull them back.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const openCreated = useOpenCreated(OPEN_PANEL);
   return (
     <>
       <div className="d-count-head">
@@ -243,13 +231,7 @@ export function CountStore({
           draft={draft}
           panel={OPEN_PANEL}
           onClose={panel.close}
-          onOpened={(id) => {
-            if (!mounted.current) return;
-            // The sheet's own entry becomes the session (Back returns to this list, not the sheet).
-            void navigate(countsPath(storeId, id), {
-              replace: paramsNow.current.get(PANEL_PARAM) === OPEN_PANEL,
-            });
-          }}
+          onOpened={(id) => openCreated(countsPath(storeId, id))}
         />
       ) : null}
     </>

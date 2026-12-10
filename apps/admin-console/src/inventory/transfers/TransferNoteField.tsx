@@ -5,7 +5,7 @@
  */
 import { InlineError } from "@/components/InlineError";
 import { type MessageKey, useT } from "@/i18n";
-import { REASON_MAX_LENGTH } from "./transferWriteLogic";
+import { REASON_MAX_LENGTH } from "@/stock-core/transferWriteLogic";
 
 export function NoteField({
   id,

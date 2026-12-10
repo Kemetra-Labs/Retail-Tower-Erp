@@ -15,15 +15,16 @@ import { ListState } from "@/components/ListState";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import {
-  type TrackingIdentity,
-  type TrackingIdentityList,
-  listTrackingIdentities,
-} from "@/lib/inventory-queries";
+  type AddRefusal,
+  type LineDraft,
+  type LineErrors,
+  addRefusal,
+} from "@/stock-core/transferWriteLogic";
 import type { LineStock } from "@/stock-core/useLineStocks";
+import { useTransferIdentities } from "@/stock-core/useTransfers";
 import { useState } from "react";
 import { LoadMore, Machine, Quantity, ReadError, RetryButton } from "../parts";
-import { type InventoryScope, useInventoryPages } from "../useInventory";
-import { type LineDraft, type LineErrors, MAX_LINES, isDuplicateLine } from "./transferWriteLogic";
+import type { InventoryScope } from "../useInventory";
 
 function IdentityChoice({
   scope,
@@ -37,11 +38,7 @@ function IdentityChoice({
   onChoose: (identityId: string) => void;
 }>): React.JSX.Element {
   const t = useT();
-  const list = useInventoryPages<TrackingIdentity, TrackingIdentityList>({
-    queryKey: ["transfers", scope.tenantId, scope.activeStoreId, "identities", line.productId],
-    scope,
-    fetchPage: (page) => listTrackingIdentities(line.productId, page),
-  });
+  const list = useTransferIdentities(scope, line.productId);
   const batches = list.rows.filter((identity) => identity.kind === "batch");
   let body: React.ReactNode;
   if (list.isLoading) {
@@ -213,30 +210,6 @@ export function LineCard({
       </fieldset>
     </li>
   );
-}
-
-type AddRefusal = Extract<
-  MessageKey,
-  | "transfers.create.add.serial"
-  | "transfers.create.add.duplicate"
-  | "transfers.create.add.tooMany"
-  | "transfers.create.add.unknownMode"
->;
-
-/** Why a product cannot be added as a line, or undefined when it can. */
-function addRefusal(
-  product: Pick<CatalogProduct, "productId" | "trackingMode">,
-  lines: readonly LineDraft[],
-): AddRefusal | undefined {
-  if (product.trackingMode === "serial") return "transfers.create.add.serial";
-  if (product.trackingMode !== "none" && product.trackingMode !== "batch") {
-    return "transfers.create.add.unknownMode";
-  }
-  if (lines.length >= MAX_LINES) return "transfers.create.add.tooMany";
-  const untrackedTwice =
-    product.trackingMode === "none" &&
-    isDuplicateLine(lines, { productId: product.productId, identityId: null });
-  return untrackedTwice ? "transfers.create.add.duplicate" : undefined;
 }
 
 export function AddProduct({

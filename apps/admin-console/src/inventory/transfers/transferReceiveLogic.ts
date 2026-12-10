@@ -20,7 +20,7 @@ import type {
   ShipmentTransferLine,
 } from "@/lib/inventory-queries";
 import { POSITIVE_QUANTITY } from "@/lib/statusMoveLogic";
-import { REASON_MAX_LENGTH } from "./transferWriteLogic";
+import { REASON_MAX_LENGTH } from "@/stock-core/transferWriteLogic";
 
 // --- Exact decimal comparison -------------------------------------------------------
 

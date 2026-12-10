@@ -17,7 +17,7 @@ import {
   noteError,
   refusalOf,
   validateCreate,
-} from "@/inventory/transfers/transferWriteLogic";
+} from "@/stock-core/transferWriteLogic";
 import { describe, expect, test } from "vitest";
 
 const SRC = "0190f000-0000-7000-8000-0000000007a1";
