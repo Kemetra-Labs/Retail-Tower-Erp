@@ -153,6 +153,8 @@ function StoreChoices({
         <label key={store.id} className="d-check">
           <input
             type="checkbox"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errId : undefined}
             checked={chosen.includes(store.id)}
             onChange={() => onToggle(store.id)}
           />

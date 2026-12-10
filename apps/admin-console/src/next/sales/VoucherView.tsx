@@ -152,6 +152,10 @@ function Body({
     const kind = error?.kind ?? "generic";
     return (
       <section className="d-panel d-sw-pad">
+        {/* What the cancel answered (e.g. already redeemed) stays, even when the re-read fails. */}
+        {write.notice ? (
+          <NoticeLine messageKey={write.notice.messageKey} requestId={write.notice.requestId} />
+        ) : null}
         <NoticeLine
           messageKey={READ_KEYS[kind]}
           requestId={error?.requestId}

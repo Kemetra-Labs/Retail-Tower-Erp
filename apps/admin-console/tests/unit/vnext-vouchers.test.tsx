@@ -371,6 +371,20 @@ describe("issue (RT-1761 W7-1, W7-2)", () => {
     expect(issueButton()).toBeTruthy();
   });
 
+  test("no store chosen: the first store takes focus and carries the error", async () => {
+    access = "specific";
+    mount(LIST);
+    const sheet = await openIssue();
+    fill(sheet);
+    fireEvent.click(issueButton() as HTMLElement);
+    const first = within(sheet).getByRole("checkbox", { name: "Maadi" });
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    expect(first.getAttribute("aria-invalid")).toBe("true");
+    const said = document.getElementById(first.getAttribute("aria-describedby") ?? "");
+    expect(said?.textContent).toBeTruthy();
+    expect(api.consoleIssueVouchers).not.toHaveBeenCalled();
+  });
+
   test("a refusal (403) shows the classic words and keeps Issue", async () => {
     api.consoleIssueVouchers.mockResolvedValue(refused(403, "voucher_scope_insufficient"));
     mount(LIST);
@@ -470,17 +484,20 @@ describe("the codes, once (RT-1761 W7-3)", () => {
     await waitFor(() => expect(where()).toBe(`${LIST}?panel=voucher-issue`));
   });
 
-  test("Back on the unconfirmed warning closes it, and a new issue starts clean", async () => {
+  test("Back on the unconfirmed warning closes it, the list re-reads, and a new issue starts clean", async () => {
     api.consoleIssueVouchers.mockResolvedValue(refused(503, "unavailable"));
     const router = mount(LIST);
     const sheet = await openIssue();
     fill(sheet);
     fireEvent.click(issueButton() as HTMLElement);
     await screen.findByText(/The issue result is not confirmed/);
+    const before = api.consoleListVouchers.mock.calls.length;
     await act(async () => {
       await router.navigate(-1);
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The list re-reads: the server may have made vouchers whose codes were lost.
+    await waitFor(() => expect(api.consoleListVouchers.mock.calls.length).toBeGreaterThan(before));
     await openIssue();
     expect(screen.queryByText(/The issue result is not confirmed/)).toBeNull();
     expect(issueButton()).toBeTruthy();
@@ -580,5 +597,22 @@ describe("a voucher's page and cancel (RT-1761 W7-4)", () => {
     expect(screen.queryByRole("button", { name: "Cancel voucher" })).toBeNull();
     // A terminal answer drops the key: the next cancel (if any) would mint a new one.
     expect(api.consoleCancelVoucher).toHaveBeenCalledTimes(1);
+  });
+
+  test("the cancel answer stays when the re-read fails", async () => {
+    api.consoleCancelVoucher.mockResolvedValue(refused(409, "voucher_already_redeemed"));
+    mount(`${LIST}/${V1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel voucher" }));
+    api.consoleGetVoucher.mockResolvedValue(refused(500, "internal"));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm cancelling the voucher",
+      }),
+    );
+    expect(
+      await screen.findByText("This voucher was redeemed, so it cannot be cancelled."),
+    ).toBeTruthy();
+    expect(await screen.findByText("The voucher could not be loaded.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 });

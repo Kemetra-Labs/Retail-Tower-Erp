@@ -14,7 +14,7 @@ import {
 } from "@/lib/voucherLogic";
 import type { SaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { usePanelDraft } from "../panel/draft";
@@ -290,11 +290,18 @@ export function Vouchers({
   const refresh = () =>
     void qc.invalidateQueries({ queryKey: voucherQueryKeys.all(scope.tenantId) });
   const open = panel.panel === VOUCHER_ISSUE_PANEL;
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  const refreshNow = useRef(refresh);
+  refreshNow.current = refresh;
   useEffect(() => {
     if (open) return;
     // Back with codes showing comes straight back to ask (the draft says so): keep them for that.
     const returning = draft.current?.panel === VOUCHER_ISSUE_PANEL && draft.current.ask;
-    if (!returning) setHeld(null);
+    if (returning) return;
+    // Back past an unconfirmed attempt: the list must show what the server may have made.
+    if (heldNow.current?.kind === "uncertain") refreshNow.current();
+    setHeld(null);
   }, [open, draft]);
   return (
     <>
