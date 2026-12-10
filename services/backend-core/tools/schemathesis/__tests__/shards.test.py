@@ -395,6 +395,83 @@ class CliTests(TempCase):
         self.assertIn("empty inventory", err)
 
 
+SHARD_LOG = """\
+2026-12-09T17:55:40.0000000Z ##[group]Run bash tools/schemathesis/shard.sh run
+2026-12-09T17:55:49.5000000Z Schemathesis gate (owner credential): 2 contract files, 5 operations
+2026-12-09T17:55:58.8000000Z o01.yaml (owner): exit=0 318 generated, 318 passed
+2026-12-09T17:56:05.3000000Z noise line between files
+2026-12-09T17:56:18.1000000Z o02.yaml (owner): exit=1 946 generated, 945 passed
+2026-12-09T17:56:30.0000000Z Schemathesis gate (platform credential): 1 contract files, 2 operations
+2026-12-09T17:56:30.4000000Z p1.yaml (platform): exit=0 20 generated, 20 passed
+"""
+
+
+class UntimedWarningTests(TempCase):
+    def test_warns_only_above_the_threshold(self):
+        rows = [("owner", f"f{i}.yaml", ("op",)) for i in range(10)]
+        timed = {f"owner f{i}.yaml": 5 for i in range(8)}  # 2 of 10 untimed: at the threshold
+        self.assertIsNone(shards.untimed_warning(rows, timed))
+        del timed["owner f7.yaml"]  # 3 of 10
+        warning = shards.untimed_warning(rows, timed)
+        self.assertTrue(warning.startswith("::warning::3 of 10 contract files have no timing"))
+        self.assertIn("owner f7.yaml", warning)
+        self.assertIsNotNone(shards.untimed_warning(rows, {}))
+
+    def test_plan_and_compare_print_it_on_stderr_and_keep_the_plan_on_stdout(self):
+        inv = self.tmp / "inventory.txt"
+        write_inventory(inv, INVENTORY)
+        timings = self.tmp / "timings.json"
+        timings.write_text(json.dumps({"owner o00.yaml": 10}), encoding="utf-8")
+        cli = CliTests()
+        rc, out, err = cli.run_main("plan", str(inv), "4", str(timings))
+        self.assertEqual(rc, 0)
+        self.assertIn("::warning::12 of 13 contract files have no timing", err)
+        self.assertNotIn("warning", out)
+        self.assertEqual(len(out.strip().splitlines()), len(INVENTORY))
+        rc, _, err = cli.run_main("compare", str(inv), str(timings), "4")
+        self.assertEqual(rc, 0)
+        self.assertIn("::warning::", err)
+        timings.write_text(json.dumps(TIMINGS), encoding="utf-8")
+        self.assertEqual(cli.run_main("plan", str(inv), "4", str(timings))[2], "")
+
+
+class TimingsFromLogsTests(TempCase):
+    def test_file_seconds_since_the_previous_header_or_file_line(self):
+        got = shards.file_durations(SHARD_LOG)
+        self.assertEqual(set(got), {"owner o01.yaml", "owner o02.yaml", "platform p1.yaml"})
+        self.assertAlmostEqual(got["owner o01.yaml"], 9.3, places=3)
+        self.assertAlmostEqual(got["owner o02.yaml"], 19.3, places=3)  # noise lines do not split a file
+        self.assertAlmostEqual(got["platform p1.yaml"], 0.4, places=3)  # the platform header restarts the clock
+
+    def test_a_log_with_no_shard_lines_measures_nothing(self):
+        self.assertEqual(shards.file_durations("2026-12-09T17:55:40.0000000Z hello\nnot a log line\n"), {})
+
+    def test_median_over_logs_whole_seconds_at_least_one_and_base_for_unmeasured(self):
+        slower = SHARD_LOG.replace("17:56:18.1", "17:56:58.1")  # o02 takes 59.3 s in this log
+        base = {"owner o09.yaml": 41.2, "owner o01.yaml": 999}
+        got = shards.measured_timings([SHARD_LOG, slower, SHARD_LOG], base)
+        self.assertEqual(got, {"owner o01.yaml": 9, "owner o02.yaml": 19, "owner o09.yaml": 42, "platform p1.yaml": 1})
+        self.assertEqual(list(got), sorted(got))
+
+    def test_cli_writes_timings_json_drops_files_off_the_inventory_and_fails_closed(self):
+        log = self.tmp / "shard.log"
+        log.write_text(SHARD_LOG, encoding="utf-8")
+        base = self.tmp / "base.json"
+        base.write_text(json.dumps({"owner gone.yaml": 7, "owner o03.yaml": 12}), encoding="utf-8")
+        inv = self.tmp / "inventory.txt"
+        write_inventory(inv, INVENTORY)
+        cli = CliTests()
+        rc, out, _ = cli.run_main("timings", "--base", str(base), "--inventory", str(inv), str(log))
+        self.assertEqual(rc, 0)
+        timings = json.loads(out)
+        self.assertEqual(timings, {"owner o01.yaml": 9, "owner o02.yaml": 19, "owner o03.yaml": 12, "platform p1.yaml": 1})
+        empty = self.tmp / "empty.log"
+        empty.write_text("nothing here\n", encoding="utf-8")
+        rc, _, err = cli.run_main("timings", str(empty))
+        self.assertEqual(rc, 1)
+        self.assertIn("no schemathesis shard file lines", err)
+
+
 class SafePathTests(TempCase):
     def test_paths_inside_the_temp_area_or_the_checkout_are_accepted(self):
         inside = self.tmp / "a" / "b.txt"

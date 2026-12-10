@@ -7,6 +7,12 @@
                                       the union equals the inventory exactly once per mode
   compare <inventory> <timings> [--overhead S] [N ...]
                                       planned seconds per shard for several N (a model, not a measurement)
+  timings [--base <timings>] [--inventory <inventory>] <log>...
+                                      per-file seconds measured from CI shard job logs, as timings JSON
+                                      (RT-1769: the median over the logs; a file no log ran keeps --base;
+                                      with --inventory, files it no longer lists are dropped)
+
+plan and compare print a ::warning:: to stderr when more than 20% of the files have no timing.
 
 <inventory> is `run.sh inventory` output: "<group> <file> <operationIds...>" for the owner and
 platform groups, from ops.py at the SHA under test, never a hardcoded list. Units are one per
@@ -27,11 +33,13 @@ Stdlib only: runs on the host python3.
 """
 import argparse
 import dataclasses
+import datetime
 import hashlib
 import json
 import math
 import os
 import pathlib
+import re
 import statistics
 import sys
 import tempfile
@@ -41,6 +49,7 @@ GROUPS = ("owner", "platform")
 MODES = ("gate",)  # RT-1467: report mode moved to the nightly only
 ARTIFACT_PREFIX = "schemathesis-shard-"
 DEFAULT_OVERHEAD_SECONDS = 120  # stack + clone per shard, RT-786 comment 13307
+UNTIMED_WARN_RATIO = 0.2  # RT-1769: warn when more than this share of contract files has no timing
 
 Unit = Tuple[str, str]  # (group, contract file)
 
@@ -137,6 +146,75 @@ def plan(inventory, shards: int, timings) -> Tuple[List[Row], List[float]]:
         load[shard] += weight[key]
         out.extend(Row(shard, g, f, ids) for g, f, ids in units[key])
     return sorted(out, key=lambda r: (r.shard, r.group != "owner", r.file)), load
+
+
+def untimed_files(inventory, timings) -> List[str]:
+    return sorted(f"{g} {f}" for g, f, _ in inventory if f"{g} {f}" not in timings)
+
+
+def untimed_warning(inventory, timings, ratio: float = UNTIMED_WARN_RATIO) -> Optional[str]:
+    """RT-1769: a warning when more than `ratio` of the contract files has no timing, else None.
+
+    An untimed file weighs the median, so once many are untimed the plan drifts out of balance
+    (31 of 59 were, 2026-12, and one shard carried about 35% of the cases).
+    """
+    missing = untimed_files(inventory, timings)
+    if len(missing) <= ratio * len(inventory):
+        return None
+    shown = ", ".join(missing[:10]) + (" ..." if len(missing) > 10 else "")
+    return (
+        f"::warning::{len(missing)} of {len(inventory)} contract files have no timing in shard-timings.json, "
+        f"so the shards may be unbalanced; refresh it with `shards.py timings` (README). Untimed: {shown}"
+    )
+
+
+# ---- timings from CI shard logs (RT-1769) ------------------------------------------
+
+# A GitHub job log line: "<ISO-8601 UTC timestamp>Z <text>". run.sh prints a group header before
+# its files and one "<file> (<group>): exit=..." line after each file (Schemathesis plus the
+# session probe), so a file's seconds are the time since the previous header or file line.
+_LOG_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z (.*)$")
+_GROUP_HEADER = re.compile(r"^Schemathesis gate \((owner|platform) credential\):")
+_FILE_DONE = re.compile(r"^(\S+) \((owner|platform)\): exit=\d+")
+
+
+def log_seconds(line: str) -> Optional[Tuple[float, str]]:
+    match = _LOG_LINE.match(line)
+    if not match:
+        return None
+    whole = datetime.datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    return whole.timestamp() + float(match.group(2) or 0), match.group(3)
+
+
+def file_durations(log_text: str) -> Dict[str, float]:
+    """Seconds per "<group> <file>" in one shard's gate-step log."""
+    out: Dict[str, float] = {}
+    start: Optional[float] = None
+    for line in log_text.splitlines():
+        parsed = log_seconds(line)
+        if parsed is None:
+            continue
+        ts, text = parsed
+        if _GROUP_HEADER.match(text):
+            start = ts
+            continue
+        done = _FILE_DONE.match(text)
+        if done and start is not None:
+            out[f"{done.group(2)} {done.group(1)}"] = ts - start
+            start = ts
+    return out
+
+
+def measured_timings(log_texts: List[str], base: Dict[str, float]) -> Dict[str, int]:
+    """The median measured seconds per file over the logs (whole seconds, at least 1); a file the
+    logs never ran keeps its `base` timing. A file in neither stays untimed."""
+    samples: Dict[str, List[float]] = {}
+    for text in log_texts:
+        for key, seconds in file_durations(text).items():
+            samples.setdefault(key, []).append(seconds)
+    out = {key: max(1, math.ceil(value)) for key, value in base.items()}
+    out.update({key: max(1, round(statistics.median(xs))) for key, xs in samples.items()})
+    return dict(sorted(out.items()))
 
 
 def plan_lines(rows: List[Row]) -> List[str]:
@@ -451,7 +529,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("timings", type=safe_path)
     s.add_argument("--overhead", type=float, default=DEFAULT_OVERHEAD_SECONDS)
     s.add_argument("counts", nargs="*", type=int)
+    s = sub.add_parser("timings")
+    s.add_argument("--base", type=safe_path)
+    s.add_argument("--inventory", type=safe_path)
+    s.add_argument("logs", nargs="+", type=safe_path)
     return p
+
+
+def warn_untimed(inventory, timings) -> None:
+    warning = untimed_warning(inventory, timings)
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 def run_check(args: argparse.Namespace) -> int:
@@ -467,7 +555,9 @@ def run_check(args: argparse.Namespace) -> int:
 
 
 def run_plan(args: argparse.Namespace) -> int:
-    rows, _ = plan(read_inventory(args.inventory), args.shards, read_timings(args.timings))
+    inventory, timings = read_inventory(args.inventory), read_timings(args.timings)
+    warn_untimed(inventory, timings)
+    rows, _ = plan(inventory, args.shards, timings)
     print("\n".join(plan_lines(rows)))
     return 0
 
@@ -478,12 +568,27 @@ def run_select(args: argparse.Namespace) -> int:
 
 
 def run_compare(args: argparse.Namespace) -> int:
-    lines = compare(read_inventory(args.inventory), read_timings(args.timings), args.counts or [1, 3, 4], args.overhead)
+    inventory, timings = read_inventory(args.inventory), read_timings(args.timings)
+    warn_untimed(inventory, timings)
+    lines = compare(inventory, timings, args.counts or [1, 3, 4], args.overhead)
     print("\n".join(lines))
     return 0
 
 
-COMMANDS = {"plan": run_plan, "select": run_select, "compare": run_compare, "check": run_check}
+def run_timings(args: argparse.Namespace) -> int:
+    base = read_timings(args.base) if args.base else {}
+    texts = [pathlib.Path(p).read_text(encoding="utf-8", errors="replace") for p in args.logs]
+    if not any(file_durations(t) for t in texts):
+        raise PlanError("no schemathesis shard file lines in the given logs")
+    timings = measured_timings(texts, base)
+    if args.inventory:  # drop files the inventory no longer lists
+        current = {f"{g} {f}" for g, f, _ in read_inventory(args.inventory)}
+        timings = {k: v for k, v in timings.items() if k in current}
+    print(json.dumps(timings, indent=2))
+    return 0
+
+
+COMMANDS = {"plan": run_plan, "select": run_select, "compare": run_compare, "check": run_check, "timings": run_timings}
 
 
 def run(args: argparse.Namespace) -> int:
