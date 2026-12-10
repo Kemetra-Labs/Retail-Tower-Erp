@@ -5,12 +5,14 @@ import { useLocale, useT } from "@/i18n";
 import type { CatalogBrand } from "@/lib/brand-queries";
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { SavedToast, type ToastNote } from "../panel/Toast";
+import { usePanelDraft } from "../panel/draft";
+import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import { Button } from "../ui";
 import { CreateBrandSheet, RenameBrandSheet } from "./BrandSheet";
-import { SavedToast, type ToastNote } from "./Toast";
 import {
   BRAND_NEW,
   brandById,
@@ -22,9 +24,7 @@ import {
   renameValue,
 } from "./brandsLogic";
 import type { ProductsCopy } from "./copy";
-import { usePanelDraft } from "./draft";
 import { FailureView, Loading, Message } from "./parts";
-import { type PanelFocus, usePanel } from "./usePanel";
 
 /**
  * RT-1743 (S5) the Brands view of the Products workspace (RT-1734 D1, D6), on the existing brand

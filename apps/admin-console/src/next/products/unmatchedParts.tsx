@@ -6,8 +6,8 @@ import {
   resolutionStatusKey,
 } from "@/lib/unknown-items-queries";
 import { useShell } from "../frame/context";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { Pill, type PillKind } from "../ui";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
 
 /** RT-1742 small shared parts of the Unmatched barcodes view. Presentational only. */

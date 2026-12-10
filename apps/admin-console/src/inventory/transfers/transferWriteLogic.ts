@@ -22,9 +22,9 @@ import type {
   CreateShipmentTransferCommand,
   DispatchShipmentTransferCommand,
 } from "@/lib/inventory-queries";
-import { type KeyedCommand, classifyWrite, isKeyConflict, keyFor } from "../../tracking/writeLogic";
-import type { WriteOutcome } from "../../tracking/writeLogic";
-import { MOVE_ROLES, NOTE_MAX_LENGTH, POSITIVE_QUANTITY } from "../statusMoveLogic";
+import { MOVE_ROLES, NOTE_MAX_LENGTH, POSITIVE_QUANTITY } from "@/lib/statusMoveLogic";
+import { type KeyedCommand, classifyWrite, isKeyConflict, keyFor } from "@/lib/trackingWriteLogic";
+import type { WriteOutcome } from "@/lib/trackingWriteLogic";
 
 export { classifyWrite, isKeyConflict };
 export type { WriteOutcome };

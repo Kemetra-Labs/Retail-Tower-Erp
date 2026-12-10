@@ -21,12 +21,12 @@ import type {
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useId, useState } from "react";
 import { useShell } from "../frame/context";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
+import { type DraftRef, useDraftForm } from "../panel/draft";
+import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { Button, ConfirmDialog, Field, TextInput } from "../ui";
 import { RefSelect } from "./EditFields";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
-import { type DraftRef, useDraftForm } from "./draft";
-import { FormSheet, useFocusFirstInvalid } from "./formParts";
 
 const IDENTIFIER_KEYS = {
   retired: "catalog.identifier.error.retired",

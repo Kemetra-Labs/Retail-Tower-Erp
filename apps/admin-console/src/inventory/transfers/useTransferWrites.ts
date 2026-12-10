@@ -25,9 +25,9 @@ import {
   dispatchShipmentTransfer,
   recordShipmentTransferReceipt,
 } from "@/lib/inventory-queries";
+import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
-import { WRITE_TIMEOUT_MS, withTimeout } from "../../tracking/useTrackingWrites";
 import {
   type HeldWrite,
   type WriteOutcome,

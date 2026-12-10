@@ -11,9 +11,9 @@ import { useRateLimit } from "@/lib/useRateLimit";
 import { useUnknownItemLink } from "@/lib/useUnknownItemQueries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { Sheet } from "../panel/Sheet";
+import { WriteNoticeLine } from "../panel/WriteNotice";
 import { Button } from "../ui";
-import { Sheet } from "./Sheet";
-import { WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
 import { type Failure, FailureOf, Identifier, typeLabel } from "./unmatchedParts";
 

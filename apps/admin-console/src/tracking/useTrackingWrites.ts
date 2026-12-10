@@ -20,6 +20,7 @@ import {
   placeQualityHold,
   releaseTrackingHold,
 } from "@/lib/tracking-queries";
+import { WRITE_TIMEOUT_MS, withTimeout } from "@/lib/writeTimeout";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -30,28 +31,8 @@ import {
   keyFor,
 } from "./writeLogic";
 
-/**
- * How long a command may stay unanswered before the screen calls the outcome
- * unknown («لم يصل أي رد»), unlocks its drawer and offers a retry with the same
- * key (or, for release, the same idempotent release). The timeout also aborts
- * the request, so a retry never overlaps it; an abort does not prove the server
- * skipped the command, so the outcome stays unknown and the key stays held.
- */
-export const WRITE_TIMEOUT_MS = 30_000;
-
-class WriteTimedOut extends Error {}
-
-export function withTimeout<T>(start: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new WriteTimedOut());
-    }, ms);
-  });
-  return Promise.race([start(controller.signal), timeout]).finally(() => clearTimeout(timer));
-}
+// RT-1752 the write timeout lives in lib, shared with the transfer writes and VNext Stock.
+export { WRITE_TIMEOUT_MS } from "@/lib/writeTimeout";
 
 export interface GovernedWrite<C> {
   outcome: WriteOutcome | null;

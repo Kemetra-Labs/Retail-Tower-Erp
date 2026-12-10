@@ -1,6 +1,7 @@
 import { inventoryPath, isProductId } from "@/catalog-core/catalogDetailLogic";
 import type { CatalogMoney, CatalogProduct } from "@/lib/catalog-queries";
 import { allowedLink } from "../links";
+import { PANEL_PARAM } from "../panel/param";
 
 /**
  * RT-1735 pure rules of the Products workspace, slice S1 (RT-1734 design, D1 to D8). No React, no
@@ -21,10 +22,9 @@ export const productPath = (productId: string): string =>
 
 /**
  * RT-1740 (S2) the store values drawer belongs to the product page, which already holds the one
- * detail read: its open state is this search param, so the inspector can link straight to it
- * without a request of its own (the row it holds has no raw override values).
+ * detail read: its open state is the shared panel search param (`PANEL_PARAM`), so the inspector
+ * can link straight to it without a request of its own (the row it holds has no raw override values).
  */
-export const STORE_VALUES_PARAM = "panel";
 export const STORE_VALUES_VALUE = "stores";
 /** RT-1741 (S3a) the product edit sheet: the same param, so one panel is open at a time. */
 export const EDIT_VALUE = "edit";
@@ -33,7 +33,7 @@ export const CODES_VALUE = "codes";
 
 /** The product page with its store values drawer open. */
 export const storeValuesPath = (productId: string): string =>
-  `${productPath(productId)}?${STORE_VALUES_PARAM}=${STORE_VALUES_VALUE}`;
+  `${productPath(productId)}?${PANEL_PARAM}=${STORE_VALUES_VALUE}`;
 
 /**
  * The stores the detail names, the store in scope first, the rest in the server's order. Only

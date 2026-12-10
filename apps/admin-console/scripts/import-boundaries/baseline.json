@@ -36,10 +36,10 @@
       "shell",
       "shift-closes"
     ],
-    "inventory": ["auth", "catalog", "shell", "stock-core", "stores", "tracking"],
+    "inventory": ["auth", "catalog", "shell", "stock-core", "stores"],
     "next": ["attention", "catalog-core", "sales-core", "stock-core"],
     "observability": ["shell"],
-    "offers": ["auth", "catalog", "catalog-core", "payers", "shell", "stock-levels"],
+    "offers": ["auth", "catalog", "catalog-core", "payers", "shell"],
     "operators": ["shell"],
     "overview": [
       "ai-manager-sales",
@@ -107,6 +107,6 @@
     ],
     "unknown-items": ["catalog"],
     "vat-setting": ["people"],
-    "vouchers": ["auth", "payers", "shell", "stock-levels"]
+    "vouchers": ["auth", "payers", "shell"]
   }
 }

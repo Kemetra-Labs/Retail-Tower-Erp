@@ -3,8 +3,8 @@ import { useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useEffect, useState } from "react";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { Button, ConfirmDialog } from "../ui";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
 
 /**

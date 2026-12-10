@@ -23,12 +23,16 @@ import type { MessageKey } from "@/i18n";
  * Helpers return message keys, never copy (RT-399).
  */
 import { type KeyedAttempt, newIdempotencyKey, reuseOrNewKey } from "@/lib/idempotency-key";
+import { normalizeLevel } from "@/lib/levelInput";
 import type {
   ProductStockLevels,
   SetStockLevelRequest,
   StoreStockLevel,
   TenantStockLevel,
 } from "@/lib/stock-level-queries";
+
+// RT-1752 the digit normalization lives in lib, shared with offers and vouchers.
+export { normalizeLevel };
 
 // --- Roles (TH-4) ------------------------------------------------------------------------------
 
@@ -62,28 +66,6 @@ export function canWriteStoreLevel(role: string | null | undefined): boolean {
 
 /** The contract's `LevelQuantity`: strictly positive, 1-15 integer and 0-4 fractional digits. */
 export const LEVEL_PATTERN = /^(?!0+(?:\.0+)?$)[0-9]{1,15}(\.[0-9]{1,4})?$/;
-
-const ARABIC_INDIC_ZERO = 0x0660;
-const EXTENDED_ARABIC_INDIC_ZERO = 0x06f0;
-
-/**
- * What the person typed, as the wire string: the ends trimmed, Arabic-Indic
- * (٠-٩) and Extended Arabic-Indic (۰-۹) digits written as 0-9, and the Arabic
- * decimal separator «٫» as ".". Each character maps to exactly one character:
- * the value is spelled differently, never changed, parsed or rounded.
- */
-export function normalizeLevel(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[٠-٩۰-۹]/g, (digit) => {
-      const code = digit.charCodeAt(0);
-      return String(
-        code -
-          (code >= EXTENDED_ARABIC_INDIC_ZERO ? EXTENDED_ARABIC_INDIC_ZERO : ARABIC_INDIC_ZERO),
-      );
-    })
-    .replace(/٫/g, ".");
-}
 
 /** True when `value` (already normalized) is a valid wire level. */
 export function isLevel(value: string): boolean {

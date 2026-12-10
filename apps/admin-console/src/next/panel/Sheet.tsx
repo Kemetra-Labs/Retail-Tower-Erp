@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useRef } from "react";
 import { Overlay, Scrim, useOverlayFocus } from "../ui";
-import { CloseButton } from "./InspectorFrame";
+import { CloseButton } from "./CloseButton";
 
 /**
  * RT-1741 the product page's side sheet: the view-only store values drawer (S2) and the edit sheet

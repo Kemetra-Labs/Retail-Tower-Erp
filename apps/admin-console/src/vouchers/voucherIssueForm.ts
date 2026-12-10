@@ -14,7 +14,7 @@
  */
 import type { MessageKey, Params } from "@/i18n";
 import type { VoucherIssueBody } from "@/lib/client";
-import { normalizeLevel } from "@/stock-levels/stockLevelLogic";
+import { normalizeLevel } from "@/lib/levelInput";
 
 export const MAX_COUNT = 100;
 const MAX_STORES = 100;

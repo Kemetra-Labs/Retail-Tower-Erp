@@ -13,6 +13,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
+import { SavedToast, type ToastNote } from "../panel/Toast";
+import { type DraftRef, usePanelDraft } from "../panel/draft";
+import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { AddCodeSheet, RetireCode } from "../products/Codes";
 import { EditSheet } from "../products/EditSheet";
 import { RetireAction } from "../products/Retire";
@@ -23,10 +26,8 @@ import {
   StoreValuesDrawer,
   fieldLabel,
 } from "../products/StoreValuesDrawer";
-import { SavedToast, type ToastNote } from "../products/Toast";
 import { TrackingSection } from "../products/Tracking";
 import { type ProductsCopy, trackingLabel } from "../products/copy";
-import { type DraftRef, usePanelDraft } from "../products/draft";
 import {
   CODES_VALUE,
   EDIT_VALUE,
@@ -37,7 +38,6 @@ import {
   productLinks,
 } from "../products/logic";
 import { FailureView, Loading, Message, Price, StatusPill, TaxCode } from "../products/parts";
-import { type PanelFocus, usePanel } from "../products/usePanel";
 import { ScrollRegion } from "../table";
 import { dateTimeLabel } from "../today/format";
 import { Panel } from "../today/parts";

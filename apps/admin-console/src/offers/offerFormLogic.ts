@@ -15,8 +15,8 @@
  * Errors are message keys (plus params), translated at render time.
  */
 import type { MessageKey, Params } from "@/i18n";
+import { normalizeLevel } from "@/lib/levelInput";
 import type { OfferDefinition, OfferOfflinePolicy } from "@/lib/offer-queries";
-import { normalizeLevel } from "@/stock-levels/stockLevelLogic";
 
 const NAME_MAX = 120;
 export const QUANTITY_MAX = 1000;

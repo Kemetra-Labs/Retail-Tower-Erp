@@ -11,12 +11,12 @@ import { useRateLimit } from "@/lib/useRateLimit";
 import { useIsFetching } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Ic } from "../icons";
+import { Sheet } from "../panel/Sheet";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
+import { type DraftRef, useDraftForm } from "../panel/draft";
+import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { Button, Field, TextInput } from "../ui";
-import { Sheet } from "./Sheet";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
-import { type DraftRef, useDraftForm } from "./draft";
-import { FormSheet, useFocusFirstInvalid } from "./formParts";
 import { Loading, Message } from "./parts";
 
 /**

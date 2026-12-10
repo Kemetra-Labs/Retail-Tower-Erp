@@ -20,11 +20,12 @@ import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail, CatalogStoreOverride } from "@/lib/catalog-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { type MutableRefObject, useEffect, useId, useRef, useState } from "react";
+import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
+import { type DraftRef, useDraftForm } from "../panel/draft";
+import { DiscardDialog, useFocusFirstInvalid } from "../panel/formParts";
 import { Button, ConfirmDialog, Field, Segmented, TextInput } from "../ui";
-import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "./WriteNotice";
 import type { ProductsCopy } from "./copy";
-import { type DraftRef, useDraftForm } from "./draft";
-import { DiscardDialog, useFocusFirstInvalid, useReloadWrite } from "./formParts";
+import { useReloadWrite } from "./formParts";
 import { Price } from "./parts";
 
 const OVERRIDE_KEYS = {
