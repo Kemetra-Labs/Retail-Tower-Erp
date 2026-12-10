@@ -8,8 +8,9 @@ import {
 import type { KeyedAttempt } from "@/lib/write-outcome";
 import { type CountOutcome, canCancel } from "@/stock-core/countLogic";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { DraftRef } from "../panel/draft";
+import { useFocusAfterMove } from "../panel/useFocusAfterMove";
 import { Panel } from "../today/parts";
 import { Button, ConfirmDialog } from "../ui";
 import { ReasonSheet } from "./ReasonSheet";
@@ -97,23 +98,6 @@ export function ConfirmedStep({
 
 const ACTIONS_H = "d-count-actions-h";
 
-/**
- * A cut or submit that succeeded unmounts its own button when the state moves; focus would fall to
- * the page body, so it goes to the actions heading (or, past them, the status heading).
- */
-function useFocusAfterStep(state: string): void {
-  const was = useRef(state);
-  useEffect(() => {
-    const moved = was.current !== state;
-    was.current = state;
-    if (!moved || (document.activeElement && document.activeElement !== document.body)) return;
-    const target =
-      document.getElementById(ACTIONS_H) ?? document.getElementById("d-count-status-h");
-    target?.setAttribute("tabindex", "-1");
-    target?.focus({ preventScroll: true });
-  }, [state]);
-}
-
 export function CountCommands({
   c,
   session,
@@ -131,7 +115,7 @@ export function CountCommands({
   onCancel: () => void;
 }>): React.JSX.Element | null {
   const t = useT();
-  useFocusAfterStep(session.state);
+  useFocusAfterMove(session.state, ACTIONS_H, "d-count-status-h");
   if (!canCancel(session.state)) return null;
   const n = session.scope.productIds.length;
   const { storeId, id } = session;

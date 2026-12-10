@@ -12,12 +12,16 @@
  */
 import { type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer } from "@/lib/inventory-queries";
+import {
+  buildCloseCommand,
+  inTransitLines,
+  shortCloseReasonError,
+} from "@/stock-core/transferReceiveLogic";
 import type { TransferWrite } from "@/stock-core/useTransferWrites";
 import { useState } from "react";
 import { Machine, Quantity } from "../parts";
 import { NoteField } from "./TransferNoteField";
 import { SubmitRow, WriteNotice } from "./TransferWriteParts";
-import { buildCloseCommand, inTransitLines, shortCloseReasonError } from "./transferReceiveLogic";
 
 type CloseWrite = TransferWrite<ReturnType<typeof buildCloseCommand>>;
 

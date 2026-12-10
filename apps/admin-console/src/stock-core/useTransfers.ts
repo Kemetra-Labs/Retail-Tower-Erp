@@ -96,6 +96,8 @@ export function useTransferDestinations(tenantId: string | null, sourceId: strin
       .filter((s) => s.id !== sourceId && s.is_active !== false)
       .map((s) => ({ id: s.id, name: s.name })),
     failed: isError || result?.kind === "error",
+    /** The tenant's store list has been read, so an id missing from `options` is really gone. */
+    loaded: result?.kind === "rows",
     retry: refetch,
   };
 }

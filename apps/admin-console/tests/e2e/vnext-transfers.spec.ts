@@ -6,7 +6,8 @@ import { type Page, expect, test } from "./fixtures";
  * RT-1755 (W3a): Stock > Transfers in the real built shell (owner preview), against a stateful
  * mocked Backend-Core: the tenant's Transfers, one Transfer's page, and "New transfer" (source,
  * destination, a product from the picker with the source's on-hand, a keyed POST, then the new
- * Transfer's page in place of the sheet). No sideways scroll and 44px targets at 390; axe in light
+ * Transfer's page in place of the sheet). RT-1756 (W3b): approve, dispatch, receive and close on the
+ * record page, each keyed, the stock moves confirmed first. No sideways scroll and 44px targets at 390; axe in light
  * and dark. When `TRANSFERS_SHOTS_DIR` is set it writes the review screenshots too. Store-manager
  * evidence (any active destination) is in tests/unit/vnext-transfers.test.tsx (owner-only preview).
  */
@@ -129,7 +130,24 @@ async function mockTransfers(page: Page): Promise<Call[]> {
       const body = JSON.parse(r.request().postData() ?? "{}");
       const made = transfer(T_NEW, {
         state: "draft",
+        sourceStoreId: body.sourceStoreId,
         destinationStoreId: body.destinationStoreId,
+        reason: body.reason ?? null,
+        lines: (body.lines ?? []).map(
+          (l: { tenantProductRef: string; quantity: string; stockingUnit: string }, i: number) => ({
+            id: `0190f000-0000-7000-8000-00000000d${String(i).padStart(3, "0")}`,
+            lineSeq: i + 1,
+            tenantProductRef: l.tenantProductRef,
+            stockingUnit: l.stockingUnit,
+            trackingIdentityId: null,
+            quantity: l.quantity,
+            dispatchedQuantity: "0",
+            receivedQuantity: "0",
+            shortClosedQuantity: "0",
+            inTransitQuantity: "0",
+            dispatchMovementId: null,
+          }),
+        ),
         approval: null,
         dispatch: null,
         receiptCount: 0,
@@ -144,6 +162,42 @@ async function mockTransfers(page: Page): Promise<Call[]> {
     const row = rows.get(id);
     return row ? r.fulfill(json(row)) : r.fulfill(json({ error: { code: "not_found" } }, 404));
   });
+  // RT-1756: each action moves the Transfer as the server would, so the next read shows it.
+  await page.route(
+    new RegExp(`${INV}/shipment-transfers/[^/?]+/(approve|dispatch|receipts|close|cancel)$`),
+    (r) => {
+      const parts = new URL(r.request().url()).pathname.split("/");
+      const tail = parts.pop() ?? "";
+      const id = parts.pop() ?? "";
+      const row = rows.get(id) as ReturnType<typeof transfer> | undefined;
+      if (!row) return r.fulfill(json({ error: { code: "not_found" } }, 404));
+      if (r.request().method() === "GET") return r.fulfill(json({ items: [], nextCursor: null }));
+      const at = { by: ME, at: "2026-12-10T10:00:00Z" };
+      const lines = row.lines as unknown as Record<string, string>[];
+      const next: Record<string, Record<string, unknown>> = {
+        approve: { state: "approved", approval: at },
+        dispatch: {
+          state: "in_transit",
+          dispatch: at,
+          lines: lines.map((l) => ({
+            ...l,
+            dispatchedQuantity: l.quantity,
+            inTransitQuantity: l.quantity,
+          })),
+        },
+        receipts: {
+          state: "received",
+          receiptCount: row.receiptCount + 1,
+          lines: lines.map((l) => ({ ...l, receivedQuantity: l.quantity, inTransitQuantity: "0" })),
+        },
+        close: { state: "closed", closure: at },
+        cancel: { state: "cancelled" },
+      };
+      const done = { ...row, ...(next[tail] ?? {}) };
+      rows.set(id, done as ReturnType<typeof transfer>);
+      return r.fulfill(json(done));
+    },
+  );
   return calls;
 }
 
@@ -190,6 +244,50 @@ test.describe("VNext Stock: transfers (owner)", () => {
     await expect(page).toHaveURL(new RegExp(`${LIST}$`));
   });
 
+  test("lifecycle: approve, dispatch, receive and close, each keyed; stock moves ask first", async ({
+    page,
+  }) => {
+    const calls = await mockTransfers(page);
+    await page.goto(LIST);
+    await page.locator("#d-transfer-new").click();
+    const sheet = page.getByRole("dialog");
+    const selects = sheet.locator(".d-prod-editfields select");
+    await expect(selects.nth(0).locator(`option[value="${STORE}"]`)).toBeAttached();
+    await selects.nth(0).selectOption(STORE);
+    await expect(selects.nth(1).locator(`option[value="${OTHER}"]`)).toBeAttached();
+    await selects.nth(1).selectOption(OTHER);
+    await sheet.locator("input[type=search]").fill("oil");
+    await sheet.locator(".d-count-searchrow .d-btn").click();
+    await sheet.locator(".d-transfer-results .d-btn").first().click();
+    await expect(sheet.locator(".d-transfer-figures")).toBeVisible();
+    await sheet.locator("input[inputmode=decimal]").fill("3");
+    await page.locator(".d-prod-drawer__f .d-btn--primary").click();
+    await expect(page).toHaveURL(new RegExp(`${LIST}/${T_NEW}$`));
+    const step = async (opener: string, confirms: boolean, fill?: () => Promise<void>) => {
+      await page.locator(opener).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      if (fill) await fill();
+      await page.locator(".d-prod-drawer__f .d-btn--primary").click();
+      if (confirms) {
+        const ask = page.getByRole("alertdialog");
+        await expect(ask.getByTestId("transfer-confirm-lines")).toContainText("3");
+        await ask.locator(".d-btn--primary").click();
+      }
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    };
+    await step("#d-transfer-approve", true);
+    await step("#d-transfer-dispatch", true);
+    await step("#d-transfer-receive", true, async () => {
+      await page.getByRole("dialog").locator("input[inputmode=decimal]").first().fill("3");
+    });
+    await step("#d-transfer-close", false);
+    await expect(page.locator("#d-transfer-actions-h")).toBeVisible();
+    const tails = calls.map((c) => c.url.split("/").pop());
+    expect(tails).toEqual(["shipment-transfers", "approve", "dispatch", "receipts", "close"]);
+    expect(new Set(calls.map((c) => c.key)).size).toBe(5);
+    expect(JSON.parse(calls[3]?.body ?? "{}").lines[0].quantity).toBe("3");
+  });
+
   test("a Transfer's page shows its lines as the server sent them", async ({ page }) => {
     await mockTransfers(page);
     await page.goto(DETAIL);
@@ -207,7 +305,7 @@ test.describe("VNext Stock: transfers (owner)", () => {
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      for (const path of [LIST, NEW, DETAIL]) {
+      for (const path of [LIST, NEW, DETAIL, `${DETAIL}?panel=transfer-receive`]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
         const over = await page.evaluate(
@@ -218,13 +316,16 @@ test.describe("VNext Stock: transfers (owner)", () => {
           const small = await page.evaluate(() =>
             [
               ...document.querySelectorAll<HTMLElement>(
-                "main a, main button, main select, main input, [data-ui=vnext] .d-prod-drawer button, [data-ui=vnext] .d-prod-drawer select, [data-ui=vnext] .d-prod-drawer input",
+                "main a, main button, main select, main input, main textarea, [data-ui=vnext] .d-prod-drawer button, [data-ui=vnext] .d-prod-drawer select, [data-ui=vnext] .d-prod-drawer input, [data-ui=vnext] .d-prod-drawer textarea",
               ),
             ]
               .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
               .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
-              .map((el) => ({ t: el.textContent?.trim(), h: el.getBoundingClientRect().height }))
-              .filter((x) => x.h > 0 && x.h < 44),
+              .map((el) => {
+                const box = el.getBoundingClientRect();
+                return { t: el.textContent?.trim(), h: box.height, w: box.width };
+              })
+              .filter((x) => x.h > 0 && (x.h < 44 || x.w < 44)),
           );
           expect(small, `${path} targets at 390`).toEqual([]);
         }
@@ -239,7 +340,7 @@ test.describe("VNext Stock: transfers (owner)", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const path of [LIST, NEW, DETAIL]) {
+      for (const path of [LIST, NEW, DETAIL, `${DETAIL}?panel=transfer-receive`]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
@@ -266,6 +367,7 @@ test("review screenshots: transfers at 1440, 1024 and 390", async ({ page, appLo
         ["list", LIST],
         ["new", NEW],
         ["detail", DETAIL],
+        ["receive", `${DETAIL}?panel=transfer-receive`],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");

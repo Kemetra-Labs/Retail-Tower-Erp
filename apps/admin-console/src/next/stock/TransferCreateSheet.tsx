@@ -3,6 +3,7 @@ import { useProductPicker } from "@/catalog-core/useProductPicker";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { CreateShipmentTransferCommand, TrackingIdentity } from "@/lib/inventory-queries";
+import { useRateLimit } from "@/lib/useRateLimit";
 import type { InventoryScope } from "@/stock-core/inventoryRead";
 import {
   type AddRefusal,
@@ -13,7 +14,6 @@ import {
   addRefusal,
   buildCreateCommand,
   hasCreateErrors,
-  refusalOf,
   validateCreate,
 } from "@/stock-core/transferWriteLogic";
 import { type LineStock, useLineStocks } from "@/stock-core/useLineStocks";
@@ -29,6 +29,7 @@ import { PickerNotice, SearchRow } from "./ProductFind";
 import type { StockCopy } from "./copy";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
+import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
 
 /**
  * RT-1755 (W3a) "New transfer" (`?panel=transfer-new` on Stock > Transfers), as the classic drawer
@@ -51,16 +52,6 @@ interface Draft {
 
 const EMPTY: Draft = { source: "", destination: "", reason: "", lines: [], nextId: 1 };
 const NO_ERRORS: CreateErrors = { perLine: {} };
-
-function ErrorLine({ text }: Readonly<{ text: string | undefined }>) {
-  if (!text) return null;
-  return (
-    <p className="d-count-err" role="alert">
-      <Ic name="alert" size="sm" />
-      <span>{text}</span>
-    </p>
-  );
-}
 
 function ProductResults({
   q,
@@ -230,6 +221,12 @@ function BatchChoice({
             </span>
           </label>
         ))}
+      {list.inlineError ? <ErrorLine text={t("transfers.create.identitiesFailed")} /> : null}
+      {(list.error && list.error.kind !== "not-found") || list.inlineError ? (
+        <Button size="sm" onClick={list.retry}>
+          {t("catalog.picker.retry")}
+        </Button>
+      ) : null}
       {list.hasMore ? (
         <Button size="sm" onClick={list.loadMore} disabled={list.isFetchingNextPage}>
           {t("transfers.create.identitiesMore")}
@@ -293,19 +290,12 @@ function LineCard({
         required
       >
         {(ids) => (
-          <span className="d-input">
-            <input
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              aria-invalid={ids.invalid || undefined}
-              dir="ltr"
-              inputMode="decimal"
-              autoComplete="off"
-              value={line.quantity}
-              disabled={disabled}
-              onChange={(e) => onChange({ quantity: e.target.value })}
-            />
-          </span>
+          <QuantityInput
+            ids={ids}
+            value={line.quantity}
+            disabled={disabled}
+            onChange={(quantity) => onChange({ quantity })}
+          />
         )}
       </Field>
       <ErrorLine text={errors?.duplicate ? t(errors.duplicate) : undefined} />
@@ -313,39 +303,24 @@ function LineCard({
   );
 }
 
-/** The last answer, only while it describes this input (a fresh sheet never shows an old one). */
-function Outcome({
-  write,
-  input,
-}: Readonly<{ write: TransferWrite<CreateShipmentTransferCommand>; input: unknown }>) {
-  const t = useT();
-  const outcome = write.outcome;
-  if (!outcome || outcome.kind === "recorded" || !write.holds(input)) return null;
-  if (outcome.kind === "failed") return <ErrorLine text={t("transfers.write.failed")} />;
-  const refusal = refusalOf(outcome);
-  const message = refusal.wait
-    ? t("transfers.write.error.rateLimitedFor", { count: refusal.wait })
-    : t(refusal.key);
-  return (
-    <div className="d-count-err" role="alert" data-testid="transfer-write-refusal">
-      <Ic name="alert" size="sm" />
-      <span>
-        {message}
-        {refusal.unknownCode ? (
-          <>
-            {" "}
-            <Mono value={refusal.unknownCode} />
-          </>
-        ) : null}
-        {outcome.requestId ? (
-          <>
-            {" "}
-            <Mono value={outcome.requestId} />
-          </>
-        ) : null}
-      </span>
-    </div>
-  );
+/**
+ * A chosen destination that is no longer offered (it was made inactive meanwhile) is refused as
+ * unchosen, once the choices have loaded: the API would still accept an inactive store.
+ */
+function withGoneDestination(
+  found: CreateErrors,
+  destination: string,
+  destinations: { options: readonly { id: string }[]; loaded: boolean },
+): CreateErrors {
+  if (found.destination || !destination || !destinations.loaded) return found;
+  return destinations.options.some((d) => d.id === destination)
+    ? found
+    : { ...found, destination: "transfers.create.error.destination" };
+}
+
+/** Never built: on "the same request again" the held command is resent as first built. */
+function emptyBuilt(): Parameters<typeof buildCreateCommand>[0] {
+  return { sourceStoreId: "", destinationStoreId: "", reason: "", lines: [] };
 }
 
 /** What the operator chose: the key follows this, never the built command (classic). */
@@ -434,6 +409,7 @@ export function TransferCreateSheet({
   const mine = useSourceStores(scope.activeStoreId);
   const form = useDraftForm<Draft>(draft, panel);
   const { values, errors, setErrors, edit } = useCreateForm(write, form.restored);
+  const [openedWith] = useState(write.outcome);
   const source = values.source || (mine.rows.length === 1 ? (mine.rows[0]?.id ?? "") : "");
   const destinations = useTransferDestinations(scope.tenantId, source);
   const stocks = useLineStocks(
@@ -444,10 +420,16 @@ export function TransferCreateSheet({
   form.sync(values, isDirty(values));
   const input = operatorInput({ ...values, source });
   const retry = write.outcome?.kind === "failed" && write.holds(input);
+  const waiting = useRateLimit().active;
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (write.pending) return;
+    if (write.pending || waiting) return;
+    // The same request after no answer replays the held key and command: it needs no new read.
+    if (retry) {
+      await send(() => buildCreateCommand(emptyBuilt()));
+      return;
+    }
     const built = {
       sourceStoreId: source,
       destinationStoreId: values.destination,
@@ -457,12 +439,20 @@ export function TransferCreateSheet({
         unit: stocks.get(l.productId)?.onHand?.stockingUnit,
       })),
     };
-    const found = validateCreate(built);
+    const found = withGoneDestination(
+      validateCreate(built),
+      built.destinationStoreId,
+      destinations,
+    );
     setErrors(found);
     if (hasCreateErrors(found)) return;
+    await send(() => buildCreateCommand(built));
+  }
+
+  async function send(build: () => CreateShipmentTransferCommand): Promise<void> {
     await form.track(
       async () => {
-        const { outcome, transfer } = await write.submit(input, () => buildCreateCommand(built));
+        const { outcome, transfer } = await write.submit(input, build);
         if (outcome.kind !== "recorded" || !transfer) return false;
         form.settle();
         onCreated(transfer.id);
@@ -485,7 +475,7 @@ export function TransferCreateSheet({
       initialFocus="select"
       formId={formId}
       submitLabel={retry ? t("transfers.write.retry") : t("transfers.create.submit")}
-      submitDisabled={false}
+      submitDisabled={waiting}
     >
       <p className="d-muted">{t("transfers.create.intro")}</p>
       {mine.state === "error" || destinations.failed ? (
@@ -603,7 +593,7 @@ export function TransferCreateSheet({
           )}
         </Field>
         <p className="d-muted">{t("transfers.create.effect")}</p>
-        <Outcome write={write} input={input} />
+        <TransferOutcome write={write} input={input} openedWith={openedWith} />
       </form>
     </FormSheet>
   );

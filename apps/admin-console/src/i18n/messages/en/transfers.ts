@@ -197,6 +197,18 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.write.error.generic": "The server could not complete the request. Try again shortly.",
   "transfers.write.error.code": "Error code: {code}",
 
+  "transfers.confirm.subject": "Transfer {id}, from {source} to {destination}.",
+  "transfers.confirm.approve": "These quantities will be reserved at the source store:",
+  "transfers.confirm.dispatch": "These quantities leave the source store now:",
+  "transfers.confirm.receive": "These quantities are added to the destination store:",
+  "transfers.confirm.shortClose":
+    "These quantities are written off as a loss and leave both stores:",
+  "transfers.confirm.line": "{product}: {quantity} {unit}",
+  "transfers.confirm.receiveLine": "{product}: {quantity} {unit}, {status}",
+  "transfers.confirm.keep": "Go back",
+  "transfers.conflict":
+    "This transfer is now {state}, so this action no longer applies. The page shows its current state.",
+  "transfers.recorded": "Recorded. The transfer shows its current state.",
   "transfers.actions.title": "Actions",
   "transfers.approve.open": "Approve transfer",
   "transfers.approve.intro":

@@ -1,3 +1,4 @@
+import type { ShipmentTransfer, ShipmentTransferLine } from "@/lib/inventory-queries";
 import {
   type ReceiveDraft,
   buildCloseCommand,
@@ -8,8 +9,7 @@ import {
   inTransitLines,
   shortCloseReasonError,
   validateReceive,
-} from "@/inventory/transfers/transferReceiveLogic";
-import type { ShipmentTransfer, ShipmentTransferLine } from "@/lib/inventory-queries";
+} from "@/stock-core/transferReceiveLogic";
 import { describe, expect, test } from "vitest";
 
 const L1 = "0190f000-0000-7000-8000-00000000b001";

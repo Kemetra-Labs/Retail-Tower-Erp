@@ -18,13 +18,6 @@
 import { InlineError } from "@/components/InlineError";
 import { type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer, StockLocation } from "@/lib/inventory-queries";
-import type { TransferWrite } from "@/stock-core/useTransferWrites";
-import { useState } from "react";
-import { inventoryStatusKey, locationKindKey } from "../inventoryLogic";
-import { Machine, Quantity } from "../parts";
-import { type InventoryScope, useStockLocations } from "../useInventory";
-import { NoteField } from "./TransferNoteField";
-import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 import {
   DISPOSITIONS,
   type Disposition,
@@ -34,8 +27,16 @@ import {
   buildReceiveCommand,
   hasReceiveErrors,
   inTransitLines,
+  receiveOperatorInput,
   validateReceive,
-} from "./transferReceiveLogic";
+} from "@/stock-core/transferReceiveLogic";
+import type { TransferWrite } from "@/stock-core/useTransferWrites";
+import { useState } from "react";
+import { inventoryStatusKey, locationKindKey } from "../inventoryLogic";
+import { Machine, Quantity } from "../parts";
+import { type InventoryScope, useStockLocations } from "../useInventory";
+import { NoteField } from "./TransferNoteField";
+import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 
 type ReceiveWrite = TransferWrite<ReturnType<typeof buildReceiveCommand>>;
 
@@ -221,22 +222,8 @@ export function ReceiveForm({
       lines: draft.lines.map((l) => (l.lineId === lineId ? { ...l, ...patch } : l)),
     });
 
-  /**
-   * What the operator chose: the Idempotency-Key follows this, never the built command.
-   * Whether a location is sent depends on a live read of the destination's locations,
-   * so a changed read after an unanswered attempt must not mint a new key.
-   */
-  const operatorInput = {
-    note: live.note.trim(),
-    lines: live.lines
-      .filter((l) => l.quantity.trim() !== "")
-      .map((l) => ({
-        lineId: l.lineId,
-        quantity: l.quantity.trim(),
-        disposition: l.disposition,
-        locationId: l.locationId,
-      })),
-  };
+  /** What the operator chose: the Idempotency-Key follows this, never the built command. */
+  const operatorInput = receiveOperatorInput(live);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();

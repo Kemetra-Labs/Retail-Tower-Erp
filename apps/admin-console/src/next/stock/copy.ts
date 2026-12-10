@@ -150,7 +150,7 @@ const en: StockCopy = {
   tTransfers: "Transfers",
   backToTransfers: "Transfers",
   transferActionsClassic:
-    "Approve, dispatch, receive, close and cancel are on the current console for now.",
+    "Receipt history and ERP posting of transfers stay on the current console.",
   openClassicTransfers: "Open transfers on the current console",
   classic: "In the current console",
   linkLedger: "Stock ledger",
@@ -316,7 +316,7 @@ const ar: StockCopy = {
   tCounts: "الجرد",
   tTransfers: "التحويلات",
   backToTransfers: "التحويلات",
-  transferActionsClassic: "الاعتماد والإرسال والاستلام والإغلاق والإلغاء في الواجهة الحالية حاليًا.",
+  transferActionsClassic: "سجل الاستلامات وترحيل التحويلات إلى ERP يبقيان في الواجهة الحالية.",
   openClassicTransfers: "افتح التحويلات في الواجهة الحالية",
   classic: "في اللوحة الحالية",
   linkLedger: "دفتر المخزون",

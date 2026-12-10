@@ -182,7 +182,9 @@ export function PickerNotice({
   retryKey,
 }: Readonly<{ picker: ProductPickerState; retryKey: MessageKey }>): React.JSX.Element | null {
   const t = useT();
-  if (picker.isLoading) return <p className="d-muted">{t("common.loading")}</p>;
+  if (picker.isLoading) {
+    return <output className="d-muted">{t("common.loading")}</output>;
+  }
   if (picker.error) {
     return (
       <div className="d-today-readerr" role="alert">
@@ -194,6 +196,8 @@ export function PickerNotice({
       </div>
     );
   }
-  if (picker.products.length === 0) return <p className="d-muted">{t("counts.open.noProducts")}</p>;
+  if (picker.products.length === 0) {
+    return <output className="d-muted">{t("counts.open.noProducts")}</output>;
+  }
   return null;
 }
