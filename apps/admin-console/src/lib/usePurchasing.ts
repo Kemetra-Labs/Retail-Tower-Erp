@@ -10,7 +10,7 @@
  * replays instead of recording a second receipt, invoice or payment.
  */
 import { type MessageKey, useT } from "@/i18n";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { errorCodeOf, requestIdOf } from "./backend-envelope";
 import type { PurchasingPage } from "./purchasing-queries";
@@ -102,12 +102,36 @@ export interface WriteState<D> {
   submit: (body: object) => Promise<D | undefined>;
 }
 
+/**
+ * RT-1759 attempts held per query client by slot (`receipt:<store>`), outside the component: a store
+ * or section switch remounts the screen, and an unclear write must still resend its own key, never
+ * a new one. The server scopes keys by user and tenant, so a key left after sign-out is never
+ * replayed for someone else.
+ */
+const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
+
+function heldAttempt(qc: QueryClient, slot: string): KeyedAttempt {
+  let held = attemptsByClient.get(qc);
+  if (!held) {
+    held = new Map();
+    attemptsByClient.set(qc, held);
+  }
+  let attempt = held.get(slot);
+  if (!attempt) {
+    attempt = new KeyedAttempt();
+    held.set(slot, attempt);
+  }
+  return attempt;
+}
+
 export function usePurchasingWrite<D>(
   tenantId: string | null,
   send: (body: never, idempotencyKey: string) => Promise<WriteResult<D>>,
+  slot?: string,
 ): WriteState<D> {
   const queryClient = useQueryClient();
-  const attempt = useRef(new KeyedAttempt());
+  const own = useRef(new KeyedAttempt());
+  const attempt = { current: slot ? heldAttempt(queryClient, `${tenantId}:${slot}`) : own.current };
   const [pending, setPending] = useState(false);
   const [banner, setBanner] = useState<WriteState<D>["banner"]>();
 

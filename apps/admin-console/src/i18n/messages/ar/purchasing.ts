@@ -214,8 +214,9 @@ export const purchasing = {
     many: "{count} صنفًا",
     other: "{count} صنف",
   },
-  "purchasing.confirm.total": "الإجمالي كما أُدخل، بدون ضريبة القيمة المضافة: {total}",
-  "purchasing.confirm.totalNote": "يحسب الخادم إجمالي المستند ويسجّله، وتعرض القائمة رقمه.",
+  "purchasing.confirm.total": "الإجمالي بدون ضريبة القيمة المضافة: {total}",
+  "purchasing.confirm.totalNote":
+    "يُقرَّب كل بند إلى قرشين كما يسجّله الخادم، وتعرض القائمة الإجمالي المسجَّل.",
   "purchasing.confirm.receiptEffect":
     "تدخل البضاعة مخزون هذا المتجر بمجرد تسجيل الاستلام. لا يمكن تعديل الاستلام، ويُصحَّح الخطأ بإرجاع.",
   "purchasing.confirm.returnEffect":

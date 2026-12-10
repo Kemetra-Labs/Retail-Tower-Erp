@@ -3,9 +3,8 @@ import type { WriteState } from "@/lib/usePurchasing";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
-import { ConfirmDialog, Field, TextInput } from "../ui";
+import { ConfirmDialog, Field, Note, TextInput } from "../ui";
 import { useCountsCopy } from "./countsCopy";
-import { Note } from "./parts";
 
 /**
  * RT-1759 (W6a) what both Purchasing create sheets share: the form state kept across Back, the check
@@ -243,7 +242,7 @@ export function WriteBanner({
   if (!b) return null;
   return (
     <div data-testid="purchasing-outcome">
-      <Note tone="warn">
+      <Note kind={b.variant === "danger" ? "crit" : "warn"}>
         {t(b.messageKey)}
         {b.requestId ? ` (${b.requestId})` : null}
       </Note>

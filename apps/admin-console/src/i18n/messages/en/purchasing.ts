@@ -210,9 +210,9 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.confirm.store": "Store: {store}",
   "purchasing.confirm.supplier": "Supplier: {supplier}",
   "purchasing.confirm.lines": { one: "1 item", other: "{count} items" },
-  "purchasing.confirm.total": "Total as entered, excluding VAT: {total}",
+  "purchasing.confirm.total": "Total, excluding VAT: {total}",
   "purchasing.confirm.totalNote":
-    "The server works out and records the document's total; the list shows its figure.",
+    "Each line is rounded to 2 decimals, as the server records it; the list shows the recorded total.",
   "purchasing.confirm.receiptEffect":
     "The goods enter this store's stock as soon as the receipt is recorded. A receipt cannot be edited: a mistake is corrected with a return.",
   "purchasing.confirm.returnEffect":

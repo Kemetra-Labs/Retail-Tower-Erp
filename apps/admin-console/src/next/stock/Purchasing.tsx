@@ -51,8 +51,8 @@ import "./purchasing.css";
  * RT-1759 (W6a) Stock > Purchasing in VNext: a store's goods receipts and returns to suppliers,
  * newest first, paged by the server's token (Load more keeps the rows when a later page fails), and
  * the two creates in the side sheet. The store comes from the caller's own stores (`?store=`, else
- * the shell's active store). Totals and costs are the server's. Each section holds its write, keyed
- * per store, so a resend after an unclear answer (also after Back) replays the same key.
+ * the shell's active store). Totals and costs are the server's. Each write's key is held per store outside
+ * the screen, so a resend after an unclear answer (after Back or a store switch) replays the same key.
  */
 
 const LIST_H = "d-purchase-list-h";
@@ -284,10 +284,12 @@ function Receipts({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
   const t = useT();
   const list = useReceipts(tenantId, storeId);
   const suppliers = useSuppliers(tenantId);
-  // Held by the section (keyed per store), not the sheet: a draft restored after Back retries with
-  // the same key.
-  const write = usePurchasingWrite<GoodsReceipt>(tenantId, (body, key) =>
-    createGoodsReceipt(storeId, body, key),
+  // Held per store outside the screen, not by the sheet: a draft restored after Back, or after a
+  // store or section switch, retries with the same key.
+  const write = usePurchasingWrite<GoodsReceipt>(
+    tenantId,
+    (body, key) => createGoodsReceipt(storeId, body, key),
+    `receipt:${storeId}`,
   );
   return (
     <DocSection
@@ -339,8 +341,10 @@ function Returns({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
     (pageToken) => listSupplierReturns(storeId, { pageToken }),
   );
   const receipts = useReceipts(tenantId, storeId);
-  const write = usePurchasingWrite<SupplierReturn>(tenantId, (body, key) =>
-    createSupplierReturn(storeId, body, key),
+  const write = usePurchasingWrite<SupplierReturn>(
+    tenantId,
+    (body, key) => createSupplierReturn(storeId, body, key),
+    `return:${storeId}`,
   );
   return (
     <DocSection

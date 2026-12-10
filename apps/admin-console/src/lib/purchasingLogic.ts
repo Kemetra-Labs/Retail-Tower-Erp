@@ -384,22 +384,21 @@ const scaled = (raw: string, scale: number): bigint => {
 };
 
 /**
- * RT-1759 the sum of quantity × unit cost exactly as typed (BigInt, never a float), for a create
- * confirm to show what the operator entered. It is not the document's total: the server computes
- * and records that, and the lists show the server's figure. Null while a line is not valid yet.
+ * RT-1759 the document total the server will record for these lines: each line's quantity × unit
+ * cost rounded half up to 2 decimals, then summed (Backend-Core purchasing.money lineCostOf), on
+ * BigInts, never a float. Null while a line is not valid yet.
  */
 export function enteredTotal(
   lines: readonly { quantity: string; unitCost: string }[],
 ): string | null {
-  const SCALE = 10; // a quantity's 4 decimals × a cost's 6
+  const DIVISOR = 10n ** 8n; // scale 10 (quantity 4 + cost 6) down to the currency's 2
   let total = 0n;
   for (const l of lines) {
     if (checkQuantity(l.quantity) || checkAmount(l.unitCost, false)) return null;
-    total += scaled(l.quantity, 4) * scaled(l.unitCost, 6);
+    total += (scaled(l.quantity, 4) * scaled(l.unitCost, 6) + DIVISOR / 2n) / DIVISOR;
   }
-  const s = total.toString().padStart(SCALE + 1, "0");
-  const frac = s.slice(-SCALE).replace(/0+$/, "").padEnd(2, "0");
-  return `${s.slice(0, -SCALE)}.${frac}`;
+  const s = total.toString().padStart(3, "0");
+  return `${s.slice(0, -2)}.${s.slice(-2)}`;
 }
 
 function checkAllocations(

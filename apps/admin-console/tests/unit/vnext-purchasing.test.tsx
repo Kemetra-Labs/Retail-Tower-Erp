@@ -372,6 +372,43 @@ describe("Receive goods", () => {
     const [first, second] = api.createGoodsReceipt.mock.calls;
     expect(second[2]).toBe(first[2]);
   });
+
+  test("a 503 keeps the key across a store switch and back", async () => {
+    api.createGoodsReceipt.mockResolvedValueOnce({ status: 503, data: undefined });
+    api.createGoodsReceipt.mockResolvedValue(ok(receipt(), 201));
+    const router = mount(RECEIPTS);
+    const send = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Receive goods" }));
+      const sheet = await screen.findByRole("dialog");
+      await fillReceipt(sheet);
+      fireEvent.click(
+        within(sheet).getByRole("button", { name: /Confirm the receipt|Send again/ }),
+      );
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Record the receipt",
+        }),
+      );
+    };
+    await send();
+    expect(await screen.findByText(/No clear answer came back/)).toBeTruthy();
+    await act(() => router.navigate(`${RECEIPTS}?store=${STORE_B}`));
+    await act(() => router.navigate(`${RECEIPTS}?store=${STORE_A}`));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await send();
+    expect(await screen.findByText("Goods receipt recorded.")).toBeTruthy();
+    const [first, second] = api.createGoodsReceipt.mock.calls;
+    expect(second[0]).toBe(STORE_A);
+    expect(second[2]).toBe(first[2]);
+  });
+
+  test("a blocked send moves focus to the first field in error, outside the form too", async () => {
+    const sheet = await openReceiveSheet();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByLabelText(/^Supplier/)),
+    );
+  });
 });
 
 describe("Return to a supplier", () => {

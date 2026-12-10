@@ -109,7 +109,7 @@ export function LinesToggle({
       size="sm"
       variant="text"
       aria-expanded={open}
-      aria-controls={id}
+      aria-controls={open ? id : undefined}
       aria-label={label}
       onClick={onToggle}
     >
