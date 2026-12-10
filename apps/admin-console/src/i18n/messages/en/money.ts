@@ -57,4 +57,9 @@ export const money: MessagesOf<typeof ar> = {
   "payers.form.categoryRequired": "Select a payer category.",
   "payers.form.displayNameRequired": "Display name is required.",
   "payers.form.displayNameTooLong": "Display name must be at most {max} characters.",
+  // --- VNext Sales > Payers (RT-1762, W8) ---
+  "payers.next.created": "The payer was created.",
+  "payers.next.retry": "Send the same request again",
+  "payers.filter.category": "Category",
+  "payers.filter.categoryAny": "Any category",
 };

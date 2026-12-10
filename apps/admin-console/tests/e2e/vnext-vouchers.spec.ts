@@ -1,6 +1,7 @@
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi, store } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
+import { sideways, smallTargets } from "./vnext-write-checks";
 
 /**
  * RT-1761 (W7): Sales > Vouchers in the real built shell (owner preview), against a stateful mocked
@@ -107,30 +108,6 @@ async function mockVouchers(page: Page): Promise<Call[]> {
     return r.fulfill(json({ voucher: done, already_cancelled: false }));
   });
   return calls;
-}
-
-/** Elements under 44px at the current width, in main and in the side sheet and dialogs. */
-async function smallTargets(page: Page) {
-  return page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        "main a, main button, main select, main input, [data-ui=vnext] .d-prod-drawer button, [data-ui=vnext] .d-prod-drawer select, [data-ui=vnext] .d-prod-drawer input, [data-ui=vnext] .d-dialog button",
-      ),
-    ]
-      .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
-      .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
-      .map((el) => {
-        const box = el.getBoundingClientRect();
-        return { t: el.textContent?.trim(), h: box.height, w: box.width };
-      })
-      .filter((x) => x.h > 0 && (x.h < 44 || x.w < 44)),
-  );
-}
-
-async function sideways(page: Page) {
-  return page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
 }
 
 /** Issue one batch from the sheet, leaving the codes on screen. */

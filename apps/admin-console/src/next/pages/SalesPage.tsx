@@ -12,10 +12,12 @@ import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
 import { AskSlot } from "../sales/AskSlot";
 import { ByDay } from "../sales/ByDay";
 import { ByStore } from "../sales/ByStore";
+import { Payers } from "../sales/Payers";
 import { Receipts } from "../sales/Receipts";
 import { VoucherView } from "../sales/VoucherView";
 import { Vouchers } from "../sales/Vouchers";
 import { type SalesCopy, useSalesCopy } from "../sales/copy";
+import { canSeePayers } from "../sales/payersLogic";
 import { isFetchingSales, useReadFreshness } from "../sales/useFreshness";
 import { canSeeVouchers } from "../sales/vouchersLogic";
 import { ClassicLinks, StaleBanners, useRefreshState } from "../workspace";
@@ -28,9 +30,10 @@ import "../sales/sales.css";
  * (the one `<h1>`) lives here. The tab in the URL always wins; with none, Receipts opens when one
  * store is in scope and By day otherwise (D7). Reads happen on view load, filter apply, Load more,
  * opening a record and Refresh: never on a timer. RT-1761 (W7) adds Vouchers (list, record page,
- * cancel and issue), for the roles classic `/vouchers` serves; the classic link then goes.
+ * cancel and issue) and RT-1762 (W8) Payers (list and create), each for the roles its classic screen
+ * serves; that classic link then goes.
  */
-const VIEWS = ["day", "stores", "receipts", "vouchers"] as const;
+const VIEWS = ["day", "stores", "receipts", "vouchers", "payers"] as const;
 type View = (typeof VIEWS)[number];
 
 function Tabs({
@@ -68,30 +71,42 @@ function viewOf(urlView: string | undefined, single: boolean): View {
   return single ? "receipts" : "day";
 }
 
-/** Vouchers, its record page, or why the caller cannot open it. */
-function VouchersView({
+type WriteView = "vouchers" | "payers";
+
+/** The Sales write views (RT-1761, RT-1762): a view, its record page, or why it cannot open. */
+function WriteBody({
   c,
+  view,
   scope,
   item,
   locale,
   allowed,
 }: Readonly<{
   c: SalesCopy;
+  view: WriteView;
   scope: ReturnType<typeof useSaleScope>;
   item: string | undefined;
   locale: ReturnType<typeof useLocale>;
   allowed: boolean;
 }>): React.JSX.Element {
   const t = useT();
+  const empty = (title: string, body?: string) => (
+    <section className="d-panel">
+      <div className="d-empty">
+        <h3>{title}</h3>
+        {body ? <p>{body}</p> : null}
+      </div>
+    </section>
+  );
   if (!allowed) {
-    return (
-      <section className="d-panel">
-        <div className="d-empty">
-          <h3>{c.noAccessTitle}</h3>
-          <p>{t("vouchers.errors.forbidden")}</p>
-        </div>
-      </section>
+    return empty(
+      c.noAccessTitle,
+      t(view === "vouchers" ? "vouchers.errors.forbidden" : "payers.list.forbidden"),
     );
+  }
+  if (view === "payers") {
+    // Payers have no record page: a deeper link is a stale one.
+    return item ? empty(c.notFoundTitle) : <Payers scope={scope} />;
   }
   return item ? (
     <VoucherView scope={scope} voucherId={item} locale={locale} />
@@ -122,7 +137,10 @@ export default function SalesPage(): React.JSX.Element {
   const read = canReadSales(scope.role);
   const sys = canSeeSystemDetail(scope.role);
   const single = adapter.scope.storeId !== null;
-  const vouchers = canSeeVouchers(scope.role, adapter.allowedPaths);
+  const access: Readonly<Record<WriteView, boolean>> = {
+    vouchers: canSeeVouchers(scope.role, adapter.allowedPaths),
+    payers: canSeePayers(scope.role, adapter.allowedPaths),
+  };
   const view = viewOf(urlView, single);
   // By store ranks every store of the caller's scope whatever the active store (the API takes no store
   // filter), so its header never names the active store.
@@ -132,6 +150,7 @@ export default function SalesPage(): React.JSX.Element {
     stores: c.tStores,
     receipts: c.tReceipts,
     vouchers: c.tVouchers,
+    payers: c.tPayers,
   }[view];
 
   useEffect(() => {
@@ -153,9 +172,15 @@ export default function SalesPage(): React.JSX.Element {
     ["/payer-accounts", c.linkPayers],
   ]
     // A workspace view that replaces a classic screen drops its link.
-    .filter(([to]) => !(to === "/vouchers" && vouchers))
+    .filter(([to]) => !(to === "/vouchers" && access.vouchers))
+    .filter(([to]) => !(to === "/payer-accounts" && access.payers))
     .filter(([to]) => adapter.allowedPaths.has(to));
-  const extra: Array<readonly [View, string]> = vouchers ? [["vouchers", c.tVouchers]] : [];
+  const extra: ReadonlyArray<readonly [View, string]> = (
+    [
+      ["vouchers", c.tVouchers],
+      ["payers", c.tPayers],
+    ] as const
+  ).filter(([id]) => access[id]);
   const askOn = view === "day" || view === "stores";
   const storeName = adapter.scope.storeName;
 
@@ -187,8 +212,15 @@ export default function SalesPage(): React.JSX.Element {
                 clock={clock}
               />
             ) : null}
-            {view === "vouchers" ? (
-              <VouchersView c={c} scope={scope} item={item} locale={locale} allowed={vouchers} />
+            {view === "vouchers" || view === "payers" ? (
+              <WriteBody
+                c={c}
+                view={view}
+                scope={scope}
+                item={item}
+                locale={locale}
+                allowed={access[view]}
+              />
             ) : null}
             {view === "receipts" ? (
               <Receipts

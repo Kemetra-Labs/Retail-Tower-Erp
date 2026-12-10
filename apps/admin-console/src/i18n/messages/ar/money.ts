@@ -64,4 +64,9 @@ export const money = {
   "payers.form.categoryRequired": "اختر فئة جهة الدفع.",
   "payers.form.displayNameRequired": "الاسم المعروض مطلوب.",
   "payers.form.displayNameTooLong": "يجب ألا يتجاوز الاسم المعروض {max} حرف.",
+  // --- VNext Sales > Payers (RT-1762, W8) ---
+  "payers.next.created": "تمت إضافة جهة الدفع.",
+  "payers.next.retry": "إعادة إرسال الطلب نفسه",
+  "payers.filter.category": "الفئة",
+  "payers.filter.categoryAny": "كل الفئات",
 } satisfies Messages;
