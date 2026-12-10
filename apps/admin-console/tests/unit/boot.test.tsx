@@ -11,7 +11,10 @@ import { readSource } from "./source-scan";
  * render waits for both; either failure shows BootFailed (RT-962).
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function deferred<T>(): {
   promise: Promise<T>;
@@ -85,7 +88,6 @@ describe("parallel boot (RT-1774)", () => {
     catalog.reject(failure);
     await done;
     expect(logged).toHaveBeenCalledWith("[boot] first render failed", failure);
-    logged.mockRestore();
     app.resolve(TestApp);
     await Promise.resolve();
     expect(deps.render).toHaveBeenCalledTimes(1);
@@ -104,7 +106,37 @@ describe("parallel boot (RT-1774)", () => {
     catalog.resolve();
     await done;
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    vi.restoreAllMocks();
+  });
+
+  test("a render that throws ends at BootFailed, not an unhandled rejection", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { deps, catalog, app } = harness("en");
+    deps.render.mockImplementationOnce(() => {
+      throw new Error("render broke");
+    });
+    const done = boot(deps);
+    catalog.resolve();
+    app.resolve(TestApp);
+    await expect(done).resolves.toBeUndefined();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  test("a prefetch that cannot be scheduled leaves the Console up", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { deps, catalog, app } = harness("ar");
+    deps.prefetchWhenIdle.mockImplementationOnce(() => {
+      throw new Error("no scheduler");
+    });
+    const done = boot(deps);
+    catalog.resolve();
+    app.resolve(TestApp);
+    await expect(done).resolves.toBeUndefined();
+    expect(screen.getByRole("heading", { name: "Console up" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "إعادة المحاولة" })).toBeNull();
+    expect(logged).toHaveBeenCalledWith(
+      "[boot] other-locale prefetch not scheduled",
+      expect.any(Error),
+    );
   });
 
   test("main.tsx imports the App with import(), not statically", () => {

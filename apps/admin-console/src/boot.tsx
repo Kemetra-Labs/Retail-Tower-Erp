@@ -36,8 +36,13 @@ function otherLocale(locale: Locale): Locale {
 /** Start both fetches in this tick; render once both are in. Resolves when the boot settles. */
 export function boot(deps: BootDeps): Promise<void> {
   const { painted } = deps;
-  return Promise.all([deps.loadCatalog(painted), deps.loadApp()]).then(
-    ([, App]) => {
+  const failed = (error: unknown): void => {
+    // An App chunk that fails to evaluate is a code defect, not only a network one: keep a trace.
+    console.error("[boot] first render failed", error);
+    deps.render(<BootFailed locale={painted} onRetry={deps.reload} />);
+  };
+  return Promise.all([deps.loadCatalog(painted), deps.loadApp()])
+    .then(([, App]) => {
       deps.render(
         <StrictMode>
           <AppErrorBoundary>
@@ -45,12 +50,12 @@ export function boot(deps: BootDeps): Promise<void> {
           </AppErrorBoundary>
         </StrictMode>,
       );
-      deps.prefetchWhenIdle(otherLocale(painted));
-    },
-    (error: unknown) => {
-      // An App chunk that fails to evaluate is a code defect, not only a network one: keep a trace.
-      console.error("[boot] first render failed", error);
-      deps.render(<BootFailed locale={painted} onRetry={deps.reload} />);
-    },
-  );
+      // The Console is up: a prefetch that cannot even be scheduled must not replace it.
+      try {
+        deps.prefetchWhenIdle(otherLocale(painted));
+      } catch (error: unknown) {
+        console.error("[boot] other-locale prefetch not scheduled", error);
+      }
+    })
+    .catch(failed);
 }
