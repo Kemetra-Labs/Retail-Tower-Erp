@@ -21,6 +21,7 @@ export function classicSessionPath(storeId: string, sessionId: string): string {
 /** `?panel=` values: open a session (a store's page), cancel one (a session's page). */
 export const OPEN_PANEL = "count-new";
 export const CANCEL_PANEL = "count-cancel";
+export const RECOUNT_PANEL = "count-recount";
 
 /** The products chosen for a new session, in the order they were chosen. */
 export type Chosen = readonly CatalogProduct[];

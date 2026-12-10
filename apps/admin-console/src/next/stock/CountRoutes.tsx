@@ -75,5 +75,8 @@ export function CountRoutes({
       />
     );
   }
-  return <CountStore s={s} c={c} storeId={storeId} storeName={storeName} locale={locale} />;
+  // Keyed by store: the open-count attempt and the sheet draft belong to one store.
+  return (
+    <CountStore key={storeId} s={s} c={c} storeId={storeId} storeName={storeName} locale={locale} />
+  );
 }
