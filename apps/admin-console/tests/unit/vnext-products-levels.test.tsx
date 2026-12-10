@@ -496,3 +496,95 @@ describe("more answers", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+describe("round 2", () => {
+  test("stale on a store whose level was removed meanwhile: the sheet stays with what was typed", async () => {
+    setStore.mockResolvedValueOnce(failure(409, "stale_write"));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Change the level for Maadi" }));
+    const d = await sheet(/Stock level for Maadi/);
+    levelsRead.mockResolvedValue(levels(tenantLevel("10", "2")));
+    fireEvent.change(box(d, /Reorder level/), { target: { value: "8" } });
+    save(d);
+    const open = await sheet(/Stock level for Maadi/);
+    expect(await within(open).findByText(/Someone else changed this level/)).toBeTruthy();
+    expect(box(open, /Reorder level/).value).toBe("8");
+    expect(where()).toContain("panel=level-store");
+    setStore.mockResolvedValueOnce(
+      levels(tenantLevel("10", "2"), [{ storeId: OTHER, ...tenantLevel("8", null, T1) }]),
+    );
+    save(open);
+    await waitFor(() => expect(setStore).toHaveBeenCalledTimes(2));
+    expect(setStore.mock.calls[1]?.[2]).toEqual({
+      expectedUpdatedAt: null,
+      reorderLevel: "8",
+      criticalLevel: null,
+    });
+  });
+  test("two quick confirms send one remove", async () => {
+    let answer: (v: unknown) => void = () => {};
+    retireTenant.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    mount();
+    const d = await openTenant();
+    fireEvent.click(within(d).getByRole("button", { name: "Remove level" }));
+    const yes = within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Yes, remove the level",
+    });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    answer(levels(null));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(retireTenant).toHaveBeenCalledTimes(1);
+  });
+  test("a remove that throws: says so, focus back on Remove", async () => {
+    retireTenant.mockRejectedValue(new Error("offline"));
+    mount();
+    const d = await openTenant();
+    fireEvent.click(within(d).getByRole("button", { name: "Remove level" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Yes, remove the level",
+      }),
+    );
+    expect(await within(d).findByText(/nothing was saved/)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Remove level"));
+  });
+});
+
+describe("review round 3", () => {
+  const back = () => fireEvent.click(screen.getByTestId("history-back"));
+  test("remove answered stale keeps what was typed; untouched fields take the fresh value", async () => {
+    retireTenant.mockResolvedValue(failure(409, "stale_write"));
+    mount();
+    const d = await openTenant();
+    levelsRead.mockResolvedValue(levels(tenantLevel("30", "9", T1)));
+    fireEvent.change(box(d, /Reorder level/), { target: { value: "12" } });
+    fireEvent.click(within(d).getByRole("button", { name: "Remove level" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Yes, remove the level",
+      }),
+    );
+    expect(await within(d).findByText(/Review them before removing it/)).toBeTruthy();
+    await waitFor(() => expect(box(d, /Critical level/).value).toBe("9"));
+    expect(box(d, /Reorder level/).value).toBe("12");
+  });
+  test("a form locked as retired stays locked when Back brings it back", async () => {
+    setTenant.mockResolvedValue(failure(409, "product_retired"));
+    mount();
+    const d = await openTenant();
+    await waitFor(() => expect(where()).toContain("panel=level-tenant"));
+    fireEvent.change(box(d, /Reorder level/), { target: { value: "12" } });
+    save(d);
+    await within(d).findByText(/retired, so its stock levels/);
+    back();
+    await screen.findByRole("alertdialog");
+    const again = screen.getByRole("dialog", { name: /Tenant stock level/ });
+    expect(box(again, /Reorder level/).value).toBe("12");
+    expect(box(again, /Reorder level/).disabled).toBe(true);
+  });
+});

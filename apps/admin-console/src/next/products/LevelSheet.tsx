@@ -31,6 +31,7 @@ import { type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { Button, ConfirmDialog, Field, TextInput } from "../ui";
+import { levelPanelOf } from "./StockLevels";
 import type { ProductsCopy } from "./copy";
 
 /**
@@ -57,6 +58,8 @@ interface LevelDraft {
   values: LevelFormValues;
   base: LevelFormValues;
   seen: Level;
+  /** Kept with the draft so a form brought back by Back stays locked. */
+  locked?: boolean;
 }
 
 export type LevelOutcome = "saved" | "removed" | "gone";
@@ -176,7 +179,8 @@ function useLevelWrites(p: Readonly<Props>, form: ReturnType<typeof useDraftForm
   const productId = p.levels.productId;
   const setLevel = useSetStockLevel(p.tenantId, p.activeStoreId, productId);
   const retire = useRetireStockLevel(p.tenantId, p.activeStoreId, productId);
-  const slot = `${p.tenantId}:${productId}:${p.panel}`;
+  // The level as the server spells it, so a link in another case retries the same intent.
+  const slot = `${p.tenantId}:${productId}:${levelPanelOf(p.target)}`;
   return {
     busy: setLevel.isPending || retire.isPending,
     set: async (draft: LevelDraft) => {
@@ -199,6 +203,63 @@ function useLevelWrites(p: Readonly<Props>, form: ReturnType<typeof useDraftForm
   };
 }
 
+/** Remove, under the form: what it does, then the confirm (the sheet asks first). */
+function RemoveSection({
+  formId,
+  isTenant,
+  store,
+  busy,
+  onStart,
+}: Readonly<{
+  formId: string;
+  isTenant: boolean;
+  store: React.ReactNode;
+  busy: boolean;
+  onStart: () => void;
+}>) {
+  const t = useT();
+  return (
+    <section className="d-prod-levelremove" aria-labelledby={`${formId}-rm`}>
+      <h3 id={`${formId}-rm`}>{t("catalog.stockLevels.retire.title")}</h3>
+      <p className="d-muted">
+        {isTenant
+          ? t("catalog.stockLevels.retire.tenantSub")
+          : t.rich("catalog.stockLevels.retire.storeSub", { store })}
+      </p>
+      {/* Not disabled while a write runs (focus comes back here after a remove): it does nothing. */}
+      <Button
+        id={`${formId}-rmb`}
+        aria-disabled={busy || undefined}
+        size="sm"
+        variant="danger"
+        onClick={() => {
+          if (!busy) onStart();
+        }}
+      >
+        {t("catalog.stockLevels.retire.start")}
+      </Button>
+    </section>
+  );
+}
+
+/**
+ * After a remove that did not close the sheet, focus goes back to Remove; when Remove is gone, to
+ * the first field; when the form is locked too (the product turned out retired), to the close button.
+ */
+function useRefocusAfterRemove(formId: string): () => void {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (tick === 0) return;
+    const form = document.getElementById(formId);
+    const field = form?.querySelector<HTMLElement>("input:enabled");
+    const close = form
+      ?.closest('[role="dialog"]')
+      ?.querySelector<HTMLElement>("[data-drawer-close]");
+    (document.getElementById(`${formId}-rmb`) ?? field ?? close)?.focus();
+  }, [tick, formId]);
+  return () => setTick((n) => n + 1);
+}
+
 export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
   const { c, target } = p;
   const t = useT();
@@ -212,23 +273,25 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
   const focusInvalid = useFocusFirstInvalid(formId);
   const [errors, setErrors] = useState<LevelFormErrors>({});
   // The item turned out to be retired: its levels are read-only from now on.
-  const [locked, setLocked] = useState(false);
+  // The product turned out retired: read-only from now on, also when Back brings the draft back.
+  const [locked, setLocked] = useState(() => form.restored?.locked === true);
+  // A write and what follows its answer (a stale re-read) hold the sheet: nothing closes meanwhile.
+  const [working, setWorking] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  // After a remove that did not close the sheet: focus goes back to Remove, or the first field.
-  const [refocus, setRefocus] = useState(0);
+  const refocus = useRefocusAfterRemove(formId);
   // Two quick confirms send one remove: the pending flag reaches the render a tick late.
   const removing = useRef(false);
   const [notice, setNotice] = useState<Notice | undefined>();
   const [reloadFailed, setReloadFailed] = useState(false);
   const { values, base, seen } = draft;
   const dirty = values.reorder !== base.reorder || values.critical !== base.critical;
-  form.sync(draft, dirty);
-  const busy = writes.busy;
-  useEffect(() => {
-    if (refocus === 0) return;
-    const field = document.getElementById(formId)?.querySelector<HTMLElement>("input:enabled");
-    (document.getElementById(`${formId}-rmb`) ?? field)?.focus();
-  }, [refocus, formId]);
+  form.sync({ ...draft, locked }, dirty);
+  const busy = writes.busy || working;
+  const run = async (write: () => Promise<boolean>, thrown: () => void): Promise<void> => {
+    setWorking(true);
+    await writes.track(write, thrown);
+    setWorking(false);
+  };
   const store = <bdi>{p.storeName}</bdi>;
   const isTenant = target.kind === "tenant";
 
@@ -246,9 +309,8 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
     setReloadFailed(!levels);
     if (!levels) return;
     const next = fresh(levelOf(levels, target));
-    setDraft((d) =>
-      op === "retire" ? next : { ...next, values: mergeLevelReload(d.base, d.values, next.base) },
-    );
+    // What was typed is kept for a remove too; the untouched fields take the fresh values.
+    setDraft((d) => ({ ...next, values: mergeLevelReload(d.base, d.values, next.base) }));
     setErrors({});
   }
 
@@ -285,7 +347,7 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
       setNotice({ kind: "info", messageKey: "catalog.edit.noChanges" });
       return;
     }
-    await writes.track(
+    await run(
       async () => {
         const res = await writes.set(draft);
         if (res.ok) return finish("saved");
@@ -298,7 +360,7 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
 
   function confirmClosed(): void {
     setConfirming(false);
-    setRefocus((n) => n + 1);
+    refocus();
   }
 
   async function confirmRetire(): Promise<void> {
@@ -306,7 +368,7 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
     removing.current = true;
     setNotice(undefined);
     setReloadFailed(false);
-    await writes.track(
+    await run(
       async () => {
         const res = await writes.retire(seen);
         if (res.ok) return finish("removed");
@@ -380,26 +442,16 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
           />
         </form>
         {seen !== null && !locked ? (
-          <section className="d-prod-levelremove" aria-labelledby={`${formId}-rm`}>
-            <h3 id={`${formId}-rm`}>{t("catalog.stockLevels.retire.title")}</h3>
-            <p className="d-muted">
-              {isTenant
-                ? t("catalog.stockLevels.retire.tenantSub")
-                : t.rich("catalog.stockLevels.retire.storeSub", { store })}
-            </p>
-            <Button
-              id={`${formId}-rmb`}
-              size="sm"
-              variant="danger"
-              onClick={() => {
-                if (busy) return;
-                setNotice(undefined);
-                setConfirming(true);
-              }}
-            >
-              {t("catalog.stockLevels.retire.start")}
-            </Button>
-          </section>
+          <RemoveSection
+            formId={formId}
+            isTenant={isTenant}
+            store={store}
+            busy={busy}
+            onStart={() => {
+              setNotice(undefined);
+              setConfirming(true);
+            }}
+          />
         ) : null}
       </FormSheet>
       {confirming ? (

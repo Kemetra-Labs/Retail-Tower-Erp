@@ -4,6 +4,7 @@ import {
   storeDeviations,
 } from "@/catalog-core/catalogDetailLogic";
 import { canWriteCatalog } from "@/catalog-core/productFormLogic";
+import type { LevelTarget } from "@/catalog-core/stockLevelLogic";
 import { canWriteOverrides } from "@/catalog-core/storeOverrideLogic";
 import type { CatalogScope } from "@/catalog-core/useCatalog";
 import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
@@ -554,7 +555,13 @@ function LevelSlot({
   // A sheet already open (its draft) stays when the product turns out retired; it says so and locks.
   const allowed = value !== null && (levels.mayOpen(value) || draft.current?.panel === value);
   const named = allowed ? levelTargetOf(value) : null;
-  const target = named && read ? levels.resolve(named, read) : null;
+  const resolved = named && read ? levels.resolve(named, read) : null;
+  // The store is checked once, before the sheet first shows: a re-read that no longer lists it
+  // (someone removed that level meanwhile) must not close an open sheet with what was typed.
+  const shown = useRef<{ value: string; target: LevelTarget } | null>(null);
+  if (resolved && value) shown.current = { value, target: resolved };
+  const kept = shown.current?.value === value ? shown.current.target : null;
+  const target = resolved ?? kept;
   // A link to a store the read does not list (and not the active store) offers nothing: it closes.
   const unknown = named !== null && read !== undefined && target === null;
   useEffect(() => {

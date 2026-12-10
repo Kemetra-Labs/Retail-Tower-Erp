@@ -46,8 +46,11 @@ export function levelTargetOf(value: string | null): LevelTarget | null {
   return storeId === "" ? null : { kind: "store", storeId };
 }
 
+/** A row's opener id; a store id in any spelling finds its row (ids are compared lower-case). */
 const openerOf = (target: LevelTarget): string =>
-  target.kind === "tenant" ? "d-level-open-tenant" : `d-level-open-s-${target.storeId}`;
+  target.kind === "tenant"
+    ? "d-level-open-tenant"
+    : `d-level-open-s-${target.storeId.toLowerCase()}`;
 
 /**
  * The page's focus map with the level panels added: a level panel's opener is its own row's

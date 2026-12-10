@@ -150,6 +150,8 @@ function resultOf(op: LevelWriteOp, productId: string, res: WriteResponse): Leve
 
 function settle(qc: QueryClient, key: readonly unknown[], result: LevelWriteResult): void {
   if (result.ok) {
+    // A read already in flight must not land after the answer and put back the old levels.
+    void qc.cancelQueries({ queryKey: key });
     qc.setQueryData(key, result.levels);
     if (result.replayed) void qc.invalidateQueries({ queryKey: key });
   }
