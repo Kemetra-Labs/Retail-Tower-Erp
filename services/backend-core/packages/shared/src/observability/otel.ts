@@ -41,6 +41,7 @@ import { createForceSampleSampler } from "./forced-sampling";
 import {
   RedactingSpanExporter,
   createMetricsScrapeFilter,
+  isHealthProbeRequest,
   isSentryIngestRequest,
   type MetricsScrapeTarget,
 } from "./span-redaction";
@@ -121,7 +122,9 @@ function createHttpInstrumentation(metricsTarget: MetricsScrapeTarget | null): H
   const isMetricsScrape = metricsTarget ? createMetricsScrapeFilter(metricsTarget) : null;
   return new HttpInstrumentation({
     ignoreOutgoingRequestHook: isSentryIngestRequest,
-    ignoreIncomingRequestHook: (request) => isMetricsScrape?.(request) ?? false,
+    // RT-1765: health probes are not traced; metrics scrapes on the metrics port are not traced.
+    ignoreIncomingRequestHook: (request) =>
+      isHealthProbeRequest(request) || (isMetricsScrape?.(request) ?? false),
   });
 }
 

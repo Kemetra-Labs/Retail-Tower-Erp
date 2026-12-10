@@ -169,6 +169,15 @@ describe("createOtelSdk", () => {
     expect(exporterConfig).toMatchObject({ port: 9091, endpoint: "/metrics" });
   });
 
+  it("does not trace health probes but still traces other routes (RT-1765)", () => {
+    MockHttpInstrumentation.mockClear();
+    createOtelSdk({ serviceName: "backend-api" });
+    const { ignoreIncomingRequestHook } = httpConfig();
+    expect(ignoreIncomingRequestHook(incoming("/api/v1/health/live", 3000))).toBe(true);
+    expect(ignoreIncomingRequestHook(incoming("/api/v1/health/ready", 3000))).toBe(true);
+    expect(ignoreIncomingRequestHook(incoming("/api/v1/sales", 3000))).toBe(false);
+  });
+
   it("traces /metrics normally when the metrics listener is disabled", () => {
     MockHttpInstrumentation.mockClear();
     createOtelSdk({ serviceName: "svc" });

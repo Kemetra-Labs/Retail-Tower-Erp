@@ -91,14 +91,13 @@
     "key": "p2-api-p95-latency",
     "name": "backend-api p95 latency high (lab)",
     "type": "query alert",
-    "query": "percentile(last_30m):p95:trace.http.server.request{env:staging,service:backend-api} > 1",
-    "message": "{{#is_warning}}backend-api p95 request latency is {{value}}s over 30 minutes (warning at 0.5s).{{/is_warning}}\n{{#is_alert}}backend-api p95 request latency is {{value}}s over 30 minutes (alert at 1s).{{/is_alert}}\n{{#is_no_data}}No backend-api request spans for 60 minutes. No telemetry is not healthy.{{/is_no_data}}\n{{#is_recovery}}backend-api p95 latency is back under 0.5s.{{/is_recovery}}\n\nComputed from 10%-sampled http.server.request spans, so at lab traffic p95 is close to the slowest sampled request.\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RT-637).\n__ALERT_RECIPIENTS__",
+    "query": "percentile(last_30m):p95:trace.http.server.request{env:staging,service:backend-api} > 0.3",
+    "message": "{{#is_warning}}backend-api p95 request latency is {{value}}s over 30 minutes (warning at 0.15s).{{/is_warning}}\n{{#is_alert}}backend-api p95 request latency is {{value}}s over 30 minutes (alert at 0.3s).{{/is_alert}}\n{{#is_recovery}}backend-api p95 latency is back under 0.15s.{{/is_recovery}}\n\nComputed from 10%-sampled http.server.request spans, so at lab traffic p95 is close to the slowest sampled request. Health probes are not traced (RT-1765), so an idle lab sends no request spans: this monitor does not alert on no data; API liveness is p1-api-no-data and the Synthetics readiness check. Thresholds anchored to measured non-health span latency (lab, 2026-12-10: 7-day p95 25 ms, p99 46 ms; daily p95 21-41 ms over 30 days; worst 30-min window seen about 84 ms).\nRunbook: services/backend-core/deploy/datadog/README.md in Kemetra-Labs/Retail-Tower-Erp (RT-637).\n__ALERT_RECIPIENTS__",
     "tags": ["env:staging", "service:backend-api", "rt:rt-637", "priority:p2", "managed-by:deploy-datadog"],
     "priority": 2,
     "options": {
-      "thresholds": { "critical": 1, "warning": 0.5 },
-      "notify_no_data": true,
-      "no_data_timeframe": 60,
+      "thresholds": { "critical": 0.3, "warning": 0.15 },
+      "notify_no_data": false,
       "require_full_window": false,
       "notify_audit": false,
       "include_tags": false

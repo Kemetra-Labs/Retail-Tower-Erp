@@ -196,14 +196,35 @@ export function sanitizeErrorClass(
 // the instrument creation and WORKER_METRIC_NAMES. Adding a signal is one row.
 // ---------------------------------------------------------------------------
 
-interface WorkerMetricDef {
+/**
+ * Seconds-scale histogram buckets (RT-1765). Without explicit advice the SDK
+ * uses millisecond-scale defaults (0, 5, 10, 25 … 10000), so every sub-second
+ * value recorded in seconds falls in the first bucket and every quantile reads
+ * "5". Short: Redis commands. Long: jobs and outbox drains, which may run for
+ * tens of seconds (ERP posting, reconciliation runs).
+ */
+const SHORT_DURATION_SECONDS_BUCKETS = [
+  0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10,
+] as const;
+const LONG_DURATION_SECONDS_BUCKETS = [
+  0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60,
+] as const;
+
+interface WorkerMetricBase {
   readonly name: string;
-  readonly kind: "counter" | "histogram" | "observable_gauge";
   /** Closed label set, validated by `assertMetricLabels` at module load. */
   readonly labels: readonly string[];
   readonly description: string;
   readonly unit?: string;
 }
+
+/**
+ * A histogram must declare its bucket boundaries (in the instrument's unit); the
+ * union makes a histogram row without `buckets` a compile error (`satisfies` below).
+ */
+type WorkerMetricDef =
+  | (WorkerMetricBase & { readonly kind: "histogram"; readonly buckets: readonly number[] })
+  | (WorkerMetricBase & { readonly kind: "counter" | "observable_gauge"; readonly buckets?: never });
 
 const WORKER_METRICS = [
   // DB pool (P4 W1): the worker observes its own pool on port 9091; the API observes its own
@@ -239,6 +260,7 @@ const WORKER_METRICS = [
       "Redis command duration in seconds, labelled by the command verb " +
       "(get/set/del/hget/hset/...). NEVER labelled by the Redis key.",
     unit: "s",
+    buckets: SHORT_DURATION_SECONDS_BUCKETS,
   },
   // BullMQ / queues. queue_lag_seconds is an observable gauge sampled at the SDK collection
   // cadence (registerQueueLagGauge, wired by QueueLagGaugeRegistrar).
@@ -280,6 +302,7 @@ const WORKER_METRICS = [
       "Worker job processing duration in seconds, labelled by job_name. Histogram — quantiles " +
       "(p50/p95/p99) recovered at the query layer.",
     unit: "s",
+    buckets: LONG_DURATION_SECONDS_BUCKETS,
   },
   {
     name: "worker_processing_failure_total",
@@ -306,6 +329,7 @@ const WORKER_METRICS = [
       "Outbox per-row drain duration in seconds, labelled by event_type. Wall-clock from " +
       "claim-dispatch to consumer return (success or failure).",
     unit: "s",
+    buckets: LONG_DURATION_SECONDS_BUCKETS,
   },
   // Track C outbox (T595). outbox_pending_total is an ObservableGauge whose callback is
   // registered by `registerOutboxPendingGauge` (PR-B-2) against the SAME instrument.
@@ -441,11 +465,16 @@ for (const def of WORKER_METRICS as readonly WorkerMetricDef[]) {
     def.unit === undefined
       ? { description: def.description }
       : { description: def.description, unit: def.unit };
+  // RT-1765: SDK default buckets are millisecond-scale, so every histogram passes
+  // its own seconds-scale boundaries (required by the WorkerMetricDef type).
   const instrument: WorkerInstrument =
     def.kind === "counter"
       ? meter.createCounter(def.name, opts)
       : def.kind === "histogram"
-        ? meter.createHistogram(def.name, opts)
+        ? meter.createHistogram(def.name, {
+            ...opts,
+            advice: { explicitBucketBoundaries: [...def.buckets] },
+          })
         : meter.createObservableGauge(def.name, opts);
   instruments.set(def.name, { kind: def.kind, instrument });
 }
@@ -1037,9 +1066,10 @@ async function defaultPendingQuery(pool: Pool, pendingRows: OutboxPendingRowsQue
  *
  * Re-entrancy:
  *   The callback skips re-execution if a previous tick is still in-flight.
- *   OTel default scrape cadence is ~60s and the query (a single GROUP BY
- *   on the partial index `idx_outbox_events_claim`) completes in
- *   milliseconds, so this is defense-in-depth rather than a hot path.
+ *   OTel default scrape cadence is ~60s and the query (two GROUP BYs, each
+ *   served by a partial index: `outbox_events_drainer_claim_idx` and
+ *   `outbox_events_stale_claim_idx`; RT-1765) completes in milliseconds,
+ *   so this is defense-in-depth rather than a hot path.
  *
  * Failure handling:
  *   The callback NEVER throws. A query error writes ONE structured
