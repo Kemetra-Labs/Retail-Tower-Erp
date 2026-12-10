@@ -156,10 +156,14 @@ export function useCountCommand() {
  * attempt's Idempotency-Key for the fingerprint and returns the classified outcome. A lost answer, a
  * 429 or a 5xx keeps the key, so the next `go` replays the same write; a terminal answer settles it.
  * A `go` while one is in flight sends nothing and returns null (a double click is one request).
+ * `shared` is an attempt held by a parent that outlives the caller (a sheet closed by Back and
+ * reopened with its draft): the retry then replays the same key instead of starting a new action.
  */
-export function useKeyedCountCommand() {
+export function useKeyedCountCommand(shared?: KeyedAttempt) {
   const command = useCountCommand();
-  const attempt = useRef(new KeyedAttempt());
+  const own = useRef(new KeyedAttempt());
+  // A sheet that Back can unmount passes its page's attempt, so a restored draft keeps its key.
+  const attempt = { current: shared ?? own.current };
   const [outcome, setOutcome] = useState<CountOutcome | null>(null);
   // Set before the first await, so a second click in the same tick sends nothing (null).
   const inFlight = useRef(false);

@@ -255,6 +255,7 @@ describe("write outcome", () => {
     expect(settlesAttempt(classifyCountResult({ status: 400 }))).toBe(true);
     expect(settlesAttempt({ kind: "failed" })).toBe(false);
     expect(settlesAttempt(classifyCountResult({ status: 429 }))).toBe(false);
+    expect(settlesAttempt(classifyCountResult({ status: 425 }))).toBe(false);
     expect(settlesAttempt(classifyCountResult({ status: 503 }))).toBe(false);
   });
 });

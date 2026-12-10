@@ -5,8 +5,9 @@ import { ShellProvider } from "@/next/frame/context";
 import StockPage from "@/next/pages/StockPage";
 import type { VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
+import { navigatorNav } from "@/shell/nav-model";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -268,6 +269,41 @@ describe("a store's count sessions (RT-1753)", () => {
   });
 });
 
+describe("roles and stores, as the shell grants them (RT-1753, RT-1745 AC a)", () => {
+  const grant = (r: string) =>
+    navigatorNav(r, { storeAccess: "specific" }).flatMap((g) => g.entries.map((e) => e.to));
+
+  test.each(["tenant_admin", "store_manager"])(
+    "a %s can list, open and capture in a store of theirs",
+    async (r) => {
+      role = r;
+      allowed = grant(r);
+      mount(STORE_PATH);
+      expect(await screen.findByRole("table")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Open a count session" })).toBeTruthy();
+      cleanup();
+      mount(SESSION_PATH);
+      expect(await screen.findByRole("button", { name: "Record count" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Take the Count Cut" })).toBeTruthy();
+      cleanup();
+      // The caller's store list (the shell's, by their access) holds only Nasr City.
+      mount(`/next/stock/counts/${OTHER_STORE}`);
+      expect(await screen.findByText("Not available")).toBeTruthy();
+      expect(count.listCountSessions).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("a role without the inventory screens (cashier) gets no count page and reads nothing", async () => {
+    role = "cashier";
+    allowed = grant("cashier");
+    expect(allowed).not.toContain("/inventory");
+    mount(SESSION_PATH);
+    expect(await screen.findByText("Not part of your access")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Record count" })).toBeNull();
+    expect(count.getCountSession).not.toHaveBeenCalled();
+  });
+});
+
 describe("open a count session (RT-1753)", () => {
   test("finds products with the picker, opens with one key, and goes to the new session", async () => {
     count.createCountSession.mockResolvedValue({ status: 201, data: session({ id: NEW_SESSION }) });
@@ -361,6 +397,100 @@ describe("blind capture (RT-1753)", () => {
       expect(within(screen.getByTestId("count-recorded")).getAllByRole("listitem")).toHaveLength(1),
     );
     expect(within(screen.getByTestId("count-recorded")).getByText("8 kg")).toBeTruthy();
+  });
+
+  test("finds a product of this count by name, SKU or a scanned barcode", async () => {
+    count.recordCountObservations.mockImplementation(
+      async (_s: string, _id: string, obs: unknown[]) => ok({ observations: obs }),
+    );
+    catalog.list.mockResolvedValue(
+      ok({
+        items: [{ productId: P2, name: "Rice", primarySku: "RICE-5", trackingMode: "none" }],
+        nextCursor: null,
+      }),
+    );
+    mount(SESSION_PATH);
+    await screen.findByRole("option", { name: /Main shelf/ });
+    const find = screen.getByLabelText(/^Find a product/);
+    fireEvent.change(find, { target: { value: "6221000000011" } });
+    fireEvent.keyDown(find, { key: "Enter" });
+    expect(await screen.findByText("Chosen: Rice")).toBeTruthy();
+    expect(catalog.list.mock.calls.at(-1)?.[0]).toMatchObject({ q: "6221000000011" });
+    expect((screen.getByRole("combobox", { name: /^Product/ }) as HTMLSelectElement).value).toBe(
+      P2,
+    );
+    fireEvent.change(screen.getByLabelText(/^Stock location/), { target: { value: LOC } });
+    fireEvent.change(screen.getByLabelText(/^Counted quantity/), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText(/^Counted unit/), { target: { value: "bag" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record count" }));
+    await waitFor(() => expect(count.recordCountObservations).toHaveBeenCalledTimes(1));
+    expect(count.recordCountObservations.mock.calls[0][2][0]).toMatchObject({ productId: P2 });
+  });
+
+  test("a hand-picked product stays after a record; the same scan again picks again, from an empty field", async () => {
+    count.recordCountObservations.mockImplementation(
+      async (_s: string, _id: string, obs: unknown[]) => ok({ observations: obs }),
+    );
+    catalog.list.mockResolvedValue(
+      ok({
+        items: [{ productId: P2, name: "Rice", primarySku: "RICE-5", trackingMode: "none" }],
+        nextCursor: null,
+      }),
+    );
+    mount(SESSION_PATH);
+    await screen.findByRole("option", { name: /Main shelf/ });
+    const find = screen.getByLabelText(/^Find a product/) as HTMLInputElement;
+    const product = () => screen.getByRole("combobox", { name: /^Product/ }) as HTMLSelectElement;
+    fireEvent.change(find, { target: { value: "6221000000011" } });
+    fireEvent.keyDown(find, { key: "Enter" });
+    await waitFor(() => expect(product().value).toBe(P2));
+    expect(find.value).toBe("");
+    fireEvent.change(product(), { target: { value: P1 } });
+    expect(screen.queryByText("Chosen: Rice")).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Stock location/), { target: { value: LOC } });
+    fireEvent.change(screen.getByLabelText(/^Counted quantity/), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText(/^Counted unit/), { target: { value: "kg" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record count" }));
+    expect(await screen.findByText("Count recorded.")).toBeTruthy();
+    expect(count.recordCountObservations.mock.calls[0][2][0]).toMatchObject({ productId: P1 });
+    expect(product().value).toBe(P1);
+    fireEvent.change(find, { target: { value: "6221000000011" } });
+    fireEvent.keyDown(find, { key: "Enter" });
+    await waitFor(() => expect(product().value).toBe(P2));
+  });
+
+  test("a match outside this count is never chosen; several matches are offered", async () => {
+    catalog.list.mockResolvedValue(
+      ok({
+        items: [{ productId: P3, name: "Tea", primarySku: null, trackingMode: "none" }],
+        nextCursor: null,
+      }),
+    );
+    mount(SESSION_PATH);
+    await screen.findByRole("option", { name: /Main shelf/ });
+    const find = screen.getByLabelText(/^Find a product/);
+    fireEvent.change(find, { target: { value: "tea" } });
+    fireEvent.keyDown(find, { key: "Enter" });
+    expect(await screen.findByText(/No product in this count matches/)).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: /^Product/ }) as HTMLSelectElement).value).toBe(
+      "",
+    );
+    catalog.list.mockResolvedValue(
+      ok({
+        items: [
+          { productId: P1, name: "Olive oil", primarySku: "OIL-1", trackingMode: "none" },
+          { productId: P2, name: "Rice", primarySku: "RICE-5", trackingMode: "none" },
+        ],
+        nextCursor: null,
+      }),
+    );
+    fireEvent.change(find, { target: { value: "o" } });
+    fireEvent.keyDown(find, { key: "Enter" });
+    const list = await screen.findByRole("list", { name: "Products in this count that match" });
+    fireEvent.click(within(list).getByRole("button", { name: "Rice" }));
+    expect((screen.getByRole("combobox", { name: /^Product/ }) as HTMLSelectElement).value).toBe(
+      P2,
+    );
   });
 
   test("a refused line shows the classic message by its code, never the server's words", async () => {
@@ -485,6 +615,33 @@ describe("cut, submit and cancel (RT-1753)", () => {
     answer(ok(session({ state: "cancelled" })));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(count.cancelCountSession).toHaveBeenCalledTimes(1);
+  });
+
+  test("a cancel whose answer was lost keeps its key across Back and the restored draft", async () => {
+    count.cancelCountSession.mockResolvedValueOnce({ status: 503, error: {} });
+    count.cancelCountSession.mockResolvedValue(ok(session({ state: "cancelled" })));
+    const router = mount(SESSION_PATH);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel this count session" }));
+    fireEvent.change(within(dialog()).getByLabelText(/Reason for cancelling/), {
+      target: { value: "wrong shelf" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Confirm cancel" }));
+    await waitFor(() => expect(count.cancelCountSession).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    const ask = screen.queryByRole("alertdialog");
+    if (ask) fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    if (!screen.queryByRole("dialog")) {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel this count session" }));
+    }
+    const reason = within(dialog()).getByLabelText(/Reason for cancelling/) as HTMLTextAreaElement;
+    expect(reason.value).toBe("wrong shelf");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Confirm cancel" }));
+    await waitFor(() => expect(count.cancelCountSession).toHaveBeenCalledTimes(2));
+    expect(count.cancelCountSession.mock.calls[1][3]).toBe(
+      count.cancelCountSession.mock.calls[0][3],
+    );
   });
 
   test("cancel needs a reason, names the store and products, and sends the trimmed reason", async () => {

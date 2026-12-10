@@ -148,6 +148,7 @@ export function RefSelect({
             id={ids.id}
             aria-describedby={ids.describedBy}
             aria-invalid={ids.invalid || undefined}
+            aria-required={ids.required || undefined}
             value={value}
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}

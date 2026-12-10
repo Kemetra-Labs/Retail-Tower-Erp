@@ -116,14 +116,20 @@ function Blockers({
   details: NonNullable<Extract<CountOutcome, { kind: "rejected" }>["blockers"]>;
 }>): React.JSX.Element {
   const t = useT();
-  const groups: ReadonlyArray<{ title: MessageKey; lines: ReadonlyArray<[string, MessageKey]> }> = [
+  // [key, shown, reason]: the key is the full id (short labels of two ids can collide).
+  type Line = readonly [string, string, MessageKey];
+  const groups: ReadonlyArray<{ title: MessageKey; lines: readonly Line[] }> = [
     {
       title: "counts.cut.devices",
-      lines: details.devices.map((d) => [shortRef(d.deviceId), deviceReasonKey(d.reason)]),
+      lines: details.devices.map(
+        (d): Line => [d.deviceId, shortRef(d.deviceId), deviceReasonKey(d.reason)],
+      ),
     },
     {
       title: "counts.cut.warehouses",
-      lines: details.warehouses.map((w) => [w.warehouseRef, warehouseReasonKey(w.reason)]),
+      lines: details.warehouses.map(
+        (w): Line => [w.warehouseRef, w.warehouseRef, warehouseReasonKey(w.reason)],
+      ),
     },
   ];
   return (
@@ -134,8 +140,8 @@ function Blockers({
           <section key={g.title} aria-label={t(g.title)}>
             <h3>{t(g.title)}</h3>
             <ul>
-              {g.lines.map(([ref, reason]) => (
-                <li key={ref}>
+              {g.lines.map(([key, ref, reason]) => (
+                <li key={key}>
                   <Mono value={ref} /> · {t(reason)}
                 </li>
               ))}

@@ -5,6 +5,7 @@ import {
   submitCountSession,
   takeCountCut,
 } from "@/lib/count-session-queries";
+import type { KeyedAttempt } from "@/lib/write-outcome";
 import { REASON_MAX, canCancel } from "@/stock-core/countLogic";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
 import { useEffect, useId, useRef, useState } from "react";
@@ -182,6 +183,7 @@ export function CountCommands({
  * fingerprint, so a retry of the same reason replays the same cancel.
  */
 export function CancelCountSheet({
+  attempt,
   c,
   session,
   storeName,
@@ -197,13 +199,15 @@ export function CancelCountSheet({
   panel: string;
   onClose: () => void;
   onCancelled: () => void;
+  /** The page's attempt: a draft restored after Back retries with the same key. */
+  attempt: KeyedAttempt;
 }>): React.JSX.Element {
   const t = useT();
   const formId = useId();
   const form = useDraftForm<string>(draft, panel);
   const [reason, setReason] = useState(() => form.restored ?? "");
   const [missing, setMissing] = useState(false);
-  const run = useKeyedCountCommand();
+  const run = useKeyedCountCommand(attempt);
   const focusInvalid = useFocusFirstInvalid(formId);
   const dirty = reason.trim() !== "";
   form.sync(reason, dirty);

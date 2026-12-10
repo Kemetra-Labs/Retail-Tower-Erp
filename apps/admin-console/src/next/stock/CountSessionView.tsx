@@ -2,10 +2,11 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type Locale, useT } from "@/i18n";
 import type { CountSession } from "@/lib/count-session-queries";
 import { usePeopleNames } from "@/lib/usePeopleNames";
+import { KeyedAttempt } from "@/lib/write-outcome";
 import { canCancel, canCapture, hasReview } from "@/stock-core/countLogic";
 import { useStockLocations } from "@/stock-core/inventoryRead";
 import { useCountSession, useProductNames } from "@/stock-core/useCounts";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { SavedToast, useToast } from "../panel/Toast";
@@ -152,6 +153,7 @@ function SessionBody({
   const panel = usePanel(focus, shows);
   const draft = usePanelDraft(panel, shows);
   const toast = useToast();
+  const cancelAttempt = useRef(new KeyedAttempt());
   const active = (locations.data?.items ?? []).filter((l) => l.isActive);
   return (
     <>
@@ -159,6 +161,7 @@ function SessionBody({
       {canCapture(session.state) ? (
         <CountCapture
           c={c}
+          tenantId={scope.tenantId}
           session={session}
           names={names}
           locations={active}
@@ -177,6 +180,7 @@ function SessionBody({
       <ReviewLink c={c} session={session} />
       {panel.panel === CANCEL_PANEL && cancellable ? (
         <CancelCountSheet
+          attempt={cancelAttempt.current}
           c={c}
           session={session}
           storeName={storeName}
@@ -224,14 +228,27 @@ export function CountSessionView({
       </section>
     );
   } else {
+    // A failed re-read keeps the page (and what this page recorded); it says the status may be old.
     body = (
-      <SessionBody
-        key={`${scope.tenantId}:${target.storeId}:${target.sessionId}`}
-        c={c}
-        session={session.data}
-        storeName={storeName}
-        locale={locale}
-      />
+      <>
+        {session.inlineError ? (
+          <section className="d-panel d-stock-pad">
+            <CountReadError
+              error={session.inlineError}
+              keys={{ failed: "counts.session.loadFailed", notFound: "counts.session.notFound" }}
+              retry={session.retry}
+              retryLabel={s.retry}
+            />
+          </section>
+        ) : null}
+        <SessionBody
+          key={`${scope.tenantId}:${target.storeId}:${target.sessionId}`}
+          c={c}
+          session={session.data}
+          storeName={storeName}
+          locale={locale}
+        />
+      </>
     );
   }
   return (

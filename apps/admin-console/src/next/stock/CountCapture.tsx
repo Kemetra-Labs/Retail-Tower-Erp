@@ -11,10 +11,11 @@ import {
 } from "@/stock-core/countLogic";
 import { inventoryStatusKey, locationKindKey } from "@/stock-core/inventoryReadLogic";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
-import { useId, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { RefSelect, useFocusFirstInvalid } from "../panel/formParts";
 import { Panel } from "../today/parts";
 import { Button, Field, TextInput } from "../ui";
+import { CaptureFind } from "./ProductFind";
 import { CountOutcomeLine, Mono, NameOrRef } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
 
@@ -153,13 +154,16 @@ function useCaptureForm() {
   const [units, setUnits] = useState<Readonly<Record<string, string>>>({});
   const [errors, setErrors] = useState<ObservationErrors>({});
   const set = (patch: Partial<ObservationDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const pickProduct = (productId: string) =>
-    setDraft((d) => ({ ...d, productId, unit: units[productId] ?? d.unit }));
+  const pickProduct = useCallback(
+    (productId: string) => setDraft((d) => ({ ...d, productId, unit: units[productId] ?? d.unit })),
+    [units],
+  );
   return { draft, setDraft, units, setUnits, errors, setErrors, set, pickProduct };
 }
 
 export function CountCapture({
   c,
+  tenantId,
   session,
   names,
   locations,
@@ -167,6 +171,8 @@ export function CountCapture({
   onBusyChange,
 }: Readonly<{
   c: CountsCopy;
+  /** The tenant the product search reads; null hides the search (the list still works). */
+  tenantId: string | null;
   session: CountSession;
   names: ReadonlyMap<string, string>;
   /** The store's active stock locations. */
@@ -184,6 +190,7 @@ export function CountCapture({
   const locationNames = new Map(locations.map((l) => [l.id, l.name || l.code]));
   const err = (key: MessageKey | undefined) => (key ? t(key) : undefined);
   const choose = t("counts.capture.choose");
+  const scopeIds = useMemo(() => new Set(session.scope.productIds), [session.scope.productIds]);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
@@ -216,6 +223,16 @@ export function CountCapture({
     <Panel id="d-count-capture-h" title={t("counts.capture.title")}>
       <div className="d-count-body">
         <p className="d-muted">{t("counts.capture.sub")}</p>
+        {tenantId ? (
+          <CaptureFind
+            c={c}
+            tenantId={tenantId}
+            scopeIds={scopeIds}
+            selectedId={f.draft.productId}
+            disabled={run.isPending}
+            onPick={f.pickProduct}
+          />
+        ) : null}
         <form id={formId} onSubmit={(e) => void onSubmit(e)} noValidate className="d-count-form">
           <RefSelect
             required

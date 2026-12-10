@@ -1,14 +1,16 @@
-import { pickerErrorKey, validatePickerQuery } from "@/catalog-core/productPickerLogic";
+import { pickerErrorKey } from "@/catalog-core/productPickerLogic";
 import { useProductPicker } from "@/catalog-core/useProductPicker";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { createCountSession } from "@/lib/count-session-queries";
+import type { KeyedAttempt } from "@/lib/write-outcome";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
 import { useId, useRef, useState } from "react";
 import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet } from "../panel/formParts";
-import { Button, Check, Field, TextInput } from "../ui";
+import { Button, Check, Field } from "../ui";
+import { SearchRow } from "./ProductFind";
 import { CountOutcomeLine, Mono } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
 import { type Chosen, NOTE_MAX, openBody, toggleChosen } from "./countsLogic";
@@ -34,9 +36,12 @@ function Results({
   q,
   tenantId,
   chosen,
+  disabled,
   onToggle,
 }: Readonly<{
   c: CountsCopy;
+  /** While the create is in flight the choice is what was sent: it cannot change. */
+  disabled: boolean;
   q: string;
   tenantId: string;
   chosen: Chosen;
@@ -65,6 +70,7 @@ function Results({
           <Check
             label={p.name}
             checked={chosen.some((x) => x.productId === p.productId)}
+            disabled={disabled}
             onChange={() => onToggle(p)}
           />
           {p.primarySku ? <Mono value={p.primarySku} /> : null}
@@ -92,41 +98,18 @@ function Search({
   onToggle: (p: CatalogProduct) => void;
 }>): React.JSX.Element {
   const t = useT();
-  const [text, setText] = useState("");
   const [q, setQ] = useState("");
-  const tooLong = validatePickerQuery(text.trim());
-  const search = () => {
-    if (!tooLong) setQ(text.trim());
-  };
   return (
     <div className="d-count-search">
-      <div className="d-count-searchrow">
-        <Field label={t("counts.open.search")} error={tooLong ? t(tooLong) : undefined}>
-          {(ids) => (
-            <TextInput
-              id={ids.id}
-              aria-describedby={ids.describedBy}
-              invalid={ids.invalid}
-              type="search"
-              autoComplete="off"
-              dir="auto"
-              value={text}
-              disabled={disabled}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  search();
-                }
-              }}
-            />
-          )}
-        </Field>
-        <Button onClick={search} disabled={disabled}>
-          {t("counts.open.searchAction")}
-        </Button>
-      </div>
-      <Results c={c} q={q} tenantId={tenantId} chosen={chosen} onToggle={onToggle} />
+      <SearchRow label={t("counts.open.search")} disabled={disabled} onSearch={setQ} />
+      <Results
+        c={c}
+        q={q}
+        tenantId={tenantId}
+        chosen={chosen}
+        disabled={disabled}
+        onToggle={onToggle}
+      />
     </div>
   );
 }
@@ -174,6 +157,7 @@ function ChosenList({
 }
 
 export function OpenCountSheet({
+  attempt,
   c,
   tenantId,
   storeId,
@@ -191,13 +175,15 @@ export function OpenCountSheet({
   panel: string;
   onClose: () => void;
   onOpened: (sessionId: string) => void;
+  /** The page's attempt: a draft restored after Back retries with the same key. */
+  attempt: KeyedAttempt;
 }>): React.JSX.Element {
   const t = useT();
   const formId = useId();
   const form = useDraftForm<Draft>(draft, panel);
   const [values, setValues] = useState<Draft>(() => form.restored ?? EMPTY);
   const [empty, setEmpty] = useState(false);
-  const write = useKeyedCountCommand();
+  const write = useKeyedCountCommand(attempt);
   const chosenHeading = useRef<HTMLHeadingElement>(null);
   const dirty = values.chosen.length > 0 || values.note.trim() !== "";
   form.sync(values, dirty);

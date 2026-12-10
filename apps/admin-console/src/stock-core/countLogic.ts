@@ -368,10 +368,12 @@ export function isStaleLine(outcome: CountOutcome): boolean {
 
 /**
  * The attempt reached a terminal answer, so the next one is a new action with a new
- * key. A lost answer, a 429 and a 5xx keep the key so the retry replays the same write.
+ * key. A lost answer, a 425 (the first request is still being processed), a 429 and a 5xx keep
+ * the key so the retry replays the same write.
  */
 export function settlesAttempt(outcome: CountOutcome): boolean {
   if (outcome.kind === "ok") return true;
   if (outcome.kind === "failed") return false;
-  return outcome.status >= 400 && outcome.status < 500 && outcome.status !== 429;
+  const { status } = outcome;
+  return status >= 400 && status < 500 && status !== 425 && status !== 429;
 }

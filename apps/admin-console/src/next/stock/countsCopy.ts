@@ -33,6 +33,11 @@ export interface CountsCopy extends PanelCopy {
   reviewBody: string;
   openClassic: string;
   recordedNote: string;
+  findLabel: string;
+  findMatches: string;
+  findNotInCount: string;
+  findFailed: string;
+  findPicked: (name: string) => string;
 }
 
 /** Arabic count of products: one, two (dual), 3 to 10 (plural), 11 and up (singular accusative). */
@@ -77,6 +82,12 @@ const en: CountsCopy = {
     "Variances, recounts, approval and late findings are on the current console for now. Open this session there:",
   openClassic: "Open on the current console",
   recordedNote: "This list keeps only what you recorded on this page since it opened.",
+  findLabel: "Find a product: name, SKU, or scan its barcode",
+  findMatches: "Products in this count that match",
+  findNotInCount:
+    "No product in this count matches. Only the products chosen when the count opened can be recorded.",
+  findFailed: "The search failed. Choose the product from the list, or search again.",
+  findPicked: (name) => `Chosen: ${name}`,
 };
 
 const ar: CountsCopy = {
@@ -109,6 +120,12 @@ const ar: CountsCopy = {
     "الفروقات وإعادة العدّ والاعتماد والنتائج المتأخرة موجودة في الواجهة الحالية حاليًا. افتح هذه الجلسة هناك:",
   openClassic: "افتح في الواجهة الحالية",
   recordedNote: "تعرض هذه القائمة ما سجّلته في هذه الصفحة منذ فتحها فقط.",
+  findLabel: "ابحث عن منتج: بالاسم أو رمز الصنف، أو امسح الباركود ضوئيًا",
+  findMatches: "منتجات مطابقة في هذا الجرد",
+  findNotInCount:
+    "لا يطابق البحث أي منتج في هذا الجرد. تُسجَّل فقط المنتجات التي اختيرت عند فتح الجرد.",
+  findFailed: "تعذّر البحث. اختر المنتج من القائمة أو ابحث مرة أخرى.",
+  findPicked: (name) => `تم اختيار: ${name}`,
 };
 
 const COPY: Record<Locale, CountsCopy> = { ar, en };

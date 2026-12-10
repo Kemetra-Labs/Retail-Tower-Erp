@@ -154,6 +154,17 @@
   gap: var(--d-2);
   overflow-wrap: anywhere;
 }
+[data-ui="vnext"] .d-count-findnote {
+  display: block;
+}
+[data-ui="vnext"] .d-count-findlist {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
 [data-ui="vnext"] .d-count-chosen {
   display: grid;
   gap: var(--d-2);

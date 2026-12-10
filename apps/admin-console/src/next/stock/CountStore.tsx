@@ -2,9 +2,10 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type Locale, useT } from "@/i18n";
 import type { CountSession, CountSessionState } from "@/lib/count-session-queries";
 import { usePeopleNames } from "@/lib/usePeopleNames";
+import { KeyedAttempt } from "@/lib/write-outcome";
 import { FILTER_STATES, countStateKey } from "@/stock-core/countLogic";
 import { useCountSessions } from "@/stock-core/useCounts";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { usePanelDraft } from "../panel/draft";
@@ -98,6 +99,17 @@ function Sessions({ s, c, storeId, locale }: Readonly<Omit<Props, "storeName">>)
   const [state, setState] = useState<CountSessionState | "">("");
   const list = useCountSessions({ scope, storeId }, state);
   const people = usePeopleNames(list.rows.map((r) => r.openedBy));
+  // A failed re-read (rows or not) keeps what was read and says so, with Retry.
+  const inline = list.inlineError ? (
+    <div className="d-stock-pad">
+      <CountReadError
+        error={list.inlineError}
+        keys={{ failed: "counts.list.loadFailed", notFound: "counts.store.notFound" }}
+        retry={list.retry}
+        retryLabel={s.retry}
+      />
+    </div>
+  ) : null;
   let body: React.ReactNode;
   if (list.isLoading) body = <Loading c={s} height={160} />;
   else if (list.error) {
@@ -113,9 +125,12 @@ function Sessions({ s, c, storeId, locale }: Readonly<Omit<Props, "storeName">>)
     );
   } else if (list.rows.length === 0 && !list.hasMore) {
     body = (
-      <p className="d-muted d-stock-pad">
-        {state ? t("counts.list.emptyFiltered") : t("counts.list.empty")}
-      </p>
+      <>
+        <p className="d-muted d-stock-pad">
+          {state ? t("counts.list.emptyFiltered") : t("counts.list.empty")}
+        </p>
+        {inline}
+      </>
     );
   } else {
     body = (
@@ -146,16 +161,7 @@ function Sessions({ s, c, storeId, locale }: Readonly<Omit<Props, "storeName">>)
             </tbody>
           </table>
         </ScrollRegion>
-        {list.inlineError ? (
-          <div className="d-stock-pad">
-            <CountReadError
-              error={list.inlineError}
-              keys={{ failed: "counts.list.loadFailed", notFound: "counts.store.notFound" }}
-              retry={list.retry}
-              retryLabel={s.retry}
-            />
-          </div>
-        ) : null}
+        {inline}
         {list.hasMore ? (
           <div className="d-stock-pad">
             <Button onClick={list.loadMore} disabled={list.isFetchingNextPage}>
@@ -195,6 +201,15 @@ export function CountStore({
   const focus = useMemo(() => ({ [OPEN_PANEL]: { opener: OPENER, fallback: LIST_H } }), []);
   const panel = usePanel(focus, shows);
   const draft = usePanelDraft(panel, shows);
+  const openAttempt = useRef(new KeyedAttempt());
+  // A create that answers after the caller left this page (Back twice) must not pull them back.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   return (
     <>
       <div className="d-count-head">
@@ -220,6 +235,7 @@ export function CountStore({
       <Sessions s={s} c={c} storeId={storeId} locale={locale} />
       {panel.panel === OPEN_PANEL && scope.tenantId ? (
         <OpenCountSheet
+          attempt={openAttempt.current}
           c={c}
           tenantId={scope.tenantId}
           storeId={storeId}
@@ -228,6 +244,7 @@ export function CountStore({
           panel={OPEN_PANEL}
           onClose={panel.close}
           onOpened={(id) => {
+            if (!mounted.current) return;
             // The sheet's own entry becomes the session (Back returns to this list, not the sheet).
             void navigate(countsPath(storeId, id), {
               replace: paramsNow.current.get(PANEL_PARAM) === OPEN_PANEL,
