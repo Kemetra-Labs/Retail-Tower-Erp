@@ -313,14 +313,24 @@ function LineCard({
   );
 }
 
-/** The last answer, only while it describes this input (a fresh sheet never shows an old one). */
+/**
+ * The last answer. One given while this sheet is open always shows (a lost answer stays after an
+ * edit, as classic). One left from before the sheet opened shows only while it describes this
+ * input (a draft restored after Back), so a fresh sheet never shows an old notice.
+ */
 function Outcome({
   write,
   input,
-}: Readonly<{ write: TransferWrite<CreateShipmentTransferCommand>; input: unknown }>) {
+  openedWith,
+}: Readonly<{
+  write: TransferWrite<CreateShipmentTransferCommand>;
+  input: unknown;
+  openedWith: TransferWrite<CreateShipmentTransferCommand>["outcome"];
+}>) {
   const t = useT();
   const outcome = write.outcome;
-  if (!outcome || outcome.kind === "recorded" || !write.holds(input)) return null;
+  if (!outcome || outcome.kind === "recorded") return null;
+  if (outcome === openedWith && !write.holds(input)) return null;
   if (outcome.kind === "failed") return <ErrorLine text={t("transfers.write.failed")} />;
   const refusal = refusalOf(outcome);
   const message = refusal.wait
@@ -434,6 +444,7 @@ export function TransferCreateSheet({
   const mine = useSourceStores(scope.activeStoreId);
   const form = useDraftForm<Draft>(draft, panel);
   const { values, errors, setErrors, edit } = useCreateForm(write, form.restored);
+  const [openedWith] = useState(write.outcome);
   const source = values.source || (mine.rows.length === 1 ? (mine.rows[0]?.id ?? "") : "");
   const destinations = useTransferDestinations(scope.tenantId, source);
   const stocks = useLineStocks(
@@ -603,7 +614,7 @@ export function TransferCreateSheet({
           )}
         </Field>
         <p className="d-muted">{t("transfers.create.effect")}</p>
-        <Outcome write={write} input={input} />
+        <Outcome write={write} input={input} openedWith={openedWith} />
       </form>
     </FormSheet>
   );

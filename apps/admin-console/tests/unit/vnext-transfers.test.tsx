@@ -505,6 +505,18 @@ describe("New transfer (RT-1755)", () => {
     expect(await within(destination).findByRole("option", { name: "Cairo Festival" })).toBeTruthy();
   });
 
+  test("a lost answer stays shown after an edit, as classic", async () => {
+    api.createShipmentTransfer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await mountSheet();
+    await fillReady();
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText(/No answer came back/)).toBeTruthy();
+    fireEvent.change(within(dialog()).getByLabelText(/^Reason for the transfer/), {
+      target: { value: "restock" },
+    });
+    expect(within(dialog()).getByText(/No answer came back/)).toBeTruthy();
+  });
+
   test("a refusal is not shown again on a fresh sheet", async () => {
     api.createShipmentTransfer.mockResolvedValueOnce(refused(409, "cross_legal_entity_transfer"));
     mount(LIST);
