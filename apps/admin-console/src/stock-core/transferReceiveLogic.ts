@@ -20,7 +20,7 @@ import type {
   ShipmentTransferLine,
 } from "@/lib/inventory-queries";
 import { POSITIVE_QUANTITY } from "@/lib/statusMoveLogic";
-import { REASON_MAX_LENGTH } from "@/stock-core/transferWriteLogic";
+import { REASON_MAX_LENGTH } from "./transferWriteLogic";
 
 // --- Exact decimal comparison -------------------------------------------------------
 
@@ -134,6 +134,23 @@ export function buildReceiveCommand(
       stockLocationId: multiLocation && line.locationId ? line.locationId : null,
     })),
     note: note || null,
+  };
+}
+
+/**
+ * What the operator chose, the Idempotency-Key's fingerprint: never the built command, because
+ * whether a location is sent depends on a live read of the destination's locations, so a changed
+ * read after an unanswered attempt must not mint a new key.
+ */
+export function receiveOperatorInput(draft: ReceiveDraft) {
+  return {
+    note: draft.note.trim(),
+    lines: draft.lines.filter(filled).map((l) => ({
+      lineId: l.lineId,
+      quantity: l.quantity.trim(),
+      disposition: l.disposition,
+      locationId: l.locationId,
+    })),
   };
 }
 

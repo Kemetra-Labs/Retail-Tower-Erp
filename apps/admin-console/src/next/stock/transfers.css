@@ -3,7 +3,8 @@
   overflow-wrap: anywhere;
 }
 [data-ui="vnext"] .d-transfer-results,
-[data-ui="vnext"] .d-transfer-lines ul {
+[data-ui="vnext"] .d-transfer-lines ul,
+[data-ui="vnext"] ul.d-transfer-lines {
   display: grid;
   gap: var(--d-2);
   margin: 0;
@@ -33,6 +34,18 @@
 }
 [data-ui="vnext"] .d-transfer-lines h3 {
   margin: var(--d-3) 0 var(--d-2);
+}
+/* RT-1756 (W3b) the record page's actions, the short-close list and the confirm's quantities. */
+[data-ui="vnext"] .d-transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-transfer-remaining,
+[data-ui="vnext"] .d-transfer-confirm {
+  margin: var(--d-2) 0;
+  padding-inline-start: var(--d-4);
+  overflow-wrap: anywhere;
 }
 @media (max-width: 760px) {
   [data-ui="vnext"] .d-transfer-results .d-btn,

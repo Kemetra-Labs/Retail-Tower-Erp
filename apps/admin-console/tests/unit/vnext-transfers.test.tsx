@@ -30,6 +30,8 @@ const OIL = "0190f000-0000-7000-8000-0000000007c1";
 const MILK = "0190f000-0000-7000-8000-0000000007c2";
 const BATCH_A = "0190f000-0000-7000-8000-0000000007f1";
 const ME = "0190f000-0000-7000-8000-0000000000a1";
+const LOC_MAIN = "0190f000-0000-7000-8000-0000000007d1";
+const LOC_BACK = "0190f000-0000-7000-8000-0000000007d2";
 const REQUEST_ID = "0190f000-0000-7000-8000-0000000007e1";
 const KEY_SHAPE = /^[\x21-\x7E]{16,128}$/;
 
@@ -54,6 +56,12 @@ const api = vi.hoisted(() => ({
   createShipmentTransfer: vi.fn(),
   getOnHand: vi.fn(),
   listTrackingIdentities: vi.fn(),
+  listStockLocations: vi.fn(),
+  approveShipmentTransfer: vi.fn(),
+  cancelShipmentTransfer: vi.fn(),
+  dispatchShipmentTransfer: vi.fn(),
+  recordShipmentTransferReceipt: vi.fn(),
+  closeShipmentTransfer: vi.fn(),
 }));
 vi.mock("@/lib/inventory-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/inventory-queries")>()),
@@ -154,8 +162,11 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
+let lastClient: ReturnType<typeof createQueryClient> | null = null;
+
 function mount(path: string) {
   const client = createQueryClient();
+  lastClient = client;
   const router = createMemoryRouter(
     [
       {
@@ -265,6 +276,20 @@ beforeEach(() => {
       product({ productId: OIL, name: "Olive oil", trackingMode: "none", primarySku: "OIL-1" }),
       product({ productId: MILK, name: "Fresh milk", trackingMode: "batch", primarySku: null }),
     ]),
+  );
+  api.listStockLocations.mockResolvedValue(
+    ok({
+      items: [
+        {
+          id: LOC_MAIN,
+          storeId: ALEX,
+          code: "MAIN",
+          name: "Main",
+          kind: "primary",
+          isActive: true,
+        },
+      ],
+    }),
   );
   catalog.get.mockImplementation(async (id: string) =>
     ok({ summary: { productId: id, name: id === OIL ? "Olive oil" : "Fresh milk" } }),
@@ -517,6 +542,44 @@ describe("New transfer (RT-1755)", () => {
     expect(within(dialog()).getByText(/No answer came back/)).toBeTruthy();
   });
 
+  test("the same request again needs no new stock read (the held command is resent)", async () => {
+    api.createShipmentTransfer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await mountSheet();
+    await fillReady();
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText(/No answer came back/)).toBeTruthy();
+    // The source's stock can no longer be read: the line's unit is unknown again.
+    api.getOnHand.mockResolvedValue({ status: 503, error: {} });
+    await act(async () => {
+      await lastClient?.resetQueries({ queryKey: ["inventory"] });
+    });
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(2));
+    const [first, second] = api.createShipmentTransfer.mock.calls;
+    expect(second[1]).toBe(first[1]);
+    expect(second[0]).toEqual(first[0]);
+  });
+
+  test("a destination that is no longer offered is refused before any request", async () => {
+    await mountSheet();
+    await fillReady([GIZA, "Giza"]);
+    listStores.mockResolvedValue({
+      status: 200,
+      data: STORES.map((st) => (st.id === GIZA ? { ...st, is_active: false } : st)),
+    });
+    await act(async () => {
+      await lastClient?.refetchQueries();
+    });
+    await waitFor(() =>
+      expect(
+        within(storeField("Destination store")).queryByRole("option", { name: "Giza" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(sendButton());
+    expect(await within(dialog()).findByText("Choose the destination store.")).toBeTruthy();
+    expect(api.createShipmentTransfer).not.toHaveBeenCalled();
+  });
+
   test("a refusal is not shown again on a fresh sheet", async () => {
     api.createShipmentTransfer.mockResolvedValueOnce(refused(409, "cross_legal_entity_transfer"));
     mount(LIST);
@@ -559,5 +622,228 @@ describe("New transfer (RT-1755)", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "حفظ مسودة التحويل" }));
     expect(await within(sheet).findByText("اختر المتجر المصدر.")).toBeTruthy();
     expect(api.createShipmentTransfer).not.toHaveBeenCalled();
+  });
+});
+
+// --- W3b: lifecycle actions on the record page (RT-1756) ---------------------------------------
+
+const RECORD = `${LIST}/${T1}`;
+const inTransit = (over: Record<string, unknown> = {}) =>
+  transfer({
+    state: "in_transit",
+    approval: { by: ME, at: "2026-11-20T09:00:00Z" },
+    dispatch: { by: ME, at: "2026-11-20T10:00:00Z" },
+    lines: [
+      {
+        ...transfer().lines[0],
+        dispatchedQuantity: "10.0000",
+        receivedQuantity: "4.0000",
+        inTransitQuantity: "6.0000",
+      },
+    ],
+    ...over,
+  });
+
+/** Opens the record page on `state` and the action's sheet from its button. */
+async function openAction(row: ReturnType<typeof transfer>, button: string) {
+  api.getShipmentTransfer.mockResolvedValue(ok(row));
+  const router = mount(RECORD);
+  fireEvent.click(await screen.findByRole("button", { name: button }));
+  const sheet = await screen.findByRole("dialog");
+  return { router, sheet };
+}
+
+const submitIn = (sheet: HTMLElement, name: RegExp | string) =>
+  fireEvent.click(within(sheet).getByRole("button", { name }));
+
+describe("Transfer lifecycle actions (RT-1756)", () => {
+  test("a draft offers approve and cancel; approve asks first naming stores and quantities, then sends once with a key", async () => {
+    api.approveShipmentTransfer.mockResolvedValue(ok(transfer({ state: "approved" })));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(screen.getByRole("button", { name: "Cancel transfer" })).toBeTruthy();
+    expect(where()).toBe(`${RECORD}?panel=transfer-approve`);
+    submitIn(sheet, "Approve");
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("Cairo Festival");
+    expect(ask.textContent).toContain("Alexandria");
+    const lines = within(ask).getByTestId("transfer-confirm-lines");
+    expect(await within(lines).findByText("Olive oil")).toBeTruthy();
+    expect(lines.textContent).toContain("10.0000");
+    expect(api.approveShipmentTransfer).not.toHaveBeenCalled();
+    const confirm = within(ask).getByRole("button", { name: "Approve" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.approveShipmentTransfer).toHaveBeenCalledTimes(1);
+    const [id, command, key] = api.approveShipmentTransfer.mock.calls[0];
+    expect(id).toBe(T1);
+    expect(command.reservationExpiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(key).toMatch(KEY_SHAPE);
+    expect(await screen.findByText("Recorded. The transfer shows its current state.")).toBeTruthy();
+  });
+
+  test("cancel needs a reason and sends it trimmed, without a second ask", async () => {
+    api.cancelShipmentTransfer.mockResolvedValue(ok(transfer({ state: "cancelled" })));
+    const { sheet } = await openAction(transfer(), "Cancel transfer");
+    submitIn(sheet, "Confirm cancellation");
+    expect(
+      await within(sheet).findByText("Enter a reason for cancelling, 1 to 500 characters."),
+    ).toBeTruthy();
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for cancelling/), {
+      target: { value: "  wrong store " },
+    });
+    submitIn(sheet, "Confirm cancellation");
+    await waitFor(() => expect(api.cancelShipmentTransfer).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.cancelShipmentTransfer.mock.calls[0][1]).toEqual({ reason: "wrong store" });
+  });
+
+  test("dispatch asks first; a lost answer keeps its key for the same request again", async () => {
+    api.dispatchShipmentTransfer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.dispatchShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");
+    submitIn(sheet, "Confirm dispatch");
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("These quantities leave the source store now:");
+    fireEvent.click(within(ask).getByRole("button", { name: "Confirm dispatch" }));
+    expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    submitIn(sheet, "Send the same request again");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm dispatch",
+      }),
+    );
+    await waitFor(() => expect(api.dispatchShipmentTransfer).toHaveBeenCalledTimes(2));
+    const [first, second] = api.dispatchShipmentTransfer.mock.calls;
+    expect(second[2]).toBe(first[2]);
+    expect(second[1]).toEqual({ note: null });
+  });
+
+  test("receive takes a quantity per line in transit, refuses more than is in transit, and confirms what arrives", async () => {
+    api.recordShipmentTransferReceipt.mockResolvedValue(ok(inTransit({ state: "received" })));
+    const { sheet } = await openAction(inTransit(), "Receive goods");
+    const quantity = await within(sheet).findByLabelText(/^Quantity received, line 1/);
+    fireEvent.change(quantity, { target: { value: "7" } });
+    submitIn(sheet, "Record receipt");
+    expect(await within(sheet).findByText(/more than/i)).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.change(quantity, { target: { value: "6" } });
+    fireEvent.change(within(sheet).getByLabelText(/^Stock status on receipt, line 1/), {
+      target: { value: "damaged" },
+    });
+    submitIn(sheet, "Record receipt");
+    const ask = await screen.findByRole("alertdialog");
+    expect(within(ask).getByTestId("transfer-confirm-lines").textContent).toMatch(/6.*kg.*Damaged/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Record receipt" }));
+    await waitFor(() => expect(api.recordShipmentTransferReceipt).toHaveBeenCalledTimes(1));
+    expect(api.recordShipmentTransferReceipt.mock.calls[0][1]).toEqual({
+      lines: [
+        { transferLineId: LINE, quantity: "6", disposition: "damaged", stockLocationId: null },
+      ],
+      note: null,
+    });
+  });
+
+  test("receive offers a location only when the destination has more than one active location", async () => {
+    api.listStockLocations.mockResolvedValue(
+      ok({
+        items: [
+          {
+            id: LOC_MAIN,
+            storeId: ALEX,
+            code: "MAIN",
+            name: "Main",
+            kind: "primary",
+            isActive: true,
+          },
+          {
+            id: LOC_BACK,
+            storeId: ALEX,
+            code: "BK",
+            name: "Back room",
+            kind: "backroom",
+            isActive: true,
+          },
+        ],
+      }),
+    );
+    const { sheet } = await openAction(inTransit(), "Receive goods");
+    expect(await within(sheet).findByLabelText("Location")).toBeTruthy();
+    expect(api.listStockLocations).toHaveBeenCalledWith(ALEX);
+  });
+
+  test("short-close (owner) lists what is written off, needs a reason, and asks first", async () => {
+    api.closeShipmentTransfer.mockResolvedValue(ok(inTransit({ state: "closed" })));
+    const { sheet } = await openAction(inTransit(), "Short-close");
+    const remaining = await within(sheet).findByTestId("transfer-short-close-line");
+    expect(remaining.textContent).toContain("6.0000");
+    submitIn(sheet, "Confirm short-close");
+    expect(
+      await within(sheet).findByText("Enter a reason for the short-close, 1 to 500 characters."),
+    ).toBeTruthy();
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for the short-close/), {
+      target: { value: "lost on the road" },
+    });
+    submitIn(sheet, "Confirm short-close");
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("written off");
+    fireEvent.click(within(ask).getByRole("button", { name: "Confirm short-close" }));
+    await waitFor(() => expect(api.closeShipmentTransfer).toHaveBeenCalledTimes(1));
+    expect(api.closeShipmentTransfer.mock.calls[0][1]).toEqual({
+      shortCloseReason: "lost on the road",
+    });
+  });
+
+  test("a store manager can receive but is not offered short-close", async () => {
+    role = "store_manager";
+    allowed = navigatorNav("store_manager", { storeAccess: "specific" }).flatMap((g) =>
+      g.entries.map((e) => e.to),
+    );
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    mount(RECORD);
+    expect(await screen.findByRole("button", { name: "Receive goods" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Short-close" })).toBeNull();
+  });
+
+  test("close of a received transfer sends no reason and needs no second ask", async () => {
+    api.closeShipmentTransfer.mockResolvedValue(ok(transfer({ state: "closed" })));
+    const { sheet } = await openAction(transfer({ state: "received" }), "Close transfer");
+    submitIn(sheet, "Confirm close");
+    await waitFor(() => expect(api.closeShipmentTransfer).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.closeShipmentTransfer.mock.calls[0][1]).toEqual({ shortCloseReason: null });
+  });
+
+  test("a sheet whose transfer moved on shows the conflict and the current state, and sends nothing", async () => {
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    mount(`${RECORD}?panel=transfer-dispatch`);
+    const conflict = await screen.findByTestId("transfer-conflict");
+    expect(conflict.textContent).toContain("In transit");
+    submitIn(dialog(), "Confirm dispatch");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.dispatchShipmentTransfer).not.toHaveBeenCalled();
+  });
+
+  test("a not-in-state refusal reads by its code and re-reads the transfer, which shows the conflict", async () => {
+    api.dispatchShipmentTransfer.mockResolvedValue(refused(409, "shipment_transfer_not_in_state"));
+    const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    submitIn(sheet, "Confirm dispatch");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm dispatch",
+      }),
+    );
+    expect(await within(sheet).findByText(/state has changed/)).toBeTruthy();
+    expect(await within(sheet).findByTestId("transfer-conflict")).toBeTruthy();
+    expect(within(sheet).queryByText(/server words/)).toBeNull();
+  });
+
+  test("Arabic: the confirm reads from the Arabic copy", async () => {
+    setLocale("ar");
+    const { sheet } = await openAction(transfer({ state: "approved" }), "شحن التحويل");
+    fireEvent.click(within(sheet).getByRole("button", { name: "تأكيد الشحن" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("تخرج هذه الكميات من المتجر المصدر الآن:");
   });
 });

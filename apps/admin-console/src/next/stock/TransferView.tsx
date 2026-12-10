@@ -8,8 +8,9 @@ import { useShipmentTransfer } from "@/stock-core/useTransfers";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { ScrollRegion } from "../table";
-import { dateTimeLabel, fmtInt } from "../today/format";
+import { dateTimeYearLabel, fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
+import { TransferActions } from "./TransferActions";
 import { TransferStatePill, useStoreNames } from "./Transfers";
 import type { StockCopy } from "./copy";
 import { CountReadError, Mono, NameOrRef } from "./countParts";
@@ -20,8 +21,7 @@ import { transfersPath } from "./transfersLogic";
  * RT-1755 (W3a) one shipment Transfer in VNext (`/next/stock/transfers/:transferId`), read from the
  * server (`getShipmentTransfer`): its route, state, lifecycle times, reason and lines (ordered,
  * dispatched, received, short-closed and in transit, as the server sent them, never summed here).
- * Approve, dispatch, receive and close come in W3b; until then they stay on the current console,
- * linked. A malformed id is never sent and reads as not found, as classic.
+ * RT-1756 (W3b) adds its lifecycle actions (`TransferActions`). A malformed id is never sent and reads as not found, as classic.
  */
 
 const NAME_LOOKUP_LIMIT = 100;
@@ -58,7 +58,7 @@ function Facts({
         {timelineOf(transfer).map((e) => (
           <div key={e.key}>
             <dt>{t(e.key)}</dt>
-            <dd className="d-num">{dateTimeLabel(e.at, locale)}</dd>
+            <dd className="d-num">{dateTimeYearLabel(e.at, locale)}</dd>
           </div>
         ))}
         {transfer.reason ? (
@@ -84,11 +84,11 @@ function Facts({
   );
 }
 
-function Lines({ transfer }: Readonly<{ transfer: ShipmentTransfer }>) {
+function Lines({
+  transfer,
+  names,
+}: Readonly<{ transfer: ShipmentTransfer; names: ReadonlyMap<string, string> }>) {
   const t = useT();
-  const scope = useOverviewSession();
-  const ids = transfer.lines.map((l) => l.tenantProductRef).slice(0, NAME_LOOKUP_LIMIT);
-  const names = useProductNames(scope, ids);
   return (
     <Panel id="d-transfer-lines-h" title={t("transfers.lines.title")}>
       <ScrollRegion caption={t("transfers.lines.caption")}>
@@ -100,7 +100,7 @@ function Lines({ transfer }: Readonly<{ transfer: ShipmentTransfer }>) {
               <th className="r">{t("transfers.lines.col.ordered")}</th>
               <th className="r">{t("transfers.lines.col.dispatched")}</th>
               <th className="r">{t("transfers.lines.col.received")}</th>
-              <th className="r d-hide-sm">{t("transfers.lines.col.shortClosed")}</th>
+              <th className="r">{t("transfers.lines.col.shortClosed")}</th>
               <th className="r">{t("transfers.lines.col.inTransit")}</th>
             </tr>
           </thead>
@@ -124,7 +124,7 @@ function Lines({ transfer }: Readonly<{ transfer: ShipmentTransfer }>) {
                 <td className="r">
                   <Mono value={l.receivedQuantity} />
                 </td>
-                <td className="r d-hide-sm">
+                <td className="r">
                   <Mono value={l.shortClosedQuantity} />
                 </td>
                 <td className="r">
@@ -144,10 +144,13 @@ function Body({
   transferId,
   locale,
 }: Readonly<{ s: StockCopy; transferId: string; locale: Locale }>) {
-  const t = useT();
   const scope = useOverviewSession();
   const read = useShipmentTransfer(scope, transferId);
   const names = useStoreNames(scope.tenantId);
+  const productIds = (read.data?.lines ?? [])
+    .map((l) => l.tenantProductRef)
+    .slice(0, NAME_LOOKUP_LIMIT);
+  const products = useProductNames(scope, productIds);
   if (read.isLoading) return <Loading c={s} height={200} />;
   if (read.error || !read.data) {
     const error = read.error ? transferErrorOf(read.error) : undefined;
@@ -166,19 +169,27 @@ function Body({
   }
   return (
     <>
-      <Facts transfer={read.data} names={names} locale={locale} />
-      <Lines transfer={read.data} />
-      <Panel id="d-transfer-actions-h" title={t("transfers.actions.title")}>
-        <div className="d-count-body">
-          <p className="d-muted">{s.transferActionsClassic}</p>
-          <p>
-            <Link className="d-btn d-btn--sm" to="/inventory/transfers">
-              {s.openClassicTransfers}
-              <Ic name="arrow" size="sm" flip />
-            </Link>
-          </p>
+      {read.inlineError ? (
+        <div className="d-stock-pad">
+          <CountReadError
+            error={read.inlineError}
+            keys={{ failed: "transfers.detail.loadFailed", notFound: "transfers.notFound" }}
+            retry={read.retry}
+            retryLabel={s.retry}
+          />
         </div>
-      </Panel>
+      ) : null}
+      <Facts transfer={read.data} names={names} locale={locale} />
+      <Lines transfer={read.data} names={products} />
+      <TransferActions
+        s={s}
+        transfer={read.data}
+        names={{
+          source: names.get(read.data.sourceStoreId) ?? read.data.sourceStoreId,
+          destination: names.get(read.data.destinationStoreId) ?? read.data.destinationStoreId,
+          product: (id) => products.get(id) ?? id,
+        }}
+      />
     </>
   );
 }

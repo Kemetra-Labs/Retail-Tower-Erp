@@ -202,6 +202,17 @@ export const transfers = {
   "transfers.write.error.generic": "تعذّر على الخادم إكمال الطلب. أعد المحاولة بعد قليل.",
   "transfers.write.error.code": "رمز الخطأ: {code}",
 
+  "transfers.confirm.subject": "التحويل {id}، من {source} إلى {destination}.",
+  "transfers.confirm.approve": "ستُحجز هذه الكميات في المتجر المصدر:",
+  "transfers.confirm.dispatch": "تخرج هذه الكميات من المتجر المصدر الآن:",
+  "transfers.confirm.receive": "تُضاف هذه الكميات إلى المتجر الوجهة:",
+  "transfers.confirm.shortClose": "تُشطب هذه الكميات كخسارة وتخرج من المتجرين:",
+  "transfers.confirm.line": "{product}: {quantity} {unit}",
+  "transfers.confirm.receiveLine": "{product}: {quantity} {unit}، {status}",
+  "transfers.confirm.keep": "رجوع",
+  "transfers.conflict":
+    "حالة هذا التحويل الآن {state}، لذا لم يعد هذا الإجراء ممكنًا. تعرض الصفحة حالته الحالية.",
+  "transfers.recorded": "تم التسجيل. يعرض التحويل حالته الحالية.",
   "transfers.actions.title": "الإجراءات",
   "transfers.approve.open": "اعتماد التحويل",
   "transfers.approve.intro":

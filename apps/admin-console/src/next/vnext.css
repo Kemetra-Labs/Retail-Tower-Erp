@@ -1585,6 +1585,12 @@
 }
 .d-insp__h h2 {
   font: 600 var(--d-t-xl) / 1.35 var(--d-display);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+/* A long title wraps; the close button keeps its full touch size. */
+.d-insp__h > .d-btn--icon {
+  flex-shrink: 0;
 }
 .d-insp__h .sp {
   flex: 1;

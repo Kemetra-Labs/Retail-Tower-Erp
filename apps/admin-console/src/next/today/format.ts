@@ -74,6 +74,17 @@ export function dateTimeLabel(iso: string, locale: Locale): string {
   return `${day} ${timeLabel(ms)}`;
 }
 
+/** A date and time with its year, for a record's history (a past year must not read as this one). */
+export function dateTimeYearLabel(iso: string, locale: Locale): string {
+  const ms = Date.parse(iso);
+  const day = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(ms));
+  return `${day} ${timeLabel(ms)}`;
+}
+
 /**
  * A short, stable label for a record whose name is unknown. Ids are time-ordered, so their first
  * characters are shared by records made close together; the last characters tell them apart.
