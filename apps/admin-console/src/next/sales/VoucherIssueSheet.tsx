@@ -2,21 +2,20 @@ import { type MessageKey, type Params, useLocale, useT } from "@/i18n";
 import { CURRENCY } from "@/i18n/format";
 import { type VoucherIssueBody, consoleIssueVouchers } from "@/lib/client";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
-import { useRateLimit } from "@/lib/useRateLimit";
 import { copyCodes, downloadCodes } from "@/lib/voucherCodes";
 import { MAX_COUNT, type VoucherDraftErrors, buildIssueBody } from "@/lib/voucherIssueForm";
 import { type VoucherIssueResponse, currencyDigits, formatVoucherAmount } from "@/lib/voucherLogic";
 import { classifyIssueOutcome } from "@/lib/voucherOutcomes";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Sheet } from "../panel/Sheet";
 import { panelCopyFor } from "../panel/copy";
 import { type DraftRef, useDraftForm } from "../panel/draft";
-import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
+import { FormSheet } from "../panel/formParts";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel } from "../today/format";
 import type { ScopeStores } from "../types";
 import { Button, ConfirmDialog, Field } from "../ui";
-import { Mono, NoticeLine } from "./writeParts";
+import { ChoiceRadios, Mono, NoticeLine, StoreChoices, useSheetSubmit } from "./writeParts";
 
 /**
  * RT-1761 (W7) "Issue vouchers" (`?panel=voucher-issue` on Sales > Vouchers), as the classic drawer
@@ -116,60 +115,6 @@ function useLeaveGuard(atRisk: boolean): void {
   }, [atRisk]);
 }
 
-function StoreChoices({
-  stores,
-  chosen,
-  error,
-  disabled,
-  onToggle,
-}: Readonly<{
-  stores: ScopeStores;
-  chosen: readonly string[];
-  error?: string;
-  disabled: boolean;
-  onToggle: (id: string) => void;
-}>) {
-  const t = useT();
-  const errId = useId();
-  return (
-    <fieldset
-      className="d-sw-choices"
-      aria-describedby={error ? errId : undefined}
-      disabled={disabled}
-    >
-      <legend>{t("vouchers.issue.stores")}</legend>
-      {stores.state === "loading" ? <p className="d-muted">{t("common.loading")}</p> : null}
-      {stores.state === "error" ? (
-        <NoticeLine
-          messageKey="inventory.stores.loadFailed"
-          retry={stores.retry}
-          retryLabel={t("catalog.picker.retry")}
-        />
-      ) : null}
-      {stores.state === "ready" && stores.rows.length === 0 ? (
-        <p className="d-muted">{t("vouchers.issue.noStores")}</p>
-      ) : null}
-      {stores.rows.map((store) => (
-        <label key={store.id} className="d-check">
-          <input
-            type="checkbox"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errId : undefined}
-            checked={chosen.includes(store.id)}
-            onChange={() => onToggle(store.id)}
-          />
-          <bdi dir="auto">{store.name ?? store.id}</bdi>
-        </label>
-      ))}
-      {error ? (
-        <p id={errId} className="d-sw-err">
-          {error}
-        </p>
-      ) : null}
-    </fieldset>
-  );
-}
-
 function TextField({
   label,
   hint,
@@ -236,10 +181,7 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
   const [values, setValues] = useState<FormValues>(() => restored ?? emptyForm(tenantWide));
   const [errors, setErrors] = useState<VoucherDraftErrors>({});
   const [banner, setBanner] = useState<Banner | undefined>();
-  const [pending, setPending] = useState(false);
-  const inFlight = useRef(false);
-  const waiting = useRateLimit().active;
-  const focusInvalid = useFocusFirstInvalid(formId);
+  const { pending, waiting, focusInvalid, blocked, run } = useSheetSubmit(formId);
   useLeaveGuard(pending);
   const dirty = isDirty(values, tenantWide);
   form.sync({ form: values }, dirty);
@@ -253,7 +195,7 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     // One request per press: a second click while the first is on its way sends nothing.
-    if (inFlight.current || waiting) return;
+    if (blocked()) return;
     setBanner(undefined);
     const built = buildIssueBody(values, currencyDigits(CURRENCY));
     if (!built.ok) {
@@ -262,10 +204,9 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
       return; // the client guard: nothing is sent
     }
     setErrors({});
-    inFlight.current = true;
-    setPending(true);
     // Never "saved": a 201 keeps the sheet open on the codes, so Back mid-flight brings it back.
-    await form.track(
+    await run(
+      form,
       async () => {
         const step = await issueOnce(built.body);
         if ("held" in step) onHeld(step.held);
@@ -274,8 +215,6 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
       },
       () => onHeld({ kind: "uncertain", attempt: built.body, at: new Date().toISOString() }),
     );
-    inFlight.current = false;
-    setPending(false);
   }
 
   return (
@@ -325,42 +264,27 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
           type="datetime-local"
           onChange={(expiresAt) => set({ expiresAt })}
         />
-        <fieldset className="d-sw-choices" disabled={pending}>
-          <legend>{t("vouchers.issue.scope")}</legend>
-          <label className="d-check">
-            <input
-              type="radio"
-              name={`${formId}-scope`}
-              checked={values.scope === "all"}
-              // A store-limited member cannot issue for all stores (the server answers 403).
-              disabled={!tenantWide}
-              onChange={() => set({ scope: "all" })}
-            />
-            <span>{t("vouchers.issue.scopeAll")}</span>
-          </label>
-          <label className="d-check">
-            <input
-              type="radio"
-              name={`${formId}-scope`}
-              checked={values.scope === "stores"}
-              onChange={() => set({ scope: "stores" })}
-            />
-            <span>{t("vouchers.issue.scopeStores")}</span>
-          </label>
-        </fieldset>
+        <ChoiceRadios
+          legend={t("vouchers.issue.scope")}
+          name={`${formId}-scope`}
+          value={values.scope}
+          options={[
+            // A store-limited member cannot issue for all stores (the server answers 403).
+            ["all", t("vouchers.issue.scopeAll"), !tenantWide],
+            ["stores", t("vouchers.issue.scopeStores")],
+          ]}
+          disabled={pending}
+          onChange={(scope) => set({ scope })}
+        />
         {values.scope === "stores" ? (
           <StoreChoices
+            legend={t("vouchers.issue.stores")}
+            empty={t("vouchers.issue.noStores")}
             stores={stores}
             chosen={values.storeIds}
             error={fieldError("storeIds")}
             disabled={pending}
-            onToggle={(id) =>
-              set({
-                storeIds: values.storeIds.includes(id)
-                  ? values.storeIds.filter((s) => s !== id)
-                  : [...values.storeIds, id],
-              })
-            }
+            onChange={(storeIds) => set({ storeIds })}
           />
         ) : null}
         <TextField

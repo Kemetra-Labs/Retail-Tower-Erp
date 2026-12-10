@@ -28,7 +28,7 @@ import { useStoreAccess } from "../useStoreAccess";
 import { LoadingPanel } from "../workspace";
 import { type IssueHeld, VoucherIssueSheet } from "./VoucherIssueSheet";
 import { VOUCHER_ISSUE_PANEL, statusParam, voucherPill, vouchersPath } from "./vouchersLogic";
-import { Mono, NoticeLine, ViewHead } from "./writeParts";
+import { Mono, NameList, NoticeLine, ViewHead } from "./writeParts";
 import "./writes.css";
 
 /**
@@ -66,11 +66,8 @@ export function ValidIn({
   const locale = useLocale();
   const e = voucherEligibility(row, stores);
   if (e.kind === "all") return <>{t("vouchers.eligibility.all")}</>;
-  const parts = [
-    ...e.names,
-    ...(e.unnamed > 0 ? [t("vouchers.eligibility.unnamed", { count: e.unnamed })] : []),
-  ];
-  return <bdi dir="auto">{new Intl.ListFormat(locale, { type: "unit" }).format(parts)}</bdi>;
+  const rest = e.unnamed > 0 ? t("vouchers.eligibility.unnamed", { count: e.unnamed }) : undefined;
+  return <NameList names={e.names} rest={rest} locale={locale} />;
 }
 
 function Row({
@@ -109,7 +106,7 @@ function Row({
 }
 
 /** One list filter: a label and a select of `[value, text]` pairs ("" is no filter). */
-function FilterSelect({
+export function FilterSelect({
   label,
   value,
   options,

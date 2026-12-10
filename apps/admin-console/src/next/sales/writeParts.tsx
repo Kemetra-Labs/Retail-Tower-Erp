@@ -1,7 +1,13 @@
 import { type MessageKey, useT } from "@/i18n";
-import type { ReactNode } from "react";
+import { useRateLimit } from "@/lib/useRateLimit";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { useFocusFirstInvalid } from "../panel/formParts";
+import { ScrollRegion } from "../table";
+import type { ScopeStores } from "../types";
+import { Button } from "../ui";
+import { LoadingPanel } from "../workspace";
 
 /**
  * RT-1761..1763 (W7 to W9) the small parts the Sales write views (Vouchers, Payers, Offers) share.
@@ -102,4 +108,203 @@ export function Facts({
         ))}
     </dl>
   );
+}
+
+/** A store checklist for a write (issue, pause): the caller's stores, with the field's error on each box. */
+export function StoreChoices({
+  legend,
+  empty,
+  stores,
+  chosen,
+  error,
+  disabled,
+  onChange,
+}: Readonly<{
+  legend: string;
+  /** Said when the caller has no store to choose. */
+  empty: string;
+  stores: ScopeStores;
+  chosen: readonly string[];
+  error?: string;
+  disabled: boolean;
+  onChange: (next: string[]) => void;
+}>) {
+  const t = useT();
+  const errId = useId();
+  const toggle = (id: string) =>
+    onChange(chosen.includes(id) ? chosen.filter((s) => s !== id) : [...chosen, id]);
+  return (
+    <fieldset className="d-sw-choices" disabled={disabled}>
+      <legend>{legend}</legend>
+      {stores.state === "loading" ? <p className="d-muted">{t("common.loading")}</p> : null}
+      {stores.state === "error" ? (
+        <NoticeLine
+          messageKey="inventory.stores.loadFailed"
+          retry={stores.retry}
+          retryLabel={t("catalog.picker.retry")}
+        />
+      ) : null}
+      {stores.state === "ready" && stores.rows.length === 0 ? (
+        <p className="d-muted">{empty}</p>
+      ) : null}
+      {stores.rows.map((store) => (
+        <label key={store.id} className="d-check">
+          <input
+            type="checkbox"
+            // The error rides on each box, so the first-invalid focus lands here and reads it.
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errId : undefined}
+            checked={chosen.includes(store.id)}
+            onChange={() => toggle(store.id)}
+          />
+          <bdi dir="auto">{store.name ?? store.id}</bdi>
+        </label>
+      ))}
+      {error ? (
+        <p id={errId} className="d-sw-err">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/** A choice of one, as radios in a fieldset: `[value, label, disabled?]`. */
+export function ChoiceRadios<V extends string>({
+  legend,
+  name,
+  value,
+  options,
+  disabled,
+  onChange,
+}: Readonly<{
+  legend: string;
+  name: string;
+  value: V;
+  options: ReadonlyArray<readonly [V, string, boolean?]>;
+  disabled: boolean;
+  onChange: (value: V) => void;
+}>) {
+  return (
+    <fieldset className="d-sw-choices" disabled={disabled}>
+      <legend>{legend}</legend>
+      {options.map(([v, label, off]) => (
+        <label key={v} className="d-check">
+          <input
+            type="radio"
+            name={name}
+            checked={value === v}
+            disabled={off}
+            onChange={() => onChange(v)}
+          />
+          <span>{label}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Names read as one list in the page's language, with what the roster does not name. */
+export function NameList({
+  names,
+  rest,
+  locale,
+}: Readonly<{ names: readonly string[]; rest?: string; locale: string }>) {
+  const parts = rest ? [...names, rest] : [...names];
+  return <bdi dir="auto">{new Intl.ListFormat(locale, { type: "unit" }).format(parts)}</bdi>;
+}
+
+/** What a paged list body needs of its read. */
+interface PagedRead {
+  isLoading: boolean;
+  rows: readonly unknown[];
+  hasMore: boolean;
+  isFetchingNextPage: boolean;
+  loadMore: () => void;
+}
+
+/**
+ * A keyset-paged list: loading, the read error (a failed later page keeps the rows), the empty
+ * words, the table, and "Load more".
+ */
+export function PagedBody({
+  list,
+  error,
+  empty,
+  caption,
+  loadMore,
+  head,
+  children,
+}: Readonly<{
+  list: PagedRead;
+  error: ReactNode;
+  empty: string;
+  caption: string;
+  loadMore: string;
+  head: ReactNode;
+  children: ReactNode;
+}>) {
+  const t = useT();
+  if (list.isLoading) return <LoadingPanel label={t("common.loading")} height={160} />;
+  const failed = error ? <div className="d-sw-pad">{error}</div> : null;
+  const more = list.hasMore ? (
+    <div className="d-sw-pad">
+      <Button onClick={list.loadMore} disabled={list.isFetchingNextPage}>
+        {list.isFetchingNextPage ? t("common.loading") : loadMore}
+      </Button>
+    </div>
+  ) : null;
+  if (list.rows.length === 0) {
+    if (failed) return failed;
+    return (
+      <>
+        <p className="d-muted d-sw-pad">{empty}</p>
+        {more}
+      </>
+    );
+  }
+  return (
+    <>
+      <ScrollRegion caption={caption}>
+        <table className="d-table">
+          <caption className="d-sr">{caption}</caption>
+          <thead>
+            <tr>{head}</tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+      </ScrollRegion>
+      {failed}
+      {more}
+    </>
+  );
+}
+
+/**
+ * One write per press for a sheet form: a second press while the first is on its way (or while
+ * the shared rate-limit window is open) sends nothing, and the panel is held while it runs.
+ */
+export function useSheetSubmit(formId: string) {
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const waiting = useRateLimit().active;
+  const focusInvalid = useFocusFirstInvalid(formId);
+  return {
+    pending,
+    waiting,
+    focusInvalid,
+    /** True when a press must send nothing. */
+    blocked: () => inFlight.current || waiting,
+    run: async (
+      form: { track: (write: () => Promise<boolean>, thrown: () => void) => Promise<void> },
+      write: () => Promise<boolean>,
+      thrown: () => void,
+    ) => {
+      inFlight.current = true;
+      setPending(true);
+      await form.track(write, thrown);
+      inFlight.current = false;
+      setPending(false);
+    },
+  };
 }

@@ -1,7 +1,13 @@
 import { useScopedFreshness } from "../useScopedFreshness";
 
-// RT-1761: the Vouchers view's reads are this page's reads too.
-const SALES_KEYS = new Set(["sales", "sales-summary", "sales-by-store", "vouchers"]);
+// RT-1761, RT-1762: the Vouchers and Payers views' reads are this page's reads too.
+const SALES_KEYS = new Set([
+  "sales",
+  "sales-summary",
+  "sales-by-store",
+  "vouchers",
+  "payer-accounts",
+]);
 
 export const isFetchingSales = (key: readonly unknown[]): boolean => SALES_KEYS.has(String(key[0]));
 
