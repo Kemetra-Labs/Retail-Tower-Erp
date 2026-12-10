@@ -16,7 +16,7 @@ import { useFocusAfterMove } from "../panel/useFocusAfterMove";
 import { usePanel } from "../panel/usePanel";
 import { Panel } from "../today/parts";
 import { Button } from "../ui";
-import { TransferActionSheet } from "./TransferActionSheet";
+import { TransferActionSheet, type TransferNames } from "./TransferActionSheet";
 import type { StockCopy } from "./copy";
 import { actionOfPanel, actionPanel } from "./transfersLogic";
 
@@ -48,11 +48,7 @@ export function TransferActions({
 }: Readonly<{
   s: StockCopy;
   transfer: ShipmentTransfer;
-  names: {
-    source: string;
-    destination: string;
-    product: (productId: string) => string;
-  };
+  names: TransferNames;
 }>): React.JSX.Element {
   const t = useT();
   const scope = useOverviewSession();

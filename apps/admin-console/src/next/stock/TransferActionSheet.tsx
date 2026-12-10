@@ -66,7 +66,7 @@ interface ActionValues {
   receive: ReceiveDraft;
 }
 
-interface Names {
+export interface TransferNames {
   source: string;
   destination: string;
   product: (productId: string) => string;
@@ -295,7 +295,7 @@ function ReceiveFields({
   transfer: ShipmentTransfer;
   values: ReceiveDraft;
   errors: ReturnType<typeof validateReceive> | undefined;
-  names: Names;
+  names: TransferNames;
   locations: readonly StockLocation[] | null;
   disabled: boolean;
   onChange: (next: ReceiveDraft) => void;
@@ -353,7 +353,10 @@ function ReceiveFields({
 }
 
 /** What is still in transit on each line, listed before a short-close writes it off. */
-function Remaining({ transfer, names }: Readonly<{ transfer: ShipmentTransfer; names: Names }>) {
+function Remaining({
+  transfer,
+  names,
+}: Readonly<{ transfer: ShipmentTransfer; names: TransferNames }>) {
   const t = useT();
   return (
     <>
@@ -424,7 +427,7 @@ function ConfirmBody({
   action: TransferAction;
   transfer: ShipmentTransfer;
   receive: ReceiveDraft;
-  names: Names;
+  names: TransferNames;
 }>) {
   const t = useT();
   const lead = CONFIRM_LEAD[action];
@@ -497,7 +500,7 @@ type SheetProps = Readonly<{
   transfer: ShipmentTransfer;
   /** The page's writes: their held keys outlive the sheet (Back, then a restored draft). */
   writes: TransferActionWrites;
-  names: Names;
+  names: TransferNames;
   draft: DraftRef;
   panel: string;
   onClose: () => void;
@@ -527,7 +530,7 @@ function ActionFields({
   transfer: ShipmentTransfer;
   values: ActionValues;
   checked: Checked;
-  names: Names;
+  names: TransferNames;
   locations: StockLocation[] | null;
   disabled: boolean;
   edit: (patch: Partial<ActionValues>) => void;

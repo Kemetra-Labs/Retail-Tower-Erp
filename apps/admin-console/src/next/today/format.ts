@@ -63,26 +63,24 @@ export function shortDate(date: string, locale: Locale): string {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
+/** A date in the viewer's zone (with `options`) followed by its clock time. */
+function withTime(iso: string, locale: Locale, options: Intl.DateTimeFormatOptions): string {
+  const ms = Date.parse(iso);
+  const day = new Intl.DateTimeFormat(
+    locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB",
+    options,
+  ).format(new Date(ms));
+  return `${day} ${timeLabel(ms)}`;
+}
+
 /** A close time as "Thu 3 Dec 01:30", date and clock both in the viewer's zone. */
 export function dateTimeLabel(iso: string, locale: Locale): string {
-  const ms = Date.parse(iso);
-  const day = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  }).format(new Date(ms));
-  return `${day} ${timeLabel(ms)}`;
+  return withTime(iso, locale, { weekday: "short", day: "numeric", month: "short" });
 }
 
 /** A date and time with its year, for a record's history (a past year must not read as this one). */
 export function dateTimeYearLabel(iso: string, locale: Locale): string {
-  const ms = Date.parse(iso);
-  const day = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(ms));
-  return `${day} ${timeLabel(ms)}`;
+  return withTime(iso, locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
 /**
