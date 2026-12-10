@@ -137,7 +137,15 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
+let lastClient: ReturnType<typeof createQueryClient> | null = null;
+/** The query client of the last mount, to make a read run again as the server would. */
+const queryClient = () => {
+  if (!lastClient) throw new Error("mount first");
+  return lastClient;
+};
+
 function mount(path: string) {
+  lastClient = createQueryClient();
   const router = createMemoryRouter(
     [
       {
@@ -156,7 +164,7 @@ function mount(path: string) {
     { initialEntries: [path] },
   );
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={lastClient}>
       <ShellProvider value={{ adapter: adapter(), workspaces: [], pickScope: async () => true }}>
         <OverlayRootProvider value={document.body}>
           <RouterProvider router={router} />
@@ -892,6 +900,94 @@ describe("variance review, recount and approve (RT-1754)", () => {
     expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("Sent back for a recount.")).toBeTruthy();
+    // The opener is disabled now (nothing chosen): focus goes to the review heading instead.
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-count-variance-h"));
+  });
+
+  test("a recount whose answer was lost keeps its key across Back and the restored draft", async () => {
+    count.requestCountRecount.mockResolvedValueOnce({ status: 503, error: {} });
+    count.requestCountRecount.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+    const router = mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    fireEvent.change(within(dialog()).getByLabelText(/Reason for the recount/), {
+      target: { value: "shelf moved" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    await waitFor(() => expect(count.requestCountRecount).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    const ask = screen.queryByRole("alertdialog");
+    if (ask) fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    if (!screen.queryByRole("dialog")) {
+      fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    }
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    await waitFor(() => expect(count.requestCountRecount).toHaveBeenCalledTimes(2));
+    expect(count.requestCountRecount.mock.calls[1][3]).toBe(
+      count.requestCountRecount.mock.calls[0][3],
+    );
+  });
+
+  test("recount ticks drop when the session's state changes", async () => {
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    expect(screen.getByRole("button", { name: "Recount 1 product" })).toBeTruthy();
+    // A recount done elsewhere, then a new submit: the old ticks must not come back.
+    count.getCountSession.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+    await act(async () => {
+      await queryClient().invalidateQueries();
+    });
+    await waitFor(() => expect(screen.queryByTestId("count-line")).toBeNull());
+    count.getCountSession.mockResolvedValue(ok(submitted()));
+    await act(async () => {
+      await queryClient().invalidateQueries();
+    });
+    await screen.findAllByTestId("count-line");
+    expect(screen.getByRole("button", { name: "Send back for a recount" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  test("an approved session names its approver and policy, and warns when self-approved", async () => {
+    count.getCountSession.mockResolvedValue(
+      ok(
+        submitted({
+          state: "approved",
+          approval: {
+            approvedBy: OTHER,
+            approvedAt: "2026-11-16T10:00:00Z",
+            policy: "small_merchant_exception",
+            selfApproved: true,
+          },
+        }),
+      ),
+    );
+    mount(SESSION_PATH);
+    expect(await screen.findByText("Small-shop exception", { exact: false })).toBeTruthy();
+    expect(screen.getByTestId("count-self-approved")).toBeTruthy();
+    expect(screen.getByText("Self-approved")).toBeTruthy();
+  });
+
+  test("a strict approval shows no self-approval warning", async () => {
+    count.getCountSession.mockResolvedValue(
+      ok(
+        submitted({
+          state: "approved",
+          approval: {
+            approvedBy: OTHER,
+            approvedAt: "2026-11-16T10:00:00Z",
+            policy: "strict_separation",
+            selfApproved: false,
+          },
+        }),
+      ),
+    );
+    mount(SESSION_PATH);
+    await screen.findAllByTestId("count-line");
+    expect(screen.queryByTestId("count-self-approved")).toBeNull();
   });
 
   test("a refused recount shows the classic message by its code", async () => {

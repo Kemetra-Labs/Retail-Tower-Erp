@@ -3,7 +3,13 @@ import { type Locale, useT } from "@/i18n";
 import type { CountSession } from "@/lib/count-session-queries";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { KeyedAttempt } from "@/lib/write-outcome";
-import { canCancel, canCapture, hasReview, isErpState } from "@/stock-core/countLogic";
+import {
+  canCancel,
+  canCapture,
+  hasReview,
+  isErpState,
+  isSelfApproved,
+} from "@/stock-core/countLogic";
 import { useStockLocations } from "@/stock-core/inventoryRead";
 import { useCountSession, useProductNames } from "@/stock-core/useCounts";
 import { useMemo, useRef, useState } from "react";
@@ -14,6 +20,7 @@ import { usePanelDraft } from "../panel/draft";
 import { usePanel } from "../panel/usePanel";
 import { dateTimeLabel, fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
+import { Note } from "../ui";
 import { CountCapture } from "./CountCapture";
 import { CancelCountSheet, CountCommands } from "./CountCommands";
 import { CountReview } from "./CountReview";
@@ -34,10 +41,40 @@ import { Loading } from "./parts";
 
 /** The product names looked up for one session: bounded, the rest show their id (as classic). */
 const NAME_LOOKUP_LIMIT = 100;
+const EMPTY: ReadonlySet<string> = new Set();
 
 interface Target {
   storeId: string;
   sessionId: string;
+}
+
+/** Who approved, when, and under which policy (classic CountStatusPanel parity). */
+function ApprovalFact({
+  session,
+  people,
+  locale,
+}: Readonly<{
+  session: CountSession;
+  people: ReadonlyMap<string, string>;
+  locale: Locale;
+}>): React.JSX.Element | null {
+  const t = useT();
+  const { approval } = session;
+  if (!approval) return null;
+  return (
+    <div>
+      <dt>{t("counts.fact.approved")}</dt>
+      <dd>
+        <NameOrRef id={approval.approvedBy} name={people.get(approval.approvedBy.toLowerCase())} />{" "}
+        · <span className="d-num">{dateTimeLabel(approval.approvedAt, locale)}</span> ·{" "}
+        {t(
+          approval.policy === "small_merchant_exception"
+            ? "counts.policy.exception"
+            : "counts.policy.strict",
+        )}
+      </dd>
+    </div>
+  );
 }
 
 function Facts({
@@ -51,6 +88,7 @@ function Facts({
     session.submittedBy,
     session.cut?.takenBy,
     session.cancellation?.cancelledBy,
+    session.approval?.approvedBy,
   ]);
   const { cut, cancellation } = session;
   return (
@@ -59,6 +97,13 @@ function Facts({
       title={t("counts.status.title")}
       aside={<StatePill state={session.state} />}
     >
+      {isSelfApproved(session) ? (
+        <div className="d-count-body" data-testid="count-self-approved">
+          <Note kind="warn" title={t("counts.selfApproved.title")}>
+            {t("counts.selfApproved.message")}
+          </Note>
+        </div>
+      ) : null}
       <dl className="d-stock-meta d-count-facts">
         <div>
           <dt>{t("counts.fact.opened")}</dt>
@@ -85,6 +130,7 @@ function Facts({
             </dd>
           </div>
         ) : null}
+        <ApprovalFact session={session} people={people} locale={locale} />
         {cancellation ? (
           <div>
             <dt>{t("counts.fact.cancelled")}</dt>
@@ -154,7 +200,15 @@ function SessionBody({
   const locations = useStockLocations({ scope, storeId: session.storeId });
   const names = useProductNames(scope, session.scope.productIds.slice(0, NAME_LOOKUP_LIMIT));
   const [capturing, setCapturing] = useState(false);
-  const [recount, setRecount] = useState<ReadonlySet<string>>(() => new Set());
+  const [picked, setPicked] = useState<{ state: string; ids: ReadonlySet<string> }>(() => ({
+    state: session.state,
+    ids: new Set(),
+  }));
+  // The recount ticks belong to one review: any state change (e.g. a recount done elsewhere, then a
+  // new submit) drops them, so they never come back with the next review.
+  if (picked.state !== session.state) setPicked({ state: session.state, ids: EMPTY });
+  const recount = picked.state === session.state ? picked.ids : EMPTY;
+  const setRecount = (ids: ReadonlySet<string>) => setPicked({ state: session.state, ids });
   const cancellable = canCancel(session.state);
   const recountable = session.state === "submitted" && recount.size > 0;
   const shows = (v: string) =>

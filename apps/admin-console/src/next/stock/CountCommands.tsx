@@ -55,8 +55,12 @@ export function ConfirmedStep({
 }>): React.JSX.Element {
   const run = useKeyedCountCommand();
   const [asking, setAsking] = useState(false);
+  // What the dialog names stopped being true (e.g. a re-read changed a line): close it, ask again.
+  useEffect(() => {
+    if (waiting && !run.isPending) setAsking(false);
+  }, [waiting, run.isPending]);
   const confirm = async () => {
-    if (run.running()) return;
+    if (run.running() || waiting) return;
     const result = await run.go(fingerprint, step.send);
     if (result === null) return;
     setAsking(false);

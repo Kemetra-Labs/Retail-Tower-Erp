@@ -216,7 +216,7 @@ function ReviewActions({
       <ConfirmedStep
         c={c}
         fingerprint={JSON.stringify(body)}
-        waiting={!ready}
+        waiting={!ready || lines.isFetching}
         onSaved={onSaved}
         // A line changed after review: re-read every line; stale acknowledgements drop themselves.
         onOutcome={(o) => {

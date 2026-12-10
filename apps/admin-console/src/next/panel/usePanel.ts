@@ -168,6 +168,11 @@ function useWriteHold(
  * focus a clicked button. Navigation stops when the page unmounts (a late write callback must not
  * move the page the person has gone to).
  */
+/** An opener that went away or was disabled meanwhile cannot take focus back. */
+function usable(el: HTMLElement | null): HTMLElement | null {
+  return el && !el.matches(":disabled") ? el : null;
+}
+
 export function usePanel(
   focus: PanelFocus,
   shows: (value: string) => boolean = () => true,
@@ -204,7 +209,7 @@ export function usePanel(
     if (before && before !== panel) {
       const where = focusRef.current[before];
       const target = where
-        ? (document.getElementById(where.opener) ?? document.getElementById(where.fallback))
+        ? (usable(document.getElementById(where.opener)) ?? document.getElementById(where.fallback))
         : null;
       if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });

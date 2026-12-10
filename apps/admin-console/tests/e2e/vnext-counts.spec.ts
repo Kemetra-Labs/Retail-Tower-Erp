@@ -197,7 +197,7 @@ async function mockCounts(page: Page): Promise<Call[]> {
           selfApproved: false,
         },
       },
-      recount: { state: "open" },
+      recount: { state: "cut_taken" },
       cancel: {
         state: "cancelled",
         cancellation: {
