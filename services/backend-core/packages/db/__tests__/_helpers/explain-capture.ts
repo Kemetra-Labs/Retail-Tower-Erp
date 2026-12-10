@@ -22,7 +22,7 @@ export interface CapturedPlan {
   readonly label: string;
   /** The session role the statement ran as. */
   readonly role: string;
-  /** `pg_roles.rolbypassrls` of that role: false means RLS was in force. */
+  /** `rolbypassrls OR rolsuper` of that role: false means RLS was in force. */
   readonly bypassRls: boolean;
   /** The text plan, one line per row of `EXPLAIN (ANALYZE, BUFFERS)`. */
   readonly plan: string;
@@ -38,7 +38,7 @@ export interface ExplainCapture {
   disarm(): void;
 }
 
-type QueryFn = (text: unknown, values?: unknown) => Promise<{ rows: Array<Record<string, unknown>> }>;
+type QueryFn = (text: unknown, values?: unknown, ...rest: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>;
 
 const SAVEPOINT = "rt1768_explain";
 
@@ -51,7 +51,7 @@ export function explainCapture(real: Pool, label: (sql: string) => string | null
     await query(`SAVEPOINT ${SAVEPOINT}`);
     try {
       const who = await query(
-        `SELECT current_user::text AS role, rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user`,
+        `SELECT current_user::text AS role, (rolbypassrls OR rolsuper) AS bypass FROM pg_roles WHERE rolname = current_user`,
       );
       const result = await query(`EXPLAIN (ANALYZE, BUFFERS) ${text}`, values);
       plans.push({
@@ -71,10 +71,11 @@ export function explainCapture(real: Pool, label: (sql: string) => string | null
     if (wrapped.has(client)) return client;
     wrapped.add(client);
     const query = client.query.bind(client) as QueryFn;
-    (client as unknown as { query: QueryFn }).query = async (text: unknown, values?: unknown) => {
-      const name = armed && typeof text === "string" ? label(text) : null;
-      if (name !== null) await explain(query, name, text as string, values);
-      return await query(text, values);
+    (client as unknown as { query: unknown }).query = (text: unknown, ...args: unknown[]) => {
+      // Callback calls (pg-pool's pool.query) and non-string configs pass straight through.
+      const name = armed && typeof text === "string" && !args.some((a) => typeof a === "function") ? label(text) : null;
+      if (name === null) return query(text, ...args);
+      return explain(query, name, text as string, args[0]).then(() => query(text, args[0]));
     };
     return client;
   };

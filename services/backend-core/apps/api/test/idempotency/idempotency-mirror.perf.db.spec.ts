@@ -69,9 +69,14 @@ const storeOf = (g: number): string => `0a000000-0000-7000-8000-${(STORE_BASE + 
 const clientOf = (g: number): string => `device-${g % DEVICES}`;
 const hash = (s: string): Buffer => Buffer.from(s.padEnd(32, "#").slice(0, 32));
 
+/**
+ * By table and verb, not exact text, so the spec follows RT-1767's predicate change: find is the
+ * mirror's only SELECT that reads response_body with LIMIT 1, complete its only UPDATE. The claim
+ * upsert, the release DELETE and insert()'s fallback SELECT request_hash stay unmatched.
+ */
 const label = (sql: string): string | null => {
-  if (sql.includes("SELECT request_hash, response_status, response_body, expires_at")) return "FIND";
-  if (sql.includes("UPDATE idempotency_keys") && sql.includes("SET response_status")) return "COMPLETE";
+  if (/^\s*SELECT[\s\S]*response_body[\s\S]*FROM idempotency_keys[\s\S]*LIMIT 1/.test(sql)) return "FIND";
+  if (/^\s*UPDATE idempotency_keys/.test(sql)) return "COMPLETE";
   return null;
 };
 
