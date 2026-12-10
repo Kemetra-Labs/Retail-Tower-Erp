@@ -49,24 +49,10 @@ let env: PgTestEnv | null = null;
 let dockerSkipped = false;
 
 beforeAll(async () => {
+  // Only a container that cannot start may be skipped (MIGRATION_TEST_ALLOW_SKIP=1);
+  // a migration or fixture failure after it starts always fails the suite.
   try {
     env = await startPgEnv();
-    await applyAllUpAndCreateAppRole(env);
-    await env.admin.query(
-      `INSERT INTO tenants (id, slug, name) VALUES ($1, 'rt-1765-pending', 'RT-1765 pending gauge')`,
-      [TENANT],
-    );
-    for (const [eventType, state, rows] of SEED) {
-      await env.admin.query(
-        `INSERT INTO outbox_events
-           (event_id, tenant_id, event_type, payload, delivery_state, attempts, claimed_at)
-         SELECT gen_random_uuid(), $1, $2, '{}'::jsonb, $3, 0,
-                CASE WHEN $3 = 'claimed' THEN now() ELSE NULL END
-           FROM generate_series(1, $4)`,
-        [TENANT, eventType, state, rows],
-      );
-    }
-    await env.admin.query("ANALYZE outbox_events");
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     if (process.env["MIGRATION_TEST_ALLOW_SKIP"] === "1") {
@@ -76,6 +62,22 @@ beforeAll(async () => {
     }
     throw new Error(`Container start failed: ${msg}`);
   }
+  await applyAllUpAndCreateAppRole(env);
+  await env.admin.query(
+    `INSERT INTO tenants (id, slug, name) VALUES ($1, 'rt-1765-pending', 'RT-1765 pending gauge')`,
+    [TENANT],
+  );
+  for (const [eventType, state, rows] of SEED) {
+    await env.admin.query(
+      `INSERT INTO outbox_events
+         (event_id, tenant_id, event_type, payload, delivery_state, attempts, claimed_at)
+       SELECT gen_random_uuid(), $1, $2, '{}'::jsonb, $3, 0,
+              CASE WHEN $3 = 'claimed' THEN now() ELSE NULL END
+         FROM generate_series(1, $4)`,
+      [TENANT, eventType, state, rows],
+    );
+  }
+  await env.admin.query("ANALYZE outbox_events");
 }, 180_000);
 
 afterAll(async () => {

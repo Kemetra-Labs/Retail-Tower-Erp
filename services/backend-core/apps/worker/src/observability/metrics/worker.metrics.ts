@@ -210,16 +210,21 @@ const LONG_DURATION_SECONDS_BUCKETS = [
   0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60,
 ] as const;
 
-interface WorkerMetricDef {
+interface WorkerMetricBase {
   readonly name: string;
-  readonly kind: "counter" | "histogram" | "observable_gauge";
   /** Closed label set, validated by `assertMetricLabels` at module load. */
   readonly labels: readonly string[];
   readonly description: string;
   readonly unit?: string;
-  /** Histogram bucket boundaries in the instrument's unit. Required for every histogram. */
-  readonly buckets?: readonly number[];
 }
+
+/**
+ * A histogram must declare its bucket boundaries (in the instrument's unit); the
+ * union makes a histogram row without `buckets` a compile error (`satisfies` below).
+ */
+type WorkerMetricDef =
+  | (WorkerMetricBase & { readonly kind: "histogram"; readonly buckets: readonly number[] })
+  | (WorkerMetricBase & { readonly kind: "counter" | "observable_gauge"; readonly buckets?: never });
 
 const WORKER_METRICS = [
   // DB pool (P4 W1): the worker observes its own pool on port 9091; the API observes its own
@@ -460,18 +465,15 @@ for (const def of WORKER_METRICS as readonly WorkerMetricDef[]) {
     def.unit === undefined
       ? { description: def.description }
       : { description: def.description, unit: def.unit };
-  if (def.kind === "histogram" && def.buckets === undefined) {
-    // RT-1765: SDK default buckets are millisecond-scale; a histogram without
-    // explicit boundaries reports meaningless quantiles. Fail at load.
-    throw new Error(`worker histogram ${def.name} must declare buckets`);
-  }
+  // RT-1765: SDK default buckets are millisecond-scale, so every histogram passes
+  // its own seconds-scale boundaries (required by the WorkerMetricDef type).
   const instrument: WorkerInstrument =
     def.kind === "counter"
       ? meter.createCounter(def.name, opts)
       : def.kind === "histogram"
         ? meter.createHistogram(def.name, {
             ...opts,
-            advice: { explicitBucketBoundaries: [...(def.buckets ?? [])] },
+            advice: { explicitBucketBoundaries: [...def.buckets] },
           })
         : meter.createObservableGauge(def.name, opts);
   instruments.set(def.name, { kind: def.kind, instrument });
