@@ -27,6 +27,17 @@ function isTenantUuid(value: string): boolean {
   return UUID_RE_I.test(value);
 }
 
+/**
+ * RT-1767: the `store_id` match for parameter `$n`, as a predicate a btree can use.
+ * `store_id IS NOT DISTINCT FROM $n` is never an index condition, so the probe
+ * filtered `store_id` after a (tenant_id) prefix scan of `idempotency_keys_scope_uidx`.
+ * The branch is chosen by the value: `IS NULL` and `=` are both index conditions.
+ * `$n::uuid IS NULL` keeps the parameter referenced (and typed) on the null branch.
+ */
+export function storeIdMatches(n: number, storeId: string | null): string {
+  return storeId === null ? `store_id IS NULL AND $${n}::uuid IS NULL` : `store_id = $${n}::uuid`;
+}
+
 interface MirrorRow {
   tenantId: string;
   storeId: string | null;
@@ -95,7 +106,7 @@ export class PgIdempotencyMirror implements PgMirrorWriter, PgMirrorReader {
         await client.query(
           `DELETE FROM idempotency_keys
             WHERE tenant_id = $1 AND client_id = $2 AND key = $3
-              AND store_id IS NOT DISTINCT FROM $4
+              AND ${storeIdMatches(4, row.storeId)}
               AND response_status = 0
               AND ($5::timestamptz IS NULL OR expires_at = $5::timestamptz)`,
           [row.tenantId, row.clientId, row.key, row.storeId, row.claimExpiresAt ?? null],
@@ -126,7 +137,7 @@ export class PgIdempotencyMirror implements PgMirrorWriter, PgMirrorReader {
             WHERE tenant_id = $5
               AND client_id = $6
               AND key = $7
-              AND store_id IS NOT DISTINCT FROM $8
+              AND ${storeIdMatches(8, row.storeId)}
               AND response_status = 0
               AND ($9::timestamptz IS NULL OR expires_at = $9::timestamptz)`,
           [
@@ -147,7 +158,7 @@ export class PgIdempotencyMirror implements PgMirrorWriter, PgMirrorReader {
         const existing = await client.query<{ request_hash: Buffer }>(
           `SELECT request_hash FROM idempotency_keys
             WHERE tenant_id = $1 AND client_id = $2 AND key = $3
-              AND store_id IS NOT DISTINCT FROM $4`,
+              AND ${storeIdMatches(4, row.storeId)}`,
           [row.tenantId, row.clientId, row.key, row.storeId],
         );
         const stored = existing.rows[0]?.request_hash;
@@ -179,7 +190,7 @@ export class PgIdempotencyMirror implements PgMirrorWriter, PgMirrorReader {
             WHERE tenant_id = $1
               AND client_id = $2
               AND key = $3
-              AND store_id IS NOT DISTINCT FROM $4
+              AND ${storeIdMatches(4, params.storeId)}
             LIMIT 1`,
           [params.tenantId, params.clientId, params.key, params.storeId],
         );
