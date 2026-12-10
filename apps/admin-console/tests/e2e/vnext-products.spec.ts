@@ -66,6 +66,19 @@ const storeView = (price: string, active: boolean, override: boolean) => ({
   hasOverride: override,
 });
 
+const LEVELS = {
+  productId: P1,
+  tenantLevel: { reorderLevel: "10", criticalLevel: "2", updatedAt: "2026-12-01T10:00:00Z" },
+  storeLevels: [
+    {
+      storeId: STORE,
+      reorderLevel: "5.0000",
+      criticalLevel: null,
+      updatedAt: "2026-12-01T10:00:00Z",
+    },
+  ],
+};
+
 async function mockProducts(page: Page, inStore: boolean, retired = false) {
   const calls: { method: string; url: string }[] = [];
   page.on("request", (r) => {
@@ -138,6 +151,8 @@ async function mockProducts(page: Page, inStore: boolean, retired = false) {
       }),
     ),
   );
+  // RT-1757: the page's stock levels (a tenant level and one store's).
+  await page.route(`**/api/v1/catalog/products/${P1}/stock-levels`, (r) => r.fulfill(json(LEVELS)));
   await page.route("**/api/v1/catalog/categories", (r) =>
     r.fulfill(
       json({
@@ -280,6 +295,8 @@ test.describe("VNext Products: owner", () => {
   });
 
   test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
+    // 30 paths over five widths: about 30s alone, more under parallel load (RT-1757 added a section).
+    test.setTimeout(60_000);
     await mockProducts(page, true);
     for (const [w, h] of [
       [1440, 900],
@@ -785,6 +802,81 @@ test.describe("VNext Products: owner", () => {
     const writes = apiCalls(calls).filter((x) => x.method !== "GET");
     expect(writes).toHaveLength(1);
     expect(writes[0]?.method).toBe("PUT");
+  });
+
+  test("RT-1757: stock levels: set the tenant level in its sheet, one keyed PUT, 44px at 390", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    const calls = await mockProducts(page, true);
+    const sent: { body: unknown; key: string | null }[] = [];
+    await page.route(`**/api/v1/catalog/products/${P1}/stock-levels`, (r) => {
+      if (r.request().method() !== "PUT") return r.fulfill(json(LEVELS));
+      sent.push({
+        body: r.request().postDataJSON(),
+        key: r.request().headers()["idempotency-key"] ?? null,
+      });
+      return r.fulfill(
+        json({
+          ...LEVELS,
+          tenantLevel: {
+            reorderLevel: "12",
+            criticalLevel: "2",
+            updatedAt: "2026-12-10T10:00:00Z",
+          },
+        }),
+      );
+    });
+    const section = page.getByRole("region", { name: t("catalog.stockLevels.title") });
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`/next/products/product/${P1}`);
+      await expect(section.getByText("5.0000")).toBeVisible();
+      await section
+        .getByRole("button", { name: t("catalog.stockLevels.action.changeTenant") })
+        .click();
+      const sheet = page.getByRole("dialog", { name: t("catalog.stockLevels.drawer.tenantTitle") });
+      await expect(sheet).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await expectNoAxeViolations(page, `products level sheet ${w} ${appLocale}`);
+      await shot(page, `products-level-sheet-${w}`, appLocale);
+      if (w === 390) {
+        const over = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(over).toBeLessThanOrEqual(0);
+        const small = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              "main button, [role=dialog] button, [role=dialog] input",
+            ),
+          ]
+            .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+            .map((el) => ({ t: el.textContent?.trim(), h: el.getBoundingClientRect().height }))
+            .filter((x) => x.h > 0 && x.h < 44),
+        );
+        expect(small).toEqual([]);
+      }
+    }
+    const sheet = page.getByRole("dialog", { name: t("catalog.stockLevels.drawer.tenantTitle") });
+    await sheet.getByRole("textbox", { name: t("catalog.stockLevels.field.reorder") }).fill("12");
+    await sheet.getByRole("button", { name: t("catalog.stockLevels.save") }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(section.getByText("12", { exact: true })).toBeVisible();
+    await shot(page, "products-levels-saved-390", appLocale);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toEqual({
+      expectedUpdatedAt: "2026-12-01T10:00:00Z",
+      reorderLevel: "12",
+      criticalLevel: "2",
+    });
+    expect(sent[0]?.key).toMatch(/^[\x21-\x7E]{16,128}$/);
+    const writes = apiCalls(calls).filter((x) => x.method !== "GET");
+    expect(writes).toHaveLength(1);
   });
 
   test("S3b: unsaved store values are never dropped silently (Esc, Back)", async ({

@@ -480,3 +480,29 @@
     min-block-size: var(--d-size-touch);
   }
 }
+
+/* RT-1757 stock levels: the notes under the table, and Remove in the level sheet. */
+[data-ui="vnext"] .d-prod-levelnotes {
+  display: grid;
+  gap: var(--d-2);
+  justify-items: start;
+  padding-block-start: var(--d-3);
+}
+[data-ui="vnext"] .d-prod-levelnotes p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-prod-levelremove {
+  display: grid;
+  gap: var(--d-2);
+  justify-items: start;
+  margin-block-start: var(--d-5);
+  padding-block-start: var(--d-4);
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-prod-levelremove h3 {
+  margin: 0;
+  font-size: var(--d-t-md);
+}
+[data-ui="vnext"] .d-prod-levelremove p {
+  margin: 0;
+}
