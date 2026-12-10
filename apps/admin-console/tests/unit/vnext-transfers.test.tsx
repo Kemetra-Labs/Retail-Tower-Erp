@@ -34,12 +34,13 @@ const REQUEST_ID = "0190f000-0000-7000-8000-0000000007e1";
 const KEY_SHAPE = /^[\x21-\x7E]{16,128}$/;
 
 let role = "owner";
+let activeStore: { id: string; name: string } | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
       user: { id: ME, is_platform_admin: false },
       active_tenant: { id: "t1", name: "Delta" },
-      active_store: null,
+      active_store: activeStore,
       active_role_code: role,
       memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
     },
@@ -234,6 +235,7 @@ beforeEach(() => {
   setLocale("en");
   resetRateLimit();
   role = "owner";
+  activeStore = null;
   allowed = ["/inventory"];
   mine = [
     { id: CAIRO, name: "Cairo Festival" },
@@ -413,12 +415,13 @@ describe("New transfer (RT-1755)", () => {
     await act(async () => {
       await router.navigate(-1);
     });
-    const ask = screen.queryByRole("alertdialog");
-    if (ask) fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
-    if (!screen.queryByRole("dialog")) {
-      fireEvent.click(screen.getByRole("button", { name: "New transfer" }));
-    }
+    // Back asks before dropping the draft; keeping it brings the same request back.
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
     await within(dialog()).findByLabelText(/^Quantity \(kg\)/);
+    expect(
+      within(dialog()).getByRole("button", { name: "Send the same request again" }),
+    ).toBeTruthy();
     fireEvent.click(sendButton());
     await waitFor(() => expect(api.createShipmentTransfer).toHaveBeenCalledTimes(2));
     expect(api.createShipmentTransfer.mock.calls[1][1]).toBe(
@@ -487,6 +490,51 @@ describe("New transfer (RT-1755)", () => {
       await within(dialog()).findByText("This product is already added. One line per product."),
     ).toBeTruthy();
     expect(within(dialog()).getAllByTestId("transfer-create-line")).toHaveLength(1);
+  });
+
+  test("with an active store, it is the one source and is chosen for the operator", async () => {
+    activeStore = { id: ALEX, name: "Alexandria" };
+    await mountSheet();
+    const source = storeField("Source store") as HTMLSelectElement;
+    await waitFor(() => expect(source.value).toBe(ALEX));
+    const names = within(source)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(names).toEqual(["Choose a store", "Alexandria"]);
+    const destination = storeField("Destination store");
+    expect(await within(destination).findByRole("option", { name: "Cairo Festival" })).toBeTruthy();
+  });
+
+  test("a refusal is not shown again on a fresh sheet", async () => {
+    api.createShipmentTransfer.mockResolvedValueOnce(refused(409, "cross_legal_entity_transfer"));
+    mount(LIST);
+    fireEvent.click(await screen.findByRole("button", { name: "New transfer" }));
+    await fillReady();
+    fireEvent.click(sendButton());
+    await within(dialog()).findByTestId("transfer-write-refusal");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "New transfer" }));
+    await screen.findByRole("dialog");
+    expect(within(dialog()).queryByTestId("transfer-write-refusal")).toBeNull();
+  });
+
+  test("a failed product search offers Try again, and says when more products exist", async () => {
+    catalog.list.mockResolvedValueOnce({ status: 503, error: {} });
+    await mountSheet();
+    fireEvent.change(within(dialog()).getByLabelText(/^Add a product/), {
+      target: { value: "oil" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Search" }));
+    catalog.list.mockImplementationOnce(async () =>
+      catalogPage([product({ productId: OIL, name: "Olive oil", trackingMode: "none" })], "next"),
+    );
+    fireEvent.click(await within(dialog()).findByRole("button", { name: "Try again" }));
+    expect(await within(dialog()).findByRole("button", { name: "Add Olive oil" })).toBeTruthy();
+    expect(within(dialog()).getByText(/Only the first products are shown/)).toBeTruthy();
   });
 
   test("Arabic: the sheet and its refusals read from the Arabic copy", async () => {

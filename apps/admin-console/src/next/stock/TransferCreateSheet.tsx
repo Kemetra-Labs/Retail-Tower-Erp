@@ -1,5 +1,4 @@
 import { useOverviewSession } from "@/attention/useOverviewPanels";
-import { pickerErrorKey } from "@/catalog-core/productPickerLogic";
 import { useProductPicker } from "@/catalog-core/useProductPicker";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
@@ -26,7 +25,7 @@ import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
 import { Button, Field } from "../ui";
-import { SearchRow } from "./ProductFind";
+import { PickerNotice, SearchRow } from "./ProductFind";
 import type { StockCopy } from "./copy";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
@@ -76,22 +75,24 @@ function ProductResults({
 }>) {
   const t = useT();
   const picker = useProductPicker(tenantId, q);
-  if (!q) return null;
-  if (picker.isLoading) return <p className="d-muted">{t("common.loading")}</p>;
-  if (picker.error) return <ErrorLine text={t(pickerErrorKey(picker.error.kind))} />;
-  if (picker.products.length === 0) return <p className="d-muted">{t("counts.open.noProducts")}</p>;
+  if (picker.isLoading || picker.error || picker.products.length === 0) {
+    return <PickerNotice picker={picker} retryKey="catalog.picker.retry" />;
+  }
   return (
-    <ul className="d-transfer-results" aria-label={t("transfers.create.addProduct")}>
-      {picker.products.map((p) => (
-        <li key={p.productId}>
-          <bdi dir="auto">{p.name}</bdi>
-          {p.primarySku ? <Mono value={p.primarySku} /> : null}
-          <Button size="sm" disabled={disabled} onClick={() => onAdd(p)}>
-            {t("transfers.create.addLine", { name: p.name })}
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {picker.hasMore ? <p className="d-muted">{t("catalog.picker.more")}</p> : null}
+      <ul className="d-transfer-results" aria-label={t("transfers.create.addProduct")}>
+        {picker.products.map((p) => (
+          <li key={p.productId}>
+            <bdi dir="auto">{p.name}</bdi>
+            {p.primarySku ? <Mono value={p.primarySku} /> : null}
+            <Button size="sm" disabled={disabled} onClick={() => onAdd(p)}>
+              {t("transfers.create.addLine", { name: p.name })}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -118,7 +119,7 @@ function AddProduct({
     <div className="d-count-search">
       <p className="d-muted">{t("transfers.create.addProductHelp")}</p>
       <SearchRow label={t("transfers.create.addProduct")} disabled={disabled} onSearch={setQ} />
-      <ProductResults q={q} tenantId={tenantId} disabled={disabled} onAdd={choose} />
+      {q ? <ProductResults q={q} tenantId={tenantId} disabled={disabled} onAdd={choose} /> : null}
       <ErrorLine text={refusal ? t(refusal) : undefined} />
     </div>
   );
@@ -312,10 +313,14 @@ function LineCard({
   );
 }
 
-function Outcome({ write }: Readonly<{ write: TransferWrite<CreateShipmentTransferCommand> }>) {
+/** The last answer, only while it describes this input (a fresh sheet never shows an old one). */
+function Outcome({
+  write,
+  input,
+}: Readonly<{ write: TransferWrite<CreateShipmentTransferCommand>; input: unknown }>) {
   const t = useT();
   const outcome = write.outcome;
-  if (!outcome || outcome.kind === "recorded") return null;
+  if (!outcome || outcome.kind === "recorded" || !write.holds(input)) return null;
   if (outcome.kind === "failed") return <ErrorLine text={t("transfers.write.failed")} />;
   const refusal = refusalOf(outcome);
   const message = refusal.wait
@@ -355,6 +360,28 @@ function operatorInput(v: Draft) {
       quantity: l.quantity.trim(),
     })),
   };
+}
+
+/**
+ * The source choices: with an active store the API reads and writes only that store, so it is the
+ * one choice (classic `usePickerStores`); otherwise the caller's stores.
+ */
+function sourceChoices(
+  activeStoreId: string | null,
+  activeName: string | null,
+  rows: readonly { id: string; name?: string | null }[],
+): { id: string; name?: string | null }[] {
+  if (!activeStoreId) return [...rows];
+  const listed = rows.find((r) => r.id === activeStoreId);
+  return [{ id: activeStoreId, name: listed?.name ?? activeName }];
+}
+
+/** The source stores the sheet offers; a pinned active store never reads as failed. */
+function useSourceStores(activeStoreId: string | null) {
+  const { adapter } = useShell();
+  const stores = adapter.useStores();
+  const rows = sourceChoices(activeStoreId, adapter.scope.storeName, stores.rows);
+  return { ...stores, state: activeStoreId ? "ready" : stores.state, rows };
 }
 
 function newLine(id: number, p: CatalogProduct): LineDraft {
@@ -404,8 +431,7 @@ export function TransferCreateSheet({
   const c = useCountsCopy();
   const formId = useId();
   const scope = useOverviewSession();
-  const { adapter } = useShell();
-  const mine = adapter.useStores();
+  const mine = useSourceStores(scope.activeStoreId);
   const form = useDraftForm<Draft>(draft, panel);
   const { values, errors, setErrors, edit } = useCreateForm(write, form.restored);
   const source = values.source || (mine.rows.length === 1 ? (mine.rows[0]?.id ?? "") : "");
@@ -577,7 +603,7 @@ export function TransferCreateSheet({
           )}
         </Field>
         <p className="d-muted">{t("transfers.create.effect")}</p>
-        <Outcome write={write} />
+        <Outcome write={write} input={input} />
       </form>
     </FormSheet>
   );
