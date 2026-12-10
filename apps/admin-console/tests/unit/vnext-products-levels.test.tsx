@@ -144,6 +144,9 @@ function Where() {
       <button type="button" data-testid="history-back" onClick={() => navigate(-1)}>
         history back
       </button>
+      <button type="button" data-testid="history-forward" onClick={() => navigate(1)}>
+        history forward
+      </button>
     </>
   );
 }
@@ -586,5 +589,24 @@ describe("review round 3", () => {
     const again = screen.getByRole("dialog", { name: /Tenant stock level/ });
     expect(box(again, /Reorder level/).value).toBe("12");
     expect(box(again, /Reorder level/).disabled).toBe(true);
+  });
+});
+
+describe("review round 4", () => {
+  test("a store's level removed elsewhere: opening its link again later closes", async () => {
+    retireStore.mockResolvedValue(levels(tenantLevel("10", "2")));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Change the level for Maadi" }));
+    const d = await sheet(/Stock level for Maadi/);
+    fireEvent.click(within(d).getByRole("button", { name: "Remove level" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Yes, remove the level",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByTestId("history-forward"));
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

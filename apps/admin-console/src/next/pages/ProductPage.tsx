@@ -527,6 +527,42 @@ function levelDoneText(
 }
 
 /**
+ * The level the open panel names, as the server spells it, or null. A sheet already open (its draft)
+ * stays when the product turns out retired; it says so and locks. The store is checked once, before
+ * the sheet first shows: a re-read that no longer lists it (someone removed that level meanwhile)
+ * must not close an open sheet with what was typed. That is kept only while the sheet's draft lives,
+ * so a sheet opened again later is checked afresh. A link to a store the read does not list (and not
+ * the active store) offers nothing: it closes.
+ */
+function useLevelTarget(
+  value: string | null,
+  levels: LevelPanels,
+  draft: DraftRef,
+  close: () => void,
+): LevelTarget | null {
+  const read = levels.state.levels;
+  const allowed = value !== null && (levels.mayOpen(value) || draft.current?.panel === value);
+  const named = allowed ? levelTargetOf(value) : null;
+  const resolved = named && read ? levels.resolve(named, read) : null;
+  const shown = useRef<{ value: string; target: LevelTarget } | null>(null);
+  if (resolved && value) shown.current = { value, target: resolved };
+  if (!value) shown.current = null;
+  const kept =
+    shown.current?.value === value && draft.current?.panel === value ? shown.current.target : null;
+  const target = resolved ?? kept;
+  const unknown = named !== null && read !== undefined && target === null;
+  // `close` is a new function each render: read the latest, so the effect runs once per unknown.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!unknown) return;
+    draft.current = null;
+    closeRef.current();
+  }, [unknown, draft]);
+  return target;
+}
+
+/**
  * RT-1757 the open level sheet, if any: on a level panel this person may hold, once the levels are
  * read. A sheet already open stays when the product turns out retired; the write says so and locks.
  */
@@ -552,23 +588,7 @@ function LevelSlot({
   const t = useT();
   const value = panel.panel;
   const read = levels.state.levels;
-  // A sheet already open (its draft) stays when the product turns out retired; it says so and locks.
-  const allowed = value !== null && (levels.mayOpen(value) || draft.current?.panel === value);
-  const named = allowed ? levelTargetOf(value) : null;
-  const resolved = named && read ? levels.resolve(named, read) : null;
-  // The store is checked once, before the sheet first shows: a re-read that no longer lists it
-  // (someone removed that level meanwhile) must not close an open sheet with what was typed.
-  const shown = useRef<{ value: string; target: LevelTarget } | null>(null);
-  if (resolved && value) shown.current = { value, target: resolved };
-  const kept = shown.current?.value === value ? shown.current.target : null;
-  const target = resolved ?? kept;
-  // A link to a store the read does not list (and not the active store) offers nothing: it closes.
-  const unknown = named !== null && read !== undefined && target === null;
-  useEffect(() => {
-    if (!unknown) return;
-    draft.current = null;
-    panel.close();
-  }, [unknown, draft, panel.close]);
+  const target = useLevelTarget(value, levels, draft, panel.close);
   if (!value || !target || !read || !scope.tenantId || !levels.renders(value)) return null;
   const storeId = target.kind === "store" ? target.storeId : null;
   return (
