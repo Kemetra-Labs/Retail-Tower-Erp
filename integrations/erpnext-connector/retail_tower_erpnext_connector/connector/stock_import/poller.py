@@ -115,7 +115,7 @@ def run_stock_import_poll() -> None:
 
 	request_id = new_request_id()
 	# RT-1771 (PERF-CN-01) — one capacity line per tick, on every exit (even a disabled one).
-	summary = TickSummary("stock_import.poll.capacity", request_id)
+	summary = TickSummary("stock_import.poll.capacity", request_id, monotonic=lambda: _monotonic())
 	summary.queue_wait_s = queue_wait_seconds(rq_enqueued_at(), time.time())
 	try:
 		if not enabled():
@@ -157,7 +157,7 @@ def _drain_feed(client, source, clock, budget: _Budget, summary: TickSummary) ->
 		if not budget.can_call():
 			summary.stop(f"budget_{budget.exhausted_by}")
 			return
-		page_started = time.monotonic()
+		page_started = _monotonic()
 		try:
 			page = client.pull_requests(since=_load_state().get("cursor"))
 		except SnapshotRequired:
@@ -166,7 +166,7 @@ def _drain_feed(client, source, clock, budget: _Budget, summary: TickSummary) ->
 			_update_state(cursor=None)
 			return  # re-baseline from the start next tick
 		finished = _process_page(client, source, clock, budget, page, handled)
-		summary.page(time.monotonic() - page_started, items=len(page.items) + len(page.invalid_items))
+		summary.page(_monotonic() - page_started, items=len(page.items) + len(page.invalid_items))
 		if not finished:
 			# Out of budget or a failure mid-page: the rest waits for the next tick.
 			summary.stop(f"budget_{budget.exhausted_by}" if budget.exhausted else "item_failed")

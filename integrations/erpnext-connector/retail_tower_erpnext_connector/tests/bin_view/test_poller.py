@@ -932,6 +932,7 @@ def test_every_tick_emits_one_capacity_line_with_its_stop_reason(frappe_stub):
 	assert level == "error"
 	assert rec["stopped_by"] == "budget_time" and rec["pages"] == 1 and rec["items"] == 12
 	assert rec["outcome_inline_attempt"] == 4
+	assert rec["max_page_s"] == 250.0 and rec["elapsed_s"] == 250.0  # the budget's clock
 	((level, _),) = _events(frappe_stub, "bin_view.poll.budget_exhausted.time")
 	assert level == "error"
 

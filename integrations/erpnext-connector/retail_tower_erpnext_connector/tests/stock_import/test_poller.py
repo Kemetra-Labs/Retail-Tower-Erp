@@ -386,7 +386,7 @@ def test_time_budget_stops_before_a_call(frappe_stub):
 	backend = _Backend([_page(_REF)])
 	poller = _poller(frappe_stub, backend)
 	ticks = iter([0, 0, 1000, 1000, 1000])
-	poller._monotonic = lambda: next(ticks)
+	poller._monotonic = lambda: next(ticks, 1000)  # RT-1771: the capacity line reads this clock too
 	poller.run_stock_import_poll()
 	assert backend.posts == []
 

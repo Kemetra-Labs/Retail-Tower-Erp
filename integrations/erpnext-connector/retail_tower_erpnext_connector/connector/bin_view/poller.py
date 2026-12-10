@@ -197,7 +197,7 @@ def run_bin_view_poll() -> None:
 
 def _run_bin_view_tick(request_id: str) -> None:
 	# RT-1771 (PERF-CN-01) — one capacity line per tick, on every exit (skip, stop, raise).
-	summary = TickSummary("bin_view.poll.capacity", request_id)
+	summary = TickSummary("bin_view.poll.capacity", request_id, monotonic=lambda: _monotonic())
 	summary.queue_wait_s = queue_wait_seconds(rq_enqueued_at(), time.time())
 	try:
 		with summary.exit_reason():
@@ -268,10 +268,10 @@ def _drain_feed(tick: _Tick) -> None:
 		if not tick.budget.can_call():
 			summary.stop(f"budget_{tick.budget.exhausted_by}")
 			return
-		page_started = time.monotonic()
+		page_started = _monotonic()
 		page = tick.io.client.pull_requests(since=since)
 		finished = _process_page(tick, page)
-		summary.page(time.monotonic() - page_started, items=len(page.items))
+		summary.page(_monotonic() - page_started, items=len(page.items))
 		if not finished:
 			# Out of budget (or no retry-set slot) mid-page — the rest of the page waits for the next tick.
 			stop = "retry_set_full" if tick.blocked_on_full_set else f"budget_{tick.budget.exhausted_by}"
