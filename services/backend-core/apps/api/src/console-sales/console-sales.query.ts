@@ -23,6 +23,7 @@ import { z } from "zod";
 
 import { InvalidCursorError, KEY_INSTANT, decodeOpaque, encodeOpaque, namesRealInstant } from "../common/cursor/opaque-cursor";
 import { UUID_RE } from "../common/ids";
+import { NO_NUL_MESSAGE, hasNoNul } from "../common/text-validation";
 import {
   isCalendarDate,
   MAX_SPAN_DAYS,
@@ -85,7 +86,7 @@ export const ConsoleSaleListQuerySchema = z
     store_id: UuidSchema,
     from: BusinessDateSchema,
     to: BusinessDateSchema,
-    sale_number: z.string().min(1).max(96).optional(),
+    sale_number: z.string().min(1).max(96).refine(hasNoNul, NO_NUL_MESSAGE).optional(),
     sync_status: z.enum(SYNC_STATUSES).optional(),
     // Only the literals: `z.coerce.boolean` would read "0" or "no" as true.
     voided: z

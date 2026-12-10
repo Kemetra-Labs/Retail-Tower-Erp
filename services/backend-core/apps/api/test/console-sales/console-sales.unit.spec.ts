@@ -105,6 +105,8 @@ describe("RT-562 console sales — list query schema", () => {
     expect(parse({ ...BASE, erp_posting_state: "failed_transient" }).success).toBe(false);
     expect(parse({ ...BASE, cursor: "not a token!" }).success).toBe(false);
     expect(parse({ ...BASE, sale_number: "" }).success).toBe(false);
+    // RT-1766: sale_number is a SQL parameter now; a NUL is a validation error, not a Postgres 22021.
+    expect(parse({ ...BASE, sale_number: "S-\u00000042" }).success).toBe(false);
   });
 
   it("only a derived filter makes the read scan-capped; sale_number and sync_status are SQL predicates (RT-1766)", () => {
