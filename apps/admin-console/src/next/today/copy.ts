@@ -126,7 +126,7 @@ const ar: TodayCopy = {
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (t) => `آخر تحديث ${t}`,
-  staleBanner: (m) => `لا تُحدَّث هذه الصفحة تلقائيًا. آخر قراءة منذ ${arMinutes(m)}.`,
+  staleBanner: (m) => `لا تُحدَّث هذه الصفحة تلقائياً. آخر قراءة منذ ${arMinutes(m)}.`,
   staleAsOf: (t) => `آخر تحديث ${t}`,
   rateLimited: "عدد الطلبات كبير. حاول التحديث بعد قليل. الأرقام المعروضة من آخر قراءة.",
   caveat:
@@ -149,7 +149,8 @@ const ar: TodayCopy = {
     const f = arForm(n);
     if (f === 0) return "جهاز لا يرسل بيانات";
     if (f === 1) return "جهازان لا يرسلان بيانات";
-    return f === 2 ? `${n} أجهزة لا ترسل بيانات` : `${n} جهازاً لا يرسل بيانات`;
+    if (f === 2) return `${n} أجهزة لا ترسل بيانات`;
+    return f === 3 ? `${n} جهازاً لا يرسل بيانات` : `${n} جهاز لا يرسل بيانات`;
   },
   erp: "ERPNext",
   erpState: { ok: "متصل", degraded: "متأخر", down: "منقطع", unknown: "غير معروف" },
@@ -162,13 +163,13 @@ const ar: TodayCopy = {
   periodLabel: "الفترة",
   period: { "7d": "آخر 7 أيام", "30d": "آخر 30 يوماً" },
   unit: (u, n) => {
-    // one, two, few (3-10), many (11+)
-    const words: Record<Unit, [string, string, string, string]> = {
-      sales: ["مبيعة", "مبيعتان", "مبيعات", "مبيعة"],
-      shifts: ["وردية", "ورديتان", "ورديات", "وردية"],
-      barcodes: ["باركود", "باركودان", "باركودات", "باركوداً"],
-      stores: ["متجر", "متجران", "متاجر", "متجراً"],
-      items: ["صنف", "صنفان", "أصناف", "صنفاً"],
+    // one, two, few (3-10), many (11-99), other (100, 101, 102...)
+    const words: Record<Unit, [string, string, string, string, string]> = {
+      sales: ["مبيعة", "مبيعتان", "مبيعات", "مبيعة", "مبيعة"],
+      shifts: ["وردية", "ورديتان", "ورديات", "وردية", "وردية"],
+      barcodes: ["باركود", "باركودان", "باركودات", "باركوداً", "باركود"],
+      stores: ["متجر", "متجران", "متاجر", "متجراً", "متجر"],
+      items: ["صنف", "صنفان", "أصناف", "صنفاً", "صنف"],
     };
     return words[u][arForm(n ?? 0)];
   },
@@ -276,7 +277,8 @@ const ar: TodayCopy = {
     const f = arForm(n);
     if (f === 0) return "نوع واحد";
     if (f === 1) return "نوعان";
-    return f === 2 ? `${n} أنواع` : `${n} نوعاً`;
+    if (f === 2) return `${n} أنواع`;
+    return f === 3 ? `${n} نوعاً` : `${n} نوع`;
   },
   tillsCol: "أجهزة الكاشير المتصلة",
   tillsWord: "أجهزة",

@@ -308,6 +308,7 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
           ?.closest(".d-tablewrap");
         if (!wrap) return ["no table"];
         const box = wrap.getBoundingClientRect();
+        if (wrap.querySelectorAll("tbody tr td:last-child > *").length === 0) return ["no rows"];
         return [...wrap.querySelectorAll<HTMLElement>("tbody tr td:last-child > *")]
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5)

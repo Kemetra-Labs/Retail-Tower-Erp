@@ -11,11 +11,14 @@ describe("arForm", () => {
     [3, 2],
     [10, 2],
     [11, 3],
-    [100, 3],
-    [101, 3],
+    [99, 3],
+    [100, 4],
+    [101, 4],
+    [102, 4],
     [103, 2],
     [110, 2],
     [111, 3],
+    [200, 4],
   ] as const)("%i takes form %i", (n, form) => {
     expect(arForm(n)).toBe(form);
   });
@@ -25,12 +28,13 @@ describe("arForm", () => {
     expect(arMinutes(2)).toBe("دقيقتين");
     expect(arMinutes(103)).toBe("103 دقائق");
     expect(arMinutes(111)).toBe("111 دقيقة");
+    expect(arMinutes(100)).toBe("100 دقيقة");
   });
 });
 
-// RT-1777, UX-12: VNext says «المتجر» for Store, as the shared catalog does (i18n-catalog test).
-// Store names a merchant typed, such as «فرع المعادي», live in data, not in this copy.
-describe("VNext Arabic store term", () => {
+// RT-1777, UX-12: VNext says «المتجر» for Store and «الفلاتر» for filters, as the shared catalog
+// does (i18n-catalog test). Store names a merchant typed, such as «فرع المعادي», live in data.
+describe("VNext Arabic glossary", () => {
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory()
@@ -39,10 +43,26 @@ describe("VNext Arabic store term", () => {
           ? [join(dir, e.name)]
           : [],
     );
-  it("never writes «الفرع» or «الفروع»", () => {
-    const hits = files(join(process.cwd(), "src/next")).filter((f) =>
-      /(^|[^\p{L}])(ال)?(فرع|فروع)/u.test(readFileSync(f, "utf8")),
-    );
-    expect(hits).toEqual([]);
+  /** The source without comments, so a note about an old word is not a hit. */
+  const code = (f: string): string =>
+    readFileSync(f, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const sources = files(join(process.cwd(), "src/next")).map((f) => [f, code(f)] as const);
+  // An optional و/ف/ب/ل/ك and ال/لل before the word: بالفرع, للفرع, والفروع, لفرع.
+  const BRANCH = /(?<!\p{L})[وفبلك]?(?:ال|لل)?(?:فرع|فروع)/u;
+  const FILTER_WORDS = /عوامل التصفية|عامل تصفية/u;
+
+  it("never writes «الفرع» or «الفروع», with or without a prefix", () => {
+    expect(sources.filter(([, s]) => BRANCH.test(s)).map(([f]) => f)).toEqual([]);
+  });
+  it("never writes «عوامل التصفية»", () => {
+    expect(sources.filter(([, s]) => FILTER_WORDS.test(s)).map(([f]) => f)).toEqual([]);
+  });
+  it("the guard catches the prefixed forms", () => {
+    for (const s of ["بالفرع", "للفرع", "والفروع", "لفرع", "الفرع", "فروعي", "كفرع"]) {
+      expect(BRANCH.test(`"${s}"`), s).toBe(true);
+    }
+    for (const s of ["المتجر", "تفرع"]) expect(BRANCH.test(`"${s}"`), s).toBe(false);
   });
 });

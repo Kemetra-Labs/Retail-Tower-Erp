@@ -53,7 +53,7 @@ export const transfers = {
   "transfers.filter.direction.inbound": "وارد إلى المتجر",
   "transfers.filter.state": "الحالة",
   "transfers.filter.state.all": "كل الحالات",
-  "transfers.filter.reset": "إعادة ضبط عوامل التصفية",
+  "transfers.filter.reset": "إعادة ضبط الفلاتر",
 
   "transfers.list.title": "التحويلات",
   "transfers.list.caption": "تحويلات المخزون، الأحدث أولًا",

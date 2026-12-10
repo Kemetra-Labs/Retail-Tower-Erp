@@ -705,7 +705,7 @@ describe("cut, submit and cancel (RT-1753)", () => {
     );
     mount(STORE_PATH);
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("13 منتجًا")).toBeTruthy();
+    expect(within(table).getByText("13 منتجاً")).toBeTruthy();
     expect(within(table).getByText("100 منتج")).toBeTruthy();
   });
 
