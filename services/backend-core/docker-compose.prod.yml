@@ -15,7 +15,8 @@ name: dp2-template
 
 # RT-1770: bounded json-file logs on every service (at most 5 x 10 MB per
 # container), so a long-running host cannot fill its disk with container logs.
-# Log content and levels are unchanged; the Datadog agent tails the same files.
+# Log content and levels are unchanged. Container logs are not shipped to
+# Datadog (DD_LOGS_ENABLED=false), so this local json-file is the only copy.
 x-logging: &default-logging
   driver: json-file
   options:
