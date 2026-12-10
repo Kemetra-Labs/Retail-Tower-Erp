@@ -2,6 +2,7 @@ import type { PanelState } from "@/attention/usePanelQuery";
 import { Ic } from "../icons";
 import { useTodayCopy } from "../today/copy";
 import { ReadError } from "../today/parts";
+import { Button } from "../ui";
 import { LoadingPanel } from "../workspace";
 import type { StockCopy } from "./copy";
 
@@ -80,5 +81,25 @@ export function Note({
       <Ic name={tone === "warn" ? "alert" : "info"} />
       <span>{children}</span>
     </output>
+  );
+}
+
+/** "Load more" under a keyset-paged list: hidden when nothing is left, busy while a page reads. */
+export function LoadMore({
+  c,
+  list,
+  label,
+}: Readonly<{
+  c: StockCopy;
+  list: { hasMore: boolean; isFetchingNextPage: boolean; loadMore: () => void };
+  label: string;
+}>): React.JSX.Element | null {
+  if (!list.hasMore) return null;
+  return (
+    <div className="d-stock-pad">
+      <Button onClick={list.loadMore} disabled={list.isFetchingNextPage}>
+        {list.isFetchingNextPage ? c.loadingLabel : label}
+      </Button>
+    </div>
   );
 }

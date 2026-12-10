@@ -17,7 +17,13 @@ import type {
   RedistributionProposal,
   RedistributionReviewDecisionValue,
 } from "@/lib/redistribution-queries";
-import { useProductNames } from "@/offers/useProductNames";
+import { acceptableLineIds, isDecidable } from "@/lib/redistributionLogic";
+import { useProductNames } from "@/lib/useProductNames";
+import {
+  type RedistributionWrites,
+  useRedistributionProposal,
+  useRedistributionWrites,
+} from "@/lib/useRedistribution";
 import { useSignOut } from "@/shell/useSignOut";
 import { useRef, useState } from "react";
 import { useParams } from "react-router";
@@ -35,13 +41,7 @@ import {
   noticeOf,
 } from "./RedistributionParts";
 import { RedistributionScopePrompt } from "./RedistributionScopePrompt";
-import { acceptableLineIds, isDecidable } from "./redistributionLogic";
-import {
-  type RedistributionWrites,
-  useRedistributionProposal,
-  useRedistributionScope,
-  useRedistributionWrites,
-} from "./useRedistribution";
+import { useRedistributionScope } from "./useRedistribution";
 import "../shell/surface.css";
 import "./redistribution.css";
 

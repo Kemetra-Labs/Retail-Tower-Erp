@@ -142,6 +142,10 @@ export const redistribution: MessagesOf<typeof ar> = {
   "redistribution.accept.resultTransfers":
     "Transfers created in draft (approve them on the Transfers screen):",
   "redistribution.transfer.openLabel": "Open the Transfers screen for transfer {id}",
+  "redistribution.transfer.open": "Open draft transfer {id}",
+  "redistribution.confirm.line": "{product}: {quantity} {unit}, from {source} to {destination}",
+  "redistribution.confirm.undo":
+    "A draft transfer is not stock moved: it can still be cancelled on its transfer page.",
 
   "redistribution.reject.open": "Reject proposal",
   "redistribution.reject.title": "Reject the proposal",
@@ -151,6 +155,8 @@ export const redistribution: MessagesOf<typeof ar> = {
   "redistribution.reject.reasonHint": "Required, up to {max} characters.",
   "redistribution.reject.commit": "Confirm rejecting the proposal",
   "redistribution.reject.done": "Proposal rejected.",
+  "redistribution.reject.undo": "Rejecting cannot be undone.",
+  "redistribution.reject.missing": "Enter a reason for rejecting, 1 to 500 characters.",
 
   "redistribution.dialog.cancel": "Cancel",
   "redistribution.dialog.done": "Done",

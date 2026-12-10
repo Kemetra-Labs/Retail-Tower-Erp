@@ -19,7 +19,7 @@ import { Button, Pill } from "../ui";
 import { TransferCreateSheet } from "./TransferCreateSheet";
 import type { StockCopy } from "./copy";
 import { CountReadError, NameOrRef } from "./countParts";
-import { Loading } from "./parts";
+import { LoadMore, Loading } from "./parts";
 import { TRANSFER_NEW_PANEL, transferPill, transfersPath } from "./transfersLogic";
 import "./transfers.css";
 
@@ -164,13 +164,7 @@ function Loaded({ s, list, names, locale }: Readonly<Omit<ListProps, "filtered">
           />
         </div>
       ) : null}
-      {list.hasMore ? (
-        <div className="d-stock-pad">
-          <Button onClick={list.loadMore} disabled={list.isFetchingNextPage}>
-            {list.isFetchingNextPage ? s.loadingLabel : t("transfers.list.loadMore")}
-          </Button>
-        </div>
-      ) : null}
+      <LoadMore c={s} list={list} label={t("transfers.list.loadMore")} />
     </>
   );
 }

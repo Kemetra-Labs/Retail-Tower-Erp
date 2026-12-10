@@ -18,6 +18,7 @@ import { formatDateTime } from "@/i18n/format";
 import { LoadMore } from "@/inventory/parts";
 import { CaptionedTable } from "@/inventory/transfers/TransferParts";
 import type { RedistributionProposalSummary } from "@/lib/redistribution-queries";
+import { useRedistributionList, useRedistributionWrites } from "@/lib/useRedistribution";
 import { useSignOut } from "@/shell/useSignOut";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -31,11 +32,7 @@ import {
   noticeOf,
 } from "./RedistributionParts";
 import { RedistributionScopePrompt } from "./RedistributionScopePrompt";
-import {
-  useRedistributionList,
-  useRedistributionScope,
-  useRedistributionWrites,
-} from "./useRedistribution";
+import { useRedistributionScope } from "./useRedistribution";
 import "../shell/surface.css";
 import "./redistribution.css";
 

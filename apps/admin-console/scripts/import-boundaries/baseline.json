@@ -58,7 +58,7 @@
     "posting-health": ["erp-status", "sales", "sales-core", "sales-daily", "shell", "shift-closes"],
     "product-reconciliation": ["auth", "erp-status", "shell"],
     "purchasing": ["auth", "catalog", "payers", "shell"],
-    "redistribution": ["auth", "inventory", "offers", "shell"],
+    "redistribution": ["auth", "inventory", "shell"],
     "reports": ["erp-status", "sale-sync", "sales-core", "shell", "shift-closes", "stock-core"],
     "sale-quarantine": ["devices", "sale-sync", "sales", "sales-core", "shell", "shift-closes"],
     "sale-sync": ["auth", "sales", "sales-core", "shell", "stores"],

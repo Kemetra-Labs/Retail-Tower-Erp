@@ -11,8 +11,8 @@ import {
   stateBadgeClass,
   stateKey,
   warningKey,
-} from "@/redistribution/redistributionLogic";
-import { UNCERTAIN, classifyRedistributionResult } from "@/redistribution/redistributionOutcomes";
+} from "@/lib/redistributionLogic";
+import { UNCERTAIN, classifyRedistributionResult } from "@/lib/redistributionOutcomes";
 import { describe, expect, test } from "vitest";
 import {
   LINE_1,

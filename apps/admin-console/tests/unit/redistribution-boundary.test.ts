@@ -20,7 +20,14 @@ function filesUnder(dir: string, acc: string[] = []): string[] {
   }
   return acc;
 }
-const source = filesUnder(join(process.cwd(), "src/redistribution"))
+// RT-1758: the moved reads, commands and rules (lib) and the VNext view hold to the same boundary.
+const source = [
+  ...filesUnder(join(process.cwd(), "src/redistribution")),
+  ...["redistributionLogic.ts", "redistributionOutcomes.ts", "useRedistribution.ts"].map((f) =>
+    join(process.cwd(), "src/lib", f),
+  ),
+  ...filesUnder(join(process.cwd(), "src/next/stock")).filter((f) => /redistribution/i.test(f)),
+]
   .map((f) => stripComments(readFileSync(f, "utf8")))
   .join("\n");
 
