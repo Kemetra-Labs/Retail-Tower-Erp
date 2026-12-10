@@ -304,7 +304,7 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
       await page.waitForLoadState("networkidle");
       const clipped = await page.evaluate(() => {
         const wrap = document
-          .querySelector<HTMLElement>("main .d-prod-table")
+          .querySelector<HTMLElement>("main .d-prod-unm")
           ?.closest(".d-tablewrap");
         if (!wrap) return ["no table"];
         const box = wrap.getBoundingClientRect();

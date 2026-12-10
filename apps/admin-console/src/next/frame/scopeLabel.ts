@@ -35,10 +35,10 @@ export function scopeLabel(scope: ScopeInfo, c: Pick<Copy, "allStores" | "myStor
 /** The switcher's first row: "My stores — N stores" for a store-limited member, else "All stores". */
 export function allScopeRow(
   scope: ScopeInfo,
-  c: Pick<Copy, "allStores" | "myStores" | "storesWord">,
+  c: Pick<Copy, "allStores" | "myStores" | "storesCount">,
 ): string {
   if (!scope.limited) return c.allStores;
   return scope.accessCount === null
     ? c.myStores
-    : `${c.myStores} — ${scope.accessCount} ${c.storesWord}`;
+    : `${c.myStores} — ${c.storesCount(scope.accessCount)}`;
 }

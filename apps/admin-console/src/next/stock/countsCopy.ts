@@ -75,14 +75,14 @@ function arProducts(n: number): string {
     one: "منتج واحد",
     two: "منتجان",
     few: "منتجات",
-    many: "منتجاً",
+    many: "منتجًا",
     other: "منتج",
   });
 }
 
 /** Arabic count of lines, the same way. */
 function arLines(n: number): string {
-  return arCounted(n, { one: "سطر واحد", two: "سطران", few: "أسطر", many: "سطراً", other: "سطر" });
+  return arCounted(n, { one: "سطر واحد", two: "سطران", few: "أسطر", many: "سطرًا", other: "سطر" });
 }
 
 /** English count of products. */
@@ -173,7 +173,7 @@ const ar: CountsCopy = {
     "النتائج المتأخرة وحالة الترحيل إلى نظام الحسابات ما زالت في الواجهة الحالية. افتح هذه الجلسة هناك:",
   openClassic: "افتح في الواجهة الحالية",
   recordedNote: "تعرض هذه القائمة ما سجّلته في هذه الصفحة منذ فتحها فقط.",
-  findLabel: "ابحث عن منتج: بالاسم أو رمز الصنف، أو امسح الباركود ضوئياً",
+  findLabel: "ابحث عن منتج: بالاسم أو رمز الصنف، أو امسح الباركود ضوئيًا",
   findMatches: "منتجات مطابقة في هذا الجرد",
   findNotInCount:
     "لا يطابق البحث أي منتج في هذا الجرد. تُسجَّل فقط المنتجات التي اختيرت عند فتح الجرد.",
@@ -189,7 +189,7 @@ const ar: CountsCopy = {
   recountSent: "أُعيدت المنتجات لإعادة العدّ.",
   recountFailed: "لم تُرسل إعادة العدّ",
   allReviewed: "كل السطور المنبَّه عليها روجعت. يمكنك الاعتماد.",
-  recountNone: "إرسال للعدّ مجدداً",
+  recountNone: "إرسال للعدّ مجددًا",
 };
 
 const COPY: Record<Locale, CountsCopy> = { ar, en };

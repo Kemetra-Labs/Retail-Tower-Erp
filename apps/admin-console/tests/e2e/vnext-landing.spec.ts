@@ -130,7 +130,7 @@ test.describe("scope label for a store-limited member", () => {
     await expect(
       page
         .getByRole("dialog", { name: c.scopeTitle })
-        .getByRole("button", { name: `${c.myStores} — 2 ${c.storesWord}` }),
+        .getByRole("button", { name: `${c.myStores} — ${c.storesCount(2)}` }),
     ).toBeVisible();
   });
 });

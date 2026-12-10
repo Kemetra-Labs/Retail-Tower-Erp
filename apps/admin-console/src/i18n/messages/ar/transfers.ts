@@ -44,7 +44,7 @@ export const transfers = {
   "transfers.leg.reconciliation_required": "تحتاج إلى مطابقة",
   "transfers.leg.notDispatched": "لم يُشحن بعد",
 
-  "transfers.filter.legend": "تصفية التحويلات",
+  "transfers.filter.legend": "فلاتر التحويلات",
   "transfers.filter.store": "المتجر",
   "transfers.filter.store.all": "كل المتاجر",
   "transfers.filter.direction": "الاتجاه",

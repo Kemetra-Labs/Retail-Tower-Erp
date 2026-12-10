@@ -35,7 +35,7 @@ describe.each(["en", "ar"] as const)("scope label (%s)", (locale) => {
 
   test.each([0, 1, 2])("mine with %i stores: My stores and the grant size", (n) => {
     expect(scopeLabel(mine(n), c)).toEqual({ name: c.myStores, count: n });
-    expect(allScopeRow(mine(n), c)).toBe(`${c.myStores} — ${n} ${c.storesWord}`);
+    expect(allScopeRow(mine(n), c)).toBe(`${c.myStores} — ${c.storesCount(n)}`);
   });
 
   test("mine with an unknown grant shows no number", () => {

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 // RT-1777: past 100 the last two digits pick the Arabic count form.
 describe("arForm", () => {
   it.each([
+    [0, 4],
     [1, 0],
     [2, 1],
     [3, 2],

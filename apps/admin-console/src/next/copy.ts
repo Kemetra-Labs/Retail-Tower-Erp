@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { arForm } from "./arabicCount";
 
 /**
  * RT-1717: the shell's own copy (RT-1716 Concept D v2). Kept beside the VNext code so the shared
@@ -35,7 +36,8 @@ export interface Copy {
   searchEsc: string;
   allStores: string;
   myStores: string;
-  storesWord: string;
+  /** "N stores", with the Arabic count form. */
+  storesCount: (n: number) => string;
   scopeTitle: string;
   scopeFind: string;
   scopeLoading: string;
@@ -158,7 +160,13 @@ const ar: Copy = {
   searchEsc: "أغلق",
   allStores: "كل المتاجر",
   myStores: "متاجري",
-  storesWord: "متاجر",
+  storesCount: (n) => {
+    const f = arForm(n);
+    if (f === 0) return "متجر واحد";
+    if (f === 1) return "متجران";
+    if (f === 2) return `${n} متاجر`;
+    return f === 3 ? `${n} متجرًا` : `${n} متجر`;
+  },
   scopeTitle: "اختر نطاق العرض",
   scopeFind: "ابحث عن متجر",
   scopeLoading: "جارٍ تحميل المتاجر…",
@@ -242,12 +250,12 @@ const ar: Copy = {
   searchReceipts: "رقم الإيصال أو المبلغ",
   fPosting: "الترحيل",
   fPayment: "الدفع",
-  optCash: "نقداً",
+  optCash: "نقدًا",
   optCard: "بطاقة",
   clearFilters: "امسح الفلاتر",
   clearOne: "امسح",
   noMatchTitle: "لا إيصالات تطابق هذه الفلاتر",
-  noMatchBody: "أزل فلتراً أو غيّر البحث لرؤية الإيصالات.",
+  noMatchBody: "أزل فلترًا أو غيّر البحث لرؤية الإيصالات.",
   totalLabel: "الإجمالي",
   openRow: "افتح",
 };
@@ -282,7 +290,7 @@ const en: Copy = {
   searchEsc: "close",
   allStores: "All stores",
   myStores: "My stores",
-  storesWord: "stores",
+  storesCount: (n) => (n === 1 ? "1 store" : `${n} stores`),
   scopeTitle: "Choose what you are looking at",
   scopeFind: "Find a store",
   scopeLoading: "Loading stores…",
