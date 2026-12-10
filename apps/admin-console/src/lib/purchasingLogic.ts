@@ -115,6 +115,13 @@ export function checkQuantity(raw: string): FieldError | undefined {
   return undefined;
 }
 
+/** "Today" as the operator's calendar date, `YYYY-MM-DD` (the server checks the store's zone). */
+export function todayDate(): string {
+  const now = new Date();
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 const checkDate = (raw: string): FieldError | undefined => {
   if (!raw) return "purchasing.errors.required";
   return DATE.test(raw) ? undefined : "purchasing.errors.date";
@@ -366,6 +373,32 @@ export function sumDecimals(values: readonly string[]): string {
   const int = s.slice(0, -SCALE);
   const frac = s.slice(-SCALE).replace(/0+$/, "").padEnd(2, "0");
   return `${int}.${frac}`;
+}
+
+const scaled = (raw: string, scale: number): bigint => {
+  const [int, frac = ""] = normalizeDigits(raw).split(".");
+  return (
+    BigInt(int || "0") * 10n ** BigInt(scale) +
+    BigInt(`${frac}${"0".repeat(scale)}`.slice(0, scale))
+  );
+};
+
+/**
+ * RT-1759 the document total the server will record for these lines: each line's quantity × unit
+ * cost rounded half up to 2 decimals, then summed (Backend-Core purchasing.money lineCostOf), on
+ * BigInts, never a float. Null while a line is not valid yet.
+ */
+export function enteredTotal(
+  lines: readonly { quantity: string; unitCost: string }[],
+): string | null {
+  const DIVISOR = 10n ** 8n; // scale 10 (quantity 4 + cost 6) down to the currency's 2
+  let total = 0n;
+  for (const l of lines) {
+    if (checkQuantity(l.quantity) || checkAmount(l.unitCost, false)) return null;
+    total += (scaled(l.quantity, 4) * scaled(l.unitCost, 6) + DIVISOR / 2n) / DIVISOR;
+  }
+  const s = total.toString().padStart(3, "0");
+  return `${s.slice(0, -2)}.${s.slice(-2)}`;
 }
 
 function checkAllocations(

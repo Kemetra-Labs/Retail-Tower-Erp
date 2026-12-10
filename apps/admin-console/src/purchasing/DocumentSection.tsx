@@ -1,13 +1,13 @@
 import { TableScrollRegion } from "@/components/DataTableScroll";
 import { type MessageKey, useT } from "@/i18n";
 import type { PostingStatus } from "@/lib/purchasing-queries";
+import { type PurchasingTab, TAB_KEY, postingNotLive } from "@/lib/purchasingLogic";
 /**
  * RT-1693: the frame every purchasing document tab shares: the cost notice while posting is not
  * live, the toolbar with its one primary action, and the paged table (UX-10 states through
  * `ListFrame`). A store-scoped tab with no store chosen asks for one instead of reading.
  */
 import { CostNotice, ListFrame } from "./PurchasingParts";
-import { type PurchasingTab, TAB_KEY, postingNotLive } from "./purchasingLogic";
 import type { PagedList } from "./usePurchasing";
 
 export function DocumentSection<T extends { posting: { status: PostingStatus } }>({

@@ -10,6 +10,13 @@ import {
   listSupplierInvoices,
   listSupplierPayments,
 } from "@/lib/purchasing-queries";
+import {
+  type FieldError,
+  PAYMENT_METHODS,
+  type PaymentField,
+  buildPayment,
+  todayDate,
+} from "@/lib/purchasingLogic";
 /**
  * RT-1693 supplier payments (owner and tenant_admin). A payment settles one or more of a supplier's
  * invoices, in full or in part; the amount paid is the sum of the allocations, so the two can never
@@ -30,16 +37,9 @@ import {
   SupplierSelect,
   TextField,
   WriteDrawer,
-  todayDate,
   useActiveSuppliers,
 } from "./PurchasingParts";
 import { useStoreChoice } from "./ReceiptsTab";
-import {
-  type FieldError,
-  PAYMENT_METHODS,
-  type PaymentField,
-  buildPayment,
-} from "./purchasingLogic";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const METHOD_KEY: Record<PaymentMethod, MessageKey> = {

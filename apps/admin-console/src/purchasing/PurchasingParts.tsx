@@ -11,19 +11,19 @@ import { type MessageKey, useT } from "@/i18n";
 import { formatMoney } from "@/i18n/format";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { type PostingStatus, type Supplier, listSuppliers } from "@/lib/purchasing-queries";
-/**
- * RT-1693: the small pieces every purchasing tab shares. Status is data, not decoration
- * (UX-10.29): a posted document is quiet success, a pending one neutral, a failed or rejected one a
- * warning, and «not enabled» names the gate. Money and machine values are LTR-isolated (UX-11.12).
- */
-import { useState } from "react";
 import {
   type FieldError,
   type GoodsLineDraft,
   type LineErrors,
   MAX_GOODS_LINES,
   POSTING_KEY,
-} from "./purchasingLogic";
+} from "@/lib/purchasingLogic";
+/**
+ * RT-1693: the small pieces every purchasing tab shares. Status is data, not decoration
+ * (UX-10.29): a posted document is quiet success, a pending one neutral, a failed or rejected one a
+ * warning, and «not enabled» names the gate. Money and machine values are LTR-isolated (UX-11.12).
+ */
+import { useState } from "react";
 import {
   type PagedList,
   type ReadError,
@@ -426,13 +426,6 @@ export function GoodsLinesEditor({
       )}
     </fieldset>
   );
-}
-
-/** "Today" as the operator's calendar date, `YYYY-MM-DD` (the server checks the store's zone). */
-export function todayDate(): string {
-  const now = new Date();
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 /** A column header; `num` aligns a numeric column to the end (UX-10). */

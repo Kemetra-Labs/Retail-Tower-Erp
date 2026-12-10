@@ -1,0 +1,503 @@
+import { setLocale } from "@/i18n/locale";
+import { createQueryClient } from "@/lib/query";
+import { ShellProvider } from "@/next/frame/context";
+import StockPage from "@/next/pages/StockPage";
+import type { VNextAdapter } from "@/next/types";
+import { OverlayRootProvider } from "@/next/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { page as catalogPage, product } from "./catalog-fixtures";
+
+/**
+ * RT-1759 (W6a) Stock > Purchasing in VNext, on the classic RT-1693 reads and keyed creates: a
+ * store's goods receipts and returns (totals as the server sent them), and "Receive goods" and
+ * "Return to a supplier" in the side sheet, each confirmed (store, supplier, item count, the total as
+ * typed) before it is sent. One click sends one request; an unclear answer resends the same key.
+ * Store roles see the view where the shell offers classic Purchasing. Data router, so Back is real.
+ */
+
+const ME = "0190f5a2-3b4c-7d8e-9f01-0000000000c1";
+const STORE_A = "0190f5a2-3b4c-7d8e-9f01-00000000000a";
+const STORE_B = "0190f5a2-3b4c-7d8e-9f01-00000000000b";
+const SUPPLIER = "0190f5a2-3b4c-7d8e-9f01-0000000000d1";
+const OIL = "0190f5a2-3b4c-7d8e-9f01-0000000000e1";
+const RECEIPT_1 = "0190f5a2-3b4c-7d8e-9f01-0000000000f1";
+const KEY_SHAPE = /^[\x21-\x7E]{16,128}$/;
+
+let role = "store_manager";
+vi.mock("@/context/ActiveContextProvider", () => ({
+  useActiveContextValue: () => ({
+    context: {
+      user: { id: ME, is_platform_admin: false },
+      active_tenant: { id: "t1", name: "Delta" },
+      active_store: { id: STORE_A, name: "Cairo Festival" },
+      active_role_code: role,
+      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "specific" }],
+    },
+  }),
+}));
+vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
+
+const api = vi.hoisted(() => ({
+  listSuppliers: vi.fn(),
+  createSupplier: vi.fn(),
+  updateSupplier: vi.fn(),
+  listGoodsReceipts: vi.fn(),
+  createGoodsReceipt: vi.fn(),
+  listSupplierInvoices: vi.fn(),
+  createSupplierInvoice: vi.fn(),
+  listSupplierPayments: vi.fn(),
+  createSupplierPayment: vi.fn(),
+  listSupplierReturns: vi.fn(),
+  createSupplierReturn: vi.fn(),
+}));
+vi.mock("@/lib/purchasing-queries", () => api);
+const catalog = { list: vi.fn() };
+vi.mock("@/lib/catalog-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/catalog-queries")>()),
+  consoleListCatalogProducts: (...a: unknown[]) => catalog.list(...a),
+}));
+
+const ok = <T,>(data: T, status = 200) => ({ status, data });
+const items = <T,>(rows: T[], nextPageToken?: string) => ok({ items: rows, nextPageToken });
+
+function receipt(over: Record<string, unknown> = {}) {
+  return {
+    receiptId: RECEIPT_1,
+    storeId: STORE_A,
+    supplierId: SUPPLIER,
+    supplierName: "Nile Foods",
+    businessDate: "2026-12-09",
+    recordedAt: "2026-12-09T10:00:00Z",
+    supplierDeliveryNote: "DN-7",
+    note: null,
+    currencyCode: "EGP",
+    lines: [
+      {
+        lineRef: "r1",
+        tenantProductRef: OIL,
+        productName: "Olive oil",
+        quantity: "10",
+        stockingUnit: "bottle",
+        unitCost: "55.5",
+        lineCost: "555.000000",
+        returnedQuantity: "2",
+      },
+    ],
+    totalCost: "555.000000",
+    billing: "unbilled",
+    invoiceId: null,
+    posting: { status: "posted" },
+    ...over,
+  };
+}
+
+function supplierReturn() {
+  return {
+    returnId: "0190f5a2-3b4c-7d8e-9f01-0000000000f9",
+    storeId: STORE_A,
+    receiptId: RECEIPT_1,
+    supplierId: SUPPLIER,
+    supplierName: "Nile Foods",
+    businessDate: "2026-12-10",
+    recordedAt: "2026-12-10T10:00:00Z",
+    reason: "damaged",
+    currencyCode: "EGP",
+    lines: [
+      {
+        lineRef: "x1",
+        receiptLineRef: "r1",
+        tenantProductRef: OIL,
+        productName: "Olive oil",
+        quantity: "1",
+        stockingUnit: "bottle",
+        unitCost: "55.5",
+        lineCost: "55.500000",
+      },
+    ],
+    totalCost: "55.500000",
+    posting: { status: "pending" },
+  };
+}
+
+let allowed = ["/inventory", "/purchasing"];
+function adapter(): VNextAdapter {
+  return {
+    userId: ME,
+    userName: "Salma",
+    userInitial: "S",
+    roleLabel: "",
+    tenantName: "Delta",
+    scope: {
+      storeId: STORE_A,
+      storeName: "Cairo Festival",
+      kind: "store",
+      limited: true,
+      accessCount: 2,
+    },
+    allowedPaths: new Set(allowed),
+    destinations: [],
+    useStores: () => ({
+      rows: [
+        { id: STORE_A, name: "Cairo Festival" },
+        { id: STORE_B, name: "Alexandria" },
+      ],
+      state: "ready",
+      retry: () => {},
+    }),
+    changeScope: async () => true,
+    signOut: async () => {},
+    supportBar: null,
+    banners: null,
+    renderSurface: (s) => s,
+    salesAsk: null,
+  };
+}
+
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
+}
+
+function mount(path: string) {
+  const client = createQueryClient();
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <>
+            <Outlet />
+            <Where />
+          </>
+        ),
+        children: [
+          { path: "/next/stock/:view?/:item?/:sub?", element: <StockPage /> },
+          { path: "*", element: <p>elsewhere</p> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <ShellProvider value={{ adapter: adapter(), workspaces: [], pickScope: async () => true }}>
+        <OverlayRootProvider value={document.body}>
+          <RouterProvider router={router} />
+        </OverlayRootProvider>
+      </ShellProvider>
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+const RECEIPTS = "/next/stock/purchasing/receipts";
+const RETURNS = "/next/stock/purchasing/returns";
+const where = () => screen.getByTestId("where").textContent;
+
+beforeEach(() => {
+  role = "store_manager";
+  allowed = ["/inventory", "/purchasing"];
+  setLocale("en");
+  for (const fn of [...Object.values(api), catalog.list]) fn.mockReset();
+  api.listSuppliers.mockResolvedValue(
+    items([{ supplierId: SUPPLIER, name: "Nile Foods", active: true, version: 1 }]),
+  );
+  api.listGoodsReceipts.mockResolvedValue(items([receipt()]));
+  api.listSupplierReturns.mockResolvedValue(items([supplierReturn()]));
+  catalog.list.mockImplementation(async () =>
+    catalogPage([product({ productId: OIL, name: "Olive oil", primarySku: "OIL-1" })]),
+  );
+});
+afterEach(() => {
+  cleanup();
+  setLocale("en");
+});
+
+async function openReceiveSheet() {
+  mount(RECEIPTS);
+  fireEvent.click(await screen.findByRole("button", { name: "Receive goods" }));
+  await waitFor(() => expect(where()).toBe(`${RECEIPTS}?panel=receipt-new`));
+  return screen.findByRole("dialog");
+}
+
+async function fillReceipt(sheet: HTMLElement) {
+  fireEvent.change(within(sheet).getByLabelText(/^Supplier/), { target: { value: SUPPLIER } });
+  fireEvent.change(within(sheet).getByLabelText("Find a product to add"), {
+    target: { value: "oil" },
+  });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Search" }));
+  fireEvent.click(await within(sheet).findByRole("button", { name: "Add Olive oil" }));
+  fireEvent.change(within(sheet).getByLabelText(/^Quantity/), { target: { value: "3" } });
+  fireEvent.change(within(sheet).getByLabelText(/^Stocking unit/), {
+    target: { value: "bottle" },
+  });
+  fireEvent.change(within(sheet).getByLabelText(/^Unit cost/), { target: { value: "0.1" } });
+}
+
+describe("Purchasing access (W6a)", () => {
+  test("store roles see the tab where the shell offers classic Purchasing", async () => {
+    for (const r of ["owner", "tenant_admin", "store_manager"]) {
+      role = r;
+      mount("/next/stock/purchasing");
+      expect(await screen.findByRole("link", { name: "Purchasing" })).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: "Receive goods", level: 2 })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  test("no tab and nothing read without the route or for another role", async () => {
+    for (const [r, paths] of [
+      ["store_manager", ["/inventory"]],
+      ["cashier", ["/inventory", "/purchasing"]],
+    ] as const) {
+      role = r;
+      allowed = [...paths];
+      api.listGoodsReceipts.mockClear();
+      mount(RECEIPTS);
+      expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Purchasing" })).toBeNull();
+      expect(api.listGoodsReceipts).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  test("only owner and tenant_admin get the classic link to invoices and payments", async () => {
+    mount(RECEIPTS);
+    await screen.findByRole("link", { name: "Purchasing" });
+    expect(screen.queryByRole("link", { name: "Supplier invoices and payments" })).toBeNull();
+    cleanup();
+    role = "owner";
+    mount(RECEIPTS);
+    const link = await screen.findByRole("link", { name: "Supplier invoices and payments" });
+    expect(link.getAttribute("href")).toBe("/purchasing/invoices");
+  });
+});
+
+describe("Purchasing lists", () => {
+  test("receipts read for the active store and show the server's total and items", async () => {
+    mount("/next/stock/purchasing");
+    const row = await screen.findByTestId("receipt-row");
+    expect(api.listGoodsReceipts).toHaveBeenCalledWith(STORE_A, { pageToken: undefined });
+    expect(row.textContent).toContain("555.00 EGP");
+    expect(row.textContent).toContain("Posted");
+    const toggle = within(row).getByRole("button", {
+      name: "Items of the receipt from Nile Foods on 2026-12-09",
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("10 bottle")).toBeTruthy();
+  });
+
+  test("another store reads its own documents; the choice stays in the URL", async () => {
+    mount(RETURNS);
+    expect(await screen.findByTestId("return-row")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Store"), { target: { value: STORE_B } });
+    await waitFor(() =>
+      expect(api.listSupplierReturns).toHaveBeenCalledWith(STORE_B, { pageToken: undefined }),
+    );
+    expect(where()).toBe(`${RETURNS}?store=${STORE_B}`);
+  });
+
+  test("a refused list reads as not available, never as empty", async () => {
+    api.listGoodsReceipts.mockResolvedValue({ status: 404, error: {} });
+    mount(RECEIPTS);
+    expect(await screen.findByTestId("purchasing-read-error")).toBeTruthy();
+    expect(screen.queryByText("No goods received at this store yet.")).toBeNull();
+  });
+
+  test("an unknown section is not a page", async () => {
+    mount("/next/stock/purchasing/invoices");
+    expect(await screen.findByText(/not found|not available/i)).toBeTruthy();
+    expect(api.listGoodsReceipts).not.toHaveBeenCalled();
+  });
+});
+
+describe("Receive goods", () => {
+  test("checks first, confirms store, supplier, count and typed total, then sends once", async () => {
+    let answer: (v: unknown) => void = () => {};
+    api.createGoodsReceipt.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    const sheet = await openReceiveSheet();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    expect(await within(sheet).findByText("Add at least one line.")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await fillReceipt(sheet);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    const ask = await screen.findByRole("alertdialog");
+    const facts = within(ask).getByTestId("purchasing-confirm").textContent;
+    expect(facts).toContain("Store: Cairo Festival");
+    expect(facts).toContain("Supplier: Nile Foods");
+    expect(facts).toContain("1 item");
+    expect(facts).toContain("0.30");
+    expect(api.createGoodsReceipt).not.toHaveBeenCalled();
+    const confirm = within(ask).getByRole("button", { name: "Record the receipt" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(api.createGoodsReceipt).toHaveBeenCalledTimes(1);
+    const [store, body, key] = api.createGoodsReceipt.mock.calls[0];
+    expect(store).toBe(STORE_A);
+    expect(body).toMatchObject({
+      supplierId: SUPPLIER,
+      lines: [{ tenantProductRef: OIL, quantity: "3", stockingUnit: "bottle", unitCost: "0.1" }],
+    });
+    expect(key).toMatch(KEY_SHAPE);
+    await act(async () => answer(ok(receipt(), 201)));
+    expect(await screen.findByText("Goods receipt recorded.")).toBeTruthy();
+    await waitFor(() => expect(where()).toBe(RECEIPTS));
+  });
+
+  test("an unclear answer says so and the resend uses the same key", async () => {
+    api.createGoodsReceipt.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.createGoodsReceipt.mockResolvedValue(ok(receipt(), 201));
+    const sheet = await openReceiveSheet();
+    await fillReceipt(sheet);
+    const sendOnce = async (label: string) => {
+      fireEvent.click(within(sheet).getByRole("button", { name: label }));
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Record the receipt",
+        }),
+      );
+    };
+    await sendOnce("Confirm the receipt");
+    expect(await within(sheet).findByText(/No clear answer came back/)).toBeTruthy();
+    await sendOnce("Send again");
+    expect(await screen.findByText("Goods receipt recorded.")).toBeTruthy();
+    const [first, second] = api.createGoodsReceipt.mock.calls;
+    expect(second[2]).toBe(first[2]);
+  });
+
+  test("a 503 keeps the key across a store switch and back", async () => {
+    api.createGoodsReceipt.mockResolvedValueOnce({ status: 503, data: undefined });
+    api.createGoodsReceipt.mockResolvedValue(ok(receipt(), 201));
+    const router = mount(RECEIPTS);
+    const send = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Receive goods" }));
+      const sheet = await screen.findByRole("dialog");
+      await fillReceipt(sheet);
+      fireEvent.click(
+        within(sheet).getByRole("button", { name: /Confirm the receipt|Send again/ }),
+      );
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Record the receipt",
+        }),
+      );
+    };
+    await send();
+    expect(await screen.findByText(/No clear answer came back/)).toBeTruthy();
+    await act(() => router.navigate(`${RECEIPTS}?store=${STORE_B}`));
+    await act(() => router.navigate(`${RECEIPTS}?store=${STORE_A}`));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await send();
+    expect(await screen.findByText("Goods receipt recorded.")).toBeTruthy();
+    const [first, second] = api.createGoodsReceipt.mock.calls;
+    expect(second[0]).toBe(STORE_A);
+    expect(second[2]).toBe(first[2]);
+  });
+
+  test("a blocked send moves focus to the first field in error, outside the form too", async () => {
+    const sheet = await openReceiveSheet();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the receipt" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByLabelText(/^Supplier/)),
+    );
+  });
+});
+
+describe("Return to a supplier", () => {
+  test("chooses a receipt, confirms with the receipt's costs, and sends the chosen lines", async () => {
+    api.createSupplierReturn.mockResolvedValue(ok(supplierReturn(), 201));
+    mount(RETURNS);
+    fireEvent.click(await screen.findByRole("button", { name: "Return to a supplier" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText(/^Goods receipt/), {
+      target: { value: RECEIPT_1 },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^Return reason/), {
+      target: { value: "damaged" },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^Return quantity of Olive oil/), {
+      target: { value: "2" },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the return" }));
+    const ask = await screen.findByRole("alertdialog");
+    const facts = within(ask).getByTestId("purchasing-confirm").textContent;
+    expect(facts).toContain("Supplier: Nile Foods");
+    expect(facts).toContain("111.00 EGP");
+    fireEvent.click(within(ask).getByRole("button", { name: "Record the return" }));
+    await waitFor(() => expect(api.createSupplierReturn).toHaveBeenCalledTimes(1));
+    const [store, body, key] = api.createSupplierReturn.mock.calls[0];
+    expect(store).toBe(STORE_A);
+    expect(body).toMatchObject({
+      receiptId: RECEIPT_1,
+      reason: "damaged",
+      lines: [{ receiptLineRef: "r1", quantity: "2" }],
+    });
+    expect(key).toMatch(KEY_SHAPE);
+    expect(await screen.findByText("Return recorded.")).toBeTruthy();
+  });
+
+  test("a refusal reads by its code and the next send is a new action", async () => {
+    api.createSupplierReturn.mockResolvedValueOnce({
+      status: 409,
+      error: { error: { code: "return_exceeds_received", message: "server words" } },
+    });
+    api.createSupplierReturn.mockResolvedValue(ok(supplierReturn(), 201));
+    mount(`${RETURNS}?panel=return-new`);
+    // A linked sheet can open before this store's receipts have been read.
+    await screen.findByRole("option", { name: "Nile Foods · 2026-12-09" });
+    const sheet = screen.getByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText(/^Goods receipt/), {
+      target: { value: RECEIPT_1 },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^Return reason/), {
+      target: { value: "excess" },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^Return quantity of Olive oil/), {
+      target: { value: "9" },
+    });
+    const send = async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "Confirm the return" }));
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Record the return",
+        }),
+      );
+    };
+    await send();
+    expect(await within(sheet).findByText(/above what was received/)).toBeTruthy();
+    expect(screen.queryByText(/server words/)).toBeNull();
+    await send();
+    expect(await screen.findByText("Return recorded.")).toBeTruthy();
+    const [first, second] = api.createSupplierReturn.mock.calls;
+    expect(second[2]).not.toBe(first[2]);
+  });
+});
+
+describe("Arabic", () => {
+  test("the view and its confirm read from the Arabic copy", async () => {
+    setLocale("ar");
+    mount(RETURNS);
+    expect(await screen.findByRole("link", { name: "المشتريات" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "إرجاع إلى مورّد" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText(/^إيصال الاستلام/), {
+      target: { value: RECEIPT_1 },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^سبب الإرجاع|^سبب/), {
+      target: { value: "damaged" },
+    });
+    fireEvent.change(within(sheet).getByLabelText(/^كمية إرجاع/), { target: { value: "1" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "تأكيد الإرجاع" }));
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask.textContent).toContain("تسجيل هذا الإرجاع إلى المورّد؟");
+    expect(ask.textContent).toContain("صنف واحد");
+  });
+});

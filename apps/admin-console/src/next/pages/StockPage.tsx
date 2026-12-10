@@ -2,6 +2,7 @@ import { canReadLowStock } from "@/attention/lowStockLogic";
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type Locale, useLocale } from "@/i18n";
+import { canManagePurchasing, canUseStorePurchasing } from "@/lib/purchasingLogic";
 import { canUseRedistribution } from "@/lib/redistributionLogic";
 import { isStoreId } from "@/stock-core/stockDiscrepancyLogic";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,12 +15,14 @@ import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
 import { Differences } from "../stock/Differences";
 import { LowStock } from "../stock/LowStock";
+import { Purchasing } from "../stock/Purchasing";
 import { Redistribution } from "../stock/Redistribution";
 import { RedistributionView } from "../stock/RedistributionView";
 import { TransferView } from "../stock/TransferView";
 import { Transfers } from "../stock/Transfers";
 import { type StockCopy, useStockCopy } from "../stock/copy";
 import { type CountsAudience, countsAudience } from "../stock/logic";
+import { sectionOf } from "../stock/purchasingPaths";
 import { canSeeTransfers } from "../stock/transfersLogic";
 import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
 import { timeLabel } from "../today/format";
@@ -44,7 +47,7 @@ import "../stock/stock.css";
  * Counts (`/next/stock/counts/:storeId[/:sessionId]`). Reads happen on view load, Load more and Refresh: never on a
  * timer.
  */
-const VIEWS = ["low", "diff", "counts", "transfers", "redistribution"] as const;
+const VIEWS = ["low", "diff", "counts", "transfers", "redistribution", "purchasing"] as const;
 type View = (typeof VIEWS)[number];
 
 function viewOf(urlView: string | undefined): View {
@@ -57,6 +60,7 @@ interface Access {
   counts: boolean;
   transfers: boolean;
   redistribution: boolean;
+  purchasing: boolean;
 }
 
 function Tabs({
@@ -71,6 +75,7 @@ function Tabs({
     ["counts", c.tCounts, access.counts],
     ["transfers", c.tTransfers, access.transfers],
     ["redistribution", c.tRedistribution, access.redistribution],
+    ["purchasing", c.tPurchasing, access.purchasing],
   ];
   return (
     <nav className="d-tabs d-stock-tabs" aria-label={c.views}>
@@ -163,6 +168,16 @@ function RecordView({
   );
 }
 
+/** RT-1759: a Purchasing section (receipts or returns); any other segment is not a page. */
+function PurchasingView({
+  c,
+  item,
+  stores,
+}: Readonly<{ c: StockCopy; item: string | undefined; stores: ScopeStores }>) {
+  const section = sectionOf(item);
+  return section ? <Purchasing s={c} section={section} stores={stores} /> : <NotFound c={c} />;
+}
+
 function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   const { c, view, item, locale } = p;
   if (p.denied) {
@@ -179,6 +194,7 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   if (view === "redistribution" || view === "transfers") {
     return <RecordView c={c} view={view} item={item} locale={locale} />;
   }
+  if (view === "purchasing") return <PurchasingView c={c} item={item} stores={p.stores} />;
   if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
   if (view === "diff") {
     if (!item) return <Differences c={c} locale={locale} />;
@@ -225,8 +241,20 @@ function useAccess(allowed: ReadonlySet<string>) {
     // RT-1758: owner or tenant_admin with every store (classic), where the shell offers the screen.
     redistribution:
       canUseRedistribution(role, storeAccess) && allowed.has("/inventory/redistribution"),
+    // RT-1759: receipts and returns for the store roles, where the shell offers classic Purchasing.
+    purchasing: canUseStorePurchasing(role) && allowed.has("/purchasing"),
   };
-  return { audience, access };
+  // Supplier invoices and payments stay classic (D1): only the roles that record them get the link.
+  return { audience, access, bills: canManagePurchasing(role) };
+}
+
+/** The screens still on the current console, where the shell offers them. */
+function classicLinks(c: StockCopy, allowed: ReadonlySet<string>, bills: boolean): string[][] {
+  return [
+    ["/inventory", c.linkLedger],
+    ...(bills ? [["/purchasing/invoices", c.linkPurchasing]] : []),
+    ["/tracking", c.linkTracking],
+  ].filter(([to]) => allowed.has(to === "/purchasing/invoices" ? "/purchasing" : (to ?? "")));
 }
 
 export default function StockPage(): React.JSX.Element {
@@ -241,7 +269,7 @@ export default function StockPage(): React.JSX.Element {
   const { stale } = rs;
   const stores = adapter.useStores();
   const allowed = adapter.allowedPaths;
-  const { audience, access } = useAccess(allowed);
+  const { audience, access, bills } = useAccess(allowed);
   const view = viewOf(urlView);
   const label = {
     low: c.tLow,
@@ -249,6 +277,7 @@ export default function StockPage(): React.JSX.Element {
     counts: c.tCounts,
     transfers: c.tTransfers,
     redistribution: c.tRedistribution,
+    purchasing: c.tPurchasing,
   }[view];
   const readable = Object.values(access).some(Boolean);
 
@@ -258,11 +287,7 @@ export default function StockPage(): React.JSX.Element {
 
   const refresh = () =>
     void qc.invalidateQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
-  const links = [
-    ["/inventory", c.linkLedger],
-    ["/purchasing", c.linkPurchasing],
-    ["/tracking", c.linkTracking],
-  ].filter(([to]) => allowed.has(to));
+  const links = classicLinks(c, allowed, bills);
 
   return (
     <>

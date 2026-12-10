@@ -1,0 +1,285 @@
+import { expectNoAxeViolations } from "./axe";
+import { STORE, mockRealisticApi, store } from "./compact-shell-data";
+import { type Page, expect, test } from "./fixtures";
+
+/**
+ * RT-1759 (W6a): Stock > Purchasing in the real built shell (owner preview), against a stateful
+ * mocked Backend-Core: a store's goods receipts (the server's totals; items open under a row), and
+ * "Receive goods" and "Return to a supplier" in the side sheet, each confirmed (store, supplier,
+ * item count, the total as typed) before one keyed request. No sideways scroll and 44px targets at
+ * 390; axe in light and dark. `PURCHASING_SHOTS_DIR` writes review screenshots. Access for other
+ * roles is in tests/unit/vnext-purchasing.test.tsx.
+ */
+const SHOTS = process.env.PURCHASING_SHOTS_DIR;
+const BASE = `/api/v1/purchasing/stores/${STORE}`;
+const SUPPLIER = "0190f000-0000-7000-8000-00000000d001";
+const PRODUCT = "0190f000-0000-7000-8000-0000000009b1";
+const R1 = "0190f000-0000-7000-8000-00000000f001";
+const json = (body: unknown, status = 200) => ({
+  status,
+  contentType: "application/json",
+  body: JSON.stringify(body),
+});
+const ctx = {
+  user: {
+    id: "u1",
+    email: "amal@northstar.eg",
+    display_name: "Amal Saleh",
+    is_platform_admin: false,
+  },
+  active_tenant: { id: "t1", name: "Northstar Retail" },
+  active_store: { id: STORE, name: store.name },
+  active_role_code: "owner",
+  memberships: [
+    {
+      tenant_id: "t1",
+      tenant_name: "Northstar Retail",
+      role_code: "owner",
+      store_access_kind: "all",
+    },
+  ],
+};
+type Call = { path: string; body: string | null; key: string | null };
+
+function receipt(id: string, quantity: string) {
+  return {
+    receiptId: id,
+    storeId: STORE,
+    supplierId: SUPPLIER,
+    supplierName: "Nile Foods",
+    businessDate: "2026-12-09",
+    recordedAt: "2026-12-09T10:00:00Z",
+    supplierDeliveryNote: "DN-7",
+    note: null,
+    currencyCode: "EGP",
+    lines: [
+      {
+        lineRef: `${id}-l1`,
+        tenantProductRef: PRODUCT,
+        productName: "Olive oil 1L",
+        quantity,
+        stockingUnit: "bottle",
+        unitCost: "55.5",
+        lineCost: "555.000000",
+        returnedQuantity: "0",
+      },
+    ],
+    totalCost: "555.000000",
+    billing: "unbilled",
+    invoiceId: null,
+    posting: { status: "posted" },
+  };
+}
+
+async function mockPurchasing(page: Page): Promise<Call[]> {
+  const calls: Call[] = [];
+  const receipts = [receipt(R1, "10")];
+  const returns: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/v1/purchasing/") && r.method() === "POST") {
+      calls.push({
+        path: new URL(r.url()).pathname,
+        body: r.postData(),
+        key: r.headers()["idempotency-key"] ?? null,
+      });
+    }
+  });
+  await mockRealisticApi(page, ctx);
+  await page.route(/\/api\/v1\/purchasing\/suppliers(\?.*)?$/, (r) =>
+    r.fulfill(
+      json({ items: [{ supplierId: SUPPLIER, name: "Nile Foods", active: true, version: 1 }] }),
+    ),
+  );
+  await page.route("**/api/v1/catalog/products?**", (r) =>
+    r.fulfill(
+      json({
+        items: [
+          { productId: PRODUCT, name: "Olive oil 1L", primarySku: "OIL-1", trackingMode: "none" },
+        ],
+        nextCursor: null,
+      }),
+    ),
+  );
+  await page.route(new RegExp(`${BASE}/goods-receipts(\\?.*)?$`), (r) => {
+    if (r.request().method() === "POST") {
+      const made = receipt("0190f000-0000-7000-8000-00000000f0ff", "3");
+      receipts.unshift(made);
+      return r.fulfill(json(made, 201));
+    }
+    return r.fulfill(json({ items: receipts }));
+  });
+  await page.route(new RegExp(`${BASE}/supplier-returns(\\?.*)?$`), (r) => {
+    if (r.request().method() === "POST") {
+      const body = JSON.parse(r.request().postData() ?? "{}");
+      const made = {
+        returnId: "0190f000-0000-7000-8000-00000000f1ff",
+        storeId: STORE,
+        receiptId: body.receiptId,
+        supplierId: SUPPLIER,
+        supplierName: "Nile Foods",
+        businessDate: body.businessDate,
+        recordedAt: "2026-12-10T10:00:00Z",
+        reason: body.reason,
+        currencyCode: "EGP",
+        lines: [
+          {
+            lineRef: "x1",
+            receiptLineRef: `${R1}-l1`,
+            tenantProductRef: PRODUCT,
+            productName: "Olive oil 1L",
+            quantity: body.lines[0].quantity,
+            stockingUnit: "bottle",
+            unitCost: "55.5",
+            lineCost: "111.000000",
+          },
+        ],
+        totalCost: "111.000000",
+        posting: { status: "pending" },
+      };
+      returns.unshift(made);
+      return r.fulfill(json(made, 201));
+    }
+    return r.fulfill(json({ items: returns }));
+  });
+  return calls;
+}
+
+const RECEIPTS = "/next/stock/purchasing/receipts";
+const RETURNS = "/next/stock/purchasing/returns";
+const RECEIVE = `${RECEIPTS}?panel=receipt-new`;
+const RETURN = `${RETURNS}?panel=return-new`;
+
+test.describe("VNext Stock: purchasing (owner)", () => {
+  test("receipts list, items under a row, and a confirmed keyed receive", async ({ page }) => {
+    const calls = await mockPurchasing(page);
+    await page.goto(RECEIPTS);
+    const row = page.getByTestId("receipt-row");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("555.00 EGP");
+    await row.locator("button[aria-expanded]").click();
+    await expect(page.locator(".d-purchase-lines")).toContainText("10 bottle");
+    await page.locator("#d-receipt-new").click();
+    const sheet = page.getByRole("dialog");
+    await sheet.locator("select").first().selectOption(SUPPLIER);
+    await sheet.locator("input[type=search]").fill("oil");
+    await sheet.locator("input[type=search]").press("Enter");
+    await sheet.locator(".d-transfer-results button").click();
+    const fields = sheet.getByTestId("receipt-line").locator("input");
+    await fields.nth(0).fill("3");
+    await fields.nth(1).fill("bottle");
+    await fields.nth(2).fill("10");
+    await sheet.locator("button[type=submit]").click();
+    const ask = page.getByRole("alertdialog");
+    await expect(ask.getByTestId("purchasing-confirm")).toContainText("30.00");
+    await ask.locator(".d-btn--primary").click();
+    await expect(page).toHaveURL(new RegExp(`${RECEIPTS}$`));
+    await expect(page.getByTestId("receipt-row")).toHaveCount(2);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe(`${BASE}/goods-receipts`);
+    expect(calls[0].key).toMatch(/^[\x21-\x7E]{16,128}$/);
+    expect(JSON.parse(calls[0].body ?? "{}").lines).toEqual([
+      { tenantProductRef: PRODUCT, quantity: "3", stockingUnit: "bottle", unitCost: "10" },
+    ]);
+  });
+
+  test("a return against a receipt, confirmed with its costs", async ({ page }) => {
+    const calls = await mockPurchasing(page);
+    await page.goto(RETURNS);
+    await page.locator("#d-return-new").click();
+    const sheet = page.getByRole("dialog");
+    const selects = sheet.locator("select");
+    await selects.nth(0).selectOption(R1);
+    await selects.nth(1).selectOption("damaged");
+    await sheet.getByTestId("return-line").locator("input").fill("2");
+    await sheet.locator("button[type=submit]").click();
+    const ask = page.getByRole("alertdialog");
+    await expect(ask.getByTestId("purchasing-confirm")).toContainText("111.00 EGP");
+    await ask.locator(".d-btn--primary").click();
+    await expect(page.getByTestId("return-row")).toHaveCount(1);
+    expect(JSON.parse(calls[0].body ?? "{}")).toMatchObject({
+      receiptId: R1,
+      reason: "damaged",
+      lines: [{ receiptLineRef: `${R1}-l1`, quantity: "2" }],
+    });
+  });
+
+  test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
+    await mockPurchasing(page);
+    for (const [w, h] of [
+      [1440, 900],
+      [1024, 768],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      for (const path of [RECEIPTS, RETURNS, RECEIVE, RETURN]) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        const over = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(over, `${path} at ${w}px`).toBeLessThanOrEqual(0);
+        if (w === 390) {
+          const small = await page.evaluate(() =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                "main a, main button, main select, main input, [data-ui=vnext] .d-prod-drawer button, [data-ui=vnext] .d-prod-drawer input, [data-ui=vnext] .d-prod-drawer select",
+              ),
+            ]
+              .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+              .map((el) => {
+                const box = el.getBoundingClientRect();
+                return { t: el.textContent?.trim(), h: box.height, w: box.width };
+              })
+              .filter((x) => x.h > 0 && (x.h < 44 || x.w < 44)),
+          );
+          expect(small, `${path} targets at 390`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`axe finds nothing, ${theme}`, async ({ page, appLocale }) => {
+      await mockPurchasing(page);
+      await page.addInitScript((t) => {
+        window.localStorage.setItem("rt.theme.v1:last", t);
+        window.localStorage.setItem("rt.theme.v1:user:u1", t);
+      }, theme);
+      for (const path of [RECEIPTS, RETURNS, RECEIVE, RETURN]) {
+        await page.goto(path);
+        await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        await expectNoAxeViolations(page, `purchasing ${path} ${theme} ${appLocale}`);
+      }
+    });
+  }
+});
+
+test("review screenshots: purchasing at 1440, 1024 and 390", async ({ page, appLocale }) => {
+  test.skip(!SHOTS, "PURCHASING_SHOTS_DIR not set");
+  test.setTimeout(300_000);
+  await mockPurchasing(page);
+  for (const theme of ["light", "dark"] as const) {
+    await page.goto(RECEIPTS);
+    await page.evaluate((t) => window.localStorage.setItem("rt.theme.v1:user:u1", t), theme);
+    for (const [w, h] of [
+      [1440, 900],
+      [1024, 768],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      for (const [name, path] of [
+        ["receipts", RECEIPTS],
+        ["receive", RECEIVE],
+        ["return", RETURN],
+      ] as const) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        await page.screenshot({
+          path: `${SHOTS}/purchasing-${name}-${w}-${theme}-${appLocale}.png`,
+          fullPage: true,
+        });
+      }
+    }
+  }
+});

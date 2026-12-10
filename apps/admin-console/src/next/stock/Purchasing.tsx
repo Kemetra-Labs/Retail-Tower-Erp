@@ -1,0 +1,425 @@
+import { useOverviewSession } from "@/attention/useOverviewPanels";
+import { type MessageKey, useT } from "@/i18n";
+import {
+  type GoodsReceipt,
+  type Supplier,
+  type SupplierReturn,
+  createGoodsReceipt,
+  createSupplierReturn,
+  listGoodsReceipts,
+  listSupplierReturns,
+  listSuppliers,
+} from "@/lib/purchasing-queries";
+import {
+  type PagedList,
+  purchasingKeys,
+  usePagedList,
+  usePurchasingWrite,
+} from "@/lib/usePurchasing";
+import { useMemo } from "react";
+import { NavLink, useSearchParams } from "react-router";
+import { SavedToast, useToast } from "../panel/Toast";
+import { type DraftRef, usePanelDraft } from "../panel/draft";
+import { usePanel } from "../panel/usePanel";
+import { Panel } from "../today/parts";
+import type { ScopeStores } from "../types";
+import { Button } from "../ui";
+import {
+  DocLines,
+  DocTable,
+  LinesToggle,
+  ListFoot,
+  ListState,
+  MoneyText,
+  PostingPill,
+  useOpenRows,
+} from "./PurchasingParts";
+import { ReceiptSheet } from "./ReceiptSheet";
+import { REASON_KEY, ReturnSheet } from "./ReturnSheet";
+import type { StockCopy } from "./copy";
+import {
+  PURCHASING_SECTIONS,
+  type PurchasingSection,
+  RECEIPT_NEW_PANEL,
+  RETURN_NEW_PANEL,
+  chosenStore,
+  purchasingPath,
+} from "./purchasingPaths";
+import "./purchasing.css";
+
+/**
+ * RT-1759 (W6a) Stock > Purchasing in VNext: a store's goods receipts and returns to suppliers,
+ * newest first, paged by the server's token (Load more keeps the rows when a later page fails), and
+ * the two creates in the side sheet. The store comes from the caller's own stores (`?store=`, else
+ * the shell's active store). Totals and costs are the server's. Each write's key is held per store outside
+ * the screen, so a resend after an unclear answer (after Back or a store switch) replays the same key.
+ */
+
+const LIST_H = "d-purchase-list-h";
+
+function SectionNav({ section, search }: Readonly<{ section: PurchasingSection; search: string }>) {
+  const t = useT();
+  const label = { receipts: "purchasing.tab.receipts", returns: "purchasing.tab.returns" } as const;
+  return (
+    <nav className="d-seg d-group d-purchase-nav" aria-label={t("purchasing.v.sections")}>
+      {PURCHASING_SECTIONS.map((id) => (
+        <NavLink
+          key={id}
+          to={{ pathname: purchasingPath(id), search }}
+          aria-current={section === id ? "page" : undefined}
+        >
+          {t(label[id])}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+function StorePicker({
+  stores,
+  value,
+  onChange,
+}: Readonly<{ stores: ScopeStores; value: string; onChange: (id: string) => void }>) {
+  const t = useT();
+  return (
+    <label className="d-input d-count-filter">
+      <span className="d-muted">{t("purchasing.field.store")}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {stores.rows.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name ?? s.id}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function useSuppliers(tenantId: string | null) {
+  return usePagedList<Supplier>(
+    purchasingKeys.list(tenantId, "suppliers", "active"),
+    Boolean(tenantId),
+    (pageToken) => listSuppliers({ pageToken }),
+  );
+}
+
+function useReceipts(tenantId: string | null, storeId: string) {
+  return usePagedList<GoodsReceipt>(
+    purchasingKeys.list(tenantId, "receipts", storeId, ""),
+    Boolean(tenantId && storeId),
+    (pageToken) => listGoodsReceipts(storeId, { pageToken }),
+  );
+}
+
+/** The section's create: its panel, the draft kept across Back, and the toast once recorded. */
+function useCreatePanel(panelName: string, opener: string) {
+  const shows = (v: string) => v === panelName;
+  const focus = useMemo(() => ({ [panelName]: { opener, fallback: LIST_H } }), [panelName, opener]);
+  const panel = usePanel(focus, shows);
+  const draft = usePanelDraft(panel, shows);
+  return { panel, draft, open: panel.panel === panelName };
+}
+
+interface SectionProps {
+  s: StockCopy;
+  tenantId: string;
+  storeId: string;
+  storeName: string;
+}
+
+interface Doc {
+  supplierName: string;
+  businessDate: string;
+  totalCost: string;
+  currencyCode: string;
+  posting: { status: string };
+  lines: Parameters<typeof DocLines>[0]["lines"];
+}
+
+/** A document's row (date, supplier, its own cells, total, posting) and its items under it. */
+function DocRows<T extends Doc>({
+  rows,
+  idOf,
+  what,
+  middle,
+  testId,
+}: Readonly<{
+  rows: readonly T[];
+  idOf: (row: T) => string;
+  what: string;
+  middle: (row: T) => React.ReactNode;
+  testId: string;
+}>) {
+  const t = useT();
+  const [open, toggle] = useOpenRows();
+  return (
+    <>
+      {rows.map((r) => {
+        const id = idOf(r);
+        const linesId = `d-doc-lines-${id}`;
+        const shown = open.has(id);
+        return [
+          <tr key={id} data-testid={testId}>
+            <th scope="row">
+              <span className="d-num">{r.businessDate}</span>
+            </th>
+            <td>
+              <bdi dir="auto">{r.supplierName}</bdi>
+            </td>
+            {middle(r)}
+            <td className="r">
+              <MoneyText amount={r.totalCost} currency={r.currencyCode} />
+            </td>
+            <td>
+              <PostingPill status={r.posting.status} />
+            </td>
+            <td>
+              <LinesToggle
+                id={linesId}
+                open={shown}
+                label={t("purchasing.v.showLines", {
+                  what,
+                  supplier: r.supplierName,
+                  date: r.businessDate,
+                })}
+                onToggle={() => toggle(id)}
+              />
+            </td>
+          </tr>,
+          shown ? (
+            <tr key={`${id}-lines`} id={linesId}>
+              <td colSpan={6}>
+                <DocLines lines={r.lines} currency={r.currencyCode} />
+              </td>
+            </tr>
+          ) : null,
+        ];
+      })}
+    </>
+  );
+}
+
+/**
+ * One section: its list in a panel with the create button, and the create sheet at `?panel=`. The
+ * page passes the sheet, so the section holds the write and the draft for it.
+ */
+function DocSection<T>({
+  s,
+  title,
+  addLabel,
+  panelName,
+  list,
+  empty,
+  middleHead,
+  rows,
+  sheet,
+}: Readonly<{
+  s: StockCopy;
+  title: string;
+  addLabel: string;
+  panelName: string;
+  list: PagedList<T>;
+  empty: MessageKey;
+  middleHead: React.ReactNode;
+  rows: React.ReactNode;
+  sheet: (create: {
+    draft: DraftRef;
+    close: () => void;
+    done: (note: string) => void;
+  }) => React.ReactNode;
+}>) {
+  const t = useT();
+  const toast = useToast();
+  const opener = `d-${panelName}`;
+  const create = useCreatePanel(panelName, opener);
+  return (
+    <>
+      <Panel
+        id={LIST_H}
+        title={title}
+        aside={
+          <Button id={opener} variant="primary" onClick={() => create.panel.open(panelName)}>
+            {addLabel}
+          </Button>
+        }
+      >
+        <ListState s={s} list={list} empty={empty} />
+        {list.rows.length > 0 ? (
+          <DocTable
+            caption={title}
+            head={
+              <>
+                <th>{t("purchasing.field.businessDate")}</th>
+                <th>{t("purchasing.field.supplier")}</th>
+                {middleHead}
+                <th className="r">{t("purchasing.col.total")}</th>
+                <th>{t("purchasing.col.posting")}</th>
+                <th>
+                  <span className="d-sr">{t("purchasing.col.actions")}</span>
+                </th>
+              </>
+            }
+          >
+            {rows}
+          </DocTable>
+        ) : null}
+        <ListFoot s={s} list={list} />
+      </Panel>
+      {create.open
+        ? sheet({
+            draft: create.draft,
+            close: create.panel.close,
+            done: (note) => {
+              toast.note(note);
+              create.panel.close();
+            },
+          })
+        : null}
+      <SavedToast note={toast.toast} onDone={toast.clear} />
+    </>
+  );
+}
+
+function Receipts({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
+  const t = useT();
+  const list = useReceipts(tenantId, storeId);
+  const suppliers = useSuppliers(tenantId);
+  // Held per store outside the screen, not by the sheet: a draft restored after Back, or after a
+  // store or section switch, retries with the same key.
+  const write = usePurchasingWrite<GoodsReceipt>(
+    tenantId,
+    (body, key) => createGoodsReceipt(storeId, body, key),
+    `receipt:${storeId}`,
+  );
+  return (
+    <DocSection
+      s={s}
+      title={t("purchasing.tab.receipts")}
+      addLabel={t("purchasing.receipts.add")}
+      panelName={RECEIPT_NEW_PANEL}
+      list={list}
+      empty="purchasing.receipts.empty"
+      middleHead={<th className="d-hide-sm">{t("purchasing.col.billing")}</th>}
+      rows={
+        <DocRows
+          rows={list.rows}
+          idOf={(r) => r.receiptId}
+          what={t("purchasing.v.receipt")}
+          testId="receipt-row"
+          middle={(r) => (
+            <td className="d-hide-sm">
+              {t(
+                r.billing === "billed"
+                  ? "purchasing.billing.billed"
+                  : "purchasing.billing.unbilled",
+              )}
+            </td>
+          )}
+        />
+      }
+      sheet={(create) => (
+        <ReceiptSheet
+          tenantId={tenantId}
+          storeName={storeName}
+          suppliers={suppliers.rows}
+          write={write}
+          draft={create.draft}
+          panel={RECEIPT_NEW_PANEL}
+          onClose={create.close}
+          onDone={() => create.done(t("purchasing.v.receiptDone"))}
+        />
+      )}
+    />
+  );
+}
+
+function Returns({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
+  const t = useT();
+  const list = usePagedList<SupplierReturn>(
+    purchasingKeys.list(tenantId, "returns", storeId),
+    Boolean(tenantId && storeId),
+    (pageToken) => listSupplierReturns(storeId, { pageToken }),
+  );
+  const receipts = useReceipts(tenantId, storeId);
+  const write = usePurchasingWrite<SupplierReturn>(
+    tenantId,
+    (body, key) => createSupplierReturn(storeId, body, key),
+    `return:${storeId}`,
+  );
+  return (
+    <DocSection
+      s={s}
+      title={t("purchasing.tab.returns")}
+      addLabel={t("purchasing.returns.add")}
+      panelName={RETURN_NEW_PANEL}
+      list={list}
+      empty="purchasing.returns.empty"
+      middleHead={<th className="d-hide-sm">{t("purchasing.field.reason")}</th>}
+      rows={
+        <DocRows
+          rows={list.rows}
+          idOf={(r) => r.returnId}
+          what={t("purchasing.v.return")}
+          testId="return-row"
+          middle={(r) => <td className="d-hide-sm">{t(REASON_KEY[r.reason])}</td>}
+        />
+      }
+      sheet={(create) => (
+        <ReturnSheet
+          storeName={storeName}
+          receipts={receipts.rows}
+          write={write}
+          draft={create.draft}
+          panel={RETURN_NEW_PANEL}
+          onClose={create.close}
+          onDone={() => create.done(t("purchasing.v.returnDone"))}
+        />
+      )}
+    />
+  );
+}
+
+export function Purchasing({
+  s,
+  section,
+  stores,
+}: Readonly<{ s: StockCopy; section: PurchasingSection; stores: ScopeStores }>) {
+  const t = useT();
+  const session = useOverviewSession();
+  const [params, setParams] = useSearchParams();
+  const storeId = chosenStore(stores.rows, params.get("store"), session.activeStoreId);
+  const storeName = stores.rows.find((r) => r.id === storeId)?.name ?? storeId;
+  const setStore = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set("store", id);
+    setParams(next, { replace: true });
+  };
+  const search = params.get("store") ? `?store=${encodeURIComponent(storeId)}` : "";
+  const ready = Boolean(session.tenantId && storeId);
+  const Section = section === "receipts" ? Receipts : Returns;
+  return (
+    <>
+      <div className="d-count-head">
+        <h2 className="d-count-title">{t("purchasing.title")}</h2>
+        {stores.rows.length > 1 ? (
+          <StorePicker stores={stores} value={storeId} onChange={setStore} />
+        ) : null}
+      </div>
+      <p className="d-muted d-count-notes">{t("purchasing.v.intro")}</p>
+      <SectionNav section={section} search={search} />
+      {ready && session.tenantId ? (
+        <Section
+          key={`${section}:${storeId}`}
+          s={s}
+          tenantId={session.tenantId}
+          storeId={storeId}
+          storeName={storeName}
+        />
+      ) : (
+        <p className="d-muted d-stock-pad">
+          {stores.state === "loading" ? s.loadingLabel : t("purchasing.v.storeNone")}
+        </p>
+      )}
+    </>
+  );
+}

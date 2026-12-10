@@ -4,6 +4,13 @@ import { FormSection } from "@/components/FormPage";
 import { type MessageKey, useT } from "@/i18n";
 import { formatDateTime } from "@/i18n/format";
 import { type GoodsReceipt, createGoodsReceipt, listGoodsReceipts } from "@/lib/purchasing-queries";
+import {
+  type GoodsLineDraft,
+  type LineErrors,
+  type ReceiptField,
+  buildReceipt,
+  todayDate,
+} from "@/lib/purchasingLogic";
 /**
  * RT-1693 receive goods: the store's goods receipts, newest first, and the receive drawer. A
  * receipt is an append-only fact: it moves the store's stock in when recorded and is never edited;
@@ -27,15 +34,8 @@ import {
   TextField,
   WriteDrawer,
   storeNameOf,
-  todayDate,
   useActiveSuppliers,
 } from "./PurchasingParts";
-import {
-  type GoodsLineDraft,
-  type LineErrors,
-  type ReceiptField,
-  buildReceipt,
-} from "./purchasingLogic";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const BILLING_KEY: Record<GoodsReceipt["billing"], MessageKey> = {
