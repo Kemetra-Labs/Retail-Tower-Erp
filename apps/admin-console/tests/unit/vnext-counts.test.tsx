@@ -904,6 +904,46 @@ describe("variance review, recount and approve (RT-1754)", () => {
     await waitFor(() => expect(document.activeElement?.id).toBe("d-count-variance-h"));
   });
 
+  test("after a recount the session reads as cut taken and focus lands on its actions", async () => {
+    count.requestCountRecount.mockImplementation(async () => {
+      count.getCountSession.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+      return ok(submitted({ state: "cut_taken" }));
+    });
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    fireEvent.change(within(dialog()).getByLabelText(/Reason for the recount/), {
+      target: { value: "shelf moved" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    await waitFor(() => expect(screen.queryByTestId("count-line")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-count-actions-h"));
+  });
+
+  test("the approve confirm closes when the lines are read again while it is open", async () => {
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
+    fireEvent.click(approveButton());
+    expect(alertDialog()).toBeTruthy();
+    let release: (v: unknown) => void = () => {};
+    count.listCountVarianceLines.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    );
+    act(() => {
+      void queryClient().invalidateQueries({ queryKey: ["counts"] });
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(approveButton()).toHaveProperty("disabled", true);
+    await act(async () => {
+      release(page([flagged(P1), line(P2)]));
+    });
+    await waitFor(() => expect(approveButton()).toHaveProperty("disabled", false));
+    expect(count.approveCountSession).not.toHaveBeenCalled();
+  });
+
   test("a recount whose answer was lost keeps its key across Back and the restored draft", async () => {
     count.requestCountRecount.mockResolvedValueOnce({ status: 503, error: {} });
     count.requestCountRecount.mockResolvedValue(ok(submitted({ state: "cut_taken" })));

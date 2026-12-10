@@ -159,6 +159,11 @@ function useWriteHold(
   return { held, hold, release };
 }
 
+/** An opener that went away or was disabled meanwhile cannot take focus back. */
+function usable(el: HTMLElement | null): HTMLElement | null {
+  return el && !el.matches(":disabled") ? el : null;
+}
+
 /**
  * RT-1740/RT-1741 the product page's one open panel (`?panel=stores|edit|codes`). Opening pushes a
  * marked history entry, so Back (a phone's back gesture) closes it and closing goes back one entry;
@@ -168,11 +173,6 @@ function useWriteHold(
  * focus a clicked button. Navigation stops when the page unmounts (a late write callback must not
  * move the page the person has gone to).
  */
-/** An opener that went away or was disabled meanwhile cannot take focus back. */
-function usable(el: HTMLElement | null): HTMLElement | null {
-  return el && !el.matches(":disabled") ? el : null;
-}
-
 export function usePanel(
   focus: PanelFocus,
   shows: (value: string) => boolean = () => true,
