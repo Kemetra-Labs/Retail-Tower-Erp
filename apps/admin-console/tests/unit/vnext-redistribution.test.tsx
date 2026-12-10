@@ -108,11 +108,8 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
-let lastClient: ReturnType<typeof createQueryClient> | null = null;
-
 function mount(path: string) {
   const client = createQueryClient();
-  lastClient = client;
   const router = createMemoryRouter(
     [
       {
@@ -193,6 +190,14 @@ describe("Redistribution access (W5-1)", () => {
     }
   });
 
+  test("an owner whose shell does not allow the redistribution route gets no tab", async () => {
+    allowed = ["/inventory"];
+    mount(LIST);
+    expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Redistribution" })).toBeNull();
+    expect(api.listRedistributionProposals).not.toHaveBeenCalled();
+  });
+
   test("the feature off reads as not available, never as empty, with no compute", async () => {
     api.listRedistributionProposals.mockResolvedValue(refused(404, "not_found"));
     mount(LIST);
@@ -214,7 +219,11 @@ describe("Redistribution list and compute", () => {
 
   test("compute is keyed, sends once on a double click, and opens the new proposal", async () => {
     let answer: (v: unknown) => void = () => {};
-    api.createRedistributionProposal.mockReturnValue(new Promise((r) => (answer = r)));
+    api.createRedistributionProposal.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
     mount(LIST);
     const button = await screen.findByRole("button", { name: "Compute a new proposal" });
     fireEvent.click(button);
@@ -329,6 +338,8 @@ describe("Redistribution record page", () => {
         .getByRole("link", { name: `Open draft transfer ${TRANSFER_1}` })
         .getAttribute("href"),
     ).toBe(`/next/stock/transfers/${TRANSFER_1}`);
+    // The confirm's opener is disabled once the selection clears: focus lands on the actions heading.
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-redistribution-actions-h"));
   });
 
   test("an unclear accept answer keeps the key for the same lines", async () => {
@@ -381,6 +392,53 @@ describe("Redistribution record page", () => {
     expect(key).toMatch(KEY_SHAPE);
     expect(await screen.findByText("Proposal rejected.")).toBeTruthy();
     await waitFor(() => expect(where()).toBe(RECORD));
+  });
+
+  test("an unclear review answer keeps the key for the same line and decision", async () => {
+    api.reviewRedistributionProposal.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.reviewRedistributionProposal.mockResolvedValue(ok(proposal()));
+    mount(RECORD);
+    const group = await screen.findByRole("group", { name: "Review the Olive oil line" });
+    fireEvent.click(within(group).getByRole("button", { name: "Would accept" }));
+    expect(await screen.findByText(/No clear answer arrived/)).toBeTruthy();
+    fireEvent.click(within(group).getByRole("button", { name: "Would accept" }));
+    expect(await screen.findByText("Review recorded.")).toBeTruthy();
+    const [first, second] = api.reviewRedistributionProposal.mock.calls;
+    expect(second[2]).toBe(first[2]);
+  });
+
+  test("reject sends once on a double click, and an unclear answer resends the same key", async () => {
+    let answer: (v: unknown) => void = () => {};
+    api.rejectRedistributionProposal.mockReturnValueOnce(
+      new Promise((_, fail) => {
+        answer = () => fail(new TypeError("Failed to fetch"));
+      }),
+    );
+    api.rejectRedistributionProposal.mockResolvedValue(
+      ok(proposal({ state: "rejected", rejectReason: "not now" })),
+    );
+    mount(`${RECORD}?panel=redistribution-reject`);
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for rejection/), {
+      target: { value: "not now" },
+    });
+    const ask = async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "Reject proposal" }));
+      return within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm rejecting the proposal",
+      });
+    };
+    const confirm = await ask();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(api.rejectRedistributionProposal).toHaveBeenCalledTimes(1);
+    await act(async () => answer(undefined));
+    expect(await within(sheet).findByText(/No clear answer arrived/)).toBeTruthy();
+    fireEvent.click(await ask());
+    expect(await screen.findByText("Proposal rejected.")).toBeTruthy();
+    const [first, second] = api.rejectRedistributionProposal.mock.calls;
+    expect(second[1]).toBe("not now");
+    expect(second[2]).toBe(first[2]);
   });
 
   test("a decided proposal offers no decision; a malformed id is never sent", async () => {

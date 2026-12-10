@@ -18,6 +18,7 @@ import type { RedistributionWrites } from "@/lib/useRedistribution";
 import { useMemo, useRef, useState } from "react";
 import { SavedToast, useToast } from "../panel/Toast";
 import { usePanelDraft } from "../panel/draft";
+import { useFocusAfterMove } from "../panel/useFocusAfterMove";
 import { usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
 import { Panel } from "../today/parts";
@@ -249,6 +250,9 @@ export function Decisions({
   const t = useT();
   const decide = useDecisions(proposal, writes);
   const [asking, setAsking] = useState(false);
+  // Each accept that closes its confirm counts a move: its opener is disabled or gone by then.
+  const [moves, setMoves] = useState(0);
+  useFocusAfterMove(`${proposal.state}:${moves}`, ACTIONS_H);
   const toast = useToast();
   const decidable = isDecidable(proposal.state);
   const shows = (v: string) => v === REDISTRIBUTION_REJECT_PANEL && decidable;
@@ -310,7 +314,9 @@ export function Decisions({
           onConfirm={() =>
             void decide.accept().then((ok) => {
               setAsking(false);
-              if (ok) toast.note(t("redistribution.accept.done"));
+              if (!ok) return;
+              setMoves((n) => n + 1);
+              toast.note(t("redistribution.accept.done"));
             })
           }
           onCancel={() => {
