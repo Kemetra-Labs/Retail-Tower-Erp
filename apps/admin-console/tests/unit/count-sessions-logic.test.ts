@@ -1,3 +1,4 @@
+import type { CountVarianceLine } from "@/lib/count-session-queries";
 import {
   type ObservationDraft,
   boundaryKey,
@@ -22,8 +23,7 @@ import {
   tookPart,
   validateObservation,
   warehouseReasonKey,
-} from "@/count-sessions/countLogic";
-import type { CountVarianceLine } from "@/lib/count-session-queries";
+} from "@/stock-core/countLogic";
 import { describe, expect, test } from "vitest";
 
 const P1 = "0190f000-0000-7000-8000-0000000009a1";

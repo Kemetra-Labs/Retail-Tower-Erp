@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Ic } from "../icons";
 import { Overlay } from "../ui";
 
@@ -36,4 +36,16 @@ export function SavedToast({
       ) : null}
     </Overlay>
   );
+}
+
+/** A page's toast: `note` shows a success note, `clear` ends it (SavedToast calls it). */
+export function useToast(): {
+  toast: ToastNote | null;
+  note: (text: string) => void;
+  clear: () => void;
+} {
+  const [toast, setToast] = useState<ToastNote | null>(null);
+  const clear = useCallback(() => setToast(null), []);
+  const note = (text: string) => setToast((x) => ({ text, seq: (x?.seq ?? 0) + 1 }));
+  return { toast, note, clear };
 }

@@ -15,29 +15,17 @@ import { BackLink, LoadMore, ReadError, StaleError } from "@/inventory/parts";
 import { type InventoryScope, useStoreName } from "@/inventory/useInventory";
 import type { CountSession, CountSessionState } from "@/lib/count-session-queries";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
+import { FILTER_STATES, countStateKey } from "@/stock-core/countLogic";
+import { useCountSessions } from "@/stock-core/useCounts";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ActivationSetting } from "./ActivationSetting";
 import { CountGate, StateBadge, usePersonLabel } from "./CountParts";
 import { OpenCountPanel } from "./OpenCountPanel";
 import { SelfApprovalSetting } from "./SelfApprovalSetting";
-import { countStateKey } from "./countLogic";
-import { useCountSessions } from "./useCounts";
 import "../shell/surface.css";
 import "../inventory/inventory.css";
 import "./counts.css";
-
-const FILTER_STATES: readonly CountSessionState[] = [
-  "open",
-  "cut_taken",
-  "submitted",
-  "approved",
-  "posting",
-  "confirmed",
-  "needs_attention",
-  "closed",
-  "cancelled",
-];
 
 function SessionsTable({
   storeId,

@@ -18,10 +18,10 @@ import {
   getCountSelfApprovalSetting,
   setCountSelfApprovalSetting,
 } from "@/lib/count-session-queries";
+import { type CountOutcome, REASON_MAX } from "@/stock-core/countLogic";
+import { useCountCommand } from "@/stock-core/useCounts";
 import { useState } from "react";
 import { OutcomeBanner, usePersonLabel } from "./CountParts";
-import { type CountOutcome, REASON_MAX } from "./countLogic";
-import { useCountCommand } from "./useCounts";
 
 function SettingForm({ setting }: Readonly<{ setting: CountSelfApprovalSetting }>) {
   const t = useT();

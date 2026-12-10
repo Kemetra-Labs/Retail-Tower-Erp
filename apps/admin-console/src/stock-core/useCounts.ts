@@ -1,10 +1,3 @@
-import {
-  type InventoryScope,
-  type PagedState,
-  type ReadState,
-  useInventoryPages,
-  useInventoryRead,
-} from "@/inventory/useInventory";
 /**
  * RT-1425 query and mutation hooks for the Count Session screens. Reads reuse the
  * inventory read-state plumbing (typed errors, keyset paging, no self-retry, a
@@ -30,9 +23,17 @@ import {
   listCountSessions,
   listCountVarianceLines,
 } from "@/lib/count-session-queries";
+import { KeyedAttempt } from "@/lib/write-outcome";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
-import { type CountOutcome, classifyCountResult } from "./countLogic";
+import { useEffect, useRef, useState } from "react";
+import { type CountOutcome, classifyCountResult, settlesAttempt } from "./countLogic";
+import {
+  type InventoryScope,
+  type PagedState,
+  type ReadState,
+  useInventoryPages,
+  useInventoryRead,
+} from "./inventoryRead";
 
 interface Target {
   scope: InventoryScope;
@@ -148,4 +149,34 @@ export function useCountCommand() {
     }
   };
   return { run, isPending: mutation.isPending };
+}
+
+/**
+ * One keyed count command (RT-1753, shared by the classic commands and VNext): `go` sends it with the
+ * attempt's Idempotency-Key for the fingerprint and returns the classified outcome. A lost answer, a
+ * 429 or a 5xx keeps the key, so the next `go` replays the same write; a terminal answer settles it.
+ * A `go` while one is in flight sends nothing and returns null (a double click is one request).
+ */
+export function useKeyedCountCommand() {
+  const command = useCountCommand();
+  const attempt = useRef(new KeyedAttempt());
+  const [outcome, setOutcome] = useState<CountOutcome | null>(null);
+  // Set before the first await, so a second click in the same tick sends nothing (null).
+  const running = useRef(false);
+  const go = async <D>(
+    fingerprint: string,
+    send: (key: string) => Promise<Sent<D>>,
+  ): Promise<CountOutcome<D> | null> => {
+    if (running.current) return null;
+    running.current = true;
+    try {
+      const result = await command.run(() => send(attempt.current.keyFor(fingerprint)));
+      setOutcome(result);
+      if (settlesAttempt(result)) attempt.current.settle();
+      return result;
+    } finally {
+      running.current = false;
+    }
+  };
+  return { go, outcome, isPending: command.isPending };
 }

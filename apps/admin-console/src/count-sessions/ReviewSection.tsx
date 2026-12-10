@@ -31,8 +31,6 @@ import {
   requestCountRecount,
 } from "@/lib/count-session-queries";
 import { KeyedAttempt } from "@/lib/write-outcome";
-import { useRef, useState } from "react";
-import { OutcomeBanner, ProductLabel } from "./CountParts";
 import {
   type Acknowledged,
   type CountOutcome,
@@ -48,8 +46,10 @@ import {
   refusalKey,
   settlesAttempt,
   tookPart,
-} from "./countLogic";
-import { type AllLines, useCountCommand } from "./useCounts";
+} from "@/stock-core/countLogic";
+import { type AllLines, useCountCommand } from "@/stock-core/useCounts";
+import { useRef, useState } from "react";
+import { OutcomeBanner, ProductLabel } from "./CountParts";
 
 interface Controls {
   /** Present only while the session is `submitted`: the reviewer's controls. */

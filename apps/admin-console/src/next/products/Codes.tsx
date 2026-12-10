@@ -24,8 +24,8 @@ import { useShell } from "../frame/context";
 import { SERVER_FAILURE, type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
+import { RefSelect } from "../panel/formParts";
 import { Button, ConfirmDialog, Field, TextInput } from "../ui";
-import { RefSelect } from "./EditFields";
 import type { ProductsCopy } from "./copy";
 
 const IDENTIFIER_KEYS = {

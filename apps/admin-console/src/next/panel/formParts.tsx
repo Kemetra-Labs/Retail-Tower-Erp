@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, ConfirmDialog } from "../ui";
+import { Button, ConfirmDialog, Field } from "../ui";
 import { Sheet } from "./Sheet";
 import type { PanelCopy } from "./copy";
 import type { useDraftForm } from "./draft";
@@ -114,5 +114,52 @@ export function FormSheet({
         <DiscardDialog c={c} onDiscard={leave} onKeep={() => form.setAsk(false)} />
       ) : null}
     </>
+  );
+}
+
+/**
+ * A select over a list a form reads (categories, brands, a count's products and locations), as
+ * `[value, text]` pairs. Moved from the product edit fields (RT-1753).
+ */
+export function RefSelect({
+  label,
+  hint,
+  error,
+  required,
+  value,
+  options,
+  disabled,
+  onChange,
+}: Readonly<{
+  label: string;
+  hint?: string;
+  error?: string;
+  required?: boolean;
+  value: string;
+  options: ReadonlyArray<readonly [string, string]>;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}>) {
+  return (
+    <Field label={label} error={error} hint={hint} required={required}>
+      {(ids) => (
+        <span className="d-input">
+          <select
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            aria-invalid={ids.invalid || undefined}
+            value={value}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value)}
+          >
+            {options.map(([v, text]) => (
+              <option key={v} value={v}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </span>
+      )}
+    </Field>
   );
 }

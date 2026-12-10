@@ -17,6 +17,13 @@ import { BackLink, ReadError } from "@/inventory/parts";
 import { type InventoryScope, useStockLocations } from "@/inventory/useInventory";
 import type { CountSession } from "@/lib/count-session-queries";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
+import { canCapture, hasReview } from "@/stock-core/countLogic";
+import {
+  useAllVarianceLines,
+  useCountSession,
+  useLateFindings,
+  useProductNames,
+} from "@/stock-core/useCounts";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { CaptureSection } from "./CaptureSection";
@@ -25,13 +32,6 @@ import { CountGate, StateBadge } from "./CountParts";
 import { CountStatusPanel } from "./CountStatusPanel";
 import { LateFindingsSection } from "./LateFindingsSection";
 import { ReviewSection } from "./ReviewSection";
-import { canCapture, hasReview } from "./countLogic";
-import {
-  useAllVarianceLines,
-  useCountSession,
-  useLateFindings,
-  useProductNames,
-} from "./useCounts";
 import "../shell/surface.css";
 import "../inventory/inventory.css";
 import "./counts.css";

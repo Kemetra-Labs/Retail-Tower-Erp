@@ -8,6 +8,7 @@ import { NavLink, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
+import { CountRoutes } from "../stock/CountRoutes";
 import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
 import { Differences } from "../stock/Differences";
@@ -31,8 +32,9 @@ import "../stock/stock.css";
  * RT-1733 the Stock workspace (RT-1724 design record). Three views on existing Backend-Core reads and
  * the existing permissions: Low stock, Differences and Counts. The page header (the one `<h1>`) lives
  * here. The tab in the URL always wins; with none, Low stock opens for everyone (D1). The ledger,
- * transfers, purchasing, rebalance, recalls and the Count Session lifecycle and switch stay on the
- * current console, as role-gated links. Reads happen on view load, Load more and Refresh: never on a
+ * transfers, purchasing, rebalance, recalls, the Count Sessions switch and count review stay on the
+ * current console, as role-gated links. RT-1753: a store's count sessions and capture live under
+ * Counts (`/next/stock/counts/:storeId[/:sessionId]`). Reads happen on view load, Load more and Refresh: never on a
  * timer.
  */
 const VIEWS = ["low", "diff", "counts"] as const;
@@ -115,6 +117,7 @@ interface BodyProps {
   c: StockCopy;
   view: View;
   item: string | undefined;
+  sub: string | undefined;
   denied: boolean;
   audience: CountsAudience;
   stores: ScopeStores;
@@ -135,6 +138,7 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
       </section>
     );
   }
+  if (p.sub !== undefined && view !== "counts") return <NotFound c={c} />;
   if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
   if (view === "diff") {
     if (!item) return <Differences c={c} locale={locale} />;
@@ -142,6 +146,18 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
       <DifferenceStore c={c} storeId={item} locale={locale} />
     ) : (
       <NotFound c={c} />
+    );
+  }
+  if (item) {
+    return (
+      <CountRoutes
+        s={c}
+        storeId={item}
+        sessionId={p.sub}
+        stores={p.stores}
+        allowed={p.allowed}
+        locale={locale}
+      />
     );
   }
   return (
@@ -173,7 +189,7 @@ export default function StockPage(): React.JSX.Element {
   const locale = useLocale();
   const { adapter } = useShell();
   const qc = useQueryClient();
-  const { view: urlView, item } = useParams();
+  const { view: urlView, item, sub } = useParams();
   const { readAt, fetching } = useStockFreshness();
   const rs = useRefreshState(readAt, fetching);
   const { stale } = rs;
@@ -225,6 +241,7 @@ export default function StockPage(): React.JSX.Element {
             c={c}
             view={view}
             item={item}
+            sub={sub}
             denied={!access[view]}
             audience={audience}
             stores={stores}

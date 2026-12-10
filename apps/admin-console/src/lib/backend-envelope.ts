@@ -62,7 +62,7 @@ export function errorCodeStringOf(error: unknown): string | undefined {
 /** A canonical UUID, either case. */
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A canonical UUID in lower case only (the contract's own form; `people/peopleDirectory.ts`). */
+/** A canonical UUID in lower case only (the contract's own form; `lib/peopleDirectory.ts`). */
 export const UUID_PATTERN_LOWERCASE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

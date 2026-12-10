@@ -23,7 +23,7 @@ const ProductsPage = lazy(() => import("./ProductsPage"));
  */
 export function WorkspacePage(): React.JSX.Element {
   const c = useCopy();
-  const { workspace } = useParams();
+  const { workspace, sub } = useParams();
   const { adapter, workspaces } = useShell();
   const id: WorkspaceId = (workspace as WorkspaceId | undefined) ?? "today";
   const def = workspaceById(id);
@@ -37,6 +37,8 @@ export function WorkspacePage(): React.JSX.Element {
 
   // A name that is no workspace is a stale link: send it to Today rather than show a dead page.
   if (!def) return <Navigate to="/next" replace />;
+  // RT-1753: only Stock has a fourth level (a store's count session); elsewhere it is a stale link.
+  if (sub !== undefined && id !== "stock") return <Navigate to="/next" replace />;
   if (!offered) {
     return (
       <>
