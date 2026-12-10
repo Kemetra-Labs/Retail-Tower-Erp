@@ -75,6 +75,14 @@ vi.mock("@/lib/tracking-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/tracking-queries")>()),
   getTrackingProfile: (...a: unknown[]) => trackingRead(...a),
 }));
+// RT-1757 the product page reads the stock levels too (their own suite: vnext-products-levels).
+vi.mock("@/lib/stock-level-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/stock-level-queries")>()),
+  consoleGetProductStockLevels: async (productId: string) => ({
+    status: 200,
+    data: { productId, tenantLevel: null, storeLevels: [] },
+  }),
+}));
 const brandsRead = vi.fn();
 vi.mock("@/lib/brand-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/brand-queries")>()),

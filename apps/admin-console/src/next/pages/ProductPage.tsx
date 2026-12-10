@@ -4,6 +4,7 @@ import {
   storeDeviations,
 } from "@/catalog-core/catalogDetailLogic";
 import { canWriteCatalog } from "@/catalog-core/productFormLogic";
+import type { LevelTarget } from "@/catalog-core/stockLevelLogic";
 import { canWriteOverrides } from "@/catalog-core/storeOverrideLogic";
 import type { CatalogScope } from "@/catalog-core/useCatalog";
 import { useCatalogProduct } from "@/catalog-core/useCatalogProduct";
@@ -18,7 +19,16 @@ import { type DraftRef, usePanelDraft } from "../panel/draft";
 import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { AddCodeSheet, RetireCode } from "../products/Codes";
 import { EditSheet } from "../products/EditSheet";
+import { type LevelOutcome, LevelSheet } from "../products/LevelSheet";
 import { RetireAction } from "../products/Retire";
+import {
+  type LevelPanels,
+  StockLevelsSection,
+  levelPanelOf,
+  levelTargetOf,
+  useLevelPanels,
+  withLevelFocus,
+} from "../products/StockLevels";
 import { StoreEditor, editingStoreOf } from "../products/StoreEditor";
 import {
   type StoreEditing,
@@ -303,6 +313,9 @@ const PANEL_FOCUS: PanelFocus = {
   [CODES_VALUE]: { opener: CODES_OPENER, fallback: CODES_HEADING },
 };
 
+/** RT-1757 the level panels (`level-tenant`, `level-store:<id>`) are looked up on demand. */
+const PAGE_FOCUS = withLevelFocus(PANEL_FOCUS);
+
 /** Edit and Retire, owner and tenant admin only, on a product that is not retired. */
 function PageActions({
   c,
@@ -488,6 +501,118 @@ function useCodeEdit(
   });
 }
 
+/** The product (or its levels) names a store, so the shell's store list is read for names. */
+const namesAStore = (product: CatalogProductDetail, levels: LevelPanels): boolean =>
+  product.storeOverrides.length > 0 ||
+  product.identifiers.some((i) => i.storeId !== null) ||
+  (levels.state.levels?.storeLevels.length ?? 0) > 0;
+
+/** What the page says when a level sheet's write is over. */
+function levelDoneText(
+  t: ReturnType<typeof useT>,
+  outcome: LevelOutcome,
+  storeId: string | null,
+  storeName: StoreName,
+): string {
+  if (outcome === "gone") return t("catalog.stockLevels.gone");
+  if (storeId === null) {
+    return t(
+      outcome === "saved" ? "catalog.stockLevels.tenantSaved" : "catalog.stockLevels.tenantRemoved",
+    );
+  }
+  return t(
+    outcome === "saved" ? "catalog.stockLevels.storeSaved" : "catalog.stockLevels.storeRemoved",
+    { store: storeName(storeId) },
+  );
+}
+
+/**
+ * The level the open panel names, as the server spells it, or null. A sheet already open (its draft)
+ * stays when the product turns out retired; it says so and locks. The store is checked once, before
+ * the sheet first shows: a re-read that no longer lists it (someone removed that level meanwhile)
+ * must not close an open sheet with what was typed. That is kept only while the sheet's draft lives,
+ * so a sheet opened again later is checked afresh. A link to a store the read does not list (and not
+ * the active store) offers nothing: it closes.
+ */
+function useLevelTarget(
+  value: string | null,
+  levels: LevelPanels,
+  draft: DraftRef,
+  close: () => void,
+): LevelTarget | null {
+  const read = levels.state.levels;
+  const allowed = value !== null && (levels.mayOpen(value) || draft.current?.panel === value);
+  const named = allowed ? levelTargetOf(value) : null;
+  const resolved = named && read ? levels.resolve(named, read) : null;
+  const shown = useRef<{ value: string; target: LevelTarget } | null>(null);
+  if (resolved && value) shown.current = { value, target: resolved };
+  if (!value) shown.current = null;
+  const kept =
+    shown.current?.value === value && draft.current?.panel === value ? shown.current.target : null;
+  const target = resolved ?? kept;
+  const unknown = named !== null && read !== undefined && target === null;
+  // `close` is a new function each render: read the latest, so the effect runs once per unknown.
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!unknown) return;
+    draft.current = null;
+    closeRef.current();
+  }, [unknown, draft]);
+  return target;
+}
+
+/**
+ * RT-1757 the open level sheet, if any: on a level panel this person may hold, once the levels are
+ * read. A sheet already open stays when the product turns out retired; the write says so and locks.
+ */
+function LevelSlot({
+  c,
+  scope,
+  product,
+  levels,
+  panel,
+  draft,
+  storeName,
+  note,
+}: Readonly<{
+  c: ProductsCopy;
+  scope: CatalogScope;
+  product: CatalogProductDetail;
+  levels: LevelPanels;
+  panel: ReturnType<typeof usePanel>;
+  draft: DraftRef;
+  storeName: StoreName;
+  note: (text: string) => void;
+}>) {
+  const t = useT();
+  const value = panel.panel;
+  const read = levels.state.levels;
+  const target = useLevelTarget(value, levels, draft, panel.close);
+  if (!value || !target || !read || !scope.tenantId || !levels.renders(value)) return null;
+  const storeId = target.kind === "store" ? target.storeId : null;
+  return (
+    <LevelSheet
+      key={levelPanelOf(target)}
+      c={c}
+      target={target}
+      levels={read}
+      storeName={storeId ? storeName(storeId) : ""}
+      tenantId={scope.tenantId}
+      activeStoreId={scope.activeStoreId}
+      productName={product.summary.name}
+      reload={levels.state.reload}
+      draft={draft}
+      panel={value}
+      onClose={panel.close}
+      onDone={(outcome) => {
+        note(levelDoneText(t, outcome, storeId, storeName));
+        panel.close();
+      }}
+    />
+  );
+}
+
 function Loaded({
   c,
   scope,
@@ -505,12 +630,19 @@ function Loaded({
   const forms = formPanels(scope);
   const canEdit = forms.catalog;
   const writer = canEdit && !retired;
+  const levels = useLevelPanels(
+    scope.tenantId,
+    scope.role,
+    scope.activeStoreId,
+    s.productId,
+    retired,
+  );
   // A linked panel gets its own history entry only when it will show (RT-1744).
   const panel = usePanel(
-    PANEL_FOCUS,
-    (v) => v === STORE_VALUES_VALUE || (writer && forms.renders(v)),
+    PAGE_FOCUS,
+    (v) => v === STORE_VALUES_VALUE || (writer && forms.renders(v)) || levels.mayOpen(v),
   );
-  const draft = usePanelDraft(panel, forms.renders);
+  const draft = usePanelDraft(panel, (v) => forms.renders(v) || levels.renders(v));
   const [toast, setToast] = useState<ToastNote | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
   const note = (text: string) => setToast((t) => ({ text, seq: (t?.seq ?? 0) + 1 }));
@@ -524,8 +656,8 @@ function Loaded({
   const fallback: StoreName = (id) =>
     c.storeLabel(id === scope.activeStoreId ? scope.activeStoreName : null, id);
   const [nameRows, setNameRows] = useState<NameRows>([]);
-  const namesStores =
-    product.storeOverrides.length > 0 || product.identifiers.some((i) => i.storeId !== null);
+  const storeName = namedBy(nameRows, fallback);
+  const namesStores = namesAStore(product, levels);
   const links = productLinks({
     role: scope.role,
     productId: s.productId,
@@ -577,7 +709,25 @@ function Loaded({
       ) : null}
       <ClassicActions c={c} links={links} storeName={fallback(scope.activeStoreId ?? "")} />
       {namesStores ? <StoreNames onRows={setNameRows} /> : null}
-      <Sections c={c} product={product} storeName={namedBy(nameRows, fallback)} ctx={ctx} />
+      <Sections c={c} product={product} storeName={storeName} ctx={ctx} />
+      <StockLevelsSection
+        c={c}
+        panels={levels}
+        activeStoreId={scope.activeStoreId}
+        retired={retired}
+        storeName={storeName}
+        onOpen={(target) => panel.open(levelPanelOf(target))}
+      />
+      <LevelSlot
+        c={c}
+        scope={scope}
+        product={product}
+        levels={levels}
+        panel={panel}
+        draft={draft}
+        storeName={storeName}
+        note={note}
+      />
       {editing && scope.tenantId ? (
         <EditSheet
           c={c}
