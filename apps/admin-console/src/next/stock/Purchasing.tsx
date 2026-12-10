@@ -36,6 +36,7 @@ import {
 } from "./PurchasingParts";
 import { ReceiptSheet } from "./ReceiptSheet";
 import { REASON_KEY, ReturnSheet } from "./ReturnSheet";
+import { Suppliers } from "./Suppliers";
 import type { StockCopy } from "./copy";
 import {
   PURCHASING_SECTIONS,
@@ -59,7 +60,11 @@ const LIST_H = "d-purchase-list-h";
 
 function SectionNav({ section, search }: Readonly<{ section: PurchasingSection; search: string }>) {
   const t = useT();
-  const label = { receipts: "purchasing.tab.receipts", returns: "purchasing.tab.returns" } as const;
+  const label = {
+    receipts: "purchasing.tab.receipts",
+    returns: "purchasing.tab.returns",
+    suppliers: "purchasing.tab.suppliers",
+  } as const;
   return (
     <nav className="d-seg d-group d-purchase-nav" aria-label={t("purchasing.v.sections")}>
       {PURCHASING_SECTIONS.map((id) => (
@@ -383,7 +388,14 @@ export function Purchasing({
   s,
   section,
   stores,
-}: Readonly<{ s: StockCopy; section: PurchasingSection; stores: ScopeStores }>) {
+  manage,
+}: Readonly<{
+  s: StockCopy;
+  section: PurchasingSection;
+  stores: ScopeStores;
+  /** RT-1760: owners and tenant admins add and edit suppliers. */
+  manage: boolean;
+}>) {
   const t = useT();
   const session = useOverviewSession();
   const [params, setParams] = useSearchParams();
@@ -396,18 +408,21 @@ export function Purchasing({
   };
   const search = params.get("store") ? `?store=${encodeURIComponent(storeId)}` : "";
   const ready = Boolean(session.tenantId && storeId);
+  const tenantWide = section === "suppliers";
   const Section = section === "receipts" ? Receipts : Returns;
   return (
     <>
       <div className="d-count-head">
         <h2 className="d-count-title">{t("purchasing.title")}</h2>
-        {stores.rows.length > 1 ? (
+        {stores.rows.length > 1 && !tenantWide ? (
           <StorePicker stores={stores} value={storeId} onChange={setStore} />
         ) : null}
       </div>
-      <p className="d-muted d-count-notes">{t("purchasing.v.intro")}</p>
+      {tenantWide ? null : <p className="d-muted d-count-notes">{t("purchasing.v.intro")}</p>}
       <SectionNav section={section} search={search} />
-      {ready && session.tenantId ? (
+      {tenantWide && session.tenantId ? (
+        <Suppliers s={s} tenantId={session.tenantId} manage={manage} />
+      ) : ready && session.tenantId && !tenantWide ? (
         <Section
           key={`${section}:${storeId}`}
           s={s}

@@ -30,8 +30,8 @@ export function DiscardDialog({
 
 /**
  * The first field in error takes focus after a blocked submit (AC7): call the returned function.
- * It searches the form's sheet (RT-1759): a sheet with its own product search keeps some fields
- * outside the form, because forms do not nest.
+ * It searches the form's sheet in page order (RT-1759): a sheet with its own product search keeps
+ * some fields outside the form, because forms do not nest. Another form's fields are skipped.
  */
 export function useFocusFirstInvalid(formId: string): () => void {
   const [tick, setTick] = useState(0);
@@ -39,7 +39,13 @@ export function useFocusFirstInvalid(formId: string): () => void {
     if (tick === 0) return;
     const form = document.getElementById(formId);
     const scope = form?.closest<HTMLElement>('[role="dialog"]') ?? form;
-    scope?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const fields = scope?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [];
+    // In page order, skipping another form's fields (a sheet that hosts more than one form).
+    const own = (el: HTMLElement) => {
+      const owner = el.closest("form");
+      return owner === null || owner === form;
+    };
+    Array.from(fields).find(own)?.focus();
   }, [tick, formId]);
   return () => setTick((n) => n + 1);
 }

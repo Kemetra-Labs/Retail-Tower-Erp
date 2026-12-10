@@ -10,7 +10,7 @@ import {
   type FieldError,
   RETURN_REASONS,
   buildReturn,
-  enteredTotal,
+  expectedTotal,
   todayDate,
 } from "@/lib/purchasingLogic";
 import type { WriteState } from "@/lib/usePurchasing";
@@ -120,7 +120,7 @@ function typedTotal(receipt: GoodsReceipt | undefined, body: CreateSupplierRetur
     quantity: l.quantity,
     unitCost: receipt.lines.find((r) => r.lineRef === l.receiptLineRef)?.unitCost ?? "",
   }));
-  const total = enteredTotal(lines);
+  const total = expectedTotal(lines);
   return total === null ? null : formatMoney(total, receipt.currencyCode);
 }
 

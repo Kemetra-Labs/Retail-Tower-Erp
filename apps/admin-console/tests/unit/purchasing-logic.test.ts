@@ -11,7 +11,7 @@ import {
   checkQuantity,
   classifyWrite,
   defaultDueDate,
-  enteredTotal,
+  expectedTotal,
   normalizeDigits,
   postingNotLive,
   sumDecimals,
@@ -341,25 +341,25 @@ describe("entered total (RT-1759)", () => {
   test("rounds each line half up to 2 decimals, then sums, as the server does; Arabic digits", () => {
     // 0.30 + 3.33 (3.3333325 rounds down) = 3.63, not 3.6333325.
     expect(
-      enteredTotal([
+      expectedTotal([
         { quantity: "3", unitCost: "0.1" },
         { quantity: "٢٫5", unitCost: "1.333333" },
       ]),
     ).toBe("3.63");
     // Per-line rounding changes the sum: 3 × 0.333333 → 1.00 and 1 × 0.005 → 0.01 (unrounded 1.004999).
     expect(
-      enteredTotal([
+      expectedTotal([
         { quantity: "3", unitCost: "0.333333" },
         { quantity: "1", unitCost: "0.005" },
       ]),
     ).toBe("1.01");
-    expect(enteredTotal([{ quantity: "0.0001", unitCost: "0.000001" }])).toBe("0.00");
-    expect(enteredTotal([{ quantity: "1", unitCost: "0" }])).toBe("0.00");
-    expect(enteredTotal([])).toBe("0.00");
+    expect(expectedTotal([{ quantity: "0.0001", unitCost: "0.000001" }])).toBe("0.00");
+    expect(expectedTotal([{ quantity: "1", unitCost: "0" }])).toBe("0.00");
+    expect(expectedTotal([])).toBe("0.00");
   });
 
   test("is unknown while a line is not valid", () => {
-    expect(enteredTotal([{ quantity: "", unitCost: "1" }])).toBeNull();
-    expect(enteredTotal([{ quantity: "1", unitCost: "1.1234567" }])).toBeNull();
+    expect(expectedTotal([{ quantity: "", unitCost: "1" }])).toBeNull();
+    expect(expectedTotal([{ quantity: "1", unitCost: "1.1234567" }])).toBeNull();
   });
 });

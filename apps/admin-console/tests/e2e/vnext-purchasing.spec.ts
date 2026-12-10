@@ -71,12 +71,29 @@ function receipt(id: string, quantity: string) {
   };
 }
 
+const NEW_SUPPLIER = "0190f000-0000-7000-8000-00000000d002";
+function supplierRow(supplierId: string, name: string, version: number) {
+  return {
+    supplierId,
+    name,
+    taxRegistrationNumber: null,
+    phone: null,
+    defaultPaymentTermsDays: 30,
+    note: null,
+    active: true,
+    version,
+    createdAt: "2026-12-01T10:00:00Z",
+    updatedAt: "2026-12-01T10:00:00Z",
+    erpMirror: "not_enabled",
+  };
+}
+
 async function mockPurchasing(page: Page): Promise<Call[]> {
   const calls: Call[] = [];
   const receipts = [receipt(R1, "10")];
   const returns: unknown[] = [];
   page.on("request", (r) => {
-    if (r.url().includes("/api/v1/purchasing/") && r.method() === "POST") {
+    if (r.url().includes("/api/v1/purchasing/") && ["POST", "PATCH"].includes(r.method())) {
       calls.push({
         path: new URL(r.url()).pathname,
         body: r.postData(),
@@ -85,11 +102,25 @@ async function mockPurchasing(page: Page): Promise<Call[]> {
     }
   });
   await mockRealisticApi(page, ctx);
-  await page.route(/\/api\/v1\/purchasing\/suppliers(\?.*)?$/, (r) =>
-    r.fulfill(
-      json({ items: [{ supplierId: SUPPLIER, name: "Nile Foods", active: true, version: 1 }] }),
-    ),
-  );
+  const suppliers = [supplierRow(SUPPLIER, "Nile Foods", 1)];
+  await page.route(/\/api\/v1\/purchasing\/suppliers(\?.*)?$/, (r) => {
+    if (r.request().method() === "POST") {
+      const made = supplierRow(NEW_SUPPLIER, JSON.parse(r.request().postData() ?? "{}").name, 1);
+      suppliers.push(made);
+      return r.fulfill(json(made, 201));
+    }
+    return r.fulfill(json({ items: suppliers }));
+  });
+  await page.route(/\/api\/v1\/purchasing\/suppliers\/[^/?]+$/, (r) => {
+    const id = new URL(r.request().url()).pathname.split("/").pop();
+    const at = suppliers.findIndex((x) => x.supplierId === id);
+    if (at < 0) return r.fulfill(json({ error: { code: "not_found" } }, 404));
+    if (r.request().method() === "PATCH") {
+      const body = JSON.parse(r.request().postData() ?? "{}");
+      suppliers[at] = { ...suppliers[at], ...body, version: suppliers[at].version + 1 };
+    }
+    return r.fulfill(json(suppliers[at]));
+  });
   await page.route("**/api/v1/catalog/products?**", (r) =>
     r.fulfill(
       json({
@@ -148,6 +179,9 @@ const RECEIPTS = "/next/stock/purchasing/receipts";
 const RETURNS = "/next/stock/purchasing/returns";
 const RECEIVE = `${RECEIPTS}?panel=receipt-new`;
 const RETURN = `${RETURNS}?panel=return-new`;
+const SUPPLIERS = "/next/stock/purchasing/suppliers";
+const SUPPLIER_NEW = `${SUPPLIERS}?panel=supplier-new`;
+const SUPPLIER_EDIT = `${SUPPLIERS}?panel=supplier-edit:${SUPPLIER}`;
 
 test.describe("VNext Stock: purchasing (owner)", () => {
   test("receipts list, items under a row, and a confirmed keyed receive", async ({ page }) => {
@@ -203,6 +237,36 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     });
   });
 
+  test("suppliers: add one with a key, then edit one with the version read", async ({
+    page,
+    appLocale,
+  }) => {
+    const ar = appLocale === "ar";
+    const nameLabel = ar ? /^اسم المورّد/ : /^Supplier name/;
+    const phoneLabel = ar ? /^الهاتف/ : /^Phone/;
+    const calls = await mockPurchasing(page);
+    await page.goto(SUPPLIERS);
+    await expect(page.getByTestId("supplier-row")).toHaveCount(1);
+    await page.locator("#d-supplier-new").click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel(nameLabel).fill("Delta Oils");
+    await sheet.locator("button[type=submit]").click();
+    await expect(page).toHaveURL(new RegExp(`${SUPPLIERS}$`));
+    await expect(page.getByTestId("supplier-row")).toHaveCount(2);
+    await page.locator(`#d-supplier-edit-${SUPPLIER}`).click();
+    const edit = page.getByRole("dialog");
+    await expect(edit.getByLabel(nameLabel)).toHaveValue("Nile Foods");
+    await edit.getByLabel(phoneLabel).fill("0100");
+    await edit.locator("button[type=submit]").click();
+    await expect(page).toHaveURL(new RegExp(`${SUPPLIERS}$`));
+    expect(calls).toHaveLength(2);
+    expect(calls[0].path).toBe("/api/v1/purchasing/suppliers");
+    expect(JSON.parse(calls[0].body ?? "{}")).toMatchObject({ name: "Delta Oils" });
+    expect(calls[0].key).toMatch(/^[\x21-\x7E]{16,128}$/);
+    expect(calls[1].path).toBe(`/api/v1/purchasing/suppliers/${SUPPLIER}`);
+    expect(JSON.parse(calls[1].body ?? "{}")).toMatchObject({ phone: "0100", version: 1 });
+  });
+
   test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
     await mockPurchasing(page);
     for (const [w, h] of [
@@ -211,7 +275,15 @@ test.describe("VNext Stock: purchasing (owner)", () => {
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      for (const path of [RECEIPTS, RETURNS, RECEIVE, RETURN]) {
+      for (const path of [
+        RECEIPTS,
+        RETURNS,
+        RECEIVE,
+        RETURN,
+        SUPPLIERS,
+        SUPPLIER_NEW,
+        SUPPLIER_EDIT,
+      ]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
         const over = await page.evaluate(
@@ -226,6 +298,8 @@ test.describe("VNext Stock: purchasing (owner)", () => {
               ),
             ]
               .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+              // A checkbox's tap target is its whole .d-check label, not the 24px box.
+              .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
               .map((el) => {
                 const box = el.getBoundingClientRect();
                 return { t: el.textContent?.trim(), h: box.height, w: box.width };
@@ -245,7 +319,15 @@ test.describe("VNext Stock: purchasing (owner)", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const path of [RECEIPTS, RETURNS, RECEIVE, RETURN]) {
+      for (const path of [
+        RECEIPTS,
+        RETURNS,
+        RECEIVE,
+        RETURN,
+        SUPPLIERS,
+        SUPPLIER_NEW,
+        SUPPLIER_EDIT,
+      ]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
@@ -272,6 +354,8 @@ test("review screenshots: purchasing at 1440, 1024 and 390", async ({ page, appL
         ["receipts", RECEIPTS],
         ["receive", RECEIVE],
         ["return", RETURN],
+        ["suppliers", SUPPLIERS],
+        ["supplier-edit", SUPPLIER_EDIT],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");

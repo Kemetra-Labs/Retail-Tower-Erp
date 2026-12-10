@@ -42,6 +42,7 @@ vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }
 
 const api = vi.hoisted(() => ({
   listSuppliers: vi.fn(),
+  getSupplier: vi.fn(),
   createSupplier: vi.fn(),
   updateSupplier: vi.fn(),
   listGoodsReceipts: vi.fn(),
@@ -499,5 +500,175 @@ describe("Arabic", () => {
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("تسجيل هذا الإرجاع إلى المورّد؟");
     expect(ask.textContent).toContain("صنف واحد");
+  });
+});
+
+const SUPPLIERS = "/next/stock/purchasing/suppliers";
+const nile = (over: Record<string, unknown> = {}) => ({
+  supplierId: SUPPLIER,
+  name: "Nile Foods",
+  taxRegistrationNumber: "123456789",
+  phone: "0100",
+  defaultPaymentTermsDays: 30,
+  note: null,
+  active: true,
+  version: 3,
+  createdAt: "2026-12-01T10:00:00Z",
+  updatedAt: "2026-12-01T10:00:00Z",
+  erpMirror: "not_enabled",
+  ...over,
+});
+const field = (sheet: HTMLElement, name: RegExp) => within(sheet).getByLabelText(name);
+
+describe("Suppliers (W6b)", () => {
+  test("a store manager reads the suppliers, with no add or edit; inactive ones on request", async () => {
+    mount(SUPPLIERS);
+    expect(await screen.findByText("Nile Foods")).toBeTruthy();
+    expect(api.listSuppliers).toHaveBeenLastCalledWith({
+      includeInactive: false,
+      pageToken: undefined,
+    });
+    expect(screen.queryByRole("button", { name: "Add a supplier" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit Nile Foods" })).toBeNull();
+    expect(screen.queryByLabelText("Store")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Show inactive suppliers"));
+    await waitFor(() =>
+      expect(api.listSuppliers).toHaveBeenLastCalledWith({
+        includeInactive: true,
+        pageToken: undefined,
+      }),
+    );
+  });
+
+  test("an owner adds one: checks first, sends once, a resend after no answer keeps the key", async () => {
+    role = "owner";
+    api.createSupplier.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.createSupplier.mockResolvedValue(ok(nile(), 201));
+    mount(SUPPLIERS);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a supplier" }));
+    const sheet = await screen.findByRole("dialog");
+    const save = () => within(sheet).getByRole("button", { name: /Add a supplier|Send again/ });
+    fireEvent.click(save());
+    await waitFor(() => expect(document.activeElement).toBe(field(sheet, /^Supplier name/)));
+    expect(api.createSupplier).not.toHaveBeenCalled();
+    fireEvent.change(field(sheet, /^Supplier name/), { target: { value: "  Delta Oils " } });
+    fireEvent.change(field(sheet, /^Tax registration number/), { target: { value: "12" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(field(sheet, /^Tax registration number/)),
+    );
+    fireEvent.change(field(sheet, /^Tax registration number/), {
+      target: { value: "123456789" },
+    });
+    fireEvent.change(field(sheet, /^Payment terms/), { target: { value: "45" } });
+    fireEvent.click(save());
+    fireEvent.click(save());
+    expect(await within(sheet).findByText(/No clear answer came back/)).toBeTruthy();
+    expect(api.createSupplier).toHaveBeenCalledTimes(1);
+    fireEvent.click(save());
+    expect(await screen.findByText("Supplier added.")).toBeTruthy();
+    const [[body, first], [again, second]] = api.createSupplier.mock.calls;
+    expect(body).toEqual({
+      name: "Delta Oils",
+      taxRegistrationNumber: "123456789",
+      phone: null,
+      defaultPaymentTermsDays: 45,
+    });
+    expect(again).toEqual(body);
+    expect(first).toMatch(KEY_SHAPE);
+    expect(second).toBe(first);
+  });
+
+  test("an owner edits one: the version read is sent, with the active switch", async () => {
+    role = "owner";
+    api.getSupplier.mockResolvedValue(ok(nile()));
+    api.updateSupplier.mockResolvedValue(ok(nile({ version: 4 })));
+    mount(SUPPLIERS);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Nile Foods" }));
+    await waitFor(() => expect(where()).toContain("supplier-edit"));
+    await waitFor(() => expect(screen.getByLabelText(/^Phone/)).toHaveProperty("value", "0100"));
+    const sheet = screen.getByRole("dialog");
+    fireEvent.change(field(sheet, /^Phone/), { target: { value: "0111" } });
+    fireEvent.click(within(sheet).getByLabelText("Supplier is active"));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save the supplier" }));
+    expect(await screen.findByText("Supplier saved.")).toBeTruthy();
+    expect(api.updateSupplier).toHaveBeenCalledTimes(1);
+    const [id, body, key] = api.updateSupplier.mock.calls[0];
+    expect(id).toBe(SUPPLIER);
+    expect(body).toMatchObject({ name: "Nile Foods", phone: "0111", active: false, version: 3 });
+    expect(body).not.toHaveProperty("note");
+    expect(key).toMatch(KEY_SHAPE);
+    await waitFor(() => expect(where()).toBe(SUPPLIERS));
+  });
+
+  test("a changed supplier shows its current values; the next save sends the newer version", async () => {
+    role = "tenant_admin";
+    // Someone renames the supplier while this sheet is open: reads after the first save see it.
+    api.getSupplier.mockImplementation(async () =>
+      api.updateSupplier.mock.calls.length > 0
+        ? ok(nile({ name: "Nile Foods Co", version: 5 }))
+        : ok(nile()),
+    );
+    api.updateSupplier.mockResolvedValueOnce({
+      status: 409,
+      error: { error: { code: "version_conflict", message: "server words" } },
+    });
+    api.updateSupplier.mockResolvedValue(ok(nile({ version: 6 })));
+    mount(`${SUPPLIERS}?panel=supplier-edit:${SUPPLIER}`);
+    // A linked sheet can mount again once the page settles: query it after its supplier is read.
+    await waitFor(() => expect(screen.getByLabelText(/^Phone/)).toHaveProperty("value", "0100"));
+    let sheet = screen.getByRole("dialog");
+    fireEvent.change(field(sheet, /^Phone/), { target: { value: "0122" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save the supplier" }));
+    sheet = await screen.findByRole("dialog");
+    expect((await within(sheet).findByTestId("supplier-current")).textContent).toContain(
+      "Nile Foods Co",
+    );
+    expect(field(sheet, /^Phone/)).toHaveProperty("value", "0122");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save the supplier" }));
+    expect(await screen.findByText("Supplier saved.")).toBeTruthy();
+    const [[, firstBody, firstKey], [, secondBody, secondKey]] = api.updateSupplier.mock.calls;
+    expect(firstBody).toMatchObject({ version: 3, phone: "0122" });
+    // The field this person did not touch takes the newer value: their Save never undoes it.
+    expect(secondBody).toMatchObject({ version: 5, phone: "0122", name: "Nile Foods Co" });
+    expect(secondKey).not.toBe(firstKey);
+  });
+
+  test("a failed re-read after a conflict says so, never shows old values as current", async () => {
+    role = "owner";
+    api.getSupplier.mockImplementation(async () =>
+      api.updateSupplier.mock.calls.length > 0 ? { status: 503, error: {} } : ok(nile()),
+    );
+    api.updateSupplier.mockResolvedValue({
+      status: 409,
+      error: { error: { code: "version_conflict", message: "server words" } },
+    });
+    mount(`${SUPPLIERS}?panel=supplier-edit:${SUPPLIER}`);
+    await waitFor(() => expect(screen.getByLabelText(/^Phone/)).toHaveProperty("value", "0100"));
+    fireEvent.click(screen.getByRole("button", { name: "Save the supplier" }));
+    expect(await screen.findByText("The supplier could not be read.")).toBeTruthy();
+    expect(screen.queryByTestId("supplier-current")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  test("a store manager's linked add or edit opens nothing and sends nothing", async () => {
+    api.getSupplier.mockResolvedValue(ok(nile()));
+    for (const panel of ["supplier-new", `supplier-edit:${SUPPLIER}`]) {
+      mount(`${SUPPLIERS}?panel=${panel}`);
+      expect(await screen.findByText("Nile Foods")).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      cleanup();
+    }
+    expect(api.createSupplier).not.toHaveBeenCalled();
+    expect(api.updateSupplier).not.toHaveBeenCalled();
+  });
+
+  test("a supplier that cannot be read is not available, and offers no form", async () => {
+    role = "owner";
+    api.getSupplier.mockResolvedValue({ status: 404, error: {} });
+    mount(`${SUPPLIERS}?panel=supplier-edit:${SUPPLIER}`);
+    expect(await screen.findByText(/not available to you/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save the supplier" })).toBeNull();
+    expect(api.updateSupplier).not.toHaveBeenCalled();
   });
 });

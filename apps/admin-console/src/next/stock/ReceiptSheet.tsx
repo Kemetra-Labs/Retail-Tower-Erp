@@ -6,7 +6,7 @@ import {
   type LineErrors,
   MAX_GOODS_LINES,
   buildReceipt,
-  enteredTotal,
+  expectedTotal,
   todayDate,
 } from "@/lib/purchasingLogic";
 import type { WriteState } from "@/lib/usePurchasing";
@@ -221,7 +221,7 @@ export function ReceiptSheet(
         title: t("purchasing.confirm.receiptTitle"),
         supplier: supplierName,
         count: body.lines.length,
-        total: enteredTotal(values.lines),
+        total: expectedTotal(values.lines),
         effect: t("purchasing.confirm.receiptEffect"),
         confirmLabel: t("purchasing.confirm.recordReceipt"),
       })}

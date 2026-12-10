@@ -4,7 +4,7 @@
  * matching, billing, outstanding amounts and posting are Backend-Core's; the Console sends what the
  * operator typed and shows what the server answers.
  *
- *   suppliers   list, create, update
+ *   suppliers   list, read one (RT-1760), create, update
  *   receipts    list (per store), create (per store)
  *   invoices    list, create (`receipts` or `direct` basis)
  *   payments    list, create
@@ -52,6 +52,10 @@ const keyed = (idempotencyKey: string) => ({ "Idempotency-Key": idempotencyKey }
 
 export async function listSuppliers(query: { includeInactive?: boolean; pageToken?: string }) {
   return resultOf(await apiClient.GET(SUPPLIERS, { params: { query } }));
+}
+
+export async function getSupplier(supplierId: string) {
+  return resultOf(await apiClient.GET(SUPPLIER, { params: { path: { supplierId } } }));
 }
 
 export async function createSupplier(body: SupplierFields, idempotencyKey: string) {

@@ -140,6 +140,8 @@ interface BodyProps {
   activeStoreId: string | null;
   allowed: ReadonlySet<string>;
   locale: Locale;
+  /** RT-1760: owners and tenant admins add and edit suppliers. */
+  bills: boolean;
 }
 
 /** A list with record pages under it: Transfers (RT-1755) and Redistribution (RT-1758). */
@@ -168,14 +170,19 @@ function RecordView({
   );
 }
 
-/** RT-1759: a Purchasing section (receipts or returns); any other segment is not a page. */
+/** RT-1759: a Purchasing section (receipts, returns or suppliers); any other segment is not a page. */
 function PurchasingView({
   c,
   item,
   stores,
-}: Readonly<{ c: StockCopy; item: string | undefined; stores: ScopeStores }>) {
+  manage,
+}: Readonly<{ c: StockCopy; item: string | undefined; stores: ScopeStores; manage: boolean }>) {
   const section = sectionOf(item);
-  return section ? <Purchasing s={c} section={section} stores={stores} /> : <NotFound c={c} />;
+  return section ? (
+    <Purchasing s={c} section={section} stores={stores} manage={manage} />
+  ) : (
+    <NotFound c={c} />
+  );
 }
 
 function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
@@ -194,7 +201,9 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   if (view === "redistribution" || view === "transfers") {
     return <RecordView c={c} view={view} item={item} locale={locale} />;
   }
-  if (view === "purchasing") return <PurchasingView c={c} item={item} stores={p.stores} />;
+  if (view === "purchasing") {
+    return <PurchasingView c={c} item={item} stores={p.stores} manage={p.bills} />;
+  }
   if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
   if (view === "diff") {
     if (!item) return <Differences c={c} locale={locale} />;
@@ -324,6 +333,7 @@ export default function StockPage(): React.JSX.Element {
             activeStoreId={adapter.scope.storeId}
             allowed={allowed}
             locale={locale}
+            bills={bills}
           />
         </div>
       </div>
