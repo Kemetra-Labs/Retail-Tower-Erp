@@ -148,4 +148,13 @@ export const vouchers: MessagesOf<typeof ar> = {
   "vouchers.form.storesRequired": "Choose at least one store.",
   "vouchers.form.storesTooMany": "Choose at most {max} stores.",
   "vouchers.form.noteTooLong": "The note is at most {max} characters.",
+  // --- VNext Sales > Vouchers (RT-1761, W7) ----------------------------------------
+  "vouchers.next.back": "Back to vouchers",
+  "vouchers.next.leaveTitle": "Close the codes?",
+  "vouchers.next.leaveBody":
+    "These codes will not be shown again. Close only after you have downloaded the file or copied the codes.",
+  "vouchers.next.leaveConfirm": "Close, I saved the codes",
+  "vouchers.next.leaveKeep": "Keep the codes open",
+  "vouchers.next.cancelTitle": "Cancel this voucher?",
+  "vouchers.next.notAllowed": "You are not allowed to do this.",
 };

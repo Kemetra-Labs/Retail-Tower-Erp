@@ -268,11 +268,11 @@ export interface PayerAccountCreateBody {
 // --- RT-1109 vouchers admin (consume-only) -----------------------------------
 // The four operations of vouchers-admin.openapi.yaml (RT-1101 contract, RT-1108
 // runtime). Owner / tenant_admin only, cookie session only. The outcome
-// classifiers and the page live in src/vouchers/*.
+// classifiers live in src/lib/voucher*.ts (RT-1761), the pages in src/vouchers/* and VNext.
 //
 // SECRET: a voucher code is in the issue 201 body only. The issue POST is
 // non-replayable: a same-key retry is 409 within the 72 h window, so every issue
-// attempt carries a NEW key (src/vouchers/voucherOutcomes.ts). No wrapper here
+// attempt carries a NEW key (src/lib/voucherOutcomes.ts). No wrapper here
 // retries, logs or caches a body.
 
 type VoucherSchemas = VouchersAdminSchema.components["schemas"];
