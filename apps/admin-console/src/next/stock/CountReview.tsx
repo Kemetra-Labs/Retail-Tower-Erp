@@ -200,6 +200,8 @@ function ReviewActions({
   const ready = canApprove(lines.rows, lines.complete, acked);
   const body = buildApproveCommand(lines.rows, acked);
   const pendingNote = (complete: boolean, n: number): string => {
+    // A failed read shows its own error and Retry above; never claim it is still loading.
+    if (lines.error || lines.inlineError) return "";
     if (!complete) return t("counts.approve.loadingLines");
     return n === 0 ? c.allReviewed : t("counts.approve.pending", { count: n });
   };

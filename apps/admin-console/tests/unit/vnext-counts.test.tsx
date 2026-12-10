@@ -1066,6 +1066,7 @@ describe("variance review, recount and approve (RT-1754)", () => {
     mount(SESSION_PATH);
     expect(await screen.findByText(/Variances could not be loaded/)).toBeTruthy();
     expect(approveButton()).toHaveProperty("disabled", true);
+    expect(screen.queryByText("Loading every line before approval…")).toBeNull();
   });
 
   test("Arabic: the approve confirm reads from the Arabic copy, with the dual", async () => {
