@@ -35,9 +35,11 @@ import { SALE_SYNC_STATUS_VALUES, type SaleSyncStatus } from "../catalog/sales/s
 export { PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX } from "../catalog/sales/history/sale-history.query";
 
 /**
- * The most sales one filtered list request reads (any of `sale_number`,
- * `sync_status`, `voided`, `return_state`, `erp_posting_state`). The page may
- * then be short or empty with a non-null cursor (the contract's bounded page).
+ * The most sales one list request reads when a DERIVED filter is set
+ * (`voided`, `return_state`, `erp_posting_state`: computed on the projected
+ * row). The page may then be short or empty with a non-null cursor (the
+ * contract's bounded page). `sale_number` and `sync_status` are sale columns
+ * matched in SQL (RT-1766), so alone they page exactly, whatever the sale's age.
  */
 export const SCAN_LIMIT_DEFAULT = 500;
 
@@ -125,15 +127,12 @@ export function consoleFiltersOf(query: ConsoleSaleListQuery): ConsoleSaleFilter
   };
 }
 
-/** True when any filter beyond the store and the range is set (the read is then scan-capped). */
-export function hasAnyFilter(filters: ConsoleSaleFilters): boolean {
-  return (
-    filters.saleNumber !== null ||
-    filters.syncStatus !== null ||
-    filters.voided !== null ||
-    filters.returnState !== null ||
-    filters.erpPostingState !== null
-  );
+/**
+ * True when a filter computed on the projected row is set; the read is then
+ * scan-capped (RT-1766: `sale_number` and `sync_status` are SQL predicates).
+ */
+export function hasDerivedFilter(filters: ConsoleSaleFilters): boolean {
+  return filters.voided !== null || filters.returnState !== null || filters.erpPostingState !== null;
 }
 
 // ---------------------------------------------------------------------------

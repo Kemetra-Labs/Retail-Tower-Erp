@@ -487,10 +487,35 @@ describe("RT-562 console sales — list", () => {
     }
   });
 
+  // RT-1766: sale_number and sync_status are SQL predicates, so a sale older than
+  // SCAN_LIMIT_DEFAULT newer sales in the range is found on page 1, and the walk ends there.
+  it.each<[string, Query, string[]]>([
+    ["sale_number", { sale_number: BULK_REPAIR_NUMBER }, [BULK_REPAIR]],
+    ["sync_status", { sync_status: "failed-needs-repair" }, [BULK_REPAIR]],
+    ["an absent sale_number", { sale_number: "Y-9999" }, []],
+    ["sale_number with a derived filter", { sale_number: BULK_REPAIR_NUMBER, voided: "false" }, [BULK_REPAIR]],
+    ["sync_status with a derived filter", { sync_status: "failed-needs-repair", return_state: "none" }, [BULK_REPAIR]],
+  ])("finds a %s match older than the scan limit on page 1 (RT-1766)", async (_label, filter, expected) => {
+    if (skip()) return;
+    expect(BULK_COUNT).toBeGreaterThan(SCAN_LIMIT_DEFAULT);
+    const query = { store_id: STORE_A_Y, ...BULK_RANGE, ...filter, page_size: 50 };
+    const { refs: seen, pages } = await walk(SES_OWNER_ALL, query);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.items.map((i) => i.saleRef)).toEqual(expected);
+    expect(pages[0]!.nextCursor).toBeNull();
+    expect(seen).toEqual(expected);
+  });
+
+  it("sync_status=synced walks the bulk in full pages: the unfiltered walk without the one repair sale (RT-1766)", async () => {
+    if (skip()) return;
+    const all = await walk(SES_OWNER_ALL, { store_id: STORE_A_Y, ...BULK_RANGE, page_size: 100 });
+    const synced = await walk(SES_OWNER_ALL, { store_id: STORE_A_Y, ...BULK_RANGE, sync_status: "synced", page_size: 100 });
+    expect(synced.refs).toEqual(all.refs.filter((r) => r !== BULK_REPAIR));
+    expect(synced.pages.slice(0, -1).every((p) => p.items.length === 100)).toBe(true);
+  });
+
   it.each<[string, Query, string[]]>([
     ["voided=true", { voided: "true" }, [BULK_VOID]],
-    ["sync_status", { sync_status: "failed-needs-repair" }, [BULK_REPAIR]],
-    ["sale_number", { sale_number: BULK_REPAIR_NUMBER }, [BULK_REPAIR]],
     ["return_state=partial", { return_state: "partial" }, []],
   ])("bounds the rows a %s request reads: an empty first page with a non-null cursor", async (_label, filter, expected) => {
     if (skip()) return;
