@@ -12,7 +12,7 @@ These are the Datadog EU1 (`datadoghq.eu`) definitions for the AWS lab (`env:sta
 ## Alert policy (OBS-0 D8, amended 2026-10-17)
 
 - **Email only.** P1 and P2 both go by email. Telegram is parked: adding it later means changing the notification handle, not rewriting the monitors.
-- **Every metric monitor also alerts on missing data** ("no telemetry ≠ healthy"). `p1-worker-no-data` does it through `default_zero`, so missing data raises its main alert, with a no-data backstop. The Synthetics test always runs, so it has no no-data state.
+- **Every metric monitor also alerts on missing data** ("no telemetry ≠ healthy"). The one exception is `p2-api-p95-latency`: health probes are untraced since RT-1765, so an idle lab legitimately sends no request spans; API liveness is `p1-api-no-data` and the Synthetics readiness check. `p1-worker-no-data` does it through `default_zero`, so missing data raises its main alert, with a no-data backstop. The Synthetics test always runs, so it has no no-data state.
 - **No addresses in the repo.** Messages carry the `__ALERT_RECIPIENTS__` placeholder, and `apply.mjs` fills it from `ALERT_RECIPIENTS` at apply time.
 - **No PII and no business payloads** in messages or queries (OBS-1). Tags are limited to the OBS-1 set: `env`, `service`, `version`, `route`, `status_class`, `host`.
 
@@ -24,7 +24,7 @@ These are the Datadog EU1 (`datadoghq.eu`) definitions for the AWS lab (`env:sta
 | `p1-worker-no-data` | P1 | `trace.worker.heartbeat.hits{service:backend-worker}` (force-sampled liveness span, every 5 min) | no heartbeat in 30 min (`default_zero`: missing data alerts here) | 60 min (backstop) |
 | `p1-lab02-postgres-listener` | P1 | service check `tcp.can_connect` on `host:retail-tower-lab-02` (lab-02 host agent `tcp_check` instance `lab02_postgres_private` to its own private address :5432; RT-1738) | CRITICAL on 2 consecutive failed runs | 5 min |
 | `p2-api-5xx-rate` | P2 | `dp2.http_request_count` 5xx / all, 15 min | warn 2%, alert 5% | 30 min |
-| `p2-api-p95-latency` | P2 | `p95:trace.http.server.request`, 30 min | warn 0.15 s, alert 0.3 s (RT-1765: measured p95 25 ms, p99 46 ms) | 60 min |
+| `p2-api-p95-latency` | P2 | `p95:trace.http.server.request`, 30 min | warn 0.15 s, alert 0.3 s (RT-1765: measured p95 25 ms, p99 46 ms) | off (see below) |
 | `p2-api-db-pool-waiters` | P2 | `min(last_10m)` of `dp2.db_pool_waiters` | above 0 for 10 min | 20 min |
 | `p2-api-signin-fail` | P2 | `sum(last_15m)` of `dp2.auth_signin_failure.count` (RT-626: failed credentials plus sign-in 429s, all accounts and clients) | warn 50, alert 100; starting defaults, calibrate on real traffic | 30 min |
 | `p2-api-provider-signout-fail` | P2 | `sum(last_30m)` of `dp2.auth_provider_signout_failure.count` (RT-1327: Descope `logoutall` after a provider password reset still failed after one retry) | alert above 0 | 60 min |

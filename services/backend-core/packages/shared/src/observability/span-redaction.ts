@@ -205,7 +205,7 @@ export function createMetricsScrapeFilter(
  * including other `health` routes such as connector or device health, is still
  * traced.
  */
-export const HEALTH_PROBE_PATHS: ReadonlySet<string> = new Set([
+const HEALTH_PROBE_PATHS: ReadonlySet<string> = new Set([
   "/api/v1/health/live",
   "/api/v1/health/ready",
 ]);
