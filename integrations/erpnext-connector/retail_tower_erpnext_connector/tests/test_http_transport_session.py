@@ -140,11 +140,19 @@ def test_the_credential_fallback_retries_on_the_same_session(fake_requests, monk
 	from retail_tower_erpnext_connector.connector.credential_slots import PendingCredential
 
 	answers = iter([401, 200])
+	make_session = fake_requests.Session
 
-	def _get(url, **kwargs):
-		session.calls.append(("GET", url, kwargs))
-		return _Response(next(answers))
+	def _session_with_answers():
+		session = make_session()
 
+		def _get(url, **kwargs):
+			session.calls.append(("GET", url, kwargs))
+			return _Response(next(answers))
+
+		session.get = _get
+		return session
+
+	fake_requests.Session = _session_with_answers
 	t = RequestsTransport(
 		"https://dp2.example",
 		"current",
@@ -155,10 +163,8 @@ def test_the_credential_fallback_retries_on_the_same_session(fake_requests, monk
 			expires_at="2027-01-10T00:00:00Z",
 		),
 	)
-	session = fake_requests.Session()
-	session.get = _get
-	t._http = session
 	t.get("/feed", params={}, headers={})
+	(session,) = fake_requests.sessions  # the transport made exactly one session for both attempts
 	assert [kw["headers"]["Authorization"] for _, _, kw in session.calls] == [
 		"Bearer pending",
 		"Bearer current",

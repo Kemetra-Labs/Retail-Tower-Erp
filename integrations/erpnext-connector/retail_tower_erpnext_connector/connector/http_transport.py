@@ -9,7 +9,10 @@
   (``Authorization: Bearer``). RT-1772 (PERF-CN-02): one ``requests.Session`` per transport, so the
   calls of one tick (feed pages, acks) reuse a pooled TCP+TLS connection instead of a handshake each,
   and a ``(5, 30)`` timeout: 5 s to connect, 30 s to read. The session keeps no cookies, so every
-  request carries exactly the headers it did before. GET raises for an HTTP error status; POST returns a
+  request carries exactly the headers it did before. Accepted trade-off: if the server closes an idle
+  pooled connection at the moment it is reused, that one call fails with a connection error (the
+  adapter keeps requests' default of no retry, as before) and is handled like any other transport
+  failure today. GET raises for an HTTP error status; POST returns a
   status-aware :class:`StatusResponse` so a client can tell 201/200-replay/409/404 apart.
 * :func:`build_http_transport` — builds it from Connector Settings (Gate G4: the token is read with
   ``get_password``) and refuses an unset base URL or token, so a tick skips rather than posts blind.
