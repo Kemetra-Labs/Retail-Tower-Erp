@@ -120,6 +120,16 @@ export type ConsoleRateLimitOutcome = (typeof CONSOLE_RATE_LIMIT_OUTCOMES)[numbe
 /** Histogram buckets for `console_rate_limit_utilisation` (count / limit; RT-574 D6). */
 export const CONSOLE_RATE_LIMIT_UTILISATION_BUCKETS = [0.1, 0.25, 0.5, 0.75, 0.9, 1, 2] as const;
 
+/**
+ * Histogram buckets, in seconds, for `http_request_duration_seconds` (RT-1765).
+ * Without explicit advice the SDK uses its default boundaries (0, 5, 10, 25 …
+ * 10000), which are millisecond-scale; every request (tens of ms, recorded in
+ * seconds) then lands in the first bucket and every p50/p95/p99 reads "5".
+ */
+export const HTTP_REQUEST_DURATION_SECONDS_BUCKETS = [
+  0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10,
+] as const;
+
 // ---------------------------------------------------------------------------
 // Module-load label-policy validation
 // ---------------------------------------------------------------------------
@@ -203,6 +213,7 @@ const _httpRequestDuration: Histogram = meter.createHistogram(
   {
     description: "API request duration in seconds by route and method.",
     unit: "s",
+    advice: { explicitBucketBoundaries: [...HTTP_REQUEST_DURATION_SECONDS_BUCKETS] },
   },
 );
 const _httpError4xx: Counter = meter.createCounter("http_error_4xx_total", {

@@ -17,6 +17,7 @@ import { tracing } from "@opentelemetry/sdk-node";
 import {
   RedactingSpanExporter,
   createMetricsScrapeFilter,
+  isHealthProbeRequest,
   isSentryIngestRequest,
   redactSpanAttributes,
   redactUrlValue,
@@ -403,5 +404,33 @@ describe("redactSpanAttributes — GenAI prompt and completion content", () => {
     expect(JSON.stringify(exported?.attributes)).not.toContain(PROMPT);
     expect(JSON.stringify(exported?.attributes)).not.toContain(COMPLETION);
     expect(exported?.attributes["gen_ai.request.model"]).toBe("fake-model-2026-01-01");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isHealthProbeRequest (RT-1765)
+// ---------------------------------------------------------------------------
+
+describe("isHealthProbeRequest", () => {
+  it.each(["/api/v1/health/live", "/api/v1/health/ready", "/api/v1/health/ready?verbose=1"])(
+    "ignores the probe %s",
+    (url) => {
+      expect(isHealthProbeRequest(incoming(url, 3000))).toBe(true);
+    },
+  );
+
+  it.each([
+    "/api/v1/sales",
+    "/api/v1/health",
+    "/api/v1/health/livex",
+    "/api/v1/device-health",
+    "/api/v1/connector/health",
+    "/api/connector/v1/erpnext/health",
+  ])("still traces %s", (url) => {
+    expect(isHealthProbeRequest(incoming(url, 3000))).toBe(false);
+  });
+
+  it("still traces a request with no url", () => {
+    expect(isHealthProbeRequest(incoming(undefined, 3000))).toBe(false);
   });
 });

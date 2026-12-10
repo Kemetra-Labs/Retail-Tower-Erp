@@ -26,18 +26,35 @@ export interface PendingRowsClient {
   query(sql: string, values?: unknown[]): Promise<{ rows: Array<{ event_type: string; count: string }> }>;
 }
 
+/**
+ * RT-1765 (PERF-WK-05): each branch's predicate is written as the exact literal predicate of an
+ * existing partial index, so the planner can prove the index applies:
+ *   - `delivery_state IN ('pending', 'failed')` = `outbox_events_drainer_claim_idx` (0006);
+ *   - `delivery_state = 'claimed'`             = `outbox_events_stale_claim_idx` (0028).
+ * The former `delivery_state = ANY($1::text[])` over all three states matched neither index, so
+ * every scrape sequentially scanned the whole table, delivered history included. The literals are
+ * pinned to PENDING_DELIVERY_STATES by `pending-gauge-query.integration.spec.ts`.
+ */
+export const PENDING_BY_EVENT_TYPE_SQL = `SELECT event_type, SUM(n)::text AS count
+  FROM (
+    SELECT event_type, COUNT(*) AS n
+      FROM outbox_events
+     WHERE delivery_state IN ('pending', 'failed')
+     GROUP BY event_type
+    UNION ALL
+    SELECT event_type, COUNT(*) AS n
+      FROM outbox_events
+     WHERE delivery_state = 'claimed'
+     GROUP BY event_type
+  ) per_state
+ GROUP BY event_type`;
+
+/** The states PENDING_BY_EVENT_TYPE_SQL counts; exported for the equivalence spec. */
+export const PENDING_STATES: readonly string[] = PENDING_DELIVERY_STATES;
+
 /** Pending outbox events per `event_type` (pending, claimed, failed). */
 export async function pendingOutboxByEventType(client: PendingRowsClient): Promise<OutboxPendingRow[]> {
-  // Parameterized query — even though PENDING_DELIVERY_STATES is a compile-time const today, the
-  // repo's house style for any SQL taking a list of values is `= ANY($1::text[])` (see drainer,
-  // repository, retention). Future-proofs against the constant ever becoming non-literal.
-  const result = await client.query(
-    `SELECT event_type, COUNT(*)::text AS count
-       FROM outbox_events
-      WHERE delivery_state = ANY($1::text[])
-      GROUP BY event_type`,
-    [[...PENDING_DELIVERY_STATES]],
-  );
+  const result = await client.query(PENDING_BY_EVENT_TYPE_SQL);
   return result.rows.map((r) => ({
     event_type: r.event_type,
     count: Number(r.count),

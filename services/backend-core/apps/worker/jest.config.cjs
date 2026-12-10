@@ -46,7 +46,9 @@ const dockerOutboxSuites = includeDbBackedTests
      // RT-453 identity birth in the 017 run and tracking-grain reconciliation.
      String.raw`/erpnext-reconciliation/tracking-grain-run\.spec\.ts$`,
      // RT-1034 sync-failure email alert against real Postgres (RLS, dedup, least-privilege role).
-     String.raw`/sync-failure-alert/sync-failure-alert\.integration\.spec\.ts$`];
+     String.raw`/sync-failure-alert/sync-failure-alert\.integration\.spec\.ts$`,
+     // RT-1765 outbox pending gauge query against real Postgres (counts + partial-index plan).
+     String.raw`/outbox/pending-gauge-query\.integration\.spec\.ts$`];
 
 /** @type {import('jest').Config} */
 module.exports = {

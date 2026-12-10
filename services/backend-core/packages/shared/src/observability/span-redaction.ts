@@ -196,3 +196,21 @@ export function createMetricsScrapeFilter(
     typeof request.url === "string" &&
     pathOnly(request.url) === target.endpoint;
 }
+
+/**
+ * Liveness and readiness probe paths (RT-1765, PERF-INF-03). Probes run every
+ * few seconds from the load balancer, compose and Datadog synthetics; they were
+ * about 80% of sampled server spans and diluted the request p95 monitor. Only
+ * these exact paths are matched (query string ignored); every other route,
+ * including other `health` routes such as connector or device health, is still
+ * traced.
+ */
+export const HEALTH_PROBE_PATHS: ReadonlySet<string> = new Set([
+  "/api/v1/health/live",
+  "/api/v1/health/ready",
+]);
+
+/** `ignoreIncomingRequestHook` predicate: true for a liveness/readiness probe. */
+export function isHealthProbeRequest(request: IncomingMessage): boolean {
+  return typeof request.url === "string" && HEALTH_PROBE_PATHS.has(pathOnly(request.url));
+}
