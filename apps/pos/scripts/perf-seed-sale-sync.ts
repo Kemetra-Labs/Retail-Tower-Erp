@@ -32,12 +32,14 @@
  *                      payment.settled, sale.finalized, sale.receipt.printed (E<=4;
  *                      payment.settled is always included).
  *   Steady state: every payment.settled row already has its sale (the finalize
- *   scan returns 0 rows); all but the newest PENDING_TAIL sales are synced (every
- *   DEAD_EVERY-th dead-lettered); the newest RETRY_TAIL before that tail are
- *   pending with a future retry; the first HELD_SALES sales belong to an earlier
- *   pairing's terminal (RT-221 held); every DISCOUNT_EVERY-th sale carries a
- *   manager-approved line discount; every audit event except the pending tail's
- *   has an audit_events_sync_state row.
+ *   scan returns 0 rows). The newest PENDING_TAIL sales have no sync state and
+ *   no audit_events_sync_state rows (never sent); the RETRY_TAIL before them are
+ *   pending with a future retry; every DEAD_EVERY-th sale is dead-lettered; the
+ *   rest are synced. The first HELD_SALES sales belong to an earlier pairing's
+ *   terminal and were never sent (RT-221 held: no sync state, no audit sync row).
+ *   Every DISCOUNT_EVERY-th sale has a line discount: manager-approved, except in
+ *   the never-sent sales, where it has no role and no resolution row (held).
+ *   The discount reads use the production SALE_DISCOUNT_CAPTURE_SUPPORTED.
  *
  * ABI NOTE: better-sqlite3 is rebuilt for Electron by postinstall. For a plain
  * Node run: `npm ci --ignore-scripts` then `npm rebuild better-sqlite3` (system
@@ -46,8 +48,9 @@
  * checkout.
  *
  * USAGE (from apps/pos):
- *   npx tsx scripts/perf-seed-sale-sync.ts --sales 10000
- *   npx tsx scripts/perf-seed-sale-sync.ts --sales 365000 --samples 50 --out C:/tmp/pos-perf.db
+ *   npx tsx scripts/perf-seed-sale-sync.ts --sales 10000  --samples 200 --warmup 20
+ *   npx tsx scripts/perf-seed-sale-sync.ts --sales 100000 --samples 60  --warmup 5
+ *   npx tsx scripts/perf-seed-sale-sync.ts --sales 365000 --samples 30  --warmup 3
  *
  * FLAGS:
  *   --sales N            sales to seed (default 10000)
@@ -70,6 +73,7 @@ import { bindAuditSyncStoreDb } from '../src/main/audit/audit-sync-store.js';
 import { createFinalizeListener } from '../src/main/sales/finalize-listener.js';
 import type { SaleRow } from '../src/main/sales/repositories/sales.repository.js';
 import { createSellingUserIdResolver } from '../src/main/sales-sync/selling-user-id.js';
+import { SALE_DISCOUNT_CAPTURE_SUPPORTED } from '../src/main/sales-sync/discount-hold.js';
 import {
   createSaleSyncStateRepo,
   type DrainScope,
@@ -175,13 +179,23 @@ function isoAt(saleIndex: number, offsetMs: number): string {
   return new Date(EPOCH_MS + saleIndex * 60_000 + offsetMs).toISOString();
 }
 
-function linesJson(i: number): string {
+/**
+ * Every DISCOUNT_EVERY-th sale has a line discount. A manager-approved one is
+ * sendable; in the unsent tail the discount has no approver role and no
+ * resolution row, so the drain holds it (`isSaleHeldFromSync`).
+ */
+function linesJson(i: number, unsent: boolean): string {
   const line = { line_id: `l-${String(i)}`, product_id: `p-${String(i % 500)}`, qty: 1 };
-  const discounted =
-    i % DISCOUNT_EVERY === 0
-      ? { ...line, discount: { amount_minor: 100, approver_role: 'manager' } }
-      : line;
-  return JSON.stringify([discounted]);
+  if (i % DISCOUNT_EVERY !== 0) return JSON.stringify([line]);
+  const discount = unsent
+    ? { amount_minor: 100, placeholder_id: `ph-${String(i)}` }
+    : { amount_minor: 100, approver_role: 'manager' };
+  return JSON.stringify([{ ...line, discount }]);
+}
+
+/** Never sent: the pending tail, and an earlier pairing's sales (RT-221 held). */
+function isUnsent(i: number, sales: number): boolean {
+  return i < HELD_SALES || i >= sales - PENDING_TAIL;
 }
 
 function auditPayload(category: string, i: number): string {
@@ -230,7 +244,7 @@ function prepareInserts(db: DatabaseHandle): Inserts {
   };
 }
 
-function insertSale(ins: Inserts, i: number, terminal: string): void {
+function insertSale(ins: Inserts, i: number, terminal: string, sales: number): void {
   const id = String(i);
   const at = isoAt(i, 2_000);
   ins.sale.run(
@@ -257,14 +271,14 @@ function insertSale(ins: Inserts, i: number, terminal: string): void {
     'Branch',
     'Address',
     at.slice(0, 10),
-    linesJson(i),
+    linesJson(i, isUnsent(i, sales)),
   );
   ins.outbox.run(`o-${id}`, `s-${id}`, `h-${id}`, TENANT, BRANCH, terminal, at);
 }
 
-/** The sale's sync state, or null for the pending tail (no state row yet). */
+/** The sale's sync state, or null for a never-sent sale (no state row yet). */
 function stateOf(i: number, sales: number): [string, string | null, string | null] | null {
-  if (i >= sales - PENDING_TAIL) return null;
+  if (isUnsent(i, sales)) return null;
   if (i >= sales - PENDING_TAIL - RETRY_TAIL) return ['pending', '2099-01-01T00:00:00.000Z', null];
   if (i % DEAD_EVERY === DEAD_EVERY - 1) return ['dead_letter', null, 'permanent'];
   return ['synced', null, null];
@@ -282,7 +296,7 @@ function insertState(ins: Inserts, i: number, sales: number): void {
 function insertAudit(ins: Inserts, i: number, terminal: string, a: Args): void {
   const settledOnly = a.eventsPerSale === 1;
   const categories = settledOnly ? ['payment.settled'] : CATEGORIES.slice(0, a.eventsPerSale);
-  const unsynced = i >= a.sales - PENDING_TAIL;
+  const unsynced = isUnsent(i, a.sales);
   categories.forEach((category, k) => {
     const eventId = `ev-${String(i)}-${String(k)}`;
     const at = isoAt(i, k * 500);
@@ -309,7 +323,7 @@ function seed(db: DatabaseHandle, a: Args): void {
     for (let i = 0; i < a.sales; i++) {
       const terminal = i < HELD_SALES ? OLD_TERMINAL : TERMINAL;
       insertAudit(ins, i, terminal, a);
-      insertSale(ins, i, terminal);
+      insertSale(ins, i, terminal, a.sales);
       insertState(ins, i, a.sales);
     }
   });
@@ -399,15 +413,25 @@ function buildScenarios(db: DatabaseHandle): Scenario[] {
     { label: 'selling-user.cte x1', run: () => resolveFresh(one) },
     { label: `selling-user.cte x${String(CTE_BATCH)}`, run: () => resolveFresh(batch) },
     { label: 'sale-sync.eligible', run: () => repo.eligible(SCOPE, NOW).length },
-    { label: 'status.readSyncStatus', run: () => repo.readSyncStatus(SCOPE).pending },
-    { label: 'status.countDiscountHeld', run: () => repo.countDiscountHeld(SCOPE, false) },
+    {
+      label: 'status.readSyncStatus',
+      run: () => {
+        const c = repo.readSyncStatus(SCOPE);
+        return c.pending + c.heldPreviousPairing;
+      },
+    },
+    {
+      label: 'status.countDiscountHeld',
+      run: () => repo.countDiscountHeld(SCOPE, SALE_DISCOUNT_CAPTURE_SUPPORTED),
+    },
     {
       label: 'status.readOldestPendingAt',
       run: () => (repo.readOldestPendingAt(SCOPE) === null ? 0 : 1),
     },
     {
       label: 'status.readOldestUnheldPendingAt',
-      run: () => (repo.readOldestUnheldPendingAt(SCOPE, false) === null ? 0 : 1),
+      run: () =>
+        repo.readOldestUnheldPendingAt(SCOPE, SALE_DISCOUNT_CAPTURE_SUPPORTED) === null ? 0 : 1,
     },
   ];
 }
