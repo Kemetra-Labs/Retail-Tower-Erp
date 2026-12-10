@@ -1,8 +1,10 @@
-import { type MessageKey, useT } from "@/i18n";
+import { type MessageKey, useLocale, useT } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { panelCopyFor } from "../panel/copy";
+import { type DraftRef, useDraftForm } from "../panel/draft";
 import { useFocusFirstInvalid } from "../panel/formParts";
 import { ScrollRegion } from "../table";
 import type { ScopeStores } from "../types";
@@ -229,7 +231,7 @@ interface PagedRead {
  */
 export function PagedBody({
   list,
-  error,
+  failure,
   empty,
   caption,
   loadMore,
@@ -237,7 +239,8 @@ export function PagedBody({
   children,
 }: Readonly<{
   list: PagedRead;
-  error: ReactNode;
+  /** The read's error, in catalog words, with a retry where one can help. */
+  failure?: { messageKey: MessageKey; requestId?: string; retry?: () => void };
   empty: string;
   caption: string;
   loadMore: string;
@@ -246,7 +249,16 @@ export function PagedBody({
 }>) {
   const t = useT();
   if (list.isLoading) return <LoadingPanel label={t("common.loading")} height={160} />;
-  const failed = error ? <div className="d-sw-pad">{error}</div> : null;
+  const failed = failure ? (
+    <div className="d-sw-pad">
+      <NoticeLine
+        messageKey={failure.messageKey}
+        requestId={failure.requestId}
+        retry={failure.retry}
+        retryLabel={t("catalog.picker.retry")}
+      />
+    </div>
+  ) : null;
   const more = list.hasMore ? (
     <div className="d-sw-pad">
       <Button onClick={list.loadMore} disabled={list.isFetchingNextPage}>
@@ -302,9 +314,46 @@ export function useSheetSubmit(formId: string) {
     ) => {
       inFlight.current = true;
       setPending(true);
-      await form.track(write, thrown);
-      inFlight.current = false;
-      setPending(false);
+      try {
+        await form.track(write, thrown);
+      } finally {
+        inFlight.current = false;
+        setPending(false);
+      }
     },
   };
+}
+
+/** One list filter: a label and a select of `[value, text]` pairs ("" is no filter). */
+export function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: Readonly<{
+  label: string;
+  value: string;
+  options: ReadonlyArray<readonly [string, string]>;
+  onChange: (value: string) => void;
+}>) {
+  return (
+    <label className="d-input d-sw-filter">
+      <span className="d-muted">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** What every write sheet starts from: its copy, form id, draft and one-write-per-press submit. */
+export function useWriteSheet<T>(draft: DraftRef, panel: string) {
+  const c = panelCopyFor(useLocale());
+  const formId = useId();
+  const form = useDraftForm<T>(draft, panel);
+  return { c, formId, form, ...useSheetSubmit(formId) };
 }

@@ -5,7 +5,7 @@
  */
 import { useT } from "@/i18n";
 import type { OfferSchedule, OfferStoreScope } from "@/lib/offer-queries";
-import { offerStateBadgeClass, offerStateKey, scheduleText } from "./offerLogic";
+import { offerStateBadgeClass, offerStateKey, scheduleText, scopeNames } from "./offerLogic";
 
 export function OfferStateBadge({ state }: Readonly<{ state: string }>): React.JSX.Element {
   const t = useT();
@@ -35,14 +35,9 @@ export function ScopeText({
   roster: readonly { id: string; name?: string }[];
 }>): React.JSX.Element {
   const t = useT();
-  if ("allStores" in scope) return <>{t("offers.scope.all")}</>;
-  const names: string[] = [];
-  let unnamed = 0;
-  for (const id of scope.storeIds) {
-    const name = roster.find((s) => s.id === id)?.name;
-    if (name) names.push(name);
-    else unnamed += 1;
-  }
+  const named = scopeNames(scope, roster);
+  if (named.all) return <>{t("offers.scope.all")}</>;
+  const { names, unnamed } = named;
   return (
     <>
       {names.map((name, index) => (

@@ -14,9 +14,8 @@ import { Panel } from "../today/parts";
 import type { ScopeStoreRow } from "../types";
 import { Button, Pill } from "../ui";
 import { PayerCreateSheet, type PayerWrite } from "./PayerCreateSheet";
-import { FilterSelect } from "./Vouchers";
 import { PAYER_NEW_PANEL } from "./payersLogic";
-import { Mono, NoticeLine, PagedBody, ViewHead } from "./writeParts";
+import { FilterSelect, Mono, PagedBody, ViewHead } from "./writeParts";
 import "./writes.css";
 
 /**
@@ -75,15 +74,12 @@ function ListBody({
   return (
     <PagedBody
       list={list}
-      error={
-        list.error ? (
-          <NoticeLine
-            messageKey={READ_KEYS[list.error.kind]}
-            requestId={list.error.requestId}
-            retry={list.error.kind === "generic" ? list.refetch : undefined}
-            retryLabel={t("catalog.picker.retry")}
-          />
-        ) : null
+      failure={
+        list.error && {
+          messageKey: READ_KEYS[list.error.kind],
+          requestId: list.error.requestId,
+          retry: list.error.kind === "generic" ? list.refetch : undefined,
+        }
       }
       empty={t(list.hasMore ? "payers.list.emptyPage" : "payers.list.empty")}
       caption={t("payers.list.caption")}

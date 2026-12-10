@@ -73,6 +73,21 @@
   flex-wrap: wrap;
   gap: var(--d-2);
 }
+[data-ui="vnext"] .d-sw-list {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-sw-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-2);
+  overflow-wrap: anywhere;
+}
 [data-ui="vnext"] .d-sw-form {
   display: grid;
   gap: var(--d-4);
@@ -98,6 +113,7 @@
   [data-ui="vnext"] .d-sw-head .d-btn,
   [data-ui="vnext"] .d-sw-rowlink,
   [data-ui="vnext"] .d-sw-actions .d-btn,
+  [data-ui="vnext"] .d-sw-list .d-btn,
   [data-ui="vnext"] .d-sw-choices .d-check,
   [data-ui="vnext"] .d-sw-back {
     min-block-size: var(--d-size-touch);

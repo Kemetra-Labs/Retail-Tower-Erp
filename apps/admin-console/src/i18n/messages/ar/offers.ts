@@ -292,4 +292,6 @@ export const offers = {
   "offers.error.rateLimited": "طلبات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.",
   "offers.error.uncertain": "لم يصل رد واضح، وقد يكون الطلب قد نُفّذ. أعد الضغط؛ لن يتكرر التنفيذ.",
   "offers.error.generic": "تعذّر تنفيذ الطلب. حاول مرة أخرى.",
+  // --- VNext Sales > Offers (RT-1763, W9) ---
+  "offers.next.edit": "التعديل في محرر العروض",
 } satisfies Messages;

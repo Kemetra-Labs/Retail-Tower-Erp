@@ -275,4 +275,6 @@ export const offers: MessagesOf<typeof ar> = {
   "offers.error.uncertain":
     "No clear answer came back, and the request may have been carried out. Press again; it won't run twice.",
   "offers.error.generic": "Couldn't carry out the request. Try again.",
+  // --- VNext Sales > Offers (RT-1763, W9) ---
+  "offers.next.edit": "Edit in the offer editor",
 };

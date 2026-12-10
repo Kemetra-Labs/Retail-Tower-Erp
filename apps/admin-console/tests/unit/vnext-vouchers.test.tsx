@@ -232,7 +232,10 @@ describe("the tenant's vouchers (RT-1761)", () => {
     );
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(hrefs).not.toContain("/vouchers");
-    expect(screen.getByRole("link", { name: "Offers" }).getAttribute("href")).toBe("/offers");
+    // RT-1763: Offers is a VNext tab now, no longer a classic link.
+    expect(screen.getByRole("link", { name: "Offers" }).getAttribute("href")).toBe(
+      "/next/sales/offers",
+    );
   });
 
   test("the filters ask the server and stay in the URL", async () => {

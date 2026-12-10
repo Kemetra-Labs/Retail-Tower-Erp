@@ -45,7 +45,7 @@ function adapterOf(scope: ScopeInfo, salesAsk: ReactNode): VNextAdapter {
     roleLabel: "",
     tenantName: "Delta",
     scope,
-    allowedPaths: new Set(["/offers"]),
+    allowedPaths: new Set(["/offers", "/shift-closes"]),
     destinations: [],
     useStores: () => ({ rows: [], state: "ready", retry: () => {} }),
     changeScope: async () => true,
@@ -135,7 +135,10 @@ describe("Sales workspace shell", () => {
 
   test("the classic links follow the allowed paths", () => {
     mount("/next/sales/day", tenant);
-    expect(document.querySelector('a[href="/offers"]')).toBeTruthy();
+    expect(document.querySelector('a[href="/shift-closes"]')).toBeTruthy();
     expect(document.querySelector('a[href="/vouchers"]')).toBeNull();
+    // RT-1763: Offers is a VNext tab now; its classic link leaves the row.
+    expect(document.querySelector('a[href="/offers"]')).toBeNull();
+    expect(document.querySelector('a[href="/next/sales/offers"]')).toBeTruthy();
   });
 });
