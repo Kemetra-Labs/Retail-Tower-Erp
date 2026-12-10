@@ -1,6 +1,6 @@
 /**
- * RT-962: the state shown when the active locale's catalog can't be fetched
- * before the first render (main.tsx). It needs no catalog, so its two lines
+ * RT-962: the state shown when the active locale's catalog (or, since RT-1774,
+ * the App chunk) can't be fetched before the first render (boot.tsx). It needs no catalog, so its two lines
  * live here, in the language the pre-paint script already painted (one
  * language at a time, UX-12). Retry reloads the page: the browser keeps a
  * failed import() failed for the page's lifetime.

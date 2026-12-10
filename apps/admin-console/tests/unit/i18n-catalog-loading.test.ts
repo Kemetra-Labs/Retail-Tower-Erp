@@ -1,9 +1,12 @@
+import { LocaleSwitch } from "@/i18n/LocaleSwitch";
 import {
   CatalogReloadRequiredError,
   __resetCatalogsForTests,
   __setCatalogLoaderForTests,
   hasCatalog,
   loadCatalog,
+  prefetchCatalog,
+  prefetchCatalogWhenIdle,
   registerCatalog,
 } from "@/i18n/catalogs";
 import {
@@ -19,6 +22,8 @@ import { ar } from "@/i18n/messages/ar";
 import { en } from "@/i18n/messages/en";
 import type { Messages } from "@/i18n/messages/types";
 import { translate } from "@/i18n/translate";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
@@ -190,5 +195,93 @@ describe("a failed catalog load can be retried (RT-979)", () => {
     slow.resolve(ar);
     await Promise.all([a, b]);
     expect(loader).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("other-locale prefetch (RT-1774)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  test("waits for an idle moment (with a timeout), not a fixed timer", async () => {
+    const idle = vi.fn<(cb: () => void, opts?: { timeout?: number }) => number>(() => 1);
+    vi.stubGlobal("requestIdleCallback", idle);
+    const loader = vi.fn(() => Promise.resolve(ar));
+    __setCatalogLoaderForTests("ar", loader);
+    prefetchCatalogWhenIdle("ar");
+    expect(loader).not.toHaveBeenCalled();
+    expect(idle).toHaveBeenCalledTimes(1);
+    expect(idle.mock.calls[0]?.[1]?.timeout).toBeGreaterThan(0);
+    idle.mock.calls[0]?.[0]();
+    await flush();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(hasCatalog("ar")).toBe(true);
+  });
+
+  test("falls back to a timer where requestIdleCallback is missing", async () => {
+    vi.stubGlobal("requestIdleCallback", undefined);
+    vi.useFakeTimers();
+    const loader = vi.fn(() => Promise.resolve(ar));
+    __setCatalogLoaderForTests("ar", loader);
+    prefetchCatalogWhenIdle("ar");
+    expect(loader).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(hasCatalog("ar")).toBe(true);
+  });
+
+  test("after the prefetch, switching works offline, at once", async () => {
+    __setCatalogLoaderForTests("ar", () => Promise.resolve(ar));
+    prefetchCatalog("ar");
+    await flush();
+    __setCatalogLoaderForTests("ar", () => Promise.reject(new Error("offline")));
+    saveLocale("u", "ar");
+    expect(getLocale()).toBe("ar");
+    expect(translate("ar", "app.title")).toBe(ar["app.title"]);
+  });
+
+  test("a prefetch never spends the switch's own retry (RT-979)", async () => {
+    const loader = vi
+      .fn<() => Promise<Messages>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(ar);
+    __setCatalogLoaderForTests("ar", loader);
+    prefetchCatalog("ar");
+    await flush();
+    prefetchCatalog("ar"); // failed once: a no-op, the retry is kept for the switch
+    await flush();
+    expect(loader).toHaveBeenCalledTimes(1);
+    saveLocale("u", "ar");
+    await flush();
+    expect(getLocale()).toBe("ar");
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  test("a prefetch is a no-op when the catalog is loaded or already on its way", () => {
+    const slow = deferred();
+    const loader = vi.fn(() => slow.promise);
+    __setCatalogLoaderForTests("ar", loader);
+    void loadCatalog("ar");
+    prefetchCatalog("ar");
+    expect(loader).toHaveBeenCalledTimes(1);
+    const enLoader = vi.fn(() => Promise.resolve(en));
+    __setCatalogLoaderForTests("en", enLoader);
+    prefetchCatalog("en"); // en was registered in beforeEach
+    expect(enLoader).not.toHaveBeenCalled();
+  });
+
+  test("pointing at or focusing the language switch starts the other catalog", async () => {
+    const loader = vi.fn(() => Promise.resolve(ar));
+    __setCatalogLoaderForTests("ar", loader);
+    render(createElement(LocaleSwitch, { userId: undefined }));
+    const button = screen.getByRole("button", { name: ar["locale.switch.action"] });
+    fireEvent.pointerEnter(button);
+    fireEvent.focus(button);
+    await flush();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(hasCatalog("ar")).toBe(true);
+    expect(getLocale()).toBe("en"); // a prefetch never switches by itself
+    cleanup();
   });
 });
