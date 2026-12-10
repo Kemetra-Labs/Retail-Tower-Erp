@@ -200,10 +200,8 @@ def _run_bin_view_tick(request_id: str) -> None:
 	summary = TickSummary("bin_view.poll.capacity", request_id)
 	summary.queue_wait_s = queue_wait_seconds(rq_enqueued_at(), time.time())
 	try:
-		_bin_view_tick(request_id, summary)
-	except Exception:
-		summary.stop("error")
-		raise
+		with summary.exit_reason():
+			_bin_view_tick(request_id, summary)
 	finally:
 		summary.emit(frappe.logger(_LOGGER))
 

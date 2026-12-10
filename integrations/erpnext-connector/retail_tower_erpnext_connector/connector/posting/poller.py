@@ -73,10 +73,8 @@ def _run_posting_tick(request_id: str) -> None:
 	# RT-1771 (PERF-CN-01) — one capacity line per tick, on every exit (no-op, skip, stop, raise).
 	summary = TickSummary("posting.poll.capacity", request_id, monotonic=_monotonic)
 	try:
-		_posting_tick(request_id, summary)
-	except Exception:
-		summary.stop("error")
-		raise
+		with summary.exit_reason():
+			_posting_tick(request_id, summary)
 	finally:
 		summary.emit(frappe.logger(_LOGGER))
 

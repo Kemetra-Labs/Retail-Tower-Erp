@@ -431,3 +431,17 @@ class TestCapacitySummary:
 		env.log.error = _broken
 		env.poller._run_posting_tick("rid")  # does not raise
 		assert env.saved_cursors == ["c1"]
+
+	def test_an_open_auth_circuit_is_not_counted_as_an_error(self, poller_env):
+		from retail_tower_erpnext_connector.connector.auth_circuit import AuthCircuitOpen
+
+		env = poller_env(enqueued_at=0.0, start=0.0, page_seconds=1.0, pages_available=1)
+
+		def process_page(*a, **k):
+			raise AuthCircuitOpen(30)
+
+		env.poller.worker.process_page = process_page
+		with pytest.raises(AuthCircuitOpen):  # run_posting_poll's report_unhandled ends it quietly
+			env.poller._run_posting_tick("rid")
+		((_, rec),) = _capacity(env)
+		assert rec["stopped_by"] == "auth_circuit_open" and rec["pages"] == 0

@@ -121,11 +121,8 @@ def run_stock_import_poll() -> None:
 		if not enabled():
 			summary.stop("disabled")
 			return
-		with report_unhandled(job_name="stock_import_poll", request_id=request_id):
+		with report_unhandled(job_name="stock_import_poll", request_id=request_id), summary.exit_reason():
 			_run_tick(request_id, summary)
-	except Exception:
-		summary.stop("error")
-		raise
 	finally:
 		summary.emit(frappe.logger(_LOGGER))
 

@@ -606,3 +606,17 @@ def test_a_skipped_tick_line_carries_no_secret(frappe_stub):
 	poller.run_stock_import_poll()
 	((_, rec),) = _capacity(frappe_stub)
 	assert rec["stopped_by"] == "skipped" and "sk-live" not in repr(rec) and "abc.def" not in repr(rec)
+
+
+def test_an_open_auth_circuit_ends_quietly_with_its_own_stop_reason(frappe_stub):
+	from retail_tower_erpnext_connector.connector.auth_circuit import AuthCircuitOpen
+
+	poller = _poller(frappe_stub, _Backend())
+
+	def _pull(**_kw):
+		raise AuthCircuitOpen(30)
+
+	poller._build = lambda rid: (types.SimpleNamespace(pull_requests=_pull), _Source(), _Clock())
+	poller.run_stock_import_poll()  # RT-1429: held back, not a failure
+	((_, rec),) = _capacity(frappe_stub)
+	assert rec["stopped_by"] == "auth_circuit_open" and rec["pages"] == 0

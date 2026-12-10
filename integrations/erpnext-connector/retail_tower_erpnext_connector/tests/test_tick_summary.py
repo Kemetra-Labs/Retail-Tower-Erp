@@ -54,3 +54,19 @@ def test_queue_wait_is_none_without_an_enqueue_time():
 	assert queue_wait_seconds(None, 10.0) is None
 	assert queue_wait_seconds(float("inf"), 10.0) is None
 	assert queue_wait_seconds(7.04, 10.0) == 3.0
+
+
+def test_exit_reason_names_auth_exits_apart_from_errors_and_re_raises():
+	import pytest
+
+	from retail_tower_erpnext_connector.connector.auth_circuit import AuthCircuitOpen, AuthRefused
+
+	for exc, reason in (
+		(AuthCircuitOpen(30), "auth_circuit_open"),
+		(AuthRefused(401), "auth_refused"),
+		(RuntimeError("x"), "error"),
+	):
+		s = TickSummary("x.capacity", "rid")
+		with pytest.raises(type(exc)), s.exit_reason():
+			raise exc
+		assert s.stopped_by == reason

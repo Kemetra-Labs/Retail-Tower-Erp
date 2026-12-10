@@ -24,8 +24,11 @@ from __future__ import annotations
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC
+
+from .auth_circuit import AuthCircuitOpen, AuthRefused
 
 # The words a summary may carry (``stopped_by`` and outcome names): short lower-case identifiers.
 _WORD = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -83,6 +86,25 @@ class TickSummary:
 
 	def stop(self, reason: str) -> None:
 		self.stopped_by = word(reason)
+
+	@contextmanager
+	def exit_reason(self) -> Iterator[None]:
+		"""Name a raised exit, then re-raise it unchanged.
+
+		Put it INSIDE ``report_unhandled``: that ends an open auth circuit quietly (RT-1429), so only here
+		is the cause still visible. An open circuit or a refused credential is not a capacity error.
+		"""
+		try:
+			yield
+		except AuthCircuitOpen:
+			self.stop("auth_circuit_open")
+			raise
+		except AuthRefused:
+			self.stop("auth_refused")
+			raise
+		except Exception:
+			self.stop("error")
+			raise
 
 	def count(self, outcome: object, n: int = 1) -> None:
 		if n:
