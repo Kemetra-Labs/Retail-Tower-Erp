@@ -146,9 +146,9 @@ const en: CountsCopy = {
 const ar: CountsCopy = {
   ...panelCopyFor("ar"),
   backToCounts: "الجرد",
-  backToStore: "جلسات جرد هذا الفرع",
+  backToStore: "جلسات جرد هذا المتجر",
   notAvailableTitle: "غير متاح",
-  notAvailableBody: "هذا الفرع أو جلسة الجرد خارج نطاقك، أو غير موجود.",
+  notAvailableBody: "هذا المتجر أو جلسة الجرد خارج نطاقك، أو غير موجود.",
   noAccessTitle: "جلسات الجرد غير متاحة",
   noAccessBody: "دورك لا يشمل شاشات جرد المخزون.",
   chosen: (n) => `المنتجات المختارة (${n})`,
@@ -170,7 +170,7 @@ const ar: CountsCopy = {
   cancelled: "أُلغيت جلسة الجرد.",
   reviewTitle: "النتائج المتأخرة والترحيل",
   reviewBody:
-    "النتائج المتأخرة وحالة الترحيل إلى نظام الحسابات موجودة في الواجهة الحالية حاليًا. افتح هذه الجلسة هناك:",
+    "النتائج المتأخرة وحالة الترحيل إلى نظام الحسابات ما زالت في الواجهة الحالية. افتح هذه الجلسة هناك:",
   openClassic: "افتح في الواجهة الحالية",
   recordedNote: "تعرض هذه القائمة ما سجّلته في هذه الصفحة منذ فتحها فقط.",
   findLabel: "ابحث عن منتج: بالاسم أو رمز الصنف، أو امسح الباركود ضوئيًا",
@@ -181,7 +181,7 @@ const ar: CountsCopy = {
   findPicked: (name) => `تم اختيار: ${name}`,
   approveConfirmTitle: "اعتماد هذا الجرد؟",
   approveConfirmBody: (store, lines, reviewed) =>
-    `${store}، ${arLines(lines)}${reviewed > 0 ? `، ورُوجع ${arLines(reviewed)} من السطور المنبَّهة` : ""}: تنتقل الفروقات إلى الترحيل. لا يمكن التراجع عن ذلك. السطور التي لا تُرحَّل تُستبعد.`,
+    `${store}، ${arLines(lines)}${reviewed > 0 ? `، ورُوجع ${arLines(reviewed)} من السطور المنبَّه عليها` : ""}: تنتقل الفروقات إلى الترحيل. لا يمكن التراجع عن ذلك. السطور التي لا تُرحَّل تُستبعد.`,
   approved: "اعتُمد الجرد.",
   recountTitle: "إعادة منتجات لإعادة العدّ",
   recountBody: (store, n) =>

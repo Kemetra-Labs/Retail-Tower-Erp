@@ -127,7 +127,7 @@ describe("Sales workspace shell", () => {
   test("By store names the whole scope, not the active store; the other views name the active store", () => {
     mount("/next/sales/stores", one);
     expect(screen.queryByText("Nasr City")).toBeNull();
-    expect(document.body.textContent).toMatch(/كل الفروع|All stores/);
+    expect(document.body.textContent).toMatch(/كل المتاجر|All stores/);
     cleanup();
     mount("/next/sales/receipts", one);
     expect(screen.getByText("Nasr City")).toBeTruthy();

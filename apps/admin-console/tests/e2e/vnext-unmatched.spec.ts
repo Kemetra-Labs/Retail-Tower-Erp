@@ -292,6 +292,33 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
       await expectNoAxeViolations(page, `unmatched link sheet ${theme} ${appLocale}`);
     });
   }
+  // RT-1777: in Arabic the status pill sat half under the scroll edge at 1440.
+  test("the status column stays inside the card at 1440 and 1280", async ({ page }) => {
+    await mockQueue(page);
+    for (const [w, h] of [
+      [1440, 900],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`${PATH}?group=store`);
+      await page.waitForLoadState("networkidle");
+      const clipped = await page.evaluate(() => {
+        const wrap = document
+          .querySelector<HTMLElement>("main .d-prod-table")
+          ?.closest(".d-tablewrap");
+        if (!wrap) return ["no table"];
+        const box = wrap.getBoundingClientRect();
+        return [...wrap.querySelectorAll<HTMLElement>("tbody tr td:last-child > *")]
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5)
+          .map(
+            (r) =>
+              `${Math.round(r.left)}..${Math.round(r.right)} outside ${Math.round(box.left)}..${Math.round(box.right)}`,
+          );
+      });
+      expect(clipped, `status at ${w}px`).toEqual([]);
+    }
+  });
 });
 
 test("review screenshots: unmatched at 1440, 1280, 1024, 768 and 390", async ({

@@ -333,7 +333,7 @@ const ar: StockCopy = {
   staleBanner: (m) => `قُرئت هذه الأرقام قبل ${arMinutes(m)}. حدّث الصفحة لقراءتها من جديد.`,
   rateLimited: "طلبات كثيرة. التحديث متوقف لحظات.",
   noAccessTitle: "خارج صلاحياتك",
-  noAccessBody: "المخزون متاح للمالك ومدير المؤسسة ومدير الفرع.",
+  noAccessBody: "المخزون متاح للمالك ومدير المؤسسة ومدير المتجر.",
   diffNoAccessTitle: "خارج صلاحياتك",
   diffNoAccessBody: "الفروق مع الحسابات متاحة للمالك ومدير المؤسسة.",
   loadingLabel: "جارٍ التحميل",
@@ -351,14 +351,14 @@ const ar: StockCopy = {
   noRecord: "بلا رصيد مسجّل",
   negative: "رصيد سالب",
   product: "الصنف",
-  store: "الفرع",
+  store: "المتجر",
   available: "المتاح",
   levelWord: "الحد",
   band: "الحالة",
   setBy: "مصدر الحد",
   bandCritical: "حرج",
   bandLow: "منخفض",
-  setByStore: "الفرع",
+  setByStore: "المتجر",
   setByTenant: "المؤسسة",
   storeInactive: "غير نشط",
   lowShown: (shown, total) =>
@@ -367,7 +367,7 @@ const ar: StockCopy = {
       : shown === total
         ? `عُرضت كل الأصناف (${total})، الأكثر إلحاحاً أولاً`
         : `الأكثر إلحاحاً: ${shown} من ${total}`,
-  chooseStore: "اختر فرعاً من الشريط العلوي لرؤية الباقي.",
+  chooseStore: "اختر متجراً من الشريط العلوي لرؤية الباقي.",
   lowEmptyTitle: "لا صنف دون حد إعادة الطلب",
   lowEmptyBody: "هذا يشمل الأصناف التي لها حد ورصيد مسجّل.",
   lowNoneTitle: "لا صنف دون حد إعادة الطلب",
@@ -378,7 +378,7 @@ const ar: StockCopy = {
   lowUnconfiguredTitle: "لم يُحدَّد حد إعادة طلب لأي صنف",
   lowUnconfiguredBody: "حدّد حد إعادة الطلب في صفحة الصنف لتعرف ما يوشك أن ينفد.",
   openProducts: "افتح الأصناف",
-  diffSub: "أصناف دون الصفر في ERPNext، من آخر لقطة لكل فرع",
+  diffSub: "أصناف دون الصفر في ERPNext، من آخر لقطة لكل متجر",
   diffNote:
     "اللقطة قراءة من ERPNext في لحظة محددة وليست مخزوناً حياً. «غير معروف» تعني أنه لا توجد لقطة: وهذا لا يعني عدم وجود فروق.",
   legendFresh: "حديثة",
@@ -396,17 +396,17 @@ const ar: StockCopy = {
   noMappingReason: "لا ربط بمستودع",
   pending: "مطلوبة",
   noPending: "لا يوجد",
-  noStoresTitle: "لا يوجد فرع في القائمة",
-  noStoresBody: "لم يُبلغ أي فرع في نطاقك عن مخزون للمقارنة بعد.",
-  loadMore: "عرض مزيد من الفروع",
+  noStoresTitle: "لا يوجد متجر في القائمة",
+  noStoresBody: "لم يُبلغ أي متجر في نطاقك عن مخزون للمقارنة بعد.",
+  loadMore: "عرض مزيد من المتاجر",
   loadMoreItems: "عرض مزيد من الأصناف",
   loadingMore: "جارٍ التحميل…",
-  openStore: "افتح الفرع",
+  openStore: "افتح المتجر",
   back: "العودة إلى الفروق",
   noSnapshotNotice:
-    "لا توجد لقطة من ERPNext لهذا الفرع بعد. المخزون غير معروف: وهذا لا يعني عدم وجود فروق.",
+    "لا توجد لقطة من ERPNext لهذا المتجر بعد. المخزون غير معروف: وهذا لا يعني عدم وجود فروق.",
   noMappingNotice:
-    "لا يوجد ربط بين هذا الفرع ومستودع في ERPNext، فلا توجد لقطة. المخزون غير معروف: وهذا لا يعني عدم وجود فروق.",
+    "لا يوجد ربط بين هذا المتجر ومستودع في ERPNext، فلا توجد لقطة. المخزون غير معروف: وهذا لا يعني عدم وجود فروق.",
   staleNotice: (age) => `هذه اللقطة أقدم من ${age}. قد لا تكون الأصناف أدناه دون الصفر الآن.`,
   warehouse: "مستودع ERPNext",
   recordedAt: "وقت التسجيل",
@@ -416,9 +416,9 @@ const ar: StockCopy = {
   overdueWithPrevious: "لم يصل رد على الطلب منذ مدة. اللقطة أعلاه ما زالت السابقة.",
   requestFresh: "اطلب لقطة جديدة",
   requesting: "جارٍ الطلب…",
-  blockedNoMapping: "لا يوجد ربط بمستودع لهذا الفرع، فلا يمكن طلب لقطة.",
-  blockedPending: "هناك طلب لقطة قائم لهذا الفرع.",
-  outcomeNotFound: "هذا الفرع خارج صلاحياتك، فلم يُطلب شيء.",
+  blockedNoMapping: "لا يوجد ربط بمستودع لهذا المتجر، فلا يمكن طلب لقطة.",
+  blockedPending: "هناك طلب لقطة قائم لهذا المتجر.",
+  outcomeNotFound: "هذا المتجر خارج صلاحياتك، فلم يُطلب شيء.",
   outcomeKeyConflict: "تعذّر إكمال الطلب. حاول مرة أخرى.",
   outcomeError: "فشل الطلب. حاول بعد لحظات.",
   snapshotChanged: "وصلت لقطة أحدث أثناء القراءة، فأُعيد تحميل القائمة.",
@@ -428,13 +428,13 @@ const ar: StockCopy = {
   quantity: "الكمية",
   unit: "الوحدة",
   notMapped: "غير مرتبط بصنف",
-  storeNotFoundTitle: "الفرع غير موجود",
-  storeNotFoundBody: "هذا الفرع خارج نطاقك أو غير موجود.",
+  storeNotFoundTitle: "المتجر غير موجود",
+  storeNotFoundBody: "هذا المتجر خارج نطاقك أو غير موجود.",
   countsOff: "جلسات الجرد متوقفة",
   countsOn: "جلسات الجرد تعمل",
   changedAt: (time) => `آخر تغيير ${time}`,
   onOffOnly:
-    "الفحوص والإعداد لا يراها إلا المالك ومدير المؤسسة بصلاحية كل الفروع. يمكنك هنا أن ترى هل جلسات الجرد تعمل.",
+    "الفحوص والإعداد لا يراها إلا المالك ومدير المؤسسة بصلاحية كل المتاجر. يمكنك هنا أن ترى هل جلسات الجرد تعمل.",
   stopsTitle: (n) => `${n} من الفحوص تحتاج معالجة قبل تشغيل جلسات الجرد`,
   stopsBody: "عالج كل فحص من الرابط المجاور له، ثم اضغط تحديث.",
   readyTitle: "نجحت كل الفحوص: يمكن تشغيل جلسات الجرد",
@@ -443,10 +443,10 @@ const ar: StockCopy = {
   warehouseWord: "مستودع ERPNext",
   openSetup: "افتح إعداد جلسات الجرد",
   setupNote: "تشغّلها أو توقفها من هناك، في الشاشة الحالية.",
-  countsByStore: "الجرد حسب الفرع",
-  countsByStoreNote: "افتح جلسات جرد الفرع.",
+  countsByStore: "الجرد حسب المتجر",
+  countsByStoreNote: "افتح جلسات جرد المتجر.",
   openCounts: "افتح الجرد",
-  noStoresInScope: "لا يوجد فرع في نطاقك.",
+  noStoresInScope: "لا يوجد متجر في نطاقك.",
   connectorLine: "يُعالَج على الموصّل، لا في هذه اللوحة",
   blocker: (code, subject) => {
     switch (code) {
@@ -455,7 +455,7 @@ const ar: StockCopy = {
           ? "مستودع في ERPNext لم يكمل استيراد مخزونه"
           : "جهاز لم يُبلغ بالكامل: لا نبض، أو ينقصه طابور البيع أو الإلغاء أو المرتجع أو تسلسل الأحداث";
       case "store_warehouse_unmapped":
-        return "هذا الفرع بلا ربط نشط بمستودع في ERPNext";
+        return "هذا المتجر بلا ربط نشط بمستودع في ERPNext";
       case "connector_not_seen":
         return "لم يصل أي اتصال من موصّل ERP";
       case "connector_version_unlisted":
@@ -463,7 +463,7 @@ const ar: StockCopy = {
       case "erp_back_dated_role_unverified":
         return "الموصّل لم يؤكد حديثاً قدرته على ترحيل مخزون بتاريخ سابق";
       case "no_live_store":
-        return "لا يوجد فرع فعّال للجرد بعد";
+        return "لا يوجد متجر فعّال للجرد بعد";
       default:
         return "فحص من فحوص الجاهزية لم ينجح";
     }

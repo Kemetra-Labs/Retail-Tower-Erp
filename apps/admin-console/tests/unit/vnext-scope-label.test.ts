@@ -7,7 +7,8 @@ import { describe, expect, test } from "vitest";
 /**
  * RT-1726 (RT-1725 C5): one scope label for the pill, the "Showing" line, the switcher's first row,
  * the announcement and the toast. A store-limited member with no active store reads "My stores · N"
- * («فروعي · N»), never "All stores"; N is the server grant, never guessed.
+ * («متاجري · N»), never "All stores"; N is the server grant, never guessed. RT-1777 moved the
+ * Arabic from «فروعي» to «متاجري», the UX-12 store term the shared catalog uses.
  */
 const base: ScopeInfo = {
   storeId: null,
@@ -50,8 +51,8 @@ describe.each(["en", "ar"] as const)("scope label (%s)", (locale) => {
   });
 });
 
-test("the frozen copy: «فروعي» and 'My stores'", () => {
-  expect(copyFor("ar").myStores).toBe("فروعي");
+test("the copy: «متاجري» and 'My stores'", () => {
+  expect(copyFor("ar").myStores).toBe("متاجري");
   expect(copyFor("en").myStores).toBe("My stores");
 });
 

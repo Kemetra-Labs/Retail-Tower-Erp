@@ -204,10 +204,10 @@ describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
       "وردية",
     ]);
     expect([1, 2, 3, 11].map((n) => ar.unit("stores", n))).toEqual([
-      "فرع",
-      "فرعان",
-      "فروع",
-      "فرعاً",
+      "متجر",
+      "متجران",
+      "متاجر",
+      "متجراً",
     ]);
     expect([1, 2].map((n) => en.unit("items", n))).toEqual(["item", "items"]);
   });

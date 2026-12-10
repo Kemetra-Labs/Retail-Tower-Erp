@@ -26,7 +26,7 @@ export const transfers = {
   "transfers.notAvailable.hint":
     "قد لا تكون التحويلات مفعّلة للمؤسسة بعد. يفعّلها المالك أو مسؤول المؤسسة عند جاهزيتها.",
   "transfers.notAvailable.filtered":
-    "قد لا تكون التحويلات مفعّلة للمؤسسة، أو أن المتجر المختار غير متاح لك. أعد ضبط عوامل التصفية.",
+    "قد لا تكون التحويلات مفعّلة للمؤسسة، أو أن المتجر المختار غير متاح لك. أعد ضبط الفلاتر.",
   "transfers.route": "من {source} إلى {destination}",
 
   "transfers.state.draft": "مسودة",
@@ -67,7 +67,7 @@ export const transfers = {
   "transfers.list.loadingNoun": "التحويلات",
   "transfers.list.loadFailed": "تعذّر تحميل التحويلات.",
   "transfers.list.empty": "لا توجد تحويلات مخزون بعد.",
-  "transfers.list.emptyFiltered": "لا توجد تحويلات تطابق عوامل التصفية.",
+  "transfers.list.emptyFiltered": "لا توجد تحويلات تطابق الفلاتر.",
   "transfers.list.loadMore": "تحميل تحويلات أقدم",
 
   "transfers.detail.title": "تفاصيل التحويل",
