@@ -20,7 +20,7 @@ import {
   ConsoleSaleListQuerySchema,
   decodeConsoleSaleCursor,
   encodeConsoleSaleCursor,
-  hasAnyFilter,
+  hasDerivedFilter,
   InvalidConsoleSaleCursorError,
   type ConsoleCursorBinding,
   type ConsoleSaleFilters,
@@ -105,16 +105,19 @@ describe("RT-562 console sales — list query schema", () => {
     expect(parse({ ...BASE, erp_posting_state: "failed_transient" }).success).toBe(false);
     expect(parse({ ...BASE, cursor: "not a token!" }).success).toBe(false);
     expect(parse({ ...BASE, sale_number: "" }).success).toBe(false);
+    // RT-1766: sale_number is a SQL parameter now; a NUL is a validation error, not a Postgres 22021.
+    expect(parse({ ...BASE, sale_number: "S-\u00000042" }).success).toBe(false);
   });
 
-  it("every filter beyond the store and the range makes the read scan-capped", () => {
-    expect(hasAnyFilter(NO_FILTERS)).toBe(false);
-    expect(hasAnyFilter({ ...NO_FILTERS, from: "2026-10-05", to: "2026-10-05" })).toBe(false);
-    expect(hasAnyFilter({ ...NO_FILTERS, saleNumber: "S-1" })).toBe(true);
-    expect(hasAnyFilter({ ...NO_FILTERS, syncStatus: "synced" })).toBe(true);
-    expect(hasAnyFilter({ ...NO_FILTERS, voided: false })).toBe(true);
-    expect(hasAnyFilter({ ...NO_FILTERS, returnState: "none" })).toBe(true);
-    expect(hasAnyFilter({ ...NO_FILTERS, erpPostingState: "posted" })).toBe(true);
+  it("only a derived filter makes the read scan-capped; sale_number and sync_status are SQL predicates (RT-1766)", () => {
+    expect(hasDerivedFilter(NO_FILTERS)).toBe(false);
+    expect(hasDerivedFilter({ ...NO_FILTERS, from: "2026-10-05", to: "2026-10-05" })).toBe(false);
+    expect(hasDerivedFilter({ ...NO_FILTERS, saleNumber: "S-1" })).toBe(false);
+    expect(hasDerivedFilter({ ...NO_FILTERS, syncStatus: "synced" })).toBe(false);
+    expect(hasDerivedFilter({ ...NO_FILTERS, saleNumber: "S-1", syncStatus: "synced" })).toBe(false);
+    expect(hasDerivedFilter({ ...NO_FILTERS, voided: false })).toBe(true);
+    expect(hasDerivedFilter({ ...NO_FILTERS, returnState: "none" })).toBe(true);
+    expect(hasDerivedFilter({ ...NO_FILTERS, erpPostingState: "posted" })).toBe(true);
   });
 });
 

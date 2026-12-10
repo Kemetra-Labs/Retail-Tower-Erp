@@ -26,12 +26,15 @@
  *     membership there (`readScope` then ignores the active store). Never
  *     another tenant: the reads run with `isPlatformAdmin: false`.
  *   - Paging: the 0048 index order `(business_date, occurred_at, id) DESC`,
- *     the keyset in the index condition. The SQL carries only the tenant, the
- *     store, the range and the keyset, so every list read is the same range
- *     scan of the 0048 index. Every other filter is matched on the projected
- *     row (`assemblePage`), and a filtered request reads at most `scanLimit`
- *     rows: the page may be short or empty with a non-null cursor. An
- *     unfiltered request reads `page_size + 1`.
+ *     the keyset in the index condition. The SQL carries the tenant, the
+ *     store, the range, the keyset and the column filters `sale_number`
+ *     (`s.receipt_sale_number`, the sale-history predicate) and `sync_status`
+ *     (`s.sync_status`) (RT-1766). The derived filters (`voided`,
+ *     `return_state`, `erp_posting_state`) are matched on the projected row
+ *     (`assemblePage`, which also re-checks the column filters); a request
+ *     with one reads at most `scanLimit` rows, so the page may be short or
+ *     empty with a non-null cursor. Any other request reads `page_size + 1`,
+ *     so a receipt older than `scanLimit` newer sales is found on page 1.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -56,7 +59,7 @@ import {
 import {
   decodeConsoleSaleCursor,
   encodeConsoleSaleCursor,
-  hasAnyFilter,
+  hasDerivedFilter,
   SCAN_LIMIT_DEFAULT,
   type ConsoleCursorBinding,
   type ConsoleSaleFilters,
@@ -105,6 +108,12 @@ const SCOPED_SALE_STORE_SQL = `
    WHERE s.tenant_id = $1::uuid AND s.id = $2::uuid
      AND ($3::uuid[] IS NULL OR s.store_id = ANY($3::uuid[]))`;
 
+/** `q` narrowed to one `sync_status` (RT-1766); unchanged when the filter is not set. */
+function withSyncStatus(q: SaleQuery, syncStatus: ConsoleSaleFilters["syncStatus"]): SaleQuery {
+  if (syncStatus === null) return q;
+  return { where: [...q.where, `s.sync_status = $${q.params.length + 1}`], params: [...q.params, syncStatus] };
+}
+
 @Injectable()
 export class ConsoleSalesReadService {
   private readonly scanLimit: number;
@@ -133,7 +142,7 @@ export class ConsoleSalesReadService {
       const storeRow = store.rows[0];
       if (storeRow === undefined) throw new StoreNotInScopeError();
 
-      const readLimit = hasAnyFilter(input.filters) ? this.scanLimit : input.pageSize + 1;
+      const readLimit = hasDerivedFilter(input.filters) ? this.scanLimit : input.pageSize + 1;
       const rows = await this.readRange(client, input, keyset, readLimit);
       const asOf = await this.readClock(client);
       const page = assemblePage({
@@ -222,18 +231,22 @@ export class ConsoleSalesReadService {
     keyset: SaleHistoryKeyset | null,
     limit: number,
   ): Promise<ConsoleSaleRow[]> {
-    const { from, to } = input.filters;
-    // Only tenant, store, range and keyset: the filters are matched on the projected rows.
-    const q: SaleQuery = listQuery(
-      {
-        tenantId: input.tenantId,
-        storeId: input.storeId,
-        visibility: { kind: "store" },
-        filters: { from, to, deviceRef: null, operatorUserId: null, saleNumber: null },
-        cursor: null,
-        pageSize: input.pageSize,
-      },
-      keyset,
+    const { from, to, saleNumber, syncStatus } = input.filters;
+    // RT-1766: the column filters are SQL predicates (sale_number reuses the sale-history
+    // predicate); the derived filters are matched on the projected rows.
+    const q: SaleQuery = withSyncStatus(
+      listQuery(
+        {
+          tenantId: input.tenantId,
+          storeId: input.storeId,
+          visibility: { kind: "store" },
+          filters: { from, to, deviceRef: null, operatorUserId: null, saleNumber },
+          cursor: null,
+          pageSize: input.pageSize,
+        },
+        keyset,
+      ),
+      syncStatus,
     );
     const r = await client.query<ConsoleSaleRow>(
       `${SALE_SELECT_SQL}
