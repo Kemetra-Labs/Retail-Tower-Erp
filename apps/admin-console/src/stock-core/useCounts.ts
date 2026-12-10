@@ -162,21 +162,23 @@ export function useKeyedCountCommand() {
   const attempt = useRef(new KeyedAttempt());
   const [outcome, setOutcome] = useState<CountOutcome | null>(null);
   // Set before the first await, so a second click in the same tick sends nothing (null).
-  const running = useRef(false);
+  const inFlight = useRef(false);
   const go = async <D>(
     fingerprint: string,
     send: (key: string) => Promise<Sent<D>>,
   ): Promise<CountOutcome<D> | null> => {
-    if (running.current) return null;
-    running.current = true;
+    if (inFlight.current) return null;
+    inFlight.current = true;
     try {
       const result = await command.run(() => send(attempt.current.keyFor(fingerprint)));
       setOutcome(result);
       if (settlesAttempt(result)) attempt.current.settle();
       return result;
     } finally {
-      running.current = false;
+      inFlight.current = false;
     }
   };
-  return { go, outcome, isPending: command.isPending };
+  /** A write is in flight now (true from the first `go`, before `isPending` catches up). */
+  const running = () => inFlight.current;
+  return { go, outcome, isPending: command.isPending, running };
 }

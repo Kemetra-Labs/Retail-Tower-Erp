@@ -4,7 +4,7 @@ import type { CountSession, CountSessionState } from "@/lib/count-session-querie
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { FILTER_STATES, countStateKey } from "@/stock-core/countLogic";
 import { useCountSessions } from "@/stock-core/useCounts";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { usePanelDraft } from "../panel/draft";
@@ -188,6 +188,9 @@ export function CountStore({
   const scope = useOverviewSession();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  // Read when the create answers, not when Save was pressed: Back may have closed the sheet since.
+  const paramsNow = useRef(params);
+  paramsNow.current = params;
   const shows = (v: string) => v === OPEN_PANEL;
   const focus = useMemo(() => ({ [OPEN_PANEL]: { opener: OPENER, fallback: LIST_H } }), []);
   const panel = usePanel(focus, shows);
@@ -227,7 +230,7 @@ export function CountStore({
           onOpened={(id) => {
             // The sheet's own entry becomes the session (Back returns to this list, not the sheet).
             void navigate(countsPath(storeId, id), {
-              replace: params.get(PANEL_PARAM) === OPEN_PANEL,
+              replace: paramsNow.current.get(PANEL_PARAM) === OPEN_PANEL,
             });
           }}
         />

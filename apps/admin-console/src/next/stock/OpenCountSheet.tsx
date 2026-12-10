@@ -209,7 +209,7 @@ export function OpenCountSheet({
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (write.isPending) return;
+    if (write.running()) return;
     if (values.chosen.length === 0) {
       setEmpty(true);
       chosenHeading.current?.focus();

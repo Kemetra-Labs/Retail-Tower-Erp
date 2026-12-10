@@ -7,7 +7,7 @@ import {
 } from "@/lib/count-session-queries";
 import { REASON_MAX, canCancel } from "@/stock-core/countLogic";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { Panel } from "../today/parts";
@@ -51,7 +51,7 @@ function ConfirmedStep({
   const run = useKeyedCountCommand();
   const [asking, setAsking] = useState(false);
   const confirm = async () => {
-    if (run.isPending) return;
+    if (run.running()) return;
     const result = await run.go(fingerprint, step.send);
     if (result === null) return;
     setAsking(false);
@@ -85,6 +85,25 @@ function ConfirmedStep({
   );
 }
 
+const ACTIONS_H = "d-count-actions-h";
+
+/**
+ * A cut or submit that succeeded unmounts its own button when the state moves; focus would fall to
+ * the page body, so it goes to the actions heading (or, past them, the status heading).
+ */
+function useFocusAfterStep(state: string): void {
+  const was = useRef(state);
+  useEffect(() => {
+    const moved = was.current !== state;
+    was.current = state;
+    if (!moved || (document.activeElement && document.activeElement !== document.body)) return;
+    const target =
+      document.getElementById(ACTIONS_H) ?? document.getElementById("d-count-status-h");
+    target?.setAttribute("tabindex", "-1");
+    target?.focus({ preventScroll: true });
+  }, [state]);
+}
+
 export function CountCommands({
   c,
   session,
@@ -102,11 +121,12 @@ export function CountCommands({
   onCancel: () => void;
 }>): React.JSX.Element | null {
   const t = useT();
+  useFocusAfterStep(session.state);
   if (!canCancel(session.state)) return null;
   const n = session.scope.productIds.length;
   const { storeId, id } = session;
   return (
-    <Panel id="d-count-actions-h" title={t("counts.actions.title")}>
+    <Panel id={ACTIONS_H} title={t("counts.actions.title")}>
       <div className="d-count-body">
         {session.state === "open" ? (
           <>
@@ -190,7 +210,7 @@ export function CancelCountSheet({
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (run.isPending) return;
+    if (run.running()) return;
     const trimmed = reason.trim();
     if (!trimmed) {
       setMissing(true);

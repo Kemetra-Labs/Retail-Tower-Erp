@@ -102,6 +102,7 @@ function session(over: Record<string, unknown> = {}) {
 const CUT = { watermark: "wm-0001", cutAt: "2026-11-16T08:15:00Z", takenBy: ME };
 
 let allowed = ["/inventory"];
+let storesState: "loading" | "ready" | "error" = "ready";
 function adapter(): VNextAdapter {
   return {
     userId: ME,
@@ -113,8 +114,8 @@ function adapter(): VNextAdapter {
     allowedPaths: new Set(allowed),
     destinations: [],
     useStores: () => ({
-      rows: [{ id: STORE, name: "Nasr City" }],
-      state: "ready",
+      rows: storesState === "ready" ? [{ id: STORE, name: "Nasr City" }] : [],
+      state: storesState,
       retry: () => {},
     }),
     changeScope: async () => true,
@@ -178,6 +179,7 @@ beforeEach(() => {
   resetRateLimit();
   role = "owner";
   allowed = ["/inventory"];
+  storesState = "ready";
   for (const fn of Object.values(count)) fn.mockReset();
   for (const fn of [locations, catalog.list, catalog.get, people]) fn.mockReset();
   people.mockResolvedValue(ok({ items: [{ user_id: ME, display_name: "Amal Saleh" }] }));
@@ -244,6 +246,17 @@ describe("a store's count sessions (RT-1753)", () => {
     mount("/next/stock/counts/not-a-uuid/also-not");
     expect(await screen.findByText("Not available")).toBeTruthy();
     expect(count.listCountSessions).not.toHaveBeenCalled();
+    expect(count.getCountSession).not.toHaveBeenCalled();
+  });
+
+  test("nothing is read or offered until the caller's store list confirms the store", async () => {
+    storesState = "loading";
+    mount(SESSION_PATH);
+    expect(screen.queryByRole("button", { name: "Take the Count Cut" })).toBeNull();
+    cleanup();
+    storesState = "error";
+    mount(SESSION_PATH);
+    expect(await screen.findByRole("alert")).toBeTruthy();
     expect(count.getCountSession).not.toHaveBeenCalled();
   });
 
@@ -360,11 +373,31 @@ describe("blind capture (RT-1753)", () => {
     expect(screen.queryByText("Count recorded.")).toBeNull();
   });
 
-  test("an invalid quantity is refused before any request", async () => {
+  test("a double click while a line is in flight sends one request", async () => {
+    let answer: (v: unknown) => void = () => {};
+    count.recordCountObservations.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    mount(SESSION_PATH);
+    await record("7");
+    fireEvent.click(screen.getByRole("button", { name: "Record count" }));
+    await waitFor(() => expect(count.recordCountObservations).toHaveBeenCalledTimes(1));
+    answer(ok({ observations: [] }));
+    expect(await screen.findByText("Count recorded.")).toBeTruthy();
+    expect(count.recordCountObservations).toHaveBeenCalledTimes(1);
+  });
+
+  test("an invalid quantity is refused before any request, and focus goes to that field", async () => {
     mount(SESSION_PATH);
     await record("-1");
     expect(await screen.findByText(/Enter a quantity of zero or more/)).toBeTruthy();
     expect(count.recordCountObservations).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText(/^Counted quantity/)),
+    );
   });
 });
 
@@ -375,6 +408,7 @@ describe("cut, submit and cancel (RT-1753)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Take the Count Cut" }));
     const ask = alertDialog();
     expect(within(ask).getByText(/Nasr City, 2 products/)).toBeTruthy();
+    expect(within(ask).getByText(/This cannot be undone/)).toBeTruthy();
     expect(within(ask).getByText(/cannot be undone/)).toBeTruthy();
     fireEvent.click(within(ask).getByRole("button", { name: "Keep the session" }));
     expect(count.takeCountCut).not.toHaveBeenCalled();
@@ -433,6 +467,26 @@ describe("cut, submit and cancel (RT-1753)", () => {
     expect(keys[2]).not.toBe(keys[1]);
   });
 
+  test("a double click on the cancel sheet while it is in flight sends one cancel", async () => {
+    let answer: (v: unknown) => void = () => {};
+    count.cancelCountSession.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    mount(`${SESSION_PATH}?panel=count-cancel`);
+    const reason = await screen.findByLabelText(/Reason for cancelling/);
+    fireEvent.change(reason, { target: { value: "wrong shelf" } });
+    const send = screen.getByRole("button", { name: "Confirm cancel" });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(count.cancelCountSession).toHaveBeenCalledTimes(1));
+    answer(ok(session({ state: "cancelled" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(count.cancelCountSession).toHaveBeenCalledTimes(1);
+  });
+
   test("cancel needs a reason, names the store and products, and sends the trimmed reason", async () => {
     count.cancelCountSession.mockResolvedValue(ok(session({ state: "cancelled" })));
     mount(SESSION_PATH);
@@ -481,6 +535,7 @@ describe("cut, submit and cancel (RT-1753)", () => {
     count.takeCountCut.mockResolvedValue(conflict("count_session_not_in_state"));
     mount(SESSION_PATH);
     fireEvent.click(await screen.findByRole("button", { name: "قطع الجرد" }));
+    expect(within(alertDialog()).getByText(/منتجان/)).toBeTruthy();
     expect(within(alertDialog()).getByText(/لا يمكن التراجع/)).toBeTruthy();
     fireEvent.click(within(alertDialog()).getByRole("button", { name: "قطع الجرد" }));
     expect(await screen.findByText("count_session_not_in_state")).toBeTruthy();

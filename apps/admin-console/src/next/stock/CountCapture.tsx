@@ -12,7 +12,7 @@ import {
 import { inventoryStatusKey, locationKindKey } from "@/stock-core/inventoryReadLogic";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
 import { useId, useState } from "react";
-import { RefSelect } from "../panel/formParts";
+import { RefSelect, useFocusFirstInvalid } from "../panel/formParts";
 import { Panel } from "../today/parts";
 import { Button, Field, TextInput } from "../ui";
 import { CountOutcomeLine, Mono, NameOrRef } from "./countParts";
@@ -178,6 +178,7 @@ export function CountCapture({
   const formId = useId();
   const f = useCaptureForm();
   const run = useKeyedCountCommand();
+  const focusInvalid = useFocusFirstInvalid(formId);
   const [recorded, setRecorded] = useState<readonly Recorded[]>([]);
   const [savedOnce, setSavedOnce] = useState(false);
   const locationNames = new Map(locations.map((l) => [l.id, l.name || l.code]));
@@ -186,12 +187,12 @@ export function CountCapture({
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (run.isPending) return;
+    if (run.running()) return;
     const found = validateObservation(f.draft);
     f.setErrors(found);
     setSavedOnce(false);
     if (Object.keys(found).length > 0) {
-      document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      focusInvalid();
       return;
     }
     const submitted = f.draft;
@@ -205,9 +206,7 @@ export function CountCapture({
     if (result?.kind !== "ok") return;
     setSavedOnce(true);
     f.setUnits((u) => ({ ...u, [submitted.productId]: observation.stockingUnit }));
-    const echoed = (result.data as { observations?: Recorded[] } | undefined)?.observations ?? [
-      observation,
-    ];
+    const echoed = result.data?.observations ?? [observation];
     setRecorded((cur) => mergeObservations(cur, echoed));
     // Clear the quantity only when the counter has not typed a newer one meanwhile.
     f.setDraft((d) => (d.quantity === submitted.quantity ? { ...d, quantity: "" } : d));
