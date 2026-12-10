@@ -83,6 +83,25 @@ semantics.
 | `5xx-baseline.json` | Accepted known 5xx findings |
 | `operator-5xx-baseline.json` | Accepted 5xx findings on the operator-envelope run (RT-612) |
 | `report-baseline.json` | Accepted `positive_data_acceptance` findings that the contract cannot express (RT-66) |
+| `shards.py`, `shard.sh` | The 4-shard PR plan, per-shard selection and the fail-closed fan-in (RT-809) |
+| `shard-timings.json` | Measured gate seconds per contract file; the planner balances the shards on it |
+
+## Shard timings
+
+The shard plan balances the gate seconds in `shard-timings.json`. A file with no
+timing weighs the median, so `shards.py plan` and `compare` print a `::warning::`
+once more than 20% of the files are untimed (RT-1769). Refresh it from the logs of
+recent green `schemathesis shard N` jobs (all four shards of several runs):
+
+```bash
+gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs > shard-<job-id>.log   # per shard job
+python3 tools/schemathesis/shards.py timings --base tools/schemathesis/shard-timings.json \
+  --inventory inventory.txt shard-*.log > tools/schemathesis/shard-timings.json.new
+```
+
+`inventory.txt` is `run.sh inventory` output. Each file's seconds are the median
+over the logs; a file no log ran keeps its `--base` timing, and a file the
+inventory no longer lists is dropped. Check the result with `shards.py compare`.
 
 ## Safety
 
