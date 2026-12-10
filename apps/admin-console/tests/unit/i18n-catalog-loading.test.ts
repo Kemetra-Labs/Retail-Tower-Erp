@@ -1,3 +1,4 @@
+import { LocaleSwitch } from "@/i18n/LocaleSwitch";
 import {
   CatalogReloadRequiredError,
   __resetCatalogsForTests,
@@ -20,7 +21,6 @@ import {
 import { ar } from "@/i18n/messages/ar";
 import { en } from "@/i18n/messages/en";
 import type { Messages } from "@/i18n/messages/types";
-import { LocaleSwitch } from "@/i18n/LocaleSwitch";
 import { translate } from "@/i18n/translate";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
