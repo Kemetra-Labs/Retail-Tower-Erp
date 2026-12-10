@@ -502,6 +502,8 @@ function main(): void {
     runMigrations({ db: bindMigrationsDb(db), files: readMigrationsFromDisk(MIGRATIONS_DIR) });
     const t0 = performance.now();
     seed(db, a);
+    // Fold the seed's WAL into the main file, as a restarted till's checkpoint would.
+    db.pragma('wal_checkpoint(TRUNCATE)');
     console.log(
       `[seed] ${String(a.sales)} sales x ${String(a.eventsPerSale)} audit events in ${((performance.now() - t0) / 1000).toFixed(1)} s`,
     );
