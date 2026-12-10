@@ -37,6 +37,8 @@ const dockerOutboxSuites = includeDbBackedTests
      String.raw`/erpnext-reconciliation/pending-aware-run\.spec\.ts$`,
      // RT-457 sale re-drive sweep against real Postgres.
      String.raw`/sales/sale-redrive\.integration\.spec\.ts$`,
+     // RT-1768 EXPLAIN of the re-drive statements on a seeded tenant (prints plans, no timing gate).
+     String.raw`/sales/sale-redrive\.explain\.integration\.spec\.ts$`,
      // RT-427 sale effects written with the intent and linked by the consumer.
      String.raw`/sales/sale-effects\.integration\.spec\.ts$`,
      // RT-451 S5 pre-bind voids / returns / reversals committed once by the bind.
