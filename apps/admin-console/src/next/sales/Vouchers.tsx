@@ -28,7 +28,7 @@ import { useStoreAccess } from "../useStoreAccess";
 import { LoadingPanel } from "../workspace";
 import { type IssueHeld, VoucherIssueSheet } from "./VoucherIssueSheet";
 import { VOUCHER_ISSUE_PANEL, statusParam, voucherPill, vouchersPath } from "./vouchersLogic";
-import { Mono, NameList, NoticeLine, ViewHead } from "./writeParts";
+import { FilterSelect, Mono, NameList, NoticeLine, ViewHead } from "./writeParts";
 import "./writes.css";
 
 /**
@@ -102,32 +102,6 @@ function Row({
       </td>
       <td className="d-num">{dateTimeYearLabel(row.created_at, locale)}</td>
     </tr>
-  );
-}
-
-/** One list filter: a label and a select of `[value, text]` pairs ("" is no filter). */
-export function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: Readonly<{
-  label: string;
-  value: string;
-  options: ReadonlyArray<readonly [string, string]>;
-  onChange: (value: string) => void;
-}>) {
-  return (
-    <label className="d-input d-sw-filter">
-      <span className="d-muted">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, text]) => (
-          <option key={v} value={v}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

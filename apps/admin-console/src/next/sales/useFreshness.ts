@@ -7,6 +7,7 @@ const SALES_KEYS = new Set([
   "sales-by-store",
   "vouchers",
   "payer-accounts",
+  "offers",
 ]);
 
 export const isFetchingSales = (key: readonly unknown[]): boolean => SALES_KEYS.has(String(key[0]));

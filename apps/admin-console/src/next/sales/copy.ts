@@ -14,6 +14,7 @@ export interface SalesCopy {
   tReceipts: string;
   tVouchers: string;
   tPayers: string;
+  tOffers: string;
   notFoundTitle: string;
   classic: string;
   linkShifts: string;
@@ -151,6 +152,7 @@ const ar: SalesCopy = {
   tReceipts: "الإيصالات",
   tVouchers: "القسائم",
   tPayers: "جهات الدفع",
+  tOffers: "العروض",
   notFoundTitle: "غير موجود",
   classic: "في الواجهة الحالية",
   linkShifts: "الورديات والنقدية",
@@ -289,6 +291,7 @@ const en: SalesCopy = {
   tReceipts: "Receipts",
   tVouchers: "Vouchers",
   tPayers: "Payers",
+  tOffers: "Offers",
   notFoundTitle: "Not found",
   classic: "In the current console",
   linkShifts: "Shifts & cash",

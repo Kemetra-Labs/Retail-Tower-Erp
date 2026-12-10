@@ -29,7 +29,18 @@ const sourceOf = (dir: string) =>
     .join("\n");
 
 // RT-1758: the editor's product-name read moved to lib; it stays under these guards.
-const offerSrc = [sourceOf("src/offers"), read("src/lib/useProductNames.ts")].join("\n");
+// RT-1763 (W9): the offer reads, writes and logic moved to lib, and VNext Sales > Offers uses them.
+const offerSrc = [
+  sourceOf("src/offers"),
+  read("src/lib/useProductNames.ts"),
+  read("src/lib/offerLogic.ts"),
+  read("src/lib/offerOutcomes.ts"),
+  read("src/lib/useOffers.ts"),
+  read("src/next/sales/Offers.tsx"),
+  read("src/next/sales/OfferView.tsx"),
+  read("src/next/sales/OfferPauseSheet.tsx"),
+  read("src/next/sales/offersLogic.ts"),
+].join("\n");
 const brandSrc = [
   sourceOf("src/brands"),
   read("src/catalog-core/useBrands.ts"),

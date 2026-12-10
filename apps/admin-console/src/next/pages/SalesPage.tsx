@@ -1,5 +1,5 @@
 import { canSeeSystemDetail } from "@/context/effectiveRole";
-import { useLocale, useT } from "@/i18n";
+import { type MessageKey, useLocale, useT } from "@/i18n";
 import { defaultRange } from "@/sales-core/dailyLogic";
 import { canReadSales } from "@/sales-core/saleLogic";
 import { useSaleScope } from "@/sales-core/useSales";
@@ -12,11 +12,14 @@ import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
 import { AskSlot } from "../sales/AskSlot";
 import { ByDay } from "../sales/ByDay";
 import { ByStore } from "../sales/ByStore";
+import { OfferView } from "../sales/OfferView";
+import { Offers } from "../sales/Offers";
 import { Payers } from "../sales/Payers";
 import { Receipts } from "../sales/Receipts";
 import { VoucherView } from "../sales/VoucherView";
 import { Vouchers } from "../sales/Vouchers";
 import { type SalesCopy, useSalesCopy } from "../sales/copy";
+import { canSeeOffers } from "../sales/offersLogic";
 import { canSeePayers } from "../sales/payersLogic";
 import { isFetchingSales, useReadFreshness } from "../sales/useFreshness";
 import { canSeeVouchers } from "../sales/vouchersLogic";
@@ -33,7 +36,7 @@ import "../sales/sales.css";
  * cancel and issue) and RT-1762 (W8) Payers (list and create), each for the roles its classic screen
  * serves; that classic link then goes.
  */
-const VIEWS = ["day", "stores", "receipts", "vouchers", "payers"] as const;
+const VIEWS = ["day", "stores", "receipts", "vouchers", "payers", "offers"] as const;
 type View = (typeof VIEWS)[number];
 
 function Tabs({
@@ -71,9 +74,15 @@ function viewOf(urlView: string | undefined, single: boolean): View {
   return single ? "receipts" : "day";
 }
 
-type WriteView = "vouchers" | "payers";
+type WriteView = "vouchers" | "payers" | "offers";
 
-/** The Sales write views (RT-1761, RT-1762): a view, its record page, or why it cannot open. */
+const FORBIDDEN: Readonly<Record<WriteView, MessageKey>> = {
+  vouchers: "vouchers.errors.forbidden",
+  payers: "payers.list.forbidden",
+  offers: "offers.error.forbidden",
+};
+
+/** The Sales write views (RT-1761..1763): a view, its record page, or why it cannot open. */
 function WriteBody({
   c,
   view,
@@ -99,14 +108,23 @@ function WriteBody({
     </section>
   );
   if (!allowed) {
-    return empty(
-      c.noAccessTitle,
-      t(view === "vouchers" ? "vouchers.errors.forbidden" : "payers.list.forbidden"),
-    );
+    return empty(c.noAccessTitle, t(FORBIDDEN[view]));
   }
   if (view === "payers") {
     // Payers have no record page: a deeper link is a stale one.
-    return item ? empty(c.notFoundTitle) : <Payers scope={scope} />;
+    return item ? (
+      empty(c.notFoundTitle)
+    ) : (
+      // A tenant switch starts clean: no held payer attempt (its key) carries over.
+      <Payers key={scope.tenantId ?? ""} scope={scope} />
+    );
+  }
+  if (view === "offers") {
+    return item ? (
+      <OfferView scope={scope} offerId={item} locale={locale} />
+    ) : (
+      <Offers scope={scope} locale={locale} />
+    );
   }
   return item ? (
     <VoucherView scope={scope} voucherId={item} locale={locale} />
@@ -140,6 +158,7 @@ export default function SalesPage(): React.JSX.Element {
   const access: Readonly<Record<WriteView, boolean>> = {
     vouchers: canSeeVouchers(scope.role, adapter.allowedPaths),
     payers: canSeePayers(scope.role, adapter.allowedPaths),
+    offers: canSeeOffers(scope.role, adapter.allowedPaths),
   };
   const view = viewOf(urlView, single);
   // By store ranks every store of the caller's scope whatever the active store (the API takes no store
@@ -151,6 +170,7 @@ export default function SalesPage(): React.JSX.Element {
     receipts: c.tReceipts,
     vouchers: c.tVouchers,
     payers: c.tPayers,
+    offers: c.tOffers,
   }[view];
 
   useEffect(() => {
@@ -174,11 +194,13 @@ export default function SalesPage(): React.JSX.Element {
     // A workspace view that replaces a classic screen drops its link.
     .filter(([to]) => !(to === "/vouchers" && access.vouchers))
     .filter(([to]) => !(to === "/payer-accounts" && access.payers))
+    .filter(([to]) => !(to === "/offers" && access.offers))
     .filter(([to]) => adapter.allowedPaths.has(to));
   const extra: ReadonlyArray<readonly [View, string]> = (
     [
       ["vouchers", c.tVouchers],
       ["payers", c.tPayers],
+      ["offers", c.tOffers],
     ] as const
   ).filter(([id]) => access[id]);
   const askOn = view === "day" || view === "stores";
@@ -212,7 +234,7 @@ export default function SalesPage(): React.JSX.Element {
                 clock={clock}
               />
             ) : null}
-            {view === "vouchers" || view === "payers" ? (
+            {view === "vouchers" || view === "payers" || view === "offers" ? (
               <WriteBody
                 c={c}
                 view={view}

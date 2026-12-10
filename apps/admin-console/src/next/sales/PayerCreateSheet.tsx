@@ -1,4 +1,4 @@
-import { type MessageKey, type Params, useLocale, useT } from "@/i18n";
+import { type MessageKey, type Params, useT } from "@/i18n";
 import { type PayerAccountCreateBody, consoleCreatePayerAccount } from "@/lib/client";
 import { type KeyedAttempt, newIdempotencyKey, reuseOrNewKey } from "@/lib/idempotency-key";
 import {
@@ -9,13 +9,12 @@ import {
 } from "@/lib/payerCreateForm";
 import { classifyPayerCreateOutcome } from "@/lib/payerIdempotency";
 import { payerCategoryKey } from "@/lib/payerListLogic";
-import { type MutableRefObject, useId, useState } from "react";
-import { panelCopyFor } from "../panel/copy";
-import { type DraftRef, useDraftForm } from "../panel/draft";
+import { type MutableRefObject, useState } from "react";
+import type { DraftRef } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
 import type { ScopeStores } from "../types";
 import { Field } from "../ui";
-import { NoticeLine, useSheetSubmit } from "./writeParts";
+import { NoticeLine, useWriteSheet } from "./writeParts";
 
 /**
  * RT-1762 (W8) "Create payer" (`?panel=payer-new` on Sales > Payers), as the classic drawer (017
@@ -141,13 +140,13 @@ export function PayerCreateSheet({
   onCreated: () => void;
 }>): React.JSX.Element {
   const t = useT();
-  const c = panelCopyFor(useLocale());
-  const formId = useId();
-  const form = useDraftForm<Values>(draft, panel);
+  const { c, formId, form, pending, waiting, focusInvalid, blocked, run } = useWriteSheet<Values>(
+    draft,
+    panel,
+  );
   const [values, setValues] = useState<Values>(() => form.restored ?? EMPTY);
   const [nameError, setNameError] = useState<PayerFieldError | undefined>();
   const [banner, setBanner] = useState<Banner | undefined>();
-  const { pending, waiting, focusInvalid, blocked, run } = useSheetSubmit(formId);
   const dirty = isDirty(values);
   form.sync(values, dirty);
   const body = bodyOf(values);
