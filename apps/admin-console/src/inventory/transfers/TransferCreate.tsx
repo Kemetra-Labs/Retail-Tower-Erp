@@ -15,14 +15,6 @@ import { Drawer } from "@/components/Drawer";
 import { InlineError } from "@/components/InlineError";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
-import { useLineStocks } from "@/stock-core/useLineStocks";
-import { useStoreList } from "@/stores/useStoreQueries";
-import { useRef, useState } from "react";
-import { RetryButton } from "../parts";
-import type { InventoryScope } from "../useInventory";
-import { usePickerStores } from "../usePickerStores";
-import { AddProduct, LineCard } from "./TransferCreateLines";
-import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 import {
   type CreateErrors,
   type LineDraft,
@@ -30,8 +22,16 @@ import {
   buildCreateCommand,
   hasCreateErrors,
   validateCreate,
-} from "./transferWriteLogic";
-import { useCreateTransfer } from "./useTransferWrites";
+} from "@/stock-core/transferWriteLogic";
+import { useLineStocks } from "@/stock-core/useLineStocks";
+import { useCreateTransfer } from "@/stock-core/useTransferWrites";
+import { useTransferDestinations } from "@/stock-core/useTransfers";
+import { useRef, useState } from "react";
+import { RetryButton } from "../parts";
+import type { InventoryScope } from "../useInventory";
+import { usePickerStores } from "../usePickerStores";
+import { AddProduct, LineCard } from "./TransferCreateLines";
+import { SubmitRow, WriteNotice } from "./TransferWriteParts";
 
 const NO_ERRORS: CreateErrors = { perLine: {} };
 
@@ -81,19 +81,6 @@ function StoreSelect({
   );
 }
 
-/** The destination choices: every active store of the tenant except the source. */
-function useDestinations(tenantId: string | null, sourceId: string) {
-  const { result, refetch } = useStoreList(tenantId);
-  const rows = result?.kind === "rows" ? result.rows : [];
-  return {
-    options: rows
-      .filter((s) => s.id !== sourceId && s.is_active !== false)
-      .map((s) => ({ id: s.id, name: s.name })),
-    failed: result?.kind === "error",
-    retry: refetch,
-  };
-}
-
 export function TransferCreateDrawer({
   scope,
   onClose,
@@ -113,7 +100,7 @@ export function TransferCreateDrawer({
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [errors, setErrors] = useState<CreateErrors>(NO_ERRORS);
   const source = sourceChoice || (picker.stores.length === 1 ? (picker.stores[0]?.id ?? "") : "");
-  const destinations = useDestinations(scope.tenantId, source);
+  const destinations = useTransferDestinations(scope.tenantId, source);
   const stocks = useLineStocks(
     scope,
     source,

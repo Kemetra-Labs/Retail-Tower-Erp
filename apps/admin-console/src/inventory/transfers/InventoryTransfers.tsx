@@ -30,6 +30,17 @@ import { ListState } from "@/components/ListState";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { DateTime, type T, formatNumber, useT } from "@/i18n";
 import type { ShipmentTransfer, ShipmentTransferFilter } from "@/lib/inventory-queries";
+import {
+  TRANSFER_STATES,
+  type TransferDirection,
+  filterFromParams,
+  hasFilter,
+  isNotAvailable,
+  paramsFromFilter,
+  transferStateKey,
+} from "@/stock-core/transferLogic";
+import { canWriteTransfers } from "@/stock-core/transferWriteLogic";
+import { useShipmentTransfers } from "@/stock-core/useTransfers";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { BackLink, InventoryReadGate, LoadMore, RetryButton, StaleError } from "../parts";
@@ -46,18 +57,7 @@ import {
   useStoreNames,
 } from "./TransferParts";
 import { TransfersActivation } from "./TransfersActivation";
-import {
-  TRANSFER_STATES,
-  type TransferDirection,
-  filterFromParams,
-  hasFilter,
-  isNotAvailable,
-  paramsFromFilter,
-  transferStateKey,
-} from "./transferLogic";
-import { canWriteTransfers } from "./transferWriteLogic";
 import { canManageTransfersSwitch } from "./transfersActivationLogic";
-import { useShipmentTransfers } from "./useTransfers";
 import "../../shell/surface.css";
 import "../inventory.css";
 import "./transfers.css";

@@ -10,8 +10,8 @@
 import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
+import { type WriteOutcome, refusalOf } from "@/stock-core/transferWriteLogic";
 import { Machine } from "../parts";
-import { type WriteOutcome, refusalOf } from "./transferWriteLogic";
 
 export function WriteNotice({
   outcome,

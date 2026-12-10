@@ -1,7 +1,8 @@
-import { validatePickerQuery } from "@/catalog-core/productPickerLogic";
-import { useProductPicker } from "@/catalog-core/useProductPicker";
-import { useT } from "@/i18n";
+import { pickerErrorKey, validatePickerQuery } from "@/catalog-core/productPickerLogic";
+import { type ProductPickerState, useProductPicker } from "@/catalog-core/useProductPicker";
+import { type MessageKey, useT } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
+import { Ic } from "../icons";
 import { Button, Field, TextInput } from "../ui";
 import { Mono } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
@@ -170,4 +171,29 @@ export function CaptureFind({
       ) : null}
     </div>
   );
+}
+
+/**
+ * What a picker search shows instead of its results, if anything: loading, a failed read with a
+ * retry, or no match. Null once there are results to list.
+ */
+export function PickerNotice({
+  picker,
+  retryKey,
+}: Readonly<{ picker: ProductPickerState; retryKey: MessageKey }>): React.JSX.Element | null {
+  const t = useT();
+  if (picker.isLoading) return <p className="d-muted">{t("common.loading")}</p>;
+  if (picker.error) {
+    return (
+      <div className="d-today-readerr" role="alert">
+        <Ic name="alert" size="sm" />
+        <span>{t(pickerErrorKey(picker.error.kind))}</span>
+        <button type="button" className="d-btn d-btn--sm" onClick={picker.retry}>
+          {t(retryKey)}
+        </button>
+      </div>
+    );
+  }
+  if (picker.products.length === 0) return <p className="d-muted">{t("counts.open.noProducts")}</p>;
+  return null;
 }

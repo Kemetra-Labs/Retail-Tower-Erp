@@ -1,0 +1,43 @@
+/* RT-1755 (W3a) Stock > Transfers in VNext. Only what counts.css and stock.css do not cover. */
+[data-ui="vnext"] .d-transfer-route {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-transfer-results,
+[data-ui="vnext"] .d-transfer-lines ul {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-transfer-results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-transfer-line {
+  display: grid;
+  gap: var(--d-2);
+  padding: var(--d-3);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+}
+[data-ui="vnext"] .d-transfer-linehead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-2);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-transfer-lines h3 {
+  margin: var(--d-3) 0 var(--d-2);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-transfer-results .d-btn,
+  [data-ui="vnext"] .d-transfer-linehead .d-btn,
+  [data-ui="vnext"] .d-transfer-line .d-check {
+    min-block-size: var(--d-size-touch);
+  }
+}

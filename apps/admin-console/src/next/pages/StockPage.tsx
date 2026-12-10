@@ -13,8 +13,11 @@ import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
 import { Differences } from "../stock/Differences";
 import { LowStock } from "../stock/LowStock";
+import { TransferView } from "../stock/TransferView";
+import { Transfers } from "../stock/Transfers";
 import { type StockCopy, useStockCopy } from "../stock/copy";
 import { type CountsAudience, countsAudience } from "../stock/logic";
+import { canSeeTransfers } from "../stock/transfersLogic";
 import { isFetchingStock, useStockFreshness } from "../stock/useStockReads";
 import { timeLabel } from "../today/format";
 import type { ScopeStores } from "../types";
@@ -30,14 +33,14 @@ import "../stock/stock.css";
 
 /**
  * RT-1733 the Stock workspace (RT-1724 design record). Three views on existing Backend-Core reads and
- * the existing permissions: Low stock, Differences and Counts. The page header (the one `<h1>`) lives
+ * the existing permissions: Low stock, Differences, Counts and (RT-1755) Transfers. The page header (the one `<h1>`) lives
  * here. The tab in the URL always wins; with none, Low stock opens for everyone (D1). The ledger,
  * transfers, purchasing, rebalance, recalls, the Count Sessions switch and count review stay on the
  * current console, as role-gated links. RT-1753: a store's count sessions and capture live under
  * Counts (`/next/stock/counts/:storeId[/:sessionId]`). Reads happen on view load, Load more and Refresh: never on a
  * timer.
  */
-const VIEWS = ["low", "diff", "counts"] as const;
+const VIEWS = ["low", "diff", "counts", "transfers"] as const;
 type View = (typeof VIEWS)[number];
 
 function viewOf(urlView: string | undefined): View {
@@ -48,6 +51,7 @@ interface Access {
   low: boolean;
   diff: boolean;
   counts: boolean;
+  transfers: boolean;
 }
 
 function Tabs({
@@ -60,6 +64,7 @@ function Tabs({
     ["low", c.tLow, access.low],
     ["diff", c.tDiff, access.diff],
     ["counts", c.tCounts, access.counts],
+    ["transfers", c.tTransfers, access.transfers],
   ];
   return (
     <nav className="d-tabs d-stock-tabs" aria-label={c.views}>
@@ -139,6 +144,13 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
     );
   }
   if (p.sub !== undefined && view !== "counts") return <NotFound c={c} />;
+  if (view === "transfers") {
+    return item ? (
+      <TransferView s={c} transferId={item} locale={locale} />
+    ) : (
+      <Transfers s={c} locale={locale} />
+    );
+  }
   if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
   if (view === "diff") {
     if (!item) return <Differences c={c} locale={locale} />;
@@ -172,13 +184,15 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   );
 }
 
-function useAccess() {
+function useAccess(allowed: ReadonlySet<string>) {
   const role = useOverviewSession().role;
   const audience = countsAudience(role, useStoreAccess());
   const access: Access = {
     low: canReadLowStock(role),
     diff: canSeeSystemDetail(role),
     counts: audience !== "none",
+    // Where the current console's transfers are (the shell's `/inventory`), for the same roles.
+    transfers: canSeeTransfers(role) && allowed.has("/inventory"),
   };
   return { audience, access };
 }
@@ -194,11 +208,11 @@ export default function StockPage(): React.JSX.Element {
   const rs = useRefreshState(readAt, fetching);
   const { stale } = rs;
   const stores = adapter.useStores();
-  const { audience, access } = useAccess();
-  const view = viewOf(urlView);
-  const label = { low: c.tLow, diff: c.tDiff, counts: c.tCounts }[view];
   const allowed = adapter.allowedPaths;
-  const readable = access.low || access.diff || access.counts;
+  const { audience, access } = useAccess(allowed);
+  const view = viewOf(urlView);
+  const label = { low: c.tLow, diff: c.tDiff, counts: c.tCounts, transfers: c.tTransfers }[view];
+  const readable = access.low || access.diff || access.counts || access.transfers;
 
   useWorkspaceTitle(c.title, label, readable);
 

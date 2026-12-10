@@ -4,7 +4,6 @@ import {
   type StoreTimezoneChangePreview,
   type StoreUpdateBody,
   createStore,
-  listStores,
   mapRf2Error,
   previewStoreTimezoneChange,
   readStore,
@@ -23,54 +22,14 @@ import {
  * `scope-required` render, NOT a session-expiry — RF-2's calls do not run through
  * RF-1's per-call context interceptor (OQ-4/OQ-10), so no refresh/sign-out fires.
  */
+import type { Store } from "@/lib/useStoreList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-type Store = {
-  id: string;
-  tenant_id?: string;
-  code: string;
-  name: string;
-  /** The store's IANA time zone (RT-401); shift and sales times are shown in it. */
-  timezone?: string;
-  is_active?: boolean;
-  created_at?: string;
-  updated_at?: string;
-};
-
-export type StoreListResult =
-  | { kind: "rows"; rows: Store[] }
-  | { kind: "error"; render: Rf2ErrorRender };
+export { useStoreList } from "@/lib/useStoreList";
 
 export type StoreDetailResult =
   | { kind: "store"; store: Store }
   | { kind: "error"; render: Rf2ErrorRender };
-
-/**
- * SF-S1 — the active tenant's stores. `activeTenantId` gates the query: when it
- * is null the caller pre-routes to the scope chooser and the query stays
- * disabled (no `listStores`, no scope-401). The key is scoped by tenant id so a
- * tenant switch re-scopes the cache (S7).
- */
-export function useStoreList(activeTenantId: string | null) {
-  const query = useQuery<StoreListResult>({
-    queryKey: rf2QueryKeys.stores(activeTenantId),
-    enabled: Boolean(activeTenantId),
-    queryFn: async () => {
-      const res = await listStores();
-      if (res.status >= 400) {
-        return { kind: "error", render: mapRf2Error({ ...res, context: "store" }) };
-      }
-      return { kind: "rows", rows: (res.data as Store[] | undefined) ?? [] };
-    },
-  });
-  return {
-    result: query.data,
-    isLoading: query.isLoading,
-    // A rejected request (the network) has no `result`: callers need this to tell it from "no stores".
-    isError: query.isError,
-    refetch: () => void query.refetch(),
-  };
-}
 
 /** SF-S2 — one store by id. 404 renders uniformly (FR-004-008). */
 export function useStoreDetail(storeId: string | undefined) {

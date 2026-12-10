@@ -7,17 +7,17 @@
  */
 import { TableScrollRegion } from "@/components/DataTableScroll";
 import { type MessageKey, useT } from "@/i18n";
-import { useStoreList } from "@/stores/useStoreQueries";
-import { useMemo } from "react";
-import { Machine, ReadError } from "../parts";
-import type { InventoryError } from "../useInventory";
 import {
   legStateKey,
   legStateTone,
   transferErrorOf,
   transferStateKey,
   transferStateTone,
-} from "./transferLogic";
+} from "@/stock-core/transferLogic";
+import { useStoreList } from "@/stores/useStoreQueries";
+import { useMemo } from "react";
+import { Machine, ReadError } from "../parts";
+import type { InventoryError } from "../useInventory";
 
 export function StateBadge({ state }: Readonly<{ state: string }>): React.JSX.Element {
   const t = useT();

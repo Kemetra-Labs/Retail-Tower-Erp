@@ -127,6 +127,7 @@ export const transfers = {
   "transfers.create.quantity": "الكمية",
   "transfers.create.remove": "إزالة",
   "transfers.create.removeLine": "إزالة السطر: {name}",
+  "transfers.create.addLine": "إضافة {name}",
   "transfers.create.addProduct": "إضافة منتج",
   "transfers.create.addProductHelp":
     "ابحث عن منتج نشط ثم اختره ليُضاف سطرًا. سطر واحد لكل منتج، ولكل دفعة في المنتجات المتتبَّعة بالدفعات.",

@@ -118,6 +118,7 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.create.quantity": "Quantity",
   "transfers.create.remove": "Remove",
   "transfers.create.removeLine": "Remove line: {name}",
+  "transfers.create.addLine": "Add {name}",
   "transfers.create.addProduct": "Add a product",
   "transfers.create.addProductHelp":
     "Search for an active product and choose it to add a line. One line per product, and per batch for batch-tracked products.",

@@ -1,4 +1,3 @@
-import { pickerErrorKey } from "@/catalog-core/productPickerLogic";
 import { useProductPicker } from "@/catalog-core/useProductPicker";
 import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
@@ -10,7 +9,7 @@ import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet } from "../panel/formParts";
 import { Button, Check, Field } from "../ui";
-import { SearchRow } from "./ProductFind";
+import { PickerNotice, SearchRow } from "./ProductFind";
 import { CountOutcomeLine, Mono } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
 import { type Chosen, NOTE_MAX, openBody, toggleChosen } from "./countsLogic";
@@ -49,19 +48,9 @@ function Results({
 }>): React.JSX.Element {
   const t = useT();
   const picker = useProductPicker(tenantId, q);
-  if (picker.isLoading) return <p className="d-muted">{t("common.loading")}</p>;
-  if (picker.error) {
-    return (
-      <div className="d-today-readerr" role="alert">
-        <Ic name="alert" size="sm" />
-        <span>{t(pickerErrorKey(picker.error.kind))}</span>
-        <button type="button" className="d-btn d-btn--sm" onClick={picker.retry}>
-          {t("counts.open.searchAction")}
-        </button>
-      </div>
-    );
+  if (picker.isLoading || picker.error || picker.products.length === 0) {
+    return <PickerNotice picker={picker} retryKey="counts.open.searchAction" />;
   }
-  if (picker.products.length === 0) return <p className="d-muted">{t("counts.open.noProducts")}</p>;
   return (
     <fieldset className="d-count-results">
       <legend>{t("counts.open.results")}</legend>

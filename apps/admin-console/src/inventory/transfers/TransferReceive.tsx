@@ -18,6 +18,7 @@
 import { InlineError } from "@/components/InlineError";
 import { type MessageKey, useT } from "@/i18n";
 import type { ShipmentTransfer, StockLocation } from "@/lib/inventory-queries";
+import type { TransferWrite } from "@/stock-core/useTransferWrites";
 import { useState } from "react";
 import { inventoryStatusKey, locationKindKey } from "../inventoryLogic";
 import { Machine, Quantity } from "../parts";
@@ -35,7 +36,6 @@ import {
   inTransitLines,
   validateReceive,
 } from "./transferReceiveLogic";
-import type { TransferWrite } from "./useTransferWrites";
 
 type ReceiveWrite = TransferWrite<ReturnType<typeof buildReceiveCommand>>;
 
