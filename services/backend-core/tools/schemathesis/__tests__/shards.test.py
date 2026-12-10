@@ -450,7 +450,7 @@ class TimingsFromLogsTests(TempCase):
         slower = SHARD_LOG.replace("17:56:18.1", "17:56:58.1")  # o02 takes 59.3 s in this log
         base = {"owner o09.yaml": 41.2, "owner o01.yaml": 999}
         got = shards.measured_timings([SHARD_LOG, slower, SHARD_LOG], base)
-        self.assertEqual(got, {"owner o01.yaml": 9, "owner o02.yaml": 19, "owner o09.yaml": 42, "platform p1.yaml": 1})
+        self.assertEqual(got, {"owner o01.yaml": 10, "owner o02.yaml": 20, "owner o09.yaml": 42, "platform p1.yaml": 1})
         self.assertEqual(list(got), sorted(got))
 
     def test_cli_writes_timings_json_drops_files_off_the_inventory_and_fails_closed(self):
@@ -464,7 +464,7 @@ class TimingsFromLogsTests(TempCase):
         rc, out, _ = cli.run_main("timings", "--base", str(base), "--inventory", str(inv), str(log))
         self.assertEqual(rc, 0)
         timings = json.loads(out)
-        self.assertEqual(timings, {"owner o01.yaml": 9, "owner o02.yaml": 19, "owner o03.yaml": 12, "platform p1.yaml": 1})
+        self.assertEqual(timings, {"owner o01.yaml": 10, "owner o02.yaml": 20, "owner o03.yaml": 12, "platform p1.yaml": 1})
         empty = self.tmp / "empty.log"
         empty.write_text("nothing here\n", encoding="utf-8")
         rc, _, err = cli.run_main("timings", str(empty))

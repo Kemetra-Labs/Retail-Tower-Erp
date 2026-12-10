@@ -171,8 +171,9 @@ def untimed_warning(inventory, timings, ratio: float = UNTIMED_WARN_RATIO) -> Op
 # ---- timings from CI shard logs (RT-1769) ------------------------------------------
 
 # A GitHub job log line: "<ISO-8601 UTC timestamp>Z <text>". run.sh prints a group header before
-# its files and one "<file> (<group>): exit=..." line after each file (Schemathesis plus the
-# session probe), so a file's seconds are the time since the previous header or file line.
+# its files and one "<file> (<group>): exit=..." line after each file, so a file's seconds are
+# the time since the previous header or file line. The session probe run.sh makes after a
+# file's line (about 1 s) is counted in the next file; the bias is small next to the balance.
 _LOG_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z (.*)$")
 _GROUP_HEADER = re.compile(r"^Schemathesis gate \((owner|platform) credential\):")
 _FILE_DONE = re.compile(r"^(\S+) \((owner|platform)\): exit=\d+")
@@ -213,7 +214,7 @@ def measured_timings(log_texts: List[str], base: Dict[str, float]) -> Dict[str, 
         for key, seconds in file_durations(text).items():
             samples.setdefault(key, []).append(seconds)
     out = {key: max(1, math.ceil(value)) for key, value in base.items()}
-    out.update({key: max(1, round(statistics.median(xs))) for key, xs in samples.items()})
+    out.update({key: max(1, math.ceil(statistics.median(xs))) for key, xs in samples.items()})
     return dict(sorted(out.items()))
 
 
