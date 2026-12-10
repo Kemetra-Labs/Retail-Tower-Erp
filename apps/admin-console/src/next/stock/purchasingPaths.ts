@@ -25,7 +25,8 @@ export const supplierEditPanel = (supplierId: string): string =>
 /** The supplier id an edit panel value names, or null for any other value. */
 export function supplierEditIdOf(value: string | null): string | null {
   if (!value?.startsWith(SUPPLIER_EDIT_PREFIX)) return null;
-  return value.slice(SUPPLIER_EDIT_PREFIX.length);
+  // An edit link without an id names no supplier: never read as the add form.
+  return value.slice(SUPPLIER_EDIT_PREFIX.length) || null;
 }
 
 /** Whether a `?panel` value is one of the suppliers section's forms. */

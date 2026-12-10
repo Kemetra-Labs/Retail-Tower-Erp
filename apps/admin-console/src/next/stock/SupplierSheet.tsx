@@ -51,6 +51,12 @@ function rebase(values: Values, initial: Values, current: Values): Values {
   return next;
 }
 
+/** What a draft keeps across Back: the values typed, and the supplier as it was when typing began. */
+interface Draft {
+  values: Values;
+  base: Values;
+}
+
 const sameValues = (a: Values, b: Values) =>
   (Object.keys(a) as (keyof Values)[]).every((k) => a[k] === b[k]);
 
@@ -72,6 +78,8 @@ function useSupplier(tenantId: string, supplierId: string) {
   return useQuery({
     queryKey: supplierKey(tenantId, supplierId),
     retry: false,
+    // Each open reads the supplier itself: an edit starts from its current version.
+    refetchOnMount: "always",
     queryFn: async () => {
       const res = await getSupplier(supplierId);
       if (res.status === 404 || res.status === 403) throw new ReadFailure({ kind: "notAvailable" });
@@ -116,20 +124,28 @@ function SupplierForm({
   supplier,
   rereading,
   rereadFailed,
+  onReread,
 }: Readonly<
-  SheetProps & { supplier?: Supplier; rereading?: boolean; rereadFailed?: boolean }
+  SheetProps & {
+    supplier?: Supplier;
+    rereading?: boolean;
+    rereadFailed?: boolean;
+    onReread?: () => void;
+  }
 >): React.JSX.Element {
   const t = useT();
   const c = useCountsCopy();
   const formId = useId();
-  const form = useDraftForm<Values>(draft, panel);
+  const form = useDraftForm<Draft>(draft, panel);
   const focusInvalid = useFocusFirstInvalid(formId);
-  const [initial, setInitial] = useState(() => valuesOf(supplier));
-  const [values, setValues] = useState<Values>(() => form.restored ?? initial);
+  // A restored draft brings its own starting point, so a later rebase tells typed fields from
+  // untouched ones against what the person saw, not against a newer read.
+  const [initial, setInitial] = useState(() => form.restored?.base ?? valuesOf(supplier));
+  const [values, setValues] = useState<Values>(() => form.restored?.values ?? initial);
   const [errors, setErrors] = useState<Partial<Record<SupplierField, MessageKey>>>({});
   const running = useRef(false);
   const dirty = !sameValues(values, initial);
-  form.sync(values, dirty);
+  form.sync({ values, base: initial }, dirty);
   const conflict = write.banner?.messageKey === CONFLICT;
   const expected = values.version;
   // The version moves only after a conflict, once the supplier was read again: a background re-read
@@ -150,10 +166,11 @@ function SupplierForm({
       return;
     }
     setErrors({});
+    // An edit always sends the note, so clearing it clears it (an absent note is kept).
     const body =
       expected === undefined
         ? built.body
-        : { ...built.body, active: values.active, version: expected };
+        : { ...built.body, note: values.note.trim(), active: values.active, version: expected };
     running.current = true;
     await form.track(
       async () => {
@@ -191,7 +208,12 @@ function SupplierForm({
         <>
           <Note kind="warn">{t("purchasing.v.supplierChanged")}</Note>
           {rereadFailed ? (
-            <Note kind="warn">{t("purchasing.v.supplierReadFailed")}</Note>
+            <>
+              <Note kind="warn">{t("purchasing.v.supplierReadFailed")}</Note>
+              <Button size="sm" onClick={onReread}>
+                {t("purchasing.v.retry")}
+              </Button>
+            </>
           ) : supplier && !rereading ? (
             <CurrentLine supplier={supplier} />
           ) : null}
@@ -210,7 +232,10 @@ function SupplierForm({
             dir={dir}
             value={values[name]}
             disabled={write.pending}
-            onChange={(v) => setValues((prev) => ({ ...prev, [name]: v }))}
+            onChange={(v) => {
+              setValues((prev) => ({ ...prev, [name]: v }));
+              if (errors[name]) setErrors((prev) => ({ ...prev, [name]: undefined }));
+            }}
           />
         ))}
         {editing ? (
@@ -254,16 +279,26 @@ export function EditSupplierSheet(
     setConflictAt(Date.now());
     void queryClient.invalidateQueries({ queryKey: supplierKey(p.tenantId, p.supplierId) });
   }, [conflict, queryClient, p.tenantId, p.supplierId]);
-  const answeredAt = Math.max(read.dataUpdatedAt, read.errorUpdatedAt);
-  const rereading = fetching || (conflict && (conflictAt === 0 || answeredAt < conflictAt));
-  // The re-read after a conflict failed: nothing current to show (a Save is told the conflict again).
-  const rereadFailed = conflict && !rereading && read.errorUpdatedAt >= conflictAt && read.isError;
-  // Once the supplier has been shown the form stays (a conflict is said inside it).
-  const [opened, setOpened] = useState(read.data !== undefined);
-  if (!opened && read.data !== undefined) setOpened(true);
+  // Only a successful answer after the conflict counts as the supplier read again: a failed one
+  // keeps the old data (TanStack), which is never shown as current.
+  const reread = conflictAt > 0 && read.dataUpdatedAt >= conflictAt;
+  const rereadFailed =
+    conflict && conflictAt > 0 && !fetching && !reread && read.errorUpdatedAt >= conflictAt;
+  const rereading = fetching || (conflict && !reread && !rereadFailed);
+  // The form opens on a read made by this sheet (never on a cached one alone, which may be stale
+  // or no longer readable); once shown it stays, and a conflict is said inside it.
+  const fresh = read.isFetchedAfterMount && read.isSuccess && !fetching;
+  const [opened, setOpened] = useState(false);
+  if (!opened && fresh) setOpened(true);
   if (opened) {
     return (
-      <SupplierForm {...p} supplier={read.data} rereading={rereading} rereadFailed={rereadFailed} />
+      <SupplierForm
+        {...p}
+        supplier={read.data}
+        rereading={rereading}
+        rereadFailed={rereadFailed}
+        onReread={() => void read.refetch()}
+      />
     );
   }
   const failure = read.error instanceof ReadFailure ? read.error.detail.kind : "generic";
@@ -274,7 +309,7 @@ export function EditSupplierSheet(
       onClose={p.onClose}
       footer={<Button onClick={p.onClose}>{c.close}</Button>}
     >
-      {read.isPending ? (
+      {read.isPending || read.isSuccess ? (
         <output className="d-muted">{t("purchasing.v.loading")}</output>
       ) : failure === "notAvailable" ? (
         <Note kind="info">{t("purchasing.v.supplierUnavailable")}</Note>

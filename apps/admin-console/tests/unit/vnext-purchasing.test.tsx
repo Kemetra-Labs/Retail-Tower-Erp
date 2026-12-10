@@ -595,15 +595,26 @@ describe("Suppliers (W6b)", () => {
     expect(api.updateSupplier).toHaveBeenCalledTimes(1);
     const [id, body, key] = api.updateSupplier.mock.calls[0];
     expect(id).toBe(SUPPLIER);
-    expect(body).toMatchObject({ name: "Nile Foods", phone: "0111", active: false, version: 3 });
+    // An edit always sends the note: an empty one clears it.
+    expect(body).toMatchObject({
+      name: "Nile Foods",
+      phone: "0111",
+      note: "",
+      active: false,
+      version: 3,
+    });
     expect(key).toMatch(KEY_SHAPE);
     await waitFor(() => expect(where()).toBe(SUPPLIERS));
   });
 
   test("a changed supplier shows its current values; the next save sends the newer version", async () => {
     role = "tenant_admin";
-    api.getSupplier.mockResolvedValueOnce(ok(nile()));
-    api.getSupplier.mockResolvedValue(ok(nile({ name: "Nile Foods Co", version: 5 })));
+    // Someone renames the supplier while this sheet is open: reads after the first save see it.
+    api.getSupplier.mockImplementation(async () =>
+      api.updateSupplier.mock.calls.length > 0
+        ? ok(nile({ name: "Nile Foods Co", version: 5 }))
+        : ok(nile()),
+    );
     api.updateSupplier.mockResolvedValueOnce({
       status: 409,
       error: { error: { code: "version_conflict", message: "server words" } },
@@ -627,6 +638,23 @@ describe("Suppliers (W6b)", () => {
     // The field this person did not touch takes the newer value: their Save never undoes it.
     expect(secondBody).toMatchObject({ version: 5, phone: "0122", name: "Nile Foods Co" });
     expect(secondKey).not.toBe(firstKey);
+  });
+
+  test("a failed re-read after a conflict says so, never shows old values as current", async () => {
+    role = "owner";
+    api.getSupplier.mockImplementation(async () =>
+      api.updateSupplier.mock.calls.length > 0 ? { status: 503, error: {} } : ok(nile()),
+    );
+    api.updateSupplier.mockResolvedValue({
+      status: 409,
+      error: { error: { code: "version_conflict", message: "server words" } },
+    });
+    mount(`${SUPPLIERS}?panel=supplier-edit:${SUPPLIER}`);
+    await waitFor(() => expect(screen.getByLabelText(/^Phone/)).toHaveProperty("value", "0100"));
+    fireEvent.click(screen.getByRole("button", { name: "Save the supplier" }));
+    expect(await screen.findByText("The supplier could not be read.")).toBeTruthy();
+    expect(screen.queryByTestId("supplier-current")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   test("a store manager's linked add or edit opens nothing and sends nothing", async () => {

@@ -7,8 +7,10 @@ import {
 } from "@/lib/purchasing-queries";
 import { purchasingKeys, usePagedList, usePurchasingWrite } from "@/lib/usePurchasing";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { SavedToast, useToast } from "../panel/Toast";
 import { usePanelDraft } from "../panel/draft";
+import { PANEL_PARAM } from "../panel/param";
 import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { Panel } from "../today/parts";
 import { Button, Check, Pill } from "../ui";
@@ -34,17 +36,20 @@ const HEADING = "d-suppliers-h";
 const NEW_OPENER = "d-supplier-new";
 const editOpener = (id: string) => `d-supplier-edit-${id}`;
 
-function useSupplierFocus(rows: readonly Supplier[]): PanelFocus {
+/**
+ * Focus after a sheet closes: its opener, else the list's heading. The open edit panel is listed
+ * even when its supplier is not in the loaded rows (a linked inactive supplier).
+ */
+function useSupplierFocus(rows: readonly Supplier[], open: string | null): PanelFocus {
   return useMemo(() => {
     const map: PanelFocus = { [SUPPLIER_NEW_PANEL]: { opener: NEW_OPENER, fallback: HEADING } };
-    for (const s of rows) {
-      map[supplierEditPanel(s.supplierId)] = {
-        opener: editOpener(s.supplierId),
-        fallback: HEADING,
-      };
+    const ids = rows.map((s) => s.supplierId);
+    const linked = supplierEditIdOf(open);
+    for (const id of linked ? [...ids, linked] : ids) {
+      map[supplierEditPanel(id)] = { opener: editOpener(id), fallback: HEADING };
     }
     return map;
-  }, [rows]);
+  }, [rows, open]);
 }
 
 const ltrOrDash = (v: string | null | undefined) =>
@@ -161,7 +166,8 @@ export function Suppliers({
   );
   // A linked form gets its own history entry only when it will show: by role and form kind.
   const shows = (v: string) => manage && isSupplierPanel(v);
-  const panel = usePanel(useSupplierFocus(list.rows), shows);
+  const [params] = useSearchParams();
+  const panel = usePanel(useSupplierFocus(list.rows, params.get(PANEL_PARAM)), shows);
   const draft = usePanelDraft(panel, shows);
   const toast = useToast();
   const sheetOpen = shows(panel.panel ?? "");
