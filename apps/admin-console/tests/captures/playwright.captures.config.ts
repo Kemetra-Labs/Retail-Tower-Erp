@@ -11,7 +11,7 @@ import type { LocaleFixtures } from "../e2e/fixtures";
  * every capture; one retry, since a capture only fails when a route crashes.
  */
 const appRoot = resolve(import.meta.dirname, "../..");
-type WebServer = Record<string, unknown>;
+const firstServer = [base.webServer].flat()[0];
 
 export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
   ...base,
@@ -21,5 +21,5 @@ export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: { ...base.use, colorScheme: "light", contextOptions: { reducedMotion: "reduce" } },
-  webServer: { ...((base.webServer as WebServer[])[0] as WebServer), cwd: appRoot },
+  webServer: firstServer && { ...firstServer, cwd: appRoot },
 });
