@@ -67,6 +67,7 @@ export function OfferPauseSheet({
   form.sync(values, dirty);
   const scope: PauseScope = wholeAvailable ? values.scope : "stores";
   const choices: ScopeStores = { ...stores, rows: pausableStores(offer, stores.rows) };
+  const offered = new Set(choices.rows.map((r) => r.id));
   const set = (patch: Partial<Values>) => setValues((v) => ({ ...v, ...patch }));
   const err = (k: MessageKey | undefined) => (k ? t(k) : undefined);
 
@@ -75,7 +76,8 @@ export function OfferPauseSheet({
     if (sheet.blocked()) return;
     setNotice(undefined);
     const built = buildPauseBody(
-      { reason: values.reason, scope, storeIds: values.storeIds },
+      // A restored draft may name a store paused since: only stores still offered are sent.
+      { reason: values.reason, scope, storeIds: values.storeIds.filter((id) => offered.has(id)) },
       { ...access, canPauseWhole: wholeAvailable },
     );
     if (!built.ok) {

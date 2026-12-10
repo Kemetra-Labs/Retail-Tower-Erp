@@ -121,9 +121,9 @@ function WriteBody({
   }
   if (view === "offers") {
     return item ? (
-      <OfferView scope={scope} offerId={item} locale={locale} />
+      <OfferView key={scope.tenantId ?? ""} scope={scope} offerId={item} locale={locale} />
     ) : (
-      <Offers scope={scope} locale={locale} />
+      <Offers key={scope.tenantId ?? ""} scope={scope} locale={locale} />
     );
   }
   return item ? (

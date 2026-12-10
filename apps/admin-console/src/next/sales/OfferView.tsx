@@ -322,7 +322,11 @@ function Body({
             actions={actions}
             disabled={busy !== null || waiting}
             onPause={() => panel.open(OFFER_PAUSE_PANEL)}
-            onStep={setConfirming}
+            onStep={(step) => {
+              // A new confirm starts without the last answer's words.
+              setNotice(undefined);
+              setConfirming(step);
+            }}
           />
         </div>
         <Pauses
@@ -343,6 +347,10 @@ function Body({
                 <bdi dir="auto">{name}</bdi>
               </p>
               <p>{t(CONFIRM[confirming].prompt)}</p>
+              {/* An unclear answer keeps the confirm: say why here, where the retry is. */}
+              {notice && busy === null ? (
+                <NoticeLine messageKey={notice.messageKey} requestId={notice.requestId} />
+              ) : null}
             </>
           }
           confirmLabel={t(CONFIRM[confirming].ok)}

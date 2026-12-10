@@ -332,7 +332,8 @@ describe("an offer's page and its lifecycle (RT-1763)", () => {
     api.consoleEndOffer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     mount(PAGE);
     const ask = await confirmStep("End offer", "End the offer");
-    expect(await screen.findByText(/No clear answer came back/, {}, T)).toBeTruthy();
+    // The reason to retry shows in the confirm that stays open.
+    expect(await within(ask).findByText(/No clear answer came back/, {}, T)).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBe(ask);
     fireEvent.click(within(ask).getByRole("button", { name: "End the offer" }));
     await screen.findByText("The offer ended.", {}, T);
@@ -527,6 +528,50 @@ describe("pause (RT-1763)", () => {
     await screen.findByText("The offer was paused.", {}, T);
     const [k1, k2] = keysOf(api.consolePauseOffer, 2);
     expect(k2).toBe(k1);
+  });
+
+  test("a restored draft never sends a store that is no longer offered", async () => {
+    api.consolePauseOffer.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const router = mount(PAGE);
+    const sheet = await openPause();
+    fireEvent.change(within(sheet).getByLabelText(/^Reason for pausing/), {
+      target: { value: "Leak" },
+    });
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Chosen stores" }));
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Maadi" }));
+    fireEvent.click(within(sheet).getByRole("checkbox", { name: "Zamalek" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Pause" }));
+    await screen.findAllByText(/No clear answer came back/, {}, T);
+    // Meanwhile Maadi was paused by someone else.
+    api.consoleGetOffer.mockResolvedValue(
+      ok(
+        offer({
+          pausedStores: [
+            {
+              storeId: STORE_A,
+              reason: "x",
+              pausedAt: "2026-12-01T11:00:00Z",
+              pausedByUserId: "u",
+            },
+          ],
+        } as never),
+      ),
+    );
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }),
+    );
+    // The page re-reads (Refresh): the sheet now offers only Zamalek.
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await screen.findByText("x", { exact: false }, T);
+    const back = await screen.findByRole("dialog", { name: /Pause the offer/ }, T);
+    fireEvent.click(within(back).getByRole("button", { name: "Pause" }));
+    await screen.findByText("The offer was paused.", {}, T);
+    expect(api.consolePauseOffer.mock.calls[1][1]).toEqual({ reason: "Leak", storeIds: [STORE_B] });
   });
 
   test("a double click sends one pause", async () => {
