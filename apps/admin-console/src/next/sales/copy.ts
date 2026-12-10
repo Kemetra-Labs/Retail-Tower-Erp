@@ -12,6 +12,7 @@ export interface SalesCopy {
   tDay: string;
   tStores: string;
   tReceipts: string;
+  tVouchers: string;
   classic: string;
   linkShifts: string;
   linkOffers: string;
@@ -146,6 +147,7 @@ const ar: SalesCopy = {
   tDay: "يومًا بيوم",
   tStores: "حسب الفرع",
   tReceipts: "الإيصالات",
+  tVouchers: "القسائم",
   classic: "في الواجهة الحالية",
   linkShifts: "الورديات والنقدية",
   linkOffers: "العروض",
@@ -281,6 +283,7 @@ const en: SalesCopy = {
   tDay: "By day",
   tStores: "By store",
   tReceipts: "Receipts",
+  tVouchers: "Vouchers",
   classic: "In the current console",
   linkShifts: "Shifts & cash",
   linkOffers: "Offers",

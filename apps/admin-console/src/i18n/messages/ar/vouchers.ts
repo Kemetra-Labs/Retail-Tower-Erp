@@ -164,4 +164,11 @@ export const vouchers = {
   "vouchers.form.storesRequired": "اختر متجرًا واحدًا على الأقل.",
   "vouchers.form.storesTooMany": "اختر {max} متجر على الأكثر.",
   "vouchers.form.noteTooLong": "الملاحظة {max} حرف على الأكثر.",
+  // --- VNext Sales > Vouchers (RT-1761, W7) ----------------------------------------
+  "vouchers.next.back": "العودة إلى القسائم",
+  "vouchers.next.leaveTitle": "إغلاق الرموز؟",
+  "vouchers.next.leaveBody": "لن تُعرض هذه الرموز مرة أخرى. أغلق فقط بعد تنزيل الملف أو نسخ الرموز.",
+  "vouchers.next.leaveConfirm": "إغلاق، حفظت الرموز",
+  "vouchers.next.leaveKeep": "إبقاء الرموز ظاهرة",
+  "vouchers.next.cancelTitle": "إلغاء هذه القسيمة؟",
 } satisfies Messages;

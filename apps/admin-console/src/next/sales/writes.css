@@ -1,0 +1,109 @@
+/* RT-1761..1763 (W7 to W9) the Sales write views: Vouchers, Payers and Offers. Prefixed d-sw-. */
+[data-ui="vnext"] .d-sw-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3) var(--d-4);
+}
+[data-ui="vnext"] .d-sw-title {
+  flex: 1 1 16rem;
+  margin: 0;
+  font: 600 var(--d-t-lg) / 1.3 var(--d-display);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-sw-back {
+  align-self: flex-start;
+}
+[data-ui="vnext"] .d-sw-backic {
+  transform: scaleX(-1);
+}
+[data-ui="vnext"][dir="rtl"] .d-sw-backic,
+[dir="rtl"] [data-ui="vnext"] .d-sw-backic {
+  transform: none;
+}
+[data-ui="vnext"] .d-sw-pad {
+  padding: var(--d-4) var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-sw-body {
+  display: grid;
+  gap: var(--d-4);
+  padding: 0 var(--d-5) var(--d-5);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-sw-body p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-sw-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-sw-filter {
+  gap: var(--d-2);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-sw-filter select {
+  border: 0;
+  background: none;
+  color: var(--d-ink);
+  font: inherit;
+  max-inline-size: 12rem;
+}
+[data-ui="vnext"] .d-sw-wrap,
+[data-ui="vnext"] .d-sw-notice {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-sw-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--d-3) var(--d-5);
+  margin: 0;
+}
+[data-ui="vnext"] .d-sw-facts dt {
+  font-size: var(--d-t-sm);
+  color: var(--d-ink-2, var(--d-ink));
+}
+[data-ui="vnext"] .d-sw-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-sw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-sw-form {
+  display: grid;
+  gap: var(--d-4);
+}
+[data-ui="vnext"] .d-sw-choices {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-sw-choices legend {
+  margin-block-end: var(--d-2);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-sw-err {
+  margin: 0;
+  color: var(--d-crit);
+  font-size: var(--d-t-sm);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-sw-head .d-btn,
+  [data-ui="vnext"] .d-sw-rowlink,
+  [data-ui="vnext"] .d-sw-actions .d-btn,
+  [data-ui="vnext"] .d-sw-choices .d-check,
+  [data-ui="vnext"] .d-sw-back {
+    min-block-size: var(--d-size-touch);
+  }
+  [data-ui="vnext"] .d-sw-rowlink {
+    display: inline-flex;
+    align-items: center;
+  }
+}

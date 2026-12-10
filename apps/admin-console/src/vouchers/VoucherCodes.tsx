@@ -2,6 +2,7 @@ import { Banner } from "@/components/Banner";
 import { TableScrollRegion } from "@/components/DataTableScroll";
 import { useT } from "@/i18n";
 import { formatDateTime } from "@/i18n/format";
+import { copyCodes, downloadCodes } from "@/lib/voucherCodes";
 /**
  * RT-1109: the issued codes, shown once (contract: a code appears only in the
  * issue 201 and can never be shown again).
@@ -13,21 +14,7 @@ import { formatDateTime } from "@/i18n/format";
  * closes the state is gone, so a reload cannot show the codes again.
  */
 import { useState } from "react";
-import { type VoucherIssueResponse, buildCodesCsv, formatVoucherAmount } from "./voucherLogic";
-
-function downloadCodes(batch: VoucherIssueResponse): void {
-  const blob = new Blob([buildCodesCsv(batch)], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `vouchers-${batch.batch_id}.csv`;
-  link.rel = "noopener";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // Revoked after the browser has taken the download; at once can cancel it.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
+import { type VoucherIssueResponse, formatVoucherAmount } from "./voucherLogic";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -39,12 +26,7 @@ export function VoucherCodes({
   const [copy, setCopy] = useState<CopyState>("idle");
 
   async function copyAll(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(batch.vouchers.map((v) => v.code).join("\n"));
-      setCopy("copied");
-    } catch {
-      setCopy("failed");
-    }
+    setCopy((await copyCodes(batch)) ? "copied" : "failed");
   }
 
   return (
