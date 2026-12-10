@@ -9,6 +9,7 @@
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { useT } from "@/i18n";
 import type { RedistributionAcceptResult } from "@/lib/redistribution-queries";
+import type { RedistributionWrites } from "@/lib/useRedistribution";
 import { useId, useState } from "react";
 import {
   NoticeBanner,
@@ -16,7 +17,6 @@ import {
   TransferLink,
   noticeOf,
 } from "./RedistributionParts";
-import type { RedistributionWrites } from "./useRedistribution";
 
 const REASON_MAX = 500;
 

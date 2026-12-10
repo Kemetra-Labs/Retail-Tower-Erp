@@ -14,16 +14,16 @@ import type {
   RedistributionProposal,
   RedistributionWarning,
 } from "@/lib/redistribution-queries";
-import { Link } from "react-router";
 import {
   dropReasonKey,
   exclusionKey,
   stateBadgeClass,
   stateKey,
   warningKey,
-} from "./redistributionLogic";
-import type { RedistributionOutcome } from "./redistributionOutcomes";
-import type { RedistributionReadError } from "./useRedistribution";
+} from "@/lib/redistributionLogic";
+import type { RedistributionOutcome } from "@/lib/redistributionOutcomes";
+import type { RedistributionReadError } from "@/lib/useRedistribution";
+import { Link } from "react-router";
 
 export function ProposalStateBadge({ state }: Readonly<{ state: string }>): React.JSX.Element {
   const t = useT();

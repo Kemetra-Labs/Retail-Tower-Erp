@@ -28,7 +28,8 @@ const sourceOf = (dir: string) =>
     .map((f) => stripComments(readFileSync(f, "utf8")))
     .join("\n");
 
-const offerSrc = sourceOf("src/offers");
+// RT-1758: the editor's product-name read moved to lib; it stays under these guards.
+const offerSrc = [sourceOf("src/offers"), read("src/lib/useProductNames.ts")].join("\n");
 const brandSrc = [
   sourceOf("src/brands"),
   read("src/catalog-core/useBrands.ts"),

@@ -13,6 +13,7 @@ import { FormPage, FormPanel, FormSection } from "@/components/FormPage";
 import { GatedButton } from "@/components/GatedButton";
 import { useT } from "@/i18n";
 import type { Offer } from "@/lib/offer-queries";
+import { useProductNames } from "@/lib/useProductNames";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { OFFER_FIELD_IDS, OfferFormFields } from "./OfferFormFields";
@@ -23,7 +24,6 @@ import type { OfferAccess } from "./offerLogic";
 import type { OfferNotice } from "./offerOutcomes";
 import { useOfferEditor } from "./useOfferEditor";
 import type { OfferWrites } from "./useOffers";
-import { useProductNames } from "./useProductNames";
 
 type Store = { id: string; name?: string };
 

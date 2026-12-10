@@ -11,11 +11,11 @@
  */
 import { ProductPicker } from "@/catalog/ProductPicker";
 import { useT } from "@/i18n";
+import { MAX_LOOKUPS } from "@/lib/useProductNames";
+import type { ProductNames } from "@/lib/useProductNames";
 import { useState } from "react";
 import type { EligibilityIds } from "./offerFormLogic";
 import { MAX_PRODUCTS } from "./offerFormLogic";
-import { MAX_LOOKUPS } from "./useProductNames";
-import type { ProductNames } from "./useProductNames";
 
 type Choice = { id: string; name: string };
 

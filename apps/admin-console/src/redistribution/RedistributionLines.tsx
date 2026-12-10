@@ -12,8 +12,8 @@ import type {
   RedistributionProposalLine,
   RedistributionReviewDecisionValue,
 } from "@/lib/redistribution-queries";
+import { lineActions, warningKey } from "@/lib/redistributionLogic";
 import { OutcomeCell } from "./RedistributionParts";
-import { lineActions, warningKey } from "./redistributionLogic";
 
 export interface LinesProps {
   proposal: RedistributionProposal;

@@ -20,7 +20,7 @@ export interface StockCopy {
   classic: string;
   linkLedger: string;
   linkPurchasing: string;
-  linkRebalance: string;
+  tRedistribution: string;
   linkTracking: string;
   refresh: string;
   refreshing: string;
@@ -155,7 +155,7 @@ const en: StockCopy = {
   classic: "In the current console",
   linkLedger: "Stock ledger",
   linkPurchasing: "Purchasing",
-  linkRebalance: "Rebalance",
+  tRedistribution: "Redistribution",
   linkTracking: "Recalls & holds",
   refresh: "Refresh",
   refreshing: "Refreshing…",
@@ -321,7 +321,7 @@ const ar: StockCopy = {
   classic: "في اللوحة الحالية",
   linkLedger: "دفتر المخزون",
   linkPurchasing: "المشتريات",
-  linkRebalance: "إعادة التوزيع",
+  tRedistribution: "إعادة التوزيع",
   linkTracking: "الاستدعاءات والحجوزات",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",

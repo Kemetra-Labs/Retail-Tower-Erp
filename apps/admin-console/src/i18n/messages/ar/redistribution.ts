@@ -160,6 +160,9 @@ export const redistribution = {
   "redistribution.accept.resultTransfers":
     "التحويلات المنشأة في حالة مسودة (اعتمادها من شاشة التحويلات):",
   "redistribution.transfer.openLabel": "فتح شاشة التحويلات للتحويل {id}",
+  "redistribution.transfer.open": "فتح التحويل المسودة {id}",
+  "redistribution.confirm.line": "{product}: {quantity} {unit}، من {source} إلى {destination}",
+  "redistribution.confirm.undo": "التحويل المسودة لا ينقل أي مخزون: يمكن إلغاؤه من صفحة التحويل.",
 
   "redistribution.reject.open": "رفض المقترح",
   "redistribution.reject.title": "رفض المقترح",
@@ -169,6 +172,8 @@ export const redistribution = {
   "redistribution.reject.reasonHint": "مطلوب، حتى {max} حرف.",
   "redistribution.reject.commit": "تأكيد رفض المقترح",
   "redistribution.reject.done": "تم رفض المقترح.",
+  "redistribution.reject.undo": "لا يمكن التراجع عن الرفض.",
+  "redistribution.reject.missing": "أدخل سبب الرفض، من 1 إلى 500 حرف.",
 
   "redistribution.dialog.cancel": "إلغاء",
   "redistribution.dialog.done": "تم",
