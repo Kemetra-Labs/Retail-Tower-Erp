@@ -870,6 +870,10 @@ steps, is in [`system/releases/README.md`](../../../system/releases/README.md).
 
 ## Operations
 
+Container logs rotate (RT-1770): each container keeps at most 50 MB of json-file
+logs (5 x 10 MB) and older output is discarded. They are not shipped to Datadog,
+so capture them promptly after an incident.
+
 ```bash
 # logs
 op run --env-file=deploy/prod.env -- docker compose -f docker-compose.prod.yml logs -f api
