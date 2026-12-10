@@ -4,12 +4,7 @@ import { type VoucherIssueBody, consoleIssueVouchers } from "@/lib/client";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { copyCodes, downloadCodes } from "@/lib/voucherCodes";
-import {
-  MAX_COUNT,
-  type VoucherDraftErrors,
-  type VoucherIssueDraft,
-  buildIssueBody,
-} from "@/lib/voucherIssueForm";
+import { MAX_COUNT, type VoucherDraftErrors, buildIssueBody } from "@/lib/voucherIssueForm";
 import { type VoucherIssueResponse, currencyDigits, formatVoucherAmount } from "@/lib/voucherLogic";
 import { classifyIssueOutcome } from "@/lib/voucherOutcomes";
 import { useEffect, useId, useRef, useState } from "react";
@@ -258,8 +253,7 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
     // One request per press: a second click while the first is on its way sends nothing.
     if (inFlight.current || waiting) return;
     setBanner(undefined);
-    const typed: VoucherIssueDraft = { ...values, storeIds: values.storeIds };
-    const built = buildIssueBody(typed, currencyDigits(CURRENCY));
+    const built = buildIssueBody(values, currencyDigits(CURRENCY));
     if (!built.ok) {
       setErrors(built.errors);
       focusInvalid();

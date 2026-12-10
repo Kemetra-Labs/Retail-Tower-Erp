@@ -20,7 +20,7 @@ import { useShell } from "../frame/context";
 import { usePanelDraft } from "../panel/draft";
 import { usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
-import { dateTimeLabel } from "../today/format";
+import { dateTimeYearLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStoreRow } from "../types";
 import { Button, Pill } from "../ui";
@@ -88,7 +88,7 @@ function Row({
           to={vouchersPath(row.voucher_id)}
           aria-label={t("vouchers.list.openLabel", {
             amount,
-            issued: dateTimeLabel(row.created_at, locale),
+            issued: dateTimeYearLabel(row.created_at, locale),
           })}
         >
           <Mono value={amount} />
@@ -101,9 +101,9 @@ function Row({
         <ValidIn row={row} stores={stores} />
       </td>
       <td className="d-num d-hide-sm">
-        {row.expires_at ? dateTimeLabel(row.expires_at, locale) : t("vouchers.list.noExpiry")}
+        {row.expires_at ? dateTimeYearLabel(row.expires_at, locale) : t("vouchers.list.noExpiry")}
       </td>
-      <td className="d-num">{dateTimeLabel(row.created_at, locale)}</td>
+      <td className="d-num">{dateTimeYearLabel(row.created_at, locale)}</td>
     </tr>
   );
 }
