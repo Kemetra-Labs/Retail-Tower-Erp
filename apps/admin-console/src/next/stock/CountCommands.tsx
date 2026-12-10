@@ -6,13 +6,13 @@ import {
   takeCountCut,
 } from "@/lib/count-session-queries";
 import type { KeyedAttempt } from "@/lib/write-outcome";
-import { REASON_MAX, canCancel } from "@/stock-core/countLogic";
+import { type CountOutcome, canCancel } from "@/stock-core/countLogic";
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
-import { useEffect, useId, useRef, useState } from "react";
-import { type DraftRef, useDraftForm } from "../panel/draft";
-import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
+import { useEffect, useRef, useState } from "react";
+import type { DraftRef } from "../panel/draft";
 import { Panel } from "../today/parts";
-import { Button, ConfirmDialog, Field } from "../ui";
+import { Button, ConfirmDialog } from "../ui";
+import { ReasonSheet } from "./ReasonSheet";
 import { CountOutcomeLine } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
 
@@ -26,7 +26,7 @@ import type { CountsCopy } from "./countsCopy";
  * in flight, so a double click sends one request.
  */
 
-interface Step {
+export interface Step {
   action: string;
   failed: string;
   title: string;
@@ -35,27 +35,36 @@ interface Step {
   send: (key: string) => Promise<{ status: number; error?: unknown; retryAfter?: number }>;
 }
 
-/** The cut or the submit: the button, its confirm, and what a refusal says. */
-function ConfirmedStep({
+/** A confirmed command (cut, submit, approve): the button, its confirm, and what a refusal says. */
+export function ConfirmedStep({
   c,
   step,
   fingerprint,
   waiting,
   onSaved,
+  onOutcome,
 }: Readonly<{
   c: CountsCopy;
   step: Step;
   fingerprint: string;
+  /** The button waits (another write is in flight, or the step is not ready yet). */
   waiting: boolean;
   onSaved: (text: string) => void;
+  /** Every settled answer, e.g. to re-read lines after a stale refusal. */
+  onOutcome?: (outcome: CountOutcome) => void;
 }>): React.JSX.Element {
   const run = useKeyedCountCommand();
   const [asking, setAsking] = useState(false);
+  // What the dialog names stopped being true (e.g. a re-read changed a line): close it, ask again.
+  useEffect(() => {
+    if (waiting && !run.isPending) setAsking(false);
+  }, [waiting, run.isPending]);
   const confirm = async () => {
-    if (run.running()) return;
+    if (run.running() || waiting) return;
     const result = await run.go(fingerprint, step.send);
     if (result === null) return;
     setAsking(false);
+    onOutcome?.(result);
     if (result.kind === "ok") onSaved(step.saved);
   };
   return (
@@ -203,83 +212,30 @@ export function CancelCountSheet({
   attempt: KeyedAttempt;
 }>): React.JSX.Element {
   const t = useT();
-  const formId = useId();
-  const form = useDraftForm<string>(draft, panel);
-  const [reason, setReason] = useState(() => form.restored ?? "");
-  const [missing, setMissing] = useState(false);
-  const run = useKeyedCountCommand(attempt);
-  const focusInvalid = useFocusFirstInvalid(formId);
-  const dirty = reason.trim() !== "";
-  form.sync(reason, dirty);
-
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
-    e.preventDefault();
-    if (run.running()) return;
-    const trimmed = reason.trim();
-    if (!trimmed) {
-      setMissing(true);
-      focusInvalid();
-      return;
-    }
-    setMissing(false);
-    await form.track(
-      async () => {
-        const result = await run.go(trimmed, (key) =>
-          cancelCountSession(session.storeId, session.id, trimmed, key),
-        );
-        if (result?.kind !== "ok") return false;
-        form.settle();
-        onCancelled();
-        return true;
-      },
-      () => undefined,
-    );
-  }
-
   return (
-    <FormSheet
+    <ReasonSheet
+      attempt={attempt}
       c={c}
-      form={form}
-      dirty={dirty}
-      busy={run.isPending}
+      draft={draft}
+      panel={panel}
       onClose={onClose}
-      title={t("counts.cancel.title")}
-      productName={storeName}
-      initialFocus="textarea"
-      formId={formId}
-      submitLabel={t("counts.cancel.confirm")}
-      submitDisabled={false}
-    >
-      <p>{t("counts.cancel.consequence")}</p>
-      <p className="d-muted">{c.cancelBody(storeName, session.scope.productIds.length)}</p>
-      <form id={formId} onSubmit={(e) => void onSubmit(e)} noValidate className="d-prod-editfields">
-        <Field
-          label={t("counts.cancel.reason")}
-          required
-          error={missing ? t("counts.cancel.error.reason") : undefined}
-        >
-          {(ids) => (
-            <span className="d-input d-prod-textarea">
-              <textarea
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                aria-invalid={ids.invalid || undefined}
-                aria-required="true"
-                rows={3}
-                maxLength={REASON_MAX}
-                dir="auto"
-                value={reason}
-                disabled={run.isPending}
-                onChange={(e) => {
-                  setReason(e.target.value);
-                  if (missing) setMissing(false);
-                }}
-              />
-            </span>
-          )}
-        </Field>
-        <CountOutcomeLine outcome={run.outcome} title={t("counts.cancel.failed")} />
-      </form>
-    </FormSheet>
+      onDone={onCancelled}
+      words={{
+        title: t("counts.cancel.title"),
+        subject: storeName,
+        submit: t("counts.cancel.confirm"),
+        label: t("counts.cancel.reason"),
+        missing: t("counts.cancel.error.reason"),
+        failed: t("counts.cancel.failed"),
+      }}
+      intro={
+        <>
+          <p>{t("counts.cancel.consequence")}</p>
+          <p className="d-muted">{c.cancelBody(storeName, session.scope.productIds.length)}</p>
+        </>
+      }
+      fingerprint={(reason) => reason}
+      send={(reason, key) => cancelCountSession(session.storeId, session.id, reason, key)}
+    />
   );
 }

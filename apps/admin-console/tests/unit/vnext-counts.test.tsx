@@ -52,6 +52,9 @@ const count = vi.hoisted(() => ({
   submitCountSession: vi.fn(),
   cancelCountSession: vi.fn(),
   getCountSessionsSetting: vi.fn(),
+  listCountVarianceLines: vi.fn(),
+  approveCountSession: vi.fn(),
+  requestCountRecount: vi.fn(),
 }));
 vi.mock("@/lib/count-session-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/count-session-queries")>()),
@@ -104,6 +107,7 @@ const CUT = { watermark: "wm-0001", cutAt: "2026-11-16T08:15:00Z", takenBy: ME }
 
 let allowed = ["/inventory"];
 let storesState: "loading" | "ready" | "error" = "ready";
+const storesRetry = vi.fn();
 function adapter(): VNextAdapter {
   return {
     userId: ME,
@@ -117,7 +121,7 @@ function adapter(): VNextAdapter {
     useStores: () => ({
       rows: storesState === "ready" ? [{ id: STORE, name: "Nasr City" }] : [],
       state: storesState,
-      retry: () => {},
+      retry: storesRetry,
     }),
     changeScope: async () => true,
     signOut: async () => {},
@@ -133,7 +137,15 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
+let lastClient: ReturnType<typeof createQueryClient> | null = null;
+/** The query client of the last mount, to make a read run again as the server would. */
+const queryClient = () => {
+  if (!lastClient) throw new Error("mount first");
+  return lastClient;
+};
+
 function mount(path: string) {
+  lastClient = createQueryClient();
   const router = createMemoryRouter(
     [
       {
@@ -152,7 +164,7 @@ function mount(path: string) {
     { initialEntries: [path] },
   );
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={lastClient}>
       <ShellProvider value={{ adapter: adapter(), workspaces: [], pickScope: async () => true }}>
         <OverlayRootProvider value={document.body}>
           <RouterProvider router={router} />
@@ -181,6 +193,7 @@ beforeEach(() => {
   role = "owner";
   allowed = ["/inventory"];
   storesState = "ready";
+  storesRetry.mockReset();
   for (const fn of Object.values(count)) fn.mockReset();
   for (const fn of [locations, catalog.list, catalog.get, people]) fn.mockReset();
   people.mockResolvedValue(ok({ items: [{ user_id: ME, display_name: "Amal Saleh" }] }));
@@ -257,8 +270,10 @@ describe("a store's count sessions (RT-1753)", () => {
     cleanup();
     storesState = "error";
     mount(SESSION_PATH);
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    const alert = await screen.findByRole("alert");
     expect(count.getCountSession).not.toHaveBeenCalled();
+    fireEvent.click(within(alert).getByRole("button"));
+    expect(storesRetry).toHaveBeenCalled();
   });
 
   test("without the inventory screens the count pages are not offered", async () => {
@@ -550,6 +565,16 @@ describe("cut, submit and cancel (RT-1753)", () => {
     expect(count.takeCountCut.mock.calls[0].slice(0, 2)).toEqual([STORE, SESSION]);
   });
 
+  test("after a cut, focus moves to the commands heading, not the page body", async () => {
+    count.takeCountCut.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByRole("button", { name: "Take the Count Cut" }));
+    count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
+    fireEvent.click(within(alertDialog()).getByRole("button", { name: "Take the Count Cut" }));
+    await screen.findByRole("button", { name: "Submit for review" });
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-count-actions-h"));
+  });
+
   test("a cut that is not ready lists the blockers the server named", async () => {
     count.takeCountCut.mockResolvedValue({
       status: 409,
@@ -668,23 +693,20 @@ describe("cut, submit and cancel (RT-1753)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  test("a submitted session offers no capture or commands here, and links its review to the current console", async () => {
-    count.getCountSession.mockResolvedValue(
-      ok(
-        session({
-          state: "submitted",
-          cut: CUT,
-          submittedBy: ME,
-          submittedAt: "2026-11-16T09:00:00Z",
-        }),
-      ),
+  test("Arabic product counts follow the plural rules, 100 and up included", async () => {
+    setLocale("ar");
+    const ids = (n: number) =>
+      Array.from({ length: n }, (_, i) => `0190f000-0000-7000-8000-${String(i).padStart(12, "0")}`);
+    count.listCountSessions.mockResolvedValue(
+      page([
+        session({ id: SESSION, scope: { kind: "products", productIds: ids(13) } }),
+        session({ id: NEW_SESSION, scope: { kind: "products", productIds: ids(100) } }),
+      ]),
     );
-    mount(SESSION_PATH);
-    const link = await screen.findByRole("link", { name: /Open on the current console/ });
-    expect(link.getAttribute("href")).toBe(`/inventory/stores/${STORE}/counts/${SESSION}`);
-    expect(screen.queryByRole("button", { name: "Record count" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Submit for review" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Cancel this count session" })).toBeTruthy();
+    mount(STORE_PATH);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("13 منتجًا")).toBeTruthy();
+    expect(within(table).getByText("100 منتج")).toBeTruthy();
   });
 
   test("Arabic: the confirm and the refusals read from the Arabic copy", async () => {
@@ -696,5 +718,364 @@ describe("cut, submit and cancel (RT-1753)", () => {
     expect(within(alertDialog()).getByText(/لا يمكن التراجع/)).toBeTruthy();
     fireEvent.click(within(alertDialog()).getByRole("button", { name: "قطع الجرد" }));
     expect(await screen.findByText("count_session_not_in_state")).toBeTruthy();
+  });
+});
+
+describe("variance review, recount and approve (RT-1754)", () => {
+  const OTHER = "0190f000-0000-7000-8000-0000000000b2";
+  const submitted = (over: Record<string, unknown> = {}) =>
+    session({
+      state: "submitted",
+      cut: CUT,
+      submittedBy: OTHER,
+      submittedAt: "2026-11-16T09:00:00Z",
+      ...over,
+    });
+  const line = (productId: string, over: Record<string, unknown> = {}) => ({
+    productId,
+    lineVersion: `v1-${productId.slice(-2)}`,
+    stockingUnit: "kg",
+    expectedQuantity: "10",
+    countedQuantity: "7",
+    varianceQuantity: "-3",
+    flags: [],
+    acknowledgementRequired: false,
+    acknowledgement: null,
+    refusal: null,
+    observations: [
+      { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "7", stockingUnit: "kg" },
+    ],
+    ...over,
+  });
+  const flagged = (productId: string, version = "v1") =>
+    line(productId, {
+      lineVersion: version,
+      flags: ["divergence"],
+      acknowledgementRequired: true,
+    });
+  const approveButton = () => screen.getByRole("button", { name: "Approve the count" });
+
+  beforeEach(() => {
+    count.getCountSession.mockResolvedValue(ok(submitted()));
+    count.listCountVarianceLines.mockResolvedValue(page([flagged(P1), line(P2)]));
+  });
+
+  test("shows each line as the server sent it; approve waits for every flagged line's review", async () => {
+    mount(SESSION_PATH);
+    const rows = await screen.findAllByTestId("count-line");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("10 kg")).toBeTruthy();
+    expect(within(rows[0]).getByText("-3")).toBeTruthy();
+    expect(within(rows[0]).getByText("Differs from ERPNext")).toBeTruthy();
+    expect(screen.getByText("1 flagged line is not reviewed yet.")).toBeTruthy();
+    expect(approveButton()).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByLabelText("Confirm review of Olive oil"));
+    expect(screen.getByText("Every flagged line is reviewed. You can approve.")).toBeTruthy();
+    expect(approveButton()).toHaveProperty("disabled", false);
+    expect(screen.queryByRole("button", { name: "Record count" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel this count session" })).toBeTruthy();
+  });
+
+  test("approve stays disabled until every page of lines has loaded", async () => {
+    let release: (v: unknown) => void = () => {};
+    count.listCountVarianceLines
+      .mockResolvedValueOnce(page([flagged(P1)], "c2"))
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            release = r;
+          }),
+      );
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
+    expect(screen.getByText("Loading every line before approval…")).toBeTruthy();
+    expect(approveButton()).toHaveProperty("disabled", true);
+    release(page([flagged(P2, "v9")]));
+    expect(await screen.findByText("1 flagged line is not reviewed yet.")).toBeTruthy();
+    expect(approveButton()).toHaveProperty("disabled", true);
+  });
+
+  test("approve asks first naming the store and lines, then sends the acknowledgements once with a key", async () => {
+    count.approveCountSession.mockResolvedValue(ok(submitted({ state: "approved" })));
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
+    fireEvent.click(approveButton());
+    const ask = alertDialog();
+    expect(within(ask).getByText(/Nasr City, 2 lines, 1 flagged line reviewed/)).toBeTruthy();
+    expect(within(ask).getByText(/cannot be undone/)).toBeTruthy();
+    const go = within(ask).getByRole("button", { name: "Approve the count" });
+    fireEvent.click(go);
+    fireEvent.click(go);
+    await waitFor(() => expect(count.approveCountSession).toHaveBeenCalledTimes(1));
+    const [storeId, sessionId, body, key] = count.approveCountSession.mock.calls[0];
+    expect([storeId, sessionId]).toEqual([STORE, SESSION]);
+    expect(body).toEqual({ acknowledgements: [{ productId: P1, lineVersion: "v1" }] });
+    expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
+    expect(await screen.findByText("Count approved.")).toBeTruthy();
+  });
+
+  test("a stale line refuses with the classic message and code, and the lines are read again", async () => {
+    count.approveCountSession.mockResolvedValue(conflict("count_line_version_stale"));
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
+    const reads = count.listCountVarianceLines.mock.calls.length;
+    count.listCountVarianceLines.mockResolvedValue(page([flagged(P1, "v2"), line(P2)]));
+    fireEvent.click(approveButton());
+    fireEvent.click(within(alertDialog()).getByRole("button", { name: "Approve the count" }));
+    expect(await screen.findByText(/A line changed after you reviewed it/)).toBeTruthy();
+    expect(screen.getByText("count_line_version_stale")).toBeTruthy();
+    await waitFor(() =>
+      expect(count.listCountVarianceLines.mock.calls.length).toBeGreaterThan(reads),
+    );
+    // The acknowledgement was for v1: the line is v2 now, so it needs review again.
+    expect(await screen.findByText("1 flagged line is not reviewed yet.")).toBeTruthy();
+    expect(screen.queryByText("server words")).toBeNull();
+  });
+
+  test.each([
+    ["count_approver_conflict", /Whoever took part in counting or submitting cannot approve/],
+    ["count_self_approval_owner_only", /Only the tenant owner/],
+  ])("a self-approval refusal (%s) shows the classic message with its code", async (code, text) => {
+    count.approveCountSession.mockResolvedValue({
+      status: 403,
+      error: { error: { code, message: "server words", request_id: REQUEST_ID } },
+    });
+    count.listCountVarianceLines.mockResolvedValue(page([line(P1), line(P2)]));
+    mount(SESSION_PATH);
+    await screen.findAllByTestId("count-line");
+    fireEvent.click(approveButton());
+    fireEvent.click(within(alertDialog()).getByRole("button", { name: "Approve the count" }));
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.getByText(code)).toBeTruthy();
+    expect(screen.queryByText("server words")).toBeNull();
+  });
+
+  test("an approval whose answer was lost keeps its key for the next confirm", async () => {
+    count.approveCountSession
+      .mockResolvedValueOnce({ status: 503, error: {} })
+      .mockResolvedValueOnce(ok(submitted({ state: "approved" })));
+    count.listCountVarianceLines.mockResolvedValue(page([line(P1)]));
+    mount(SESSION_PATH);
+    await screen.findAllByTestId("count-line");
+    for (const _ of [1, 2]) {
+      fireEvent.click(approveButton());
+      fireEvent.click(within(alertDialog()).getByRole("button", { name: "Approve the count" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    }
+    await waitFor(() => expect(count.approveCountSession).toHaveBeenCalledTimes(2));
+    expect(count.approveCountSession.mock.calls[1][3]).toBe(
+      count.approveCountSession.mock.calls[0][3],
+    );
+  });
+
+  test("the viewer who submitted is told they took part (the server decides)", async () => {
+    count.getCountSession.mockResolvedValue(ok(submitted({ submittedBy: ME })));
+    mount(SESSION_PATH);
+    expect(await screen.findByTestId("count-took-part")).toBeTruthy();
+  });
+
+  test("recount sends the chosen products and the trimmed reason with a key, then clears the choice", async () => {
+    count.requestCountRecount.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+    mount(SESSION_PATH);
+    const recount = await screen.findByRole("button", { name: "Send back for a recount" });
+    expect(recount).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByLabelText("Recount Rice"));
+    fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    expect(where()).toBe(`${SESSION_PATH}?panel=count-recount`);
+    const sheet = dialog();
+    expect(within(sheet).getByText("Rice")).toBeTruthy();
+    expect(within(sheet).getByText(/Nasr City, 1 product: these go back to counting/)).toBeTruthy();
+    const send = within(sheet).getByRole("button", { name: "Recount 1 product" });
+    fireEvent.click(send);
+    expect(await within(sheet).findByText("Write the reason for the recount.")).toBeTruthy();
+    fireEvent.change(within(sheet).getByLabelText(/Reason for the recount/), {
+      target: { value: " shelf moved " },
+    });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await waitFor(() => expect(count.requestCountRecount).toHaveBeenCalledTimes(1));
+    const [storeId, sessionId, body, key] = count.requestCountRecount.mock.calls[0];
+    expect([storeId, sessionId]).toEqual([STORE, SESSION]);
+    expect(body).toEqual({ productIds: [P2], reason: "shelf moved" });
+    expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("Sent back for a recount.")).toBeTruthy();
+    // The opener is disabled now (nothing chosen): focus goes to the review heading instead.
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-count-variance-h"));
+  });
+
+  test("after a recount the session reads as cut taken and focus lands on its actions", async () => {
+    count.requestCountRecount.mockImplementation(async () => {
+      count.getCountSession.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+      return ok(submitted({ state: "cut_taken" }));
+    });
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    fireEvent.change(within(dialog()).getByLabelText(/Reason for the recount/), {
+      target: { value: "shelf moved" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    await waitFor(() => expect(screen.queryByTestId("count-line")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-count-actions-h"));
+  });
+
+  test("the approve confirm closes when the lines are read again while it is open", async () => {
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Confirm review of Olive oil"));
+    fireEvent.click(approveButton());
+    expect(alertDialog()).toBeTruthy();
+    let release: (v: unknown) => void = () => {};
+    count.listCountVarianceLines.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    );
+    act(() => {
+      void queryClient().invalidateQueries({ queryKey: ["counts"] });
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(approveButton()).toHaveProperty("disabled", true);
+    await act(async () => {
+      release(page([flagged(P1), line(P2)]));
+    });
+    await waitFor(() => expect(approveButton()).toHaveProperty("disabled", false));
+    expect(count.approveCountSession).not.toHaveBeenCalled();
+  });
+
+  test("a recount whose answer was lost keeps its key across Back and the restored draft", async () => {
+    count.requestCountRecount.mockResolvedValueOnce({ status: 503, error: {} });
+    count.requestCountRecount.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+    const router = mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    fireEvent.change(within(dialog()).getByLabelText(/Reason for the recount/), {
+      target: { value: "shelf moved" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    await waitFor(() => expect(count.requestCountRecount).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    const ask = screen.queryByRole("alertdialog");
+    if (ask) fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    if (!screen.queryByRole("dialog")) {
+      fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    }
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    await waitFor(() => expect(count.requestCountRecount).toHaveBeenCalledTimes(2));
+    expect(count.requestCountRecount.mock.calls[1][3]).toBe(
+      count.requestCountRecount.mock.calls[0][3],
+    );
+  });
+
+  test("recount ticks drop when the session's state changes", async () => {
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    expect(screen.getByRole("button", { name: "Recount 1 product" })).toBeTruthy();
+    // A recount done elsewhere, then a new submit: the old ticks must not come back.
+    count.getCountSession.mockResolvedValue(ok(submitted({ state: "cut_taken" })));
+    await act(async () => {
+      await queryClient().invalidateQueries();
+    });
+    await waitFor(() => expect(screen.queryByTestId("count-line")).toBeNull());
+    count.getCountSession.mockResolvedValue(ok(submitted()));
+    await act(async () => {
+      await queryClient().invalidateQueries();
+    });
+    await screen.findAllByTestId("count-line");
+    expect(screen.getByRole("button", { name: "Send back for a recount" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  test("an approved session names its approver and policy, and warns when self-approved", async () => {
+    count.getCountSession.mockResolvedValue(
+      ok(
+        submitted({
+          state: "approved",
+          approval: {
+            approvedBy: OTHER,
+            approvedAt: "2026-11-16T10:00:00Z",
+            policy: "small_merchant_exception",
+            selfApproved: true,
+          },
+        }),
+      ),
+    );
+    mount(SESSION_PATH);
+    expect(await screen.findByText("Small-shop exception", { exact: false })).toBeTruthy();
+    expect(screen.getByTestId("count-self-approved")).toBeTruthy();
+    expect(screen.getByText("Self-approved")).toBeTruthy();
+  });
+
+  test("a strict approval shows no self-approval warning", async () => {
+    count.getCountSession.mockResolvedValue(
+      ok(
+        submitted({
+          state: "approved",
+          approval: {
+            approvedBy: OTHER,
+            approvedAt: "2026-11-16T10:00:00Z",
+            policy: "strict_separation",
+            selfApproved: false,
+          },
+        }),
+      ),
+    );
+    mount(SESSION_PATH);
+    await screen.findAllByTestId("count-line");
+    expect(screen.queryByTestId("count-self-approved")).toBeNull();
+  });
+
+  test("a refused recount shows the classic message by its code", async () => {
+    count.requestCountRecount.mockResolvedValue(conflict("count_session_not_in_state"));
+    mount(SESSION_PATH);
+    fireEvent.click(await screen.findByLabelText("Recount Rice"));
+    fireEvent.click(screen.getByRole("button", { name: "Recount 1 product" }));
+    fireEvent.change(within(dialog()).getByLabelText(/Reason for the recount/), {
+      target: { value: "shelf moved" },
+    });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Recount 1 product" }));
+    expect(await within(dialog()).findByText("count_session_not_in_state")).toBeTruthy();
+    expect(within(dialog()).getByText(/The recount was not sent/)).toBeTruthy();
+  });
+
+  test("an approved session shows its lines read-only, with reviewed and refused marks", async () => {
+    count.getCountSession.mockResolvedValue(ok(submitted({ state: "approved" })));
+    count.listCountVarianceLines.mockResolvedValue(
+      page(
+        [
+          flagged(P1),
+          line(P2, { refusal: { code: "count_line_unmapped" }, flags: ["unmapped"] }),
+        ].map((l, i) => (i === 0 ? { ...l, acknowledgement: { lineVersion: "v1" } } : l)),
+      ),
+    );
+    mount(SESSION_PATH);
+    await screen.findAllByTestId("count-line");
+    expect(screen.getByText("Reviewed")).toBeTruthy();
+    expect(screen.getByText("Will not post")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve the count" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  test("a variance read that fails says so with Retry, and approve is not offered as ready", async () => {
+    count.listCountVarianceLines.mockResolvedValue({ status: 500, error: {} });
+    mount(SESSION_PATH);
+    expect(await screen.findByText(/Variances could not be loaded/)).toBeTruthy();
+    expect(approveButton()).toHaveProperty("disabled", true);
+    expect(screen.queryByText("Loading every line before approval…")).toBeNull();
+  });
+
+  test("Arabic: the approve confirm reads from the Arabic copy, with the dual", async () => {
+    setLocale("ar");
+    count.listCountVarianceLines.mockResolvedValue(page([line(P1), line(P2)]));
+    mount(SESSION_PATH);
+    await screen.findAllByTestId("count-line");
+    fireEvent.click(screen.getByRole("button", { name: "اعتماد الجرد" }));
+    expect(within(alertDialog()).getByText(/سطران/)).toBeTruthy();
+    expect(within(alertDialog()).getByText(/لا يمكن التراجع/)).toBeTruthy();
   });
 });

@@ -183,12 +183,40 @@
 [data-ui="vnext"] .d-count-facts {
   padding: 0 var(--d-5) var(--d-5);
 }
+[data-ui="vnext"] .d-count-positions {
+  margin: var(--d-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 400;
+  color: var(--d-ink-2);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-count-flags,
+[data-ui="vnext"] .d-count-lineact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-count-refusal {
+  margin: var(--d-1) 0 0;
+  color: var(--d-crit);
+}
+[data-ui="vnext"] .d-count-reviewact {
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-count-recountlist {
+  margin: 0;
+  padding-inline-start: var(--d-4);
+  overflow-wrap: anywhere;
+}
 @media (max-width: 760px) {
   [data-ui="vnext"] .d-count-head .d-btn,
   [data-ui="vnext"] .d-count-rowlink,
   [data-ui="vnext"] .d-count-chosen .d-btn,
   [data-ui="vnext"] .d-count-body .d-btn,
-  [data-ui="vnext"] .d-count-result .d-check {
+  [data-ui="vnext"] .d-count-result .d-check,
+  [data-ui="vnext"] .d-count-lineact .d-check {
     min-block-size: var(--d-size-touch);
   }
   [data-ui="vnext"] .d-count-rowlink {

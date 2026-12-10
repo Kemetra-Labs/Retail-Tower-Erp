@@ -159,6 +159,11 @@ function useWriteHold(
   return { held, hold, release };
 }
 
+/** An opener that went away or was disabled meanwhile cannot take focus back. */
+function usable(el: HTMLElement | null): HTMLElement | null {
+  return el && !el.matches(":disabled") ? el : null;
+}
+
 /**
  * RT-1740/RT-1741 the product page's one open panel (`?panel=stores|edit|codes`). Opening pushes a
  * marked history entry, so Back (a phone's back gesture) closes it and closing goes back one entry;
@@ -204,7 +209,7 @@ export function usePanel(
     if (before && before !== panel) {
       const where = focusRef.current[before];
       const target = where
-        ? (document.getElementById(where.opener) ?? document.getElementById(where.fallback))
+        ? (usable(document.getElementById(where.opener)) ?? document.getElementById(where.fallback))
         : null;
       if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
       target?.focus({ preventScroll: true });

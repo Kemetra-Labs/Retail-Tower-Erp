@@ -5,7 +5,8 @@ import { type Page, expect, test } from "./fixtures";
 /**
  * RT-1753 (W1): Stock > Counts capture in the real built shell (owner preview), against a stateful
  * mocked Backend-Core: a store's sessions, open a session (picker, keyed POST), blind capture, the
- * cut and submit (each confirmed first, keyed) and cancel (a reason). No sideways scroll and 44px
+ * cut and submit (each confirmed first, keyed) and cancel (a reason). RT-1754 (W2): the variance
+ * review of a submitted count, approve (acknowledged, confirmed, keyed) and recount (a reason). No sideways scroll and 44px
  * targets at 390; axe in light and dark. When `COUNTS_SHOTS_DIR` is set it writes the review
  * screenshots too. Store-manager evidence is in tests/unit/vnext-counts.test.tsx (owner-only preview).
  */
@@ -13,6 +14,7 @@ const SHOTS = process.env.COUNTS_SHOTS_DIR;
 const INV = "/api/inventory/v1";
 const SESSION = "0190f000-0000-7000-8000-0000000008b1";
 const NEW_SESSION = "0190f000-0000-7000-8000-0000000008b2";
+const SUBMITTED = "0190f000-0000-7000-8000-0000000008b3";
 const P1 = "0190f000-0000-7000-8000-0000000009b1";
 const P2 = "0190f000-0000-7000-8000-0000000009b2";
 const LOC = "0190f000-0000-7000-8000-0000000007b1";
@@ -65,10 +67,55 @@ function session(id: string, over: Record<string, unknown> = {}): Session {
   };
 }
 
+const LINES = [
+  {
+    productId: P1,
+    lineVersion: "v1",
+    stockingUnit: "kg",
+    expectedQuantity: "10",
+    countedQuantity: "7",
+    varianceQuantity: "-3",
+    flags: ["divergence"],
+    acknowledgementRequired: true,
+    acknowledgement: null,
+    refusal: null,
+    observations: [
+      { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "7", stockingUnit: "kg" },
+    ],
+  },
+  {
+    productId: P2,
+    lineVersion: "v1",
+    stockingUnit: "kg",
+    expectedQuantity: "5",
+    countedQuantity: "5",
+    varianceQuantity: "0",
+    flags: [],
+    acknowledgementRequired: false,
+    acknowledgement: null,
+    refusal: null,
+    observations: [
+      { locationId: LOC, inventoryStatus: "sellable", countedQuantity: "5", stockingUnit: "kg" },
+    ],
+  },
+];
+
 /** Writes move the session as the server would, so the next read shows the new state. */
 async function mockCounts(page: Page): Promise<Call[]> {
   const calls: Call[] = [];
-  const rows = new Map<string, Session>([[SESSION, session(SESSION)]]);
+  const rows = new Map<string, Session>([
+    [SESSION, session(SESSION)],
+    [
+      SUBMITTED,
+      session(SUBMITTED, {
+        state: "submitted",
+        openedBy: "u9",
+        submittedBy: "u9",
+        submittedAt: "2026-12-09T10:00:00Z",
+        cut: { watermark: "wm-1", cutAt: "2026-12-09T09:00:00Z", takenBy: "u9" },
+      }),
+    ],
+  ]);
   page.on("request", (r) => {
     if (r.url().includes("/count-sessions") && r.method() !== "GET") {
       calls.push({
@@ -129,6 +176,7 @@ async function mockCounts(page: Page): Promise<Call[]> {
     const id = rows.has(tail) ? tail : (parts.pop() ?? "");
     const row = rows.get(id);
     if (!row) return r.fulfill(json({ error: { code: "not_found" } }, 404));
+    if (tail === "variance-lines") return r.fulfill(json({ items: LINES, nextCursor: null }));
     if (r.request().method() === "GET") return r.fulfill(json(row));
     if (tail === "observations") {
       const body = JSON.parse(r.request().postData() ?? "{}");
@@ -140,6 +188,16 @@ async function mockCounts(page: Page): Promise<Call[]> {
         cut: { watermark: "wm-1", cutAt: "2026-12-09T09:00:00Z", takenBy: ME },
       },
       submit: { state: "submitted", submittedBy: ME, submittedAt: "2026-12-09T10:00:00Z" },
+      approve: {
+        state: "approved",
+        approval: {
+          approvedBy: ME,
+          approvedAt: "2026-12-09T11:00:00Z",
+          policy: "strict_separation",
+          selfApproved: false,
+        },
+      },
+      recount: { state: "cut_taken" },
       cancel: {
         state: "cancelled",
         cancellation: {
@@ -158,6 +216,7 @@ async function mockCounts(page: Page): Promise<Call[]> {
 
 const STORE_PATH = `/next/stock/counts/${STORE}`;
 const SESSION_PATH = `${STORE_PATH}/${SESSION}`;
+const REVIEW_PATH = `${STORE_PATH}/${SUBMITTED}`;
 
 test.describe("VNext Stock: count capture (owner)", () => {
   test("open a session from the picker with one keyed POST, then land on it", async ({ page }) => {
@@ -200,9 +259,8 @@ test.describe("VNext Stock: count capture (owner)", () => {
     await expect(page.locator(".d-count-step .d-btn--primary")).toBeVisible();
     await page.locator(".d-count-step .d-btn--primary").click();
     await page.getByRole("alertdialog").locator(".d-btn--primary").click();
-    await expect(
-      page.locator(`a[href="/inventory/stores/${STORE}/counts/${SESSION}"]`),
-    ).toBeVisible();
+    // Submitted: the variance review takes over on this page (RT-1754).
+    await expect(page.locator("#d-count-variance-h")).toBeVisible();
     expect(calls.map((c) => c.url.split("/").pop())).toEqual(["observations", "cut", "submit"]);
     expect(new Set(calls.map((c) => c.key)).size).toBe(3);
   });
@@ -224,6 +282,45 @@ test.describe("VNext Stock: count capture (owner)", () => {
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ reason: "wrong shelf" });
   });
 
+  test("review: acknowledge the flagged line, then approve once, confirmed and keyed", async ({
+    page,
+  }) => {
+    const calls = await mockCounts(page);
+    await page.goto(REVIEW_PATH);
+    await expect(page.getByTestId("count-line")).toHaveCount(2);
+    const approve = page.locator(".d-count-reviewact .d-btn--primary");
+    await expect(approve).toBeDisabled();
+    await page.getByTestId("count-line").first().locator(".d-count-lineact input").first().check();
+    await expect(approve).toBeEnabled();
+    await approve.click();
+    await page.getByRole("alertdialog").locator(".d-btn--primary").click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.locator(".d-count-reviewact")).toHaveCount(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url.endsWith("/approve")).toBe(true);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+      acknowledgements: [{ productId: P1, lineVersion: "v1" }],
+    });
+    expect(calls[0]?.key?.length ?? 0).toBeGreaterThanOrEqual(16);
+  });
+
+  test("review: recount the chosen product with a reason, in its own sheet", async ({ page }) => {
+    const calls = await mockCounts(page);
+    await page.goto(REVIEW_PATH);
+    await page.getByTestId("count-line").nth(1).locator(".d-count-lineact input").last().check();
+    await page.locator("#d-count-recount").click();
+    await expect(page).toHaveURL(/panel=count-recount/);
+    await page.getByRole("dialog").locator("textarea").fill("shelf was blocked");
+    await page.locator(".d-prod-drawer__f .d-btn--primary").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url.endsWith("/recount")).toBe(true);
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+      productIds: [P2],
+      reason: "shelf was blocked",
+    });
+  });
+
   test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
     await mockCounts(page);
     for (const [w, h] of [
@@ -237,6 +334,7 @@ test.describe("VNext Stock: count capture (owner)", () => {
         `${STORE_PATH}?panel=count-new`,
         SESSION_PATH,
         `${SESSION_PATH}?panel=count-cancel`,
+        REVIEW_PATH,
       ]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
@@ -252,6 +350,8 @@ test.describe("VNext Stock: count capture (owner)", () => {
               ),
             ]
               .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+              // A checkbox's tap target is its whole .d-check label, not the 24px box.
+              .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
               .map((el) => ({ t: el.textContent?.trim(), h: el.getBoundingClientRect().height }))
               .filter((x) => x.h > 0 && x.h < 44),
           );
@@ -273,6 +373,7 @@ test.describe("VNext Stock: count capture (owner)", () => {
         `${STORE_PATH}?panel=count-new`,
         SESSION_PATH,
         `${SESSION_PATH}?panel=count-cancel`,
+        REVIEW_PATH,
       ]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
@@ -301,6 +402,7 @@ test("review screenshots: counts at 1440, 1024 and 390", async ({ page, appLocal
         ["open", `${STORE_PATH}?panel=count-new`],
         ["session", SESSION_PATH],
         ["cancel", `${SESSION_PATH}?panel=count-cancel`],
+        ["review", REVIEW_PATH],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");

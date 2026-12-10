@@ -3,7 +3,13 @@ import { type Locale, useT } from "@/i18n";
 import type { CountSession } from "@/lib/count-session-queries";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { KeyedAttempt } from "@/lib/write-outcome";
-import { canCancel, canCapture, hasReview } from "@/stock-core/countLogic";
+import {
+  canCancel,
+  canCapture,
+  hasReview,
+  isErpState,
+  isSelfApproved,
+} from "@/stock-core/countLogic";
 import { useStockLocations } from "@/stock-core/inventoryRead";
 import { useCountSession, useProductNames } from "@/stock-core/useCounts";
 import { useMemo, useRef, useState } from "react";
@@ -14,28 +20,61 @@ import { usePanelDraft } from "../panel/draft";
 import { usePanel } from "../panel/usePanel";
 import { dateTimeLabel, fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
+import { Note } from "../ui";
 import { CountCapture } from "./CountCapture";
 import { CancelCountSheet, CountCommands } from "./CountCommands";
+import { CountReview } from "./CountReview";
+import { RecountSheet } from "./RecountSheet";
 import type { StockCopy } from "./copy";
 import { CountReadError, NameOrRef, StatePill } from "./countParts";
 import type { CountsCopy } from "./countsCopy";
-import { CANCEL_PANEL, classicSessionPath, countsPath } from "./countsLogic";
+import { CANCEL_PANEL, RECOUNT_PANEL, classicSessionPath, countsPath } from "./countsLogic";
 import { Loading } from "./parts";
 
 /**
  * RT-1753 (W1) one count session in VNext (`/next/stock/counts/:storeId/:sessionId`): its facts,
  * blind capture (open, cut taken), and the cut, submit and cancel commands. What shows follows the
  * server's `state`; after any recorded write every count read is read again, so the page shows the
- * server's state, never a guess. Review, approval, recount and late findings (W2) stay on the
- * current console, linked from here.
+ * server's state, never a guess. RT-1754 (W2) adds the variance review: per-line acknowledgement,
+ * recount and approve. Late findings and the ERP posting status stay on the current console, linked.
  */
 
 /** The product names looked up for one session: bounded, the rest show their id (as classic). */
 const NAME_LOOKUP_LIMIT = 100;
+const EMPTY: ReadonlySet<string> = new Set();
 
 interface Target {
   storeId: string;
   sessionId: string;
+}
+
+/** Who approved, when, and under which policy (classic CountStatusPanel parity). */
+function ApprovalFact({
+  session,
+  people,
+  locale,
+}: Readonly<{
+  session: CountSession;
+  people: ReadonlyMap<string, string>;
+  locale: Locale;
+}>): React.JSX.Element | null {
+  const t = useT();
+  const { approval } = session;
+  if (!approval) return null;
+  return (
+    <div>
+      <dt>{t("counts.fact.approved")}</dt>
+      <dd>
+        <NameOrRef id={approval.approvedBy} name={people.get(approval.approvedBy.toLowerCase())} />{" "}
+        · <span className="d-num">{dateTimeLabel(approval.approvedAt, locale)}</span> ·{" "}
+        {t(
+          approval.policy === "small_merchant_exception"
+            ? "counts.policy.exception"
+            : "counts.policy.strict",
+        )}
+      </dd>
+    </div>
+  );
 }
 
 function Facts({
@@ -49,6 +88,7 @@ function Facts({
     session.submittedBy,
     session.cut?.takenBy,
     session.cancellation?.cancelledBy,
+    session.approval?.approvedBy,
   ]);
   const { cut, cancellation } = session;
   return (
@@ -57,6 +97,13 @@ function Facts({
       title={t("counts.status.title")}
       aside={<StatePill state={session.state} />}
     >
+      {isSelfApproved(session) ? (
+        <div className="d-count-body" data-testid="count-self-approved">
+          <Note kind="warn" title={t("counts.selfApproved.title")}>
+            {t("counts.selfApproved.message")}
+          </Note>
+        </div>
+      ) : null}
       <dl className="d-stock-meta d-count-facts">
         <div>
           <dt>{t("counts.fact.opened")}</dt>
@@ -83,6 +130,7 @@ function Facts({
             </dd>
           </div>
         ) : null}
+        <ApprovalFact session={session} people={people} locale={locale} />
         {cancellation ? (
           <div>
             <dt>{t("counts.fact.cancelled")}</dt>
@@ -117,8 +165,9 @@ function Facts({
   );
 }
 
+/** Late findings and the ERP posting status stay on the current console (after W2). */
 function ReviewLink({ c, session }: Readonly<{ c: CountsCopy; session: CountSession }>) {
-  if (!hasReview(session.state) && session.lateEventFindingCount === 0) return null;
+  if (!isErpState(session.state) && session.lateEventFindingCount === 0) return null;
   return (
     <Panel id="d-count-review-h" title={c.reviewTitle}>
       <div className="d-count-body">
@@ -135,26 +184,50 @@ function ReviewLink({ c, session }: Readonly<{ c: CountsCopy; session: CountSess
 }
 
 function SessionBody({
+  s,
   c,
   session,
   storeName,
   locale,
-}: Readonly<{ c: CountsCopy; session: CountSession; storeName: string; locale: Locale }>) {
+}: Readonly<{
+  s: StockCopy;
+  c: CountsCopy;
+  session: CountSession;
+  storeName: string;
+  locale: Locale;
+}>) {
   const scope = useOverviewSession();
   const locations = useStockLocations({ scope, storeId: session.storeId });
   const names = useProductNames(scope, session.scope.productIds.slice(0, NAME_LOOKUP_LIMIT));
   const [capturing, setCapturing] = useState(false);
+  const [picked, setPicked] = useState<{ state: string; ids: ReadonlySet<string> }>(() => ({
+    state: session.state,
+    ids: new Set(),
+  }));
+  // The recount ticks belong to one review: any state change (e.g. a recount done elsewhere, then a
+  // new submit) drops them, so they never come back with the next review.
+  if (picked.state !== session.state) setPicked({ state: session.state, ids: EMPTY });
+  const recount = picked.state === session.state ? picked.ids : EMPTY;
+  const setRecount = (ids: ReadonlySet<string>) => setPicked({ state: session.state, ids });
   const cancellable = canCancel(session.state);
-  const shows = (v: string) => v === CANCEL_PANEL && cancellable;
+  const recountable = session.state === "submitted" && recount.size > 0;
+  const shows = (v: string) =>
+    (v === CANCEL_PANEL && cancellable) || (v === RECOUNT_PANEL && recountable);
   const focus = useMemo(
-    () => ({ [CANCEL_PANEL]: { opener: "d-count-cancel", fallback: "d-count-status-h" } }),
+    () => ({
+      [CANCEL_PANEL]: { opener: "d-count-cancel", fallback: "d-count-status-h" },
+      [RECOUNT_PANEL]: { opener: "d-count-recount", fallback: "d-count-variance-h" },
+    }),
     [],
   );
   const panel = usePanel(focus, shows);
   const draft = usePanelDraft(panel, shows);
   const toast = useToast();
   const cancelAttempt = useRef(new KeyedAttempt());
-  const active = (locations.data?.items ?? []).filter((l) => l.isActive);
+  const recountAttempt = useRef(new KeyedAttempt());
+  const all = locations.data?.items ?? [];
+  const active = all.filter((l) => l.isActive);
+  const locationNames = new Map(all.map((l) => [l.id, l.name || l.code]));
   return (
     <>
       <Facts c={c} session={session} locale={locale} />
@@ -167,6 +240,20 @@ function SessionBody({
           locations={active}
           locationsFailed={Boolean(locations.error)}
           onBusyChange={setCapturing}
+        />
+      ) : null}
+      {hasReview(session.state) ? (
+        <CountReview
+          s={s}
+          c={c}
+          session={session}
+          storeName={storeName}
+          names={names}
+          locationNames={locationNames}
+          recount={recount}
+          onRecountChange={setRecount}
+          onRecount={() => panel.open(RECOUNT_PANEL)}
+          onSaved={toast.note}
         />
       ) : null}
       <CountCommands
@@ -189,6 +276,23 @@ function SessionBody({
           onClose={panel.close}
           onCancelled={() => {
             toast.note(c.cancelled);
+            panel.close();
+          }}
+        />
+      ) : null}
+      {panel.panel === RECOUNT_PANEL && recountable ? (
+        <RecountSheet
+          attempt={recountAttempt.current}
+          c={c}
+          session={session}
+          storeName={storeName}
+          productIds={[...recount]}
+          names={names}
+          draft={draft}
+          onClose={panel.close}
+          onSent={() => {
+            setRecount(new Set());
+            toast.note(c.recountSent);
             panel.close();
           }}
         />
@@ -242,6 +346,7 @@ export function CountSessionView({
           </section>
         ) : null}
         <SessionBody
+          s={s}
           key={`${scope.tenantId}:${target.storeId}:${target.sessionId}`}
           c={c}
           session={session.data}
