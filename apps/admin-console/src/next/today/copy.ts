@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { arForm, arMinutes } from "../arabicCount";
 import type { SourceId, Tier, Unit } from "./queue";
 
 /**
@@ -118,22 +119,6 @@ export interface TodayCopy {
   needsStoreRead: string;
 }
 
-/**
- * Arabic number agreement: 1 and 2 take the noun alone (singular, dual), 3 to 10 take the plural,
- * 11 and up take the singular again. Index 0..3 = one, two, few (3-10), many (11+).
- */
-function arForm(n: number): 0 | 1 | 2 | 3 {
-  if (n === 1) return 0;
-  if (n === 2) return 1;
-  return n >= 3 && n <= 10 ? 2 : 3;
-}
-
-/** "after منذ" (genitive): دقيقة واحدة, دقيقتين, 3 دقائق, 11 دقيقة. */
-function arMinutes(m: number): string {
-  const f = arForm(m);
-  return f === 0 ? "دقيقة واحدة" : f === 1 ? "دقيقتين" : f === 2 ? `${m} دقائق` : `${m} دقيقة`;
-}
-
 const enMinutes = (m: number): string => `${m} ${m === 1 ? "minute" : "minutes"}`;
 
 const ar: TodayCopy = {
@@ -141,7 +126,7 @@ const ar: TodayCopy = {
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (t) => `آخر تحديث ${t}`,
-  staleBanner: (m) => `لا تتحدّث هذه الصفحة تلقائياً. آخر قراءة منذ ${arMinutes(m)}.`,
+  staleBanner: (m) => `لا تُحدَّث هذه الصفحة تلقائيًا. آخر قراءة منذ ${arMinutes(m)}.`,
   staleAsOf: (t) => `آخر تحديث ${t}`,
   rateLimited: "عدد الطلبات كبير. حاول التحديث بعد قليل. الأرقام المعروضة من آخر قراءة.",
   caveat:
@@ -188,7 +173,7 @@ const ar: TodayCopy = {
     return words[u][arForm(n ?? 0)];
   },
   couldNot: "تعذّر التحقق من هذا",
-  requestId: "رقم الطلب",
+  requestId: "الرقم المرجعي",
   retry: "حاول مرة أخرى",
   loadingRows: "جارٍ التحميل…",
   allClear: "لا شيء ينتظرك",
