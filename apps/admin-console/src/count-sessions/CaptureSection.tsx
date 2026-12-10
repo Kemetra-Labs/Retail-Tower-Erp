@@ -19,8 +19,6 @@ import { Machine, Quantity } from "@/inventory/parts";
 import { type CountSession, recordCountObservations } from "@/lib/count-session-queries";
 import type { StockLocation } from "@/lib/inventory-queries";
 import { KeyedAttempt } from "@/lib/write-outcome";
-import { useRef, useState } from "react";
-import { OutcomeBanner, ProductLabel } from "./CountParts";
 import {
   COUNT_STATUSES,
   type CountOutcome,
@@ -30,8 +28,10 @@ import {
   mergeObservations,
   settlesAttempt,
   validateObservation,
-} from "./countLogic";
-import { useCountCommand } from "./useCounts";
+} from "@/stock-core/countLogic";
+import { useCountCommand } from "@/stock-core/useCounts";
+import { useRef, useState } from "react";
+import { OutcomeBanner, ProductLabel } from "./CountParts";
 
 type Recorded = Readonly<{
   productId: string;

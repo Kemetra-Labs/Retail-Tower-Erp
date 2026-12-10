@@ -15,11 +15,11 @@ import { useInventoryScope } from "@/inventory/useInventory";
 import { type CatalogProduct, consoleListCatalogProducts } from "@/lib/catalog-queries";
 import { createCountSession } from "@/lib/count-session-queries";
 import { KeyedAttempt } from "@/lib/write-outcome";
+import { type CountOutcome, settlesAttempt } from "@/stock-core/countLogic";
+import { useCountCommand } from "@/stock-core/useCounts";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { OutcomeBanner } from "./CountParts";
-import { type CountOutcome, settlesAttempt } from "./countLogic";
-import { useCountCommand } from "./useCounts";
 
 const SEARCH_LIMIT = 25;
 const NOTE_MAX = 500;

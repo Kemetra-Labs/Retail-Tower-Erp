@@ -10,6 +10,7 @@ import { useCatalogBrands } from "@/catalog-core/useBrands";
 import { useCatalogCategories } from "@/catalog-core/useCatalog";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProductDetail } from "@/lib/catalog-queries";
+import { RefSelect } from "../panel/formParts";
 import { Field, Switch, TextInput } from "../ui";
 import type { ProductsCopy } from "./copy";
 
@@ -34,48 +35,6 @@ const MARK: Record<"refused" | "retired", MessageKey> = {
   refused: "catalog.form.categoryUnavailableOption",
   retired: "catalog.form.categoryRetired",
 };
-
-/** A select over a list the edit sheet reads (categories, brands), as `[value, text]` pairs. */
-export function RefSelect({
-  label,
-  hint,
-  error,
-  value,
-  options,
-  disabled,
-  onChange,
-}: Readonly<{
-  label: string;
-  hint?: string;
-  error?: string;
-  value: string;
-  options: ReadonlyArray<readonly [string, string]>;
-  disabled: boolean;
-  onChange: (id: string) => void;
-}>) {
-  return (
-    <Field label={label} error={error} hint={hint}>
-      {(ids) => (
-        <span className="d-input">
-          <select
-            id={ids.id}
-            aria-describedby={ids.describedBy}
-            aria-invalid={ids.invalid || undefined}
-            value={value}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
-          >
-            {options.map(([v, text]) => (
-              <option key={v} value={v}>
-                {text}
-              </option>
-            ))}
-          </select>
-        </span>
-      )}
-    </Field>
-  );
-}
 
 interface SelectProps {
   tenantId: string;

@@ -19,34 +19,18 @@ import {
   submitCountSession,
   takeCountCut,
 } from "@/lib/count-session-queries";
-import { KeyedAttempt } from "@/lib/write-outcome";
-import { useRef, useState } from "react";
+import { REASON_MAX, canCancel } from "@/stock-core/countLogic";
+import { useKeyedCountCommand } from "@/stock-core/useCounts";
+import { useState } from "react";
 import { OutcomeBanner } from "./CountParts";
-import { type CountOutcome, REASON_MAX, canCancel, settlesAttempt } from "./countLogic";
-import { useCountCommand } from "./useCounts";
-
-type Send = (key: string) => Promise<{ status: number; error?: unknown; retryAfter?: number }>;
-
-function useKeyedRun() {
-  const command = useCountCommand();
-  const attempt = useRef(new KeyedAttempt());
-  const [outcome, setOutcome] = useState<CountOutcome | null>(null);
-  const go = async (fingerprint: string, send: Send): Promise<CountOutcome> => {
-    const result = await command.run(() => send(attempt.current.keyFor(fingerprint)));
-    setOutcome(result);
-    if (settlesAttempt(result)) attempt.current.settle();
-    return result;
-  };
-  return { go, outcome, isPending: command.isPending };
-}
 
 function CutAndSubmit({
   session,
   captureBusy,
 }: Readonly<{ session: CountSession; captureBusy: boolean }>) {
   const t = useT();
-  const cut = useKeyedRun();
-  const submit = useKeyedRun();
+  const cut = useKeyedCountCommand();
+  const submit = useKeyedCountCommand();
   const storeId = session.storeId;
   return (
     <>
@@ -90,7 +74,7 @@ function CutAndSubmit({
 
 function CancelCount({ session }: Readonly<{ session: CountSession }>) {
   const t = useT();
-  const run = useKeyedRun();
+  const run = useKeyedCountCommand();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);

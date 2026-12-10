@@ -9,8 +9,8 @@ import { DetailPanel } from "@/components/DetailPanel";
 import { DateTime, useT } from "@/i18n";
 import { Machine } from "@/inventory/parts";
 import type { CountSession } from "@/lib/count-session-queries";
+import { isErpState, isSelfApproved } from "@/stock-core/countLogic";
 import { StateBadge, usePersonLabel } from "./CountParts";
-import { isErpState, isSelfApproved } from "./countLogic";
 
 const ERP_KEYS = {
   posting: "counts.erp.posting",

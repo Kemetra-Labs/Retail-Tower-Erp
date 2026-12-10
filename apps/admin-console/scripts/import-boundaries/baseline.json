@@ -23,7 +23,7 @@
     "catalog-core": ["inventory", "stores"],
     "catalog-import": ["catalog-core", "shell"],
     "components": ["auth", "shell"],
-    "count-sessions": ["auth", "inventory", "people", "shell", "stock-core"],
+    "count-sessions": ["auth", "inventory", "shell", "stock-core"],
     "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
     "erp-mappings": ["auth", "catalog", "erp-status", "shell", "stores"],
     "erp-status": ["auth", "shell", "stores"],

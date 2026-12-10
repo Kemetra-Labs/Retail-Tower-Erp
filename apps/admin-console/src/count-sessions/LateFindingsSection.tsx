@@ -14,8 +14,8 @@ import { DateTime, useT } from "@/i18n";
 import { LoadMore, Machine, Quantity, ReadError, StaleError } from "@/inventory/parts";
 import type { PagedState } from "@/inventory/useInventory";
 import type { CountLateEventFinding } from "@/lib/count-session-queries";
+import { assessmentKey } from "@/stock-core/countLogic";
 import { ProductLabel, StateBadge } from "./CountParts";
-import { assessmentKey } from "./countLogic";
 
 function FindingsTable({
   rows,

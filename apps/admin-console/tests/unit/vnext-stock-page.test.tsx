@@ -367,8 +367,9 @@ describe("Counts (D4 revised)", () => {
     expect(
       screen.getByRole("link", { name: /Open Count Sessions setup/ }).getAttribute("href"),
     ).toBe("/inventory/stores/11111111-1111-4111-8111-111111111111/counts#counts-activation");
+    // RT-1753: a store's count sessions open in VNext.
     expect(screen.getByRole("link", { name: /Nasr City/ }).getAttribute("href")).toBe(
-      "/inventory/stores/11111111-1111-4111-8111-111111111111/counts",
+      "/next/stock/counts/11111111-1111-4111-8111-111111111111",
     );
   });
   test("a warehouse blocker links to the mappings through the one ERP nav entry", async () => {

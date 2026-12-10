@@ -9,6 +9,7 @@ import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
 import { Pill } from "../ui";
 import type { StockCopy } from "./copy";
+import { countsPath } from "./countsLogic";
 import {
   type CountsAudience,
   type CountsSetting,
@@ -194,7 +195,7 @@ function ByStore({
       <ul className="d-stock-stores">
         {rows.map((s) => (
           <li key={s.id}>
-            <Link className="d-btn d-btn--text d-btn--sm" to={`/inventory/stores/${s.id}/counts`}>
+            <Link className="d-btn d-btn--text d-btn--sm" to={countsPath(s.id)}>
               <bdi>{s.name ?? s.id}</bdi>
               <span className="d-sr"> — {c.openCounts}</span>
               <Ic name="arrow" size="sm" flip />

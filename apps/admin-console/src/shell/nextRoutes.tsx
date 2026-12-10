@@ -28,6 +28,8 @@ function previewRoutes() {
         <Route path=":workspace/:view" element={<WorkspacePage />} />
         {/* RT-1733: one item of a view (Stock: a store's differences) */}
         <Route path=":workspace/:view/:item" element={<WorkspacePage />} />
+        {/* RT-1753: a part of that item (Stock: one count session of a store) */}
+        <Route path=":workspace/:view/:item/:sub" element={<WorkspacePage />} />
       </Route>
     </Route>
   );

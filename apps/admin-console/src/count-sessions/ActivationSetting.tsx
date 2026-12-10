@@ -17,10 +17,10 @@ import {
   getCountSessionsSetting,
   setCountSessionsSetting,
 } from "@/lib/count-session-queries";
+import type { CountOutcome } from "@/stock-core/countLogic";
+import { useCountCommand } from "@/stock-core/useCounts";
 import { useState } from "react";
 import { OutcomeBanner, UnmetList, usePersonLabel } from "./CountParts";
-import type { CountOutcome } from "./countLogic";
-import { useCountCommand } from "./useCounts";
 
 /** Who may change the switch; the server enforces it (any other role is a 403). */
 function canChangeActivation(role: string | null): boolean {

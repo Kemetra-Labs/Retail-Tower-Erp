@@ -23,7 +23,7 @@ import type {
   InventoryStatus,
 } from "@/lib/count-session-queries";
 import { errorCodeOf, errorRequestIdOf } from "@/lib/write-outcome";
-import { unmetOf } from "@/stock-core/activationDetails";
+import { unmetOf } from "./activationDetails";
 
 function keyOf(map: Record<string, MessageKey>, code: string, fallback: MessageKey): MessageKey {
   return Object.hasOwn(map, code) ? map[code] : fallback;
@@ -61,6 +61,19 @@ const ERP_STATES: readonly CountSessionState[] = ["posting", "confirmed", "needs
 export function isErpState(state: string): boolean {
   return (ERP_STATES as readonly string[]).includes(state);
 }
+
+/** A session list's status filter, in the order a session moves through them. */
+export const FILTER_STATES: readonly CountSessionState[] = [
+  "open",
+  "cut_taken",
+  "submitted",
+  "approved",
+  "posting",
+  "confirmed",
+  "needs_attention",
+  "closed",
+  "cancelled",
+];
 
 /** Blind capture is only possible in these two states. */
 export function canCapture(state: string): boolean {
@@ -355,10 +368,12 @@ export function isStaleLine(outcome: CountOutcome): boolean {
 
 /**
  * The attempt reached a terminal answer, so the next one is a new action with a new
- * key. A lost answer, a 429 and a 5xx keep the key so the retry replays the same write.
+ * key. A lost answer, a 425 (the first request is still being processed), a 429 and a 5xx keep
+ * the key so the retry replays the same write.
  */
 export function settlesAttempt(outcome: CountOutcome): boolean {
   if (outcome.kind === "ok") return true;
   if (outcome.kind === "failed") return false;
-  return outcome.status >= 400 && outcome.status < 500 && outcome.status !== 429;
+  const { status } = outcome;
+  return status >= 400 && status < 500 && status !== 425 && status !== 429;
 }

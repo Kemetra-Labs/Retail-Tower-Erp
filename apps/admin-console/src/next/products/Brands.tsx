@@ -3,9 +3,9 @@ import { type BrandListState, useCatalogBrands } from "@/catalog-core/useBrands"
 import type { CatalogScope } from "@/catalog-core/useCatalog";
 import { useLocale, useT } from "@/i18n";
 import type { CatalogBrand } from "@/lib/brand-queries";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { SavedToast, type ToastNote } from "../panel/Toast";
+import { SavedToast, useToast } from "../panel/Toast";
 import { usePanelDraft } from "../panel/draft";
 import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
@@ -206,13 +206,6 @@ function useBrandFocus(brands: readonly CatalogBrand[]): PanelFocus {
     }
     return map;
   }, [brands]);
-}
-
-function useToast(): { toast: ToastNote | null; note: (text: string) => void; clear: () => void } {
-  const [toast, setToast] = useState<ToastNote | null>(null);
-  const clear = useCallback(() => setToast(null), []);
-  const note = (text: string) => setToast((x) => ({ text, seq: (x?.seq ?? 0) + 1 }));
-  return { toast, note, clear };
 }
 
 function Sheets({

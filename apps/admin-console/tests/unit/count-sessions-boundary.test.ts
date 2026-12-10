@@ -10,7 +10,23 @@ import { readSource, sourcesUnder } from "./source-scan";
  * tenant, store or actor in a request body. Static scan, comments stripped.
  */
 const wrapperSrc = readSource("src/lib/count-session-queries.ts");
-const feature = sourcesUnder("src/count-sessions");
+// RT-1753: the moved logic and hooks and the VNext count pages are held to the same rules.
+const VNEXT_COUNTS = [
+  "src/stock-core/countLogic.ts",
+  "src/stock-core/useCounts.ts",
+  "src/next/stock/CountCapture.tsx",
+  "src/next/stock/CountCommands.tsx",
+  "src/next/stock/CountRoutes.tsx",
+  "src/next/stock/CountSessionView.tsx",
+  "src/next/stock/CountStore.tsx",
+  "src/next/stock/OpenCountSheet.tsx",
+  "src/next/stock/countParts.tsx",
+  "src/next/stock/countsLogic.ts",
+];
+const feature = [
+  ...sourcesUnder("src/count-sessions"),
+  ...VNEXT_COUNTS.map((file) => ({ file, src: readSource(file) })),
+];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
 
 describe("count sessions boundary (RT-1425)", () => {
@@ -71,7 +87,7 @@ describe("count sessions boundary (RT-1425)", () => {
   });
 
   test("no request body carries tenant, store or actor", () => {
-    const logic = readSource("src/count-sessions/countLogic.ts");
+    const logic = readSource("src/stock-core/countLogic.ts");
     expect(logic).not.toMatch(/tenantId|storeId|actorId|createdBy|openedBy:/);
   });
 

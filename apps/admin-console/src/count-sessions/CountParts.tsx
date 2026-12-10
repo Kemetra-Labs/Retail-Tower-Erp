@@ -10,11 +10,10 @@ import { canReadInventory } from "@/inventory/inventoryLogic";
 import { Machine, ReadError } from "@/inventory/parts";
 import { type InventoryScope, useInventoryScope, useStoreName } from "@/inventory/useInventory";
 import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries";
-import { usePeopleNames } from "@/people/usePeopleNames";
+import { usePeopleNames } from "@/lib/usePeopleNames";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useSignOut } from "@/shell/useSignOut";
 import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
-import { Link } from "react-router";
 import {
   type CountOutcome,
   boundaryKey,
@@ -22,7 +21,8 @@ import {
   countStateTone,
   deviceReasonKey,
   warehouseReasonKey,
-} from "./countLogic";
+} from "@/stock-core/countLogic";
+import { Link } from "react-router";
 
 /** A rejected or unanswered write, in place: What -> Safety -> Action -> Evidence. */
 export function OutcomeBanner({
