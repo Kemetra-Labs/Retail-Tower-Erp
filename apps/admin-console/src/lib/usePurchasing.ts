@@ -103,10 +103,10 @@ export interface WriteState<D> {
 }
 
 /**
- * RT-1759 attempts held per query client by tenant and slot (`<tenant>:receipt:<store>`), outside the component: a store
- * or section switch remounts the screen, and an unclear write must still resend its own key, never
- * a new one. The server scopes keys by user and tenant, so a key left after sign-out is never
- * replayed for someone else.
+ * RT-1759 attempts held per query client by tenant and slot (`<tenant>:receipt:<store>`),
+ * outside the component: a store or section switch remounts the screen, and an unclear write must
+ * still resend its own key, never a new one. The server scopes keys by user and tenant, so a key
+ * left after sign-out is never replayed for someone else.
  */
 const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
 

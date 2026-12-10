@@ -30,10 +30,25 @@ const CONFLICT: MessageKey = "purchasing.errors.version_conflict";
 
 interface Values extends SupplierDraft {
   active: boolean;
+  /** Editing: the version these values were typed against (kept in the draft across Back). */
+  version?: number;
 }
 
 function valuesOf(s: Supplier | undefined): Values {
-  return { ...supplierDraftOf(s), active: s?.active ?? true };
+  return { ...supplierDraftOf(s), active: s?.active ?? true, version: s?.version };
+}
+
+/**
+ * After a conflict, the values to keep editing: each field the person changed stays as typed, every
+ * other field takes the supplier's current value, and the version becomes the current one. So the
+ * next Save never puts back what someone else changed in a field this person did not touch.
+ */
+function rebase(values: Values, initial: Values, current: Values): Values {
+  const next = { ...current };
+  for (const k of Object.keys(values) as (keyof Values)[]) {
+    if (k !== "version" && values[k] !== initial[k]) Object.assign(next, { [k]: values[k] });
+  }
+  return next;
 }
 
 const sameValues = (a: Values, b: Values) =>
@@ -100,24 +115,29 @@ function SupplierForm({
   onDone,
   supplier,
   rereading,
-}: Readonly<SheetProps & { supplier?: Supplier; rereading?: boolean }>): React.JSX.Element {
+  rereadFailed,
+}: Readonly<
+  SheetProps & { supplier?: Supplier; rereading?: boolean; rereadFailed?: boolean }
+>): React.JSX.Element {
   const t = useT();
   const c = useCountsCopy();
   const formId = useId();
   const form = useDraftForm<Values>(draft, panel);
   const focusInvalid = useFocusFirstInvalid(formId);
-  const [initial] = useState(() => valuesOf(supplier));
+  const [initial, setInitial] = useState(() => valuesOf(supplier));
   const [values, setValues] = useState<Values>(() => form.restored ?? initial);
   const [errors, setErrors] = useState<Partial<Record<SupplierField, MessageKey>>>({});
-  const [expected, setExpected] = useState(supplier?.version);
   const running = useRef(false);
   const dirty = !sameValues(values, initial);
   form.sync(values, dirty);
   const conflict = write.banner?.messageKey === CONFLICT;
+  const expected = values.version;
   // The version moves only after a conflict, once the supplier was read again: a background re-read
   // never moves it (that would overwrite someone else's change unseen).
   if (conflict && !rereading && supplier && supplier.version !== expected) {
-    setExpected(supplier.version);
+    const current = valuesOf(supplier);
+    setValues(rebase(values, initial, current));
+    setInitial(current);
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
@@ -170,7 +190,11 @@ function SupplierForm({
       {conflict ? (
         <>
           <Note kind="warn">{t("purchasing.v.supplierChanged")}</Note>
-          {supplier && !rereading ? <CurrentLine supplier={supplier} /> : null}
+          {rereadFailed ? (
+            <Note kind="warn">{t("purchasing.v.supplierReadFailed")}</Note>
+          ) : supplier && !rereading ? (
+            <CurrentLine supplier={supplier} />
+          ) : null}
         </>
       ) : (
         <WriteBanner write={write} />
@@ -232,10 +256,16 @@ export function EditSupplierSheet(
   }, [conflict, queryClient, p.tenantId, p.supplierId]);
   const answeredAt = Math.max(read.dataUpdatedAt, read.errorUpdatedAt);
   const rereading = fetching || (conflict && (conflictAt === 0 || answeredAt < conflictAt));
+  // The re-read after a conflict failed: nothing current to show (a Save is told the conflict again).
+  const rereadFailed = conflict && !rereading && read.errorUpdatedAt >= conflictAt && read.isError;
   // Once the supplier has been shown the form stays (a conflict is said inside it).
   const [opened, setOpened] = useState(read.data !== undefined);
   if (!opened && read.data !== undefined) setOpened(true);
-  if (opened) return <SupplierForm {...p} supplier={read.data} rereading={rereading} />;
+  if (opened) {
+    return (
+      <SupplierForm {...p} supplier={read.data} rereading={rereading} rereadFailed={rereadFailed} />
+    );
+  }
   const failure = read.error instanceof ReadFailure ? read.error.detail.kind : "generic";
   return (
     <Sheet

@@ -624,8 +624,21 @@ describe("Suppliers (W6b)", () => {
     expect(await screen.findByText("Supplier saved.")).toBeTruthy();
     const [[, firstBody, firstKey], [, secondBody, secondKey]] = api.updateSupplier.mock.calls;
     expect(firstBody).toMatchObject({ version: 3, phone: "0122" });
-    expect(secondBody).toMatchObject({ version: 5, phone: "0122" });
+    // The field this person did not touch takes the newer value: their Save never undoes it.
+    expect(secondBody).toMatchObject({ version: 5, phone: "0122", name: "Nile Foods Co" });
     expect(secondKey).not.toBe(firstKey);
+  });
+
+  test("a store manager's linked add or edit opens nothing and sends nothing", async () => {
+    api.getSupplier.mockResolvedValue(ok(nile()));
+    for (const panel of ["supplier-new", `supplier-edit:${SUPPLIER}`]) {
+      mount(`${SUPPLIERS}?panel=${panel}`);
+      expect(await screen.findByText("Nile Foods")).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      cleanup();
+    }
+    expect(api.createSupplier).not.toHaveBeenCalled();
+    expect(api.updateSupplier).not.toHaveBeenCalled();
   });
 
   test("a supplier that cannot be read is not available, and offers no form", async () => {

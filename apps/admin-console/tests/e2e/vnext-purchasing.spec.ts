@@ -237,20 +237,26 @@ test.describe("VNext Stock: purchasing (owner)", () => {
     });
   });
 
-  test("suppliers: add one with a key, then edit one with the version read", async ({ page }) => {
+  test("suppliers: add one with a key, then edit one with the version read", async ({
+    page,
+    appLocale,
+  }) => {
+    const ar = appLocale === "ar";
+    const nameLabel = ar ? /^اسم المورّد/ : /^Supplier name/;
+    const phoneLabel = ar ? /^الهاتف/ : /^Phone/;
     const calls = await mockPurchasing(page);
     await page.goto(SUPPLIERS);
     await expect(page.getByTestId("supplier-row")).toHaveCount(1);
     await page.locator("#d-supplier-new").click();
     const sheet = page.getByRole("dialog");
-    await sheet.locator("input").first().fill("Delta Oils");
+    await sheet.getByLabel(nameLabel).fill("Delta Oils");
     await sheet.locator("button[type=submit]").click();
     await expect(page).toHaveURL(new RegExp(`${SUPPLIERS}$`));
     await expect(page.getByTestId("supplier-row")).toHaveCount(2);
     await page.locator(`#d-supplier-edit-${SUPPLIER}`).click();
     const edit = page.getByRole("dialog");
-    await expect(edit.locator("input").first()).toHaveValue("Nile Foods");
-    await edit.locator("input").nth(2).fill("0100");
+    await expect(edit.getByLabel(nameLabel)).toHaveValue("Nile Foods");
+    await edit.getByLabel(phoneLabel).fill("0100");
     await edit.locator("button[type=submit]").click();
     await expect(page).toHaveURL(new RegExp(`${SUPPLIERS}$`));
     expect(calls).toHaveLength(2);
