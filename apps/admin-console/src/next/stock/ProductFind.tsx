@@ -1,6 +1,7 @@
 import { pickerErrorKey, validatePickerQuery } from "@/catalog-core/productPickerLogic";
 import { type ProductPickerState, useProductPicker } from "@/catalog-core/useProductPicker";
 import { type MessageKey, useT } from "@/i18n";
+import type { CatalogProduct } from "@/lib/catalog-queries";
 import { useEffect, useRef, useState } from "react";
 import { Ic } from "../icons";
 import { Button, Field, TextInput } from "../ui";
@@ -200,4 +201,46 @@ export function PickerNotice({
     return <output className="d-muted">{t("counts.open.noProducts")}</output>;
   }
   return null;
+}
+
+/**
+ * One search's matches with an "add" button each, for a sheet that builds lines (a new transfer,
+ * RT-1755; a goods receipt, RT-1759). `addLabel` names the product on its button.
+ */
+export function AddResults({
+  q,
+  tenantId,
+  disabled,
+  listLabel,
+  addLabel,
+  onAdd,
+}: Readonly<{
+  q: string;
+  tenantId: string;
+  disabled: boolean;
+  listLabel: string;
+  addLabel: (name: string) => string;
+  onAdd: (p: CatalogProduct) => void;
+}>) {
+  const t = useT();
+  const picker = useProductPicker(tenantId, q);
+  if (picker.isLoading || picker.error || picker.products.length === 0) {
+    return <PickerNotice picker={picker} retryKey="catalog.picker.retry" />;
+  }
+  return (
+    <>
+      {picker.hasMore ? <p className="d-muted">{t("catalog.picker.more")}</p> : null}
+      <ul className="d-transfer-results" aria-label={listLabel}>
+        {picker.products.map((p) => (
+          <li key={p.productId}>
+            <bdi dir="auto">{p.name}</bdi>
+            {p.primarySku ? <Mono value={p.primarySku} /> : null}
+            <Button size="sm" disabled={disabled} onClick={() => onAdd(p)}>
+              {addLabel(p.name)}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }

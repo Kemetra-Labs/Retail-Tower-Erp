@@ -1,0 +1,32 @@
+/* RT-1759 (W6a) Stock > Purchasing: the section links, the items under a row, the line fields. */
+.d-purchase-nav {
+  margin-block-end: 12px;
+}
+.d-purchase-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--d-ctl-sm);
+  padding-inline: 12px;
+  border-radius: 9px;
+  font-size: var(--d-t-sm);
+  color: var(--d-ink-2);
+  text-decoration: none;
+}
+.d-purchase-nav a[aria-current="page"] {
+  background: var(--d-act);
+  color: var(--d-on-act);
+  font-weight: 600;
+}
+.d-purchase-lines {
+  margin-block: 4px 8px;
+}
+.d-purchase-linefields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px 12px;
+}
+@media (max-width: 760px) {
+  .d-purchase-nav a {
+    min-block-size: var(--d-size-touch);
+  }
+}

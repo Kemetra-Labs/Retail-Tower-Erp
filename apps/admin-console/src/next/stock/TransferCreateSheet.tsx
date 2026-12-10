@@ -1,5 +1,4 @@
 import { useOverviewSession } from "@/attention/useOverviewPanels";
-import { useProductPicker } from "@/catalog-core/useProductPicker";
 import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { CreateShipmentTransferCommand, TrackingIdentity } from "@/lib/inventory-queries";
@@ -25,7 +24,7 @@ import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
 import { Button, Field } from "../ui";
-import { PickerNotice, SearchRow } from "./ProductFind";
+import { AddResults, SearchRow } from "./ProductFind";
 import type { StockCopy } from "./copy";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
@@ -53,40 +52,6 @@ interface Draft {
 const EMPTY: Draft = { source: "", destination: "", reason: "", lines: [], nextId: 1 };
 const NO_ERRORS: CreateErrors = { perLine: {} };
 
-function ProductResults({
-  q,
-  tenantId,
-  disabled,
-  onAdd,
-}: Readonly<{
-  q: string;
-  tenantId: string;
-  disabled: boolean;
-  onAdd: (p: CatalogProduct) => void;
-}>) {
-  const t = useT();
-  const picker = useProductPicker(tenantId, q);
-  if (picker.isLoading || picker.error || picker.products.length === 0) {
-    return <PickerNotice picker={picker} retryKey="catalog.picker.retry" />;
-  }
-  return (
-    <>
-      {picker.hasMore ? <p className="d-muted">{t("catalog.picker.more")}</p> : null}
-      <ul className="d-transfer-results" aria-label={t("transfers.create.addProduct")}>
-        {picker.products.map((p) => (
-          <li key={p.productId}>
-            <bdi dir="auto">{p.name}</bdi>
-            {p.primarySku ? <Mono value={p.primarySku} /> : null}
-            <Button size="sm" disabled={disabled} onClick={() => onAdd(p)}>
-              {t("transfers.create.addLine", { name: p.name })}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
 function AddProduct({
   tenantId,
   lines,
@@ -110,7 +75,16 @@ function AddProduct({
     <div className="d-count-search">
       <p className="d-muted">{t("transfers.create.addProductHelp")}</p>
       <SearchRow label={t("transfers.create.addProduct")} disabled={disabled} onSearch={setQ} />
-      {q ? <ProductResults q={q} tenantId={tenantId} disabled={disabled} onAdd={choose} /> : null}
+      {q ? (
+        <AddResults
+          q={q}
+          tenantId={tenantId}
+          disabled={disabled}
+          listLabel={t("transfers.create.addProduct")}
+          addLabel={(name) => t("transfers.create.addLine", { name })}
+          onAdd={choose}
+        />
+      ) : null}
       <ErrorLine text={refusal ? t(refusal) : undefined} />
     </div>
   );

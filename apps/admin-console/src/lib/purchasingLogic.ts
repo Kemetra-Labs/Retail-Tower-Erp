@@ -115,6 +115,13 @@ export function checkQuantity(raw: string): FieldError | undefined {
   return undefined;
 }
 
+/** "Today" as the operator's calendar date, `YYYY-MM-DD` (the server checks the store's zone). */
+export function todayDate(): string {
+  const now = new Date();
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 const checkDate = (raw: string): FieldError | undefined => {
   if (!raw) return "purchasing.errors.required";
   return DATE.test(raw) ? undefined : "purchasing.errors.date";
@@ -366,6 +373,33 @@ export function sumDecimals(values: readonly string[]): string {
   const int = s.slice(0, -SCALE);
   const frac = s.slice(-SCALE).replace(/0+$/, "").padEnd(2, "0");
   return `${int}.${frac}`;
+}
+
+const scaled = (raw: string, scale: number): bigint => {
+  const [int, frac = ""] = normalizeDigits(raw).split(".");
+  return (
+    BigInt(int || "0") * 10n ** BigInt(scale) +
+    BigInt(`${frac}${"0".repeat(scale)}`.slice(0, scale))
+  );
+};
+
+/**
+ * RT-1759 the sum of quantity × unit cost exactly as typed (BigInt, never a float), for a create
+ * confirm to show what the operator entered. It is not the document's total: the server computes
+ * and records that, and the lists show the server's figure. Null while a line is not valid yet.
+ */
+export function enteredTotal(
+  lines: readonly { quantity: string; unitCost: string }[],
+): string | null {
+  const SCALE = 10; // a quantity's 4 decimals × a cost's 6
+  let total = 0n;
+  for (const l of lines) {
+    if (checkQuantity(l.quantity) || checkAmount(l.unitCost, false)) return null;
+    total += scaled(l.quantity, 4) * scaled(l.unitCost, 6);
+  }
+  const s = total.toString().padStart(SCALE + 1, "0");
+  const frac = s.slice(-SCALE).replace(/0+$/, "").padEnd(2, "0");
+  return `${s.slice(0, -SCALE)}.${frac}`;
 }
 
 function checkAllocations(

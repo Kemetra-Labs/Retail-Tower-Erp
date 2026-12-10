@@ -11,11 +11,12 @@ import {
   checkQuantity,
   classifyWrite,
   defaultDueDate,
+  enteredTotal,
   normalizeDigits,
   postingNotLive,
   sumDecimals,
   tabsFor,
-} from "@/purchasing/purchasingLogic";
+} from "@/lib/purchasingLogic";
 import { describe, expect, test } from "vitest";
 
 /**
@@ -333,5 +334,23 @@ describe("write outcomes", () => {
     expect(classifyWrite(422, "something_new")).toMatchObject({
       messageKey: "purchasing.errors.generic",
     });
+  });
+});
+
+describe("entered total (RT-1759)", () => {
+  test("sums quantity times unit cost exactly, with Arabic digits, never a float", () => {
+    expect(
+      enteredTotal([
+        { quantity: "3", unitCost: "0.1" },
+        { quantity: "٢٫5", unitCost: "1.333333" },
+      ]),
+    ).toBe("3.6333325");
+    expect(enteredTotal([{ quantity: "1", unitCost: "0" }])).toBe("0.00");
+    expect(enteredTotal([])).toBe("0.00");
+  });
+
+  test("is unknown while a line is not valid", () => {
+    expect(enteredTotal([{ quantity: "", unitCost: "1" }])).toBeNull();
+    expect(enteredTotal([{ quantity: "1", unitCost: "1.1234567" }])).toBeNull();
   });
 });

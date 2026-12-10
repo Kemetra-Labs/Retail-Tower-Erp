@@ -21,6 +21,7 @@ export interface StockCopy {
   linkLedger: string;
   linkPurchasing: string;
   tRedistribution: string;
+  tPurchasing: string;
   linkTracking: string;
   refresh: string;
   refreshing: string;
@@ -154,8 +155,9 @@ const en: StockCopy = {
   openClassicTransfers: "Open transfers on the current console",
   classic: "In the current console",
   linkLedger: "Stock ledger",
-  linkPurchasing: "Purchasing",
+  linkPurchasing: "Supplier invoices and payments",
   tRedistribution: "Redistribution",
+  tPurchasing: "Purchasing",
   linkTracking: "Recalls & holds",
   refresh: "Refresh",
   refreshing: "Refreshing…",
@@ -320,8 +322,9 @@ const ar: StockCopy = {
   openClassicTransfers: "افتح التحويلات في الواجهة الحالية",
   classic: "في اللوحة الحالية",
   linkLedger: "دفتر المخزون",
-  linkPurchasing: "المشتريات",
+  linkPurchasing: "فواتير الموردين ودفعاتهم",
   tRedistribution: "إعادة التوزيع",
+  tPurchasing: "المشتريات",
   linkTracking: "الاستدعاءات والحجوزات",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",

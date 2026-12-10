@@ -8,6 +8,13 @@ import {
   listSuppliers,
   updateSupplier,
 } from "@/lib/purchasing-queries";
+import {
+  type Errors,
+  type SupplierDraft,
+  type SupplierField,
+  buildSupplier,
+  canManagePurchasing,
+} from "@/lib/purchasingLogic";
 /**
  * RT-1693 suppliers tab. Owner and tenant_admin add and edit; a store_manager reads (to pick a
  * supplier when receiving). An edit sends the version it read: a newer change is 409
@@ -17,13 +24,6 @@ import { useState } from "react";
 import { useOutletContext } from "react-router";
 import type { PurchasingOutlet } from "./PurchasingLayout";
 import { ActionsCol, Col, ListFrame, WriteDrawer } from "./PurchasingParts";
-import {
-  type Errors,
-  type SupplierDraft,
-  type SupplierField,
-  buildSupplier,
-  canManagePurchasing,
-} from "./purchasingLogic";
 import { purchasingKeys, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const EMPTY: SupplierDraft = {

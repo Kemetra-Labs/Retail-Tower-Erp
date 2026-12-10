@@ -1,6 +1,7 @@
 import { ScopedNoAccess } from "@/auth/NoAccess";
 import { ListHeaderBand } from "@/components/ListHeaderBand";
 import { useT } from "@/i18n";
+import { TAB_KEY, tabsFor } from "@/lib/purchasingLogic";
 import { useSignOut } from "@/shell/useSignOut";
 /**
  * RT-1693 purchasing section: one sidebar destination with local tabs (UX-09: tabs absorb depth).
@@ -9,7 +10,6 @@ import { useSignOut } from "@/shell/useSignOut";
  * and answers the non-disclosing 404 otherwise.
  */
 import { Link, Navigate, Outlet, useLocation } from "react-router";
-import { TAB_KEY, tabsFor } from "./purchasingLogic";
 import { type PurchasingScope, usePurchasingScope } from "./usePurchasing";
 import "../shell/surface.css";
 import "./purchasing.css";

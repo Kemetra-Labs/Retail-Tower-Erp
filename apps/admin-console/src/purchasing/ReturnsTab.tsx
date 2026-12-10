@@ -11,6 +11,13 @@ import {
   listGoodsReceipts,
   listSupplierReturns,
 } from "@/lib/purchasing-queries";
+import {
+  type FieldError,
+  RETURN_REASONS,
+  type ReturnField,
+  buildReturn,
+  todayDate,
+} from "@/lib/purchasingLogic";
 /**
  * RT-1693 returns to a supplier. A return names one goods receipt of the store and some of its
  * lines, up to what was received less what was already returned (the server refuses more, 422
@@ -30,10 +37,8 @@ import {
   TextField,
   WriteDrawer,
   storeNameOf,
-  todayDate,
 } from "./PurchasingParts";
 import { useStoreChoice } from "./ReceiptsTab";
-import { type FieldError, RETURN_REASONS, type ReturnField, buildReturn } from "./purchasingLogic";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const REASON_KEY: Record<ReturnReason, MessageKey> = {
