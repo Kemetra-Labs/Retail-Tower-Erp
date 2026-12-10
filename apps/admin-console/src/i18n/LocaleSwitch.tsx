@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { prefetchCatalog } from "./catalogs";
 import { LANG_TAG, type Locale, adoptUserLocale, saveLocale } from "./locale";
 import { useLocale } from "./react";
 import { translate } from "./translate";
@@ -39,6 +40,9 @@ export function LocaleSwitch({
       className="btn-ghost"
       lang={LANG_TAG[other]}
       aria-label={translate(other, "locale.switch.action")}
+      // RT-1774: a pointer or focus on the switch starts the other catalog early.
+      onPointerEnter={() => prefetchCatalog(other)}
+      onFocus={() => prefetchCatalog(other)}
       onClick={() => choose(other)}
     >
       {translate(other, "locale.switch.name")}

@@ -1,8 +1,8 @@
 /**
  * RT-962 message catalogs, loaded on demand. The entry carries no catalog: the
- * active locale's is fetched with import() before the first render (main.tsx),
- * and the other one before a switch (locale.ts), so each is its own same-origin
- * chunk. A locale whose catalog is not here yet is never made active.
+ * active locale's is fetched with import() before the first render (boot.tsx),
+ * and the other one when idle or before a switch (locale.ts), so each is its
+ * own same-origin chunk. A locale whose catalog is not here yet is never made active.
  *
  * Node-side callers (the unit and e2e suites) register both catalogs up front.
  */
@@ -72,6 +72,35 @@ export function loadCatalog(locale: Locale): Promise<void> {
     pending.set(locale, load);
   }
   return load;
+}
+
+/**
+ * RT-1774: fetch `locale`'s catalog ahead of a switch, quietly. A no-op when it
+ * is already loaded, being fetched, or failed once: a browser keeps a failed
+ * import() failed, so a second background attempt would only spend the retry
+ * that the switch itself is owed (RT-979).
+ */
+export function prefetchCatalog(locale: Locale): void {
+  if (hasCatalog(locale) || pending.has(locale) || failedOnce.has(locale)) return;
+  void loadCatalog(locale).catch(() => undefined);
+}
+
+/** Longest wait for an idle moment before the prefetch runs anyway. */
+const IDLE_TIMEOUT_MS = 5000;
+/** Where requestIdleCallback is missing (Safari): after the first render settles. */
+const NO_IDLE_FALLBACK_MS = 2000;
+
+/**
+ * RT-1774: prefetch `locale`'s catalog when the browser is idle, instead of on
+ * a fixed timer, so it never competes with the first render's own work.
+ */
+export function prefetchCatalogWhenIdle(locale: Locale): void {
+  const run = (): void => prefetchCatalog(locale);
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(run, { timeout: IDLE_TIMEOUT_MS });
+  } else {
+    window.setTimeout(run, NO_IDLE_FALLBACK_MS);
+  }
 }
 
 /** Test seam only: forget every catalog and restore the real loaders. */
