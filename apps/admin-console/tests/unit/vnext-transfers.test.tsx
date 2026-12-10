@@ -707,13 +707,10 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     expect(ask.textContent).toContain("These quantities leave the source store now:");
     fireEvent.click(within(ask).getByRole("button", { name: "Confirm dispatch" }));
     expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    // The same request again was already confirmed: it resends without a second ask.
     submitIn(sheet, "Send the same request again");
-    fireEvent.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", {
-        name: "Confirm dispatch",
-      }),
-    );
     await waitFor(() => expect(api.dispatchShipmentTransfer).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     const [first, second] = api.dispatchShipmentTransfer.mock.calls;
     expect(second[2]).toBe(first[2]);
     expect(second[1]).toEqual({ note: null });
@@ -742,6 +739,35 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
       ],
       note: null,
     });
+  });
+
+  test("an unanswered receipt replays its held command and key after a re-read moved the balance", async () => {
+    api.recordShipmentTransferReceipt.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.recordShipmentTransferReceipt.mockResolvedValue(ok(inTransit({ state: "received" })));
+    const { sheet } = await openAction(inTransit(), "Receive goods");
+    fireEvent.change(await within(sheet).findByLabelText(/^Quantity received, line 1/), {
+      target: { value: "4" },
+    });
+    submitIn(sheet, "Record receipt");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Record receipt",
+      }),
+    );
+    expect(await within(sheet).findByText(/No answer came back/)).toBeTruthy();
+    // The server did record it: a re-read shows only 2 still in transit.
+    const moved = inTransit();
+    moved.lines[0] = { ...moved.lines[0], receivedQuantity: "8.0000", inTransitQuantity: "2.0000" };
+    api.getShipmentTransfer.mockResolvedValue(ok(moved));
+    await act(async () => {
+      await lastClient?.invalidateQueries({ queryKey: ["transfers"] });
+    });
+    submitIn(sheet, "Send the same request again");
+    await waitFor(() => expect(api.recordShipmentTransferReceipt).toHaveBeenCalledTimes(2));
+    expect(within(sheet).queryByText(/more than/i)).toBeNull();
+    const [first, second] = api.recordShipmentTransferReceipt.mock.calls;
+    expect(second[2]).toBe(first[2]);
+    expect(second[1]).toEqual(first[1]);
   });
 
   test("receive offers a location only when the destination has more than one active location", async () => {

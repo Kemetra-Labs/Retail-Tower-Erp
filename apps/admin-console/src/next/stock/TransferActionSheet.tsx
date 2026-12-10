@@ -94,14 +94,18 @@ function liveReceive(v: ActionValues, transfer: ShipmentTransfer): ReceiveDraft 
   return { ...v.receive, lines: v.receive.lines.filter((l) => shown.has(l.lineId)) };
 }
 
-/** What the operator chose for `action`: the Idempotency-Key follows this (as classic). */
-function actionInput(action: TransferAction, v: ActionValues, transfer: ShipmentTransfer) {
+/**
+ * What the operator chose for `action`: the Idempotency-Key follows this. A receive fingerprints
+ * the operator's own draft, not the rows still shown: a re-read after an unanswered receipt can
+ * drop a line the server already credited, and must not mint a new key for the rest.
+ */
+function actionInput(action: TransferAction, v: ActionValues) {
   if (action === "approve") return { days: v.days };
   if (action === "cancel") return { reason: v.text.trim() };
   if (action === "dispatch") return { note: v.text.trim() };
   if (action === "close") return { close: true };
   if (action === "shortClose") return { shortClose: v.text.trim() };
-  return receiveOperatorInput(liveReceive(v, transfer));
+  return receiveOperatorInput(v.receive);
 }
 
 interface Checked {
@@ -611,10 +615,11 @@ function ActionSheet({
   const [recorded, setRecorded] = useState(false);
   const dirty = isDirty(action, values);
   form.sync(values, dirty);
-  const input = actionInput(action, values, transfer);
+  const input = actionInput(action, values);
   // The Transfer moved on (another tab, or a refusal re-read it): this action no longer applies.
   const stale = !recorded && !actionsFor(transfer.state, scope.role).includes(action);
   const busy = write.pending;
+  const retry = write.outcome?.kind === "failed" && write.holds(input);
   // The shared Retry-After window after a 429: nothing is sent until it ends (classic GatedButton).
   const waiting = useRateLimit().active;
 
@@ -667,6 +672,12 @@ function ActionSheet({
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
     if (write.pending || stale || waiting) return;
+    // An unanswered attempt whose input is unchanged resends its held command as it was: checking
+    // it against balances that it may already have moved would block the replay.
+    if (retry) {
+      void send();
+      return;
+    }
     const found = check(action, values, transfer);
     setChecked(found);
     if (!isClean(found)) return;
@@ -687,11 +698,7 @@ function ActionSheet({
         productName={`${names.source} → ${names.destination}`}
         initialFocus={FOCUS[action]}
         formId={formId}
-        submitLabel={
-          write.outcome?.kind === "failed" && write.holds(input)
-            ? t("transfers.write.retry")
-            : t(words.submit)
-        }
+        submitLabel={retry ? t("transfers.write.retry") : t(words.submit)}
         submitDisabled={stale || waiting}
         submitVariant={words.destructive ? "danger" : "primary"}
       >
