@@ -46,7 +46,7 @@ describe("route-level code splitting (RT-962)", () => {
     for (const file of routeFiles) expect(readSource(file), file).toMatch(/import\("@\//);
   });
 
-  test("App.tsx keeps only the shell, sign-in and error paths in the entry", () => {
+  test("App.tsx eagerly imports only the shell, sign-in and error paths (its chunk loads with the catalog, RT-1774)", () => {
     const eager = valueImports(readSource("src/App.tsx")).filter((s) => s.startsWith("@/"));
     const allowed =
       /^@\/(auth\/AcceptInvitation|context\/|i18n|lib\/query|observability\/|shell\/|styles\/)/;

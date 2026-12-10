@@ -143,7 +143,8 @@ describe("main.tsx bootstrap", () => {
   const main = readFileSync(join(process.cwd(), "src/main.tsx"), "utf8");
 
   test("starts observability with the Backend-Core source, after render and not awaited", () => {
-    const render = main.indexOf(".render(");
+    // RT-1774: boot() starts the first render (boot.tsx); observability starts after that call.
+    const render = main.indexOf("void boot(");
     const start = main.indexOf("void startObservability(telemetryConfigSource())");
     expect(render).toBeGreaterThan(-1);
     expect(start).toBeGreaterThan(render);

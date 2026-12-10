@@ -78,10 +78,14 @@ describe("parallel boot (RT-1774)", () => {
   });
 
   test("a failed catalog shows BootFailed in the painted language, even if the App arrives later", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { deps, catalog, app } = harness("ar");
     const done = boot(deps);
-    catalog.reject(new Error("offline"));
+    const failure = new Error("offline");
+    catalog.reject(failure);
     await done;
+    expect(logged).toHaveBeenCalledWith("[boot] first render failed", failure);
+    logged.mockRestore();
     app.resolve(TestApp);
     await Promise.resolve();
     expect(deps.render).toHaveBeenCalledTimes(1);
@@ -93,12 +97,14 @@ describe("parallel boot (RT-1774)", () => {
   });
 
   test("a failed App chunk shows BootFailed too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { deps, catalog, app } = harness("en");
     const done = boot(deps);
     app.reject(new Error("chunk failed"));
     catalog.resolve();
     await done;
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    vi.restoreAllMocks();
   });
 
   test("main.tsx imports the App with import(), not statically", () => {

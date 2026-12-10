@@ -47,6 +47,10 @@ export function boot(deps: BootDeps): Promise<void> {
       );
       deps.prefetchWhenIdle(otherLocale(painted));
     },
-    () => deps.render(<BootFailed locale={painted} onRetry={deps.reload} />),
+    (error: unknown) => {
+      // An App chunk that fails to evaluate is a code defect, not only a network one: keep a trace.
+      console.error("[boot] first render failed", error);
+      deps.render(<BootFailed locale={painted} onRetry={deps.reload} />);
+    },
   );
 }
