@@ -26,7 +26,7 @@ import type {
 } from "@/lib/stock-level-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
@@ -214,12 +214,21 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
   // The item turned out to be retired: its levels are read-only from now on.
   const [locked, setLocked] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // After a remove that did not close the sheet: focus goes back to Remove, or the first field.
+  const [refocus, setRefocus] = useState(0);
+  // Two quick confirms send one remove: the pending flag reaches the render a tick late.
+  const removing = useRef(false);
   const [notice, setNotice] = useState<Notice | undefined>();
   const [reloadFailed, setReloadFailed] = useState(false);
   const { values, base, seen } = draft;
   const dirty = values.reorder !== base.reorder || values.critical !== base.critical;
   form.sync(draft, dirty);
   const busy = writes.busy;
+  useEffect(() => {
+    if (refocus === 0) return;
+    const field = document.getElementById(formId)?.querySelector<HTMLElement>("input:enabled");
+    (document.getElementById(`${formId}-rmb`) ?? field)?.focus();
+  }, [refocus, formId]);
   const store = <bdi>{p.storeName}</bdi>;
   const isTenant = target.kind === "tenant";
 
@@ -287,27 +296,34 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
     );
   }
 
+  function confirmClosed(): void {
+    setConfirming(false);
+    setRefocus((n) => n + 1);
+  }
+
   async function confirmRetire(): Promise<void> {
-    if (seen === null || busy || waiting) return;
+    if (seen === null || busy || waiting || removing.current) return;
+    removing.current = true;
     setNotice(undefined);
     setReloadFailed(false);
     await writes.track(
       async () => {
         const res = await writes.retire(seen);
-        setConfirming(false);
         if (res.ok) return finish("removed");
         if (res.render.kind === "gone") {
           await p.reload();
           return finish("gone");
         }
         await failed("retire", res.render);
+        confirmClosed();
         return false;
       },
       () => {
-        setConfirming(false);
+        confirmClosed();
         setNotice({ kind: "render", op: "retire", render: SERVER });
       },
     );
+    removing.current = false;
   }
 
   return (
@@ -372,13 +388,14 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
                 : t.rich("catalog.stockLevels.retire.storeSub", { store })}
             </p>
             <Button
+              id={`${formId}-rmb`}
               size="sm"
               variant="danger"
               onClick={() => {
+                if (busy) return;
                 setNotice(undefined);
                 setConfirming(true);
               }}
-              disabled={busy}
             >
               {t("catalog.stockLevels.retire.start")}
             </Button>
@@ -402,7 +419,7 @@ export function LevelSheet(p: Readonly<Props>): React.JSX.Element {
           confirmDisabled={waiting}
           onConfirm={() => void confirmRetire()}
           onCancel={() => {
-            if (!busy) setConfirming(false);
+            if (!busy) confirmClosed();
           }}
         />
       ) : null}

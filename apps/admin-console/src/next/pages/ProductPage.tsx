@@ -550,11 +550,19 @@ function LevelSlot({
 }>) {
   const t = useT();
   const value = panel.panel;
-  const target = levelTargetOf(value);
   const read = levels.state.levels;
-  const retired = product.summary.status === "retired";
+  // A sheet already open (its draft) stays when the product turns out retired; it says so and locks.
+  const allowed = value !== null && (levels.mayOpen(value) || draft.current?.panel === value);
+  const named = allowed ? levelTargetOf(value) : null;
+  const target = named && read ? levels.resolve(named, read) : null;
+  // A link to a store the read does not list (and not the active store) offers nothing: it closes.
+  const unknown = named !== null && read !== undefined && target === null;
+  useEffect(() => {
+    if (!unknown) return;
+    draft.current = null;
+    panel.close();
+  }, [unknown, draft, panel.close]);
   if (!value || !target || !read || !scope.tenantId || !levels.renders(value)) return null;
-  if (retired && draft.current?.panel !== value) return null;
   const storeId = target.kind === "store" ? target.storeId : null;
   return (
     <LevelSheet

@@ -386,3 +386,113 @@ describe("remove", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+describe("panels: links, Back, focus", () => {
+  const back = () => fireEvent.click(screen.getByTestId("history-back"));
+  test("a link to a listed store's level opens its sheet; Back closes it and stays", async () => {
+    mount(`/next/products/product/${P1}?panel=level-store:${OTHER}`);
+    expect(await sheet(/Stock level for Maadi/)).toBeTruthy();
+    await waitFor(() => expect(where()).toContain("panel=level-store"));
+    back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(`/next/products/product/${P1}`);
+    back();
+    expect(await screen.findByText("elsewhere")).toBeTruthy();
+  });
+  test("a link to a store the read does not list offers nothing and closes", async () => {
+    const unknown = "33333333-3333-4333-8333-333333333333";
+    mount(`/next/products/product/${P1}?panel=level-store:${unknown}`);
+    await section();
+    await waitFor(() => expect(where()).toBe(`/next/products/product/${P1}`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  test("a link spelled in another case reaches the listed level (its updatedAt is sent)", async () => {
+    retireStore.mockResolvedValue(levels(tenantLevel("10", "2")));
+    mount(`/next/products/product/${P1}?panel=level-store:${OTHER.toUpperCase()}`);
+    const d = await sheet(/Stock level for Maadi/);
+    expect(box(d, /Reorder level/).value).toBe("5.0000");
+    fireEvent.click(within(d).getByRole("button", { name: "Remove level" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Yes, remove the level",
+      }),
+    );
+    await waitFor(() => expect(retireStore).toHaveBeenCalledWith(P1, OTHER, T0));
+  });
+  test("Back on a level sheet with changes brings it back with what was typed, and asks", async () => {
+    mount();
+    const d = await openTenant();
+    await waitFor(() => expect(where()).toContain("panel=level-tenant"));
+    fireEvent.change(box(d, /Reorder level/), { target: { value: "77" } });
+    back();
+    const ask = await screen.findByRole("alertdialog");
+    expect(within(ask).getByRole("button", { name: "Discard" })).toBeTruthy();
+    const again = screen.getByRole("dialog", { name: /Tenant stock level/ });
+    expect(box(again, /Reorder level/).value).toBe("77");
+  });
+  test("closing returns focus to the row's opener", async () => {
+    mount();
+    const d = await openTenant();
+    fireEvent.click(within(d).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-level-open-tenant"));
+  });
+});
+
+describe("more answers", () => {
+  test.each([
+    ["425", () => Promise.resolve(failure(425, "idempotency_in_progress"))],
+    ["429", () => Promise.resolve(failure(429))],
+    ["a throw", () => Promise.reject(new Error("offline"))],
+  ])("after %s the next save resends the same key", async (_name, answer) => {
+    setTenant.mockImplementationOnce(answer);
+    mount();
+    const d = await openTenant();
+    fireEvent.change(box(d, /Reorder level/), { target: { value: "12" } });
+    save(d);
+    await waitFor(() => expect(setTenant).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(within(d).getByRole("button", { name: "Save level" }).hasAttribute("disabled")).toBe(
+        false,
+      ),
+    );
+    setTenant.mockResolvedValueOnce(levels(tenantLevel("12", "2", T1)));
+    save(d);
+    await waitFor(() => expect(setTenant).toHaveBeenCalledTimes(2));
+    expect(setTenant.mock.calls[1]?.[2]).toBe(setTenant.mock.calls[0]?.[2]);
+  });
+  test("remove answered stale: reads again, takes the current values, says so", async () => {
+    retireTenant.mockResolvedValue(failure(409, "stale_write"));
+    mount();
+    const d = await openTenant();
+    levelsRead.mockResolvedValue(levels(tenantLevel("30", null, T1)));
+    fireEvent.click(within(d).getByRole("button", { name: "Remove level" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Yes, remove the level",
+      }),
+    );
+    expect(await within(d).findByText(/Review them before removing it/)).toBeTruthy();
+    await waitFor(() => expect(box(d, /Reorder level/).value).toBe("30"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Remove level"));
+  });
+  test("a store manager sets and removes a store's level", async () => {
+    role = "store_manager";
+    setStore.mockResolvedValue(
+      levels(tenantLevel("10", "2"), [{ storeId: OTHER, ...tenantLevel("6", null, T1) }]),
+    );
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Change the level for Maadi" }));
+    const d = await sheet(/Stock level for Maadi/);
+    fireEvent.change(box(d, /Reorder level/), { target: { value: "6" } });
+    save(d);
+    await waitFor(() => expect(setStore).toHaveBeenCalledTimes(1));
+    expect(setStore.mock.calls[0]?.slice(0, 3)).toEqual([
+      P1,
+      OTHER,
+      { expectedUpdatedAt: T0, reorderLevel: "6", criticalLevel: null },
+    ]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

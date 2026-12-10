@@ -72,8 +72,16 @@ export interface LevelPanels {
   readable: boolean;
   /** A level sheet this person may hold open (role only): its draft can come back. */
   renders: (value: string) => boolean;
-  /** A level sheet a link may open: the role, a product not retired, a store the page knows. */
+  /**
+   * A level sheet a link may open: the role and a product not retired. A store is checked once the
+   * levels are read (`resolve`), so a link gets its history entry at once, as the other panels.
+   */
   mayOpen: (value: string) => boolean;
+  /**
+   * The level a target names in this read, with the store id as the server spells it (a listed
+   * level's, or the active store's); null for a store the page does not know.
+   */
+  resolve: (target: LevelTarget, levels: ProductStockLevels) => LevelTarget | null;
   tenantWritable: boolean;
   storeWritable: boolean;
 }
@@ -95,17 +103,17 @@ export function useLevelPanels(
     if (!target) return false;
     return target.kind === "tenant" ? tenantWritable : storeWritable;
   };
-  const known = (target: LevelTarget): boolean =>
-    target.kind === "tenant" ||
-    sameId(target.storeId, activeStoreId) ||
-    (state.levels?.storeLevels ?? []).some((l) => sameId(l.storeId, target.storeId));
   return {
     state,
     readable,
     renders,
-    mayOpen: (value) => {
-      const target = levelTargetOf(value);
-      return !retired && target !== null && renders(value) && known(target);
+    mayOpen: (value) => !retired && renders(value),
+    resolve: (target, levels) => {
+      if (target.kind === "tenant") return target;
+      const listed = levels.storeLevels.find((l) => sameId(l.storeId, target.storeId));
+      const storeId =
+        listed?.storeId ?? (sameId(target.storeId, activeStoreId) ? activeStoreId : null);
+      return storeId ? { kind: "store", storeId } : null;
     },
     tenantWritable: tenantWritable && !retired,
     storeWritable: storeWritable && !retired,
@@ -212,15 +220,11 @@ function LevelTable({
             <Values level={levels.tenantLevel} none={none} />
             {actions ? (
               <td className="d-prod-rowact">
-                {panels.tenantWritable ? (
+                {panels.tenantWritable && levels.tenantLevel ? (
                   <Opener
                     target={{ kind: "tenant" }}
-                    label={t(
-                      levels.tenantLevel
-                        ? "catalog.stockLevels.action.changeTenant"
-                        : "catalog.stockLevels.action.setTenant",
-                    )}
-                    short={levels.tenantLevel ? c.changeStore : undefined}
+                    label={t("catalog.stockLevels.action.changeTenant")}
+                    short={c.changeStore}
                     onOpen={onOpen}
                   />
                 ) : null}
@@ -278,6 +282,13 @@ function Notes({
           {t(key)}
         </p>
       ))}
+      {panels.tenantWritable && !levels.tenantLevel ? (
+        <Opener
+          target={{ kind: "tenant" }}
+          label={t("catalog.stockLevels.action.setTenant")}
+          onOpen={onOpen}
+        />
+      ) : null}
       {panels.storeWritable && activeStoreId && !activeHas ? (
         <Opener
           target={{ kind: "store", storeId: activeStoreId }}
