@@ -171,5 +171,4 @@ export const vouchers = {
   "vouchers.next.leaveConfirm": "إغلاق، حفظت الرموز",
   "vouchers.next.leaveKeep": "إبقاء الرموز ظاهرة",
   "vouchers.next.cancelTitle": "إلغاء هذه القسيمة؟",
-  "vouchers.next.notAllowed": "غير مسموح لك بذلك.",
 } satisfies Messages;

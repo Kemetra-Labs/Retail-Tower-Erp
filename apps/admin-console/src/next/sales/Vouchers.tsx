@@ -1,4 +1,4 @@
-import { type Locale, type MessageKey, useT } from "@/i18n";
+import { type Locale, type MessageKey, useLocale, useT } from "@/i18n";
 import {
   type VoucherFilters,
   type VoucherReadError,
@@ -63,13 +63,14 @@ export function ValidIn({
   stores: readonly ScopeStoreRow[];
 }>) {
   const t = useT();
+  const locale = useLocale();
   const e = voucherEligibility(row, stores);
   if (e.kind === "all") return <>{t("vouchers.eligibility.all")}</>;
   const parts = [
     ...e.names,
     ...(e.unnamed > 0 ? [t("vouchers.eligibility.unnamed", { count: e.unnamed })] : []),
   ];
-  return <bdi dir="auto">{parts.join("، ")}</bdi>;
+  return <bdi dir="auto">{new Intl.ListFormat(locale, { type: "unit" }).format(parts)}</bdi>;
 }
 
 function Row({
@@ -298,7 +299,15 @@ export function Vouchers({
   return (
     <>
       <ViewHead title={t("vouchers.list.title")}>
-        <Button id={OPENER} variant="primary" onClick={() => panel.open(VOUCHER_ISSUE_PANEL)}>
+        <Button
+          id={OPENER}
+          variant="primary"
+          onClick={() => {
+            // A fresh issue never shows codes a lost Back step left behind.
+            setHeld(null);
+            panel.open(VOUCHER_ISSUE_PANEL);
+          }}
+        >
           {t("vouchers.list.issue")}
         </Button>
       </ViewHead>

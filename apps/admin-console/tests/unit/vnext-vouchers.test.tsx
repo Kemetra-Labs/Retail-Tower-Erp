@@ -279,6 +279,21 @@ describe("the tenant's vouchers (RT-1761)", () => {
     expect(screen.getByText("You do not have access to vouchers in this tenant.")).toBeTruthy();
     expect(api.consoleListVouchers).not.toHaveBeenCalled();
   });
+  test("a tenant_admin can issue and cancel, as classic", async () => {
+    role = "tenant_admin";
+    mount(`${LIST}/${V1}`);
+    expect(await screen.findByRole("button", { name: "Cancel voucher" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Back to vouchers" }));
+    expect(await screen.findByRole("button", { name: "Issue vouchers" })).toBeTruthy();
+  });
+
+  test("stores read in the page's language", async () => {
+    api.consoleListVouchers.mockResolvedValue(
+      ok({ items: [voucher({ eligible_store_ids: [S1, S2] })], next_cursor: null }),
+    );
+    mount(LIST);
+    expect(await screen.findByText("Maadi, Zamalek")).toBeTruthy();
+  });
 });
 
 describe("issue (RT-1761 W7-1, W7-2)", () => {
@@ -434,6 +449,43 @@ describe("the codes, once (RT-1761 W7-3)", () => {
     expect(cacheHolds(CODE)).toBe(false);
   });
 
+  test("Back while the issue is on its way: the codes still come, in the sheet", async () => {
+    let answer: (v: unknown) => void = () => {};
+    api.consoleIssueVouchers.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    const router = mount(LIST);
+    const sheet = await openIssue();
+    fill(sheet);
+    fireEvent.click(issueButton() as HTMLElement);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(screen.getByRole("dialog", { name: "Issue vouchers" })).toBeTruthy();
+    await act(async () => answer(issued()));
+    await screen.findByRole("dialog", { name: "Issued voucher codes" });
+    expect(screen.getByText(CODE)).toBeTruthy();
+    await waitFor(() => expect(where()).toBe(`${LIST}?panel=voucher-issue`));
+  });
+
+  test("Back on the unconfirmed warning closes it, and a new issue starts clean", async () => {
+    api.consoleIssueVouchers.mockResolvedValue(refused(503, "unavailable"));
+    const router = mount(LIST);
+    const sheet = await openIssue();
+    fill(sheet);
+    fireEvent.click(issueButton() as HTMLElement);
+    await screen.findByText(/The issue result is not confirmed/);
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openIssue();
+    expect(screen.queryByText(/The issue result is not confirmed/)).toBeNull();
+    expect(issueButton()).toBeTruthy();
+  });
+
   test("I saved the codes closes at once and the list refreshes", async () => {
     await issueCodes();
     const before = api.consoleListVouchers.mock.calls.length;
@@ -496,6 +548,19 @@ describe("a voucher's page and cancel (RT-1761 W7-4)", () => {
     fireEvent.click(confirm);
     await act(async () => answer(ok({ voucher: voucher(), already_cancelled: true })));
     expect(api.consoleCancelVoucher).toHaveBeenCalledTimes(1);
+  });
+
+  test("a 403 on cancel shows the classic refusal and keeps the voucher as read", async () => {
+    api.consoleCancelVoucher.mockResolvedValue(refused(403, "forbidden"));
+    mount(`${LIST}/${V1}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel voucher" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Confirm cancelling the voucher",
+      }),
+    );
+    expect(await screen.findByText("You cannot cancel this voucher.")).toBeTruthy();
+    expect(screen.getByText(REQUEST_ID)).toBeTruthy();
   });
 
   test("a redeemed voucher (409) shows the classic words and its re-read state", async () => {

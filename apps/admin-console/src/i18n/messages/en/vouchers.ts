@@ -156,5 +156,4 @@ export const vouchers: MessagesOf<typeof ar> = {
   "vouchers.next.leaveConfirm": "Close, I saved the codes",
   "vouchers.next.leaveKeep": "Keep the codes open",
   "vouchers.next.cancelTitle": "Cancel this voucher?",
-  "vouchers.next.notAllowed": "You are not allowed to do this.",
 };

@@ -245,7 +245,8 @@ export function VoucherView({
       <BackLink to={vouchersPath()} label={t("vouchers.next.back")} />
       <ViewHead title={t("vouchers.list.title")} />
       {isUuid(voucherId) ? (
-        <Body scope={scope} voucherId={voucherId} locale={locale} />
+        // A new voucher is a new cancel: its key, notice and confirm never carry over.
+        <Body key={voucherId} scope={scope} voucherId={voucherId} locale={locale} />
       ) : (
         <section className="d-panel">
           <div className="d-empty">

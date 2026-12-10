@@ -135,8 +135,13 @@ function StoreChoices({
   onToggle: (id: string) => void;
 }>) {
   const t = useT();
+  const errId = useId();
   return (
-    <fieldset className="d-sw-choices" aria-invalid={error ? true : undefined} disabled={disabled}>
+    <fieldset
+      className="d-sw-choices"
+      aria-describedby={error ? errId : undefined}
+      disabled={disabled}
+    >
       <legend>{t("vouchers.issue.stores")}</legend>
       {stores.state === "loading" ? <p className="d-muted">{t("common.loading")}</p> : null}
       {stores.state === "error" ? (
@@ -159,7 +164,11 @@ function StoreChoices({
           <bdi dir="auto">{store.name ?? store.id}</bdi>
         </label>
       ))}
-      {error ? <p className="d-sw-err">{error}</p> : null}
+      {error ? (
+        <p id={errId} className="d-sw-err">
+          {error}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

@@ -109,6 +109,38 @@ async function mockVouchers(page: Page): Promise<Call[]> {
   return calls;
 }
 
+/** Elements under 44px at the current width, in main and in the side sheet and dialogs. */
+async function smallTargets(page: Page) {
+  return page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        "main a, main button, main select, main input, [data-ui=vnext] .d-prod-drawer button, [data-ui=vnext] .d-prod-drawer select, [data-ui=vnext] .d-prod-drawer input, [data-ui=vnext] .d-dialog button",
+      ),
+    ]
+      .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+      .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        return { t: el.textContent?.trim(), h: box.height, w: box.width };
+      })
+      .filter((x) => x.h > 0 && (x.h < 44 || x.w < 44)),
+  );
+}
+
+async function sideways(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+}
+
+/** Issue one batch from the sheet, leaving the codes on screen. */
+async function showCodes(page: Page) {
+  await page.goto(ISSUE);
+  await page.getByRole("dialog").locator("input[inputmode=decimal]").fill("50");
+  await page.locator(".d-prod-drawer__f .d-btn--primary").click();
+  await expect(page.getByRole("dialog")).toContainText(CODE);
+}
+
 const LIST = "/next/sales/vouchers";
 const ISSUE = `${LIST}?panel=voucher-issue`;
 const DETAIL = `${LIST}/${V1}`;
@@ -168,29 +200,29 @@ test.describe("VNext Sales: vouchers (owner)", () => {
       for (const path of [LIST, ISSUE, DETAIL]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
-        const over = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(over, `${path} at ${w}px`).toBeLessThanOrEqual(0);
+        expect(await sideways(page), `${path} at ${w}px`).toBeLessThanOrEqual(0);
         if (w === 390) {
-          const small = await page.evaluate(() =>
-            [
-              ...document.querySelectorAll<HTMLElement>(
-                "main a, main button, main select, main input, [data-ui=vnext] .d-prod-drawer button, [data-ui=vnext] .d-prod-drawer select, [data-ui=vnext] .d-prod-drawer input",
-              ),
-            ]
-              .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
-              .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
-              .map((el) => {
-                const box = el.getBoundingClientRect();
-                return { t: el.textContent?.trim(), h: box.height, w: box.width };
-              })
-              .filter((x) => x.h > 0 && (x.h < 44 || x.w < 44)),
-          );
+          const small = await smallTargets(page);
           expect(small, `${path} targets at 390`).toEqual([]);
         }
       }
     }
+  });
+
+  test("the codes sheet and both confirms at 390: no sideways scroll, 44px", async ({ page }) => {
+    await mockVouchers(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await showCodes(page);
+    expect(await sideways(page), "codes").toBeLessThanOrEqual(0);
+    expect(await smallTargets(page), "codes targets").toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    expect(await smallTargets(page), "leave confirm targets").toEqual([]);
+    await page.goto(DETAIL);
+    await page.locator("#d-voucher-cancel").click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    expect(await sideways(page), "cancel confirm").toBeLessThanOrEqual(0);
+    expect(await smallTargets(page), "cancel confirm targets").toEqual([]);
   });
 
   for (const theme of ["light", "dark"] as const) {
@@ -206,6 +238,15 @@ test.describe("VNext Sales: vouchers (owner)", () => {
         await page.waitForLoadState("networkidle");
         await expectNoAxeViolations(page, `vouchers ${path} ${theme} ${appLocale}`);
       }
+      await showCodes(page);
+      await expectNoAxeViolations(page, `vouchers codes ${theme} ${appLocale}`);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await expectNoAxeViolations(page, `vouchers leave confirm ${theme} ${appLocale}`);
+      await page.goto(DETAIL);
+      await page.locator("#d-voucher-cancel").click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await expectNoAxeViolations(page, `vouchers cancel confirm ${theme} ${appLocale}`);
     });
   }
 });
