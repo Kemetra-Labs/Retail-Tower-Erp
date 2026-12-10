@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { arMinutes } from "../arabicCount";
 
 /**
  * RT-1729 the Sales workspace's own copy (RT-1723 design record, sections 3 and 7). Local to the
@@ -146,7 +147,7 @@ export interface SalesCopy {
 
 const ar: SalesCopy = {
   title: "المبيعات والنقدية",
-  views: "عروض المبيعات",
+  views: "طرق عرض المبيعات",
   tDay: "يومًا بيوم",
   tStores: "حسب الفرع",
   tReceipts: "الإيصالات",
@@ -162,7 +163,7 @@ const ar: SalesCopy = {
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (time) => `آخر تحديث ${time}`,
-  staleBanner: (m) => `هذه الأرقام عمرها ${m} دقيقة. حدّث لرؤية الجديد.`,
+  staleBanner: (m) => `قُرئت هذه الأرقام قبل ${arMinutes(m)}. حدّث لرؤية الأحدث.`,
   rateLimited: "طلبات كثيرة. يمكنك التحديث بعد قليل.",
   caveat:
     "تشمل الأرقام ما وصل إلى النظام فقط. المبيعات التي ما زالت على أجهزة الكاشير لم تُحتسب بعد.",
@@ -212,7 +213,7 @@ const ar: SalesCopy = {
   total: "الإجمالي",
   receipt: "الإيصال",
   state: "الحالة",
-  shown: (n) => `${n} معروض`,
+  shown: (n) => `المعروض: ${n}`,
   loadMore: "حمّل المزيد",
   loadingMore: "جارٍ التحميل…",
   endOfList: "نهاية القائمة",
@@ -222,8 +223,8 @@ const ar: SalesCopy = {
   returnNone: "بلا مرتجع",
   returnPartial: "مرتجع جزئي",
   returnFull: "مرتجع كامل",
-  syncCaptured: "ملتقط",
-  syncSynced: "متزامن",
+  syncCaptured: "على الجهاز",
+  syncSynced: "تمت المزامنة",
   syncRetry: "سيُعاد الإرسال",
   syncRepair: "يحتاج إصلاحًا",
   syncUnknown: "غير معروف",
@@ -234,9 +235,9 @@ const ar: SalesCopy = {
   noSalesTitle: "لم تصل أي مبيعات في هذه الفترة",
   noSalesBody: "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. جرّب فترة أخرى.",
   noReceiptsTitle: "لا إيصالات تطابق هذا البحث",
-  noReceiptsBody: "غيّر رقم الإيصال أو المرشحات، أو جرّب يومًا آخر.",
+  noReceiptsBody: "غيّر رقم الإيصال أو الفلاتر، أو جرّب يومًا آخر.",
   couldNot: "تعذّر تحميل هذه الأرقام",
-  requestId: "رقم الطلب",
+  requestId: "الرقم المرجعي",
   retry: "أعد المحاولة",
   refusedLine: "هذا الجزء غير متاح لدورك.",
   rangeProblem: "الفترة المطلوبة غير مقبولة.",
@@ -247,7 +248,7 @@ const ar: SalesCopy = {
   recordTitle: "تفاصيل الإيصال",
   close: "إغلاق",
   what: "ماذا حدث",
-  safety: "هل هو آمن",
+  safety: "هل البيانات آمنة",
   action: "ما العمل",
   evidence: "الدليل",
   receiptNumber: "رقم الإيصال",
@@ -264,7 +265,7 @@ const ar: SalesCopy = {
   noName: "بلا اسم",
   postingFailedWhat: (side) => `فشل ترحيل ${side} إلى الحسابات.`,
   sideSale: "البيع",
-  sideReversal: "العكس",
+  sideReversal: "القيد العكسي",
   safetyBody: "الإيصال محفوظ ولم يُفقد. الأمر متعلق بالحسابات فقط.",
   categoryOnly: "يستطيع المالك أو مدير المؤسسة إصلاح الترحيل.",
   sendAgain: "أرسل إلى ERPNext مرة أخرى",

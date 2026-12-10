@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { arMinutes } from "../arabicCount";
 import { type PanelCopy, panelCopyFor } from "../panel/copy";
 
 /**
@@ -405,7 +406,7 @@ const en: ProductsCopy = {
 const ar: ProductsCopy = {
   ...panelCopyFor("ar"),
   title: "الأصناف",
-  views: "عروض الأصناف",
+  views: "طرق عرض الأصناف",
   tCatalog: "الكتالوج",
   classic: "في الواجهة الحالية",
   linkImport: "الاستيراد",
@@ -414,10 +415,10 @@ const ar: ProductsCopy = {
   refresh: "تحديث",
   refreshing: "جارٍ التحديث",
   updated: (time) => `آخر تحديث ${time}`,
-  staleBanner: (m) => `قُرئت هذه القيم منذ ${m} دقيقة. حدّث الصفحة لترى الأحدث.`,
+  staleBanner: (m) => `قُرئت هذه القيم منذ ${arMinutes(m)}. حدّث الصفحة لترى الأحدث.`,
   rateLimited: "طلبات كثيرة الآن. انتظر قليلاً ثم حاول مرة أخرى.",
   noAccessTitle: "لا تملك صلاحية الأصناف",
-  noAccessBody: "دورك لا يسمح بعرض الكتالوج. اطلبها من المالك أو مسؤول المؤسسة إن احتجت إليها.",
+  noAccessBody: "دورك لا يسمح بعرض الكتالوج. اطلبها من المالك أو مدير المؤسسة إن احتجت إليها.",
   loadingLabel: "جارٍ تحميل الأصناف",
   filters: "تصفية الأصناف",
   search: "ابحث بالاسم أو الرمز",
@@ -457,7 +458,7 @@ const ar: ProductsCopy = {
   loaded: (n) => `تم تحميل ${n}`,
   moreExist: "يوجد المزيد، والعدد الكلي غير معروف",
   endOfList: "نهاية القائمة",
-  uCapped: (n) => `يُعرض أول ${n}؛ قد يوجد المزيد، ضيّق النتائج بالمرشحات`,
+  uCapped: (n) => `يُعرض أول ${n}؛ قد يوجد المزيد، ضيّق النتائج بعوامل التصفية`,
   loadMore: "تحميل المزيد",
   loadingMore: "جارٍ تحميل المزيد",
   nextFailed: "تعذّرت قراءة الأصناف التالية. ما زالت الأصناف أعلاه معروضة.",
@@ -567,12 +568,12 @@ const ar: ProductsCopy = {
   uEmptyStatusBody: "اختر حالة أخرى أو امسح عوامل التصفية.",
   uSelectRow: (value) => `تحديد \u2068${value}\u2069`,
   uSelectPage: "تحديد كل الصفوف المحمّلة",
-  uSelected: (n) => `${n} محدد`,
+  uSelected: (n) => `المحدد: ${n}`,
   uClearSelection: "مسح التحديد",
   uSelectNote: "تُحدَّد الصفوف المحمّلة فقط. تحميل المزيد يمسح التحديد.",
   uDismissOne: "تجاهل",
   uDismissTitle: "تجاهل هذا الباركود؟",
-  uBulkTitle: (n) => (n === 1 ? "تجاهل باركود واحد؟" : `تجاهل ${n} باركود؟`),
+  uBulkTitle: (n) => (n === 1 ? "تجاهل باركود واحد؟" : `تجاهل ${n} من الباركودات؟`),
   uConsequence:
     "يخرج من قائمة المراجعة. إذا بيع الباركود نفسه مرة أخرى يُفتح إدخال جديد قيد المراجعة.",
   uReopenable: "يمكن إعادة فتح الإدخال المتجاهَل لاحقاً.",
@@ -582,13 +583,13 @@ const ar: ProductsCopy = {
   uReopenScopeHint: "لإعادة الفتح، غيّر النطاق في أعلى الصفحة إلى كل الفروع.",
   uCreateClassic: "أنشئ صنفاً منه في الواجهة الحالية",
   uInspectorTitle: "باركود غير معروف",
-  uSettledElsewhere: "سُوّي هذا الإدخال من مكان آخر، فلم يتغير شيء. تظهر حالته الحالية.",
+  uSettledElsewhere: "عولج هذا الإدخال في مكان آخر، فلم يتغير شيء. تظهر حالته الحالية.",
   uOutcomes: "النتيجة",
   uUnanswered: (n) => `لم يرد الخادم بحالة ${n} من العناصر؛ حدّث القائمة لمعرفة حالتها.`,
   uGroupStore: (name) => `الفرع: \u2068${name}\u2069`,
   uGroupSource: (name) => `نظام المصدر: \u2068${name}\u2069`,
   bSearch: "ابحث عن علامة تجارية",
-  bShown: (shown, all) => `تظهر ${shown} من ${all} علامة تجارية`,
+  bShown: (shown, all) => `العلامات التجارية المعروضة: ${shown} من ${all}`,
   bNoMatchTitle: "لا توجد علامة مطابقة",
   bNoMatchBody: "راجع الكتابة أو امسح البحث.",
   bEmptyTitle: "لا توجد علامات تجارية بعد",

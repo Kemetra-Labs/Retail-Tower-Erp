@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { arMinutes } from "../arabicCount";
 
 /**
  * RT-1733 the Stock workspace's own copy (RT-1724 design record, sections 3, 6 and 7). Local to the
@@ -312,7 +313,7 @@ const en: StockCopy = {
 
 const ar: StockCopy = {
   title: "المخزون",
-  views: "عروض المخزون",
+  views: "طرق عرض المخزون",
   tLow: "المخزون المنخفض",
   tDiff: "الفروق",
   tCounts: "الجرد",
@@ -320,7 +321,7 @@ const ar: StockCopy = {
   backToTransfers: "التحويلات",
   transferActionsClassic: "سجل الاستلامات وترحيل التحويلات إلى ERP يبقيان في الواجهة الحالية.",
   openClassicTransfers: "افتح التحويلات في الواجهة الحالية",
-  classic: "في اللوحة الحالية",
+  classic: "في الواجهة الحالية",
   linkLedger: "دفتر المخزون",
   linkPurchasing: "فواتير الموردين ودفعاتهم",
   tRedistribution: "إعادة التوزيع",
@@ -329,15 +330,15 @@ const ar: StockCopy = {
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (time) => `آخر تحديث ${time}`,
-  staleBanner: (m) => `قُرئت هذه الأرقام قبل ${m} دقيقة. حدّث الصفحة لقراءتها من جديد.`,
+  staleBanner: (m) => `قُرئت هذه الأرقام قبل ${arMinutes(m)}. حدّث الصفحة لقراءتها من جديد.`,
   rateLimited: "طلبات كثيرة. التحديث متوقف لحظات.",
   noAccessTitle: "خارج صلاحياتك",
-  noAccessBody: "المخزون لأصحاب الحسابات ومديري المؤسسة ومديري الفروع.",
+  noAccessBody: "المخزون متاح للمالك ومدير المؤسسة ومدير الفرع.",
   diffNoAccessTitle: "خارج صلاحياتك",
-  diffNoAccessBody: "الفروق مع الحسابات للمالك ومدير المؤسسة.",
+  diffNoAccessBody: "الفروق مع الحسابات متاحة للمالك ومدير المؤسسة.",
   loadingLabel: "جارٍ التحميل",
   couldNot: "تعذّر تحميل هذا الجزء",
-  requestId: "رقم الطلب",
+  requestId: "الرقم المرجعي",
   retry: "حاول مرة أخرى",
   refusedLine: "هذا الجزء غير متاح لدورك.",
   asOf: (time) => `حتى ${time}`,
@@ -354,7 +355,7 @@ const ar: StockCopy = {
   available: "المتاح",
   levelWord: "الحد",
   band: "الحالة",
-  setBy: "تحديد الحد",
+  setBy: "مصدر الحد",
   bandCritical: "حرج",
   bandLow: "منخفض",
   setByStore: "الفرع",
@@ -362,10 +363,10 @@ const ar: StockCopy = {
   storeInactive: "غير نشط",
   lowShown: (shown, total) =>
     total < shown
-      ? `${shown} معروضة، الأكثر إلحاحاً أولاً`
+      ? `المعروض: ${shown}، الأكثر إلحاحاً أولاً`
       : shown === total
         ? `عُرضت كل الأصناف (${total})، الأكثر إلحاحاً أولاً`
-        : `الأكثر إلحاحاً ${shown} من ${total}`,
+        : `الأكثر إلحاحاً: ${shown} من ${total}`,
   chooseStore: "اختر فرعاً من الشريط العلوي لرؤية الباقي.",
   lowEmptyTitle: "لا صنف دون حد إعادة الطلب",
   lowEmptyBody: "هذا يشمل الأصناف التي لها حد ورصيد مسجّل.",
@@ -410,7 +411,7 @@ const ar: StockCopy = {
   warehouse: "مستودع ERPNext",
   recordedAt: "وقت التسجيل",
   entryCount: "عدد السجلات المُبلَّغ عنها",
-  requestedAt: (time) => `طُلبت لقطة عند ${time} وننتظر الموصّل.`,
+  requestedAt: (time) => `طُلبت لقطة في ${time}، بانتظار الموصّل.`,
   overdue: "لم يصل رد على الطلب منذ مدة. قد يكون الموصّل متوقفاً أو ربط المستودع خاطئاً.",
   overdueWithPrevious: "لم يصل رد على الطلب منذ مدة. اللقطة أعلاه ما زالت السابقة.",
   requestFresh: "اطلب لقطة جديدة",
@@ -456,7 +457,7 @@ const ar: StockCopy = {
       case "store_warehouse_unmapped":
         return "هذا الفرع بلا ربط نشط بمستودع في ERPNext";
       case "connector_not_seen":
-        return "موصّل ERP لم يُبلغ";
+        return "لم يصل أي اتصال من موصّل ERP";
       case "connector_version_unlisted":
         return "الموصّل لم يؤكد أنه يقبل الجرد";
       case "erp_back_dated_role_unverified":
