@@ -34,7 +34,7 @@ import {
 } from "@/stock-core/transferWriteLogic";
 import type { TransferActionWrites, TransferWrite } from "@/stock-core/useTransferWrites";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
 import { ConfirmDialog, Field } from "../ui";
@@ -622,8 +622,24 @@ function ActionSheet({
     if (!isClean(checked)) setChecked(check(action, next, transfer));
   };
 
+  // One send at a time: a second click lands before the pending state re-renders.
+  const sending = useRef(false);
+
   async function send(): Promise<void> {
-    if (write.pending) return;
+    // A confirm left open while the Transfer moved on never sends: the conflict shows instead.
+    if (sending.current || write.pending || stale || waiting) {
+      if (stale) setAsking(false);
+      return;
+    }
+    sending.current = true;
+    try {
+      await sendNow();
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  async function sendNow(): Promise<void> {
     await form.track(
       async () => {
         const { outcome } = await write.submit(
@@ -674,6 +690,7 @@ function ActionSheet({
             : t(words.submit)
         }
         submitDisabled={stale || waiting}
+        submitVariant={words.destructive ? "danger" : "primary"}
       >
         {stale ? <Conflict state={transfer.state} /> : null}
         <form id={formId} onSubmit={onSubmit} noValidate className="d-prod-editfields">
@@ -690,7 +707,7 @@ function ActionSheet({
           <TransferOutcome write={write} input={input} openedWith={openedWith} />
         </form>
       </FormSheet>
-      {asking ? (
+      {asking && !stale ? (
         <ConfirmDialog
           title={t(words.title)}
           body={

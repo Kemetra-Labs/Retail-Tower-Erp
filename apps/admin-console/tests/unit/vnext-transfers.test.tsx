@@ -824,6 +824,19 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     expect(api.dispatchShipmentTransfer).not.toHaveBeenCalled();
   });
 
+  test("a confirm left open while the transfer moves on closes and sends nothing", async () => {
+    const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");
+    submitIn(sheet, "Confirm dispatch");
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    api.getShipmentTransfer.mockResolvedValue(ok(inTransit()));
+    await act(async () => {
+      await lastClient?.invalidateQueries({ queryKey: ["transfers"] });
+    });
+    expect(await within(sheet).findByTestId("transfer-conflict")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.dispatchShipmentTransfer).not.toHaveBeenCalled();
+  });
+
   test("a not-in-state refusal reads by its code and re-reads the transfer, which shows the conflict", async () => {
     api.dispatchShipmentTransfer.mockResolvedValue(refused(409, "shipment_transfer_not_in_state"));
     const { sheet } = await openAction(transfer({ state: "approved" }), "Dispatch transfer");

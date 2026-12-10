@@ -58,6 +58,7 @@ export function FormSheet({
   formId,
   submitLabel,
   submitDisabled,
+  submitVariant = "primary",
   children,
 }: Readonly<{
   c: PanelCopy;
@@ -72,6 +73,8 @@ export function FormSheet({
   submitLabel: string;
   /** Besides `busy`: a locked form or the shared rate-limit window. */
   submitDisabled: boolean;
+  /** A destructive step (cancel, short-close) submits as danger. */
+  submitVariant?: "primary" | "danger";
   children: ReactNode;
 }>): React.JSX.Element {
   function leave(): void {
@@ -99,7 +102,7 @@ export function FormSheet({
             <Button
               type="submit"
               form={formId}
-              variant="primary"
+              variant={submitVariant}
               disabled={busy || submitDisabled}
               aria-busy={busy || undefined}
             >
