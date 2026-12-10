@@ -78,8 +78,10 @@ function useSupplier(tenantId: string, supplierId: string) {
   return useQuery({
     queryKey: supplierKey(tenantId, supplierId),
     retry: false,
-    // Each open reads the supplier itself: an edit starts from its current version.
+    // Each open reads the supplier itself: an edit starts from its current version. Offline, the read
+    // fails at once (said, with Try again) instead of waiting unseen.
     refetchOnMount: "always",
+    networkMode: "always",
     queryFn: async () => {
       const res = await getSupplier(supplierId);
       if (res.status === 404 || res.status === 403) throw new ReadFailure({ kind: "notAvailable" });
@@ -124,12 +126,15 @@ function SupplierForm({
   supplier,
   rereading,
   rereadFailed,
+  reread,
   onReread,
 }: Readonly<
   SheetProps & {
     supplier?: Supplier;
     rereading?: boolean;
     rereadFailed?: boolean;
+    /** A successful read came after the conflict: only then do the values move onto it. */
+    reread?: boolean;
     onReread?: () => void;
   }
 >): React.JSX.Element {
@@ -150,7 +155,7 @@ function SupplierForm({
   const expected = values.version;
   // The version moves only after a conflict, once the supplier was read again: a background re-read
   // never moves it (that would overwrite someone else's change unseen).
-  if (conflict && !rereading && supplier && supplier.version !== expected) {
+  if (conflict && reread && !rereading && supplier && supplier.version !== expected) {
     const current = valuesOf(supplier);
     setValues(rebase(values, initial, current));
     setInitial(current);
@@ -166,11 +171,16 @@ function SupplierForm({
       return;
     }
     setErrors({});
-    // An edit always sends the note, so clearing it clears it (an absent note is kept).
     const body =
       expected === undefined
         ? built.body
-        : { ...built.body, note: values.note.trim(), active: values.active, version: expected };
+        : {
+            ...built.body,
+            // Sent when changed, so clearing a note clears it (an absent note is kept).
+            ...(values.note !== initial.note ? { note: values.note.trim() } : {}),
+            active: values.active,
+            version: expected,
+          };
     running.current = true;
     await form.track(
       async () => {
@@ -297,6 +307,7 @@ export function EditSupplierSheet(
         supplier={read.data}
         rereading={rereading}
         rereadFailed={rereadFailed}
+        reread={reread}
         onReread={() => void read.refetch()}
       />
     );

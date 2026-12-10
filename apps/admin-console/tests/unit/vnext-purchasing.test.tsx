@@ -595,14 +595,8 @@ describe("Suppliers (W6b)", () => {
     expect(api.updateSupplier).toHaveBeenCalledTimes(1);
     const [id, body, key] = api.updateSupplier.mock.calls[0];
     expect(id).toBe(SUPPLIER);
-    // An edit always sends the note: an empty one clears it.
-    expect(body).toMatchObject({
-      name: "Nile Foods",
-      phone: "0111",
-      note: "",
-      active: false,
-      version: 3,
-    });
+    expect(body).toMatchObject({ name: "Nile Foods", phone: "0111", active: false, version: 3 });
+    expect(body).not.toHaveProperty("note");
     expect(key).toMatch(KEY_SHAPE);
     await waitFor(() => expect(where()).toBe(SUPPLIERS));
   });
