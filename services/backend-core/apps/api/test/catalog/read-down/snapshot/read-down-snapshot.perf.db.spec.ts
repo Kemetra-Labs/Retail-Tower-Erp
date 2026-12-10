@@ -247,7 +247,12 @@ describe("RT-1768 — POS catalog snapshot page at 10k and 50k SKUs", () => {
 
     expect(seen["products"]).toBeGreaterThanOrEqual(50_000);
     expect(seen["change_log_rows"]).toBeGreaterThan(50_000 * 3);
-    expect(ours(served)).toBe(1500);
+    // Pages scan in id order: the fixture's own tenant-A products (ids below ours) take the first scanned rows.
+    const lower = await env!.admin.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM tenant_products WHERE tenant_id = $1 AND id < $2::uuid`,
+      [TENANT_A, `${OURS}00000001`],
+    );
+    expect(ours(served)).toBe(1500 - Math.min(1500, lower.rows[0]!.n));
     expect(plan).not.toBeNull();
     expect(plan!.bypassRls).toBe(false);
     expect(plan!.plan).toContain("catalog_change_log");

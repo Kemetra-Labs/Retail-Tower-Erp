@@ -102,6 +102,7 @@ export function explainCapture(real: Pool, label: (sql: string) => string | null
 
 /** Median / p95 / max of a list of timings in ms, formatted for the evidence block. */
 export function timingSummary(ms: readonly number[]): string {
+  if (ms.length === 0) return "n=0";
   const sorted = [...ms].sort((a, b) => a - b);
   const at = (q: number): string => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!.toFixed(2);
   return `n=${sorted.length} min=${at(0)} p50=${at(0.5)} p95=${at(0.95)} max=${at(1)} ms`;
