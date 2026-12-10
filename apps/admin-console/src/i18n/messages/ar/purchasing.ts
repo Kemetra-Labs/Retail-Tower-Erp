@@ -216,7 +216,7 @@ export const purchasing = {
   },
   "purchasing.confirm.total": "الإجمالي بدون ضريبة القيمة المضافة: {total}",
   "purchasing.confirm.totalNote":
-    "يُقرَّب كل بند إلى قرشين كما يسجّله الخادم، وتعرض القائمة الإجمالي المسجَّل.",
+    "يُقرَّب كل بند إلى منزلتين عشريتين كما يسجّله الخادم، وتعرض القائمة الإجمالي المسجَّل.",
   "purchasing.confirm.receiptEffect":
     "تدخل البضاعة مخزون هذا المتجر بمجرد تسجيل الاستلام. لا يمكن تعديل الاستلام، ويُصحَّح الخطأ بإرجاع.",
   "purchasing.confirm.returnEffect":
@@ -227,4 +227,16 @@ export const purchasing = {
   "purchasing.v.receiptDone": "سُجّل إيصال الاستلام.",
   "purchasing.v.returnDone": "سُجّل الإرجاع.",
   "purchasing.v.sendAgain": "أرسل مرة أخرى",
+  "purchasing.v.suppliersIntro":
+    "الموردون مشتركون بين كل المتاجر. يضيفهم المالك ومسؤول المستأجر ويعدّلونهم.",
+  "purchasing.v.supplierCreated": "أُضيف المورد.",
+  "purchasing.v.supplierSaved": "حُفظ المورد.",
+  "purchasing.v.supplierChanged":
+    "غيّر أحدهم هذا المورد بعد أن فتحته. ما كتبته محفوظ. احفظ مرة أخرى لتستبدل القيم الحالية بقيمك.",
+  "purchasing.v.supplierCurrent": "الحالي: {name}، مدة السداد {terms}، {state}.",
+  "purchasing.v.supplierUnavailable": "هذا المورد غير متاح لك، أو غير موجود.",
+  "purchasing.v.supplierReadFailed": "تعذّرت قراءة المورد.",
+  "purchasing.v.retry": "حاول مرة أخرى",
+  "purchasing.v.loading": "جارٍ تحميل المورد",
+  "purchasing.v.termsNone": "بلا",
 } as const;

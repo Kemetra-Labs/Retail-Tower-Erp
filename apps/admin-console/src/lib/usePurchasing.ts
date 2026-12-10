@@ -28,7 +28,7 @@ export interface ReadError {
   requestId?: string;
 }
 
-class ReadFailure extends Error {
+export class ReadFailure extends Error {
   constructor(readonly detail: ReadError) {
     super("purchasing-read");
   }
@@ -103,7 +103,7 @@ export interface WriteState<D> {
 }
 
 /**
- * RT-1759 attempts held per query client by slot (`receipt:<store>`), outside the component: a store
+ * RT-1759 attempts held per query client by tenant and slot (`<tenant>:receipt:<store>`), outside the component: a store
  * or section switch remounts the screen, and an unclear write must still resend its own key, never
  * a new one. The server scopes keys by user and tenant, so a key left after sign-out is never
  * replayed for someone else.

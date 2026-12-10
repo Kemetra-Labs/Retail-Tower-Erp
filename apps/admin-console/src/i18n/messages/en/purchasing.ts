@@ -223,4 +223,17 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.v.receiptDone": "Goods receipt recorded.",
   "purchasing.v.returnDone": "Return recorded.",
   "purchasing.v.sendAgain": "Send again",
+  "purchasing.v.suppliersIntro":
+    "Suppliers are shared by every store. Owners and tenant admins add and edit them.",
+  "purchasing.v.supplierCreated": "Supplier added.",
+  "purchasing.v.supplierSaved": "Supplier saved.",
+  "purchasing.v.supplierChanged":
+    "Someone changed this supplier since you opened it. What you typed is kept. Save again to replace the current values with yours.",
+  "purchasing.v.supplierCurrent": "Current: {name}, payment terms {terms}, {state}.",
+  "purchasing.v.supplierUnavailable":
+    "This supplier is not available to you, or it does not exist.",
+  "purchasing.v.supplierReadFailed": "The supplier could not be read.",
+  "purchasing.v.retry": "Try again",
+  "purchasing.v.loading": "Loading the supplier",
+  "purchasing.v.termsNone": "none",
 };

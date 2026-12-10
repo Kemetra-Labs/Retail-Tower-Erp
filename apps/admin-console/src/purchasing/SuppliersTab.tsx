@@ -14,6 +14,7 @@ import {
   type SupplierField,
   buildSupplier,
   canManagePurchasing,
+  supplierDraftOf,
 } from "@/lib/purchasingLogic";
 /**
  * RT-1693 suppliers tab. Owner and tenant_admin add and edit; a store_manager reads (to pick a
@@ -26,34 +27,13 @@ import type { PurchasingOutlet } from "./PurchasingLayout";
 import { ActionsCol, Col, ListFrame, WriteDrawer } from "./PurchasingParts";
 import { purchasingKeys, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
-const EMPTY: SupplierDraft = {
-  name: "",
-  taxRegistrationNumber: "",
-  phone: "",
-  defaultPaymentTermsDays: "",
-  note: "",
-};
-
-function draftOf(s: Supplier): SupplierDraft {
-  return {
-    name: s.name,
-    taxRegistrationNumber: s.taxRegistrationNumber ?? "",
-    phone: s.phone ?? "",
-    defaultPaymentTermsDays:
-      s.defaultPaymentTermsDays === null || s.defaultPaymentTermsDays === undefined
-        ? ""
-        : String(s.defaultPaymentTermsDays),
-    note: s.note ?? "",
-  };
-}
-
 function SupplierDrawer({
   tenantId,
   supplier,
   onClose,
 }: Readonly<{ tenantId: string; supplier: Supplier | null; onClose: () => void }>) {
   const t = useT();
-  const [draft, setDraft] = useState<SupplierDraft>(supplier ? draftOf(supplier) : EMPTY);
+  const [draft, setDraft] = useState<SupplierDraft>(() => supplierDraftOf(supplier ?? undefined));
   const [active, setActive] = useState(supplier?.active ?? true);
   const [errors, setErrors] = useState<Errors<SupplierField>>({});
   const write = usePurchasingWrite<Supplier>(tenantId, (body, key) =>

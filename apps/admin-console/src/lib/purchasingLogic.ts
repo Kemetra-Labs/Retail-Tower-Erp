@@ -142,6 +142,26 @@ export interface SupplierDraft {
 
 export type SupplierField = keyof SupplierDraft;
 
+/** A supplier's fields as the edit form shows them; a new supplier's are empty (RT-1760: shared). */
+export function supplierDraftOf(s?: {
+  name: string;
+  taxRegistrationNumber?: string | null;
+  phone?: string | null;
+  defaultPaymentTermsDays?: number | null;
+  note?: string | null;
+}): SupplierDraft {
+  return {
+    name: s?.name ?? "",
+    taxRegistrationNumber: s?.taxRegistrationNumber ?? "",
+    phone: s?.phone ?? "",
+    defaultPaymentTermsDays:
+      s?.defaultPaymentTermsDays === null || s?.defaultPaymentTermsDays === undefined
+        ? ""
+        : String(s.defaultPaymentTermsDays),
+    note: s?.note ?? "",
+  };
+}
+
 export function buildSupplier(draft: SupplierDraft): Built<SupplierFields, SupplierField> {
   const errors: Errors<SupplierField> = {};
   const name = draft.name.trim();
@@ -388,7 +408,7 @@ const scaled = (raw: string, scale: number): bigint => {
  * cost rounded half up to 2 decimals, then summed (Backend-Core purchasing.money lineCostOf), on
  * BigInts, never a float. Null while a line is not valid yet.
  */
-export function enteredTotal(
+export function expectedTotal(
   lines: readonly { quantity: string; unitCost: string }[],
 ): string | null {
   const DIVISOR = 10n ** 8n; // scale 10 (quantity 4 + cost 6) down to the currency's 2
