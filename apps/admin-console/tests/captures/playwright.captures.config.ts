@@ -16,7 +16,7 @@ type WebServer = Exclude<NonNullable<typeof base.webServer>, readonly unknown[]>
 export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
   ...base,
   testDir: ".",
-  testMatch: "**/*.capture.ts",
+  testMatch: "**/rt1774-*.capture.ts",
   outputDir: resolve(appRoot, "test-results/captures"),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
