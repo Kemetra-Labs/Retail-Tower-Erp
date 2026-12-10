@@ -158,11 +158,13 @@ function parseArgs(argv: readonly string[]): Args {
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i] ?? '';
     if (token === '--') continue;
-    const [flag = '', inline] = token.split('=', 2);
+    const eq = token.indexOf('=');
+    const flag = eq === -1 ? token : token.slice(0, eq);
+    const inline = eq === -1 ? undefined : token.slice(eq + 1);
     const value = inline ?? argv[++i];
     if (value === undefined) throw new Error(`flag ${flag} needs a value`);
     const intKey = INT_FLAGS[flag];
-    if (intKey !== undefined) a[intKey] = Number.parseInt(value, 10);
+    if (intKey !== undefined) a[intKey] = /^\d+$/.test(value) ? Number(value) : Number.NaN;
     else if (flag === '--out') a.out = path.resolve(value);
     else throw new Error(`unknown flag: ${token}`);
   }
