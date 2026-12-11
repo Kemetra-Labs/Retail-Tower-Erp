@@ -195,7 +195,7 @@ function ReasonField({
   );
 }
 
-export function FeatureSheet(
+function FeatureSheet(
   p: Readonly<{
     panel: string;
     title: string;
