@@ -110,7 +110,7 @@ export interface BooksCopy {
   productsFound: string;
   chosenProduct: string;
   productRequired: string;
-  noStoreToLink: string;
+  oneStore: string;
 }
 
 const ar: BooksCopy = {
@@ -216,7 +216,7 @@ const ar: BooksCopy = {
   productsFound: "المنتجات المطابقة",
   chosenProduct: "المنتج",
   productRequired: "اختر المنتج أولًا.",
-  noStoreToLink: "تعذّرت قراءة روابط المستودعات، لذا لا يمكن ربط مستودع الآن.",
+  oneStore: "ينطبق هذا التغيير على هذا المتجر فقط.",
 };
 
 const en: BooksCopy = {
@@ -324,7 +324,7 @@ const en: BooksCopy = {
   productsFound: "Matching products",
   chosenProduct: "Product",
   productRequired: "Choose the product first.",
-  noStoreToLink: "The warehouse links could not be read, so no warehouse can be linked now.",
+  oneStore: "This change applies to this store only.",
 };
 
 export function booksCopyFor(locale: Locale): BooksCopy {

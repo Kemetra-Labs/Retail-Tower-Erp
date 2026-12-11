@@ -1,7 +1,7 @@
 import { type T, useT } from "@/i18n";
 import { type MappingFailure, type MappingOp, failureKey } from "@/lib/erpMappingLogic";
 import type { ListView, MappingMutation, MutationOutcome } from "@/lib/useErpMappings";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { usePanel } from "../panel/usePanel";
 import type { CursorList } from "./Queue";
 import { type Shown, WriteDialog } from "./Writes";
@@ -28,15 +28,19 @@ export interface LinkWrite<V> {
 
 export function useLinkWrite<V, P>(op: MappingOp, mutation: MappingMutation<V, P>): LinkWrite<V> {
   const [outcome, setOutcome] = useState<MutationOutcome<unknown> | undefined>();
+  // Set at once, not on the next render: two clicks before React re-renders send one request.
+  const inFlight = useRef(false);
   return {
     op,
     pending: mutation.pending,
     outcome,
     send: (vars) => {
-      if (mutation.pending) return Promise.resolve(undefined);
+      if (inFlight.current || mutation.pending) return Promise.resolve(undefined);
+      inFlight.current = true;
       setOutcome(undefined);
       return new Promise((resolve) => {
         mutation.run(vars, (o) => {
+          inFlight.current = false;
           setOutcome(o);
           resolve(o);
         });

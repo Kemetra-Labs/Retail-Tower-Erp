@@ -112,7 +112,8 @@ export function Warehouses({
   const available = listRead ? unmappedStores(stores, list.rows) : [];
   const canLink = listRead && storesState === "ready" && available.length > 0;
   const blocked = linkBlocked(t, listRead, storesState, available.length);
-  const sheet = panel.panel === LINK_STORE && (canLink || setWrite.pending || setWrite.outcome);
+  const sheet =
+    panel.panel === LINK_STORE && (canLink || setWrite.pending || isFinal(setWrite.outcome));
   return (
     <BooksPanel
       id={WH_H}
@@ -177,6 +178,7 @@ export function Warehouses({
               warehouse: <Mono value={asking.erpnext_warehouse_ref} />,
             })}
           </p>
+          <p>{c.oneStore}</p>
           <p>{c.retireUndo}</p>
         </LinkDialog>
       ) : null}
@@ -187,6 +189,8 @@ export function Warehouses({
           write={setWrite}
           draft={draft}
           setDraft={setDraft}
+          // Settled as "failed" for every answer: if Back took the Sheet off meanwhile, its entry
+          // is pushed again so the answer (a success too) shows in the Sheet (as W1's write-off).
           onWrite={(busy) => panel.hold(LINK_STORE, busy ? "busy" : "failed")}
           onSaved={() => setDraft(EMPTY_STORE)}
           onClose={panel.close}
@@ -258,7 +262,8 @@ export function Transit({
   const [draft, setDraft] = useState("");
   useFocusHeadingWhenLost(asking !== null, TRANSIT_H);
   const canSet = view.mapping === null;
-  const sheet = panel.panel === LINK_TRANSIT && (canSet || setWrite.pending || setWrite.outcome);
+  const sheet =
+    panel.panel === LINK_TRANSIT && (canSet || setWrite.pending || isFinal(setWrite.outcome));
   return (
     <BooksPanel
       id={TRANSIT_H}

@@ -2,7 +2,7 @@ import { useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import { cleanRef } from "@/lib/erpMappingLogic";
 import { useRateLimit } from "@/lib/useRateLimit";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Mono } from "../panel/Mono";
 import { AddResults, SearchRow } from "../panel/ProductFind";
 import { Sheet } from "../panel/Sheet";
@@ -65,6 +65,16 @@ function LinkSheet<V>({
   const finished = isFinal(write.outcome);
   const shown = linkShown(c, t, write, done);
   useFocusSheetClose(finished);
+  // A final answer belongs to this opening: once the Sheet goes (Close, Back), the next opening
+  // starts from the form, also when it is reached through history or a link.
+  const last = useRef({ finished, reset: write.reset });
+  last.current = { finished, reset: write.reset };
+  useEffect(
+    () => () => {
+      if (last.current.finished) last.current.reset();
+    },
+    [],
+  );
   // After a blocked send the first field in error takes focus, once it has rendered as such.
   const [blocked, setBlocked] = useState(0);
   useEffect(() => {

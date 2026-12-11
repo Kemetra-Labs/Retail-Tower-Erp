@@ -228,7 +228,9 @@ describe("item links", () => {
     answer(ok(itemRow({ state: "confirmed", version: 4 })));
     expect(await within(dialog()).findByText("Mapping confirmed.")).toBeDefined();
     expect(within(dialog()).queryByRole("button", { name: "Confirm" })).toBeNull();
-    expect(within(dialog()).getByRole("button", { name: "Close" })).toBeDefined();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialog()).getByRole("button", { name: "Close" })),
+    );
   });
 
   test("a 409 on retire says so, reads the lists again and offers only Close", async () => {
@@ -312,6 +314,12 @@ describe("item links", () => {
     );
     expect(await within(sheet()).findByText(/Suggestion recorded/)).toBeDefined();
     expect(within(sheet()).queryByRole("button", { name: "Record suggestion" })).toBeNull();
+    // The answer belongs to that opening: the next one starts from an empty form.
+    fireEvent.click(sheet().querySelector("[data-books-sheet-close]") as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Suggest a mapping" }));
+    expect(await within(sheet()).findByRole("button", { name: "Record suggestion" })).toBeDefined();
+    expect(within(sheet()).queryByText(/Suggestion recorded/)).toBeNull();
   });
 });
 
@@ -412,5 +420,34 @@ describe("transit warehouse", () => {
       transitRow().id,
       5,
     );
+  });
+
+  test("two submits before a re-render send one request; an unknown answer says to read again", async () => {
+    maps.tenantAdminSetErpnextTransitWarehouseMapping.mockResolvedValue(refused(503));
+    mount();
+    const transit = await waitFor(() => section("Transit warehouse"));
+    fireEvent.click(within(transit).getByRole("button", { name: "Set transit warehouse" }));
+    const s = sheet();
+    fireEvent.change(within(s).getByLabelText(/ERPNext transit Warehouse reference/), {
+      target: { value: "Goods In Transit - NS" },
+    });
+    const form = s.querySelector("form") as HTMLFormElement;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(
+      await within(sheet()).findByText(/Read the row again before you try again/),
+    ).toBeDefined();
+    expect(maps.tenantAdminSetErpnextTransitWarehouseMapping).toHaveBeenCalledTimes(1);
+    expect(within(sheet()).queryByRole("button", { name: "Set transit warehouse" })).toBeNull();
+  });
+
+  test("a linked transit Sheet does not open while a transit warehouse is set", async () => {
+    maps.tenantAdminGetErpnextTransitWarehouseMapping.mockResolvedValue(
+      ok({ mapping: transitRow() }),
+    );
+    mount("/next/books/links?panel=link-transit");
+    const transit = await waitFor(() => section("Transit warehouse"));
+    expect(await within(transit).findByText("Goods In Transit - NS")).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
