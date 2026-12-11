@@ -2,7 +2,7 @@ import { type MessageKey, useT } from "@/i18n";
 import { type DailyRange, type RangeErrors, validateRange } from "@/sales-core/dailyLogic";
 import { PRESET_IDS, type PresetId, activePreset, presetRange } from "@/sales-core/storeLogic";
 import { useEffect, useState } from "react";
-import { DateEcho } from "../DateEcho";
+import { DateRangeEcho } from "../DateEcho";
 import { Field, TextInput } from "../ui";
 import type { InsightsCopy } from "./copy";
 
@@ -90,7 +90,6 @@ export function RangeFilter({
             />
           )}
         </Field>
-        <DateEcho value={draft.from} />
         <Field label={c.to} hint={c.rangeNote} error={toError ? t(toError) : undefined}>
           {({ id, describedBy, invalid }) => (
             <TextInput
@@ -103,11 +102,11 @@ export function RangeFilter({
             />
           )}
         </Field>
-        <DateEcho value={draft.to} />
         <button type="submit" className="d-btn">
           {c.apply}
         </button>
       </div>
+      <DateRangeEcho from={draft.from} to={draft.to} fromLabel={c.from} toLabel={c.to} />
     </form>
   );
 }
