@@ -1,10 +1,8 @@
 import {
   type DeviceImpactPreview,
   type DeviceLifecycleAction,
-  type PairingCodeIssueRequest,
   type RevokeReason,
   consoleGetDeviceImpact,
-  consoleIssuePairingCode,
   consoleListPairingCodes,
   consoleRetireDevice,
   consoleRevokeDevice,
@@ -21,7 +19,6 @@ import {
  * Nothing here keeps operator text (the revoke note, the retire reason) beyond
  * the mutation call, and no key or log carries it.
  */
-import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MutationFailure, classifyMutationFailure } from "./lifecycleFailure";
 import type { RevokeBody } from "./lifecycleLogic";
@@ -180,21 +177,4 @@ export function useReplacementCodes(
   };
 }
 
-/**
- * Issues one pairing code. The Idempotency-Key is non-replayable, so a NEW key is
- * made for every call (never reused, never kept), and a failed or unanswered
- * call is never retried automatically. The result carries the secret code: the
- * mutation is not kept in the cache (`gcTime: 0`) and the caller resets it as
- * soon as it has moved the code into its own state.
- */
-export function useIssuePairingCode() {
-  const client = useQueryClient();
-  return useMutation({
-    gcTime: 0,
-    mutationFn: (body: PairingCodeIssueRequest) =>
-      consoleIssuePairingCode(body, newIdempotencyKey()),
-    onSuccess: (res) => {
-      if (res.status === 201) invalidateAll(client, [["devices", "pairing-codes"]]);
-    },
-  });
-}
+export { useIssuePairingCode } from "@/lib/useIssuePairingCode";

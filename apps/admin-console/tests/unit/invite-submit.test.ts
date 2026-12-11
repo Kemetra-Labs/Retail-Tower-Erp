@@ -161,6 +161,34 @@ describe("submitInvite", () => {
     expect(d.signOut).not.toHaveBeenCalled();
   });
 
+  test("a signal aborted while a 425 is in flight shows no countdown and waits for nothing", async () => {
+    const ctl = new AbortController();
+    createInvitation.mockImplementation(async () => {
+      ctl.abort();
+      return result(425, undefined, { "Retry-After": "2" });
+    });
+    const d = deps({ signal: ctl.signal });
+    await expect(submitInvite(BODY, "k", d)).resolves.toEqual({ kind: "aborted" });
+    expect(d.onTooEarly).not.toHaveBeenCalled();
+    expect(d.sleep).not.toHaveBeenCalled();
+    expect(createInvitation).toHaveBeenCalledOnce();
+  });
+
+  test("an abort during a 401 refresh that fails still signs out: the session is gone", async () => {
+    createInvitation.mockResolvedValue(result(401));
+    const ctl = new AbortController();
+    const d = deps({
+      refresh: vi.fn(async () => {
+        ctl.abort();
+        return { ok: false, status: 401 };
+      }),
+      signal: ctl.signal,
+    });
+    await expect(submitInvite(BODY, "k", d)).resolves.toEqual({ kind: "signed-out" });
+    expect(d.signOut).toHaveBeenCalledOnce();
+    expect(createInvitation).toHaveBeenCalledOnce();
+  });
+
   test("an already aborted signal sends nothing", async () => {
     const ctl = new AbortController();
     ctl.abort();

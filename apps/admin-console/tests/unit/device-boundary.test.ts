@@ -63,12 +63,24 @@ describe("device registry boundary (RT-371, RT-372)", () => {
       .map((f) => f.file);
     expect(readers).toHaveLength(1);
     expect(readers[0]).toMatch(/src\/devices\/IssuedCode\.tsx$/);
-    expect(readSource("src/devices/useDeviceLifecycle.ts")).toMatch(
+    // RT-1798 moved the issue hook to lib (`useDeviceLifecycle` re-exports it), unchanged.
+    expect(readSource("src/lib/useIssuePairingCode.ts")).toMatch(
       /gcTime: 0,\s+mutationFn: \(body: PairingCodeIssueRequest\)/,
     );
     // never in a query key, the URL, the title or storage
     expect(featureSrc).not.toMatch(/queryKey:[^\]]*\.code/);
     expect(featureSrc).not.toMatch(/location\.(search|hash)\s*=|history\.(push|replace)State/);
+  });
+
+  test("in VNext the secret code is read in the issue sheet only, never into a key, URL or storage (RT-1798)", () => {
+    const next = sourcesUnder("src/next");
+    const readers = next
+      .filter((f) => /issued\??\.code|\.data\??\.code/.test(f.src))
+      .map((f) => f.file);
+    expect(readers).toEqual([expect.stringMatching(/src\/next\/network\/PairingSheets\.tsx$/)]);
+    const sheet = next.find((f) => f.file.endsWith("PairingSheets.tsx"))?.src ?? "";
+    expect(sheet).not.toMatch(/queryKey|localStorage|sessionStorage|history\.(push|replace)State/);
+    expect(sheet).not.toMatch(/note\(|setSearchParams|navigate\(/);
   });
 
   test("no bulk action: nothing sends more than one device id", () => {

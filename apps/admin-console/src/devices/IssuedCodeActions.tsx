@@ -11,7 +11,8 @@
  * else (no receipt details).
  */
 import { useT } from "@/i18n";
-import { useEffect, useState } from "react";
+import { usePrintInPlace, writeClipboard } from "@/lib/codeHandoff";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Code128Barcode } from "./Code128Barcode";
 import { LtrTime } from "./DeviceParts";
@@ -27,9 +28,6 @@ export interface PrintDetails {
 }
 
 type CopyState = "idle" | "copied" | "failed";
-
-/** If the browser never says printing is over, the sheet leaves after this. */
-const PRINT_FALLBACK_MS = 60_000;
 
 function PrintSheet({ details }: Readonly<{ details: PrintDetails }>): React.JSX.Element {
   const t = useT();
@@ -63,37 +61,12 @@ function PrintSheet({ details }: Readonly<{ details: PrintDetails }>): React.JSX
   );
 }
 
-async function writeClipboard(text: string): Promise<boolean> {
-  try {
-    if (!navigator.clipboard) return false;
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function IssuedCodeActions({
   details,
 }: Readonly<{ details: PrintDetails }>): React.JSX.Element {
   const t = useT();
   const [copy, setCopy] = useState<CopyState>("idle");
-  const [printing, setPrinting] = useState(false);
-
-  // The sheet is in the page now: print it, and take it out once the browser says
-  // printing is over. Some browsers return from print() before they snapshot the
-  // page, so the call returning is not the signal; the timer is a fallback.
-  useEffect(() => {
-    if (!printing) return;
-    const done = () => setPrinting(false);
-    window.addEventListener("afterprint", done, { once: true });
-    const fallback = setTimeout(done, PRINT_FALLBACK_MS);
-    window.print();
-    return () => {
-      window.removeEventListener("afterprint", done);
-      clearTimeout(fallback);
-    };
-  }, [printing]);
+  const { printing, print } = usePrintInPlace();
 
   async function copyCode(): Promise<void> {
     setCopy("idle");
@@ -105,7 +78,7 @@ export function IssuedCodeActions({
       <button type="button" className="btn-secondary" onClick={() => void copyCode()}>
         {t("devices.issue.issued.copy")}
       </button>
-      <button type="button" className="btn-secondary" onClick={() => setPrinting(true)}>
+      <button type="button" className="btn-secondary" onClick={print}>
         {t("devices.issue.issued.print")}
       </button>
       <output className={copy === "failed" ? "device-issued__copy-failed" : "device-quiet"}>

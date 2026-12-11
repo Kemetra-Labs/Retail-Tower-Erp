@@ -508,6 +508,11 @@ export interface DialogProps {
   busy?: boolean;
   /** The confirm is not available now (the shared rate-limit window runs). */
   confirmDisabled?: boolean;
+  /**
+   * Cancel does nothing now (a write is in flight whose answer decides what follows): shown as
+   * disabled with aria-disabled, so focus stays on it; the caller's onCancel must ignore it too.
+   */
+  cancelDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -521,6 +526,7 @@ export function ConfirmDialog({
   destructive,
   busy,
   confirmDisabled,
+  cancelDisabled,
   onConfirm,
   onCancel,
 }: Readonly<DialogProps>): React.JSX.Element {
@@ -544,7 +550,7 @@ export function ConfirmDialog({
           <div id={bid}>{body}</div>
         </div>
         <div className="d-dialog__f">
-          <Button data-cancel="" onClick={onCancel}>
+          <Button data-cancel="" aria-disabled={cancelDisabled || undefined} onClick={onCancel}>
             {cancelLabel}
           </Button>
           <Button

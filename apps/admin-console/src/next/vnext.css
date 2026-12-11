@@ -62,6 +62,9 @@
 }
 /* ---------- tokens ---------- */
 [data-ui="vnext"] {
+  /* RT-1798: a scanner needs dark bars on a white field in every theme (not themed) */
+  --d-scan-bar: oklch(0 0 0);
+  --d-scan-field: oklch(1 0 0);
   /* paper neutrals, tinted toward the ink hue */
   --d-bg: oklch(0.968 0.006 80);
   --d-surface: oklch(0.996 0.003 80);

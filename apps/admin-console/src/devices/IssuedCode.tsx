@@ -13,30 +13,13 @@
  */
 import { useT } from "@/i18n";
 import type { PairingCodeIssued } from "@/lib/device-queries";
+import { groupPairingCode, minutesToLive, validityOf } from "@/lib/pairingLogic";
 import { Code128Barcode } from "./Code128Barcode";
 import { LtrTime } from "./DeviceParts";
 import { IssuedCodeActions } from "./IssuedCodeActions";
-import { groupPairingCode } from "./pairingLogic";
 import "./devices.css";
 
-const MS_PER_MINUTE = 60_000;
-const MINUTES_PER_HOUR = 60;
-
-/** Whole minutes between the server's own `createdAt` and `expiresAt`. */
-export function minutesToLive(issued: Pick<PairingCodeIssued, "createdAt" | "expiresAt">): number {
-  const span = Date.parse(issued.expiresAt) - Date.parse(issued.createdAt);
-  return Number.isFinite(span) ? Math.max(0, Math.round(span / MS_PER_MINUTE)) : 0;
-}
-
-/** Whole hours read as hours; anything else as minutes. */
-export function validityOf(minutes: number): {
-  key: "devices.issue.issued.valid" | "devices.issue.issued.validHours";
-  count: number;
-} {
-  return minutes >= MINUTES_PER_HOUR && minutes % MINUTES_PER_HOUR === 0
-    ? { key: "devices.issue.issued.validHours", count: minutes / MINUTES_PER_HOUR }
-    : { key: "devices.issue.issued.valid", count: minutes };
-}
+export { minutesToLive, validityOf };
 
 export function IssuedCode({
   issued,

@@ -238,6 +238,11 @@
   align-items: center;
   gap: var(--d-2);
 }
+[data-ui="vnext"] .d-net-table td.d-net-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-inline-size: 12ch;
+}
 [data-ui="vnext"] .d-net-member-acts > p {
   margin: 0;
   flex-basis: 100%;
@@ -250,4 +255,92 @@
 }
 [data-ui="vnext"] .d-net-outside > p {
   margin: 0;
+}
+
+/* RT-1798 (N5a) the pairing code shown once, its barcode, and the print-in-place sheet. */
+[data-ui="vnext"] .d-net-issued {
+  display: flex;
+  flex-direction: column;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-net-issued h3,
+[data-ui="vnext"] .d-net-issued p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-net-issued-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--d-2);
+  padding: var(--d-4);
+  border: 2px solid var(--d-line-strong);
+  border-radius: var(--d-r-panel);
+}
+[data-ui="vnext"] .d-net-code {
+  font-family: var(--d-mono);
+  font-size: var(--d-t-xl);
+  font-weight: 600;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+/* Dark bars on white in every theme: a scanner needs dark on light. */
+.d-net-barcode {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 28rem;
+  block-size: auto;
+  padding-block: var(--d-2);
+  background: var(--d-scan-field);
+  fill: var(--d-scan-bar);
+}
+[data-ui="vnext"] .d-net-code-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-net-copy-failed {
+  color: var(--d-crit);
+}
+[data-ui="vnext"] .d-net-once {
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-net-binding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--d-3);
+  margin: 0;
+  padding: var(--d-3);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+}
+[data-ui="vnext"] .d-net-binding > p {
+  margin: 0;
+}
+.d-net-print {
+  display: none;
+}
+@media print {
+  body:has(> .d-net-print) > :not(.d-net-print) {
+    display: none !important;
+  }
+  .d-net-print {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    color: var(--d-scan-bar);
+    background: var(--d-scan-field);
+  }
+  .d-net-print dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 16px;
+    margin: 0;
+  }
+  .d-net-print dd {
+    margin: 0;
+  }
+  .d-net-print .d-net-barcode {
+    max-inline-size: 12cm;
+  }
 }

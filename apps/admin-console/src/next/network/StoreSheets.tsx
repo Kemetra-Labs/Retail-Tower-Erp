@@ -305,8 +305,15 @@ export function CreateStoreSheet(
   const [locked, setLocked] = useState(false);
   // The roster's store ids when Save was pressed: a code found later on one of them was not this create.
   const rosterIds = useRef<ReadonlySet<string>>(new Set());
-  /** The code of a create that got no answer and is not yet seen, with the roster read before it. */
-  const unanswered = useRef<{ code: string; ids: ReadonlySet<string> } | null>(null);
+  /**
+   * The code of creates that got no answer and are not yet seen, with the roster read before the
+   * first and what each of them sent: a store found later is one of them only if it matches one.
+   */
+  const unanswered = useRef<{
+    code: string;
+    ids: ReadonlySet<string>;
+    sent: ReadonlyArray<{ name: string; timezone: string }>;
+  } | null>(null);
   const errors = useStoreFormErrors(() => {});
   const focusInvalid = useFocusFirstInvalid(formId);
   const dirty = values.name !== "" || values.code !== "" || values.zone !== DEFAULT_STORE_TIMEZONE;
@@ -323,6 +330,21 @@ export function CreateStoreSheet(
   const unknown = check !== null && check !== "checking" && check.kind === "unknown";
   const set = (patch: Partial<CreateDraft>) => setValues((v) => ({ ...v, ...patch }));
 
+  /** What the form sends now. */
+  const sending = () => ({ name: values.name.trim(), timezone: values.zone });
+  /** What the unanswered creates of this code sent (none for another code). */
+  const heldSends = (code: string) =>
+    unanswered.current?.code === code ? unanswered.current.sent : [];
+  /** A create of this code got no answer: keep what it sent, beside any earlier one. */
+  function remember(code: string, sent: { name: string; timezone: string }): void {
+    const held = unanswered.current?.code === code ? unanswered.current : null;
+    unanswered.current = {
+      code,
+      ids: held?.ids ?? rosterIds.current,
+      sent: [...(held?.sent ?? []), sent],
+    };
+  }
+
   /** Read the roster again and look for the code: the only way to know an unanswered create. */
   async function lookFor(code: string): Promise<boolean> {
     const before = rosterIds.current;
@@ -334,8 +356,8 @@ export function CreateStoreSheet(
       // A failed read keeps the roster read before: it says nothing about the new store.
       const state = qc.getQueryState(key);
       const fresh = state?.status === "success" && state.dataUpdatedAt >= state.errorUpdatedAt;
-      const sent = { name: values.name.trim(), timezone: values.zone };
-      if (fresh) found = checkCreate(qc.getQueryData<StoreListResult>(key), code, before, sent);
+      const roster = qc.getQueryData<StoreListResult>(key);
+      if (fresh) found = checkCreate(roster, code, before, sending(), heldSends(code));
     } catch {
       found = { kind: "unknown" };
     }
@@ -347,7 +369,8 @@ export function CreateStoreSheet(
     }
     // Until the roster shows it, an unanswered create of this code may still land: keep the roster
     // read before it, so a later conflict on the same code is checked against that, not a newer one.
-    unanswered.current = found.kind === "created" ? null : { code, ids: before };
+    unanswered.current =
+      found.kind === "created" ? null : { code, ids: before, sent: heldSends(code) };
     if (found.kind !== "created") return false;
     form.settle();
     p.onCreated(found.storeId, values.name.trim());
@@ -376,6 +399,7 @@ export function CreateStoreSheet(
       return true;
     } catch {
       // No answer: the store may exist. Never offer Save again before the roster says it does not.
+      remember(code, { name, timezone: values.zone });
       return lookFor(code);
     }
   }

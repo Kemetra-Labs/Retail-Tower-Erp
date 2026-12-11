@@ -682,6 +682,26 @@ describe("revoke (inspector confirm)", () => {
     }
   });
 
+  test("revoking someone else leaves the active context alone", async () => {
+    revokeMembership.mockResolvedValue({ status: 204, data: undefined, error: undefined });
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    try {
+      mount("/next/network/team?sel=m2");
+      const insp = await screen.findByRole("complementary");
+      fireEvent.click(within(insp).getByRole("button", { name: "Revoke membership" }));
+      const confirm = await screen
+        .findByRole("alertdialog")
+        .catch(() => screen.getByRole("dialog"));
+      fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+      expect((await screen.findAllByText(/Membership revoked\./)).length).toBeGreaterThan(0);
+      expect(spy).not.toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ["activeContext"] }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test("a failed revoke line does not follow the selection to another member", async () => {
     revokeMembership.mockResolvedValue(fail(403));
     const router = mount("/next/network/team?sel=m2");

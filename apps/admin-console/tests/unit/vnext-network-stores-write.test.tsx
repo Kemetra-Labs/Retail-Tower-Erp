@@ -206,18 +206,32 @@ describe("logic", () => {
     expect(checkCreate(rows, "DT-01", new Set([S1]))).toEqual({ kind: "taken" });
     // A new store with the code counts as this create only when what was sent matches it.
     const sent = { name: "Downtown", timezone: "Africa/Cairo" };
-    expect(checkCreate(rows, "DT-01", new Set(), sent)).toEqual({ kind: "created", storeId: S1 });
-    expect(checkCreate(rows, "DT-01", new Set(), { ...sent, name: "Uptown" })).toEqual({
+    const uptown = { ...sent, name: "Uptown" };
+    expect(checkCreate(rows, "DT-01", new Set(), sent, [sent])).toEqual({
+      kind: "created",
+      storeId: S1,
+    });
+    expect(checkCreate(rows, "DT-01", new Set(), uptown, [uptown])).toEqual({
       kind: "other",
       storeId: S1,
     });
-    expect(checkCreate(rows, "DT-01", new Set(), { ...sent, timezone: "Asia/Riyadh" })).toEqual({
+    expect(
+      checkCreate(rows, "DT-01", new Set(), sent, [{ ...sent, timezone: "Asia/Riyadh" }]),
+    ).toEqual({ kind: "other", storeId: S1 });
+    // It must match what the form asks for now: a store made by an earlier send, since edited, is not.
+    expect(checkCreate(rows, "DT-01", new Set(), uptown, [sent, uptown])).toEqual({
       kind: "other",
+      storeId: S1,
+    });
+    // Any unanswered send may be the one that landed: a later one matching the form counts.
+    expect(checkCreate(rows, "DT-01", new Set(), sent, [uptown, sent])).toEqual({
+      kind: "created",
       storeId: S1,
     });
     // A roster without the zone says nothing about it.
     const bare = { kind: "rows" as const, rows: [{ id: S1, code: "DT-01", name: "Downtown" }] };
-    expect(checkCreate(bare, "DT-01", new Set(), { ...sent, timezone: "Asia/Riyadh" })).toEqual({
+    const riyadh = { ...sent, timezone: "Asia/Riyadh" };
+    expect(checkCreate(bare, "DT-01", new Set(), riyadh, [riyadh])).toEqual({
       kind: "created",
       storeId: S1,
     });
@@ -330,6 +344,44 @@ describe("create", () => {
       "Maadi",
     );
     expect(createStore).toHaveBeenCalledTimes(1);
+  });
+
+  test("a store matching the first unanswered send but not the edited form is not opened", async () => {
+    const made = "0190f000-0000-7000-8000-0000000000b9";
+    createStore.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(fail(409));
+    await linkedSheet("/next/network/stores?panel=store-new");
+    type("Store name", "Maadi");
+    type("Store code", "MA-09");
+    save("Create store");
+    expect(await within(dialog()).findByText(/No store with this code was created/)).toBeTruthy();
+    // The earlier create lands meanwhile; the person has renamed the draft before saving again.
+    listStores.mockResolvedValue(ok([...ROSTER, store(made, "Maadi", "MA-09")]));
+    type("Store name", "Airport");
+    save("Create store");
+    expect(await within(dialog()).findByText(/but with other details than these/)).toBeTruthy();
+    expect(where()).toBe("/next/network/stores?panel=store-new");
+    // Saving again keeps saying so; it never opens a store made with other details.
+    createStore.mockResolvedValueOnce(fail(409));
+    save("Create store");
+    await waitFor(() => expect(createStore).toHaveBeenCalledTimes(3));
+    expect(await within(dialog()).findByText(/but with other details than these/)).toBeTruthy();
+    expect(where()).toBe("/next/network/stores?panel=store-new");
+  });
+
+  test("a later unanswered send that made the store opens it, though an earlier send differed", async () => {
+    const made = "0190f000-0000-7000-8000-0000000000b9";
+    createStore.mockRejectedValue(new TypeError("offline"));
+    await linkedSheet("/next/network/stores?panel=store-new");
+    type("Store name", "Maadi");
+    type("Store code", "MA-09");
+    save("Create store");
+    expect(await within(dialog()).findByText(/No store with this code was created/)).toBeTruthy();
+    // Renamed, saved again, again no answer: this second create is the one that landed.
+    listStores.mockResolvedValue(ok([...ROSTER, store(made, "Airport", "MA-09")]));
+    type("Store name", "Airport");
+    save("Create store");
+    await waitFor(() => expect(where()).toBe(`/next/network/stores/${made}`));
+    expect(createStore).toHaveBeenCalledTimes(2);
   });
 
   test("an unanswered create the roster does not hold offers Save again", async () => {
