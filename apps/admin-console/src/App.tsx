@@ -42,7 +42,6 @@ import { offerRoutes } from "@/shell/offerRoutes";
 import { passwordResetRoutes } from "@/shell/passwordResetRoutes";
 import { payerRoutes } from "@/shell/payerRoutes";
 import { platformRoutes } from "@/shell/platformRoutes";
-import { postingHealthRoutes } from "@/shell/postingHealthRoutes";
 import { productReconciliationRoutes } from "@/shell/productReconciliationRoutes";
 import { purchasingRoutes } from "@/shell/purchasingRoutes";
 import { redistributionRoutes } from "@/shell/redistributionRoutes";
@@ -147,7 +146,6 @@ const router = createBrowserRouter(
           {booksCutoverRoutes}
           {alertsRoutes}
           {searchRoutes}
-          {postingHealthRoutes}
           {accountRoutes}
         </Route>
       </Route>

@@ -97,9 +97,9 @@ describe("Insights page", () => {
     expect(screen.getByTestId("where").textContent).toBe("/next/insights");
   });
 
-  test("the classic index link follows the allowed paths", () => {
+  test("no link back to the retired classic index (RT-1750)", () => {
     role = "owner";
     mountInsights("/next/insights", pathsFor("owner"));
-    expect(document.querySelector('a[href="/reports"]')).toBeTruthy();
+    expect(document.querySelector('a[href="/reports"]')).toBeNull();
   });
 });

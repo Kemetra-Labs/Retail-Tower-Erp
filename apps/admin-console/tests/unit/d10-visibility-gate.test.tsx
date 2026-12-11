@@ -97,10 +97,7 @@ import { createQueryClient } from "@/lib/query";
 import type { SaleItem } from "@/lib/sale-queries";
 import { RecentSales } from "@/overview/RecentSales";
 import { SmartInsight } from "@/overview/SmartInsight";
-import { buildCsv } from "@/sales-core/csvExport";
-import { reportModel } from "@/sales-core/dailyLogic";
 import { emptyFilters } from "@/sales-core/saleFilters";
-import { DailyReport } from "@/sales-daily/DailyTables";
 import { SaleDetail } from "@/sales/SaleDetail";
 import { SaleFilterBar } from "@/sales/SaleFilterBar";
 import { StatusChips } from "@/sales/SaleParts";
@@ -333,45 +330,6 @@ describe("D10 visibility gate — Sales (chips, filters, insight, detail)", () =
     expect(screen.queryByRole("heading", { name: "ERPNext posting" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Received by the server")).toBeNull();
-  });
-});
-
-describe("D10 visibility gate — Reports (/sales-daily)", () => {
-  const model = reportModel(
-    storeSummary(
-      { ref: STORE_ID, timeZone: "Africa/Cairo", currentBusinessDate: "2026-10-15" },
-      { from: "2026-10-15", to: "2026-10-15" },
-      { "2026-10-15": EGP_USD_DAY },
-    ),
-  );
-
-  test("DailyReport hides syncStatus and erpPosting for store_manager while keeping shift closes and sales", () => {
-    wrap(
-      <DailyReport model={model} storeName="Cairo" storeId={STORE_ID} readStores={1} showSystem />,
-    );
-    expect(screen.getAllByText("Sale sync status").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("ERP posting state").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Shift closes").length).toBeGreaterThan(0);
-
-    cleanup();
-    wrap(
-      <DailyReport
-        model={model}
-        storeName="Cairo"
-        storeId={STORE_ID}
-        readStores={1}
-        showSystem={false}
-      />,
-    );
-    expect(screen.queryByText("Sale sync status")).toBeNull();
-    expect(screen.queryByText("ERP posting state")).toBeNull();
-    expect(screen.getAllByText("Shift closes").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Received sales").length).toBeGreaterThan(0);
-
-    const csv = buildCsv(model, { locale: "en", storeName: "Cairo", includeSystemDetail: false });
-    expect(csv).not.toContain("sync_captured");
-    expect(csv).not.toContain("erp_posted");
-    expect(csv).toContain("shift_closes_count");
   });
 });
 

@@ -34,7 +34,7 @@ const TICK_INTERVALS = 4;
 
 export type BarKind = "value" | "unknown" | "not-begun";
 
-export interface ChartBar {
+interface ChartBar {
   date: string;
   state: DayState;
   kind: BarKind;

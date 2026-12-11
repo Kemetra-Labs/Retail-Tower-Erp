@@ -37,6 +37,8 @@ describe("route-level code splitting (RT-962)", () => {
             // RT-1726: the landing gate wrapping Overview and Alerts is a few-line redirect component
             // (it renders its child or a <Navigate>), not a screen; the screens stay lazy.
             spec !== "@/shell/HomeRoute" &&
+            // RT-1750: a retired classic address is a one-line <Navigate> to its VNext home.
+            spec !== "@/shell/ClassicMoved" &&
             // RT-1717: the /next subtree's route error element; the entry already ships it.
             spec !== "@/observability/ShellRouteErrorFallback",
         )

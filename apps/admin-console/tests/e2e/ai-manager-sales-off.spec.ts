@@ -48,8 +48,9 @@ for (const role of ["owner", "tenant_admin", "store_manager"]) {
       return r.fulfill(json({}, 404));
     });
 
-    await page.goto("/sales-by-store");
-    await expect(page.getByRole("heading", { name: t("salesByStore.title") })).toBeVisible();
+    // RT-1750: the classic by-store report is retired; the panel's VNext home is the Sales workspace.
+    await page.goto("/next/sales/stores");
+    await expect(page.locator("[data-ui=vnext]")).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expect(page.getByText(t("aiManagerSales.title"))).toHaveCount(0);
     await expect(page.getByRole("button", { name: t("aiManagerSales.ask") })).toHaveCount(0);

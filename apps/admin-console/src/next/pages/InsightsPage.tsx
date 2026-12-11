@@ -15,7 +15,7 @@ import { InsightsStores } from "../insights/Stores";
 import { INSIGHTS_VIEWS, type InsightsView, VIEW_GATE, insightsViewOf } from "../insights/catalog";
 import { type InsightsCopy, useInsightsCopy } from "../insights/copy";
 import { isFetchingInsights, useInsightsFreshness } from "../insights/useInsightsFreshness";
-import { ClassicLinks, StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
+import { StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
 import { WorkspaceHead } from "./parts";
 import "../insights/insights.css";
 
@@ -23,8 +23,8 @@ import "../insights/insights.css";
  * RT-1781 the Insights workspace (RT-1748 design record). The home lists the reports and review
  * screens the member may open; By day is the full daily received-sales report. Each view carries the
  * classic screen's own gate through `adapter.allowedPaths` (VNext adds no permission logic). Reads
- * happen on view load, period apply and Refresh: never on a timer. `/reports` and the classic report
- * screens stay until RT-1727 and RT-1750 (D8).
+ * happen on view load, period apply and Refresh: never on a timer. RT-1750: the classic `/reports`
+ * index and report screens are retired and their addresses open these views, so no classic link.
  */
 function Tabs({
   c,
@@ -33,7 +33,6 @@ function Tabs({
 }: Readonly<{ c: InsightsCopy; view: InsightsView; allowed: ReadonlySet<string> }>) {
   const label = viewLabels(c);
   const shown = INSIGHTS_VIEWS.filter((v) => v === "home" || allowed.has(VIEW_GATE[v]));
-  const links = allowed.has("/reports") ? [["/reports", c.linkReports]] : [];
   return (
     <nav className="d-tabs d-ins-tabs" aria-label={c.views}>
       {shown.map((v) => (
@@ -46,7 +45,6 @@ function Tabs({
           {label[v]}
         </NavLink>
       ))}
-      <ClassicLinks className="d-ins-classic" label={c.classic} links={links} />
     </nav>
   );
 }

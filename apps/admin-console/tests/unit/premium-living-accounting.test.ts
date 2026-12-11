@@ -84,16 +84,14 @@ function sourcesMatching(pattern: RegExp): string[] {
 const PAGES = [
   "erp-mappings/ErpMappings.tsx",
   "erp-status/ErpStatus.tsx",
-  "posting-health/PostingHealth.tsx",
   "product-reconciliation/ProductReconciliation.tsx",
   "product-reconciliation/RunResults.tsx",
-  "reports/ReportsIndex.tsx",
   "sale-quarantine/QuarantineDetail.tsx",
   "sale-quarantine/QuarantineList.tsx",
   "sale-sync/NeedsRepairList.tsx",
   "sale-sync/SyncOpsGate.tsx",
 ];
-const MARKERS = ".erp-surface, .sale-sync-surface, .posting-surface, .quarantine-surface";
+const MARKERS = ".erp-surface, .sale-sync-surface, .quarantine-surface";
 
 describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Inventory are unchanged", () => {
   test("every selector branch of every rule of the layer needs .pl-scope.pl-ops", () => {
@@ -103,7 +101,7 @@ describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Invento
       .map((chunk) => chunk.split("{")[0]?.trim() ?? "")
       .filter((sel) => sel !== "");
     const branches = outer.flatMap(topLevelBranches);
-    expect(branches.length).toBeGreaterThanOrEqual(12);
+    expect(branches.length).toBeGreaterThanOrEqual(9);
     expect(branches.filter((sel) => !/\.pl-scope\.pl-ops/.test(sel))).toEqual([]);
   });
 
@@ -133,10 +131,8 @@ describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Invento
     expect(layer).toContain(`.pl-scope.pl-ops:is(${MARKERS})`);
   });
 
-  test("the resting shadow of the three panel kinds is dropped; the edge is the hairline role already", () => {
-    expect(layer).toMatch(
-      /:is\(\.erp-panel, \.sale-sync__panel, \.reports-card\) \{\s*box-shadow: none;\s*\}/,
-    );
+  test("the resting shadow of the two panel kinds is dropped; the edge is the hairline role already", () => {
+    expect(layer).toMatch(/:is\(\.erp-panel, \.sale-sync__panel\) \{\s*box-shadow: none;\s*\}/);
   });
 
   test("the 3 and 4px info strips are retired for the link-down note and the two explanatory lines", () => {
@@ -150,14 +146,8 @@ describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Invento
     expect(layer).toMatch(/a:not\(\[class\]\):hover \{\s*color: var\(--pl-primary-hover\);/);
   });
 
-  test("the posting-health back links get a gap and the quiet back-link look", () => {
-    expect(layer).toMatch(/\.pl-scope\.pl-ops \.back-links \{[^}]*display: flex;[^}]*gap:/);
-    expect(layer).toMatch(/\.back-links__link \{[^}]*color: var\(--pl-muted\)/);
-  });
-
   test("unknown values take the UX-02 dashed style, never the danger role (DESIGN.md 13.7 rule 4)", () => {
-    const plain =
-      layer.match(/:is\(\.posting-table__unknown, \.erp-unknown\) \{([^}]*)\}/)?.[1] ?? "";
+    const plain = layer.match(/\.pl-scope\.pl-ops \.erp-unknown \{([^}]*)\}/)?.[1] ?? "";
     expect(plain).toMatch(/border: 1px dashed var\(--color-unknown-border\)/);
     expect(plain).toMatch(/color: var\(--color-unknown-text\)/);
     const pills =
@@ -170,12 +160,10 @@ describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Invento
     expect(layer).toContain(".pl-scope.pl-ops.quarantine-surface .badge--danger");
   });
 
-  test("compact: the filter switch, plain links and back links reach the 44px touch target", () => {
+  test("compact: plain links reach the 44px touch target", () => {
     const compact = layer.slice(layer.indexOf("@media (max-width: 768px)"));
     expect(compact).toMatch(/min-block-size: var\(--target-touch\)/);
-    for (const name of [".reports-filter__btn", "a:not([class])", ".back-links__link"]) {
-      expect(compact).toContain(name);
-    }
+    expect(compact).toContain("a:not([class])");
   });
 
   test("forced colours keep a system edge on the quiet notes", () => {
@@ -207,12 +195,7 @@ describe("RT-1708 phase 4: every state of a Reports or Accounting screen is on t
   });
 
   test("the marker classes the layer names are carried by these pages and by no other", () => {
-    for (const marker of [
-      "erp-surface",
-      "sale-sync-surface",
-      "posting-surface",
-      "quarantine-surface",
-    ]) {
+    for (const marker of ["erp-surface", "sale-sync-surface", "quarantine-surface"]) {
       const carriers = sourcesMatching(new RegExp(`className="[^"]*\\b${marker}\\b`));
       expect(carriers.length, marker).toBeGreaterThan(0);
       expect(

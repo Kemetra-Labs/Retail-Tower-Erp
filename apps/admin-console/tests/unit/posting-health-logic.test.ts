@@ -3,8 +3,8 @@ import { ZERO_KPIS } from "./metric-claim-fixtures";
 import { CAIRO, EGP_USD_DAY, RANGE_TOTALS, storeSummary, zeroDays } from "./sales-daily-fixtures";
 
 import type { SalesKpis } from "@/metrics/metricRegistry";
-import { postingHealthModel, verdictOf } from "@/posting-health/postingHealthLogic";
 import { reportModel } from "@/sales-core/dailyLogic";
+import { postingHealthModel, verdictOf } from "@/sales-core/postingHealthLogic";
 
 /**
  * The posting-health report is a pure view over the daily report's read: one

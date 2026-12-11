@@ -287,9 +287,7 @@ describe("one icon grammar in product code", () => {
     const offenders = sourcesUnder("src")
       .filter(({ file }) => !/\/src\/components\/icons\//.test(file))
       .filter(({ file }) => !file.endsWith("/src/components/TowerMark.tsx"))
-      // RT-823: the daily-sales bar chart draws data marks, not icons.
-      .filter(({ file }) => !file.endsWith("/src/sales-daily/DailyChart.tsx"))
-      // RT-1781: its VNext counterpart, Insights By day, draws the same data marks.
+      // RT-823 / RT-1781: Insights By day's bar chart draws data marks, not icons.
       .filter(({ file }) => !file.endsWith("/src/next/insights/DailyChart.tsx"))
       // RT-993: the Overview's trend, hero sparkline and posting ring draw data marks.
       .filter(({ file }) => !file.endsWith("/src/overview/TrendChart.tsx"))

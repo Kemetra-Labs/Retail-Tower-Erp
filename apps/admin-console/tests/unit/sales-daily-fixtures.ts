@@ -10,7 +10,7 @@ import { ZERO_KPIS } from "./metric-claim-fixtures";
 
 export const CAIRO = "0190f000-0000-7000-8000-0000000005a1";
 export const NEW_YORK = "0190f000-0000-7000-8000-0000000005a2";
-export const AS_OF = "2026-10-23T09:15:00Z";
+const AS_OF = "2026-10-23T09:15:00Z";
 
 type Day = SalesSummary["scopeTotals"]["days"][number];
 

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
@@ -12,9 +12,9 @@ import { describe, expect, test } from "vitest";
 
 const ROOT = join(__dirname, "..", "..", "src");
 const FILES = [
-  ...readdirSync(join(ROOT, "sales-by-store"))
-    .filter((f) => /\.(ts|tsx)$/.test(f))
-    .map((f) => join(ROOT, "sales-by-store", f)),
+  // RT-1750: the classic sales-by-store screen is retired; VNext Insights Stores is scanned instead.
+  join(ROOT, "next", "insights", "Stores.tsx"),
+  join(ROOT, "next", "insights", "storeParts.tsx"),
   // The report's logic and read hook moved to the neutral folder with the VNext Sales workspace
   // (RT-1723 D2); the scan keeps covering them.
   join(ROOT, "sales-core", "storeLogic.ts"),
@@ -38,7 +38,7 @@ const ACCUMULATION = /\+=|-=|\*=|\/=|\.reduce\s*\(\s*\(\s*\w+\s*,\s*\w+\s*\)\s*=
 
 describe("the report does no arithmetic on figures (RT-1054 AC 2)", () => {
   test("the scan covers the report's code", () => {
-    expect(FILES.length).toBeGreaterThanOrEqual(10);
+    expect(FILES.length).toBeGreaterThanOrEqual(6);
   });
 
   for (const file of FILES) {

@@ -16,7 +16,6 @@ import { forceActionRoutes } from "@/shell/forceActionRoutes";
 import { inventoryRoutes } from "@/shell/inventoryRoutes";
 import { offerRoutes } from "@/shell/offerRoutes";
 import { payerRoutes } from "@/shell/payerRoutes";
-import { postingHealthRoutes } from "@/shell/postingHealthRoutes";
 import { productReconciliationRoutes } from "@/shell/productReconciliationRoutes";
 import { purchasingRoutes } from "@/shell/purchasingRoutes";
 import { redistributionRoutes } from "@/shell/redistributionRoutes";
@@ -312,7 +311,6 @@ const OWN_SCOPE: Record<string, React.ReactElement> = {
   shiftCloseRoutes,
   erpStatusRoutes,
   productReconciliationRoutes,
-  postingHealthRoutes,
 };
 
 describe("RT-1708 phase 5: the route inventory is exactly what main had, now on the scoped pair", () => {

@@ -19,11 +19,11 @@ import { canReadSales } from "@/sales-core/saleLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 
-export type ReportKind = "available" | "review" | "proposed";
+type ReportKind = "available" | "review" | "proposed";
 
 type Gate = (role: string | null | undefined) => boolean;
 
-export interface ReportItem {
+interface ReportItem {
   readonly id: string;
   readonly kind: ReportKind;
   readonly title: MessageKey;

@@ -12,8 +12,6 @@ export interface InsightsCopy {
   views: string;
   tHome: string;
   tDaily: string;
-  classic: string;
-  linkReports: string;
   refresh: string;
   refreshing: string;
   updated: (time: string) => string;
@@ -71,8 +69,6 @@ const AR: InsightsCopy = {
   views: "طرق عرض التقارير",
   tHome: "نظرة عامة",
   tDaily: "المبيعات يومًا بيوم",
-  classic: "في الواجهة الحالية",
-  linkReports: "فهرس التقارير",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (time) => `آخر تحديث ${time}`,
@@ -130,8 +126,6 @@ const EN: InsightsCopy = {
   views: "Insights views",
   tHome: "Overview",
   tDaily: "Sales by day",
-  classic: "In the current console",
-  linkReports: "Reports index",
   refresh: "Refresh",
   refreshing: "Refreshing…",
   updated: (time) => `Updated ${time}`,

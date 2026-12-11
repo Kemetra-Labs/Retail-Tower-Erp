@@ -299,7 +299,6 @@ describe("applied to the existing list pages", () => {
   // RT-1291: every page of the old "Operations" group names the group that now holds it.
   const SPLIT_PAGES: Record<string, string> = {
     ...PAGES,
-    "src/reports/ReportsIndex.tsx": "shell.nav.section.daily",
     "src/unknown-items/UnknownItemList.tsx": "shell.nav.section.stock",
     "src/inventory/InventoryStore.tsx": "shell.nav.section.stock",
     "src/inventory/InventoryProduct.tsx": "shell.nav.section.stock",

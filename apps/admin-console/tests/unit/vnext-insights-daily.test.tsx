@@ -175,6 +175,11 @@ describe("Insights › Sales by day", () => {
       "sales-daily_2026-10-16_2026-10-23.csv",
       buildCsv(reportModel(summary), { locale: "en", storeName: null, includeSystemDetail: sys }),
     );
+    // D10 (moved from the retired classic page's test, RT-1750): the CSV's own columns.
+    const csv = String(downloadCsv.mock.calls.at(-1)?.[1] ?? "");
+    expect(csv.includes("sync_captured")).toBe(sys);
+    expect(csv.includes("erp_posted")).toBe(sys);
+    expect(csv).toContain("shift_closes_count");
   });
 
   test.each([
