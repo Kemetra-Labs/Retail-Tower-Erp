@@ -9,7 +9,7 @@ import { type ImpactDecision, blockedMessageKey } from "@/lib/impactDecision";
 import { noticeKeyFor, requestIdOfFailure } from "@/lib/lifecycleFailure";
 import { REVOKE_REASON_GROUPS } from "@/lib/lifecycleLogic";
 import { type LifecycleFlowState, useLifecycleFlow } from "@/lib/useLifecycleFlow";
-import { type ReactNode, useEffect, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import { Sheet } from "../panel/Sheet";
@@ -98,6 +98,7 @@ function RevokeDetails({ flow, busy }: Readonly<{ flow: LifecycleFlowState; busy
               <input
                 type="radio"
                 name="d-net-revoke-reason"
+                required
                 checked={draft.reason === r}
                 aria-invalid={problems.reason ? true : undefined}
                 aria-describedby={problems.reason ? errId : undefined}
@@ -327,7 +328,11 @@ function Requirements({
 }: Readonly<{ decision: Ready; flow: LifecycleFlowState; busy: boolean }>) {
   const t = useT();
   const { draft, problems, patch } = flow;
-  const askNote = decision.needs.note && (decision.needs.acknowledge || draft.note.trim() === "");
+  // Asked once per preview: a note the details step already holds is not asked twice, and the field
+  // does not vanish once the person starts typing in it (the page keys this on the preview).
+  const [askNote] = useState(
+    () => decision.needs.note && (decision.needs.acknowledge || draft.note.trim() === ""),
+  );
   return (
     <>
       {askNote ? (
@@ -441,7 +446,31 @@ function ImpactFailure({ flow }: Readonly<{ flow: LifecycleFlowState }>) {
   );
 }
 
-function Review({ action, flow, device, zone, busy }: Readonly<SheetParts>) {
+/** AC (e) beside the confirm: where a code pairs (move names the new store), or that it is final. */
+function ConfirmScope({ action, flow, directory }: Readonly<SheetParts>) {
+  const t = useT();
+  if (isIssueAction(action)) {
+    const storeId = flow.draft.issue.storeId;
+    return (
+      <Facts
+        rows={[
+          [
+            t("devices.issue.field.store"),
+            <bdi key="store" dir="auto">
+              {directory.nameOf(storeId) ?? t("devices.list.unknownStore")}
+            </bdi>,
+          ],
+        ]}
+      />
+    );
+  }
+  return (
+    <p className="em">{t(action === "revoke" ? "devices.revoke.intro" : "devices.retire.intro")}</p>
+  );
+}
+
+function Review(p: Readonly<SheetParts>) {
+  const { action, flow, device, zone, busy } = p;
   const t = useT();
   const { preview, decision } = flow;
   if (flow.impact.error && !preview) return <ImpactFailure flow={flow} />;
@@ -452,6 +481,7 @@ function Review({ action, flow, device, zone, busy }: Readonly<SheetParts>) {
       <h3>{t("devices.impact.title")}</h3>
       <VerdictLine decision={decision} action={preview.action} />
       <ImpactFacts preview={preview} zone={zone} />
+      <ConfirmScope {...p} />
       <p className="d-muted">
         {t.rich("devices.impact.snapshot", {
           time: <When value={preview.evaluatedAt} zone={zone} />,
@@ -461,7 +491,7 @@ function Review({ action, flow, device, zone, busy }: Readonly<SheetParts>) {
         <ForceCloseLink storeId={device.storeId} />
       ) : null}
       {decision.kind === "ready" ? (
-        <Requirements decision={decision} flow={flow} busy={busy} />
+        <Requirements key={preview.evaluatedAt} decision={decision} flow={flow} busy={busy} />
       ) : null}
       {action === "retire" ? <ReplacementCodes flow={flow} busy={busy} /> : null}
     </section>
@@ -542,7 +572,8 @@ function Footer({
           {t("devices.flow.back")}
         </Button>
       ) : null}
-      {reviewing && !flow.canConfirm ? null : (
+      {/* No answer to an issue stops here (N5a): the next step is the pending codes, not a resend. */}
+      {reviewing && (!flow.canConfirm || flow.notice?.codesLink) ? null : (
         <Button
           type="submit"
           form={formId}
@@ -566,8 +597,8 @@ export interface LifecycleSheetProps {
   /** The rate-limit window is open: the confirm waits (it never retries on its own). */
   waiting: boolean;
   onClose: () => void;
-  /** The flow reached done: the page keeps the sheet (a refetch may no longer offer the action). */
-  onKept: () => void;
+  /** The flow reached done (`code`: a code is shown): the page keeps the sheet past a refetch. */
+  onKept: (code: boolean) => void;
   /** After a security or recovery revoke: hand over to Replace. */
   onReplace: () => void;
   /** Back while the code shows, then Keep: forward to the sheet's entry again. */
@@ -590,9 +621,9 @@ export function LifecycleSheet(p: Readonly<LifecycleSheetProps>) {
   const flow = useLifecycleFlow(action, device, {
     initial: form.restored,
     track: form.track,
-    onDone: () => {
+    onDone: (done) => {
       form.settle();
-      p.onKept();
+      p.onKept(Boolean(done.issued));
     },
   });
   const busy = flow.pending;
@@ -600,9 +631,13 @@ export function LifecycleSheet(p: Readonly<LifecycleSheetProps>) {
   form.sync(flow.draft, dirty);
   const focusInvalid = useFocusFirstInvalid(formId);
   const { step } = flow;
-  // A new step is announced and takes focus at its status heading (the old buttons are gone).
+  // A new step (forward or Back) is announced and takes focus at its status heading: the button
+  // that moved it is gone. Not on the first mount, where the sheet's own initial focus applies.
+  const shownStep = useRef(step);
   useEffect(() => {
-    if (step !== "details") document.getElementById(headingId)?.focus({ preventScroll: true });
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    document.getElementById(headingId)?.focus({ preventScroll: true });
   }, [step, headingId]);
   if (flow.issued) {
     const shown: Shown = {

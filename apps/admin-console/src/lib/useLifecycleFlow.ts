@@ -185,6 +185,11 @@ export function useLifecycleFlow(
     setNotice(noticeOf(failure, isIssueAction(action) ? "replace-or-move" : undefined));
     if (failure.kind === "not-found") setGone(true);
     const preview = freshPreviewOf(failure);
+    // RT-1799: an acknowledgement or a confirm given against the old facts is not carried over to
+    // the server's new ones; the person reads the fresh preview and confirms again.
+    if (preview || isReDecided(failure)) {
+      setDraft((d) => ({ ...d, acknowledge: false, confirmCodes: false }));
+    }
     if (preview) setFresh(preview as DeviceImpactPreview);
     else if (isReDecided(failure)) askAgain();
   }
@@ -210,7 +215,11 @@ export function useLifecycleFlow(
     };
     const { track } = options;
     await singleFlight(async () => {
-      if (track) await track(write, () => refuse({ kind: "generic" }));
+      // A throw from an issue may come after the server made the code: it is "no answer".
+      if (track)
+        await track(write, () =>
+          refuse(isIssueAction(action) ? { kind: "no-answer" } : { kind: "generic" }),
+        );
       else await write();
     });
   }

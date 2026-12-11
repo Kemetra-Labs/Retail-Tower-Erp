@@ -322,6 +322,9 @@ describe("revoke", () => {
     fireEvent.click(sheet().getByRole("radio", { name: "Hardware failure" }));
     await toReview();
     const note = await screen.findByRole("textbox", { name: /drawer cash/i });
+    const ack = sheet().getByRole("checkbox", { name: /unresolved custody exception/i });
+    // The note comes first, then the acknowledgement.
+    expect(note.compareDocumentPosition(ack) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
     expect(
       await screen.findByText("Required. No personal data or PIN.", { selector: "*" }),
@@ -557,5 +560,163 @@ describe("replace and move follow N5a's code rules", () => {
     expect(sheet().queryByRole("button", { name: "Replace this device" })).toBeNull();
     fireEvent.click(sheet().getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("held writes, single flight and focus (RT-1744, AC d and f)", () => {
+  async function toRevokeConfirm() {
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+  }
+
+  test("a double click on the confirm sends one revoke", async () => {
+    let answer: (v: unknown) => void = () => {};
+    revoke.mockImplementation(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    await toRevokeConfirm();
+    const confirm = sheet().getByRole("button", { name: "Revoke device" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await act(async () => answer(ok({ outcome: "revoked", device: detail() })));
+    expect(revoke).toHaveBeenCalledOnce();
+  });
+
+  test("Back during the write holds the sheet; a failure brings its entry back", async () => {
+    let answer: (v: unknown) => void = () => {};
+    revoke.mockImplementation(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    const router = await (async () => {
+      const r = mount();
+      await openAction("Revoke");
+      fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+      await toReview();
+      await screen.findByText("Allowed by the server.");
+      return r;
+    })();
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await waitFor(() => expect(revoke).toHaveBeenCalled());
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(where()).not.toContain("panel=");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await act(async () => answer(fail(500)));
+    await waitFor(() => expect(where()).toContain("panel=device-revoke"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  test("Back during the write, then success: the sheet closes and focus lands on the actions", async () => {
+    let answer: (v: unknown) => void = () => {};
+    revoke.mockImplementation(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    const router = mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await waitFor(() => expect(revoke).toHaveBeenCalled());
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    getDevice.mockResolvedValue(ok(detail({ trustState: "revoked" })));
+    await act(async () => answer(ok({ outcome: "revoked", device: detail() })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(["d-net-actions-h", "d-net-act-revoke"]).toContain(document.activeElement?.id),
+    );
+  });
+
+  test("the footer Back returns to the details and focus goes to the step heading", async () => {
+    await toRevokeConfirm();
+    const back = sheet().getByRole("button", { name: "Back" });
+    back.focus();
+    fireEvent.click(back);
+    await screen.findByRole("radio", { name: "Lost" });
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe("H3");
+      expect(document.activeElement?.textContent).toBe("Step 1 of 3: Details");
+    });
+  });
+
+  test("a replacement code is gone after Back, Close, then Forward", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "replace", revokeReason: null })));
+    issue.mockResolvedValue(
+      ok(
+        {
+          pairingCodeId: "c9",
+          kind: "replace",
+          code: CODE,
+          storeId: S1,
+          terminalLabel: "Till 1",
+          createdAt: "2026-12-11T10:00:00Z",
+          expiresAt: "2026-12-11T11:00:00Z",
+        },
+        201,
+      ),
+    );
+    const router = mount();
+    await openAction("Replace");
+    for (const [name, value] of [
+      [/store name on receipts/i, "Downtown"],
+      [/store address on receipts/i, "1 Nile St"],
+      [/tax registration/i, "123-456-789"],
+    ] as const) {
+      fireEvent.change(sheet().getByRole("textbox", { name }), { target: { value } });
+    }
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Issue pairing code" }));
+    expect(await screen.findByText("ABCD-2345-EFGH")).toBeTruthy();
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    // Back asks first; the code is still shown under the question.
+    const ask = await screen.findByRole("alertdialog");
+    expect(screen.getByText("ABCD-2345-EFGH")).toBeTruthy();
+    fireEvent.click(within(ask).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByText("ABCD-2345-EFGH")).toBeNull());
+    await act(async () => {
+      await router.navigate(1);
+    });
+    expect(screen.queryByText("ABCD-2345-EFGH")).toBeNull();
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain(CODE);
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(CODE);
+    expect(JSON.stringify(router.state.location.state ?? null)).not.toContain(CODE);
+  });
+
+  test("no answer to an issue removes the confirm: the next step is the pending codes", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "replace", revokeReason: null })));
+    issue.mockResolvedValue(fail(502));
+    mount();
+    await openAction("Replace");
+    for (const [name, value] of [
+      [/store name on receipts/i, "Downtown"],
+      [/store address on receipts/i, "1 Nile St"],
+      [/tax registration/i, "123-456-789"],
+    ] as const) {
+      fireEvent.change(sheet().getByRole("textbox", { name }), { target: { value } });
+    }
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Issue pairing code" }));
+    expect(await screen.findByRole("button", { name: "View pending pairing codes" })).toBeTruthy();
+    expect(sheet().queryByRole("button", { name: "Issue pairing code" })).toBeNull();
+    expect(issue).toHaveBeenCalledOnce();
   });
 });

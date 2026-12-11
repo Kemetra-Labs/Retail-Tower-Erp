@@ -9,7 +9,7 @@ import { useDeviceDetail, useDeviceScope } from "@/lib/useDevices";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { LifecycleSheet } from "../network/LifecycleSheet";
 import type { NetworkCopy } from "../network/copy";
@@ -266,7 +266,7 @@ function DeviceActions({
       <div className="d-net-pad d-stack">
         {device.trustState === "retired" ? (
           <p className="d-muted">{t("devices.actions.closed")}</p>
-        ) : (
+        ) : actions.length === 0 ? null : (
           <>
             <div className="d-net-member-acts">
               {actions.map((action) => (
@@ -293,15 +293,49 @@ function DeviceActions({
  * the device offers, while a write holds it, and once done until closed: a revoke refetches the
  * device, which then no longer offers revoke, and the done step (or an issued code) must stay.
  */
+/** Why the page keeps a sheet the URL no longer names. */
+interface Kept {
+  action: FlowAction;
+  /** done: its outcome shows; code: a one-time code shows (Back asks first); opening: a hand-over. */
+  hold: "done" | "code" | "opening";
+}
+
+/** Focus after a kept sheet goes: its opener if it is still there, else the actions heading. */
+function focusAfter(action: FlowAction): void {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const target =
+    document.getElementById(actionButtonId(action)) ?? document.getElementById(ACTIONS_HEADING);
+  if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
+  target?.focus({ preventScroll: true });
+}
+
 function useLifecycleSheet() {
   const shows = (v: string) => actionOfPanel(v) !== null;
   const panel = usePanel(LIFECYCLE_OPENERS, shows);
   const draft = usePanelDraft(panel, shows);
-  const [kept, setKept] = useState<FlowAction | null>(null);
+  const [kept, setKept] = useState<Kept | null>(null);
   const [opening, setOpening] = useState(0);
+  const url = panel.panel;
+  // A done revoke or retire has nothing to protect: Back closes it (RT-1744). A hand-over ends once
+  // the URL names its panel. A shown code stays until its own question is answered.
+  useEffect(() => {
+    if (!kept) return;
+    const left = kept.hold === "done" && url === null;
+    const arrived = kept.hold === "opening" && url === LIFECYCLE_PANEL[kept.action];
+    if (left || arrived) setKept(null);
+  }, [kept, url]);
+  const dropped = useRef<FlowAction | null>(null);
+  useEffect(() => {
+    if (kept) dropped.current = kept.action;
+    else if (dropped.current) {
+      focusAfter(dropped.current);
+      dropped.current = null;
+    }
+  }, [kept]);
   const open = (action: FlowAction, replace = false) => {
     draft.current = null;
-    setKept(null);
+    // A hand-over keeps the next sheet shown while the URL moves to it (no flash of the old one).
+    setKept(replace ? { action, hold: "opening" } : null);
     setOpening((n) => n + 1);
     panel.open(LIFECYCLE_PANEL[action], { replace });
   };
@@ -328,7 +362,7 @@ function SheetFor({
   const waiting = useRateLimit().active;
   const named = actionOfPanel(sheet.panel.panel);
   const offered = named !== null && actionsFor(device.trustState).includes(named);
-  const action = sheet.kept ?? (offered ? named : null);
+  const action = sheet.kept?.action ?? (offered ? named : null);
   if (!action) return null;
   return (
     <LifecycleSheet
@@ -340,7 +374,7 @@ function SheetFor({
       draft={sheet.draft}
       waiting={waiting}
       onClose={sheet.close}
-      onKept={() => sheet.setKept(action)}
+      onKept={(code) => sheet.setKept({ action, hold: code ? "code" : "done" })}
       onReplace={() => sheet.open("replace", true)}
       onForward={() => void navigate(1)}
       onCodes={() => {
