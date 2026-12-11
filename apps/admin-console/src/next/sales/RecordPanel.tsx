@@ -359,6 +359,8 @@ export function RecordPanel({
   const read = useSaleDetail(scope, saleRef);
   const repair = usePostingRepair({ scope, saleRef });
 
+  // Declared first, so on close its cleanup lifts `inert` before the focus effect's cleanup runs (RT-1802).
+  useSheetContainment(ref);
   // Opening the panel moves focus into it; closing returns it to the row that opened it.
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -368,7 +370,6 @@ export function RecordPanel({
         ?.focus({ preventScroll: true });
     };
   }, []);
-  useSheetContainment(ref);
 
   // A record of another store than the list on screen is shown as nothing but "not found": no header,
   // number, figures or actions (the active store can change under an open record).

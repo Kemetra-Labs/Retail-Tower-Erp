@@ -10,6 +10,7 @@ import { useSalesByStore } from "@/sales-core/useSalesByStore";
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { ScrollRegion } from "../table";
 import { fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
 import type { SalesCopy } from "./copy";
@@ -105,7 +106,7 @@ export function ByStore({
           <p>{c.noSalesBody}</p>
         </div>
       ) : null}
-      <div className="d-tablewrap d-sales-tablewrap">
+      <ScrollRegion caption={c.tStores} className="d-sales-tablewrap">
         <table className="d-table">
           <caption className="d-sr">{c.tStores}</caption>
           <thead>
@@ -179,7 +180,7 @@ export function ByStore({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     </Panel>
   );
 }

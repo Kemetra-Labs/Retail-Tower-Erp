@@ -161,13 +161,14 @@ function useScrolls(): [(el: HTMLDivElement | null) => void, boolean] {
  */
 export function ScrollRegion({
   caption,
+  className,
   children,
-}: Readonly<{ caption: string; children: ReactNode }>): React.JSX.Element {
+}: Readonly<{ caption: string; className?: string; children: ReactNode }>): React.JSX.Element {
   const [wrap, scrolls] = useScrolls();
   return (
     <div
       ref={wrap}
-      className="d-tablewrap"
+      className={className ? `d-tablewrap ${className}` : "d-tablewrap"}
       data-scrolls={scrolls ? "" : undefined}
       role={scrolls ? "region" : undefined}
       aria-label={scrolls ? caption : undefined}

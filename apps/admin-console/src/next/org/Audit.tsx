@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
+import { ScrollRegion } from "../table";
 import type { ScopeStoreRow } from "../types";
 import { useMinutesSince } from "../useMinutesSince";
 import { LoadMoreButton, LoadingPanel } from "../workspace";
@@ -305,7 +306,7 @@ function Rows({
   stores: readonly ScopeStoreRow[];
 }>) {
   return (
-    <div className="d-org-tablewrap">
+    <ScrollRegion caption={c.tAudit} className="d-org-tablewrap">
       <table className="d-table d-org-table">
         <caption className="d-sr">{c.tAudit}</caption>
         <thead>
@@ -359,7 +360,7 @@ function Rows({
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
 

@@ -101,6 +101,8 @@ function Body({ c, row, actor, store }: Readonly<Omit<Props, "onClose"> & { row:
 
 export function AuditRecord({ c, row, actor, store, onClose }: Readonly<Props>): React.JSX.Element {
   const ref = useRef<HTMLElement>(null);
+  // Declared first, so on close its cleanup lifts `inert` before the focus effect's cleanup runs (RT-1802).
+  useSheetContainment(ref);
   // Opening the panel moves focus into it; closing returns it to the row that opened it.
   useEffect(() => {
     // The row link that opened the panel is the current one now; it loses that mark on close.
@@ -113,7 +115,6 @@ export function AuditRecord({ c, row, actor, store, onClose }: Readonly<Props>):
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
-  useSheetContainment(ref);
   // Escape closes; as a sheet, Tab stays inside the panel.
   const onKey = (e: React.KeyboardEvent<HTMLElement>): void => {
     if (e.key === "Escape") {
