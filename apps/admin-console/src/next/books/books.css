@@ -181,6 +181,7 @@
   [data-ui="vnext"] .d-books-filters select,
   [data-ui="vnext"] .d-books-body select,
   [data-ui="vnext"] .d-books-body .d-btn,
+  [data-ui="vnext"] .d-books-panelact,
   [data-ui="vnext"] .d-books-tabs a,
   [data-ui="vnext"] .d-books-body a,
   [data-ui="vnext"] .d-books-aside,
@@ -218,4 +219,20 @@
   display: inline-flex;
   align-items: center;
   gap: var(--d-2);
+}
+
+/* RT-1789 (W2) link writes: row actions, the chosen product, a missing product. */
+[data-ui="vnext"] .d-books-rowacts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-err {
+  color: var(--d-crit);
 }

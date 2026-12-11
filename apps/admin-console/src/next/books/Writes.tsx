@@ -174,9 +174,103 @@ export function useFocusHeadingWhenLost(asking: boolean, headingId: string): voi
     if (was.current && !asking) {
       const active = document.activeElement;
       if (active === null || active === document.body) {
-        document.getElementById(headingId)?.focus({ preventScroll: true });
+        const heading = document.getElementById(headingId);
+        // A section heading takes focus only by script.
+        if (heading && !heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+        heading?.focus({ preventScroll: true });
       }
     }
     was.current = asking;
   }, [asking, headingId]);
+}
+
+/**
+ * The footer of a Books write Sheet (the write-off reason, a link): Cancel and the submit while the
+ * write may be sent, or only Close once its answer is final. The submit is held while the write is
+ * in flight or the shared Retry-After window runs. Close carries `data-books-sheet-close`, which
+ * takes focus when the answer becomes final.
+ */
+export function WriteSheetFooter({
+  c,
+  finished,
+  pending,
+  formId,
+  cancel,
+  submit,
+  destructive,
+  onCancel,
+  onClose,
+}: Readonly<{
+  c: BooksCopy;
+  finished: boolean;
+  pending: boolean;
+  formId: string;
+  cancel: string;
+  submit: string;
+  destructive?: boolean;
+  onCancel: () => void;
+  onClose: () => void;
+}>): React.JSX.Element {
+  const waiting = useRateLimit().active;
+  if (finished) {
+    return (
+      <Button data-books-sheet-close="" onClick={onClose}>
+        {c.close}
+      </Button>
+    );
+  }
+  return (
+    <>
+      <Button onClick={onCancel} disabled={pending}>
+        {cancel}
+      </Button>
+      <Button
+        type="submit"
+        form={formId}
+        variant={destructive ? "destructive" : "primary"}
+        disabled={pending || waiting}
+        aria-busy={pending || undefined}
+      >
+        {submit}
+      </Button>
+    </>
+  );
+}
+
+/** Once a Sheet's answer is final its submit is gone: Close takes focus. */
+export function useFocusSheetClose(finished: boolean): void {
+  useEffect(() => {
+    if (finished) document.querySelector<HTMLElement>("[data-books-sheet-close]")?.focus();
+  }, [finished]);
+}
+
+/** A write Sheet's body: the answer, then the form while the write may still be sent. */
+export function SheetForm({
+  shown,
+  finished,
+  formId,
+  onSubmit,
+  children,
+}: Readonly<{
+  shown: Shown | undefined;
+  finished: boolean;
+  formId: string;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => Promise<void>;
+  children: ReactNode;
+}>): React.JSX.Element {
+  return (
+    <>
+      {shown ? <OutcomeLine shown={shown} /> : null}
+      {finished ? null : (
+        <form
+          id={formId}
+          onSubmit={(e) => void onSubmit(e)}
+          noValidate
+          className="d-prod-editfields"
+        >
+          {children}
+        </form>
+      )}
+    </>
+  );
 }
