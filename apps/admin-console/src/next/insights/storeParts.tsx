@@ -49,13 +49,12 @@ function Change({ ratio }: Readonly<{ ratio: string | null }>): React.JSX.Elemen
   const signs = { up: "+", down: "−", flat: "" } as const;
   const text = `${signs[p.direction]}${p.digits}%`;
   return (
-    <bdi
-      dir="ltr"
-      className={`d-ins-delta d-ins-delta--${p.direction}`}
-      aria-label={t("salesByStore.delta.aria", { delta: text })}
-    >
-      {text}
-    </bdi>
+    <span className={`d-ins-delta d-ins-delta--${p.direction}`}>
+      <span dir="ltr" aria-hidden="true">
+        {text}
+      </span>
+      <span className="d-sr">{t("salesByStore.delta.aria", { delta: text })}</span>
+    </span>
   );
 }
 
@@ -133,7 +132,7 @@ function RankRow({
   return (
     <tr data-on={picked ? "" : undefined} data-leader={row.leader ? "" : undefined}>
       <td>
-        <span className="d-num">{store.rank === null ? "—" : fmtInt(store.rank)}</span>
+        {store.rank === null ? <Dash /> : <span className="d-num">{fmtInt(store.rank)}</span>}
       </td>
       <th scope="row">
         <button
@@ -214,7 +213,14 @@ export function Ranking({ c, report, model, pickedRef, onPick }: Readonly<Rankin
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {rows.map((row, i) => [
+              mixed && !row.ranked && rows[i - 1]?.ranked ? (
+                <tr key="unranked-h" className="d-ins-subrow">
+                  <th scope="colgroup" colSpan={model.comparing ? 6 : 5}>
+                    {t("salesByStore.rank.unrankedHeading")}
+                  </th>
+                </tr>
+              ) : null,
               <RankRow
                 key={row.store.storeRef}
                 c={c}
@@ -223,8 +229,8 @@ export function Ranking({ c, report, model, pickedRef, onPick }: Readonly<Rankin
                 comparing={model.comparing}
                 picked={row.store.storeRef === pickedRef}
                 onPick={onPick}
-              />
-            ))}
+              />,
+            ])}
           </tbody>
         </table>
       </ScrollRegion>
@@ -344,6 +350,34 @@ function CompareLines({ report, row }: Readonly<{ report: SalesByStore; row: Sto
   );
 }
 
+/** One line per business day: the served amount and the day's state in words. */
+function StoreDays({
+  days,
+  code,
+  locale,
+}: Readonly<{ days: readonly DayCell[]; code: string; locale: Locale }>) {
+  const t = useT();
+  return (
+    <>
+      <h4 className="d-ins-subhead">{t("salesByStore.panel.days")}</h4>
+      <ul className="d-ins-days">
+        {days.map((d) => {
+          const mark = DAY_STATE_MARK[d.state];
+          return (
+            <li key={d.businessDate}>
+              <span>
+                <bdi className="d-num">{shortDate(d.businessDate, locale)}</bdi>
+                {mark ? <span className="d-tag d-ins-mark">{t(mark)}</span> : null}
+              </span>
+              <Amt value={d.total} code={code} />
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 /** The selected store: its served rank, total, share, average, facts, best day and days. */
 export function StorePanel({
   report,
@@ -390,7 +424,14 @@ export function StorePanel({
         <dl className="d-ins-dl">
           {comparing ? <CompareLines report={report} row={row} /> : null}
           <Line term={t("salesByStore.panel.average")}>
-            {r.averageSale === null ? <Dash /> : <Amt value={r.averageSale} code={code} />}
+            {r.averageSale === null ? (
+              <Dash />
+            ) : (
+              <>
+                <Amt value={r.averageSale} code={code} />{" "}
+                <small className="d-muted">{t("salesByStore.panel.averageNote")}</small>
+              </>
+            )}
           </Line>
           <Line term={t("salesByStore.panel.returns")}>
             <FactLines facts={store.facts.returns} />
@@ -412,6 +453,7 @@ export function StorePanel({
             )}
           </Line>
         </dl>
+        <StoreDays days={row.cells} code={code} locale={locale} />
         {storeLink ? (
           <Link className="d-btn d-btn--text" to={storeLink}>
             {t("salesByStore.panel.storeLink")}

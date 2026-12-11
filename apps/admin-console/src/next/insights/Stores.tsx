@@ -18,7 +18,8 @@ import { useSalesByStore } from "@/sales-core/useSalesByStore";
 import { type ReactNode, useId, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AskSlot } from "../sales/AskSlot";
-import { dateTimeYearLabel, fmtInt, shortDate } from "../today/format";
+import { Amt } from "../sales/parts";
+import { fmtInt, shortDate } from "../today/format";
 import { Switch } from "../ui";
 import { LoadingPanel } from "../workspace";
 import { RangeFilter } from "./RangeFilter";
@@ -80,6 +81,19 @@ function Controls({
   );
 }
 
+/** The read time in the scope's one store zone (the classic rule); with several zones, the device's. */
+function asOfLabel(iso: string, locale: Locale, zone: string | undefined): string {
+  return new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: zone,
+  }).format(new Date(iso));
+}
+
 function Context({
   c,
   report,
@@ -88,8 +102,11 @@ function Context({
 }: Readonly<{ c: InsightsCopy; report: SalesByStore; model: ReportModel; locale: Locale }>) {
   const t = useT();
   const zones = model.zones.join(locale === "ar" ? "، " : ", ");
+  const received = model.scopeTotal;
   const parts: ReactNode[] = [
     t("salesByStore.context.scope", { count: fmtInt(report.storeCount) }),
+    `${t("salesByStore.fact.withoutSales")}: ${fmtInt(report.storesWithoutSales)}`,
+    t("salesDaily.context.calendar"),
     zones
       ? t.rich(model.zones.length === 1 ? "metrics.context.zone" : "metrics.context.zones", {
           zone: <bdi dir="ltr">{zones}</bdi>,
@@ -97,7 +114,11 @@ function Context({
         })
       : null,
     t.rich("metrics.context.asOf", {
-      asOf: <bdi className="d-num">{dateTimeYearLabel(report.asOf, locale)}</bdi>,
+      asOf: (
+        <bdi className="d-num">
+          {asOfLabel(report.asOf, locale, model.zones.length === 1 ? model.zones[0] : undefined)}
+        </bdi>
+      ),
     }),
     model.comparing
       ? t.rich("salesByStore.context.baseline", {
@@ -115,7 +136,16 @@ function Context({
       <p className="d-muted">
         {parts.filter(Boolean).flatMap((p, i) => [i > 0 ? " · " : null, p])}
       </p>
+      <p className="d-ins-facts">
+        {t("salesByStore.fact.received")}:{" "}
+        {received ? (
+          <Amt value={received.total} code={report.currency} />
+        ) : (
+          <span className="d-num">0</span>
+        )}
+      </p>
       <p className="d-muted">{c.storesScopeNote}</p>
+      <p className="d-muted">{t("metrics.context.completeness")}</p>
     </div>
   );
 }
@@ -202,6 +232,7 @@ export function InsightsStores({
   /** The member may open the classic store page (`/stores`). */
   storeLinks: boolean;
 }>): React.JSX.Element {
+  const t = useT();
   const [search, setSearch] = useSearchParams();
   const params = appliedParams(search, today);
   const invalid = rangeProblem(params) !== null;
@@ -209,7 +240,7 @@ export function InsightsStores({
   const write = (next: ReportParams) => setSearch(paramsToSearch(next));
   const served = read.report ? reportModel(read.report).currencies : [];
   const body = () => {
-    if (invalid) return null;
+    if (invalid || !tenantId) return null;
     if (read.isLoading || (!read.report && !read.error)) {
       return <LoadingPanel label={c.loadingLabel} height={260} />;
     }
@@ -234,13 +265,14 @@ export function InsightsStores({
         today={today}
         serverError={fieldError(read.error)}
         onApply={(range) => write({ ...params, ...range })}
-      >
+      />
+      <section className="d-panel d-ins-extra" aria-label={t("salesByStore.controls.label")}>
         <Controls
           params={params}
           currencies={currencyOptions(params.currency, served)}
           onChange={write}
         />
-      </RangeFilter>
+      </section>
       {body()}
       <AskSlot slot={ask} label={c.askLabel} />
     </div>

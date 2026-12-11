@@ -195,7 +195,36 @@
   flex-wrap: wrap;
   align-items: end;
   gap: var(--d-4);
-  flex-basis: 100%;
+  padding: var(--d-4);
+}
+/* An Ask mount that renders nothing (not entitled) leaves no empty region behind. */
+[data-ui="vnext"] .d-sales-ask:empty {
+  display: none;
+}
+[data-ui="vnext"] .d-ins-facts {
+  margin: 0;
+}
+[data-ui="vnext"] .d-ins-subrow th {
+  font-weight: 600;
+  background: var(--d-sunk);
+}
+[data-ui="vnext"] .d-ins-subhead {
+  margin: 0;
+  font-size: var(--d-t-sm);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-ins-days {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-ins-days li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--d-2);
 }
 [data-ui="vnext"] .d-ins-extra .d-switch {
   min-block-size: var(--d-size-touch);

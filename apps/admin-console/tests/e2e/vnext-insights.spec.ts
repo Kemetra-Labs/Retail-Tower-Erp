@@ -197,7 +197,7 @@ test.describe("VNext Insights: owner", () => {
     await page.locator('[data-card="stores"] a').click();
     await expect(page).toHaveURL(/\/next\/insights\/stores$/);
     const rank = page.locator("table.d-ins-rank");
-    await expect(rank.locator("tbody tr")).toHaveCount(3);
+    await expect(rank.locator("tbody tr:not(.d-ins-subrow)")).toHaveCount(3);
     expect(reads()).toBe(1);
     await page.getByRole("button", { name: c.last7 }).click();
     await expect(page).toHaveURL(new RegExp(`from=${iso(-6)}&to=${iso(0)}$`));
@@ -270,6 +270,8 @@ test.describe("VNext Insights: owner", () => {
 test("review screenshots: five widths, light and dark (AC2)", async ({ page, appLocale }) => {
   test.skip(!SHOTS, "INSIGHTS_SHOTS_DIR not set");
   test.setTimeout(180_000);
+  // The by-store fixture is served for 21–23 Oct: the page's "today" matches it.
+  await page.clock.setFixedTime(new Date("2026-10-23T09:00:00Z"));
   await mockInsights(page);
   for (const theme of ["light", "dark"] as const) {
     await page.addInitScript((t) => {

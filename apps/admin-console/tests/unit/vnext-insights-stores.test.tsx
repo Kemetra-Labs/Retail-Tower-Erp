@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createQueryClient } from "@/lib/query";
 import { insightsCopyFor } from "@/next/insights/copy";
 import { buildQuery, defaultParams } from "@/sales-core/storeLogic";
@@ -106,13 +108,17 @@ describe("Insights › Sales by store", () => {
     consoleGetSalesByStore.mockResolvedValue(ok(report()));
     mountInsights(RANGE, pathsFor("owner"));
     const rank = await rankTable();
-    const rows = within(rank).getAllByRole("row").slice(1);
+    const rows = within(rank)
+      .getAllByRole("row")
+      .slice(1)
+      .filter((r) => !r.classList.contains("d-ins-subrow"));
+    expect(within(rank).getByText("Stores with no sales in this currency")).toBeTruthy();
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^1Maadi Branch.*512,640\.25.*34\.63%.*486,210\.40.*\+5\.44%.*1,388$/),
       expect.stringMatching(
         /^2Nasr City Branch.*431,905\.50.*29\.18%.*389,870\.10.*−10\.77%.*1,162$/,
       ),
-      expect.stringMatching(/^—Zamalek Branch.*Inactive.*No received sales/),
+      expect.stringMatching(/^—Not availableZamalek Branch.*Inactive.*No received sales/),
     ]);
     const figures = screen.getByRole("table", { name: /Received sales, returns and voids/ });
     const foot = figures.querySelector("tfoot") as HTMLElement;
@@ -212,6 +218,16 @@ describe("Insights › Sales by store", () => {
     mountInsights(RANGE, pathsFor("owner"));
     await rankTable();
     expect(screen.queryByRole("region", { name: c.askLabel })).toBeNull();
+  });
+
+  test("Ask slot: a mount that renders nothing leaves an empty card the stylesheet hides", async () => {
+    consoleGetSalesByStore.mockResolvedValue(ok(report()));
+    const Nothing = () => null;
+    mountInsights(RANGE, pathsFor("owner"), undefined, createQueryClient(), <Nothing />);
+    await rankTable();
+    expect(screen.getByRole("region", { name: c.askLabel }).childElementCount).toBe(0);
+    const css = readFileSync(join(__dirname, "../../src/next/insights/insights.css"), "utf8");
+    expect(css).toMatch(/\.d-sales-ask:empty\s*\{\s*display:\s*none;/);
   });
 
   test("store_manager: the tab is there and the read is the same (the server narrows it)", async () => {

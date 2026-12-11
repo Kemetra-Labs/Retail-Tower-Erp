@@ -1,7 +1,7 @@
 import { type MessageKey, useT } from "@/i18n";
 import { type DailyRange, type RangeErrors, validateRange } from "@/sales-core/dailyLogic";
 import { PRESET_IDS, type PresetId, activePreset, presetRange } from "@/sales-core/storeLogic";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Field, TextInput } from "../ui";
 import type { InsightsCopy } from "./copy";
 
@@ -21,15 +21,12 @@ export function RangeFilter({
   today,
   serverError,
   onApply,
-  children,
 }: Readonly<{
   c: InsightsCopy;
   range: DailyRange;
   today: string;
   serverError?: MessageKey;
   onApply: (range: DailyRange) => void;
-  /** A view's own controls that write the URL at once (by store: compare and currency). */
-  children?: ReactNode;
 }>): React.JSX.Element {
   const t = useT();
   const [draft, setDraft] = useState(range);
@@ -108,7 +105,6 @@ export function RangeFilter({
           {c.apply}
         </button>
       </div>
-      {children ? <div className="d-ins-extra">{children}</div> : null}
     </form>
   );
 }
