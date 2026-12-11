@@ -143,6 +143,7 @@ function WriteOffSheet({
   item,
   stores,
   flow,
+  commit,
   onWrite,
   onClose,
 }: Readonly<{
@@ -150,6 +151,8 @@ function WriteOffSheet({
   item: QuarantinedSale;
   stores: readonly ScopeStoreRow[];
   flow: WriteOffState;
+  /** Sends the write-off (the flow's commit, then Today is marked stale). */
+  commit: () => Promise<void>;
   /** The write started or settled: the panel is held while it is in flight. */
   onWrite: (busy: boolean) => void;
   onClose: () => void;
@@ -179,7 +182,7 @@ function WriteOffSheet({
     }
     onWrite(true);
     try {
-      await flow.commit();
+      await commit();
     } finally {
       onWrite(false);
     }
@@ -231,12 +234,16 @@ function WriteOffSheet({
   );
 }
 
-/** Today's "refused" row counts open items: read it again when next shown, after a final answer. */
-function useRefreshTodayAfter(finished: boolean): void {
+/**
+ * Today's "refused" row counts open items: after each answer it is marked stale, from the write's
+ * own settlement, so it still happens when the operator has left Books meanwhile.
+ */
+function useSettleThenRefreshToday(): (write: () => Promise<void>) => Promise<void> {
   const queryClient = useQueryClient();
-  useEffect(() => {
-    if (finished) void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
-  }, [finished, queryClient]);
+  return async (write) => {
+    await write();
+    void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
+  };
 }
 
 export function RefusedActions({
@@ -261,7 +268,7 @@ export function RefusedActions({
   const repairOut = repair.outcome ? repairShown(c, t, repair.outcome) : undefined;
   const repairDone = isFinishedRepair(repair.outcome);
   const repairAgain = repair.outcome ? keepsRepairKey(repair.outcome) : false;
-  useRefreshTodayAfter(repairDone || isFinishedOutcome(writeOff.outcome));
+  const settle = useSettleThenRefreshToday();
   // A dialog or Sheet stays up while it is open or its write is in flight, even when a re-read
   // meanwhile says the item is no longer open.
   const sheet =
@@ -314,7 +321,7 @@ export function RefusedActions({
           shown={repairOut}
           again={repairAgain}
           finished={repairDone}
-          onConfirm={() => void repair.commit()}
+          onConfirm={() => void settle(repair.commit)}
           onClose={() => setAsking(false)}
         >
           <ItemFacts c={c} item={item} stores={stores} />
@@ -327,6 +334,7 @@ export function RefusedActions({
           item={item}
           stores={stores}
           flow={writeOff}
+          commit={() => settle(writeOff.commit)}
           // Held while in flight. On settle the hold ends the way usePanel ends a "failed" write
           // for every answer: if Back took the Sheet off meanwhile, its entry is pushed again, so
           // the answer (success too) shows in the Sheet rather than vanishing.

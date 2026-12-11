@@ -4,7 +4,7 @@ import { type RepairOutcome, keepsKey, syncStatusView } from "@/sales-core/saleS
 import { useRepairSale } from "@/sales-core/useSaleSync";
 import type { SaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "../ui";
 import {
   OutcomeLine,
@@ -58,10 +58,6 @@ export function SaleRepairAction({
   const shown = outcome ? shownOf(c, t, outcome) : undefined;
   const finished = outcome ? FINAL.has(outcome.kind) : false;
   const again = outcome ? keepsKey(outcome) : false;
-  // An answered repair changes Today's "needs repair" row too: read it again when next shown.
-  useEffect(() => {
-    if (finished) void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
-  }, [finished, queryClient]);
   // A dialog stays up while it is open, even when a re-read meanwhile says the sale is done.
   if (!repairable && !shown && !asking) return null;
   return (
@@ -97,7 +93,13 @@ export function SaleRepairAction({
           shown={shown}
           again={again}
           finished={finished}
-          onConfirm={() => void repair.repair()}
+          onConfirm={() =>
+            // Today's "needs repair" row reads it too: marked stale when the answer settles, even
+            // if the operator has left Books meanwhile.
+            void repair
+              .repair()
+              .then(() => queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY }))
+          }
           onClose={() => setAsking(false)}
         >
           <p>{c.repairBody(externalId)}</p>
