@@ -7,7 +7,6 @@ import { useDeviceDetail, useDeviceScope } from "@/lib/useDevices";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { useDirectory } from "../network/Devices";
 import type { NetworkCopy } from "../network/copy";
 import {
   DeviceReadFailure,
@@ -16,11 +15,12 @@ import {
   TrustPill,
   When,
 } from "../network/deviceParts";
+import { useDirectory } from "../network/directory";
 import { DEVICES_PATH, devicePath } from "../network/logic";
 import { Loading } from "../network/parts";
 import { BackLink, Mono } from "../sales/writeParts";
 import { Panel } from "../today/parts";
-import { Pill } from "../ui";
+import { Note, Pill } from "../ui";
 import { useWorkspaceTitle } from "../workspace";
 import "../network/network.css";
 import "../sales/writes.css";
@@ -246,7 +246,8 @@ export function DevicePage({
   const dir = useDirectory(scope.tenantId);
   const system = canSeeSystemDetail(scope.role);
   const device = read.device;
-  const title = device?.label ?? t("devices.detail.unlabelledTitle");
+  // An empty label is no label (classic tests truthiness).
+  const title = device?.label || t("devices.detail.unlabelledTitle");
   useWorkspaceTitle(c.title, device ? title : t("devices.list.title"), true);
   let body: React.ReactNode = null;
   if (read.isLoading || (device && !dir.ready)) {
@@ -269,16 +270,14 @@ export function DevicePage({
           {t.rich("devices.detail.zoneNote", { zone: <bdi dir="ltr">{zone ?? "UTC"}</bdi> })}
         </p>
         {device.custodyExceptionShiftId ? (
-          <section className="d-panel d-net-line" role="note">
-            <p>
-              <strong>{t("devices.custody.title")}</strong>
-            </p>
+          // Classic shows it as a danger alert: an open custody exception needs action.
+          <Note kind="crit" title={t("devices.custody.title")}>
             <p>
               {t.rich("devices.custody.body", {
                 shift: <bdi dir="ltr">{device.custodyExceptionShiftId}</bdi>,
               })}
             </p>
-          </section>
+          </Note>
         ) : null}
         {tab === "history" ? (
           <History device={device} zone={zone} system={system} />

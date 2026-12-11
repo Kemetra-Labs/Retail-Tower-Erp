@@ -11,7 +11,7 @@ import {
 import { hasStrandedSales, saleQueueStateOf } from "@/lib/saleQueueLogic";
 import { type DeviceHealthIndex, useDeviceHealthIndex } from "@/lib/useDeviceHealth";
 import { type DeviceListState, useDeviceList, useDeviceScope } from "@/lib/useDevices";
-import { type Store, useStoreList } from "@/lib/useStoreList";
+import type { Store } from "@/lib/useStoreList";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ScrollRegion } from "../table";
@@ -29,6 +29,7 @@ import {
   TrustPill,
   When,
 } from "./deviceParts";
+import { type Directory, useDirectory } from "./directory";
 import { devicePath } from "./logic";
 import { Loading } from "./parts";
 import "../products/products.css";
@@ -51,26 +52,6 @@ const TRUST_KEYS = {
   revoked: "devices.trust.revoked",
   retired: "devices.trust.retired",
 } as const;
-
-interface Directory {
-  ready: boolean;
-  stores: readonly Store[];
-  nameOf: (id: string) => string | undefined;
-  zoneOf: (id: string) => string | undefined;
-}
-
-/** The tenant roster as a lookup; it settles when the read answers either way. */
-export function useDirectory(tenantId: string | null): Directory {
-  const list = useStoreList(tenantId);
-  const stores = list.result?.kind === "rows" ? list.result.rows : [];
-  const byId = new Map(stores.map((s) => [s.id, s]));
-  return {
-    ready: !list.isLoading,
-    stores,
-    nameOf: (id) => byId.get(id)?.name,
-    zoneOf: (id) => byId.get(id)?.timezone ?? undefined,
-  };
-}
 
 function Filters({
   c,

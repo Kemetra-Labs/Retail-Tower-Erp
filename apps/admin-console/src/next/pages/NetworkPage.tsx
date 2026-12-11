@@ -19,6 +19,7 @@ import {
   viewOf,
 } from "../network/logic";
 import { type NetworkScope, useNetworkScope } from "../network/parts";
+import { SavedToast, useToast } from "../panel/Toast";
 import { Message } from "../products/parts";
 import { useScopedFreshness } from "../useScopedFreshness";
 import { ClassicLinks, StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
@@ -133,12 +134,14 @@ function ListBody({
   scope,
   team,
   devices,
+  note,
 }: Readonly<{
   c: NetworkCopy;
   view: NetworkView;
   scope: NetworkScope;
   team: boolean;
   devices: boolean;
+  note: (text: string) => void;
 }>) {
   const allowed = useShell().adapter.allowedPaths;
   const key = scope.tenantId ?? "";
@@ -155,7 +158,7 @@ function ListBody({
     }
     return <Devices key={key} c={c} download={allowed.has("/devices")} />;
   }
-  return <Stores key={key} c={c} scope={scope} />;
+  return <Stores key={key} c={c} scope={scope} note={note} />;
 }
 
 export default function NetworkPage(): React.JSX.Element {
@@ -169,6 +172,8 @@ export default function NetworkPage(): React.JSX.Element {
   const team = canSeeTeam(scope.role);
   const devices = canReadDevices(scope.role);
   useDropSelectionOnScopeChange(scope.tenantId, view, item);
+  // The success note of a store write: kept here, so a new store's note shows on its page.
+  const toast = useToast();
   const { readAt, fetching } = useScopedFreshness(isNetworkRead);
   const freshness = useRefreshState(readAt, fetching);
   const refresh = useCallback(
@@ -177,11 +182,19 @@ export default function NetworkPage(): React.JSX.Element {
   );
 
   const banners = <StaleBanners c={c} state={freshness} refresh={refresh} />;
+  const saved = <SavedToast note={toast.toast} onDone={toast.clear} />;
   if (view === "store" && item) {
     return (
       <div className="d-today-body">
         {banners}
-        <StorePage key={`${scope.tenantId}:${item}`} c={c} scope={scope} storeId={item} />
+        <StorePage
+          key={`${scope.tenantId}:${item}`}
+          c={c}
+          scope={scope}
+          storeId={item}
+          note={toast.note}
+        />
+        {saved}
       </div>
     );
   }
@@ -215,8 +228,9 @@ export default function NetworkPage(): React.JSX.Element {
       <Tabs c={c} view={view} team={team} devices={devices} links={links} />
       <div className="d-today-body">
         {banners}
-        <ListBody c={c} view={view} scope={scope} team={team} devices={devices} />
+        <ListBody c={c} view={view} scope={scope} team={team} devices={devices} note={toast.note} />
       </div>
+      {saved}
     </>
   );
 }

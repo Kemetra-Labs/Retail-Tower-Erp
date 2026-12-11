@@ -196,3 +196,30 @@
     min-block-size: var(--d-size-touch);
   }
 }
+
+/* RT-1796 (N3) the time-zone impact review inside its sheet. */
+[data-ui="vnext"] .d-net-review {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+  background: var(--d-surface);
+}
+[data-ui="vnext"] .d-net-review h3 {
+  margin: 0;
+  font-size: var(--d-fs-sm, 14px);
+}
+[data-ui="vnext"] .d-net-impact {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding-inline-start: 18px;
+}
+[data-ui="vnext"] .d-net-impact-block {
+  color: var(--d-crit);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-net-newbtn {
+  justify-self: start;
+}

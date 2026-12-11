@@ -298,6 +298,7 @@ describe("Devices view", () => {
     const table = await screen.findByRole("table", { name: /Point-of-sale devices/ });
     await waitFor(() => expect(within(table).getAllByText("Unknown")).toHaveLength(2));
     expect(within(table).queryByText("Pending: 0")).toBeNull();
+    expect(table.textContent).not.toMatch(/Pending: 0/);
     fireEvent.click(screen.getByRole("button", { name: "Show expiry and last seen" }));
     const rows = within(table).getAllByRole("row").slice(1);
     expect(within(rows[0]).getByText("Unknown source")).toBeTruthy();
@@ -390,6 +391,28 @@ describe("Device page", () => {
     tenant = "t2";
     router.rerender();
     await waitFor(() => expect(where()).toBe("/next/network/devices?state=revoked"));
+  });
+
+  test("an empty label is no label; an open custody exception is an alert", async () => {
+    getDevice.mockResolvedValue(
+      ok(
+        detail(D1, { label: "", custodyExceptionShiftId: "0190f000-0000-7000-8000-0000000000c1" }),
+      ),
+    );
+    mount(`/next/network/devices/${D1}`);
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    expect(h1.textContent?.trim()).not.toBe("");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Open custody exception");
+  });
+
+  test("a store zone the formatter does not know is named UTC, as the times are", async () => {
+    listStores.mockResolvedValue(
+      ok([{ id: S1, code: "DT-01", name: "Downtown", timezone: "Mars/Olympus", is_active: true }]),
+    );
+    mount(`/next/network/devices/${D1}`);
+    await screen.findByRole("heading", { level: 1, name: "Till 1" });
+    expect(document.body.textContent).toContain("Times are in UTC.");
   });
 
   test("a 404 is the uniform not available", async () => {

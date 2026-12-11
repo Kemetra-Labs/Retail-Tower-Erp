@@ -72,7 +72,6 @@ export interface NetworkCopy extends PanelCopy {
   statusSuspendedBody: string;
   classicBody: string;
   openClassicStore: string;
-  editInClassic: string;
   noZone: string;
   // Team view
   teamTitle: string;
@@ -87,6 +86,27 @@ export interface NetworkCopy extends PanelCopy {
   storeUnknown: (shortId: string) => string;
   manageInClassic: string;
   membershipId: string;
+  // N3 store writes (RT-1796)
+  newStore: string;
+  editName: string;
+  changeZone: string;
+  editTitle: string;
+  zoneTitle: string;
+  zoneSave: string;
+  zoneUnchanged: string;
+  storeCreated: (name: string) => string;
+  storeRenamed: string;
+  zoneChanged: string;
+  storeSuspended: string;
+  storeActivated: string;
+  suspendTitle: string;
+  createChecking: string;
+  createAbsent: string;
+  createUnknown: string;
+  checkAgain: string;
+  statusBusy: string;
+  nameRequired: string;
+  codeRequired: string;
 }
 
 const en: NetworkCopy = {
@@ -153,7 +173,6 @@ const en: NetworkCopy = {
   classicBody:
     "The shift variance policy, open shifts and store deletion stay in the current console, for the roles that may use them.",
   openClassicStore: "Open this store in the current console",
-  editInClassic: "Edit in the current console",
   noZone: "Not set",
   teamTitle: "Team",
   teamEmptyTitle: "No users yet.",
@@ -167,6 +186,27 @@ const en: NetworkCopy = {
   storeUnknown: (id) => `Store ${id}`,
   manageInClassic: "Manage in the current console",
   membershipId: "Membership ID",
+  newStore: "New store",
+  editName: "Edit name",
+  changeZone: "Change time zone",
+  editTitle: "Edit store",
+  zoneTitle: "Change time zone",
+  zoneSave: "Change time zone",
+  zoneUnchanged: "Choose a different zone to see the impact of the change.",
+  storeCreated: (name) => `Store \u2068${name}\u2069 created.`,
+  storeRenamed: "Store name saved.",
+  zoneChanged: "Time zone changed.",
+  storeSuspended: "Store suspended.",
+  storeActivated: "Store activated.",
+  suspendTitle: "Suspend this store?",
+  createChecking: "The answer did not arrive. Checking whether the store was created…",
+  createAbsent: "No store with this code was created. You can save again.",
+  createUnknown:
+    "We could not check whether the store was created. Check again before you save, so it is not created twice.",
+  checkAgain: "Check again",
+  statusBusy: "The store's status is changing. Save when it is done.",
+  nameRequired: "Enter the store name.",
+  codeRequired: "Enter the store code.",
 };
 
 /** «متجر واحد» · «متجران» · «3 متاجر» · «11 متجرًا» · «100 متجر», with an adjective that agrees. */
@@ -249,7 +289,6 @@ const ar: NetworkCopy = {
   classicBody:
     "تبقى سياسة فروق الوردية والورديات المفتوحة وحذف المتجر في لوحة التحكم الحالية، للأدوار التي يحق لها استخدامها.",
   openClassicStore: "فتح هذا المتجر في لوحة التحكم الحالية",
-  editInClassic: "التعديل في لوحة التحكم الحالية",
   noZone: "غير محددة",
   teamTitle: "الفريق",
   teamEmptyTitle: "لا يوجد مستخدمون بعد.",
@@ -270,6 +309,27 @@ const ar: NetworkCopy = {
   storeUnknown: (id) => `متجر ${id}`,
   manageInClassic: "الإدارة في لوحة التحكم الحالية",
   membershipId: "معرّف العضوية",
+  newStore: "متجر جديد",
+  editName: "تعديل الاسم",
+  changeZone: "تغيير المنطقة الزمنية",
+  editTitle: "تعديل المتجر",
+  zoneTitle: "تغيير المنطقة الزمنية",
+  zoneSave: "تغيير المنطقة الزمنية",
+  zoneUnchanged: "اختر منطقة أخرى لترى أثر التغيير.",
+  storeCreated: (name) => `تم إنشاء المتجر \u2068${name}\u2069.`,
+  storeRenamed: "تم حفظ اسم المتجر.",
+  zoneChanged: "تم تغيير المنطقة الزمنية.",
+  storeSuspended: "تم إيقاف المتجر.",
+  storeActivated: "تم تفعيل المتجر.",
+  suspendTitle: "إيقاف هذا المتجر؟",
+  createChecking: "لم يصل الرد. جارٍ التحقق مما إذا كان المتجر قد أُنشئ…",
+  createAbsent: "لم يُنشأ متجر بهذا الرمز. يمكنك الحفظ مرة أخرى.",
+  createUnknown:
+    "تعذّر التحقق مما إذا كان المتجر قد أُنشئ. تحقّق مرة أخرى قبل الحفظ حتى لا يُنشأ مرتين.",
+  checkAgain: "تحقّق مرة أخرى",
+  statusBusy: "حالة المتجر تتغيّر الآن. احفظ بعد انتهائها.",
+  nameRequired: "أدخل اسم المتجر.",
+  codeRequired: "أدخل رمز المتجر.",
 };
 
 const COPY: Record<Locale, NetworkCopy> = { ar, en };
