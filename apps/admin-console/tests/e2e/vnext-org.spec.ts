@@ -437,6 +437,61 @@ test.describe("VNext Organization (owner)", () => {
     expect(sent[0]?.key).toBeTruthy();
   });
 
+  test("feature switches (O5): sheets at 390, axe clean, Escape, one PUT with the classic body", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockOrg(page);
+    const sent: unknown[] = [];
+    await page.route(/\/api\/inventory\/v1\/settings\/shipment-transfers$/, (r) => {
+      if (r.request().method() !== "PUT") return r.fallback();
+      sent.push(r.request().postDataJSON());
+      return r.fulfill(
+        json({
+          enabled: false,
+          changedAt: "2026-12-11T08:00:00Z",
+          changedBy: "u1",
+          delayedTransferThresholdDays: 3,
+          readinessMet: true,
+          unmetReadiness: [],
+        }),
+      );
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/org/features");
+    const sheet = page.getByRole("dialog");
+
+    // Switching on with conditions not met: the sheet lists them by code.
+    const counts = page.locator("#d-org-f-counts-switch");
+    await counts.click();
+    await expect(sheet).toContainText("store_warehouse_unmapped");
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `org counts switch ${appLocale}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/o5-counts-390-${appLocale}.png` });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(counts).toBeFocused();
+
+    // The owner's exception, while allowed: stopping needs no reason.
+    await page.locator("#d-org-f-self-switch").click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("textarea")).toHaveCount(0);
+    await expectNoAxeViolations(page, `org self-approval switch ${appLocale}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/o5-self-390-${appLocale}.png` });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    // Switching transfers off sends the classic whole-value body once.
+    await page.locator("#d-org-f-transfers-switch").click();
+    await expect(sheet).toBeVisible();
+    expect(await smallTargets(page)).toEqual([]);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/o5-transfers-390-${appLocale}.png` });
+    await sheet.locator("button[type=submit]").click();
+    await expect(sheet).toHaveCount(0);
+    expect(sent).toEqual([{ enabled: false }]);
+  });
+
   test("a store-limited owner opening an audit link is blocked, and nothing is read", async ({
     page,
     appLocale,

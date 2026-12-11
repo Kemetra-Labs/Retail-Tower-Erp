@@ -215,7 +215,8 @@ describe("Organization: change the shift variance default (O3)", () => {
     expect(await within(sheet).findByText(/still being processed/)).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: c.review }));
     await apply();
-    expect(await within(sheet).findByText(c.publishRateLimited)).toBeTruthy();
+    expect(await within(sheet).findByText(c.publishRateLimited, { exact: false })).toBeTruthy();
+    expect(within(sheet).getByText(REQUEST_ID)).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: c.review }));
     await apply();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

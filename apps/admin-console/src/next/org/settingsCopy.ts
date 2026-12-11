@@ -28,7 +28,6 @@ export interface SettingsCopy {
   unknownCode: string;
   storeScoped: (store: string) => string;
   countsLimited: string;
-  countsWhere: string;
   ownerOnlyNote: string;
   logoRevision: string;
   onReceipt: string;
@@ -57,7 +56,6 @@ const en: SettingsCopy = {
   unknownCode: "Unknown condition",
   storeScoped: (store) => `Store: ${store}`,
   countsLimited: "Only people with access to all stores can switch count sessions on or off.",
-  countsWhere: "The switch is on each store's Counts page. Open a store there to change it.",
   ownerOnlyNote: "Only the owner sees and changes this.",
   logoRevision: "Revision",
   onReceipt: "On the receipt",
@@ -86,7 +84,6 @@ const ar: SettingsCopy = {
   unknownCode: "شرط غير معروف",
   storeScoped: (store) => `المتجر: ${store}`,
   countsLimited: "تشغيل جلسات الجرد وإيقافها لمن يصل إلى كل المتاجر.",
-  countsWhere: "يُغيَّر هذا الإعداد من صفحة الجرد في كل متجر. افتح المتجر هناك لتغييره.",
   ownerOnlyNote: "المالك وحده يرى هذا الإعداد ويغيّره.",
   logoRevision: "المراجعة",
   onReceipt: "على الإيصال",

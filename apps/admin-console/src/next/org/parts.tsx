@@ -169,3 +169,50 @@ export function PolicyValue({ value }: Readonly<{ value: CashVariancePolicyValue
         });
   return <span>{words}</span>;
 }
+
+/** A write's answer above a sheet's form: the words, then the code and the request id if any. */
+export function WriteLine({
+  text,
+  code,
+  requestId,
+}: Readonly<{ text: string; code?: string; requestId?: string }>) {
+  return (
+    <div className="d-linebanner d-linebanner--warn" role="alert">
+      <Ic name="alert" size="sm" />
+      <span className="sp">
+        {text}
+        {code ? (
+          <>
+            {" "}
+            <bdi dir="ltr" className="d-mono">
+              ({code})
+            </bdi>
+          </>
+        ) : null}
+        {requestId ? (
+          <>
+            {" "}
+            <CopyRef value={requestId} />
+          </>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+/** The value a sheet needs could not be read again: nothing is sent until it is. */
+export function RereadLine({
+  text,
+  retry,
+  onRetry,
+}: Readonly<{ text: string; retry: string; onRetry: () => void }>) {
+  return (
+    <div className="d-linebanner d-linebanner--warn" role="alert">
+      <Ic name="alert" size="sm" />
+      <span className="sp">{text}</span>
+      <button type="button" className="d-btn d-btn--sm" onClick={onRetry}>
+        {retry}
+      </button>
+    </div>
+  );
+}

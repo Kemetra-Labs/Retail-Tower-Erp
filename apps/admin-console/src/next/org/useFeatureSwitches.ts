@@ -1,0 +1,169 @@
+import { type MessageKey, useT } from "@/i18n";
+import { setCountSelfApprovalSetting, setCountSessionsSetting } from "@/lib/count-session-queries";
+import { setShipmentTransfersSetting } from "@/lib/inventory-queries";
+import {
+  PRECONDITIONS_UNMET,
+  type SwitchOutcome as TrackedOutcome,
+} from "@/lib/trackedSellingLogic";
+import {
+  type SwitchOutcome as TransfersOutcome,
+  classifySwitch,
+} from "@/lib/transfersActivationLogic";
+import { useTrackedSellingSwitch } from "@/lib/useTrackedSelling";
+import type { CountOutcome } from "@/stock-core/countLogic";
+import { useCountCommand } from "@/stock-core/useCounts";
+import { useQueryClient } from "@tanstack/react-query";
+import { useOrgWriteCopy } from "./writeCopy";
+
+/**
+ * RT-1793 (O5) the four Organization switches, each through its classic client function and
+ * classifier, with its answer in the classic catalog's words:
+ * - saved: a toast; the read is replaced or fetched again as classic does (a tracked-selling change
+ *   replaces the read the shell's tracking signal uses, so the navigation follows at once);
+ * - refused: a line with the code and request id; nothing changed;
+ * - unknown: no answer arrived, so whether it changed is unknown; the sheet reads the setting again
+ *   before it offers the switch again.
+ * The writes are whole-value PUTs without a key: a repeat is a no-op on the server.
+ */
+export type SwitchAnswer =
+  | { kind: "saved"; note: string }
+  | { kind: "refused" | "unknown"; text: string; code?: string; requestId?: string };
+
+export interface FeatureSwitch {
+  send: (enabled: boolean, reason?: string) => Promise<SwitchAnswer>;
+  /** The read this switch shows: fetched again after any answer but saved. */
+  queryKey: readonly unknown[];
+}
+
+type T = ReturnType<typeof useT>;
+
+function trackedAnswer(o: TrackedOutcome, t: T): SwitchAnswer {
+  switch (o.kind) {
+    case "saved":
+      return {
+        kind: "saved",
+        note: t(o.setting.enabled ? "trackedSelling.saved.on" : "trackedSelling.saved.off"),
+      };
+    case "failed":
+      return { kind: "unknown", text: t("trackedSelling.failed") };
+    case "unmet":
+      return {
+        kind: "refused",
+        text: t("trackedSelling.unmet"),
+        code: PRECONDITIONS_UNMET,
+        requestId: o.requestId,
+      };
+    case "forbidden":
+      return { kind: "refused", text: t("trackedSelling.forbidden"), requestId: o.requestId };
+    case "rateLimited":
+      return {
+        kind: "refused",
+        text: o.retryAfter
+          ? t("trackedSelling.rateLimitedFor", { count: o.retryAfter })
+          : t("trackedSelling.rateLimited"),
+      };
+    case "rejected":
+      return {
+        kind: "refused",
+        text: t("trackedSelling.rejected", { status: o.status }),
+        code: o.code,
+        requestId: o.requestId,
+      };
+    case "unavailable":
+      return { kind: "refused", text: t("trackedSelling.unavailable") };
+    case "sessionExpired":
+      return { kind: "refused", text: t("trackedSelling.sessionExpired") };
+  }
+}
+
+function transfersAnswer(o: TransfersOutcome, t: T, noAnswer: string): SwitchAnswer {
+  if (o.kind === "ok") return { kind: "saved", note: t("transfers.activation.saved") };
+  if (o.kind === "failed") return { kind: "unknown", text: noAnswer };
+  return { kind: "refused", text: t(o.messageKey), code: o.code };
+}
+
+function countAnswer(o: CountOutcome, saved: MessageKey, t: T, noAnswer: string): SwitchAnswer {
+  if (o.kind === "ok") return { kind: "saved", note: t(saved) };
+  // A 5xx says nothing about whether it changed: unknown, read again before asking again.
+  if (o.kind === "failed" || o.status >= 500) {
+    return {
+      kind: "unknown",
+      text: noAnswer,
+      requestId: o.kind === "failed" ? undefined : o.requestId,
+    };
+  }
+  const text =
+    o.status === 429 && o.retryAfter
+      ? t("counts.error.rateLimitedFor", { count: o.retryAfter })
+      : t(o.messageKey);
+  return { kind: "refused", text, code: o.code, requestId: o.requestId };
+}
+
+export function useTrackedSwitch(tenantId: string, role: string | null): FeatureSwitch {
+  const t = useT();
+  const sw = useTrackedSellingSwitch(tenantId, role ?? "");
+  return {
+    // The classic key (`useTrackedSelling`): the role is part of it.
+    queryKey: ["tracked-selling", tenantId, role],
+    send: async (enabled) => trackedAnswer(await sw.submit({ enabled }), t),
+  };
+}
+
+export function useTransfersSwitch(tenantId: string): FeatureSwitch {
+  const t = useT();
+  const c = useOrgWriteCopy();
+  const qc = useQueryClient();
+  const queryKey = ["transfers", tenantId, "activation"];
+  return {
+    queryKey,
+    send: async (enabled) => {
+      let outcome: TransfersOutcome;
+      try {
+        const res = await setShipmentTransfersSetting(enabled);
+        // A 5xx is no answer: whether the switch changed is unknown (classic words it generically).
+        outcome = res.status >= 500 ? { kind: "failed" } : classifySwitch(res);
+      } catch {
+        outcome = { kind: "failed" };
+      }
+      // As classic: whatever the answer, the server decides what is shown next. A saved change also
+      // refreshes the stock pages and every Transfers read (the setting's key among them).
+      if (outcome.kind === "ok") {
+        void qc.invalidateQueries({ queryKey: ["inventory"] });
+        void qc.invalidateQueries({ queryKey: ["transfers"] });
+      } else {
+        void qc.invalidateQueries({ queryKey });
+      }
+      return transfersAnswer(outcome, t, c.switchNoAnswer);
+    },
+  };
+}
+
+/** Count sessions on or off, and the owner's self-approval exception (a reason when enabling). */
+export function useCountSwitch(
+  tenantId: string,
+  which: "activation" | "self-approval",
+): FeatureSwitch {
+  const t = useT();
+  const c = useOrgWriteCopy();
+  const qc = useQueryClient();
+  const command = useCountCommand();
+  const queryKey = ["counts", tenantId, which];
+  return {
+    queryKey,
+    send: async (enabled, reason) => {
+      const outcome: CountOutcome = await command.run<unknown>(() =>
+        which === "activation"
+          ? setCountSessionsSetting({ enabled })
+          : setCountSelfApprovalSetting(enabled ? { enabled, reason } : { enabled }),
+      );
+      // A saved change is fetched again by the count command (every "counts" read).
+      if (outcome.kind !== "ok") void qc.invalidateQueries({ queryKey });
+      return countAnswer(
+        outcome,
+        which === "activation" ? "counts.activation.saved" : "counts.selfSetting.saved",
+        t,
+        c.switchNoAnswer,
+      );
+    },
+  };
+}

@@ -10,8 +10,15 @@ import {
   type ShipmentTransfersSetting,
   getShipmentTransfersSetting,
 } from "@/lib/inventory-queries";
-import { preconditionKey, showPreconditionWarning } from "@/lib/trackedSellingLogic";
-import { boundaryKey as transferBoundaryKey } from "@/lib/transfersActivationLogic";
+import {
+  preconditionKey,
+  showPreconditionWarning,
+  trackedSellingViewFor,
+} from "@/lib/trackedSellingLogic";
+import {
+  canManageTransfersSwitch,
+  boundaryKey as transferBoundaryKey,
+} from "@/lib/transfersActivationLogic";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useTrackedSellingQuery } from "@/lib/useTrackedSelling";
 import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
@@ -22,34 +29,136 @@ import {
   type ReadState,
   useInventoryRead,
 } from "@/stock-core/inventoryRead";
+import { useState } from "react";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";
-import { Pill } from "../ui";
-import {
-  ClassicChange,
-  Line,
-  Person,
-  type ReadIssue,
-  ReadLine,
-  SettingsPanel,
-  issueOfResult,
-} from "./parts";
+import { SavedToast, useToast } from "../panel/Toast";
+import { type DraftRef, usePanelDraft } from "../panel/draft";
+import { type PanelFocus, usePanel } from "../panel/usePanel";
+import { Button, Pill } from "../ui";
+import { type FeatureId, FeatureSheet, featurePanel } from "./FeatureSheet";
+import { Line, Person, type ReadIssue, ReadLine, SettingsPanel, issueOfResult } from "./parts";
 import { type SettingsCopy, useSettingsCopy } from "./settingsCopy";
+import {
+  type FeatureSwitch,
+  useCountSwitch,
+  useTrackedSwitch,
+  useTransfersSwitch,
+} from "./useFeatureSwitches";
+import { useOrgWriteCopy } from "./writeCopy";
 
 /**
  * RT-1790 (O2) Organization > Features (RT-1749 S4, S9, S10, S11): batch selling, stock transfers,
  * count sessions and, for the owner only, count self-approval. Each row sends its classic read once
  * (the same client function and query key as the classic panel, so both consoles share the cache),
  * and only while this view is open. Each row shows the state, the last change and, while off, the
- * unmet conditions by code in words; the switches stay on the classic screens until O5. The count
- * switch is offered only with all-store access (the server's RT-1730 rule).
+ * unmet conditions by code in words. RT-1793 (O5): each row's switch opens its confirm Sheet
+ * (`?panel=feature:<id>`, `FeatureSheet`) for the roles the server accepts: owner and tenant admin,
+ * the count switch only with all-store access (the server's RT-1730 rule), and self-approval for the
+ * owner only.
  */
 interface FeatureAccess {
   tenantId: string;
+  tenantName: string;
   role: string | null;
   owner: boolean;
   limited: boolean;
   activeStoreId: string | null;
+}
+
+/** Where each switch's sheet returns focus: its opener, or the row's heading. */
+const SECTION: Readonly<Record<FeatureId, string>> = {
+  "tracked-selling": "d-org-f-tracked",
+  transfers: "d-org-f-transfers",
+  counts: "d-org-f-counts",
+  "self-approval": "d-org-f-self",
+};
+
+const FOCUS: PanelFocus = Object.fromEntries(
+  (Object.keys(SECTION) as FeatureId[]).map((id) => [
+    featurePanel(id),
+    { opener: `${SECTION[id]}-switch`, fallback: `${SECTION[id]}-h` },
+  ]),
+);
+
+/** The switches this role may change (the server enforces the same). */
+function allowedSwitches(access: FeatureAccess): Set<string> {
+  const ids: FeatureId[] = [];
+  if (trackedSellingViewFor(access.role) === "manage") ids.push("tracked-selling");
+  if (canManageTransfersSwitch(access.role)) ids.push("transfers");
+  if (canManageTransfersSwitch(access.role) && !access.limited) ids.push("counts");
+  if (access.owner) ids.push("self-approval");
+  return new Set(ids.map(featurePanel));
+}
+
+/** The open switch sheet, its draft and the saved toast, held by the view for every row. */
+interface SwitchHost {
+  allowed: Set<string>;
+  current: string | null;
+  open: (id: FeatureId) => void;
+  close: () => void;
+  draft: DraftRef;
+  saved: (note: string) => void;
+  tenantName: string;
+}
+
+/** A row's switch: the opener, and its sheet while open. */
+function SwitchControl({
+  host,
+  id,
+  title,
+  enabled,
+  readFailed,
+  reread,
+  label,
+  body,
+  unmet,
+  sw,
+  opener = true,
+}: Readonly<{
+  host: SwitchHost;
+  id: FeatureId;
+  title: string;
+  enabled: boolean;
+  readFailed: boolean;
+  reread: () => void;
+  label: (on: boolean) => string;
+  body: (on: boolean) => string;
+  unmet: React.ReactNode;
+  sw: FeatureSwitch;
+  /** False while the row's read is not ok: an open sheet stays, but nothing new is offered. */
+  opener?: boolean;
+}>) {
+  if (!host.allowed.has(featurePanel(id))) return null;
+  return (
+    <>
+      {opener ? (
+        <div className="d-org-actions">
+          <Button id={`${SECTION[id]}-switch`} onClick={() => host.open(id)}>
+            {label(!enabled)}
+          </Button>
+        </div>
+      ) : null}
+      {host.current === featurePanel(id) ? (
+        <FeatureSheet
+          id={id}
+          title={title}
+          tenantName={host.tenantName}
+          enabled={enabled}
+          readFailed={readFailed}
+          reread={reread}
+          label={label}
+          body={body}
+          unmet={unmet}
+          needsReason={id === "self-approval"}
+          sw={sw}
+          draft={host.draft}
+          onClose={host.close}
+          onSaved={host.saved}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function inventoryIssue(read: ReadState<unknown>): ReadIssue | null {
@@ -128,12 +237,34 @@ function Unmet({ s, children }: Readonly<{ s: SettingsCopy; children: React.Reac
   );
 }
 
-function TrackedSelling({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess }>) {
+type RowProps = Readonly<{ s: SettingsCopy; access: FeatureAccess; host: SwitchHost }>;
+
+function TrackedSelling({ s, access, host }: RowProps) {
   const t = useT();
   const query = useTrackedSellingQuery(access.tenantId, access.role);
+  const sw = useTrackedSwitch(access.tenantId, access.role);
   const issue = issueOfResult(query.isLoading, query.data);
   const setting = query.data?.kind === "ok" ? query.data.setting : undefined;
+  // The read answers failures as data, so a failed re-read after a switch answer drops `setting`:
+  // the open sheet keeps the last full read (and says it could not be read again), as classic
+  // never loses the switch's answer.
+  const [last, setLast] = useState(setting);
+  if (setting && setting !== last) setLast(setting);
+  const full = last && last.preconditionsMet !== null && last.unmetPreconditions !== null;
   const unmet = setting?.unmetPreconditions ?? [];
+  const unmetList =
+    unmet.length > 0 ? (
+      <Unmet s={s}>
+        {unmet.map((code) => {
+          const key = preconditionKey(code);
+          return (
+            <li key={code}>
+              <Code text={key ? t(key) : s.unknownCode} code={code} />
+            </li>
+          );
+        })}
+      </Unmet>
+    ) : null;
   return (
     <SettingsPanel id="d-org-f-tracked" title={t("trackedSelling.title")}>
       {issue ? (
@@ -157,23 +288,27 @@ function TrackedSelling({ s, access }: Readonly<{ s: SettingsCopy; access: Featu
           {showPreconditionWarning(setting) ? (
             <p className="d-org-warn">{t("trackedSelling.warning.title")}</p>
           ) : null}
-          {unmet.length > 0 ? (
-            <Unmet s={s}>
-              {unmet.map((code) => {
-                const key = preconditionKey(code);
-                return (
-                  <li key={code}>
-                    <Code text={key ? t(key) : s.unknownCode} code={code} />
-                  </li>
-                );
-              })}
-            </Unmet>
-          ) : null}
+          {unmetList}
           {!setting.enabled && setting.preconditionsMet === true ? (
             <p className="d-muted">{s.allMet}</p>
           ) : null}
-          <ClassicChange s={s} to="/settings" />
         </>
+      ) : null}
+      {/* The manage view needs the full read (classic `isFullSetting`). */}
+      {full ? (
+        <SwitchControl
+          host={host}
+          id="tracked-selling"
+          title={t("trackedSelling.title")}
+          enabled={last.enabled}
+          readFailed={setting === undefined && !query.isFetching}
+          reread={() => void query.refetch()}
+          label={(on) => t(on ? "trackedSelling.turnOn" : "trackedSelling.turnOff")}
+          body={(on) => t(on ? "trackedSelling.sub.manage" : "trackedSelling.confirm.body")}
+          unmet={unmetList}
+          sw={sw}
+          opener={setting !== undefined}
+        />
       ) : null}
     </SettingsPanel>
   );
@@ -183,8 +318,10 @@ function scopeOf(access: FeatureAccess): InventoryScope {
   return { tenantId: access.tenantId, activeStoreId: access.activeStoreId, role: access.role };
 }
 
-function Transfers({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess }>) {
+function Transfers({ s, access, host }: RowProps) {
   const t = useT();
+  const c = useOrgWriteCopy();
+  const sw = useTransfersSwitch(access.tenantId);
   const read = useInventoryRead<ShipmentTransfersSetting>({
     queryKey: ["transfers", access.tenantId, "activation"],
     scope: scopeOf(access),
@@ -193,6 +330,16 @@ function Transfers({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAcc
   const issue = inventoryIssue(read);
   const setting = read.data;
   const unmet = setting && !setting.enabled ? setting.unmetReadiness : [];
+  const unmetList =
+    unmet.length > 0 ? (
+      <Unmet s={s}>
+        {unmet.map((u) => (
+          <li key={u.code}>
+            <Code text={t(transferBoundaryKey(u.code))} code={u.code} />
+          </li>
+        ))}
+      </Unmet>
+    ) : null;
   return (
     <SettingsPanel id="d-org-f-transfers" title={t("transfers.activation.title")}>
       {issue ? (
@@ -213,17 +360,20 @@ function Transfers({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAcc
             changedAt={setting.changedAt}
             changedBy={setting.changedBy}
           />
-          {unmet.length > 0 ? (
-            <Unmet s={s}>
-              {unmet.map((u) => (
-                <li key={u.code}>
-                  <Code text={t(transferBoundaryKey(u.code))} code={u.code} />
-                </li>
-              ))}
-            </Unmet>
-          ) : null}
+          {unmetList}
           {!setting.enabled && setting.readinessMet ? <p className="d-muted">{s.allMet}</p> : null}
-          <ClassicChange s={s} to="/inventory/transfers" />
+          <SwitchControl
+            host={host}
+            id="transfers"
+            title={t("transfers.activation.title")}
+            enabled={setting.enabled}
+            readFailed={issue !== null}
+            reread={read.retry}
+            label={(on) => t(on ? "transfers.activation.turnOn" : "transfers.activation.turnOff")}
+            body={(on) => (on ? t("transfers.activation.sub") : c.transfersOffBody)}
+            unmet={unmetList}
+            sw={sw}
+          />
         </>
       ) : null}
     </SettingsPanel>
@@ -251,8 +401,10 @@ function CountBoundary({
   );
 }
 
-function Counts({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess }>) {
+function Counts({ s, access, host }: RowProps) {
   const t = useT();
+  const c = useOrgWriteCopy();
+  const sw = useCountSwitch(access.tenantId, "activation");
   const stores = useShell().adapter.useStores().rows;
   const read = useInventoryRead<CountSessionsSetting>({
     queryKey: ["counts", access.tenantId, "activation"],
@@ -264,6 +416,19 @@ function Counts({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess
   const unmet = setting && !setting.enabled ? (setting.unmetReadiness ?? []) : [];
   const storeName = (id: string | null) =>
     stores.find((x) => x.id.toLowerCase() === id?.toLowerCase())?.name ?? id ?? "";
+  const unmetList =
+    unmet.length > 0 ? (
+      <Unmet s={s}>
+        {unmet.map((u) => (
+          <CountBoundary
+            key={`${u.code}|${u.storeId ?? ""}|${subjectKey(u.subject)}`}
+            s={s}
+            boundary={u}
+            storeName={storeName(u.storeId)}
+          />
+        ))}
+      </Unmet>
+    ) : null;
   return (
     <SettingsPanel id="d-org-f-counts" title={t("counts.activation.title")}>
       {issue ? (
@@ -279,51 +444,33 @@ function Counts({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess
             changedAt={setting.changedAt}
             changedBy={setting.changedBy}
           />
-          {unmet.length > 0 ? (
-            <Unmet s={s}>
-              {unmet.map((u) => (
-                <CountBoundary
-                  key={`${u.code}|${u.storeId ?? ""}|${subjectKey(u.subject)}`}
-                  s={s}
-                  boundary={u}
-                  storeName={storeName(u.storeId)}
-                />
-              ))}
-            </Unmet>
-          ) : null}
+          {unmetList}
           {!setting.enabled && setting.readinessMet === true ? (
             <p className="d-muted">{s.allMet}</p>
           ) : null}
-          {access.limited ? (
-            <p className="d-muted">{s.countsLimited}</p>
-          ) : (
-            <CountsChange s={s} access={access} />
-          )}
+          {access.limited ? <p className="d-muted">{s.countsLimited}</p> : null}
+          <SwitchControl
+            host={host}
+            id="counts"
+            title={t("counts.activation.title")}
+            enabled={setting.enabled}
+            readFailed={issue !== null}
+            reread={read.retry}
+            label={(on) => t(on ? "counts.activation.turnOn" : "counts.activation.turnOff")}
+            body={(on) => (on ? t("counts.activation.sub") : c.countsOffBody)}
+            unmet={unmetList}
+            sw={sw}
+          />
         </>
       ) : null}
     </SettingsPanel>
   );
 }
 
-/**
- * The count switches live on a store's Counts page in the classic console: link to the active
- * store's page, or (all stores) to the store list with a note saying where the switch is.
- */
-function CountsChange({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess }>) {
-  const store = access.activeStoreId;
-  if (store) {
-    return <ClassicChange s={s} to={`/inventory/stores/${encodeURIComponent(store)}/counts`} />;
-  }
-  return (
-    <>
-      <p className="d-muted">{s.countsWhere}</p>
-      <ClassicChange s={s} to="/inventory" />
-    </>
-  );
-}
-
-function SelfApproval({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess }>) {
+function SelfApproval({ s, access, host }: RowProps) {
   const t = useT();
+  const c = useOrgWriteCopy();
+  const sw = useCountSwitch(access.tenantId, "self-approval");
   const read = useInventoryRead<CountSelfApprovalSetting>({
     queryKey: ["counts", access.tenantId, "self-approval"],
     scope: scopeOf(access),
@@ -359,7 +506,18 @@ function SelfApproval({ s, access }: Readonly<{ s: SettingsCopy; access: Feature
               </Line>
             </dl>
           ) : null}
-          <CountsChange s={s} access={access} />
+          <SwitchControl
+            host={host}
+            id="self-approval"
+            title={t("counts.selfSetting.title")}
+            enabled={setting.enabled}
+            readFailed={issue !== null}
+            reread={read.retry}
+            label={(on) => (on ? c.selfOn : c.selfOff)}
+            body={(on) => (on ? t("counts.selfSetting.sub") : c.selfOffBody)}
+            unmet={null}
+            sw={sw}
+          />
         </>
       ) : null}
     </SettingsPanel>
@@ -368,14 +526,32 @@ function SelfApproval({ s, access }: Readonly<{ s: SettingsCopy; access: Feature
 
 export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
   const s = useSettingsCopy();
+  const allowed = allowedSwitches(access);
+  const shows = (value: string) => allowed.has(value);
+  const panel = usePanel(FOCUS, shows);
+  const draft = usePanelDraft(panel, shows);
+  const toast = useToast();
+  const host: SwitchHost = {
+    allowed,
+    current: panel.panel,
+    open: (id) => panel.open(featurePanel(id)),
+    close: panel.close,
+    draft,
+    saved: (note) => {
+      toast.note(note);
+      panel.close();
+    },
+    tenantName: access.tenantName,
+  };
   return (
     <div className="d-stack">
       <div className="d-org-grid">
-        <TrackedSelling s={s} access={access} />
-        <Transfers s={s} access={access} />
-        <Counts s={s} access={access} />
-        {access.owner ? <SelfApproval s={s} access={access} /> : null}
+        <TrackedSelling s={s} access={access} host={host} />
+        <Transfers s={s} access={access} host={host} />
+        <Counts s={s} access={access} host={host} />
+        {access.owner ? <SelfApproval s={s} access={access} host={host} /> : null}
       </div>
+      <SavedToast note={toast.toast} onDone={toast.clear} />
     </div>
   );
 }

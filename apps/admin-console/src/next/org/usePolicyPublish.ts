@@ -1,3 +1,4 @@
+import { requestIdStringOf } from "@/lib/backend-envelope";
 import {
   type PublishTenantBody,
   type TenantCashVariancePolicy,
@@ -24,7 +25,7 @@ import { useRef, useState } from "react";
  */
 export type PublishAnswer =
   | PublishOutcome
-  | { kind: "rate-limited" }
+  | { kind: "rate-limited"; requestId?: string }
   /** A 5xx or no answer at all: the change may have applied; the next Send replays the key. */
   | { kind: "unknown"; requestId?: string };
 
@@ -69,7 +70,8 @@ export function usePolicyPublish(tenantId: string): {
     } catch {
       return NOT_SENT;
     }
-    if (res.status === 429) return { kind: "rate-limited" };
+    if (res.status === 429)
+      return { kind: "rate-limited", requestId: requestIdStringOf(res.error) };
     const outcome = classifyPublishOutcome(res);
     if (outcome.kind === "regenerate-key") {
       held.delete(slot);
