@@ -128,7 +128,7 @@ function ViewBody({
         />
       );
     case "tax":
-      return <Tax tenantId={tenantId} owner={role === "owner"} />;
+      return <Tax tenantId={tenantId} tenantName={tenantName} owner={role === "owner"} />;
     case "features":
       return (
         <Features

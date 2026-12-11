@@ -210,6 +210,10 @@ describe("Organization feature switches (O5)", () => {
     expect(within(dialog).getByText(/closes the old instant transfer/)).toBeTruthy();
     expect(within(dialog).getByText(/every store of Nile Demo Retail/)).toBeTruthy();
     expect(within(dialog).getByText("(transit_warehouse_unmapped)")).toBeTruthy();
+    // The safe default focus is Cancel (RT-1795 aligned the switches with the VAT sheet).
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" })),
+    );
     send(dialog, "Switch on stock transfers");
     send(dialog, "Switch on stock transfers");
     expect(await screen.findByText("Setting saved.")).toBeTruthy();

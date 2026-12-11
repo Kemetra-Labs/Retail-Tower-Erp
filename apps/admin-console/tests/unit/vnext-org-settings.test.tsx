@@ -366,18 +366,18 @@ describe("Organization settings views (O2)", () => {
     expect(screen.queryByText(/not found/i)).toBeNull();
   });
 
-  test("Tax: the owner gets the classic change link; a tenant_admin is told only the owner changes it", async () => {
+  test("Tax: the owner changes it here (RT-1795); a tenant_admin is told only the owner changes it", async () => {
     mount("/next/org/tax");
     expect(await screen.findByText("Registered")).toBeTruthy();
     expect(screen.getByText("Registered with the tax authority")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Change it in the current console/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel the registration…" })).toBeTruthy();
     onlyReads(api.consoleGetTenantVatSetting);
     cleanup();
 
     role = "tenant_admin";
     mount("/next/org/tax");
     expect(await screen.findByText(s.vatOwnerOnly)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel the registration…" })).toBeNull();
   });
 
   test("Features (owner): four rows, each read once, unmet conditions in words with their codes", async () => {

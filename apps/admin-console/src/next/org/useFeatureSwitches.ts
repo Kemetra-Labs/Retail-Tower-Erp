@@ -10,6 +10,8 @@ import {
   classifySwitch,
 } from "@/lib/transfersActivationLogic";
 import { useTrackedSellingSwitch } from "@/lib/useTrackedSelling";
+import { useVatSettingPublish } from "@/lib/useVatSetting";
+import type { PublishOutcome as VatOutcome, VatSettingRead } from "@/lib/vatSettingLogic";
 import type { CountOutcome } from "@/stock-core/countLogic";
 import { useCountCommand } from "@/stock-core/useCounts";
 import { useQueryClient } from "@tanstack/react-query";
@@ -164,6 +166,82 @@ export function useCountSwitch(
         t,
         c.switchNoAnswer,
       );
+    },
+  };
+}
+
+function vatAnswer(o: VatOutcome, t: T): SwitchAnswer {
+  const refused = (key: MessageKey, requestId?: string, code?: string): SwitchAnswer => ({
+    kind: "refused",
+    text: t(key),
+    requestId,
+    code,
+  });
+  switch (o.kind) {
+    case "saved":
+      return {
+        kind: "saved",
+        note: t(o.setting.vatRegistered ? "vatSetting.saved.on" : "vatSetting.saved.off"),
+      };
+    case "failed":
+      return { kind: "unknown", text: t("vatSetting.failed") };
+    case "changed":
+      return refused("vatSetting.changed409", o.requestId, "vat_setting_changed_concurrently");
+    case "unchanged":
+      return refused("vatSetting.unchanged", o.requestId, "vat_setting_unchanged");
+    case "ownerRequired":
+      return refused("vatSetting.ownerRequired", o.requestId, "owner_required");
+    case "forbidden":
+      return refused("vatSetting.forbidden", o.requestId);
+    case "unavailable":
+      return refused("vatSetting.unavailable");
+    case "sessionExpired":
+      return refused("vatSetting.sessionExpired");
+    case "inProgress":
+      return refused("vatSetting.inProgress");
+    case "rateLimited":
+      return {
+        kind: "refused",
+        text: o.retryAfter
+          ? t("vatSetting.rateLimitedFor", { count: o.retryAfter })
+          : t("vatSetting.rateLimited"),
+      };
+    case "rejected":
+      return {
+        kind: "refused",
+        text: t("vatSetting.rejected", { status: o.status }),
+        code: o.code,
+        requestId: o.requestId,
+      };
+  }
+}
+
+/**
+ * RT-1795 (O4) the VAT registration, the owner's: the classic keyed publish (`useVatSettingPublish`,
+ * `keepsWriteKey`: the key is kept for 425, 429 and no answer). Its caller is the Tax view, so the key
+ * outlives the sheet: a retry after Back and a restored draft replays the same key. The body names
+ * the revision the view read last (`expectedRevisionId`, as classic); a 409 or 422 re-reads.
+ */
+export function useVatSwitch(tenantId: string): FeatureSwitch {
+  const t = useT();
+  const c = useOrgWriteCopy();
+  const qc = useQueryClient();
+  const publish = useVatSettingPublish(tenantId);
+  // The classic key (`useVatSetting`).
+  const queryKey = ["vat-setting", tenantId];
+  return {
+    queryKey,
+    send: async (enabled, reason) => {
+      const read = qc.getQueryData<VatSettingRead>(queryKey);
+      // Nothing is sent without a read to name its revision (the sheet blocks Send meanwhile).
+      if (read?.kind !== "ok") return { kind: "refused", text: c.rereadFailed };
+      const outcome = await publish.submit({
+        expectedRevisionId: read.setting.latestRevisionId,
+        vatRegistered: enabled,
+        reason: reason ?? "",
+        accountantConfirmed: true,
+      });
+      return vatAnswer(outcome, t);
     },
   };
 }

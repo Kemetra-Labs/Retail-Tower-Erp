@@ -33,6 +33,9 @@ export interface OrgWriteCopy extends PanelCopy {
   transfersOffBody: string;
   countsOffBody: string;
   selfOffBody: string;
+  /** RT-1795 (O4) the VAT registration change. */
+  vatOnBody: string;
+  vatOffBody: string;
 }
 
 const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
@@ -67,6 +70,10 @@ const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
     "Switching off ends the Count Sessions journey for this organization. The server refuses while a count is still open.",
   selfOffBody:
     "Once stopped, someone other than the counters and the submitter approves each count again.",
+  vatOnBody:
+    "The organization becomes VAT registered: once applied in the accounting system, the sales posted there carry VAT.",
+  vatOffBody:
+    "The organization's VAT registration is cancelled: once applied in the accounting system, the sales posted there carry no VAT.",
 };
 
 const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
@@ -97,6 +104,10 @@ const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
   countsOffBody:
     "الإيقاف ينهي مسار جلسات الجرد لهذه المؤسسة. يرفض الخادم ما دامت عملية جرد مفتوحة.",
   selfOffBody: "بعد الإيقاف، يعتمد كل جرد شخص غير من عدّوا ومن أرسل الجرد.",
+  vatOnBody:
+    "تصبح المؤسسة مسجلة في ضريبة القيمة المضافة: بعد التطبيق في نظام المحاسبة، تحمل المبيعات المُرحَّلة إليه الضريبة.",
+  vatOffBody:
+    "يُلغى تسجيل المؤسسة في ضريبة القيمة المضافة: بعد التطبيق في نظام المحاسبة، لا تحمل المبيعات المُرحَّلة إليه الضريبة.",
 };
 
 export function orgWriteCopyFor(locale: Locale): OrgWriteCopy {
