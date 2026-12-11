@@ -329,6 +329,8 @@ describe("Books W1: record the sale", () => {
       within(again).getAllByRole("button", { name: "Record the sale" })[0] as HTMLElement,
     );
     await waitFor(() => expect(quarantine.consoleRepairQuarantinedSale).toHaveBeenCalledTimes(2));
+    const fn = quarantine.consoleRepairQuarantinedSale;
+    expect(keyOf(fn, 1, 1)).not.toBe(keyOf(fn, 0, 1));
   });
 });
 

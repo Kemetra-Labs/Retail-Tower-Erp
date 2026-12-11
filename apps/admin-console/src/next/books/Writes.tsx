@@ -10,9 +10,10 @@ import type { BooksCopy } from "./copy";
  * RT-1786 (Books W1) the parts the Books writes share (RT-1746 plan 3.4): the confirm dialog, the
  * outcome line and how a refusal reads. Each write is the classic one (same hook, same
  * Idempotency-Key rule): a lost answer, a 5xx or a 429 keeps the key, so "Confirm again" replays the
- * same write and the server never runs it twice; any answered outcome ends the key. A final answer
- * (the classic "finished" rule: done, conflict, not found) leaves only Close; after a refusal that
- * fixes nothing yet (rejected, forbidden, key conflict) the operator may try again with a new key. Words come from the classic catalog by key; only the "not confirmed"
+ * same write and the server never runs it twice; any answered outcome ends the key. A final
+ * answer (the classic "finished" rule: done, conflict, not found) leaves only Close; after a
+ * refusal that fixes nothing yet (rejected, forbidden, key conflict) the operator may try again
+ * with a new key. Words come from the classic catalog by key; only the "not confirmed"
  * sentence is Books' own.
  */
 
