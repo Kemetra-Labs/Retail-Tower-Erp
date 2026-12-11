@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib";
 import { orgCopyFor } from "../../src/next/org/copy";
 import { expectNoAxeViolations } from "./axe";
 import { mockRealisticApi } from "./compact-shell-data";
@@ -75,10 +76,188 @@ const ROWS = Array.from({ length: 120 }, (_, i) => {
   };
 });
 
+/* ---------- RT-1790 (O2) settings fixtures (synthetic) ---------- */
+const ACTOR = "0190f000-0000-7000-8000-0000000000a1";
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const b of buf) c = (crcTable[(c ^ b) & 0xff] ?? 0) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function chunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+/** A synthetic logo PNG: a dark rounded mark on white or transparent, drawn by `ink(x, y)`. */
+function png(w: number, h: number, ink: (x: number, y: number) => boolean, opaque: boolean) {
+  const rows: Buffer[] = [];
+  for (let y = 0; y < h; y++) {
+    const row = Buffer.alloc(1 + w * 4);
+    for (let x = 0; x < w; x++) {
+      const on = ink(x, y);
+      row.set(on ? [20, 60, 120, 255] : [255, 255, 255, opaque ? 255 : 0], 1 + x * 4);
+    }
+    rows.push(row);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
+}
+const mark = (w: number, h: number) => (x: number, y: number) =>
+  (x > w * 0.08 && x < w * 0.3 && y > h * 0.15 && y < h * 0.85) ||
+  (x > w * 0.36 && x < w * 0.92 && Math.abs(y - h / 2) < h * 0.12);
+const LOGO = {
+  revision: 4,
+  tenant_display_name: "Nile Demo Retail",
+  logo: {
+    version: "v4",
+    presentation: { card: false },
+    warnings: [],
+    screen: [
+      {
+        slot: "pairing",
+        scale: 1,
+        width_px: 160,
+        height_px: 64,
+        png_base64: png(160, 64, mark(160, 64), false),
+      },
+    ],
+    receipt: {
+      width_px: 300,
+      height_px: 100,
+      dpi: 203,
+      png_base64: png(300, 100, mark(300, 100), true),
+    },
+    updated_at: "2026-11-28T09:30:00Z",
+  },
+};
+const POLICY = {
+  tenantDefault: {
+    policyValue: { mode: "limit", limitAmount: "250.00", currencyCode: "EGP" },
+    policySource: "tenant",
+  },
+  latestRevisionId: "r3",
+  latestRevision: {
+    revisionId: "r3",
+    policyValue: { mode: "limit", limitAmount: "250.00", currencyCode: "EGP" },
+    reason: "Tighter close for the holiday season",
+    effectiveFrom: "2026-12-01T08:00:00Z",
+    createdByUserId: ACTOR,
+  },
+};
+const REVISIONS = Array.from({ length: 3 }, (_, i) => ({
+  revisionId: `r${3 - i}`,
+  kind: "set",
+  permanent: false,
+  policyValue:
+    i === 2
+      ? { mode: "none", currencyCode: "EGP" }
+      : { mode: "limit", limitAmount: `${250 + i * 250}.00`, currencyCode: "EGP" },
+  reason: ["Tighter close for the holiday season", "Opening limit", "Starting policy"][i],
+  effectiveFrom: ["2026-12-01", "2026-11-02", "2026-10-03"][i] + "T08:00:00Z",
+  effectiveUntil: null,
+  createdByUserId: ACTOR,
+  approvedByUserId: null,
+  state: i === 0 ? "current" : "superseded",
+}));
+const VAT = {
+  tenantId: "t1",
+  vatRegistered: true,
+  latestRevisionId: "v1",
+  latestRevision: {
+    revisionId: "v1",
+    vatRegistered: true,
+    reason: "Registered with the tax authority",
+    createdAt: "2026-11-20T10:00:00Z",
+    createdByUserId: ACTOR,
+  },
+  apply: { status: "applied", appliedAt: "2026-11-20T10:05:00Z", failureCode: null },
+};
+const SETTINGS: Array<[RegExp, unknown]> = [
+  [/\/api\/v1\/tenants\/t1\/cash-variance-policy$/, POLICY],
+  [
+    /\/api\/v1\/tenants\/t1\/cash-variance-policy\/revisions(\?.*)?$/,
+    { items: REVISIONS, nextCursor: null },
+  ],
+  [/\/api\/v1\/tenants\/t1\/vat-setting$/, VAT],
+  [/\/api\/v1\/tenants\/t1\/logo$/, LOGO],
+  [
+    /\/api\/inventory\/v1\/settings\/tracked-selling$/,
+    {
+      enabled: false,
+      changedAt: null,
+      changedBy: null,
+      preconditionsMet: false,
+      unmetPreconditions: ["identity_anchor", "erp_tracking_import"],
+    },
+  ],
+  [
+    /\/api\/inventory\/v1\/settings\/shipment-transfers$/,
+    {
+      enabled: true,
+      changedAt: "2026-11-02T08:00:00Z",
+      changedBy: ACTOR,
+      delayedTransferThresholdDays: 3,
+      readinessMet: true,
+      unmetReadiness: [],
+    },
+  ],
+  [
+    /\/api\/inventory\/v1\/settings\/count-sessions$/,
+    {
+      enabled: false,
+      changedAt: null,
+      changedBy: null,
+      readinessMet: false,
+      unmetReadiness: [
+        { code: "store_warehouse_unmapped", storeId: storeId(2), message: "server words" },
+        { code: "connector_not_seen", storeId: null, message: "server words" },
+      ],
+    },
+  ],
+  [
+    /\/api\/inventory\/v1\/settings\/count-self-approval$/,
+    {
+      enabled: true,
+      reason: "One-person shop at night",
+      changedAt: "2026-11-03T08:00:00Z",
+      changedBy: ACTOR,
+    },
+  ],
+];
+
+let settingsReads: string[] = [];
 async function mockOrg(page: Page, context: unknown = ctx): Promise<URL[]> {
   const reads: URL[] = [];
+  settingsReads = [];
   await mockRealisticApi(page, context);
   await page.route("**/api/v1/stores", (r) => r.fulfill(json(STORES)));
+  // Synthetic names for the actor ids, so the previews show people, not ids.
+  await page.route(/\/api\/v1\/console\/people\?/, (r) => {
+    const ids = (new URL(r.request().url()).searchParams.get("ids") ?? "").split(",");
+    r.fulfill(json({ items: ids.map((user_id) => ({ user_id, display_name: "Mona Adel" })) }));
+  });
+  for (const [pattern, body] of SETTINGS) {
+    await page.route(pattern, (r) => {
+      settingsReads.push(new URL(r.request().url()).pathname);
+      return r.fulfill(json(body));
+    });
+  }
   await page.route(/\/api\/v1\/audit\/events(\?.*)?$/, (r) => {
     const url = new URL(r.request().url());
     reads.push(url);
@@ -93,6 +272,12 @@ async function mockOrg(page: Page, context: unknown = ctx): Promise<URL[]> {
 const AUDIT = "/next/org/audit";
 const RUN = `${AUDIT}?run=1`;
 const RECORD = `${RUN}&sel=${ROWS[4]?.id}`;
+const SETTING_VIEWS = [
+  "/next/org/cash-policy",
+  "/next/org/tax",
+  "/next/org/features",
+  "/next/org/brand",
+] as const;
 
 test.describe("VNext Organization (owner)", () => {
   test("Overview reads no settings and no audit; Apply runs the audit read", async ({
@@ -129,6 +314,38 @@ test.describe("VNext Organization (owner)", () => {
     expect(reads[1]?.searchParams.get("cursor")).toBe("50");
   });
 
+  test("each settings view sends only its own reads, once (O2)", async ({ page, appLocale }) => {
+    const c = orgCopyFor(appLocale);
+    await mockOrg(page);
+    await page.goto("/next/org");
+    await page.waitForLoadState("networkidle");
+    expect(settingsReads).toEqual([]);
+    const expected: Record<string, string[]> = {
+      "/next/org/cash-policy": [
+        "/api/v1/tenants/t1/cash-variance-policy",
+        "/api/v1/tenants/t1/cash-variance-policy/revisions",
+      ],
+      "/next/org/tax": ["/api/v1/tenants/t1/vat-setting"],
+      "/next/org/features": [
+        "/api/inventory/v1/settings/count-self-approval",
+        "/api/inventory/v1/settings/count-sessions",
+        "/api/inventory/v1/settings/shipment-transfers",
+        "/api/inventory/v1/settings/tracked-selling",
+      ],
+      "/next/org/brand": ["/api/v1/tenants/t1/logo"],
+    };
+    for (const [path, reads] of Object.entries(expected)) {
+      settingsReads = [];
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      // The shell itself reads batch selling for its navigation; count only this view's reads.
+      const own = settingsReads.filter((r) => reads.includes(r));
+      expect([...new Set(own)].sort(), path).toEqual([...reads].sort());
+      expect(own.length, `${path} reads once`).toBe(reads.length);
+    }
+  });
+
   test("the record panel opens from a row and closes with Escape, back to the row", async ({
     page,
     appLocale,
@@ -147,6 +364,8 @@ test.describe("VNext Organization (owner)", () => {
   });
 
   test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
+    // Seven views at four widths: more page loads than the default 30s covers under parallel load.
+    test.setTimeout(120_000);
     await mockOrg(page);
     for (const [w, h] of [
       [1440, 900],
@@ -155,7 +374,7 @@ test.describe("VNext Organization (owner)", () => {
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      for (const path of ["/next/org", AUDIT, RUN, RECORD]) {
+      for (const path of ["/next/org", AUDIT, RUN, RECORD, ...SETTING_VIEWS]) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
         expect(await sideways(page), `${path} at ${w}px`).toBeLessThanOrEqual(0);
@@ -189,7 +408,7 @@ test.describe("VNext Organization (owner)", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const path of ["/next/org", AUDIT, RUN, RECORD]) {
+      for (const path of ["/next/org", AUDIT, RUN, RECORD, ...SETTING_VIEWS]) {
         await page.goto(path);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
@@ -219,6 +438,10 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
         ["audit-prequery", AUDIT],
         ["audit-rows", RUN],
         ["audit-record", RECORD],
+        ["cash-policy", SETTING_VIEWS[0]],
+        ["tax", SETTING_VIEWS[1]],
+        ["features", SETTING_VIEWS[2]],
+        ["brand", SETTING_VIEWS[3]],
       ] as const) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");

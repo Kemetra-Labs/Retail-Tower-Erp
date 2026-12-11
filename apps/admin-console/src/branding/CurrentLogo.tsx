@@ -5,10 +5,10 @@
  * confirm, whose safe default focus is «إلغاء».
  */
 import { GatedButton } from "@/components/GatedButton";
+import { RenditionCanvas } from "@/components/RenditionCanvas";
 import { formatDateTime, useT } from "@/i18n";
 import type { TenantLogo } from "@/lib/tenant-branding-queries";
 import { useEffect, useRef } from "react";
-import { RenditionCanvas } from "./RenditionCanvas";
 import { renditionFor } from "./brandingLogic";
 
 export interface CurrentLogoProps {

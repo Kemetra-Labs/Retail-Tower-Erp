@@ -9,6 +9,8 @@
  * - Receipt: the 1-bit rendition at `width_px / dpi × 25.4` mm on an 80 mm
  *   strip, with the server's dpi (OD-8 settled: no "assumed" label).
  */
+
+import { RenditionCanvas } from "@/components/RenditionCanvas";
 import { Icon } from "@/components/icons/Icon";
 import { type MessageKey, useT } from "@/i18n";
 import type {
@@ -17,7 +19,6 @@ import type {
   ReceiptRendition,
   ScreenSlot,
 } from "@/lib/tenant-branding-queries";
-import { RenditionCanvas } from "./RenditionCanvas";
 import {
   LOGO_SLOTS,
   receiptSizeMm,

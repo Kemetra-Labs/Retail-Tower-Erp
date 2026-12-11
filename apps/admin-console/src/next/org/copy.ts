@@ -1,5 +1,6 @@
 import { type Locale, useLocale } from "@/i18n";
 import { arMinutes } from "../arabicCount";
+import type { OrgView } from "./orgLogic";
 
 /**
  * RT-1788 the Organization workspace's own copy (RT-1749 design record, sections 3.2 and 3.3).
@@ -13,6 +14,10 @@ export interface OrgCopy {
   views: string;
   tOverview: string;
   tAudit: string;
+  tCash: string;
+  tTax: string;
+  tFeatures: string;
+  tBrand: string;
   classic: string;
   linkSettings: string;
   linkAudit: string;
@@ -28,6 +33,10 @@ export interface OrgCopy {
   factScope: string;
   open: string;
   cardAudit: string;
+  cardCash: string;
+  cardTax: string;
+  cardFeatures: string;
+  cardBrand: string;
   refresh: string;
   refreshing: string;
   searchedAt: (time: string) => string;
@@ -82,6 +91,10 @@ const en: OrgCopy = {
   views: "Organization views",
   tOverview: "Overview",
   tAudit: "Audit log",
+  tCash: "Shift variance policy",
+  tTax: "Tax",
+  tFeatures: "Features",
+  tBrand: "Brand",
   classic: "In the current console",
   linkSettings: "Settings",
   linkAudit: "Audit",
@@ -97,6 +110,12 @@ const en: OrgCopy = {
   factScope: "Showing",
   open: "Open",
   cardAudit: "Who did what, and when: sign-ins, changes and support sessions, as recorded.",
+  cardCash: "How much a shift's cash may differ from the expected amount, and every change to it.",
+  cardTax:
+    "Whether the organization is VAT registered, and whether the accounting system applied it.",
+  cardFeatures:
+    "Batch selling, stock transfers and count sessions: on or off, and what is still missing.",
+  cardBrand: "The logo on the POS screens and on the printed receipt.",
   refresh: "Search again",
   refreshing: "Searching",
   searchedAt: (time) => `Searched at ${time}`,
@@ -151,6 +170,10 @@ const ar: OrgCopy = {
   views: "أقسام إعدادات المؤسسة",
   tOverview: "نظرة عامة",
   tAudit: "سجل التدقيق",
+  tCash: "سياسة فرق الوردية",
+  tTax: "الضريبة",
+  tFeatures: "الميزات",
+  tBrand: "هوية المؤسسة",
   classic: "في لوحة التحكم الحالية",
   linkSettings: "الإعدادات",
   linkAudit: "التدقيق",
@@ -166,6 +189,10 @@ const ar: OrgCopy = {
   factScope: "المعروض",
   open: "فتح",
   cardAudit: "من فعل ماذا ومتى: تسجيلات الدخول والتغييرات وجلسات الدعم، كما سُجّلت.",
+  cardCash: "كم يمكن أن يختلف نقد الوردية عن المبلغ المتوقع، وكل تغيير على ذلك.",
+  cardTax: "هل المؤسسة مسجّلة في ضريبة القيمة المضافة، وهل طبّقها النظام المحاسبي.",
+  cardFeatures: "البيع بالدفعات وتحويلات المخزون وجلسات الجرد: مفعّلة أم لا، وما الذي ينقصها.",
+  cardBrand: "الشعار على شاشات نقطة البيع وعلى الإيصال المطبوع.",
   refresh: "ابحث من جديد",
   refreshing: "جارٍ البحث",
   searchedAt: (time) => `آخر بحث ${time}`,
@@ -214,6 +241,18 @@ const ar: OrgCopy = {
   notLoaded: "هذا الحدث ليس ضمن النتائج المحمّلة. ابحث من جديد أو حمّل المزيد.",
   unknownActor: "—",
 };
+
+/** The tab label of each view, in one place for the tabs, the page title and the Overview cards. */
+export function viewLabelsOf(c: OrgCopy): Record<OrgView, string> {
+  return {
+    overview: c.tOverview,
+    "cash-policy": c.tCash,
+    tax: c.tTax,
+    features: c.tFeatures,
+    brand: c.tBrand,
+    audit: c.tAudit,
+  };
+}
 
 export function orgCopyFor(locale: Locale): OrgCopy {
   return locale === "ar" ? ar : en;

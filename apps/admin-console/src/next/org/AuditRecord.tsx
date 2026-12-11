@@ -1,11 +1,12 @@
 import { formatEvidenceTime, useT } from "@/i18n";
 import { auditActionLabelKey } from "@/lib/auditActionLabel";
 import type { AuditRow } from "@/lib/useAuditSearch";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { CloseButton } from "../panel/CloseButton";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { trapTab } from "../ui";
 import type { OrgCopy } from "./copy";
+import { CopyRef, Line } from "./parts";
 
 /**
  * RT-1788 the audit record panel (RT-1749 section 3.1). It shows the row already loaded and never
@@ -19,37 +20,6 @@ interface Props {
   actor: string;
   store: string;
   onClose: () => void;
-}
-
-function Line({ label, children }: Readonly<{ label: string; children: React.ReactNode }>) {
-  return (
-    <div className="d-org-kv">
-      <dt className="d-muted">{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
-function CopyRef({ c, value }: Readonly<{ c: OrgCopy; value: string }>) {
-  const [done, setDone] = useState(false);
-  return (
-    <span className="d-org-ref">
-      <bdi dir="ltr" className="d-mono">
-        {value}
-      </bdi>
-      <button
-        type="button"
-        className="d-btn d-btn--sm"
-        onClick={() => {
-          void navigator.clipboard?.writeText(value);
-          setDone(true);
-        }}
-      >
-        {done ? c.copied : c.copy}
-      </button>
-      <output className="d-sr">{done ? c.copied : ""}</output>
-    </span>
-  );
 }
 
 /** A metadata value as text: strings as they are, anything else as JSON. */
@@ -98,9 +68,7 @@ function Body({ c, row, actor, store }: Readonly<Omit<Props, "onClose"> & { row:
             "—"
           )}
         </Line>
-        <Line label={c.requestId}>
-          {row.request_id ? <CopyRef c={c} value={row.request_id} /> : "—"}
-        </Line>
+        <Line label={c.requestId}>{row.request_id ? <CopyRef value={row.request_id} /> : "—"}</Line>
       </dl>
       <section aria-labelledby="d-org-meta-h">
         <h3 id="d-org-meta-h" className="d-org-h3">

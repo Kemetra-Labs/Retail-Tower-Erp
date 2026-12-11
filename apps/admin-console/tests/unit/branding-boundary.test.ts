@@ -12,9 +12,13 @@ import { readSource, sourcesUnder } from "./source-scan";
  * stripped.
  */
 const wrapperSrc = readSource("src/lib/tenant-branding-queries.ts");
-const feature = sourcesUnder("src/branding");
+// RT-1790: RenditionCanvas moved to components (VNext Brand shows the stored logo too); still scanned.
+const CANVAS_FILE = "src/components/RenditionCanvas.tsx";
+const feature = [
+  ...sourcesUnder("src/branding"),
+  { file: CANVAS_FILE, src: readSource(CANVAS_FILE) },
+];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
-const CANVAS_FILE = "src/branding/RenditionCanvas.tsx";
 
 describe("tenant logo boundary (RT-474)", () => {
   test("exactly the four Console wrappers are exported", () => {

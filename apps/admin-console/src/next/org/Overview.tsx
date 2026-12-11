@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { Ic } from "../icons";
-import type { OrgCopy } from "./copy";
+import { type OrgCopy, viewLabelsOf } from "./copy";
 import type { OrgView } from "./orgLogic";
 
 /**
@@ -21,9 +21,18 @@ export function Overview({
   scopeName: string;
   views: readonly OrgView[];
 }>): React.JSX.Element {
-  const cards: ReadonlyArray<readonly [OrgView, string, string]> = (
-    [["audit", c.tAudit, c.cardAudit]] as const
-  ).filter(([id]) => views.includes(id));
+  const label = viewLabelsOf(c);
+  const body: Partial<Record<OrgView, string>> = {
+    "cash-policy": c.cardCash,
+    tax: c.cardTax,
+    features: c.cardFeatures,
+    brand: c.cardBrand,
+    audit: c.cardAudit,
+  };
+  const cards = views.flatMap((id) => {
+    const text = body[id];
+    return text ? [[id, label[id], text] as const] : [];
+  });
   return (
     <div className="d-stack">
       <section className="d-panel" aria-labelledby="d-org-facts-h">
