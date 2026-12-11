@@ -1,0 +1,142 @@
+/* RT-1779 Stores & team workspace: workspace-local styles, every class prefixed d-net-. The list,
+   split view and inspector reuse the Products classes (products.css) and the foundation. */
+[data-ui="vnext"] .d-net-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-net-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-net-band {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+  margin: 0;
+  color: var(--d-ink-2);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-net-quiet {
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-net-line {
+  padding: var(--d-4) var(--d-5);
+}
+[data-ui="vnext"] .d-net-line p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-net-table td.d-net-name {
+  white-space: normal;
+  min-inline-size: 12rem;
+  max-inline-size: 24rem;
+}
+[data-ui="vnext"] .d-net-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-net-mail {
+  font-size: var(--d-t-sm);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-net-group th {
+  background: var(--d-sunk);
+  text-align: start;
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-net-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Store page */
+[data-ui="vnext"] .d-net-backrow {
+  display: flex;
+}
+[data-ui="vnext"] .d-net-pagehead h1 {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-net-grid {
+  display: grid;
+  gap: var(--d-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+[data-ui="vnext"] .d-net-kv {
+  padding: 0 var(--d-5) var(--d-4);
+}
+[data-ui="vnext"] .d-net-kv dd {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-net-pad {
+  margin: 0;
+  padding: 0 var(--d-5) var(--d-3);
+}
+[data-ui="vnext"] .d-net-act {
+  margin: 0;
+  padding: 0 var(--d-5) var(--d-4);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-net-act a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--d-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--d-line-strong);
+  text-underline-offset: 3px;
+}
+@media (max-width: 1023.98px) {
+  [data-ui="vnext"] .d-net-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Phones: one record per row, its status beside the name; quiet links keep a full touch target. */
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-net-classic {
+    margin-inline-start: 0;
+  }
+  [data-ui="vnext"] .d-net-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-ui="vnext"] .d-net-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--d-1) var(--d-3);
+    padding-block: var(--d-2);
+    border-block-end: 1px solid var(--d-line);
+  }
+  [data-ui="vnext"] .d-net-table td,
+  [data-ui="vnext"] .d-net-table th {
+    border: 0;
+    padding-block: 0;
+  }
+  [data-ui="vnext"] .d-net-table td.d-net-name {
+    flex: 1 0 100%;
+    min-inline-size: 0;
+    max-inline-size: none;
+  }
+  [data-ui="vnext"] .d-net-group th {
+    flex: 1 0 100%;
+    padding-block: var(--d-2);
+  }
+  [data-ui="vnext"] .d-net-name .d-prod-rowlink,
+  [data-ui="vnext"] .d-net-act a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--d-size-touch);
+  }
+}

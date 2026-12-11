@@ -41,6 +41,10 @@ vi.mock("@/stores/useStoreQueries", () => ({
   useStoreList: () => ({ result: { kind: "rows", rows: storeRows() }, isLoading: false }),
   useStoreDetail: () => ({ result: undefined, isLoading: false }),
 }));
+// RT-1779: the overview panels read the roster from `lib` directly (no `attention -> stores` edge).
+vi.mock("@/lib/useStoreList", () => ({
+  useStoreList: () => ({ result: { kind: "rows", rows: storeRows() }, isLoading: false }),
+}));
 const activeContext = vi.fn();
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => activeContext(),

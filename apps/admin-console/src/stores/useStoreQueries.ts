@@ -6,7 +6,6 @@ import {
   createStore,
   mapRf2Error,
   previewStoreTimezoneChange,
-  readStore,
   rf2QueryKeys,
   updateStore,
 } from "@/lib/rf2-queries";
@@ -22,30 +21,13 @@ import {
  * `scope-required` render, NOT a session-expiry — RF-2's calls do not run through
  * RF-1's per-call context interceptor (OQ-4/OQ-10), so no refresh/sign-out fires.
  */
+import type { StoreDetailResult } from "@/lib/useStoreDetail";
 import type { Store } from "@/lib/useStoreList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export { useStoreList } from "@/lib/useStoreList";
-
-export type StoreDetailResult =
-  | { kind: "store"; store: Store }
-  | { kind: "error"; render: Rf2ErrorRender };
-
-/** SF-S2 — one store by id. 404 renders uniformly (FR-004-008). */
-export function useStoreDetail(storeId: string | undefined) {
-  const query = useQuery<StoreDetailResult>({
-    queryKey: storeId ? rf2QueryKeys.store(storeId) : ["rf2", "store", "none"],
-    enabled: Boolean(storeId),
-    queryFn: async () => {
-      const res = await readStore(storeId as string);
-      if (res.status >= 400) {
-        return { kind: "error", render: mapRf2Error({ ...res, context: "store" }) };
-      }
-      return { kind: "store", store: res.data as Store };
-    },
-  });
-  return { result: query.data, isLoading: query.isLoading };
-}
+// RT-1779 (N1): the detail read moved to `lib`; this path keeps serving it.
+export { useStoreDetail } from "@/lib/useStoreDetail";
 
 type UpdateResult = Awaited<ReturnType<typeof updateStore>>;
 
