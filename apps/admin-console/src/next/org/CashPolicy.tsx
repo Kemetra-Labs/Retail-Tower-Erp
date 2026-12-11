@@ -131,6 +131,7 @@ function RevisionRow({
 function History({ tenantId }: Readonly<{ tenantId: string }>) {
   const t = useT();
   const c = useOrgCopy();
+  const s = useSettingsCopy();
   const list = useTenantRevisions({ tenantId });
   const names = usePeopleNames(list.rows.map((r) => r.createdByUserId));
   return (
@@ -139,11 +140,17 @@ function History({ tenantId }: Readonly<{ tenantId: string }>) {
         <h2 id="d-org-history-h">{t("cashPolicy.history.title")}</h2>
       </div>
       {list.failed ? (
-        <div className="d-today-readerr" role="alert">
-          <span>{t("cashPolicy.history.loadFailed")}</span>
-          <button type="button" className="d-btn d-btn--sm" onClick={list.refetch}>
-            {c.retry}
-          </button>
+        <div className="d-org-pad">
+          <ReadLine
+            s={s}
+            section={t("cashPolicy.history.title")}
+            issue={{
+              kind: "error",
+              status: list.failure?.status ?? 0,
+              requestId: list.failure?.requestId,
+            }}
+            onRetry={list.refetch}
+          />
         </div>
       ) : null}
       {list.rows.length > 0 ? (
@@ -225,6 +232,7 @@ function Publish({
           tenantName={tenantName}
           policy={last}
           reading={reading}
+          readFailed={policy === undefined}
           reread={() => void qc.invalidateQueries({ queryKey: policyKeys.tenant({ tenantId }) })}
           draft={draft}
           onClose={panel.close}

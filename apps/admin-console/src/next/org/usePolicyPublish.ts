@@ -5,7 +5,7 @@ import {
 } from "@/lib/cash-variance-policy-queries";
 import { type PublishOutcome, classifyPublishOutcome } from "@/lib/cashPolicyLogic";
 import { type KeyedAttempt, reuseOrNewKey } from "@/lib/idempotency-key";
-import { type ReadResult, policyKeys } from "@/lib/useCashPolicy";
+import { type ReadResult, keepsKey, policyKeys } from "@/lib/useCashPolicy";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
@@ -22,7 +22,11 @@ import { useRef, useState } from "react";
  * - The attempt is held per query client and tenant, outside the sheet: closing and reopening the
  *   sheet (or Back) after an unclear answer resends the same key for the same body.
  */
-export type PublishAnswer = PublishOutcome | { kind: "rate-limited" };
+export type PublishAnswer =
+  | PublishOutcome
+  | { kind: "rate-limited" }
+  /** A 5xx or no answer at all: the change may have applied; the next Send replays the key. */
+  | { kind: "unknown"; requestId?: string };
 
 const attemptsByClient = new WeakMap<QueryClient, Map<string, KeyedAttempt>>();
 
@@ -36,12 +40,7 @@ function heldFor(qc: QueryClient): Map<string, KeyedAttempt> {
 }
 
 /** Nothing reached the server's verdict (offline, aborted): the key stays for the same body. */
-const NOT_SENT: PublishOutcome = { kind: "failed", messageKey: "cashPolicy.error.generic" };
-
-/** Which answers leave the body's fate open, so its next Send must reuse the key. */
-function keepsHeldKey(status: number, outcome: PublishOutcome): boolean {
-  return outcome.kind === "in-progress" || status >= 500;
-}
+const NOT_SENT: PublishAnswer = { kind: "unknown" };
 
 export function usePolicyPublish(tenantId: string): {
   submit: (body: PublishTenantBody) => Promise<PublishAnswer | undefined>;
@@ -76,8 +75,12 @@ export function usePolicyPublish(tenantId: string): {
       held.delete(slot);
       return "again";
     }
-    if (outcome.kind === "saved" || !keepsHeldKey(res.status, outcome)) held.delete(slot);
+    // The classic rule decides what keeps the key (425, 5xx); only the 429 above differs.
+    if (outcome.kind === "saved" || !keepsKey(res, outcome)) held.delete(slot);
     if (outcome.kind === "saved" && res.data !== undefined) saved(res.data);
+    if (res.status >= 500 && outcome.kind === "failed") {
+      return { kind: "unknown", requestId: outcome.requestId };
+    }
     return outcome;
   }
 
@@ -91,7 +94,7 @@ export function usePolicyPublish(tenantId: string): {
       const answer = first === "again" ? await once(body) : first;
       if (answer !== "again") return answer;
       heldFor(qc).delete(slot);
-      return NOT_SENT;
+      return { kind: "failed", messageKey: "cashPolicy.error.generic" };
     } finally {
       sending.current = false;
       setPending(false);

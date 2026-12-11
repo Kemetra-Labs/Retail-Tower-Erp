@@ -17,6 +17,10 @@ export interface OrgWriteCopy extends PanelCopy {
   publishUndo: string;
   nowCurrent: string;
   publishRateLimited: string;
+  conflict: string;
+  unknown: string;
+  rereadFailed: string;
+  retry: string;
 }
 
 const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
@@ -31,18 +35,27 @@ const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
   nowCurrent: "The default now:",
   publishRateLimited:
     "Too many requests. Send again when the wait ends: the same change is not applied twice.",
+  conflict: "Someone else changed this setting. Check the current value, then try again.",
+  unknown:
+    "We couldn't confirm the change. Try again: the same request is sent and won't apply twice.",
+  rereadFailed: "The current value could not be read. Read it again before sending.",
+  retry: "Read again",
 };
 
 const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
   review: "راجع التغيير",
-  publishTitle: "تطبيق الحد الافتراضي الجديد؟",
-  publishBody: (org) => `يتغيّر الحد الافتراضي لفرق الوردية في ${org} الآن.`,
+  publishTitle: "تطبيق الافتراضي الجديد؟",
+  publishBody: (org) => `يتغيّر افتراضي فرق الوردية للمؤسسة ${org} الآن.`,
   from: "الحالي",
   to: "الجديد",
-  publishScope: "يسري على كل متجر ليس له حد خاص به.",
+  publishScope: "يسري على كل متجر ليس له تجاوز خاص به.",
   publishUndo: "يمكنك تغييره مرة أخرى في أي وقت. يبقى هذا التغيير في السجل مع سببه.",
-  nowCurrent: "الحد الافتراضي الآن:",
+  nowCurrent: "الافتراضي الآن:",
   publishRateLimited: "طلبات كثيرة. أرسل مرة أخرى بعد انتهاء الانتظار: لن يُطبَّق التغيير نفسه مرتين.",
+  conflict: "غيّر شخص آخر هذا الإعداد. راجع القيمة الحالية ثم أعد المحاولة.",
+  unknown: "لم نتأكد من حفظ التغيير. أعد المحاولة بالطلب نفسه، ولن يُطبَّق مرتين.",
+  rereadFailed: "تعذّرت قراءة القيمة الحالية. اقرأها مرة أخرى قبل الإرسال.",
+  retry: "اقرأ مرة أخرى",
 };
 
 export function orgWriteCopyFor(locale: Locale): OrgWriteCopy {

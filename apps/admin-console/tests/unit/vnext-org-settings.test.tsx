@@ -338,6 +338,31 @@ describe("Organization settings views (O2)", () => {
     expect(screen.queryByText(s.countsWhere)).toBeNull();
   });
 
+  test("a failed history read says why by status; a 429 offers no retry (RT-1792)", async () => {
+    api.consoleListTenantCashVariancePolicyRevisions.mockResolvedValue({
+      status: 429,
+      data: undefined,
+      error: { error: { code: "rate_limited", request_id: REQUEST_ID } },
+    });
+    mount("/next/org/cash-policy");
+    const history = (await screen.findByRole("heading", { name: "Revision history" })).closest(
+      "section",
+    ) as HTMLElement;
+    expect(await within(history).findByText(/Too many requests/)).toBeTruthy();
+    expect(within(history).getByText(REQUEST_ID)).toBeTruthy();
+    expect(within(history).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("Copy says Copied only after the clipboard write succeeded", async () => {
+    const writeText = vi.fn(() => Promise.reject(new DOMException("denied", "NotAllowedError")));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    api.consoleGetTenantCashVariancePolicy.mockResolvedValue(refused(500));
+    mount("/next/org/cash-policy");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(REQUEST_ID));
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
   test("a non-disclosing 404 says not available, never not found", async () => {
     api.consoleGetTenantCashVariancePolicy.mockResolvedValue(refused(404));
     mount("/next/org/cash-policy");

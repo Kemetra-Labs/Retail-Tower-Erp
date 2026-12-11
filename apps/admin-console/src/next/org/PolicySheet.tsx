@@ -12,7 +12,7 @@ import {
   validateDraft,
 } from "@/lib/cashPolicyLogic";
 import { useRateLimit } from "@/lib/useRateLimit";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
@@ -27,7 +27,12 @@ import type { OrgWriteCopy } from "./writeCopy";
  * (`validateDraft`, `buildTenantBody`): the policy type, the limit in EGP, and a reason. Review asks
  * once, naming the organization and the change, then sends the classic publish (D10-A,
  * `usePolicyPublish`). A 409 stale keeps what was typed, reads the policy again and shows the
- * default as it is now; the next Send goes against that newer revision. Nothing is sent on its own.
+ * default as it is now; the next Send goes against that newer revision (if that read fails, nothing
+ * is sent until it is read again). Nothing is sent on its own.
+ *
+ * Unlike classic (which sends the read's revision at submit time), the change is made against the
+ * revision the sheet opened with: a background re-read that brings a newer one is answered by a
+ * 409, never applied over unseen.
  */
 export const POLICY_PANEL = "policy-publish";
 
@@ -46,10 +51,12 @@ function settledOf(answer: PublishAnswer, c: OrgWriteCopy, t: (k: MessageKey) =>
       return {};
     case "rate-limited":
       return { line: { text: c.publishRateLimited } };
+    case "unknown":
+      return { line: { text: c.unknown, requestId: answer.requestId } };
     case "in-progress":
       return { line: { text: t(answer.messageKey) } };
     case "stale":
-      return { line: { text: t(answer.messageKey), requestId: answer.requestId }, stale: true };
+      return { line: { text: c.conflict, requestId: answer.requestId }, stale: true };
     default:
       return { line: { text: t(answer.messageKey), requestId: answer.requestId } };
   }
@@ -169,9 +176,12 @@ export function PolicySheet(
     c: OrgWriteCopy;
     tenantId: string;
     tenantName: string;
+    /** The last policy read that succeeded (the sheet keeps it through a failed re-read). */
     policy: TenantCashVariancePolicy;
     /** The policy read is running (after a stale answer, it brings the newer revision). */
     reading: boolean;
+    /** The latest policy read failed: after a stale answer, nothing is sent until it is read. */
+    readFailed: boolean;
     reread: () => void;
     draft: DraftRef;
     onClose: () => void;
@@ -200,6 +210,7 @@ export function PolicySheet(
     setExpected(policy.latestRevisionId);
   }
   const reloading = settled.stale === true && p.reading;
+  const unread = settled.stale === true && !p.reading && p.readFailed;
   const dirty =
     fields.mode !== initial.mode ||
     fields.limitAmount !== initial.limitAmount ||
@@ -215,7 +226,7 @@ export function PolicySheet(
 
   function review(e: React.FormEvent<HTMLFormElement>): void {
     e.preventDefault();
-    if (busy || waiting || reloading) return;
+    if (busy || waiting || reloading || unread) return;
     setSubmitted(true);
     const found = validateDraft({ ...fields, expiry: "" }, { requireExpiry: false });
     if (Object.keys(found).length > 0) {
@@ -225,8 +236,11 @@ export function PolicySheet(
     setConfirming(true);
   }
 
+  // A second confirm lands before `busy` re-renders: it must not run (or settle) a second track.
+  const sending = useRef(false);
   async function send(): Promise<void> {
-    if (busy) return;
+    if (sending.current) return;
+    sending.current = true;
     setSettled({});
     await form.track(
       async () => {
@@ -246,9 +260,10 @@ export function PolicySheet(
       },
       () => {
         setConfirming(false);
-        setSettled({ line: { text: t("cashPolicy.error.generic") } });
+        setSettled({ line: { text: c.unknown } });
       },
     );
+    sending.current = false;
   }
 
   const error = (key: MessageKey | undefined) => (key ? t(key) : undefined);
@@ -265,10 +280,19 @@ export function PolicySheet(
         initialFocus="input:checked"
         formId={formId}
         submitLabel={c.review}
-        submitDisabled={waiting || reloading}
+        submitDisabled={waiting || reloading || unread}
       >
         {settled.line ? <Line line={settled.line} /> : null}
-        {settled.stale && !reloading ? (
+        {unread ? (
+          <div className="d-linebanner d-linebanner--warn" role="alert">
+            <Ic name="alert" size="sm" />
+            <span className="sp">{c.rereadFailed}</span>
+            <button type="button" className="d-btn d-btn--sm" onClick={p.reread}>
+              {c.retry}
+            </button>
+          </div>
+        ) : null}
+        {settled.stale && !reloading && !unread ? (
           <p className="d-org-now">
             {c.nowCurrent} <PolicyValue value={policy.tenantDefault.policyValue} />
           </p>

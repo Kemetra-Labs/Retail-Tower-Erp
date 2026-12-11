@@ -54,8 +54,10 @@ interface FeatureAccess {
 
 function inventoryIssue(read: ReadState<unknown>): ReadIssue | null {
   if (read.isLoading) return { kind: "loading" };
-  if (read.data !== undefined) return null;
-  const error: InventoryError = read.error ?? { kind: "generic" };
+  // A failed re-read over cached settings still says so (the cached values stay shown).
+  const failure = read.error ?? read.inlineError;
+  if (read.data !== undefined && failure === undefined) return null;
+  const error: InventoryError = failure ?? { kind: "generic" };
   if (error.kind === "not-found") return { kind: "unavailable" };
   return { kind: "error", status: statusOf(error.kind), requestId: error.requestId };
 }

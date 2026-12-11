@@ -32,8 +32,11 @@ export function CopyRef({ value }: Readonly<{ value: string }>) {
         type="button"
         className="d-btn d-btn--sm"
         onClick={() => {
-          void navigator.clipboard?.writeText(value);
-          setDone(true);
+          // "Copied" only after the write succeeded; the id stays visible to copy by hand.
+          navigator.clipboard?.writeText(value).then(
+            () => setDone(true),
+            () => setDone(false),
+          );
         }}
       >
         {done ? c.copied : c.copy}

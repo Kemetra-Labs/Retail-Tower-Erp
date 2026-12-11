@@ -164,7 +164,9 @@ describe("Organization: change the shift variance default (O3)", () => {
 
   test("the confirm names the organization and the change; one click sends the classic body once", async () => {
     api.publish.mockResolvedValue(answer(201, undefined, policy("r3", "300.00")));
-    mount();
+    const { client } = mount();
+    // A cached store read: a tenant publish can change every store's resolved policy (AC j).
+    client.setQueryData(["cash-policy", "store", "s1"], { kind: "ok", data: {} });
     await fillAndReview();
     const confirm = await screen.findByRole("alertdialog");
     expect(within(confirm).getByText(c.publishBody("Nile Demo Retail"))).toBeTruthy();
@@ -187,6 +189,7 @@ describe("Organization: change the shift variance default (O3)", () => {
     expect(await screen.findByText("Set to 300.00")).toBeTruthy();
     expect(api.read).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(api.revisions).toHaveBeenCalledTimes(2));
+    expect(client.getQueryState(["cash-policy", "store", "s1"])?.isInvalidated).toBe(true);
   });
 
   test("the classic checks run before anything is asked or sent", async () => {
@@ -206,7 +209,7 @@ describe("Organization: change the shift variance default (O3)", () => {
     mount();
     const sheet = await fillAndReview();
     await apply();
-    expect(await within(sheet).findByText(/could not be completed/)).toBeTruthy();
+    expect(await within(sheet).findByText(c.unknown, { exact: false })).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: c.review }));
     await apply();
     expect(await within(sheet).findByText(/still being processed/)).toBeTruthy();
@@ -240,7 +243,7 @@ describe("Organization: change the shift variance default (O3)", () => {
     const sheet = await fillAndReview();
     api.read.mockResolvedValue(ok(policy("r3", "100.00")));
     await apply();
-    expect(await within(sheet).findByText(/changed/i)).toBeTruthy();
+    expect(await within(sheet).findByText(c.conflict, { exact: false })).toBeTruthy();
     expect(within(sheet).getByText(REQUEST_ID)).toBeTruthy();
     await within(sheet).findByText(c.nowCurrent, { exact: false });
     await waitFor(() => expect(api.read).toHaveBeenCalledTimes(2));
@@ -284,7 +287,7 @@ describe("Organization: change the shift variance default (O3)", () => {
     mount();
     const sheet = await fillAndReview();
     await apply();
-    await within(sheet).findByText(/could not be completed/);
+    await within(sheet).findByText(c.unknown, { exact: false });
     fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
     fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -292,5 +295,36 @@ describe("Organization: change the shift variance default (O3)", () => {
     await apply();
     await waitFor(() => expect(api.publish).toHaveBeenCalledTimes(2));
     expect(keyOf(0)).toBe(keyOf(1));
+  });
+
+  test("no answer at all (offline) keeps the key; the next Send replays it", async () => {
+    api.publish
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(answer(201, undefined, policy("r3", "300.00")));
+    mount();
+    const sheet = await fillAndReview();
+    await apply();
+    await within(sheet).findByText(c.unknown, { exact: false });
+    fireEvent.click(within(sheet).getByRole("button", { name: c.review }));
+    await apply();
+    await waitFor(() => expect(api.publish).toHaveBeenCalledTimes(2));
+    expect(keyOf(0)).toBe(keyOf(1));
+  });
+
+  test("after a stale answer, a failed re-read blocks Send until the value is read", async () => {
+    api.publish.mockResolvedValueOnce(answer(409, "cash_variance_policy_changed_concurrently"));
+    mount();
+    const sheet = await fillAndReview();
+    api.read.mockResolvedValue({ status: 500, data: undefined, error: undefined });
+    await apply();
+    expect(await within(sheet).findByText(c.rereadFailed)).toBeTruthy();
+    expect(within(sheet).queryByText(c.nowCurrent, { exact: false })).toBeNull();
+    expect(within(sheet).getByRole("button", { name: c.review }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    api.read.mockResolvedValue(ok(policy("r3", "100.00")));
+    fireEvent.click(within(sheet).getByRole("button", { name: c.retry }));
+    await within(sheet).findByText(c.nowCurrent, { exact: false });
+    expect(api.publish).toHaveBeenCalledTimes(1);
   });
 });
