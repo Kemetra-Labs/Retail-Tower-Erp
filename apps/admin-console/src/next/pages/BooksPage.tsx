@@ -3,6 +3,8 @@ import { useSaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Link, NavLink, useParams } from "react-router";
+import { Links } from "../books/Links";
+import { Reconcile, RunResults } from "../books/Reconcile";
 import { Refused, RefusedBody, STATE_OPTIONS } from "../books/Refused";
 import { Repair } from "../books/Repair";
 import { Sync } from "../books/Sync";
@@ -10,6 +12,7 @@ import { type BooksCopy, useBooksCopy } from "../books/copy";
 import {
   BOOKS_VIEWS,
   type BooksView,
+  TENANT_VIEWS,
   booksAccess,
   booksReadsFor,
   booksViewOf,
@@ -35,15 +38,17 @@ import "../books/books.css";
  * existing Backend-Core reads and the classic screens' own role gates (owner, tenant_admin). The page
  * header (the one `<h1>`) lives here. The store filter is the shell's active store when one is
  * chosen, else `?store=` (a malformed value is never sent). Reads happen on view load, filter change,
- * Load more, opening a record and Refresh: never on a timer. Links, Reconcile (B2) and the writes
- * (W1-W3) come in later slices; until then their classic screens stay linked. Opening balances stay
- * classic (D2).
+ * Load more, opening a record and Refresh: never on a timer. RT-1787 (B2) adds Links and Reconcile
+ * (tenant-wide, read only) and a run's results page; their writes (W2, W3) stay in the classic
+ * screens, which stay linked until then. Opening balances stay classic (D2).
  */
 
 const LABEL: Readonly<Record<BooksView, keyof BooksCopy>> = {
   sync: "tSync",
   repair: "tRepair",
   refused: "tRefused",
+  links: "tLinks",
+  reconcile: "tReconcile",
 };
 
 function Tabs({
@@ -80,6 +85,8 @@ function Filters({
   set: SetParams;
 }>) {
   const t = useT();
+  // Links and Reconcile are tenant-wide: their own panels hold their filters.
+  if (TENANT_VIEWS.has(view)) return null;
   if (store.fixed && view !== "refused") return null;
   return (
     <div className="d-books-filters">
@@ -148,6 +155,110 @@ function useBooksFreshness(shown: string) {
   return useScopedFreshness(isOwn);
 }
 
+interface BodyProps {
+  c: BooksCopy;
+  view: BooksView;
+  item: string | undefined;
+  scope: ReturnType<typeof useSaleScope>;
+  store: ReturnType<typeof storeFilterOf>;
+  state: ReturnType<typeof stateFilterOf>;
+  stores: readonly ScopeStoreRow[];
+  params: URLSearchParams;
+  set: SetParams;
+  allowed: ReadonlySet<string>;
+}
+
+const reconOf = (scope: BodyProps["scope"]) => ({
+  tenantId: scope.tenantId,
+  tenantName: scope.tenantName,
+  role: scope.role,
+});
+
+/** A deeper path: a refused sale's own page, or a reconciliation run's results; else "not available". */
+function RecordPage(p: Readonly<BodyProps & { item: string }>): React.JSX.Element {
+  if (p.view === "refused") {
+    return (
+      <RefusedRecord
+        c={p.c}
+        scope={p.scope}
+        quarantineRef={p.item}
+        stores={p.stores}
+        storeId={p.store.storeId}
+      />
+    );
+  }
+  if (p.view === "reconcile") {
+    return (
+      <RunResults
+        c={p.c}
+        scope={reconOf(p.scope)}
+        params={p.params}
+        set={p.set}
+        allowed={p.allowed}
+        runId={p.item}
+      />
+    );
+  }
+  return (
+    <section className="d-panel">
+      <div className="d-empty">
+        <h3>{p.c.notAvailable}</h3>
+      </div>
+    </section>
+  );
+}
+
+/** What a queue view (Repair, Refused) takes from the page. */
+const queueOf = (p: BodyProps) => ({
+  c: p.c,
+  scope: p.scope,
+  storeId: p.store.storeId,
+  valid: p.store.valid,
+  stores: p.stores,
+  params: p.params,
+  set: p.set,
+});
+
+/** Each view under its filters. */
+const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>> = {
+  sync: (p) => (
+    <Sync
+      c={p.c}
+      tenantId={p.scope.tenantId}
+      storeId={p.store.storeId}
+      valid={p.store.valid}
+      stores={p.stores}
+      allowed={p.allowed}
+    />
+  ),
+  repair: (p) => <Repair {...queueOf(p)} allowed={p.allowed} />,
+  refused: (p) => <Refused {...queueOf(p)} state={p.state.state} stateValid={p.state.valid} />,
+  links: (p) => (
+    <Links c={p.c} tenantId={p.scope.tenantId} stores={p.stores} params={p.params} set={p.set} />
+  ),
+  reconcile: (p) => (
+    <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} allowed={p.allowed} />
+  ),
+};
+
+/** What the page shows under its tabs: a record page, or the view with its filters. */
+function BooksBody(p: Readonly<BodyProps>): React.JSX.Element {
+  if (p.item !== undefined) return <RecordPage {...p} item={p.item} />;
+  return (
+    <>
+      <Filters
+        c={p.c}
+        view={p.view}
+        stores={p.stores}
+        store={p.store}
+        state={p.state}
+        set={p.set}
+      />
+      {VIEW_BODY[p.view](p)}
+    </>
+  );
+}
+
 export default function BooksPage(): React.JSX.Element {
   const shell = useCopy();
   const c = useBooksCopy();
@@ -157,7 +268,14 @@ export default function BooksPage(): React.JSX.Element {
   const { view: urlView, item } = useParams();
   const [params, set] = useSetParams();
   const { readAt, fetching } = useBooksFreshness(
-    [urlView, adapter.scope.storeId, params.get("store"), params.get("state")].join("|"),
+    [
+      urlView,
+      item,
+      adapter.scope.storeId,
+      params.get("store"),
+      params.get("state"),
+      params.get("class"),
+    ].join("|"),
   );
   const rs = useRefreshState(readAt, fetching);
   const stores = adapter.useStores();
@@ -183,9 +301,9 @@ export default function BooksPage(): React.JSX.Element {
   ]
     .filter(([, , gate]) => allowed.has(gate as string))
     .map(([to, text]) => [to as string, text as string]);
-  const scopeName = (store.fixed ? scopeLabel : allScopeLabel)(adapter.scope, shell).name;
-  // A deeper path exists only for a refused sale's own page.
-  const deep = item !== undefined;
+  // Links and Reconcile are tenant-wide: the header names all stores even when the shell fixes one.
+  const scoped = store.fixed && !TENANT_VIEWS.has(view);
+  const scopeName = (scoped ? scopeLabel : allScopeLabel)(adapter.scope, shell).name;
 
   return (
     <>
@@ -201,60 +319,18 @@ export default function BooksPage(): React.JSX.Element {
       <Tabs c={c} view={view} offered={offered} links={links} />
       <div className="d-today-body">
         <StaleBanners c={c} refresh={refresh} state={rs} />
-        {deep && view === "refused" ? (
-          <RefusedRecord
-            c={c}
-            scope={scope}
-            quarantineRef={item}
-            stores={stores.rows}
-            storeId={store.storeId}
-          />
-        ) : deep ? (
-          <section className="d-panel">
-            <div className="d-empty">
-              <h3>{c.notAvailable}</h3>
-            </div>
-          </section>
-        ) : (
-          <>
-            <Filters c={c} view={view} stores={stores.rows} store={store} state={state} set={set} />
-            {view === "sync" ? (
-              <Sync
-                c={c}
-                tenantId={scope.tenantId}
-                storeId={store.storeId}
-                valid={store.valid}
-                stores={stores.rows}
-                allowed={allowed}
-              />
-            ) : null}
-            {view === "repair" ? (
-              <Repair
-                c={c}
-                scope={scope}
-                storeId={store.storeId}
-                valid={store.valid}
-                stores={stores.rows}
-                params={params}
-                set={set}
-                allowed={allowed}
-              />
-            ) : null}
-            {view === "refused" ? (
-              <Refused
-                c={c}
-                scope={scope}
-                storeId={store.storeId}
-                valid={store.valid}
-                stores={stores.rows}
-                params={params}
-                set={set}
-                state={state.state}
-                stateValid={state.valid}
-              />
-            ) : null}
-          </>
-        )}
+        <BooksBody
+          c={c}
+          view={view}
+          item={item}
+          scope={scope}
+          store={store}
+          state={state}
+          stores={stores.rows}
+          params={params}
+          set={set}
+          allowed={allowed}
+        />
       </div>
     </>
   );

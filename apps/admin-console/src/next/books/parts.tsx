@@ -1,4 +1,4 @@
-import { type MessageKey, useT } from "@/i18n";
+import { type MessageKey, useLocale, useT } from "@/i18n";
 import type { StatusView, Tone } from "@/lib/erpStatusLogic";
 import type { QuarantinedSale } from "@/lib/sale-quarantine-queries";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import { Mono } from "../panel/Mono";
 import { Amt } from "../sales/parts";
 import { FilterSelect } from "../sales/writeParts";
 import { useTodayCopy } from "../today/copy";
+import { dateTimeYearLabel } from "../today/format";
 import { Panel, ReadError } from "../today/parts";
 import type { ScopeStoreRow } from "../types";
 import { Pill, type PillKind } from "../ui";
@@ -54,6 +55,9 @@ export interface BooksFailure {
   requestId?: string;
 }
 
+/** Refusals that read "not available" and nothing more (the mapping reads call 403/404 "unavailable"). */
+const NOT_AVAILABLE: ReadonlySet<string> = new Set(["not-found", "forbidden", "unavailable"]);
+
 /**
  * A read that could not be made, in words: a 404 (or a malformed value never sent) is "not
  * available" and nothing else (non-disclosing); a 401 is the session's own recovery; anything else
@@ -72,7 +76,7 @@ export function FailureBlock({
   notFound?: string;
 }>): React.JSX.Element {
   const today = useTodayCopy();
-  if (failure.kind === "not-found" || failure.kind === "forbidden") {
+  if (NOT_AVAILABLE.has(failure.kind)) {
     return <p className="d-muted d-books-note">{notFound ?? c.notAvailable}</p>;
   }
   if (failure.kind === "rate-limited") {
@@ -194,4 +198,15 @@ export function Total({ c, item }: Readonly<{ c: BooksCopy; item: QuarantinedSal
   const { posTotal, currencyCode } = item.summary;
   if (posTotal === null) return <span className="d-muted">{c.notRecorded}</span>;
   return <Amt value={posTotal} code={currencyCode ?? ""} />;
+}
+
+/** A dated fact with its year (a mapping or a run can be old), or what its absence means here. */
+export function When({
+  at,
+  none,
+}: Readonly<{ at: string | null | undefined; none: MessageKey }>): React.JSX.Element {
+  const t = useT();
+  const locale = useLocale();
+  if (!at) return <span className="d-muted">{t(none)}</span>;
+  return <span className="d-num">{dateTimeYearLabel(at, locale)}</span>;
 }

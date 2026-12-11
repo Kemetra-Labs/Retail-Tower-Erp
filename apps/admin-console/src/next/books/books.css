@@ -116,6 +116,10 @@
   position: relative;
   overflow-x: auto;
 }
+/* The wrapper scrolls on its own, so its sticky header sticks to its top, not under the shell bar. */
+[data-ui="vnext"] .d-books-tablewrap .d-table th {
+  inset-block-start: 0;
+}
 [data-ui="vnext"] .d-books-foot {
   display: flex;
   flex-wrap: wrap;
@@ -175,6 +179,8 @@
   [data-ui="vnext"] .d-books-actions .d-btn,
   [data-ui="vnext"] .d-books-dialog .d-btn,
   [data-ui="vnext"] .d-books-filters select,
+  [data-ui="vnext"] .d-books-body select,
+  [data-ui="vnext"] .d-books-body .d-btn,
   [data-ui="vnext"] .d-books-tabs a,
   [data-ui="vnext"] .d-books-body a,
   [data-ui="vnext"] .d-books-aside,
@@ -192,4 +198,24 @@
     min-block-size: var(--d-size-touch);
     min-inline-size: var(--d-size-touch);
   }
+}
+/* RT-1787 (Books B2) Links and Reconcile. */
+[data-ui="vnext"] .d-books-lead {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-pairs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] #d-books-results-h {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-raw {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--d-2);
 }
