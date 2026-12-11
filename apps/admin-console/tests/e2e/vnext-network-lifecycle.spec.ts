@@ -260,7 +260,11 @@ test.describe("VNext device lifecycle (owner)", () => {
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(wide, `${step} no sideways scroll`).toBeLessThanOrEqual(390);
       const small = await sheetOf(page).evaluate((root) =>
-        [...root.querySelectorAll<HTMLElement>("a, button, select, textarea, input:not([type])")]
+        [
+          ...root.querySelectorAll<HTMLElement>(
+            "a, button, select, textarea, input:not([type]), .d-check",
+          ),
+        ]
           .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
           .map((el) => ({ t: el.textContent?.trim(), h: el.getBoundingClientRect().height }))
           .filter((x) => x.h > 0 && x.h < 44),

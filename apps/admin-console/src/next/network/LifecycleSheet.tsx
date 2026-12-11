@@ -11,7 +11,6 @@ import { REVOKE_REASON_GROUPS } from "@/lib/lifecycleLogic";
 import { type LifecycleFlowState, useLifecycleFlow } from "@/lib/useLifecycleFlow";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { useShell } from "../frame/context";
 import { Sheet } from "../panel/Sheet";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { sheetCloser, useFocusFirstInvalid } from "../panel/formParts";
@@ -21,6 +20,7 @@ import { IssueFields, IssueNoticeLine, IssuedSheet, type Shown, TextField } from
 import type { NetworkCopy } from "./copy";
 import { TrustPill, When } from "./deviceParts";
 import type { Directory } from "./directory";
+import { storeLabel, useIssueStores } from "./issueScope";
 import {
   ACTION_CONFIRMS,
   ACTION_TITLES,
@@ -165,10 +165,8 @@ function IssueDetails({
   busy: boolean;
 }>) {
   const t = useT();
-  const owned = useShell().adapter.useStores();
-  const stores = owned.rows
-    .filter((s) => s.id !== device.storeId)
-    .map((s) => [s.id, s.name ?? s.id] as const);
+  const owned = useIssueStores();
+  const stores = owned.stores.filter(([id]) => id !== device.storeId);
   return (
     <IssueFields
       c={c}
@@ -449,6 +447,7 @@ function ImpactFailure({ flow }: Readonly<{ flow: LifecycleFlowState }>) {
 /** AC (e) beside the confirm: where a code pairs (move names the new store), or that it is final. */
 function ConfirmScope({ action, flow, directory }: Readonly<SheetParts>) {
   const t = useT();
+  const { stores } = useIssueStores();
   if (isIssueAction(action)) {
     const storeId = flow.draft.issue.storeId;
     return (
@@ -457,7 +456,7 @@ function ConfirmScope({ action, flow, directory }: Readonly<SheetParts>) {
           [
             t("devices.issue.field.store"),
             <bdi key="store" dir="auto">
-              {directory.nameOf(storeId) ?? t("devices.list.unknownStore")}
+              {storeLabel(directory.nameOf, stores, storeId)}
             </bdi>,
           ],
         ]}

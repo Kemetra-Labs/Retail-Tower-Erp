@@ -18,7 +18,6 @@ import { useSingleFlight } from "@/lib/useSingleFlight";
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
-import { useShell } from "../frame/context";
 import { Sheet } from "../panel/Sheet";
 import { WriteNoticeLine } from "../panel/WriteNotice";
 import { type DraftRef, useDraftForm } from "../panel/draft";
@@ -29,6 +28,7 @@ import { Barcode } from "./Barcode";
 import type { NetworkCopy } from "./copy";
 import { When } from "./deviceParts";
 import type { Directory } from "./directory";
+import { useIssueStores } from "./issueScope";
 import {
   type IssueNotice,
   type IssuePrefill,
@@ -462,7 +462,7 @@ function IssueForm({
   const singleFlight = useSingleFlight();
   const waiting = useRateLimit().active;
   const focusInvalid = useFocusFirstInvalid(formId);
-  const owned = useShell().adapter.useStores();
+  const owned = useIssueStores();
   const [values, setValues] = useState<IssueDraft>(
     () => form.restored ?? { ...EMPTY_ISSUE_DRAFT, ...prefill },
   );
@@ -472,8 +472,8 @@ function IssueForm({
   const start = { ...EMPTY_ISSUE_DRAFT, ...prefill };
   const dirty = (Object.keys(start) as (keyof IssueDraft)[]).some((k) => values[k] !== start[k]);
   form.sync(values, dirty);
-  // The D7 rule: only the person's own stores (narrowed for a store-limited role); the server decides.
-  const stores = owned.rows.map((s) => [s.id, s.name ?? s.id] as const);
+  // The D7 rule: only the person's own stores, narrowed as the server narrows the issue.
+  const stores = owned.stores;
   // A prefilled store the person cannot issue in (a reissue from another scope) is not chosen.
   const storeId = stores.some(([id]) => id === values.storeId) ? values.storeId : "";
 

@@ -135,6 +135,9 @@ export function useLifecycleFlow(
   const [notice, setNotice] = useState<Notice | undefined>();
   const [fresh, setFresh] = useState<DeviceImpactPreview | undefined>();
   const [gone, setGone] = useState(false);
+  // An issue that got no answer may have made a code: no second send from this sheet, whatever
+  // Back or a fresh review shows; the notice keeps pointing at the pending codes.
+  const [unanswered, setUnanswered] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [outcome, setOutcome] = useState<MessageKey | undefined>();
   const [issued, setIssued] = useState<PairingCodeIssued | undefined>();
@@ -168,7 +171,7 @@ export function useLifecycleFlow(
     const found = detailsProblems(action, draft);
     setProblems(found);
     if (hasProblems(found)) return;
-    setNotice(undefined);
+    if (!unanswered) setNotice(undefined);
     // Every review asks the server again: nothing confirmed against an earlier preview is carried.
     setDraft((d) => ({ ...d, acknowledge: false, confirmCodes: false }));
     askAgain();
@@ -178,13 +181,14 @@ export function useLifecycleFlow(
   function back(): void {
     setStep("details");
     setProblems({});
-    setNotice(undefined);
+    if (!unanswered) setNotice(undefined);
     setFresh(undefined);
     setGone(false);
   }
 
   function refuse(failure: MutationFailure): void {
     setNotice(noticeOf(failure, isIssueAction(action) ? "replace-or-move" : undefined));
+    if (failure.kind === "no-answer" && isIssueAction(action)) setUnanswered(true);
     if (failure.kind === "not-found") setGone(true);
     const preview = freshPreviewOf(failure);
     // RT-1799: an acknowledgement or a confirm given against the old facts is not carried over to
@@ -198,7 +202,7 @@ export function useLifecycleFlow(
 
   async function confirm(): Promise<void> {
     const { decision } = view;
-    if (!decision || decision.kind !== "ready") return;
+    if (!decision || decision.kind !== "ready" || !view.canConfirm || unanswered) return;
     const found = reviewProblems(decision, draft, view.codesToConfirm);
     setProblems(found);
     if (hasProblems(found)) return;
@@ -234,6 +238,7 @@ export function useLifecycleFlow(
 
   return {
     ...view,
+    canConfirm: view.canConfirm && !unanswered,
     step,
     draft,
     problems,

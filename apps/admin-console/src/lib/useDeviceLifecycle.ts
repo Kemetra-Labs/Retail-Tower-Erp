@@ -171,7 +171,8 @@ export function useReplacementCodes(
   return {
     count: result.data,
     // Also true on a refetch (Back, then Review again): the earlier answer is not the current one.
-    isLoading: enabled && result.isFetching,
+    // isPending covers a lookup paused offline (no data, not fetching): no count is not a zero.
+    isLoading: enabled && (result.isFetching || result.isPending),
     failed: result.isError,
     retry: () => void result.refetch(),
   };

@@ -2,6 +2,7 @@ import { setLocale } from "@/i18n/locale";
 import { initialDraft } from "@/lib/flowTypes";
 import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
+import { issueScopeStores, storeLabel } from "@/next/network/issueScope";
 import { isDirtyDraft, orderedActions } from "@/next/network/lifecycleWriteLogic";
 import NetworkPage from "@/next/pages/NetworkPage";
 import type { VNextAdapter } from "@/next/types";
@@ -26,12 +27,13 @@ const SHIFT = "0190f000-0000-7000-8000-0000000000b9";
 const CODE = "ABCD2345EFGH";
 
 let role = "owner";
+let activeStore: { id: string; name: string } | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
       user: { is_platform_admin: false },
       active_tenant: { id: "t1", name: "Nile Mart" },
-      active_store: null,
+      active_store: activeStore,
       active_role_code: role,
       memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
     },
@@ -205,6 +207,7 @@ beforeEach(() => {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
   role = "owner";
+  activeStore = null;
   listStores.mockReset();
   listStores.mockResolvedValue(
     ok([
@@ -838,5 +841,59 @@ describe("review round 2 (RT-1799)", () => {
     expect(screen.getByRole("dialog", { name: /replace device/i })).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: /revoke device/i })).toBeNull();
     await waitFor(() => expect(where()).toContain("panel=device-replace"));
+  });
+});
+
+describe("CodeRabbit round (RT-1799)", () => {
+  test("the stores a code can be issued in follow the server's scope", () => {
+    const rows = [
+      { id: S1, name: "Downtown" },
+      { id: S2, name: null },
+    ];
+    expect(issueScopeStores(rows, "owner", S1)).toEqual([
+      [S1, "Downtown"],
+      [S2, S2],
+    ]);
+    expect(issueScopeStores(rows, "tenant_admin", S1)).toHaveLength(2);
+    expect(issueScopeStores(rows, "store_manager", S1)).toEqual([[S1, "Downtown"]]);
+    expect(issueScopeStores(rows, "store_manager", null)).toHaveLength(2);
+    expect(storeLabel(() => undefined, [[S2, "Picked"]], S2)).toBe("Picked");
+    expect(storeLabel(() => undefined, [], S2)).toBe(S2);
+  });
+
+  test("a store manager narrowed to the device's store is offered no move destination", async () => {
+    role = "store_manager";
+    activeStore = { id: S1, name: "Downtown" };
+    getImpact.mockResolvedValue(ok(impact({ action: "move", revokeReason: null })));
+    mount();
+    await openAction("Move to another store");
+    const store = sheet().getByRole("combobox", { name: /store/i }) as HTMLSelectElement;
+    expect([...store.options].map((o) => o.value)).toEqual([""]);
+    expect(sheet().getByText("You have no stores to issue a pairing code in.")).toBeTruthy();
+  });
+
+  test("after no answer, Back and a fresh review never offer a second issue", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "replace", revokeReason: null })));
+    issue.mockResolvedValue(fail(502));
+    mount();
+    await openAction("Replace");
+    for (const [name, value] of [
+      [/store name on receipts/i, "Downtown"],
+      [/store address on receipts/i, "1 Nile St"],
+      [/tax registration/i, "123-456-789"],
+    ] as const) {
+      fireEvent.change(sheet().getByRole("textbox", { name }), { target: { value } });
+    }
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Issue pairing code" }));
+    await screen.findByRole("button", { name: "View pending pairing codes" });
+    fireEvent.click(sheet().getByRole("button", { name: "Back" }));
+    fireEvent.click(await sheet().findByRole("button", { name: "Review impact" }));
+    await waitFor(() => expect(getImpact).toHaveBeenCalledTimes(2));
+    await screen.findByText("Allowed by the server.");
+    expect(sheet().getByRole("button", { name: "View pending pairing codes" })).toBeTruthy();
+    expect(sheet().queryByRole("button", { name: "Issue pairing code" })).toBeNull();
+    expect(issue).toHaveBeenCalledOnce();
   });
 });
