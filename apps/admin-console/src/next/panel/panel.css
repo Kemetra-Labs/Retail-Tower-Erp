@@ -68,3 +68,32 @@
     border-inline-start: 1px solid CanvasText;
   }
 }
+/* RT-1784 (Books B0) product search parts shared by every workspace (moved from Stock counts.css
+   and transfers.css; the elements keep their old class names too, so existing selectors work). */
+[data-ui="vnext"] .d-find-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-find-row .d-field {
+  flex: 1 1 12rem;
+}
+[data-ui="vnext"] .d-find-results {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-find-results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-find-results .d-btn {
+    min-block-size: var(--d-size-touch);
+  }
+}

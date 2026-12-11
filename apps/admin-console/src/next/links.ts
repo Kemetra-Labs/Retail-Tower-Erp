@@ -8,6 +8,9 @@
 function rootOf(to: string): string {
   if (to.startsWith("/devices/")) return "/devices";
   if (to.startsWith("/erp-connection/")) return "/erp-connection";
+  // RT-1787: the Books Links view replaces the mappings screen and opens where it does.
+  if (to.startsWith("/next/books/links")) return "/erp-connection";
+  if (to.startsWith("/product-reconciliation/")) return "/product-reconciliation";
   // RT-1735: a product's stock detail is a child of Inventory; its edit and detail pages of Products.
   if (to.startsWith("/inventory/stores/")) return "/inventory";
   if (to.startsWith("/catalog/products/")) return "/catalog/products";

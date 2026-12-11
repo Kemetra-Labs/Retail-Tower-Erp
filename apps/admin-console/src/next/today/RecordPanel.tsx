@@ -47,10 +47,11 @@ interface PanelProps {
 export function targetHref(id: SourceId, storeIds: readonly string[], variance: string): string {
   const one = storeIds.length === 1 ? storeIds[0] : undefined;
   switch (id) {
+    // RT-1785 (Books B1): the Books workspace's Repair and Refused views own these queues.
     case "posting":
-      return "/sales-needing-repair";
+      return one ? `/next/books/repair?store=${encodeURIComponent(one)}` : "/next/books/repair";
     case "quarantine":
-      return "/quarantined-sales";
+      return one ? `/next/books/refused?store=${encodeURIComponent(one)}` : "/next/books/refused";
     case "stale":
       return one ? `/stores/${one}/open-shifts` : "/stores";
     case "variance":

@@ -1,0 +1,238 @@
+/* RT-1785 (Books B1) the Books workspace. VNext tokens only; logical properties (RTL-first). */
+[data-ui="vnext"] .d-books-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-books-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-books-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-books-sel {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 160px;
+}
+[data-ui="vnext"] .d-books-note {
+  margin: 0;
+  padding: 0 var(--d-5) var(--d-3);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-body {
+  display: grid;
+  gap: var(--d-3);
+  padding: 0 var(--d-5) var(--d-5);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-books-body > .d-books-note {
+  padding: 0;
+}
+[data-ui="vnext"] .d-books-sync {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--d-6);
+  align-items: start;
+}
+[data-ui="vnext"] .d-books-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: var(--d-6);
+  align-items: start;
+}
+[data-ui="vnext"] .d-books-insp {
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-books-insp .d-insp__b {
+  display: grid;
+  gap: var(--d-4);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-rail {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-books-rail li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-cards,
+[data-ui="vnext"] .d-books-tiles,
+[data-ui="vnext"] .d-books-timeline {
+  display: grid;
+  gap: var(--d-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-books-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+[data-ui="vnext"] .d-books-card,
+[data-ui="vnext"] .d-books-tile {
+  display: grid;
+  gap: var(--d-2);
+  padding: var(--d-3);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-tile p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-books-cardhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-stack {
+  display: grid;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-books-timeline li {
+  display: grid;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-books-tablewrap {
+  position: relative;
+  overflow-x: auto;
+}
+/* The wrapper scrolls on its own, so its sticky header sticks to its top, not under the shell bar. */
+[data-ui="vnext"] .d-books-tablewrap .d-table th {
+  inset-block-start: 0;
+}
+[data-ui="vnext"] .d-books-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-books-record {
+  max-inline-size: 760px;
+}
+/* RT-1786 (W1) the actions of an inspector or record page: heading, the answer, the buttons. */
+[data-ui="vnext"] .d-books-actions {
+  display: grid;
+  gap: var(--d-3);
+  margin-block-start: var(--d-4);
+}
+[data-ui="vnext"] .d-books-actrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-dialog .d-books-outcome {
+  margin-block-start: var(--d-3);
+}
+@media (max-width: 1100px) {
+  [data-ui="vnext"] .d-books-sync,
+  [data-ui="vnext"] .d-books-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* At 1024px and below the inspector is a sheet over the page (the shell's .d-split rule), which
+   matches isSheet() and the containment that makes the page behind it inert. */
+@media (max-width: 1024px) {
+  [data-ui="vnext"] .d-books-split .d-insp {
+    position: fixed;
+    inset-block: var(--d-top) 0;
+    inset-inline-end: 0;
+    inline-size: min(440px, 100vw);
+    max-block-size: none;
+    overflow-y: auto;
+    border-radius: 0;
+    z-index: 50;
+    box-shadow: var(--d-shadow-ovl);
+  }
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-books-split .d-insp {
+    inline-size: 100vw;
+  }
+  [data-ui="vnext"] .d-books-classic {
+    margin-inline-start: 0;
+  }
+  [data-ui="vnext"] .d-books-sel {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+  [data-ui="vnext"] .d-books-foot .d-btn,
+  [data-ui="vnext"] .d-books-actions .d-btn,
+  [data-ui="vnext"] .d-books-dialog .d-btn,
+  [data-ui="vnext"] .d-books-filters select,
+  [data-ui="vnext"] .d-books-body select,
+  [data-ui="vnext"] .d-books-body .d-btn,
+  [data-ui="vnext"] .d-books-panelact,
+  [data-ui="vnext"] .d-books-tabs a,
+  [data-ui="vnext"] .d-books-body a,
+  [data-ui="vnext"] .d-books-aside,
+  [data-ui="vnext"] .d-books-insp a {
+    min-block-size: var(--d-size-touch);
+  }
+  [data-ui="vnext"] .d-books-tabs a,
+  [data-ui="vnext"] .d-books-body a,
+  [data-ui="vnext"] .d-books-aside,
+  [data-ui="vnext"] .d-books-insp a {
+    display: inline-flex;
+    align-items: center;
+  }
+  [data-ui="vnext"] .d-books-insp .d-insp__h .d-btn {
+    min-block-size: var(--d-size-touch);
+    min-inline-size: var(--d-size-touch);
+  }
+}
+/* RT-1787 (Books B2) Links and Reconcile. */
+[data-ui="vnext"] .d-books-lead {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-pairs {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] #d-books-results-h {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-raw {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--d-2);
+}
+
+/* RT-1789 (W2) link writes: row actions, the chosen product, a missing product. */
+[data-ui="vnext"] .d-books-rowacts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-err {
+  color: var(--d-crit);
+}

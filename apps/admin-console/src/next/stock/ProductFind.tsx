@@ -1,68 +1,16 @@
-import { pickerErrorKey, validatePickerQuery } from "@/catalog-core/productPickerLogic";
-import { type ProductPickerState, useProductPicker } from "@/catalog-core/useProductPicker";
-import { type MessageKey, useT } from "@/i18n";
-import type { CatalogProduct } from "@/lib/catalog-queries";
+import { useProductPicker } from "@/catalog-core/useProductPicker";
+import { useT } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
-import { Ic } from "../icons";
-import { Button, Field, TextInput } from "../ui";
-import { Mono } from "./countParts";
+import { Mono } from "../panel/Mono";
+import { SearchRow } from "../panel/ProductFind";
 import type { CountsCopy } from "./countsCopy";
 
 /**
- * RT-1753 (W1) product search for counts, on the shared catalog-core picker (active products by
- * name, SKU or barcode). `SearchRow` is the one search field both the open sheet and capture use:
- * Enter searches, which is what a barcode scanner sends after the code.
+ * RT-1753 (W1) product search for counts. The generic parts (`SearchRow`, `PickerNotice`,
+ * `AddResults`) moved to next/panel (RT-1784); this file keeps the count-only find and re-exports
+ * them so every Stock import keeps working.
  */
-
-export function SearchRow({
-  label,
-  disabled,
-  clearAfter = false,
-  onSearch,
-}: Readonly<{
-  label: string;
-  disabled: boolean;
-  /** Empty the field after each search, so the next scan does not append to the last code. */
-  clearAfter?: boolean;
-  onSearch: (q: string) => void;
-}>) {
-  const t = useT();
-  const [text, setText] = useState("");
-  const tooLong = validatePickerQuery(text.trim());
-  const search = () => {
-    if (tooLong) return;
-    onSearch(text.trim());
-    if (clearAfter) setText("");
-  };
-  return (
-    <div className="d-count-searchrow">
-      <Field label={label} error={tooLong ? t(tooLong) : undefined}>
-        {(ids) => (
-          <TextInput
-            id={ids.id}
-            aria-describedby={ids.describedBy}
-            invalid={ids.invalid}
-            type="search"
-            autoComplete="off"
-            dir="auto"
-            value={text}
-            disabled={disabled}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                search();
-              }
-            }}
-          />
-        )}
-      </Field>
-      <Button onClick={search} disabled={disabled}>
-        {t("counts.open.searchAction")}
-      </Button>
-    </div>
-  );
-}
+export { AddResults, PickerNotice, SearchRow } from "../panel/ProductFind";
 
 /**
  * One search's answer; mounted afresh per search (keyed by the caller), so a repeated scan of the
@@ -171,76 +119,5 @@ export function CaptureFind({
         />
       ) : null}
     </div>
-  );
-}
-
-/**
- * What a picker search shows instead of its results, if anything: loading, a failed read with a
- * retry, or no match. Null once there are results to list.
- */
-export function PickerNotice({
-  picker,
-  retryKey,
-}: Readonly<{ picker: ProductPickerState; retryKey: MessageKey }>): React.JSX.Element | null {
-  const t = useT();
-  if (picker.isLoading) {
-    return <output className="d-muted">{t("common.loading")}</output>;
-  }
-  if (picker.error) {
-    return (
-      <div className="d-today-readerr" role="alert">
-        <Ic name="alert" size="sm" />
-        <span>{t(pickerErrorKey(picker.error.kind))}</span>
-        <button type="button" className="d-btn d-btn--sm" onClick={picker.retry}>
-          {t(retryKey)}
-        </button>
-      </div>
-    );
-  }
-  if (picker.products.length === 0) {
-    return <output className="d-muted">{t("counts.open.noProducts")}</output>;
-  }
-  return null;
-}
-
-/**
- * One search's matches with an "add" button each, for a sheet that builds lines (a new transfer,
- * RT-1755; a goods receipt, RT-1759). `addLabel` names the product on its button.
- */
-export function AddResults({
-  q,
-  tenantId,
-  disabled,
-  listLabel,
-  addLabel,
-  onAdd,
-}: Readonly<{
-  q: string;
-  tenantId: string;
-  disabled: boolean;
-  listLabel: string;
-  addLabel: (name: string) => string;
-  onAdd: (p: CatalogProduct) => void;
-}>) {
-  const t = useT();
-  const picker = useProductPicker(tenantId, q);
-  if (picker.isLoading || picker.error || picker.products.length === 0) {
-    return <PickerNotice picker={picker} retryKey="catalog.picker.retry" />;
-  }
-  return (
-    <>
-      {picker.hasMore ? <p className="d-muted">{t("catalog.picker.more")}</p> : null}
-      <ul className="d-transfer-results" aria-label={listLabel}>
-        {picker.products.map((p) => (
-          <li key={p.productId}>
-            <bdi dir="auto">{p.name}</bdi>
-            {p.primarySku ? <Mono value={p.primarySku} /> : null}
-            <Button size="sm" disabled={disabled} onClick={() => onAdd(p)}>
-              {addLabel(p.name)}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </>
   );
 }

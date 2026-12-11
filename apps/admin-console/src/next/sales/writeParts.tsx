@@ -330,14 +330,17 @@ export function FilterSelect({
   value,
   options,
   onChange,
+  className = "d-sw-filter",
 }: Readonly<{
   label: string;
   value: string;
   options: ReadonlyArray<readonly [string, string]>;
   onChange: (value: string) => void;
+  /** The workspace's own layout class (RT-1785: Books passes `d-books-sel`). */
+  className?: string;
 }>) {
   return (
-    <label className="d-input d-sw-filter">
+    <label className={`d-input ${className}`}>
       <span className="d-muted">{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map(([v, text]) => (

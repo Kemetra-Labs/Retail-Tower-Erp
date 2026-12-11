@@ -2,7 +2,6 @@
 [data-ui="vnext"] .d-transfer-route {
   overflow-wrap: anywhere;
 }
-[data-ui="vnext"] .d-transfer-results,
 [data-ui="vnext"] .d-transfer-lines ul,
 [data-ui="vnext"] ul.d-transfer-lines {
   display: grid;
@@ -10,12 +9,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-[data-ui="vnext"] .d-transfer-results li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--d-2);
 }
 [data-ui="vnext"] .d-transfer-line {
   display: grid;
@@ -48,7 +41,6 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 760px) {
-  [data-ui="vnext"] .d-transfer-results .d-btn,
   [data-ui="vnext"] .d-transfer-linehead .d-btn,
   [data-ui="vnext"] .d-transfer-line .d-check {
     min-block-size: var(--d-size-touch);

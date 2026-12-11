@@ -10,7 +10,8 @@ import { describe, expect, test } from "vitest";
  *   - weights: only the three bundled faces (400, 600, 700), never a shorthand number;
  *   - sizes: 36px / 44px only as the two size tokens (control-height-tokens applies the same rule);
  *   - headings: an `<h1>` only in the routed pages folder (page-header keeps checking the rest);
- *   - icons: the one raw-`<svg>` file is icons.tsx (icon-registry keeps checking everything else);
+ *   - icons: the one raw-`<svg>` file is icons.tsx (icon-registry keeps checking everything else),
+ *     besides the one data chart, Insights By day (RT-1781, RT-1748 D7), which draws no icon;
  *   - focus: an outline is only removed where a focus ring replaces it;
  *   - `!important`: pinned to a short list, so isolation never leans on it;
  *   - touch targets, reduced motion and forced colours keep their rules;
@@ -50,9 +51,9 @@ describe("VNext structure", () => {
     expect(offenders.map((s) => s.file)).toEqual([]);
   });
 
-  test("the one raw <svg> file is icons.tsx", () => {
+  test("the one raw <svg> file is icons.tsx, besides the By day chart", () => {
     const files = code.filter((s) => /<svg\b/.test(s.code)).map((s) => s.file);
-    expect(files).toEqual(["src/next/icons.tsx"]);
+    expect(files.sort()).toEqual(["src/next/icons.tsx", "src/next/insights/DailyChart.tsx"]);
   });
 
   test("no HTML injection and no third-party host in VNext sources", () => {

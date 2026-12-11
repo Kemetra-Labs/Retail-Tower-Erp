@@ -355,7 +355,9 @@ export function useOverlayFocus(
           root.querySelectorAll<HTMLElement>(
             ":scope > .d-app, :scope > .d-bottom, :scope > .d-toast",
           ),
-        )
+          // Only what this overlay makes inert is released on close: an inspector sheet below it
+          // may already hold the bottom bar inert (RT-1786).
+        ).filter((el) => !el.hasAttribute("inert"))
       : [];
     for (const el of behind) el.setAttribute("inert", "");
     const first =

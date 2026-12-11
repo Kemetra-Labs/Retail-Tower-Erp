@@ -10,7 +10,12 @@ import { readSource, sourcesUnder } from "./source-scan";
  * hand-rolled fetch, no Authorization header. Static scan, comments stripped.
  */
 const wrapperSrc = readSource("src/lib/sale-sync-ops-queries.ts");
-const feature = sourcesUnder("src/sale-sync");
+// RT-1784 (Books B0): the hooks and pure logic moved to sales-core; the scan follows them.
+const moved = ["src/sales-core/saleSyncLogic.ts", "src/sales-core/useSaleSync.ts"];
+const feature = [
+  ...sourcesUnder("src/sale-sync"),
+  ...moved.map((file) => ({ file, src: readSource(file) })),
+];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
 
 describe("sale sync-ops boundary (RT-726)", () => {
