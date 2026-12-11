@@ -10,9 +10,9 @@ import {
 import { describe, expect, test } from "vitest";
 
 /**
- * RT-1726 (RT-1725 C3/C4): the landing resolver. Two questions kept apart: who `/next` ADMITS (the
- * owner-only preview) and who `/` and `/alerts` SEND there (LANDING_ROLES, empty until the owner
- * approves a cutover). The loop guard is the shared shape: nobody is sent to `/next` unless it admits
+ * RT-1726 (RT-1725 C3/C4): the landing resolver. Two questions kept apart: who `/next` ADMITS
+ * (PREVIEW_ROLES) and who `/` and `/alerts` SEND there (LANDING_ROLES); both hold the console roles
+ * since the RT-1750 cutover. The loop guard is the shared shape: nobody is sent to `/next` unless it admits
  * them, and a denied hop carries a marker so a path is never longer than two hops.
  */
 const ctx = (role: string | null, admin = false) => ({
@@ -39,25 +39,28 @@ const CONTEXTS: ReadonlyArray<readonly [string, ReturnType<typeof ctx>]> = [
   ["no role", ctx(null)],
 ];
 
-describe("defaults: the automatic cutover is off for everyone", () => {
-  test("LANDING_ROLES is empty and the preview audience is the owner only", () => {
-    expect(LANDING_ROLES.size).toBe(0);
-    expect([...PREVIEW_ROLES]).toEqual(["owner"]);
+const CONSOLE = ["owner", "tenant_admin", "store_manager"] as const;
+const isConsole = (r: string | null) => (CONSOLE as readonly (string | null)[]).includes(r);
+
+describe("shipped cutover (RT-1750): every console role is admitted and lands on /next", () => {
+  test("LANDING_ROLES and PREVIEW_ROLES are the three console roles", () => {
+    expect([...LANDING_ROLES]).toEqual([...CONSOLE]);
+    expect([...PREVIEW_ROLES]).toEqual([...CONSOLE]);
   });
 
-  test.each(CONTEXTS)("%s lands on the legacy console, preview build on or off", (_n, c) => {
-    expect(landingFor(c, { previewBuild: true })).toBe("/");
+  test.each(CONTEXTS)("%s: /next when VNext is built in and Today serves the role", (_n, c) => {
+    const want = isConsole(c.active_role_code) ? "/next" : "/";
+    expect(landingFor(c, { previewBuild: true })).toBe(want);
+    expect(landingFor(c)).toBe(want);
     expect(landingFor(c, { previewBuild: false })).toBe("/");
-    expect(landingFor(c)).toBe("/");
   });
 });
 
 describe("admission is separate from landing", () => {
-  test("only an owner membership is admitted, and only in a preview build", () => {
-    expect(vnextAdmits(ctx("owner"), true)).toBe(true);
-    expect(vnextAdmits(ctx("owner"), false)).toBe(false);
-    for (const r of ROLES.filter((x) => x !== "owner")) {
-      expect(vnextAdmits(ctx(r), true), r).toBe(false);
+  test("only a console role is admitted, and only when VNext is built in", () => {
+    for (const r of ROLES) {
+      expect(vnextAdmits(ctx(r), true), r).toBe(isConsole(r));
+      expect(vnextAdmits(ctx(r), false), r).toBe(false);
     }
   });
 
@@ -69,9 +72,9 @@ describe("admission is separate from landing", () => {
     expect(vnextAdmits(ctx("owner", true), true)).toBe(true);
   });
 
-  test("being admitted does not move the landing (preview-only owner stays on legacy)", () => {
+  test("being admitted does not move the landing when the role is not listed", () => {
     expect(vnextAdmits(ctx("owner"), true)).toBe(true);
-    expect(landingFor(ctx("owner"), { previewBuild: true })).toBe("/");
+    expect(landingFor(ctx("owner"), { previewBuild: true, landingRoles: new Set() })).toBe("/");
   });
 
   test("nothing is admitted, or sent, without a context", () => {
@@ -80,10 +83,10 @@ describe("admission is separate from landing", () => {
   });
 });
 
-describe("when the owner lists roles (a later, explicit step)", () => {
+describe("when every role is listed for landing", () => {
   const everyone = new Set<string>(ROLES);
   const target = (c: ReturnType<typeof ctx>, previewBuild: boolean, landingRoles = everyone) =>
-    landingFor(c, { previewBuild, landingRoles });
+    landingFor(c, { previewBuild, landingRoles, previewRoles: new Set(["owner"]) });
 
   test("a listed owner lands on /next in a preview build and on / otherwise", () => {
     expect(target(ctx("owner"), true)).toBe("/next");

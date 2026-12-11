@@ -3,12 +3,11 @@ import { LONG_NAME, LONG_TENANT, mockRealisticApi } from "./compact-shell-data";
 import { type LocaleFixtures, type Page, expect, overviewHeading, test } from "./fixtures";
 
 /**
- * RT-1726, activated landing in an ISOLATED build (owner decision 2026-12-06). The shipped
- * `LANDING_ROLES` is empty, so nothing is redirected by default (tests/e2e/vnext-landing.spec.ts runs
- * against that build and proves it). This file runs against a second, test-only build on :4174 that
- * lists `owner` in `LANDING_ROLES` (vite.landing-test.config.ts, never deployed), with the preview
- * audience still `owner` only. It covers what unit tests cannot: the redirect in the real router, the
- * sign-in return path, the tenant chooser, deep links, the loop guard and `/classic`.
+ * RT-1726, activated landing; since the RT-1750 cutover (owner go 2026-12-11) this is the SHIPPED
+ * build on :4174: owner, tenant_admin and store_manager are admitted and land on `/next`. (The main
+ * e2e build on :4173 is a test-only copy with landing off, vite.landing-test.config.ts.) It covers
+ * what unit tests cannot: the redirect in the real router, the sign-in return path, the tenant
+ * chooser, deep links, the loop guard and `/classic`.
  */
 test.use({ baseURL: "http://localhost:4174" });
 
@@ -37,18 +36,20 @@ const ctx = (role: string | null, over: object = {}) => ({
 const atRoot = /localhost:4174\/$/;
 const vnext = (page: Page) => page.locator("[data-ui=vnext]");
 
-test.describe("activated landing, owner only", () => {
-  test("an owner opening / or /alerts lands in VNext Today, once", async ({ page }) => {
-    await mockRealisticApi(page, ctx("owner"));
-    await page.goto("/");
-    await expect(page).toHaveURL(/\/next$/);
-    await expect(vnext(page)).toBeVisible();
-    await page.goto("/alerts");
-    await expect(page).toHaveURL(/\/next$/);
-    await expect(vnext(page)).toBeVisible();
-  });
+test.describe("activated landing, every console role", () => {
+  for (const role of ["owner", "tenant_admin", "store_manager"]) {
+    test(`${role} opening / or /alerts lands in VNext Today, once`, async ({ page }) => {
+      await mockRealisticApi(page, ctx(role));
+      await page.goto("/");
+      await expect(page).toHaveURL(/\/next$/);
+      await expect(vnext(page)).toBeVisible();
+      await page.goto("/alerts");
+      await expect(page).toHaveURL(/\/next$/);
+      await expect(vnext(page)).toBeVisible();
+    });
+  }
 
-  for (const role of ["tenant_admin", "store_manager", "cashier"]) {
+  for (const role of ["cashier"]) {
     test(`${role} is admitted nowhere new: / and /alerts stay legacy, /next returns to / and stays`, async ({
       page,
     }) => {
@@ -177,18 +178,18 @@ test.describe("sign-in return path and tenant switch with landing on", () => {
     await expect(vnext(page)).toHaveCount(0);
   });
 
-  test("a signed-out tenant admin who opens /alerts signs in and returns to /alerts", async ({
+  test("a signed-out cashier who opens /alerts signs in and returns to /alerts", async ({
     page,
     t,
   }) => {
-    await mockSession(page, [{ ...t1, role_code: "tenant_admin" }], true);
+    await mockSession(page, [{ ...t1, role_code: "cashier" }], true);
     await page.goto("/alerts");
     await signIn(page, t);
     await expect(page).toHaveURL(/\/alerts$/);
     await expect(vnext(page)).toHaveCount(0);
   });
 
-  test("tenant chooser: the tenant where the person is owner lands in VNext, the other stays legacy", async ({
+  test("tenant chooser: the tenant where the person is owner lands in VNext, the cashier one stays legacy", async ({
     page,
     t,
   }) => {
@@ -196,7 +197,7 @@ test.describe("sign-in return path and tenant switch with landing on", () => {
       page,
       [
         { ...t1, role_code: "owner" },
-        { ...t2, role_code: "tenant_admin" },
+        { ...t2, role_code: "cashier" },
       ],
       false,
     );
@@ -205,7 +206,7 @@ test.describe("sign-in return path and tenant switch with landing on", () => {
     await expect(page.getByRole("heading", { name: t("shell.gate.title") })).toBeVisible();
     await expect(page).toHaveURL(atRoot);
 
-    // The tenant where they are only an admin: legacy Overview, no redirect, no loop.
+    // The tenant where they are a cashier: legacy console, no redirect, no loop.
     await page.getByRole("button", { name: /Helios Markets/ }).click();
     await expect(page.locator(".shell")).toBeVisible();
     await expect(page).toHaveURL(atRoot);

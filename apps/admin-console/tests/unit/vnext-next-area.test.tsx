@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
  * RT-1717: the `/next` composition. One gate shared with the legacy shell (session loss, 429,
- * zero memberships, scope gate), an owner-only preview, the shell's navigation, and a scope change
+ * zero memberships, scope gate), admission of the console roles, the shell's navigation, and a scope change
  * that goes through the same guarded path and the same server call as the legacy switcher.
  */
 const getActiveContext = vi.fn();
@@ -106,7 +106,7 @@ beforeEach(() => {
   clearActiveStore.mockReset().mockResolvedValue({ status: 200, data: {} });
 });
 
-describe("owner-only preview", () => {
+describe("admission (RT-1750: the console roles)", () => {
   test("the owner gets the VNext shell: skip link, workspaces nav, Today", async () => {
     mount(ownerCtx());
     expect(
@@ -132,21 +132,24 @@ describe("owner-only preview", () => {
     expect(document.querySelector('[data-ui="vnext"]')).not.toBeNull();
   });
 
-  test.each([
-    "tenant_admin",
-    "store_manager",
-    "store_staff",
-    "cashier",
-    "accountant",
-    "auditor",
-    "support",
-    "viewer",
-  ])("%s is sent to the legacy console, as for any unknown address", async (role) => {
-    mount(ownerCtx({ active_role_code: role, memberships: [membership(role)] }));
-    expect(await screen.findByRole("heading", { name: "Legacy console" })).toBeDefined();
-    expect(screen.getByTestId("where").textContent).toBe("/");
-    expect(document.querySelector('[data-ui="vnext"]')).toBeNull();
-  });
+  test.each(["tenant_admin", "store_manager"])(
+    "%s is admitted since the RT-1750 cutover and gets VNext Today",
+    async (role) => {
+      mount(ownerCtx({ active_role_code: role, memberships: [membership(role)] }));
+      expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
+      expect(document.querySelector('[data-ui="vnext"]')).not.toBeNull();
+    },
+  );
+
+  test.each(["store_staff", "cashier", "accountant", "auditor", "support", "viewer"])(
+    "%s is sent to the legacy console, as for any unknown address",
+    async (role) => {
+      mount(ownerCtx({ active_role_code: role, memberships: [membership(role)] }));
+      expect(await screen.findByRole("heading", { name: "Legacy console" })).toBeDefined();
+      expect(screen.getByTestId("where").textContent).toBe("/");
+      expect(document.querySelector('[data-ui="vnext"]')).toBeNull();
+    },
+  );
 
   test("a platform admin inside an organization is NOT let in by that status alone", async () => {
     mount(ownerCtx({ user: admin, active_role_code: null, memberships: [] }));
@@ -177,16 +180,22 @@ describe("owner-only preview", () => {
   });
 });
 
-describe("preview switch (VITE_VNEXT_PREVIEW, off by default)", () => {
-  test.each([undefined, "", "off", "true", "1", "ON", "yes"])(
-    "anything but the exact value on leaves it off, the owner included (%j)",
+describe("VNext switch (VITE_VNEXT_PREVIEW, on unless off since the RT-1750 cutover)", () => {
+  test("the exact value off (the rollback build) leaves it off, the owner included", async () => {
+    vi.stubEnv("VITE_VNEXT_PREVIEW", "off");
+    mount(ownerCtx());
+    expect(await screen.findByRole("heading", { name: "Legacy console" })).toBeDefined();
+    expect(screen.getByTestId("where").textContent).toBe("/");
+    expect(document.querySelector('[data-ui="vnext"]')).toBeNull();
+  });
+
+  test.each([undefined, "", "on", "true", "OFF"])(
+    "anything but the exact value off leaves it on (%j)",
     async (v) => {
       if (v === undefined) vi.stubEnv("VITE_VNEXT_PREVIEW", undefined as unknown as string);
       else vi.stubEnv("VITE_VNEXT_PREVIEW", v);
       mount(ownerCtx());
-      expect(await screen.findByRole("heading", { name: "Legacy console" })).toBeDefined();
-      expect(screen.getByTestId("where").textContent).toBe("/");
-      expect(document.querySelector('[data-ui="vnext"]')).toBeNull();
+      expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
     },
   );
 

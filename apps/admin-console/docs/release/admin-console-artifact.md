@@ -114,9 +114,13 @@ Record the deployed pair for every deployment: Admin Console `sha` and
 digests actually running. The planned rollback (RT-336, not implemented yet) is
 re-pointing the host to the previously recorded artifact directory.
 
-## VNext preview build (lab only, RT-1727)
+## VNext in every release (RT-1750 cutover, 2026-12-11)
 
-Every release is built with the VNext preview off, unless its tag says otherwise. Owner decision 2026-12-09: one isolated preview build may be deployed to the lab. It is never deployed to a pilot or production host; any future pilot or production deployer must refuse a `version.json` with `"vnextPreview": true`.
+Since the RT-1750 cutover (owner go 2026-12-11; no users before the January 2027 launch), **every release bundle carries VNext**: `/next` admits owner, tenant_admin and store_manager, and `/` and `/alerts` land them there (`src/shell/landing.ts`). A cashier and a platform admin who is not a member keep the classic console; `/classic` stays the way back. `release-artifact.ts` refuses a release bundle without the `NextArea` chunk. `VITE_VNEXT_PREVIEW=off` builds without VNext for local checks only; the release workflow never sets it and `release-artifact.ts` refuses it. **Release rollback** is redeploying the previous artifact with `deploy-console-lab.yml` (the lab deployer takes any recorded release) or reverting the cutover commit. The preview marker below still works and only adds `"vnextPreview": true` and the release title suffix.
+
+## VNext preview build (lab only, RT-1727, before the cutover)
+
+Before the cutover every release was built with the VNext preview off, unless its tag said otherwise. Owner decision 2026-12-09: one isolated preview build may be deployed to the lab. It is never deployed to a pilot or production host; any future pilot or production deployer must refuse a `version.json` with `"vnextPreview": true`.
 
 - **Turning it on.** A release is a preview build only when its **annotated** tag message holds the exact line `vnext-preview: on`:
   `git tag -a admin-console/vX.Y.Z -m "VNext preview for the lab (RT-1727)" -m "vnext-preview: on"`.
@@ -126,5 +130,5 @@ Every release is built with the VNext preview off, unless its tag says otherwise
   - Every classic screen and its CSS order is unchanged. RT-1727 G4 measured this.
   - `version.json` gains `"vnextPreview": true`.
   - The GitHub release title ends in "(VNext preview, lab only)".
-- **Guard.** `release-artifact.ts` refuses a build whose `VITE_VNEXT_PREVIEW` does not match the workflow's decision, including a committed `.env*` file that turns it on.
+- **Guard.** `release-artifact.ts` refuses a build whose `VITE_VNEXT_PREVIEW` does not match the workflow's decision, including a committed `.env*` file that sets it.
 - **Leaving the preview.** Deploy the next normal release, or the previous one, with `deploy-console-lab.yml`.

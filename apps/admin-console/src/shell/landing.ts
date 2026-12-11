@@ -4,11 +4,14 @@
  *
  * Two questions, kept apart on purpose (owner invariant 2026-12-06):
  *
- *  1. ADMISSION, who may open `/next` at all. This is the owner-only preview of RT-1717
- *     (`PREVIEW_ROLES`), and only in a build made with `VITE_VNEXT_PREVIEW=on`.
- *  2. LANDING, who is sent to `/next` from `/` and `/alerts`. This is `LANDING_ROLES`, and it is EMPTY:
- *     the automatic cutover is OFF for everyone until the owner approves it. Being admitted to the
- *     preview never moves anyone's landing. Widening is a one-line owner step, never automatic.
+ *  1. ADMISSION, who may open `/next` at all (`PREVIEW_ROLES`). Off only in a build made with
+ *     `VITE_VNEXT_PREVIEW=off`, the rollback build.
+ *  2. LANDING, who is sent to `/next` from `/` and `/alerts` (`LANDING_ROLES`).
+ *
+ * RT-1750 cutover (owner go 2026-12-11, no users before the January 2027 launch, so the staged
+ * widening and the soak were waived): both lists hold every role that opens Today, VNext is in every
+ * build, and `/` lands on `/next`. A role Today does not serve (a cashier, a platform admin who is
+ * not a member) keeps the classic console. `/classic` stays the way back.
  *
  * The loop guard (I1) is built into the shape: a person is sent to `/next` only if `vnextAdmits` holds
  * for them, and `NextArea` renders `/next` only if the same `vnextAdmits` holds. A person `/next`
@@ -27,18 +30,21 @@ interface LandingContext {
   active_role_code?: string | null;
 }
 
-/**
- * Who may open the VNext preview (owner decision 2026-12-05): actual tenant owners, by membership
- * role. Platform-admin status alone grants nothing (D2).
- */
-export const PREVIEW_ROLES: ReadonlySet<string> = new Set(["owner"]);
+/** The membership roles that open the console (and Today); the cutover admits and lands each. */
+const CONSOLE_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
 
 /**
- * Who `/` and `/alerts` redirect to `/next` (RT-1725 C3). EMPTY by default: automatic landing is not
- * activated for any role. A role listed here lands in VNext only if it is also admitted
- * (`PREVIEW_ROLES`) and opens Today, so listing never admits anyone.
+ * Who may open VNext, by membership role (RT-1750 cutover, 2026-12-11). Platform-admin status alone
+ * grants nothing (D2): VNext adds no permission logic, each workspace shows what the role can open.
  */
-export const LANDING_ROLES: ReadonlySet<string> = new Set();
+export const PREVIEW_ROLES: ReadonlySet<string> = new Set(CONSOLE_ROLES);
+
+/**
+ * Who `/` and `/alerts` redirect to `/next` (RT-1725 C3, activated by the RT-1750 cutover). A role
+ * listed here lands in VNext only if it is also admitted (`PREVIEW_ROLES`) and opens Today, so
+ * listing never admits anyone.
+ */
+export const LANDING_ROLES: ReadonlySet<string> = new Set(CONSOLE_ROLES);
 
 /** Router state a redirect away from `/next` carries (I2). */
 export const NEXT_DENIED_STATE = { from: "next-denied" } as const;
@@ -48,11 +54,11 @@ export function isNextDenied(state: unknown): boolean {
 }
 
 /**
- * The VNext preview switch (RT-1717): off unless the build says exactly `on`. Used by the landing
- * resolver and by `NextArea`; the route tree reads the constant inline so the bundler can drop the
- * VNext branch (see nextRoutes.tsx).
+ * The VNext switch (RT-1717): on unless the build says exactly `off` (RT-1750 cutover; `off` is the
+ * rollback build). Used by the landing resolver and by `NextArea`; the route tree reads the constant
+ * inline so the bundler can drop the VNext branch (see nextRoutes.tsx).
  */
-export const nextPreviewEnabled = (): boolean => import.meta.env.VITE_VNEXT_PREVIEW === "on";
+export const nextPreviewEnabled = (): boolean => import.meta.env.VITE_VNEXT_PREVIEW !== "off";
 
 /**
  * The membership role the server reports for the open organization. A platform admin who is not a
@@ -62,7 +68,7 @@ export function audienceOf(context: LandingContext | null | undefined): string |
   return context?.active_role_code ?? null;
 }
 
-/** Whether `/next` admits this person (preview build on, and a previewing role). */
+/** Whether `/next` admits this person (VNext built in, and an admitted role). */
 export function vnextAdmits(
   context: LandingContext | null | undefined,
   previewBuild: boolean = nextPreviewEnabled(),

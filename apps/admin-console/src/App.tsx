@@ -106,7 +106,7 @@ const router = createBrowserRouter(
       <Route path="/accept-invitation" element={<AcceptInvitation />} />
       {/* RT-780: the platform console has its own tenant-less gate. */}
       {platformRoutes}
-      {/* RT-1717: the VNext shell preview (owner-only), a sibling of the legacy "/" tree. */}
+      {/* RT-1717: the VNext shell (RT-1750: every console role), a sibling of the legacy "/" tree. */}
       {nextRoutes()}
       <Route path="/" element={<ProtectedArea />}>
         {/* RT-958: a page error renders inside the shell (navigation and scope stay). */}

@@ -5,10 +5,10 @@ import { type Page, expect, test } from "./fixtures";
 
 /**
  * RT-1726: landing, redirects, /classic, the scope label and the audit entry, in the real shell, in
- * both locales (Backend-Core mocked, C-5). The shipped build lists no role for automatic landing
- * (owner decision 2026-12-06: preview admission and landing activation are separate), so every role
- * opens `/` and `/alerts` on the legacy console exactly as before; the redirect itself is proven by
- * tests/unit/landing-gate.test.tsx, which injects the list a built bundle cannot change.
+ * both locales (Backend-Core mocked, C-5). This runs on the main e2e build, a test-only copy with the
+ * automatic landing OFF (vite.landing-test.config.ts), so `/` and `/alerts` stay on the legacy
+ * console here; the shipped landing (on for every console role since the RT-1750 cutover) is proven
+ * by tests/e2e/vnext-landing-active.spec.ts and tests/unit/landing-gate.test.tsx.
  */
 const user = (over: object = {}) => ({
   id: "u1",
@@ -55,7 +55,7 @@ async function mockApp(page: Page, base: ReturnType<typeof ctx>): Promise<void> 
 
 const atRoot = /localhost:4173\/$/;
 
-test.describe("landing: nobody is redirected into VNext by default", () => {
+test.describe("landing off (test-only build): nobody is redirected into VNext", () => {
   const roles: Array<[string, ReturnType<typeof ctx>]> = [
     ["owner", ctx("owner")],
     ["tenant_admin", ctx("tenant_admin")],
@@ -81,13 +81,16 @@ test.describe("landing: nobody is redirected into VNext by default", () => {
     });
   }
 
-  test("the owner is admitted to /next; every other role is sent to / once, and stays", async ({
+  test("console roles are admitted to /next (RT-1750); a cashier is sent to / once, and stays", async ({
     page,
   }) => {
-    await mockApp(page, ctx("owner"));
-    await page.goto("/next");
-    await expect(page.locator("[data-ui=vnext]")).toBeVisible();
-    for (const role of ["tenant_admin", "store_manager", "cashier"]) {
+    for (const role of ["owner", "tenant_admin", "store_manager"]) {
+      await page.unroute("**/api/v1/context/me");
+      await mockApp(page, ctx(role));
+      await page.goto("/next");
+      await expect(page.locator("[data-ui=vnext]")).toBeVisible();
+    }
+    for (const role of ["cashier"]) {
       await page.unroute("**/api/v1/context/me");
       await mockApp(page, ctx(role));
       await page.goto("/next");

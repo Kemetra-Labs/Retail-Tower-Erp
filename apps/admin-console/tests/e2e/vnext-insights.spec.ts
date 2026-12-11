@@ -333,12 +333,12 @@ test("review screenshots: the 429 and 500 states (AC2)", async ({ page, appLocal
 });
 
 test.describe("VNext Insights: preview gate", () => {
-  test("a store manager never reaches the preview workspace (owner-only)", async ({
+  test("a cashier, a role VNext does not admit, never reaches the workspace (RT-1750)", async ({
     page,
     appLocale,
   }) => {
     const c = insightsCopyFor(appLocale);
-    await mockInsights(page, "store_manager");
+    await mockInsights(page, "cashier");
     await page.goto("/next/insights");
     await page.waitForLoadState("networkidle");
     await expect(page.getByRole("heading", { level: 1, name: c.title })).toHaveCount(0);

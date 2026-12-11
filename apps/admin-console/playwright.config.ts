@@ -6,11 +6,8 @@ import type { LocaleFixtures } from "./tests/e2e/fixtures";
 // RT-399: every journey runs once per locale. The browser's own locale is set
 // against the app locale (en-US for Arabic, ar-EG for English) to prove the
 // device never picks the language (UX-12 "product locale beats device accident").
-// RT-1717: the VNext preview is off in every committed build (owner decision 2026-12-05) and exists
-// only in a build made with VITE_VNEXT_PREVIEW=on. The suite builds its own copy with it on, so the
-// VNext journeys run against the same SPA as every other journey (the legacy ones are unchanged by
-// it; the switched-off state is covered by tests/unit/vnext-next-area.test.tsx). It goes to its own
-// folder, so a local run never leaves a preview-enabled build in the normal dist/.
+// RT-1750 cutover: VNext is in every build unless VITE_VNEXT_PREVIEW=off (the rollback build, covered
+// by tests/unit/vnext-next-area.test.tsx). The suite pins it on so a stray env value cannot drop it.
 process.env.VITE_VNEXT_PREVIEW = "on";
 
 export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
@@ -38,20 +35,21 @@ export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
     },
   ],
   // Boot the production preview so E2E proves the built SPA serves (A-12 smoke).
-  // RT-1726: a second, test-only build on :4174 lists `owner` in LANDING_ROLES (see
-  // vite.landing-test.config.ts) so the automatic landing is exercised in the real shell
-  // (tests/e2e/vnext-landing-active.spec.ts) while the shipped list stays empty.
+  // RT-1750: the main build on :4173 is a test-only copy with the automatic landing OFF (see
+  // vite.landing-test.config.ts), so the journeys of classic screens not yet retired still open `/`
+  // on the classic console. The shipped build, landing on for every console role, runs on :4174 for
+  // tests/e2e/vnext-landing-active.spec.ts.
   webServer: [
     {
       command:
-        "pnpm exec vite build --outDir dist-e2e --emptyOutDir && pnpm preview --outDir dist-e2e --port 4173",
+        "pnpm exec vite build --config vite.landing-test.config.ts --outDir dist-e2e --emptyOutDir && pnpm preview --outDir dist-e2e --port 4173",
       url: "http://localhost:4173",
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
       command:
-        "pnpm exec vite build --config vite.landing-test.config.ts --outDir dist-landing-e2e --emptyOutDir && pnpm preview --outDir dist-landing-e2e --port 4174",
+        "pnpm exec vite build --outDir dist-landing-e2e --emptyOutDir && pnpm preview --outDir dist-landing-e2e --port 4174",
       url: "http://localhost:4174",
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

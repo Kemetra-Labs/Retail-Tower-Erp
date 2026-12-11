@@ -6,8 +6,9 @@
  * RT-1718: the preview switch is a compile-time constant here. Vite replaces
  * `import.meta.env.VITE_VNEXT_PREVIEW` while building, so in a preview-off build the branch that
  * names `@/shell/NextArea` and `@/next` (and with them `vnext.css` and the VNext font files) is
- * dead code and is dropped: the default build carries no VNext bytes. Switched off, `/next` and
- * everything under it go to `/`, as they did before. Keep the comparison inline: hiding it behind
+ * dead code and is dropped. Since the RT-1750 cutover VNext is on unless the build sets
+ * `VITE_VNEXT_PREVIEW=off` (the rollback build); switched off, `/next` and everything under it go
+ * to `/`. Keep the comparison inline: hiding it behind
  * a helper (`nextPreviewEnabled()`) would stop the bundler from seeing the constant.
  */
 import { ShellRouteErrorFallback } from "@/observability/ShellRouteErrorFallback";
@@ -37,6 +38,6 @@ function previewRoutes() {
 
 /** Called where the route tree is built, so the switch is read when the tree is, not at import. */
 export function nextRoutes() {
-  if (import.meta.env.VITE_VNEXT_PREVIEW === "on") return previewRoutes();
+  if (import.meta.env.VITE_VNEXT_PREVIEW !== "off") return previewRoutes();
   return <Route path="/next/*" element={<Navigate to="/" replace />} />;
 }

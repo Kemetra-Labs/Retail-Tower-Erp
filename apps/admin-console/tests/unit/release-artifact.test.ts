@@ -195,19 +195,20 @@ describe("previewProblems (RT-1727)", () => {
   });
 });
 
-describe("bundlePreviewProblems (RT-1727)", () => {
-  const normal = ["index.html", "assets/index-AbC123.js"];
-  const preview = [...normal, "assets/NextArea-Xy9_8z.js"];
+describe("bundlePreviewProblems (RT-1727, RT-1750 cutover)", () => {
+  const withoutVNext = ["index.html", "assets/index-AbC123.js"];
+  const withVNext = [...withoutVNext, "assets/NextArea-Xy9_8z.js"];
 
-  it("accepts a normal bundle without the NextArea chunk and a preview bundle with it", () => {
-    expect(bundlePreviewProblems(normal, undefined)).toEqual([]);
-    expect(bundlePreviewProblems(normal, "off")).toEqual([]);
-    expect(bundlePreviewProblems(preview, "on")).toEqual([]);
+  it("accepts every release bundle that carries the NextArea chunk, preview marker or not", () => {
+    expect(bundlePreviewProblems(withVNext, undefined)).toEqual([]);
+    expect(bundlePreviewProblems(withVNext, "off")).toEqual([]);
+    expect(bundlePreviewProblems(withVNext, "on")).toEqual([]);
   });
 
-  it("refuses a bundle that does not match the decision", () => {
-    expect(bundlePreviewProblems(preview, "off")).toHaveLength(1);
-    expect(bundlePreviewProblems(normal, "on")).toHaveLength(1);
+  it("refuses a release bundle without VNext", () => {
+    expect(bundlePreviewProblems(withoutVNext, undefined)).toHaveLength(1);
+    expect(bundlePreviewProblems(withoutVNext, "off")).toHaveLength(1);
+    expect(bundlePreviewProblems(withoutVNext, "on")).toHaveLength(1);
   });
 
   it("relies on the gate that stubs shell/NextArea out of a preview-off build", () => {

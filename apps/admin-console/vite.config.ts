@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { type Plugin, defineConfig } from "vite";
 
 /**
- * RT-1718: a preview-off build ships no VNext bytes. The compile-time switch in
+ * RT-1718: a preview-off build (`VITE_VNEXT_PREVIEW=off`, the RT-1750 rollback build) ships no VNext bytes. The compile-time switch in
  * `src/shell/nextRoutes.tsx` already makes the VNext routes dead code, but Rollup still resolves
  * (and loads the CSS and font files of) every `import()` it finds, even in a dead branch, so the
  * VNext fonts would still land in `dist/`. This swaps the two VNext entry points, as imported by
@@ -21,7 +21,7 @@ function vnextPreviewGate(): Plugin {
     apply: "build",
     enforce: "pre",
     configResolved(config) {
-      off = config.env.VITE_VNEXT_PREVIEW !== "on";
+      off = config.env.VITE_VNEXT_PREVIEW === "off";
     },
     resolveId(source, importer) {
       if (!off) return null;
