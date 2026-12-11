@@ -111,7 +111,7 @@ export function StatusCell({
       <ul className="d-ins-parts">
         {partsOf(metric, kpis).map(([label, count]) => (
           <li key={label}>
-            {t(label)}: <span className="d-tnum">{fmtInt(count)}</span>
+            {t(label)}: <span className="d-num">{fmtInt(count)}</span>
           </li>
         ))}
       </ul>

@@ -115,7 +115,7 @@ function Context({
       : null,
     t.rich("metrics.context.asOf", {
       asOf: (
-        <bdi className="d-num">
+        <bdi className="d-tnum">
           {asOfLabel(report.asOf, locale, model.zones.length === 1 ? model.zones[0] : undefined)}
         </bdi>
       ),

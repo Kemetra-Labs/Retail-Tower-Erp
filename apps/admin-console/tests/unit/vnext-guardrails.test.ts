@@ -46,19 +46,24 @@ describe("VNext type", () => {
 });
 
 describe("VNext bidi (RT-1801)", () => {
+  const cell = /<t[dh]\b[^>]*className=(?:"[^"]*|\{[^>]*?)\bd-num\b/;
+  const worded =
+    /className=(?:"[^"]*|\{[^>]*?)\bd-num\b[^>]*>\s*\{\s*(dateTimeLabel|dateTimeYearLabel|shortDate|asOfLabel|weekdayName|c\.(?!currency)\w+\(|t\()/;
+
   test("no table cell carries .d-num (inline-block takes the cell out of the table grid)", () => {
-    const offenders = code.filter((s) => /<t[dh]\b[^>]*className="[^"]*\bd-num\b/.test(s.code));
-    expect(offenders.map((s) => s.file)).toEqual([]);
-    // self-check
-    expect(/<t[dh]\b[^>]*className="[^"]*\bd-num\b/.test('<td className="r d-num">')).toBe(true);
+    expect(code.filter((s) => cell.test(s.code)).map((s) => s.file)).toEqual([]);
+    // self-checks
+    expect(cell.test('<td className="r d-num">')).toBe(true);
+    expect(cell.test("<td className={`r ${x} d-num`}>")).toBe(true);
   });
 
   test("a worded date or a counted phrase is never forced LTR by .d-num", () => {
-    const worded =
-      /className="[^"]*\bd-num\b[^"]*">\{(dateTimeLabel|dateTimeYearLabel|shortDate|c\.\w+\(|t\()/;
-    const offenders = code.filter((s) => worded.test(s.code));
-    expect(offenders.map((s) => s.file)).toEqual([]);
+    expect(code.filter((s) => worded.test(s.code)).map((s) => s.file)).toEqual([]);
+    // self-checks: one line, multi-line content, an expression class
     expect(worded.test('<span className="d-num">{dateTimeLabel(at, locale)}</span>')).toBe(true);
+    expect(worded.test('<bdi className="d-num">\n  {asOfLabel(at, locale)}\n</bdi>')).toBe(true);
+    expect(worded.test("<span className={`d-num`}>{c.loaded(n)}</span>")).toBe(true);
+    expect(worded.test('<span className="d-num">{c.currency(code)}</span>')).toBe(false);
     expect(css).toMatch(/\.d-tnum\s*\{[^}]*unicode-bidi:\s*isolate/);
     expect(/\.d-tnum\s*\{[^}]*direction/.test(css)).toBe(false);
   });
