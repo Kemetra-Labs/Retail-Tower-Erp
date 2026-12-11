@@ -4,9 +4,10 @@ import { FormField } from "@/components/FormField";
 import { FormPanel, FormSection } from "@/components/FormPage";
 import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, useT } from "@/i18n";
-import { type InvitationCreateBody, createInvitation, refreshSession } from "@/lib/client";
+import { type InvitationCreateBody, refreshSession } from "@/lib/client";
 import { textField } from "@/lib/form-field";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
+import { type InviteBanner, submitInvite } from "@/lib/inviteSubmit";
 import { useSignOut } from "@/shell/useSignOut";
 /**
  * SF5-2 — Invite member drawer (T020/T021). Uncontrolled native form (email /
@@ -30,8 +31,6 @@ import { useSignOut } from "@/shell/useSignOut";
  */
 import { useState } from "react";
 import { StoreAccessField } from "./StoreAccessField";
-import { classifyInviteOutcome } from "./inviteIdempotency";
-import { runInviteWithAuth } from "./useInviteAuth";
 
 export interface InviteMemberProps {
   activeTenant: { id: string; name: string };
@@ -40,9 +39,7 @@ export interface InviteMemberProps {
 }
 
 /** Banner copy is kept as a message key and translated at render (RT-399). */
-type BannerState = { variant: "danger" | "warning"; messageKey: MessageKey; requestId?: string };
-
-const MAX_TOO_EARLY_RETRIES = 3;
+type BannerState = InviteBanner;
 
 export function InviteMember({
   activeTenant,
@@ -57,92 +54,19 @@ export function InviteMember({
   const [tooEarly, setTooEarly] = useState<number | null>(null);
   const [specific, setSpecific] = useState(false);
 
-  async function submitWithKey(
-    body: InvitationCreateBody,
-    key: string,
-    tooEarlyRetries: number,
-  ): Promise<void> {
-    const outcome = await runInviteWithAuth(
-      () => createInvitation(body, key),
-      async () => {
+  /** RT-1797 (N4): the retry steps live in `lib/inviteSubmit`; this renders what it returns. */
+  async function submitWithKey(body: InvitationCreateBody, key: string): Promise<void> {
+    const outcome = await submitInvite(body, key, {
+      signOut,
+      refresh: async () => {
         const r = await refreshSession();
         return { ok: r.status >= 200 && r.status < 300, status: r.status };
       },
-    );
-
-    if (outcome.kind === "session-expired") {
-      void signOut();
-      return;
-    }
-    if (outcome.kind === "precondition") {
-      // No active tenant: route to the RF-1 scope chooser (clear the store-less
-      // scope so ProtectedArea renders the gate). Never a sign-out.
-      setBanner({ variant: "warning", messageKey: "operators.invite.errors.selectTenant" });
-      return;
-    }
-
-    const result = outcome.result;
-    const classified = classifyInviteOutcome({
-      status: result.status,
-      headers: result.headers,
-      error: result.error as { error?: { code?: string; request_id?: string } } | undefined,
+      onTooEarly: setTooEarly,
     });
-
-    switch (classified.kind) {
-      case "created":
-      case "replayed":
-        onInvited();
-        return;
-      case "validation":
-        setEmailError("operators.invite.errors.validation");
-        return;
-      case "regenerate-key":
-        // Client-internal key fault: regenerate and resubmit once, silently.
-        await submitWithKey(body, newIdempotencyKey(), tooEarlyRetries);
-        return;
-      case "forbidden":
-        setBanner({
-          variant: "danger",
-          messageKey: "operators.invite.errors.forbidden",
-          requestId: classified.requestId,
-        });
-        return;
-      case "pending-exists":
-        setBanner({
-          variant: "warning",
-          messageKey: "operators.invite.errors.pendingExists",
-          requestId: classified.requestId,
-        });
-        return;
-      case "key-conflict":
-        setBanner({
-          variant: "danger",
-          messageKey: "operators.invite.errors.keyConflict",
-          requestId: classified.requestId,
-        });
-        return;
-      case "too-early": {
-        if (tooEarlyRetries >= MAX_TOO_EARLY_RETRIES) {
-          setBanner({
-            variant: "danger",
-            messageKey: "operators.invite.errors.tooLong",
-          });
-          return;
-        }
-        // Retry with the SAME key after Retry-After (bounded; visible countdown).
-        setTooEarly(classified.retryAfterSeconds);
-        await new Promise((r) => setTimeout(r, classified.retryAfterSeconds * 1000));
-        setTooEarly(null);
-        await submitWithKey(body, key, tooEarlyRetries + 1);
-        return;
-      }
-      default:
-        setBanner({
-          variant: "danger",
-          messageKey: "operators.invite.errors.generic",
-          requestId: classified.requestId,
-        });
-    }
+    if (outcome.kind === "invited") onInvited();
+    else if (outcome.kind === "field") setEmailError(outcome.messageKey);
+    else if (outcome.kind === "banner") setBanner(outcome.banner);
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
@@ -162,7 +86,7 @@ export function InviteMember({
     };
     setPending(true);
     try {
-      await submitWithKey(body, newIdempotencyKey(), 0);
+      await submitWithKey(body, newIdempotencyKey());
     } finally {
       setPending(false);
     }

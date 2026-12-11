@@ -297,6 +297,8 @@ export function CreateStoreSheet(
   const [locked, setLocked] = useState(false);
   // The roster's store ids when Save was pressed: a code found later on one of them was not this create.
   const rosterIds = useRef<ReadonlySet<string>>(new Set());
+  /** The code of a create that got no answer and is not yet seen, with the roster read before it. */
+  const unanswered = useRef<{ code: string; ids: ReadonlySet<string> } | null>(null);
   const errors = useStoreFormErrors(() => {});
   const focusInvalid = useFocusFirstInvalid(formId);
   const dirty = values.name !== "" || values.code !== "" || values.zone !== DEFAULT_STORE_TIMEZONE;
@@ -330,8 +332,13 @@ export function CreateStoreSheet(
     }
     setCheck(found);
     // The code was another store's before this create: a conflict, said on the code field.
-    if (found.kind === "taken")
+    if (found.kind === "taken") {
       errors.show({ kind: "conflict", field: "code", messageKey: "stores.errors.codeConflict" });
+      focusInvalid();
+    }
+    // Until the roster shows it, an unanswered create of this code may still land: keep the roster
+    // read before it, so a later conflict on the same code is checked against that, not a newer one.
+    unanswered.current = found.kind === "created" ? null : { code, ids: before };
     if (found.kind !== "created") return false;
     form.settle();
     p.onCreated(found.storeId, values.name.trim());
@@ -345,6 +352,9 @@ export function CreateStoreSheet(
         submit: () => create.mutateAsync({ name, code, timezone: values.zone }),
       });
       if ("render" in outcome) {
+        // A conflict on the code of an earlier unanswered create may be that very store.
+        const own = outcome.render.kind === "conflict" && unanswered.current?.code === code;
+        if (own) return lookFor(code);
         errors.show(outcome.render);
         setLocked(locksForm(outcome.render));
         focusInvalid();
@@ -377,7 +387,9 @@ export function CreateStoreSheet(
       return;
     }
     setCheck(null);
-    rosterIds.current = idsOf(qc.getQueryData<StoreListResult>(rf2QueryKeys.stores(p.tenantId)));
+    const held = unanswered.current?.code === code ? unanswered.current.ids : null;
+    rosterIds.current =
+      held ?? idsOf(qc.getQueryData<StoreListResult>(rf2QueryKeys.stores(p.tenantId)));
     await form.track(
       () => write(name, code),
       () => errors.setBanner({ kind: "generic", messageKey: "errors.generic" }),
@@ -569,7 +581,8 @@ export function EditStoreSheet(p: Readonly<EditProps>): React.JSX.Element {
   const [name, setName] = useState(() => w.form.restored ?? initial);
   const [submitted, setSubmitted] = useState(false);
   const [notice, setNotice] = useState<WriteNotice>();
-  const dirty = name !== initial;
+  // Outer spaces are not sent, so they are not a change.
+  const dirty = name.trim() !== initial.trim();
   w.form.sync(name, dirty);
   const nameError = submitted && name.trim() === "" ? c.nameRequired : undefined;
 

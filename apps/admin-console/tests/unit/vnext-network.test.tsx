@@ -382,7 +382,7 @@ describe("Team view", () => {
       .map((li) => li.textContent);
     expect(items[0]).toBe("Downtown");
     expect(items[1]).toMatch(/^Store /);
-    expect(within(insp).getByRole("link", { name: "Manage in the current console" })).toBeTruthy();
+    expect(within(insp).getByRole("button", { name: "Edit role and stores" })).toBeTruthy();
   });
 
   test("a store manager gets no Team tab and no member read", async () => {

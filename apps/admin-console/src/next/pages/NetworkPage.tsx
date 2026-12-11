@@ -60,11 +60,13 @@ function useDropSelectionOnScopeChange(
     last.current = tenantId;
     if (had === null) return;
     if (item) navigate(view === "device" ? DEVICES_PATH : STORES_PATH, { replace: true });
-    else if (params.has("sel") || params.has("store")) {
-      // A store of the old organization would read as "not available" in the new one.
+    else if (params.has("sel") || params.has("store") || params.has("panel")) {
+      // A store of the old organization would read as "not available" in the new one, and a sheet
+      // opened there (an invitation, RT-1797) must not carry over into the new organization.
       const next = new URLSearchParams(params);
       next.delete("sel");
       next.delete("store");
+      next.delete("panel");
       setParams(next, { replace: true });
     }
   }, [tenantId, view, item, params, navigate, setParams]);
@@ -147,7 +149,7 @@ function ListBody({
   const key = scope.tenantId ?? "";
   if (view === "team") {
     if (!team) return <Message title={c.noAccessTitle} body={c.teamNoAccessBody} />;
-    return <Team key={key} c={c} scope={scope} manage={allowed.has("/operators")} />;
+    return <Team key={key} c={c} scope={scope} note={note} />;
   }
   if (view === "devices" || view === "device" || view === "pairing") {
     if (!devices) return <Message title={c.noAccessTitle} body={c.devicesNoAccessBody} />;

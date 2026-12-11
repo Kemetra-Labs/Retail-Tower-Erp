@@ -1,8 +1,11 @@
 import { roleKey, useT } from "@/i18n";
 import { groupMembers, memberCounts, memberOpenName } from "@/lib/memberGroups";
-import { type MemberRow, useMembers } from "@/lib/useMembers";
+import { type MemberRow, useMemberInvalidate, useMembers } from "@/lib/useMembers";
 import { type Store, useStoreList } from "@/lib/useStoreList";
 import { Link, useSearchParams } from "react-router";
+import { useShell } from "../frame/context";
+import { usePanelDraft } from "../panel/draft";
+import { usePanel } from "../panel/usePanel";
 import { InspectorFrame } from "../products/InspectorFrame";
 import { Message } from "../products/parts";
 import { Mono } from "../sales/writeParts";
@@ -10,8 +13,19 @@ import { ScrollRegion } from "../table";
 import { useTodayCopy } from "../today/copy";
 import { shortRef } from "../today/format";
 import { Panel, ReadError } from "../today/parts";
-import { Num, Pill } from "../ui";
+import { Button, Num, Pill } from "../ui";
+import { EditMemberSheet, InviteSheet, RevokeControl } from "./MemberSheets";
 import type { NetworkCopy } from "./copy";
+import { canSeeTeam } from "./logic";
+import {
+  type Actor,
+  MEMBER_EDIT,
+  MEMBER_INVITE,
+  TEAM_OPENERS,
+  canEditMember,
+  canRevokeMember,
+  isTeamPanel,
+} from "./memberWriteLogic";
 import { Loading, type NetworkScope } from "./parts";
 import "../products/products.css";
 import "./network.css";
@@ -21,8 +35,8 @@ import "./network.css";
  * /tenants/:id/members`, unpaged, owner and organization admin only, D10), grouped by role in the
  * classic order (`groupMembers`: widest authority first, an unknown role code last as "Unknown
  * role", never the raw code), revoked memberships after the active ones. A row opens the inspector
- * at `?sel=<membershipId>` (no request). Read only: invite, edit and revoke come with N4 and stay in
- * the current console until then.
+ * at `?sel=<membershipId>` (no request). RT-1797 (N4): invite (`?panel=member-invite`), edit role and
+ * store access (`?panel=member-edit&sel=`) and revoke (a confirm in the inspector), in `MemberSheets`.
  */
 
 function StoreAccess({ row }: Readonly<{ row: MemberRow }>) {
@@ -138,17 +152,49 @@ function StoreNames({
   );
 }
 
+/** What the inspector offers the person: edit (or why not) and revoke. */
+interface MemberActions {
+  tenantId: string;
+  actor: Actor;
+  onEdit: () => void;
+  onRevoked: (text: string) => void;
+}
+
+function ActionsFooter({
+  c,
+  row,
+  w,
+}: Readonly<{ c: NetworkCopy; row: MemberRow; w: MemberActions }>) {
+  if (row.revoked) return null;
+  const self = w.actor.userId !== undefined && w.actor.userId === row.userId;
+  const edit = canEditMember(w.actor, row);
+  return (
+    <div className="d-net-member-acts">
+      {edit ? (
+        <Button id="d-net-medit" onClick={w.onEdit}>
+          {c.editAccess}
+        </Button>
+      ) : (
+        <p className="d-muted">{self ? c.noSelfEdit : c.ownerOnly}</p>
+      )}
+      {canRevokeMember(w.actor, row) ? (
+        <RevokeControl c={c} tenantId={w.tenantId} row={row} self={self} onDone={w.onRevoked} />
+      ) : null}
+    </div>
+  );
+}
+
 function MemberInspector({
   c,
   row,
   stores,
-  manage,
+  actions,
   onClose,
 }: Readonly<{
   c: NetworkCopy;
   row: MemberRow;
   stores: readonly Store[] | null;
-  manage: boolean;
+  actions: MemberActions | null;
   onClose: () => void;
 }>) {
   const t = useT();
@@ -163,13 +209,7 @@ function MemberInspector({
       }
       closeLabel={c.close}
       onClose={onClose}
-      footer={
-        manage ? (
-          <Link className="d-btn" to="/operators">
-            {c.manageInClassic}
-          </Link>
-        ) : undefined
-      }
+      footer={actions ? <ActionsFooter c={c} row={row} w={actions} /> : undefined}
     >
       <dl className="d-kv">
         <dt>{t("operators.list.col.state")}</dt>
@@ -210,17 +250,174 @@ function Band({ c, rows }: Readonly<{ c: NetworkCopy; rows: readonly MemberRow[]
   );
 }
 
+/** The invite button: in the band, or under the empty state. */
+function InviteButton({ c, onOpen }: Readonly<{ c: NetworkCopy; onOpen: () => void }>) {
+  return (
+    <Button id="d-net-invite" variant="primary" onClick={onOpen}>
+      {c.invite}
+    </Button>
+  );
+}
+
+/** The sheet the URL asks for, when the person may have it and (for edit) the member is editable. */
+function TeamSheet({
+  c,
+  panel,
+  draft,
+  actor,
+  tenantId,
+  selected,
+  note,
+}: Readonly<{
+  c: NetworkCopy;
+  panel: ReturnType<typeof usePanel>;
+  draft: ReturnType<typeof usePanelDraft>;
+  actor: Actor;
+  tenantId: string;
+  selected: MemberRow | undefined;
+  note: (text: string) => void;
+}>) {
+  const { adapter } = useShell();
+  // Classic `onInvited`: the list is read again (an invitation is not a member yet, but a re-read
+  // shows any membership it replaced).
+  const refetch = useMemberInvalidate(tenantId);
+  if (!panel.panel || !isTeamPanel(panel.panel)) return null;
+  if (panel.panel === MEMBER_INVITE) {
+    return (
+      <InviteSheet
+        c={c}
+        tenantName={adapter.tenantName}
+        actor={actor}
+        draft={draft}
+        onClose={panel.close}
+        onInvited={(email) => {
+          note(c.memberInvited(email));
+          void refetch();
+          panel.close();
+        }}
+      />
+    );
+  }
+  if (panel.panel === MEMBER_EDIT && selected && canEditMember(actor, selected)) {
+    return (
+      <EditMemberSheet
+        key={selected.membershipId}
+        c={c}
+        tenantId={tenantId}
+        actor={actor}
+        row={selected}
+        draft={draft}
+        onClose={panel.close}
+        onSaved={() => {
+          note(c.memberUpdated);
+          panel.close();
+        }}
+      />
+    );
+  }
+  return null;
+}
+
+/** The Team view once the member list is read: the band, the table, the inspector and a sheet. */
+function TeamRows({
+  c,
+  rows,
+  sel,
+  stores,
+  tenantId,
+  actor,
+  panel,
+  draft,
+  note,
+  close,
+}: Readonly<{
+  c: NetworkCopy;
+  rows: readonly MemberRow[];
+  sel: string | null;
+  stores: readonly Store[] | null;
+  /** Set only for a person who may write. */
+  tenantId: string | null;
+  actor: Actor;
+  panel: ReturnType<typeof usePanel>;
+  draft: ReturnType<typeof usePanelDraft>;
+  note: (text: string) => void;
+  close: () => void;
+}>) {
+  const selected = sel ? rows.find((r) => r.membershipId === sel) : undefined;
+  const open = () => panel.open(MEMBER_INVITE);
+  const sheet = tenantId ? (
+    <TeamSheet
+      c={c}
+      panel={panel}
+      draft={draft}
+      actor={actor}
+      tenantId={tenantId}
+      selected={selected}
+      note={note}
+    />
+  ) : null;
+  if (rows.length === 0) {
+    return (
+      <>
+        <Message title={c.teamEmptyTitle} body={c.teamEmptyBody}>
+          {tenantId ? <InviteButton c={c} onOpen={open} /> : null}
+        </Message>
+        {sheet}
+      </>
+    );
+  }
+  const actions: MemberActions | null = tenantId
+    ? {
+        tenantId,
+        actor,
+        onEdit: () => panel.open(MEMBER_EDIT),
+        onRevoked: (text) => {
+          note(text);
+          close();
+        },
+      }
+    : null;
+  return (
+    <div className="d-stack">
+      <div className="d-net-teamhead">
+        <Band c={c} rows={rows} />
+        {tenantId ? <InviteButton c={c} onOpen={open} /> : null}
+      </div>
+      {sel && !selected ? (
+        <Message title={c.notAvailableTitle} body={c.memberNotAvailable} />
+      ) : null}
+      <div className={selected ? "d-split d-prod-split" : undefined}>
+        <Panel id="d-net-team-h" title={c.teamTitle}>
+          <Table c={c} rows={rows} sel={selected ? sel : null} />
+        </Panel>
+        {selected ? (
+          <MemberInspector c={c} row={selected} stores={stores} actions={actions} onClose={close} />
+        ) : null}
+      </div>
+      {sheet}
+    </div>
+  );
+}
+
 export function Team({
   c,
   scope,
-  manage,
-}: Readonly<{ c: NetworkCopy; scope: NetworkScope; manage: boolean }>) {
+  note,
+}: Readonly<{ c: NetworkCopy; scope: NetworkScope; note: (text: string) => void }>) {
   const today = useTodayCopy();
+  const { adapter } = useShell();
   const [params, setParams] = useSearchParams();
   const sel = params.get("sel");
   const members = useMembers(scope.tenantId);
   const roster = useStoreList(scope.tenantId);
   const stores = roster.result?.kind === "rows" ? roster.result.rows : null;
+  const writer = canSeeTeam(scope.role) && scope.tenantId !== null;
+  // A linked sheet shows only for the roles that may write (RT-1744: decided before the read).
+  const shows = (v: string) => writer && isTeamPanel(v);
+  const panel = usePanel(TEAM_OPENERS, shows);
+  const draft = usePanelDraft(panel, shows);
+  const actor: Actor = { userId: adapter.userId, role: scope.role, limited: adapter.scope.limited };
+  const close = () => setParams(new URLSearchParams(), { replace: true });
 
   if (members.isLoading) return <Loading label={c.loadingTeam} height={320} />;
   const result = members.result;
@@ -233,23 +430,18 @@ export function Team({
       </section>
     );
   }
-  if (result.rows.length === 0) return <Message title={c.teamEmptyTitle} body={c.teamEmptyBody} />;
-  const selected = sel ? result.rows.find((r) => r.membershipId === sel) : undefined;
-  const close = () => setParams(new URLSearchParams(), { replace: true });
   return (
-    <div className="d-stack">
-      <Band c={c} rows={result.rows} />
-      {sel && !selected ? (
-        <Message title={c.notAvailableTitle} body={c.memberNotAvailable} />
-      ) : null}
-      <div className={selected ? "d-split d-prod-split" : undefined}>
-        <Panel id="d-net-team-h" title={c.teamTitle}>
-          <Table c={c} rows={result.rows} sel={selected ? sel : null} />
-        </Panel>
-        {selected ? (
-          <MemberInspector c={c} row={selected} stores={stores} manage={manage} onClose={close} />
-        ) : null}
-      </div>
-    </div>
+    <TeamRows
+      c={c}
+      rows={result.rows}
+      sel={sel}
+      stores={stores}
+      tenantId={writer ? scope.tenantId : null}
+      actor={actor}
+      panel={panel}
+      draft={draft}
+      note={note}
+      close={close}
+    />
   );
 }
