@@ -259,4 +259,26 @@ test("review screenshots: the N5a pairing sheets", async ({ page, appLocale }) =
       await shot("pairing-cancel");
     }
   }
+  // The empty list keeps the same panel and heading as the table (focus after the last cancel).
+  await page.route(/\/api\/v1\/pairing-codes(\?.*)?$/, (r) =>
+    r.request().method() === "GET"
+      ? r.fulfill(json({ items: [], nextCursor: null }))
+      : r.fallback(),
+  );
+  for (const theme of ["light", "dark"] as const) {
+    await page.goto(BASE);
+    await page.evaluate((t) => window.localStorage.setItem("rt.theme.v1:user:u1", t), theme);
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(BASE);
+      await expect(page.locator("#d-net-codes-h")).toBeVisible();
+      await expect(page.locator("table")).toHaveCount(0);
+      await page.screenshot({
+        path: `${SHOTS}/network-pairing-empty-${w}-${theme}-${appLocale}.png`,
+      });
+    }
+  }
 });

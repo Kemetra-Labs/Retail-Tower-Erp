@@ -145,38 +145,16 @@ function RowActions({ code, cancel }: Readonly<{ code: PairingCodeSummary; cance
 }
 
 /**
- * After a cancel the row it was pressed in may be gone: focus lands on the view's heading. When the
- * refresh after it swaps the table for the empty state, that heading is replaced; focus follows it
- * only if it was lost (on the page body), never taken from where the person moved it, and only on
- * the first change of the list after that cancel (a later, unrelated read never moves focus).
+ * After a cancel the row it was pressed in may be gone: focus lands on the view's heading. The
+ * table and the empty list share that heading element, so a refresh that empties the list keeps it.
  */
-function useFocusHeadingAfter(
-  result: CancelResult | undefined,
-  handedOff: boolean,
-  listKey: string,
-): void {
-  const armed = useRef(false);
-  const seen = useRef(listKey);
+function useFocusHeadingAfter(result: CancelResult | undefined, handedOff: boolean): void {
   useEffect(() => {
-    armed.current = Boolean(result) && !handedOff;
-    if (armed.current) focusCodesHeading();
+    if (!result || handedOff) return;
+    const heading = document.getElementById("d-net-codes-h");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus({ preventScroll: true });
   }, [result, handedOff]);
-  useEffect(() => {
-    if (seen.current === listKey) return;
-    seen.current = listKey;
-    // The first change of the list after the cancel is its refresh, whether it emptied the list or
-    // not; it disarms, so a later, unrelated read never moves focus.
-    const armedNow = armed.current;
-    armed.current = false;
-    const lost = document.activeElement === null || document.activeElement === document.body;
-    if (armedNow && lost) focusCodesHeading();
-  }, [listKey]);
-}
-
-function focusCodesHeading(): void {
-  const heading = document.getElementById("d-net-codes-h");
-  heading?.setAttribute("tabindex", "-1");
-  heading?.focus({ preventScroll: true });
 }
 
 function IssueButton({ onOpen }: Readonly<{ onOpen: () => void }>) {
@@ -221,11 +199,7 @@ export function PairingCodes({ c }: Readonly<{ c: NetworkCopy }>) {
   const cancel = useCancelFlow((code) =>
     issue.open({ storeId: code.storeId, terminalLabel: code.terminalLabel }),
   );
-  useFocusHeadingAfter(
-    cancel.result,
-    cancel.handedOff,
-    list.rows.map((r) => r.pairingCodeId).join(","),
-  );
+  useFocusHeadingAfter(cancel.result, cancel.handedOff);
   const sheet =
     issue.panel.panel === PAIRING_ISSUE || issue.showing ? (
       <IssueSheet
@@ -296,13 +270,19 @@ function CodesBody({
       </>
     );
   }
+  // The empty list keeps the same Panel (and so the same heading element) as the table: a cancel
+  // that empties the list never takes focus off the heading it moved to.
   if (list.rows.length === 0) {
     return (
-      <section className="d-panel d-empty">
-        <h2 id="d-net-codes-h">{t("devices.codes.empty")}</h2>
-        <p>{t("devices.codes.emptyHint")}</p>
+      <>
         {head}
-      </section>
+        <Panel id="d-net-codes-h" title={t("devices.codes.title")}>
+          <div className="d-net-line d-stack">
+            <p className="em">{t("devices.codes.empty")}</p>
+            <p className="d-muted">{t("devices.codes.emptyHint")}</p>
+          </div>
+        </Panel>
+      </>
     );
   }
   return (

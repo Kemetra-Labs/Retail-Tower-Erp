@@ -511,8 +511,11 @@ describe("cancel", () => {
     await waitFor(() => expect(document.activeElement?.id).toBe("d-net-codes-h"));
     // Then the read again comes back empty and replaces that heading.
     await act(async () => reread(ok({ items: [], nextCursor: null })));
-    const empty = await screen.findByRole("heading", { name: "No pairing codes are pending." });
-    await waitFor(() => expect(document.activeElement).toBe(empty));
+    const heading = document.getElementById("d-net-codes-h");
+    await screen.findByText("No pairing codes are pending.");
+    // The same heading element stays (table and empty list share it), and so does focus.
+    expect(document.getElementById("d-net-codes-h")).toBe(heading);
+    expect(document.activeElement).toBe(heading);
     // A later, unrelated read that brings a code back never moves focus again.
     (document.activeElement as HTMLElement).blur();
     act(() => {
@@ -558,7 +561,7 @@ describe("cancel", () => {
     });
     await waitFor(() => expect(listCodes.mock.calls.length).toBe(3));
     await act(async () => reread(ok({ items: [], nextCursor: null })));
-    await screen.findByRole("heading", { name: "No pairing codes are pending." });
+    await screen.findByText("No pairing codes are pending.");
     // Let every effect of that read run before asserting focus stayed put.
     await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(document.activeElement).toBe(document.body);
