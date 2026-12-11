@@ -32,7 +32,7 @@ const rf6Files = files.filter(
   (f) =>
     /[\\/]audit[\\/]/.test(f) ||
     f.endsWith("rf6Routes.tsx") ||
-    rf6LibFiles.some((name) => /[\\/]lib[\\/]/.test(f) && f.endsWith(name)),
+    rf6LibFiles.some((name) => f === join(process.cwd(), "src", "lib", name)),
 );
 const rf6Code = rf6Files.map((f) => stripComments(readFileSync(f, "utf8"))).join("\n");
 // RF-6 styles for the gold-scope-only check.
