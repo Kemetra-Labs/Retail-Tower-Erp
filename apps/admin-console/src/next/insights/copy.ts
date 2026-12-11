@@ -63,6 +63,7 @@ export interface InsightsCopy {
   shareCol: string;
   askLabel: string;
   countCol: string;
+  tPosting: string;
 }
 
 const AR: InsightsCopy = {
@@ -121,6 +122,7 @@ const AR: InsightsCopy = {
   shareCol: "النصيب",
   askLabel: "اسأل عن المبيعات",
   countCol: "عدد المبيعات",
+  tPosting: "الترحيل يومًا بيوم",
 };
 
 const EN: InsightsCopy = {
@@ -181,6 +183,7 @@ const EN: InsightsCopy = {
   shareCol: "Share",
   askLabel: "Ask about sales",
   countCol: "Sales count",
+  tPosting: "Posting by day",
 };
 
 export function insightsCopyFor(locale: Locale): InsightsCopy {

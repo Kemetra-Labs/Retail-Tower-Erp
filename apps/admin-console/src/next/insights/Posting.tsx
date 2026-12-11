@@ -1,0 +1,202 @@
+import { type Locale, type MessageKey, useT } from "@/i18n";
+import { reportModel } from "@/sales-core/dailyLogic";
+import {
+  type PostingHealthModel,
+  type PostingVerdict,
+  postingHealthModel,
+} from "@/sales-core/postingHealthLogic";
+import type { SaleScope } from "@/sales-core/useSales";
+import { Link } from "react-router";
+import { ScrollRegion } from "../table";
+import { dateTimeYearLabel, fmtInt } from "../today/format";
+import { SummaryReport } from "./SummaryReport";
+import type { InsightsCopy } from "./copy";
+import { DayLabel, Unknown } from "./dayCells";
+
+/**
+ * RT-1783 Insights › Posting by day (RT-1748 plan, I3, D2): the classic `/posting-health` report on
+ * the same `consoleGetSalesSummary` read under its own `posting-health` key, with the period filter
+ * of I1 (D4: `from`, `to` in the URL). Each day's served posting counts and its verdict in words
+ * (`sales-core/postingHealthLogic`); `unknown` is its own count and never joins another verdict; a
+ * day missing from the read is Unknown, never 0; the footer is the server's `rangeTotals`.
+ */
+const VERDICT_KEY: Readonly<Record<PostingVerdict, MessageKey>> = {
+  fullyPosted: "postingHealth.verdict.fullyPosted",
+  needsAttention: "postingHealth.verdict.needsAttention",
+  unknownRows: "postingHealth.verdict.unknownRows",
+  noSales: "postingHealth.verdict.noSales",
+  noData: "postingHealth.verdict.noData",
+  running: "postingHealth.verdict.running",
+  notBegun: "postingHealth.verdict.notBegun",
+};
+
+/** A verdict that asks for a look carries a mark in words as well as its tag. */
+const VERDICT_TONE: Readonly<Partial<Record<PostingVerdict, string>>> = {
+  needsAttention: "crit",
+  unknownRows: "warn",
+  noData: "warn",
+};
+
+const COUNTS = ["posted", "pending", "failed", "unknown"] as const;
+type CountKeyName = (typeof COUNTS)[number];
+const COL_KEY: Readonly<Record<CountKeyName, MessageKey>> = {
+  posted: "postingHealth.col.posted",
+  pending: "postingHealth.col.pending",
+  failed: "postingHealth.col.failed",
+  unknown: "postingHealth.col.unknown",
+};
+
+function Count({ value }: Readonly<{ value: number | null | undefined }>): React.JSX.Element {
+  if (value === null || value === undefined) return <Unknown />;
+  return <span className="d-num">{fmtInt(value)}</span>;
+}
+
+type CountKey = CountKeyName;
+
+/** One row of the posting table: its header cell, the four served counts, and the verdict cell. */
+function CountsRow({
+  head,
+  cell,
+  tail,
+  date,
+  scope = "row",
+}: Readonly<{
+  head: React.ReactNode;
+  cell: (key: CountKey) => React.ReactNode;
+  tail: React.ReactNode;
+  date?: string;
+  scope?: "row" | "col";
+}>) {
+  const Cell = scope === "col" ? "th" : "td";
+  return (
+    <tr data-date={date}>
+      <th scope={scope}>{head}</th>
+      {COUNTS.map((k) => (
+        <Cell key={k} className="r" scope={scope === "col" ? "col" : undefined}>
+          {cell(k)}
+        </Cell>
+      ))}
+      {scope === "col" ? <th scope="col">{tail}</th> : <td>{tail}</td>}
+    </tr>
+  );
+}
+
+function Verdict({ verdict }: Readonly<{ verdict: PostingVerdict }>): React.JSX.Element {
+  const t = useT();
+  const tone = VERDICT_TONE[verdict];
+  return (
+    <span className="d-tag d-ins-verdict" data-tone={tone}>
+      {t(VERDICT_KEY[verdict])}
+    </span>
+  );
+}
+
+function Summary({ model, locale }: Readonly<{ model: PostingHealthModel; locale: Locale }>) {
+  const t = useT();
+  return (
+    <div className="d-ins-context">
+      <p className="d-muted">
+        {t.rich("metrics.context.asOf", {
+          asOf: <bdi className="d-num">{dateTimeYearLabel(model.asOf, locale)}</bdi>,
+        })}
+        {model.zonesComplete
+          ? null
+          : ` · ${t("postingHealth.context.zonesPartial", { count: model.readStores })}`}
+      </p>
+      <p>
+        {t("postingHealth.summary.days", {
+          fully: fmtInt(model.fullyPostedDays),
+          total: fmtInt(model.completedDays),
+        })}
+        {model.daysWithFailures > 0
+          ? ` ${t("postingHealth.summary.failures", { days: fmtInt(model.daysWithFailures) })}`
+          : null}
+      </p>
+    </div>
+  );
+}
+
+function PostingTable({
+  model,
+  locale,
+  repair,
+}: Readonly<{ model: PostingHealthModel; locale: Locale; repair: boolean }>) {
+  const t = useT();
+  const title = t("postingHealth.table.caption");
+  return (
+    <section className="d-panel" aria-labelledby="d-ins-posting-h">
+      <div className="d-panel__h">
+        <h2 id="d-ins-posting-h">{title}</h2>
+      </div>
+      <p className="d-muted d-ins-hint">{t("postingHealth.table.hint")}</p>
+      <ScrollRegion caption={title}>
+        <table className="d-table d-ins-table">
+          <caption className="d-sr">{title}</caption>
+          <thead>
+            <CountsRow
+              head={t("postingHealth.col.day")}
+              cell={(k) => t(COL_KEY[k])}
+              tail={t("postingHealth.col.verdict")}
+              scope="col"
+            />
+          </thead>
+          <tbody>
+            {model.rows.map((row) => (
+              <CountsRow
+                key={row.date}
+                date={row.date}
+                head={<DayLabel date={row.date} state={row.state} locale={locale} />}
+                cell={(k) => <Count value={row[k]} />}
+                tail={<Verdict verdict={row.verdict} />}
+              />
+            ))}
+          </tbody>
+          <tfoot>
+            <CountsRow
+              head={t(model.partial ? "postingHealth.row.totalSoFar" : "postingHealth.row.total")}
+              cell={(k) => <Count value={model.totals?.[k] ?? null} />}
+              tail={<span aria-hidden="true">—</span>}
+            />
+          </tfoot>
+        </table>
+      </ScrollRegion>
+      {repair ? (
+        <div className="d-tfoot">
+          <span className="d-muted">
+            {t("postingHealth.repairHint")}{" "}
+            <Link to="/sales-needing-repair">{t("reports.item.salesRepair.title")}</Link>
+          </span>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function InsightsPosting({
+  c,
+  scope,
+  today,
+  locale,
+  repair,
+}: Readonly<{
+  c: InsightsCopy;
+  scope: SaleScope;
+  today: string;
+  locale: Locale;
+  /** The member may open the classic repair queue (`/sales-needing-repair`). */
+  repair: boolean;
+}>): React.JSX.Element {
+  return (
+    <SummaryReport c={c} report="posting-health" scope={scope} today={today}>
+      {(summary) => {
+        const model = postingHealthModel(reportModel(summary));
+        return (
+          <>
+            <Summary model={model} locale={locale} />
+            <PostingTable model={model} locale={locale} repair={repair} />
+          </>
+        );
+      }}
+    </SummaryReport>
+  );
+}

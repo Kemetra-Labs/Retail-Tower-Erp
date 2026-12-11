@@ -42,7 +42,7 @@ export function DayLabel({
   );
 }
 
-function Unknown(): React.JSX.Element {
+export function Unknown(): React.JSX.Element {
   const t = useT();
   return <span className="d-muted">{t("metrics.claim.unknown")}</span>;
 }

@@ -1,35 +1,19 @@
-import { type Locale, type MessageKey, useT } from "@/i18n";
+import { type Locale, useT } from "@/i18n";
 import { dayRowId } from "@/lib/dayRowId";
 import { type MetricId, metricDefinition } from "@/lib/metricRegistry";
-import type { SalesSummaryErrorRender } from "@/lib/sales-summary-queries";
 import { buildCsv } from "@/sales-core/csvExport";
-import {
-  DEFAULT_COMPLETED_DAYS,
-  type DailyRange,
-  type DayRow,
-  RANGE_PROBLEM_KEY,
-  type ReportModel,
-  addDays,
-  buildSummaryQuery,
-  rangeFromSearch,
-  rangeToSearch,
-  reportModel,
-  validateRange,
-} from "@/sales-core/dailyLogic";
+import { type DayRow, type ReportModel, reportModel } from "@/sales-core/dailyLogic";
 import { csvFilename, downloadCsv } from "@/sales-core/downloadCsv";
 import type { SaleScope } from "@/sales-core/useSales";
-import { useSalesDaily } from "@/sales-core/useSalesDaily";
 import { useId, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import { Ic } from "../icons";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, shortDate } from "../today/format";
-import { LoadingPanel } from "../workspace";
 import { DailyChart } from "./DailyChart";
-import { RangeFilter } from "./RangeFilter";
+import { SummaryReport } from "./SummaryReport";
 import type { InsightsCopy } from "./copy";
 import { DayLabel, MONEY, MetricCell, StatusCell, statusMetrics } from "./dayCells";
-import { Failure } from "./parts";
 
 /**
  * RT-1781 Insights › Sales by day (RT-1748 plan, I1): the full daily received-sales report on the one
@@ -38,12 +22,6 @@ import { Failure } from "./parts";
  * under the first, a day panel and the existing client-side CSV. Every figure is the server's; the
  * footer is `rangeTotals`; a day the read lacks is Unknown, never 0.
  */
-/** A 400 belongs at the To field; every other failure is the body's. */
-function fieldError(error: SalesSummaryErrorRender | undefined): MessageKey | undefined {
-  if (error?.kind === "range") return RANGE_PROBLEM_KEY[error.problem];
-  return error?.kind === "field" ? "salesDaily.range.rejected" : undefined;
-}
-
 function Context({
   model,
   storeName,
@@ -279,11 +257,6 @@ function Report({
   );
 }
 
-/** The applied period: the URL's, else the classic default (7 completed days and today). */
-function appliedRange(search: URLSearchParams, today: string): DailyRange {
-  return rangeFromSearch(search) ?? { from: addDays(today, -DEFAULT_COMPLETED_DAYS), to: today };
-}
-
 export function InsightsDaily({
   c,
   scope,
@@ -299,39 +272,19 @@ export function InsightsDaily({
   today: string;
   locale: Locale;
 }>): React.JSX.Element {
-  const [search, setSearch] = useSearchParams();
-  const range = appliedRange(search, today);
-  const invalid = Object.keys(validateRange(range)).length > 0;
-  const read = useSalesDaily(scope, invalid ? null : buildSummaryQuery(range, scope.activeStoreId));
-  const body = () => {
-    if (invalid) return null;
-    if (read.isLoading || (!read.summary && !read.error)) {
-      return <LoadingPanel label={c.loadingLabel} height={260} />;
-    }
-    if (read.error) return <Failure c={c} error={read.error} retry={read.retry} />;
-    if (!read.summary) return null;
-    return (
-      // A new scope starts a new report: the picked day and chart currency do not carry over.
-      <Report
-        key={`${scope.tenantId ?? ""}:${scope.activeStoreId ?? ""}`}
-        c={c}
-        model={reportModel(read.summary)}
-        storeName={storeName}
-        sys={sys}
-        locale={locale}
-      />
-    );
-  };
   return (
-    <div className="d-stack">
-      <RangeFilter
-        c={c}
-        range={range}
-        today={today}
-        serverError={fieldError(read.error)}
-        onApply={(next) => setSearch(rangeToSearch(next))}
-      />
-      {body()}
-    </div>
+    <SummaryReport c={c} report="daily" scope={scope} today={today}>
+      {(summary) => (
+        // A new scope starts a new report: the picked day and chart currency do not carry over.
+        <Report
+          key={`${scope.tenantId ?? ""}:${scope.activeStoreId ?? ""}`}
+          c={c}
+          model={reportModel(summary)}
+          storeName={storeName}
+          sys={sys}
+          locale={locale}
+        />
+      )}
+    </SummaryReport>
   );
 }
