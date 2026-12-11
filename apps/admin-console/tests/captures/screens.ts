@@ -15,7 +15,6 @@ import {
   mockErp,
   mockMembers,
   mockOverview,
-  mockProducts,
   mockSalesDaily,
   repairItem,
   rows,
@@ -64,7 +63,6 @@ const DETAIL_READS: Record<keyof typeof DETAIL_ROUTES, string> = {
   sale: `**/api/v1/sales/${SALE}`,
   shift: `**${DETAIL_ROUTES.shift.replace("/shift-closes/", "/api/v1/shift-closes/")}`,
   device: `**${DETAIL_ROUTES.device.replace("/devices/", "/api/v1/devices/")}`,
-  product: `**${DETAIL_ROUTES.product.replace("/catalog/", "/api/v1/catalog/")}`,
   store: `**${DETAIL_ROUTES.store.replace("/stores/", "/api/v1/stores/")}`,
 };
 
@@ -192,16 +190,6 @@ export const SCREENS: Screen[] = [
           }),
         ),
     },
-  },
-  {
-    // RT-1707: the Premium Living Products list (G2 evidence). The detail page and its override
-    // drawer are the existing RT-974 `detail-product` capture.
-    ticket: "RT-1707",
-    slug: "products-list",
-    route: "/catalog/products",
-    mock: (page) => mockProducts(page),
-    failRead: "**/api/v1/catalog/products?**",
-    dense: { mock: (page) => mockProducts(page, DENSE) },
   },
   ...detailScreens,
   {

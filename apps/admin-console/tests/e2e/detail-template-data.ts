@@ -8,7 +8,7 @@ import type { Page } from "./fixtures";
  * catalog product with identifiers and a store override.
  */
 export { DEVICE, SALE, SHIFT, STORE };
-export const PRODUCT = "0190f000-0000-7000-8000-0000000007b1";
+const PRODUCT = "0190f000-0000-7000-8000-0000000007b1";
 const USER = "0190f000-0000-7000-8000-0000000000e1";
 
 function line(n: number, name: string, qty: string, unit: string, amount: string, tax: string) {
@@ -191,11 +191,10 @@ export async function mockDetailTemplate(page: Page): Promise<void> {
   await page.route("**/api/v1/catalog/categories", (r) => r.fulfill(json({ items: [] })));
 }
 
-/** The five detail routes the template applies to. */
+/** The detail routes the template applies to (RT-1750: the classic product page is retired). */
 export const DETAIL_ROUTES = {
   sale: `/sales/${SALE}`,
   shift: `/shift-closes/${SHIFT}`,
   device: `/devices/${DEVICE}`,
-  product: `/catalog/products/${PRODUCT}`,
   store: `/stores/${STORE}`,
 } as const;

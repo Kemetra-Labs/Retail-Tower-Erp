@@ -4,7 +4,7 @@ import { type Page, expect, test } from "./fixtures";
 
 /**
  * RT-961: the v3 detail template, measured in the browser (jsdom computes no
- * CSS). On the five detail pages, in both locale projects:
+ * CSS). On the classic detail pages, in both locale projects:
  * - AC 1: the page title computes to the screen-title size (24px);
  * - AC 2: a ledger value is never lighter than its label;
  * - AC 3 / AC 6: money lines up at the inline end (the right edge in LTR, the
