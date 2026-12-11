@@ -60,6 +60,7 @@ export function QueueBody<T>({
   c,
   list,
   enabled = true,
+  disabledText,
   notFound,
   empty,
   caption,
@@ -70,13 +71,15 @@ export function QueueBody<T>({
   list: CursorList<T>;
   /** False when the URL's filter is malformed: nothing is read. */
   enabled?: boolean;
+  /** What a disabled list reads ("this store is not available" by default). */
+  disabledText?: string;
   notFound?: string;
   empty: ReactNode;
   caption: string;
   head: readonly HeadCell[];
   row: (item: T) => ReactNode;
 }>): React.JSX.Element {
-  if (!enabled) return <p className="d-muted">{c.storeNotAvailable}</p>;
+  if (!enabled) return <p className="d-muted">{disabledText ?? c.storeNotAvailable}</p>;
   if (list.isLoading) return <Loading c={c} height={200} />;
   if (list.error) {
     return <FailureBlock c={c} failure={list.error} retry={list.retry} notFound={notFound} />;
@@ -177,7 +180,16 @@ export function QueueLayout({
 }>): React.JSX.Element {
   return (
     <div className={inspector ? "d-books-split" : undefined}>
-      <BooksPanel id={id} title={title} note={note} aside={<Link to={other[0]}>{other[1]}</Link>}>
+      <BooksPanel
+        id={id}
+        title={title}
+        note={note}
+        aside={
+          <Link className="d-books-aside" to={other[0]}>
+            {other[1]}
+          </Link>
+        }
+      >
         {children}
       </BooksPanel>
       {inspector}

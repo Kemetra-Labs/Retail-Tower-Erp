@@ -119,7 +119,7 @@ function RefusedRecord({
       <div className="d-panel__h">
         <h2 id="d-books-rec-h">{c.itemTitle}</h2>
         <span className="m">
-          <Link to="/next/books/refused">
+          <Link className="d-books-aside" to="/next/books/refused">
             <Ic name="arrow" size="sm" />
             {c.backToQueue}
           </Link>

@@ -49,9 +49,9 @@ export function targetHref(id: SourceId, storeIds: readonly string[], variance: 
   switch (id) {
     // RT-1785 (Books B1): the Books workspace's Repair and Refused views own these queues.
     case "posting":
-      return one ? `/next/books/repair?store=${one}` : "/next/books/repair";
+      return one ? `/next/books/repair?store=${encodeURIComponent(one)}` : "/next/books/repair";
     case "quarantine":
-      return one ? `/next/books/refused?store=${one}` : "/next/books/refused";
+      return one ? `/next/books/refused?store=${encodeURIComponent(one)}` : "/next/books/refused";
     case "stale":
       return one ? `/stores/${one}/open-shifts` : "/stores";
     case "variance":

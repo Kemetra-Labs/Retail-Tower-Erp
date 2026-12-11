@@ -10,7 +10,7 @@ import type { ScopeStoreRow } from "../types";
 import { Inspector } from "./Inspector";
 import { QueueBody, QueueLayout, type QueueProps, type QueueRowProps, RefCells } from "./Queue";
 import type { BooksCopy } from "./copy";
-import { isRecordRef } from "./logic";
+import { isRecordRef, outsideStore, sameRef } from "./logic";
 import { BadgePill, FailureBlock, Loading, Mono, StoreName } from "./parts";
 
 /**
@@ -83,7 +83,7 @@ function RefusedFacts({
     <>
       <section aria-labelledby="d-books-q-item">
         <h3 id="d-books-q-item" className="d-h3">
-          {c.itemTitle}
+          {c.factsTitle}
         </h3>
         <dl className="d-kv">
           <dt>{t("saleQuarantine.field.state")}</dt>
@@ -192,14 +192,18 @@ export function RefusedBody({
   scope,
   quarantineRef,
   stores,
+  storeId = "",
 }: Readonly<{
   c: BooksCopy;
   scope: SaleScope;
   quarantineRef: string;
   stores: readonly ScopeStoreRow[];
+  /** The list's store filter: a record of another store is not shown. */
+  storeId?: string;
 }>): React.JSX.Element {
   const { valid, read } = useRefusedItem(scope, quarantineRef);
-  if (!valid) return <p className="d-muted">{c.notAvailable}</p>;
+  if (!valid || (read.data && outsideStore(storeId, read.data.storeId)))
+    return <p className="d-muted">{c.notAvailable}</p>;
   if (read.isLoading) return <Loading c={c} height={200} />;
   if (read.error) return <FailureBlock c={c} failure={read.error} retry={read.retry} />;
   if (!read.data) return <Loading c={c} height={200} />;
@@ -253,7 +257,13 @@ export function Refused({
             linkClass="d-books-qlink"
             onClose={() => set({ sel: null }, true)}
           >
-            <RefusedBody c={c} scope={scope} quarantineRef={sel} stores={stores} />
+            <RefusedBody
+              c={c}
+              scope={scope}
+              quarantineRef={sel}
+              stores={stores}
+              storeId={storeId}
+            />
             {isRecordRef(sel) ? (
               <p>
                 <Link to={`/next/books/refused/${sel}`}>{c.openPage}</Link>
@@ -267,6 +277,7 @@ export function Refused({
         c={c}
         list={list}
         enabled={enabled}
+        disabledText={valid ? c.stateNotAvailable : c.storeNotAvailable}
         notFound={c.storeNotAvailable}
         caption={c.refusedTitle}
         empty={
@@ -297,7 +308,7 @@ export function Refused({
             c={c}
             item={item}
             stores={stores}
-            selected={sel === item.quarantineRef}
+            selected={sameRef(sel, item.quarantineRef)}
             params={params}
           />
         )}

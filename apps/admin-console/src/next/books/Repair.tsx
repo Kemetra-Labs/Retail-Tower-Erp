@@ -22,7 +22,7 @@ import { dateTimeLabel } from "../today/format";
 import { Inspector } from "./Inspector";
 import { QueueBody, QueueLayout, type QueueProps, type QueueRowProps, RefCells } from "./Queue";
 import type { BooksCopy } from "./copy";
-import { isRecordRef } from "./logic";
+import * as rules from "./logic";
 import { BadgePill, FailureBlock, Loading, Mono } from "./parts";
 
 /**
@@ -189,16 +189,18 @@ function SaleInspector({
   c,
   scope,
   saleRef,
+  storeId,
   allowed,
   onClose,
 }: Readonly<{
   c: BooksCopy;
   scope: SaleScope;
   saleRef: string;
+  storeId: string;
   allowed: ReadonlySet<string>;
   onClose: () => void;
 }>) {
-  const valid = isRecordRef(saleRef);
+  const valid = rules.isRecordRef(saleRef);
   // A malformed reference is never sent: the hooks get a key that is never read.
   const status = useSaleSyncStatus({
     scope: valid ? scope : { ...scope, tenantId: null },
@@ -208,24 +210,26 @@ function SaleInspector({
     scope: valid ? scope : { ...scope, tenantId: null },
     saleRef,
   });
+  const outside = status.data !== undefined && rules.outsideStore(storeId, status.data.storeId);
+  const shown = valid && !outside;
   return (
     <Inspector
       c={c}
       title={c.statusTitle}
-      reference={status.data?.externalId}
+      reference={shown ? status.data?.externalId : undefined}
       linkClass="d-books-reclink"
       onClose={onClose}
     >
-      {!valid ? <p className="d-muted">{c.notAvailable}</p> : null}
+      {shown ? null : <p className="d-muted">{c.notAvailable}</p>}
       {valid && status.isLoading ? <Loading c={c} height={160} /> : null}
       {status.error ? <FailureBlock c={c} failure={status.error} retry={status.retry} /> : null}
       {status.inlineError ? (
         <FailureBlock c={c} failure={status.inlineError} retry={status.retry} />
       ) : null}
-      {status.data ? (
+      {shown && status.data ? (
         <StatusBlock c={c} status={status.data} allowed={allowed} saleRef={saleRef} />
       ) : null}
-      {valid ? <Timeline c={c} timeline={timeline} /> : null}
+      {shown ? <Timeline c={c} timeline={timeline} /> : null}
     </Inspector>
   );
 }
@@ -256,6 +260,7 @@ export function Repair({
             c={c}
             scope={scope}
             saleRef={sel}
+            storeId={storeId}
             allowed={allowed}
             onClose={() => set({ sel: null }, true)}
           />
@@ -287,7 +292,7 @@ export function Repair({
             c={c}
             item={item}
             stores={stores}
-            selected={sel === item.saleRef}
+            selected={rules.sameRef(sel, item.saleRef)}
             params={params}
           />
         )}

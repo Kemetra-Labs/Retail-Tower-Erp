@@ -182,6 +182,8 @@ test.describe("VNext Books: owner", () => {
     await expect(page.locator(".d-books-insp")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.locator(".d-books-insp")).toHaveCount(0);
+    // Focus returns to the row that opened the inspector.
+    await expect(page.locator("a.d-books-reclink").first()).toBeFocused();
 
     await tabs.getByRole("link", { name: c.tRefused, exact: true }).click();
     await expect(page).toHaveURL(/\/next\/books\/refused/);
@@ -209,6 +211,22 @@ test.describe("VNext Books: owner", () => {
         );
         expect(over, `${path} at ${w}px`).toBeLessThanOrEqual(0);
       }
+    }
+  });
+
+  test("every control is a 44px touch target at 390", async ({ page }) => {
+    await mockBooks(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["sync", `repair?sel=${SALE}`, `refused?sel=${QREF}`, `refused/${QREF}`]) {
+      await page.goto(`/next/books/${path}`);
+      await page.waitForLoadState("networkidle");
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("#d-main a, #d-main button, #d-main select")]
+          .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
+          .filter((el) => el.getBoundingClientRect().height < 44)
+          .map((el) => `${el.tagName} ${el.className} ${el.textContent?.trim().slice(0, 30)}`),
+      );
+      expect(small, path).toEqual([]);
     }
   });
 

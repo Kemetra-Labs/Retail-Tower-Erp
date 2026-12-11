@@ -209,9 +209,9 @@ describe("Books Refused", () => {
     expect(await screen.findByRole("button", { name: /clear filters/i })).toBeTruthy();
   });
 
-  test("a malformed state filter is never sent", async () => {
+  test("a malformed state filter is never sent and blames the state, not the store", async () => {
     mount("/next/books/refused?state=bogus");
-    expect(await screen.findByText(/not available to you/i)).toBeTruthy();
+    expect(await screen.findByText("This state is not available.")).toBeTruthy();
     expect(quarantine.consoleListQuarantinedSales).not.toHaveBeenCalled();
   });
 
@@ -219,5 +219,28 @@ describe("Books Refused", () => {
     mount(`/next/books/refused/${QUARANTINE_REF}`);
     expect(await screen.findByText("sale_tender_mismatch")).toBeTruthy();
     expect(quarantine.consoleGetQuarantinedSale).toHaveBeenCalledWith(QUARANTINE_REF);
+  });
+
+  test("a malformed record page reference is never sent", async () => {
+    mount("/next/books/refused/not-a-ref");
+    expect(await screen.findByText("Not available.")).toBeTruthy();
+    expect(quarantine.consoleGetQuarantinedSale).not.toHaveBeenCalled();
+  });
+
+  test("a record of another store than the filter is not shown", async () => {
+    const other = "0190f000-0000-7000-8000-0000000007a2";
+    mount(`/next/books/refused?store=${other}&sel=${QUARANTINE_REF}`);
+    const insp = await screen.findByRole("complementary");
+    await waitFor(() =>
+      expect(quarantine.consoleGetQuarantinedSale).toHaveBeenCalledWith(QUARANTINE_REF),
+    );
+    expect(await within(insp).findByText("Not available.")).toBeTruthy();
+    expect(within(insp).queryByText("sale_tender_mismatch")).toBeNull();
+  });
+
+  test("an upper-case ?sel= still marks its row", async () => {
+    mount(`/next/books/refused?sel=${QUARANTINE_REF.toUpperCase()}`);
+    const link = await screen.findByRole("link", { name: /POS-CAI-0042/ });
+    expect(link.getAttribute("aria-current")).toBe("true");
   });
 });

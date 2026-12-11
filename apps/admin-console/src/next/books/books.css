@@ -141,13 +141,21 @@
   }
   [data-ui="vnext"] .d-books-foot .d-btn,
   [data-ui="vnext"] .d-books-filters select,
-  [data-ui="vnext"] .d-books-reclink,
-  [data-ui="vnext"] .d-books-qlink {
+  [data-ui="vnext"] .d-books-tabs a,
+  [data-ui="vnext"] .d-books-body a,
+  [data-ui="vnext"] .d-books-aside,
+  [data-ui="vnext"] .d-books-insp a {
     min-block-size: var(--d-size-touch);
   }
-  [data-ui="vnext"] .d-books-reclink,
-  [data-ui="vnext"] .d-books-qlink {
+  [data-ui="vnext"] .d-books-tabs a,
+  [data-ui="vnext"] .d-books-body a,
+  [data-ui="vnext"] .d-books-aside,
+  [data-ui="vnext"] .d-books-insp a {
     display: inline-flex;
     align-items: center;
+  }
+  [data-ui="vnext"] .d-books-insp .d-insp__h .d-btn {
+    min-block-size: var(--d-size-touch);
+    min-inline-size: var(--d-size-touch);
   }
 }

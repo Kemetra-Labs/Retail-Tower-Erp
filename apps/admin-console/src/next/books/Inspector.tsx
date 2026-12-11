@@ -49,11 +49,12 @@ export function Inspector({
 }>): React.JSX.Element {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
+    // The row is found while it is still marked: on close the URL change unmarks it in the same
+    // commit that unmounts the inspector, before this cleanup runs.
+    const opener = document.querySelector<HTMLElement>(`a[aria-current="true"].${linkClass}`);
     ref.current?.focus({ preventScroll: true });
     return () => {
-      document
-        .querySelector<HTMLElement>(`a[aria-current="true"].${linkClass}`)
-        ?.focus({ preventScroll: true });
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, [linkClass]);
   useSheetContainment(ref);

@@ -28,6 +28,8 @@ export interface BooksCopy {
   noAccessBody: string;
   notAvailable: string;
   storeNotAvailable: string;
+  stateNotAvailable: string;
+  factsTitle: string;
   store: string;
   allStores: string;
   stateFilter: string;
@@ -101,6 +103,8 @@ const ar: BooksCopy = {
   noAccessBody: "الحسابات متاحة للمالك ومدير المؤسسة.",
   notAvailable: "غير متاح.",
   storeNotAvailable: "هذا المتجر غير متاح لك.",
+  stateNotAvailable: "هذه الحالة غير متاحة.",
+  factsTitle: "التفاصيل",
   store: "المتجر",
   allStores: "كل المتاجر",
   stateFilter: "الحالة",
@@ -177,6 +181,8 @@ const en: BooksCopy = {
   noAccessBody: "Books is for owners and tenant admins.",
   notAvailable: "Not available.",
   storeNotAvailable: "This store is not available to you.",
+  stateNotAvailable: "This state is not available.",
+  factsTitle: "Details",
   store: "Store",
   allStores: "All stores",
   stateFilter: "State",

@@ -56,3 +56,14 @@ export function isRecordRef(value: string | null | undefined): value is string {
 const BOOKS_KEYS = new Set(["erp-status", "sale-sync", "sale-quarantine"]);
 
 export const isBooksRead = (key: readonly unknown[]): boolean => BOOKS_KEYS.has(String(key[0]));
+
+/** The same record reference, whatever the case of its hex digits (a UUID). */
+export const sameRef = (a: string | null, b: string): boolean =>
+  a !== null && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * A record read for an inspector that belongs to another store than the list's store filter (the
+ * shell's store changed while `?sel=` stayed open): it is not shown (the Sales record panel's rule).
+ */
+export const outsideStore = (filterStoreId: string, recordStoreId: string): boolean =>
+  filterStoreId !== "" && filterStoreId.toLowerCase() !== recordStoreId.toLowerCase();
