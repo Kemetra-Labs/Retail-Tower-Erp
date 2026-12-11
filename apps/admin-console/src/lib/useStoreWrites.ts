@@ -120,7 +120,8 @@ export function useRefreshStoreTimezone(storeId: string | undefined) {
     if (!storeId) return Promise.resolve();
     return Promise.all([
       qc.invalidateQueries({ queryKey: rf2QueryKeys.store(storeId) }),
-      qc.invalidateQueries({ queryKey: rf2QueryKeys.timezonePreviews(storeId) }),
+      // Dropped, not refreshed in place: a stale preview must never stay on screen to be reviewed.
+      qc.resetQueries({ queryKey: rf2QueryKeys.timezonePreviews(storeId) }),
     ]);
   };
 }

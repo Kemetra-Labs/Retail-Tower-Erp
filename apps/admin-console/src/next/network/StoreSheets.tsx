@@ -23,7 +23,7 @@ import {
 } from "@/lib/useStoreWrites";
 import { type TimezoneChange, useTimezoneChange } from "@/lib/useTimezoneChange";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect, useFocusFirstInvalid } from "../panel/formParts";
@@ -37,6 +37,7 @@ import {
   STORE_NEW,
   STORE_ZONE,
   checkCreate,
+  idsOf,
   locksForm,
   noticeOf,
 } from "./storeWriteLogic";
@@ -242,7 +243,12 @@ function CheckLine({
   check,
   onCheck,
 }: Readonly<{ c: NetworkCopy; check: CreateCheck | "checking" | null; onCheck: () => void }>) {
-  if (check === null || (check !== "checking" && check.kind === "created")) return null;
+  if (
+    check === null ||
+    (check !== "checking" && (check.kind === "created" || check.kind === "taken"))
+  ) {
+    return null;
+  }
   const words =
     check === "checking"
       ? c.createChecking
@@ -289,6 +295,8 @@ export function CreateStoreSheet(
   const [submitted, setSubmitted] = useState(false);
   const [check, setCheck] = useState<CreateCheck | "checking" | null>(null);
   const [locked, setLocked] = useState(false);
+  // The roster's store ids when Save was pressed: a code found later on one of them was not this create.
+  const rosterIds = useRef<ReadonlySet<string>>(new Set());
   const errors = useStoreFormErrors(() => {});
   const focusInvalid = useFocusFirstInvalid(formId);
   const dirty = values.name !== "" || values.code !== "" || values.zone !== DEFAULT_STORE_TIMEZONE;
@@ -307,6 +315,7 @@ export function CreateStoreSheet(
 
   /** Read the roster again and look for the code: the only way to know an unanswered create. */
   async function lookFor(code: string): Promise<boolean> {
+    const before = rosterIds.current;
     setCheck("checking");
     const key = rf2QueryKeys.stores(p.tenantId);
     let found: CreateCheck = { kind: "unknown" };
@@ -315,11 +324,14 @@ export function CreateStoreSheet(
       // A failed read keeps the roster read before: it says nothing about the new store.
       const state = qc.getQueryState(key);
       const fresh = state?.status === "success" && state.dataUpdatedAt >= state.errorUpdatedAt;
-      if (fresh) found = checkCreate(qc.getQueryData<StoreListResult>(key), code);
+      if (fresh) found = checkCreate(qc.getQueryData<StoreListResult>(key), code, before);
     } catch {
       found = { kind: "unknown" };
     }
     setCheck(found);
+    // The code was another store's before this create: a conflict, said on the code field.
+    if (found.kind === "taken")
+      errors.show({ kind: "conflict", field: "code", messageKey: "stores.errors.codeConflict" });
     if (found.kind !== "created") return false;
     form.settle();
     p.onCreated(found.storeId, values.name.trim());
@@ -365,6 +377,7 @@ export function CreateStoreSheet(
       return;
     }
     setCheck(null);
+    rosterIds.current = idsOf(qc.getQueryData<StoreListResult>(rf2QueryKeys.stores(p.tenantId)));
     await form.track(
       () => write(name, code),
       () => errors.setBanner({ kind: "generic", messageKey: "errors.generic" }),
@@ -562,7 +575,7 @@ export function EditStoreSheet(p: Readonly<EditProps>): React.JSX.Element {
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (w.held) return;
+    if (w.held || !dirty) return;
     setSubmitted(true);
     if (name.trim() === "") {
       w.focusInvalid();
@@ -584,7 +597,8 @@ export function EditStoreSheet(p: Readonly<EditProps>): React.JSX.Element {
       title={c.editTitle}
       initialFocus="input"
       submitLabel={t("stores.form.saveChanges")}
-      submitDisabled={w.blocked}
+      // An unchanged name has nothing to send.
+      submitDisabled={w.blocked || !dirty}
       notice={notice}
       onSubmit={onSubmit}
     >
@@ -616,9 +630,12 @@ export function ZoneSheet(p: Readonly<EditProps>): React.JSX.Element {
   const { c, store } = p;
   const t = useT();
   const w = useStoreUpdate(p, STORE_ZONE);
-  const change = useTimezoneChange(store.id, store.timezone, store.timezone ?? "UTC");
-  const [restored] = useState(w.form.restored);
-  if (restored && change.zone !== restored && !change.changed) change.select(restored);
+  const change = useTimezoneChange(
+    store.id,
+    store.timezone,
+    store.timezone ?? "UTC",
+    w.form.restored,
+  );
   const refresh = useRefreshStoreTimezone(store.id);
   const errors = useStoreFormErrors(() => {
     change.resetReview();

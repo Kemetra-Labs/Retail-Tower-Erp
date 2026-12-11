@@ -76,15 +76,17 @@ function reviewState(
  * @param storeId the store being edited; undefined on create (no preview).
  * @param currentZone the store's stored zone; undefined on create.
  * @param initialZone the zone the select starts on.
+ * @param initialPick a zone already picked (a draft brought back, RT-1796); applied once.
  */
 export function useTimezoneChange(
   storeId: string | undefined,
   currentZone: string | undefined,
   initialZone: string,
+  initialPick?: string,
 ): TimezoneChange {
   // Until the user picks a zone the select follows the store's, so a store that
   // was re-read (someone else changed its zone) is never silently reverted.
-  const [picked, setPicked] = useState<string | undefined>();
+  const [picked, setPicked] = useState<string | undefined>(initialPick);
   // The review is of one preview: a refetched preview (new `now`) asks again.
   const [reviewedAt, setReviewedAt] = useState<string | undefined>();
   const zone = picked ?? currentZone ?? initialZone;

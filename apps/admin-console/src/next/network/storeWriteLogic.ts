@@ -67,19 +67,31 @@ export function fieldErrorOf(
  * read again and searched for the code before Save is offered again:
  * - `created`: the roster holds the code, so the store was made (open it, never create it twice);
  * - `absent`: the roster read again and does not hold it, so saving again is safe;
+ * - `taken`: the roster holds the code on a store that was there before Save: a conflict, not this create;
  * - `unknown`: the roster could not be read, so nothing is offered but checking again.
  */
 export type CreateCheck =
   | { kind: "created"; storeId: string }
+  | { kind: "taken" }
   | { kind: "absent" }
   | { kind: "unknown" };
+
+/** The roster's store ids (empty when it is not read). */
+export function idsOf(roster: StoreListResult | undefined): ReadonlySet<string> {
+  return new Set(roster?.kind === "rows" ? roster.rows.map((s) => s.id) : []);
+}
 
 /** Codes compare as the server stores them, ignoring case and outer spaces. */
 const sameCode = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export function checkCreate(roster: StoreListResult | undefined, code: string): CreateCheck {
+export function checkCreate(
+  roster: StoreListResult | undefined,
+  code: string,
+  before: ReadonlySet<string> = new Set(),
+): CreateCheck {
   if (roster?.kind !== "rows") return { kind: "unknown" };
   const found = roster.rows.find((s) => sameCode(s.code, code));
-  return found ? { kind: "created", storeId: found.id } : { kind: "absent" };
+  if (!found) return { kind: "absent" };
+  return before.has(found.id) ? { kind: "taken" } : { kind: "created", storeId: found.id };
 }

@@ -220,3 +220,6 @@
   color: var(--d-crit);
   font-weight: 600;
 }
+[data-ui="vnext"] .d-net-newbtn {
+  justify-self: start;
+}

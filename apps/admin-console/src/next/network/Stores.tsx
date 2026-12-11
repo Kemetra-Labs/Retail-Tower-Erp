@@ -96,7 +96,7 @@ function Filters({
         )}
       </div>
       {onNew ? (
-        <Button id="d-net-new" variant="primary" onClick={onNew}>
+        <Button id="d-net-new" variant="primary" className="d-net-newbtn" onClick={onNew}>
           {c.newStore}
         </Button>
       ) : null}
@@ -302,8 +302,13 @@ export function Stores({
   const filters = storeFiltersOf(params);
   const sel = params.get("sel");
   const list = useStoreList(scope.tenantId);
-  const set: SetFilters = (next, keepSel = null) =>
-    setParams(storeSearch(next, keepSel), { replace: true });
+  const set: SetFilters = (next, keepSel = null) => {
+    const search = storeSearch(next, keepSel);
+    // An open sheet stays open whatever the filters do.
+    const open = params.get("panel");
+    if (open) search.set("panel", open);
+    setParams(search, { replace: true });
+  };
   const writer = canWriteStores(scope.role) && scope.tenantId !== null;
   const shows = (v: string) => writer && isRosterPanel(v);
   const panel = usePanel(OPENERS, shows);
