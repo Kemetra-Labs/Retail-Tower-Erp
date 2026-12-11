@@ -10,7 +10,12 @@ import { readSource, sourcesUnder } from "./source-scan";
  * feature folder never touches the client itself.
  */
 const wrapper = readSource("src/lib/product-reconciliation-queries.ts");
-const feature = sourcesUnder("src/product-reconciliation");
+// RT-1784 (Books B0): the hooks and pure logic moved to lib; the scan follows them.
+const moved = ["src/lib/productReconLogic.ts", "src/lib/useProductReconciliation.ts"];
+const feature = [
+  ...sourcesUnder("src/product-reconciliation"),
+  ...moved.map((file) => ({ file, src: readSource(file) })),
+];
 
 describe("product reconciliation boundary (RT-727)", () => {
   test("exactly the five contract wrappers are exported", () => {
@@ -52,7 +57,7 @@ describe("product reconciliation boundary (RT-727)", () => {
   });
 
   test("mutations are never retried by the console", () => {
-    const hooks = readSource("src/product-reconciliation/useProductReconciliation.ts");
+    const hooks = readSource("src/lib/useProductReconciliation.ts");
     expect(hooks.match(/useMutation\(/g)).toHaveLength(1);
     expect(hooks).toMatch(/useMutation\(\{\s*retry: false,/);
     expect(hooks.match(/useSingleShot\(/g)).toHaveLength(2);

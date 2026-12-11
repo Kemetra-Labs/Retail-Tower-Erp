@@ -9,6 +9,7 @@ import {
 } from "@/stock-core/countLogic";
 import type { InventoryError } from "@/stock-core/inventoryRead";
 import { Ic } from "../icons";
+import { Mono } from "../panel/Mono";
 import { shortRef } from "../today/format";
 import { Pill, type PillKind } from "../ui";
 
@@ -18,14 +19,8 @@ import { Pill, type PillKind } from "../ui";
  * consoles say the same thing. Machine data is LTR-isolated.
  */
 
-/** Machine data (a code, an id, a unit) in its own left-to-right run. */
-export function Mono({ value }: Readonly<{ value: string }>): React.JSX.Element {
-  return (
-    <bdi dir="ltr" className="d-mono">
-      {value}
-    </bdi>
-  );
-}
+// RT-1784: Mono moved to next/panel; re-exported here so every Stock import keeps working.
+export { Mono };
 
 const STATE_PILLS: Readonly<Record<string, PillKind>> = {
   open: "info",
