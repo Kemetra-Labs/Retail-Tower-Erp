@@ -335,6 +335,22 @@ describe("Store page", () => {
     await waitFor(() => expect(where()).toBe("/next/network/stores"));
   });
 
+  test("the tab title names the store", async () => {
+    mount(`/next/network/stores/${S2}`);
+    await screen.findByRole("heading", { level: 1, name: "فرع المعادي" });
+    await waitFor(() => expect(document.title).toContain("فرع المعادي"));
+  });
+
+  test("a read that throws still offers a retry", async () => {
+    // The query client retries a query once before it gives up.
+    readStore.mockRejectedValue(new Error("offline"));
+    mount(`/next/network/stores/${S1}`);
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    readStore.mockImplementation(async () => ok(ROSTER[0]));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await screen.findByRole("heading", { level: 1, name: "Downtown" });
+  });
+
   test("a 404 is the uniform not available", async () => {
     mount("/next/network/stores/0190f000-0000-7000-8000-0000000000ee");
     await screen.findByText("This store isn't available to you.");

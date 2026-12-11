@@ -50,6 +50,12 @@ function useDropSelectionOnScopeChange(tenantId: string | null, item: string | u
   }, [tenantId, item, params, navigate, setParams]);
 }
 
+/** The tab title for the roster and Team views; a store's page sets its own (the store's name). */
+function ListTitle({ c, view }: Readonly<{ c: NetworkCopy; view: NetworkView }>): null {
+  useWorkspaceTitle(c.title, view === "team" ? c.tTeam : c.tStores, true);
+  return null;
+}
+
 function Tabs({
   c,
   view,
@@ -87,7 +93,6 @@ export default function NetworkPage(): React.JSX.Element {
     () => void qc.invalidateQueries({ predicate: (q) => isNetworkRead(q.queryKey) }),
     [qc],
   );
-  useWorkspaceTitle(c.title, view === "team" ? c.tTeam : c.tStores, true);
 
   const banners = <StaleBanners c={c} state={freshness} refresh={refresh} />;
   if (view === "store" && item) {
@@ -116,6 +121,7 @@ export default function NetworkPage(): React.JSX.Element {
         fetching={fetching}
         onRefresh={refresh}
       />
+      <ListTitle c={c} view={view} />
       <Tabs c={c} view={view} team={team} links={links} />
       <div className="d-today-body">
         {banners}

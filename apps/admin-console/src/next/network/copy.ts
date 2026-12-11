@@ -79,7 +79,6 @@ export interface NetworkCopy extends PanelCopy {
   revokedCount: (n: number) => string;
   inspectorMember: string;
   email: string;
-  retry: string;
   storesOfMember: string;
   storeUnknown: (shortId: string) => string;
   manageInClassic: string;
@@ -156,7 +155,6 @@ const en: NetworkCopy = {
   revokedCount: (n) => `${n} revoked`,
   inspectorMember: "User",
   email: "Email",
-  retry: "Try again",
   storesOfMember: "Stores",
   storeUnknown: (id) => `Store ${id}`,
   manageInClassic: "Manage in the current console",
@@ -256,7 +254,6 @@ const ar: NetworkCopy = {
     ][arForm(n)],
   inspectorMember: "المستخدم",
   email: "البريد الإلكتروني",
-  retry: "حاول مرة أخرى",
   storesOfMember: "المتاجر",
   storeUnknown: (id) => `متجر ${id}`,
   manageInClassic: "الإدارة في لوحة التحكم الحالية",

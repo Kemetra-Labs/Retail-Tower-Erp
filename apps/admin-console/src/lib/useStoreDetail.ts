@@ -23,5 +23,6 @@ export function useStoreDetail(storeId: string | undefined) {
       return { kind: "store", store: res.data as Store };
     },
   });
-  return { result: query.data, isLoading: query.isLoading };
+  // isError: the read threw (offline, aborted) and there is no answer to map (RT-1779 review).
+  return { result: query.data, isLoading: query.isLoading, isError: query.isError };
 }

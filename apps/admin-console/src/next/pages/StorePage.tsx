@@ -114,11 +114,11 @@ export function StorePage({
   useWorkspaceTitle(c.title, store?.name ?? c.tStores, true);
   let body: React.ReactNode = null;
   if (read.isLoading) body = <Loading label={c.loadingStore} height={360} />;
-  else if (read.result?.kind === "error") {
+  else if (read.result?.kind === "error" || (read.isError && !read.result)) {
     body = (
       <StoreReadFailure
         c={c}
-        render={read.result.render}
+        render={read.result?.kind === "error" ? read.result.render : null}
         retry={() => void qc.invalidateQueries({ queryKey: rf2QueryKeys.store(storeId) })}
         notAvailable={c.storeNotAvailable}
       />
