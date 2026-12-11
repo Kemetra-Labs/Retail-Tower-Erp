@@ -161,7 +161,7 @@ test.describe("VNext Stock: owner", () => {
     await shot(page, "stock-diff", appLocale);
     await page.getByRole("link", { name: new RegExp(c.openStore) }).click();
     await expect(page).toHaveURL(new RegExp(`/next/stock/diff/${STORE}`));
-    await expect(page.getByText("-3.000")).toBeVisible();
+    await expect(page.getByText("-3", { exact: true })).toBeVisible();
     await shot(page, "stock-diff-store", appLocale);
     await page.goto("/next/stock/counts");
     await expect(page.getByText(c.stopsTitle(2))).toBeVisible();

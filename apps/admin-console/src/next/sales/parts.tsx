@@ -14,8 +14,9 @@ export function Amt({
 }: Readonly<{ value: string; code: string; decimals?: number }>): React.JSX.Element {
   const today = useTodayCopy();
   return (
-    <span>
-      <span className="d-num">{fmtAmount(value, decimals)}</span>
+    // RT-1803: amount then code, as one LTR unit, so the code never swaps sides in Arabic.
+    <span className="d-num">
+      {fmtAmount(value, decimals)}
       <span className="d-cur"> {today.currency(code)}</span>
     </span>
   );

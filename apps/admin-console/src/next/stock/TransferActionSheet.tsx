@@ -37,6 +37,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
+import { fmtQty } from "../quantity";
 import { ConfirmDialog, Field } from "../ui";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
@@ -246,7 +247,7 @@ function ReceiveRow({
         <bdi dir="auto">{name}</bdi>
         <span className="d-muted">
           {t("transfers.lines.col.inTransit")}:{" "}
-          <Mono value={`${line.inTransitQuantity} ${line.stockingUnit}`} />
+          <Mono value={`${fmtQty(line.inTransitQuantity)} ${line.stockingUnit}`} />
         </span>
       </div>
       <Field
@@ -370,7 +371,7 @@ function Remaining({
           <li key={l.id} data-testid="transfer-short-close-line">
             {t.rich("transfers.confirm.line", {
               product: <bdi dir="auto">{names.product(l.tenantProductRef)}</bdi>,
-              quantity: <Mono value={l.inTransitQuantity} />,
+              quantity: <Mono value={fmtQty(l.inTransitQuantity)} />,
               unit: <Mono value={l.stockingUnit} />,
             })}
           </li>
@@ -450,7 +451,7 @@ function ConfirmBody({
           <li key={l.id}>
             {t.rich(l.status ? "transfers.confirm.receiveLine" : "transfers.confirm.line", {
               product: <bdi dir="auto">{names.product(l.productId)}</bdi>,
-              quantity: <Mono value={l.quantity} />,
+              quantity: <Mono value={fmtQty(l.quantity)} />,
               unit: <Mono value={l.unit} />,
               status: l.status ? t(inventoryStatusKey(l.status)) : "",
             })}

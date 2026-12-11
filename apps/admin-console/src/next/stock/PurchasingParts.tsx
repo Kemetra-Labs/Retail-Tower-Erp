@@ -3,6 +3,7 @@ import { formatMoney } from "@/i18n/format";
 import { POSTING_KEY } from "@/lib/purchasingLogic";
 import type { PagedList } from "@/lib/usePurchasing";
 import { useState } from "react";
+import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
 import { Button, Pill } from "../ui";
 import type { StockCopy } from "./copy";
@@ -67,7 +68,7 @@ export function DocLines({
               <bdi dir="auto">{l.productName}</bdi>
             </th>
             <td className="r">
-              <bdi className="d-num" dir="ltr">{`${l.quantity} ${l.stockingUnit}`}</bdi>
+              <bdi className="d-num" dir="ltr">{`${fmtQty(l.quantity)} ${l.stockingUnit}`}</bdi>
             </td>
             <td className="r">
               <MoneyText amount={l.unitCost} currency={currency} />

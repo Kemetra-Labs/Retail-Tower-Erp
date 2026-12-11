@@ -20,6 +20,7 @@ import { SavedToast, useToast } from "../panel/Toast";
 import { usePanelDraft } from "../panel/draft";
 import { useFocusAfterMove } from "../panel/useFocusAfterMove";
 import { usePanel } from "../panel/usePanel";
+import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
 import { Panel } from "../today/parts";
 import { Button, Pill } from "../ui";
@@ -57,7 +58,7 @@ function OutcomeCell({ outcome }: Readonly<{ outcome: RedistributionAcceptOutcom
       <Pill kind={outcome.outcome === "dropped" ? "warn" : "ok"}>
         {t(OUTCOME_KEYS[outcome.outcome] ?? "redistribution.outcome.unknown")}
       </Pill>
-      {outcome.createdQuantity === null ? null : <Mono value={outcome.createdQuantity} />}
+      {outcome.createdQuantity === null ? null : <Mono value={fmtQty(outcome.createdQuantity)} />}
       {outcome.reason === null ? null : <span>{t(dropReasonKey(outcome.reason))}</span>}
       {outcome.transferId === null ? null : <TransferLink id={outcome.transferId} />}
     </div>
@@ -150,7 +151,7 @@ function LineRow({ line, p }: Readonly<{ line: RedistributionProposalLine; p: Li
         })}
       </td>
       <td className="r">
-        <Mono value={`${line.quantity} ${line.stockingUnit}`} />
+        <Mono value={`${fmtQty(line.quantity)} ${line.stockingUnit}`} />
       </td>
       <td>
         <ReviewCell line={line} p={p} />

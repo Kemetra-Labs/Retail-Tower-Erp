@@ -13,6 +13,7 @@ import type {
 } from "@/lib/stock-level-queries";
 import { useRateLimit } from "@/lib/useRateLimit";
 import type { PanelFocus } from "../panel/usePanel";
+import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
 import { useTodayCopy } from "../today/copy";
 import { Panel, PanelSkeleton, ReadError } from "../today/parts";
@@ -134,7 +135,7 @@ function Values({
       <td>
         {level ? (
           <bdi dir="ltr" className="d-mono">
-            {level.reorderLevel}
+            {fmtQty(level.reorderLevel)}
           </bdi>
         ) : (
           <span className="d-muted">{none}</span>
@@ -145,7 +146,7 @@ function Values({
           <span className="d-muted">{none}</span>
         ) : (
           <bdi dir="ltr" className="d-mono">
-            {critical}
+            {fmtQty(critical)}
           </bdi>
         )}
       </td>

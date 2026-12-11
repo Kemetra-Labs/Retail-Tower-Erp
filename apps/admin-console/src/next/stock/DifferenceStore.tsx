@@ -17,6 +17,7 @@ import {
   useStoreNegativeOnHand,
 } from "@/stock-core/useStockDiscrepancies";
 import { Link } from "react-router";
+import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
 import { useTodayCopy } from "../today/copy";
 import { dateTimeLabel, fmtInt } from "../today/format";
@@ -184,7 +185,7 @@ function ItemRow({ item }: Readonly<{ item: NegativeOnHandItem }>) {
       {/* The exact-decimal string as served, sign included, isolated so the minus stays in front. */}
       <td className="r">
         <bdi dir="ltr" className="d-num">
-          {item.quantity}
+          {fmtQty(item.quantity)}
         </bdi>
       </td>
       <td>{item.stockUom}</td>

@@ -857,7 +857,7 @@ test.describe("VNext Products: owner", () => {
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
       await page.goto(`/next/products/product/${P1}`);
-      await expect(section.getByText("5.0000")).toBeVisible();
+      await expect(section.getByText("5", { exact: true })).toBeVisible();
       await section
         .getByRole("button", { name: t("catalog.stockLevels.action.changeTenant") })
         .click();

@@ -16,6 +16,7 @@ import {
 import type { WriteState } from "@/lib/usePurchasing";
 import { useState } from "react";
 import { RefSelect } from "../panel/formParts";
+import { fmtQty } from "../quantity";
 import { Field } from "../ui";
 import {
   CreateSheetFrame,
@@ -88,10 +89,10 @@ function ReceiptItems({
           </div>
           <p className="d-muted">
             {t("purchasing.returns.received")}:{" "}
-            <bdi className="d-num" dir="ltr">{`${l.quantity} ${l.stockingUnit}`}</bdi> ·{" "}
+            <bdi className="d-num" dir="ltr">{`${fmtQty(l.quantity)} ${l.stockingUnit}`}</bdi> ·{" "}
             {t("purchasing.returns.alreadyReturned")}:{" "}
             <bdi className="d-num" dir="ltr">
-              {l.returnedQuantity}
+              {fmtQty(l.returnedQuantity)}
             </bdi>
           </p>
           <Field

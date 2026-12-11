@@ -298,6 +298,11 @@
 .d-muted {
   color: var(--d-ink-2);
 }
+/* RT-1803: a date field's value, echoed in words under it (DateEcho). */
+.d-date-echo {
+  margin: var(--d-1) 0 0;
+  font-size: var(--d-t-sm);
+}
 .d-ic {
   inline-size: 20px;
   block-size: 20px;

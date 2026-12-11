@@ -13,6 +13,7 @@ import { inventoryStatusKey, locationKindKey } from "@/stock-core/inventoryReadL
 import { useKeyedCountCommand } from "@/stock-core/useCounts";
 import { useCallback, useId, useMemo, useState } from "react";
 import { RefSelect, useFocusFirstInvalid } from "../panel/formParts";
+import { fmtQty } from "../quantity";
 import { Panel } from "../today/parts";
 import { Button, Field, TextInput } from "../ui";
 import { CaptureFind } from "./ProductFind";
@@ -95,7 +96,7 @@ function RecordedLine({
       <span className="d-muted"> · </span>
       <bdi dir="auto">{place}</bdi>
       <span className="d-muted"> · {t(inventoryStatusKey(line.inventoryStatus))} · </span>
-      <Mono value={`${line.countedQuantity} ${line.stockingUnit}`} />
+      <Mono value={`${fmtQty(line.countedQuantity)} ${line.stockingUnit}`} />
     </li>
   );
 }

@@ -7,6 +7,7 @@ import { type SaleScope, useSaleDetail } from "@/sales-core/useSales";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { fmtQty } from "../quantity";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { dateTimeLabel, fmtAmount } from "../today/format";
 import { ConfirmDialog, Note, Pill, trapTab } from "../ui";
@@ -233,7 +234,7 @@ function Lines({ c, detail }: Readonly<{ c: SalesCopy; detail: Detail }>) {
             <span>
               <bdi>{l.lineName}</bdi>
             </span>
-            <span className="d-muted d-num">× {l.quantity}</span>
+            <span className="d-muted d-num">× {fmtQty(l.quantity)}</span>
             <span className="d-num">
               {fmtAmount(l.lineAmount, 2)} {l.currencyCode}
             </span>

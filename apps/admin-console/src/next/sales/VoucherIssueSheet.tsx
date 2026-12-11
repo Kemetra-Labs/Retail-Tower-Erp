@@ -7,6 +7,7 @@ import { MAX_COUNT, type VoucherDraftErrors, buildIssueBody } from "@/lib/vouche
 import { type VoucherIssueResponse, currencyDigits, formatVoucherAmount } from "@/lib/voucherLogic";
 import { classifyIssueOutcome } from "@/lib/voucherOutcomes";
 import { useEffect, useId, useState } from "react";
+import { DateEcho } from "../DateEcho";
 import { Sheet } from "../panel/Sheet";
 import { panelCopyFor } from "../panel/copy";
 import { type DraftRef, useDraftForm } from "../panel/draft";
@@ -264,6 +265,7 @@ function IssueForm({ draft, panel, tenantWide, stores, onHeld, onClose }: Readon
           type="datetime-local"
           onChange={(expiresAt) => set({ expiresAt })}
         />
+        <DateEcho value={values.expiresAt} />
         <ChoiceRadios
           legend={t("vouchers.issue.scope")}
           name={`${formId}-scope`}

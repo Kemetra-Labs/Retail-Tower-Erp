@@ -308,7 +308,8 @@ const ar: TodayCopy = {
   viewOnlyFixedBy: "للاطلاع فقط. يتولّى الحل: ",
   recordsLoading: "جارٍ تحميل السجلات…",
   variance: "الفرق",
-  currency: (c) => (c === "EGP" ? "ج.م" : c),
+  // RT-1803 (owner-delegated 2026-12-11): DESIGN.md UX-12 writes money as "1,250.00 EGP" in both locales.
+  currency: (c) => c,
   staffTitle: "لا شيء لعرضه هنا",
   staffBody:
     "عملك يتم من جهاز الكاشير. إن احتجت إلى التقارير، اطلب صلاحية من المالك أو مدير المؤسسة.",
