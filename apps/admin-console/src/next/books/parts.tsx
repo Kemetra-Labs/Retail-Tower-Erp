@@ -1,7 +1,9 @@
 import { type MessageKey, useT } from "@/i18n";
 import type { StatusView, Tone } from "@/lib/erpStatusLogic";
+import type { QuarantinedSale } from "@/lib/sale-quarantine-queries";
 import type { ReactNode } from "react";
 import { Mono } from "../panel/Mono";
+import { Amt } from "../sales/parts";
 import { FilterSelect } from "../sales/writeParts";
 import { useTodayCopy } from "../today/copy";
 import { Panel, ReadError } from "../today/parts";
@@ -185,4 +187,11 @@ export function StoreFilter({
       options={[["", c.allStores], ...listed.map((s) => [s.id, s.name ?? s.id] as const)]}
     />
   );
+}
+
+/** A refused sale's total as the till sent it, or "not recorded". */
+export function Total({ c, item }: Readonly<{ c: BooksCopy; item: QuarantinedSale }>) {
+  const { posTotal, currencyCode } = item.summary;
+  if (posTotal === null) return <span className="d-muted">{c.notRecorded}</span>;
+  return <Amt value={posTotal} code={currencyCode ?? ""} />;
 }

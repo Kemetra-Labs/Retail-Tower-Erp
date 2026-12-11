@@ -4,22 +4,22 @@ import { lastRepairKey, quarantineStateView, reasonKindKey } from "@/sales-core/
 import { useQuarantineList, useQuarantinedSale } from "@/sales-core/useQuarantine";
 import type { SaleScope } from "@/sales-core/useSales";
 import { Link } from "react-router";
-import { Amt } from "../sales/parts";
 import { dateTimeLabel } from "../today/format";
 import type { ScopeStoreRow } from "../types";
 import { Inspector } from "./Inspector";
 import { QueueBody, QueueLayout, type QueueProps, type QueueRowProps, RefCells } from "./Queue";
+import { RefusedActions } from "./RefusedActions";
 import type { BooksCopy } from "./copy";
 import { isRecordRef, outsideStore, sameRef } from "./logic";
-import { BadgePill, FailureBlock, Loading, Mono, StoreName } from "./parts";
+import { BadgePill, FailureBlock, Loading, Mono, StoreName, Total } from "./parts";
 
 /**
  * RT-1785 (Books B1) the Refused view (RT-1746 plan 2.5): sales a till could not send
  * (`consoleListQuarantinedSales`), with the `?state=` filter (none = the open queue), an inspector
  * (`?sel=<quarantineRef>`) and a full record page (`/next/books/refused/<ref>`). This is not the
  * Repair queue (sales the server captured whose sync stopped); the two stay apart (RT-1312). A state
- * this build does not know is shown as unknown and offers nothing. Read only in B1: recording the
- * sale and closing it without recording come in W1 (RT-1786). A written-off sale created no sale, no
+ * this build does not know is shown as unknown and offers nothing. W1 (RT-1786) adds recording the
+ * sale and closing it without recording, for an open item only. A written-off sale created no sale, no
  * posting and no stock effect; the copy never says it was posted or lost.
  */
 
@@ -30,12 +30,6 @@ export const STATE_OPTIONS = [
   ["already-captured", "saleQuarantine.state.alreadyCaptured"],
   ["written-off", "saleQuarantine.state.writtenOff"],
 ] as const;
-
-function Total({ c, item }: Readonly<{ c: BooksCopy; item: QuarantinedSale }>) {
-  const { posTotal, currencyCode } = item.summary;
-  if (posTotal === null) return <span className="d-muted">{c.notRecorded}</span>;
-  return <Amt value={posTotal} code={currencyCode ?? ""} />;
-}
 
 function Row({ c, item, stores, selected, params }: Readonly<QueueRowProps<QuarantinedSale>>) {
   const t = useT();
@@ -72,9 +66,15 @@ function lastRepairLabel(t: T, outcome: string): string {
 /** One item's facts: state and meaning, the till's claim, the sale summary and its history. */
 function RefusedFacts({
   c,
+  scope,
   item,
   stores,
-}: Readonly<{ c: BooksCopy; item: QuarantinedSale; stores: readonly ScopeStoreRow[] }>) {
+}: Readonly<{
+  c: BooksCopy;
+  scope: SaleScope;
+  item: QuarantinedSale;
+  stores: readonly ScopeStoreRow[];
+}>) {
   const t = useT();
   const locale = useLocale();
   const view = quarantineStateView(item.state);
@@ -175,7 +175,8 @@ function RefusedFacts({
           ) : null}
         </dl>
       </section>
-      {item.state === "open" ? <p className="d-muted">{c.handlingLater}</p> : null}
+      {/* One record's writes: a different record (the record page's next URL) starts clean. */}
+      <RefusedActions key={item.quarantineRef} c={c} scope={scope} item={item} stores={stores} />
     </>
   );
 }
@@ -212,7 +213,7 @@ export function RefusedBody({
       {read.inlineError ? (
         <FailureBlock c={c} failure={read.inlineError} retry={read.retry} />
       ) : null}
-      <RefusedFacts c={c} item={read.data} stores={stores} />
+      <RefusedFacts c={c} scope={scope} item={read.data} stores={stores} />
     </>
   );
 }

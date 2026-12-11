@@ -9,6 +9,8 @@ import { type Page, expect, test } from "./fixtures";
  * Backend-Core. Sync, Repair and Refused on their own reads, GET only; the inspectors and the refused
  * record page; no sideways scroll at 1440/1024/390; axe in light and dark. When `BOOKS_SHOTS_DIR` is
  * set the review matrix (1440/1280/1024/768/390, light and dark) is written there (D8-A previews).
+ * RT-1786 (Books W1): the repair request, and closing a refused sale without recording, in the
+ * shell: one keyed request per confirm, Escape and Back, axe and 44px for the dialog and the Sheet.
  */
 const SHOTS = process.env.BOOKS_SHOTS_DIR;
 const QREF = "0190f000-0000-7000-8000-0000000009a1";
@@ -246,6 +248,143 @@ test.describe("VNext Books: owner", () => {
         await page.waitForLoadState("networkidle");
         await expectNoAxeViolations(page, `books ${path} ${theme} ${appLocale}`);
       }
+    }
+  });
+});
+
+test.describe("VNext Books: writes (W1)", () => {
+  test("request a sync repair: Escape cancels the dialog only; the answer offers only Close", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    const c = booksCopyFor(appLocale);
+    await mockBooks(page);
+    const sent: { key: string | null }[] = [];
+    await page.route(new RegExp(`/api/v1/catalog/sale-sync-ops/sales/${SALE}/repair$`), (r) => {
+      sent.push({ key: r.request().headers()["idempotency-key"] ?? null });
+      return r.fulfill(json(syncStatus({ storeId: STORE, syncStatus: "failed-retryable" })));
+    });
+    await page.goto(`/next/books/repair?sel=${SALE}`);
+    const insp = page.locator(".d-books-insp");
+    await insp.getByRole("button", { name: t("saleSync.repair.action") }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("POS-CAI-0042");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(insp).toBeVisible();
+    expect(sent).toEqual([]);
+
+    await insp.getByRole("button", { name: t("saleSync.repair.action") }).click();
+    await dialog.getByRole("button", { name: t("saleSync.repair.confirm") }).click();
+    await expect(dialog.getByRole("status")).toBeVisible();
+    await expect(dialog.getByRole("button")).toHaveText([c.close]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.key).toBeTruthy();
+    await dialog.getByRole("button", { name: c.close }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(insp.getByRole("status")).toBeVisible();
+  });
+
+  test("close without recording: Back closes the Sheet; the reason is sent once with a key", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    const c = booksCopyFor(appLocale);
+    await mockBooks(page);
+    const sent: { body: unknown; key: string | null }[] = [];
+    await page.route(
+      new RegExp(`/api/v1/catalog/sale-sync-ops/quarantined-sales/${QREF}/write-off$`),
+      (r) => {
+        sent.push({
+          body: r.request().postDataJSON(),
+          key: r.request().headers()["idempotency-key"] ?? null,
+        });
+        return r.fulfill(
+          json({
+            ...refused,
+            state: "written-off",
+            writeOff: { at: "2026-12-11T09:00:00Z", note: "Test sale at opening" },
+          }),
+        );
+      },
+    );
+    await page.goto(`/next/books/refused?sel=${QREF}`);
+    const insp = page.locator(".d-books-insp");
+    await insp.getByRole("button", { name: t("saleQuarantine.writeOff.action") }).click();
+    await expect(page).toHaveURL(/panel=write-off/);
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toContainText(c.writeOffBody);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/panel=/);
+    await expect(sheet).toHaveCount(0);
+    await expect(insp).toBeVisible();
+
+    await insp.getByRole("button", { name: t("saleQuarantine.writeOff.action") }).click();
+    await sheet.getByRole("textbox").fill("Test sale at opening");
+    await sheet.getByRole("button", { name: t("saleQuarantine.writeOff.commit") }).click();
+    await expect(sheet.getByRole("status")).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({ note: "Test sale at opening" });
+    expect(sent[0]?.key).toBeTruthy();
+    await expect(
+      sheet.getByRole("button", { name: t("saleQuarantine.writeOff.commit") }),
+    ).toHaveCount(0);
+    await sheet.locator(".d-insp__f").getByRole("button", { name: c.close }).click();
+    await expect(page).not.toHaveURL(/panel=/);
+    await expect(insp.getByRole("button", { name: t("saleQuarantine.repair.action") })).toHaveCount(
+      0,
+    );
+  });
+
+  test("the dialog and the Sheet: axe in light and dark, 44px targets at 390", async ({
+    page,
+    appLocale,
+    t,
+  }) => {
+    await mockBooks(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const small = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            "[aria-modal=true] button, [aria-modal=true] textarea",
+          ),
+        ]
+          .filter((el) => el.offsetParent !== null)
+          .filter((el) => el.getBoundingClientRect().height < 44)
+          .map((el) => `${el.tagName} ${el.className} ${el.textContent?.trim().slice(0, 30)}`),
+      );
+    for (const theme of ["light", "dark"] as const) {
+      await page.addInitScript((th) => {
+        window.localStorage.setItem("rt.theme.v1:last", th);
+        window.localStorage.setItem("rt.theme.v1:user:u1", th);
+      }, theme);
+      await page.goto(`/next/books/repair?sel=${SALE}`);
+      await page.getByRole("button", { name: t("saleSync.repair.action") }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      expect(await small(), "repair dialog").toEqual([]);
+      if (SHOTS)
+        await page.screenshot({ path: `${SHOTS}/w1-repair-dialog-390-${theme}-${appLocale}.png` });
+      await expectNoAxeViolations(page, `books repair dialog ${theme} ${appLocale}`);
+
+      await page.goto(`/next/books/refused?sel=${QREF}`);
+      await page.getByRole("button", { name: t("saleQuarantine.repair.action") }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      expect(await small(), "record dialog").toEqual([]);
+      if (SHOTS)
+        await page.screenshot({ path: `${SHOTS}/w1-record-dialog-390-${theme}-${appLocale}.png` });
+      await expectNoAxeViolations(page, `books record dialog ${theme} ${appLocale}`);
+
+      await page.goto(`/next/books/refused?sel=${QREF}&panel=write-off`);
+      await expect(page.getByRole("dialog")).toBeVisible();
+      expect(await small(), "write-off sheet").toEqual([]);
+      if (SHOTS)
+        await page.screenshot({
+          path: `${SHOTS}/w1-write-off-sheet-390-${theme}-${appLocale}.png`,
+        });
+      await expectNoAxeViolations(page, `books write-off sheet ${theme} ${appLocale}`);
     }
   });
 });

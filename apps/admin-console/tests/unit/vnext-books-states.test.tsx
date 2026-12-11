@@ -11,7 +11,7 @@ import { SALE, STORE, repairItem, syncStatus, timeline } from "./sale-sync-fixtu
  * RT-1785 (Books B1) the Books views on their real hooks, with the API mocked: the truth rules of
  * the plan (no combined "ERP OK", "no signal" never reads connected, the server `detail` verbatim
  * and direction-isolated, an unknown quarantine state offers nothing, a malformed filter or record
- * reference is never sent) and the read-only inspectors (no write button before W1).
+ * reference is never sent). The writes (W1) are in vnext-books-repair.test.tsx.
  */
 const erp = {
   tenantAdminListConnectorInstances: vi.fn(),
@@ -185,16 +185,15 @@ describe("Books Repair", () => {
     expect(within(insp).queryByRole("list")).toBeNull();
   });
 
-  test("a row opens the read-only inspector with the sale's status and timeline", async () => {
+  test("a row opens the inspector with the sale's status and timeline; nothing is sent on its own", async () => {
     mount("/next/books/repair");
     const link = await screen.findByRole("link", { name: /POS-CAI-0042/ });
     fireEvent.click(link);
     const insp = await screen.findByRole("complementary");
     await waitFor(() => expect(sync.consoleGetSaleSyncStatus).toHaveBeenCalledWith(SALE));
     expect(sync.consoleGetSaleAuditTimeline).toHaveBeenCalledWith(SALE);
-    // B1 is read only: the only button is Close (the repair request comes in W1).
-    const buttons = within(insp).getAllByRole("button");
-    expect(buttons).toHaveLength(1);
+    // W1: the repair is offered, but only a confirmed dialog sends it.
+    expect(await within(insp).findByRole("button", { name: "Request repair" })).toBeTruthy();
     expect(sync.consoleRepairSaleSync).not.toHaveBeenCalled();
   });
 

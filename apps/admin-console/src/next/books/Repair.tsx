@@ -21,6 +21,7 @@ import { Link } from "react-router";
 import { dateTimeLabel } from "../today/format";
 import { Inspector } from "./Inspector";
 import { QueueBody, QueueLayout, type QueueProps, type QueueRowProps, RefCells } from "./Queue";
+import { SaleRepairAction } from "./SaleRepairAction";
 import type { BooksCopy } from "./copy";
 import * as rules from "./logic";
 import { BadgePill, FailureBlock, Loading, Mono } from "./parts";
@@ -28,8 +29,8 @@ import { BadgePill, FailureBlock, Loading, Mono } from "./parts";
 /**
  * RT-1785 (Books B1) the Repair view (RT-1746 plan 2.4, D4): the server's NEEDS_REPAIR queue
  * (`consoleListNeedsRepair`), newest first with Load more, and an inspector (`?sel=<saleRef>`) with
- * the sale's sync status and redacted timeline. Read only in B1: the repair request comes in W1
- * (RT-1786); until then the inspector names where it lives. "Synced" is never "posted" (RT-642).
+ * the sale's sync status and redacted timeline. W1 (RT-1786) adds the repair request in the
+ * inspector while the status is repairable. "Synced" is never "posted" (RT-642).
  */
 interface Props extends QueueProps {
   allowed: ReadonlySet<string>;
@@ -64,11 +65,13 @@ function Row({ c, item, stores, selected, params }: Readonly<QueueRowProps<Needs
 
 function StatusBlock({
   c,
+  scope,
   status,
   allowed,
   saleRef,
 }: Readonly<{
   c: BooksCopy;
+  scope: SaleScope;
   status: SaleSyncStatus;
   allowed: ReadonlySet<string>;
   saleRef: string;
@@ -125,10 +128,16 @@ function StatusBlock({
       ) : (
         <p className="d-muted">{t("saleSync.deadLetter.none")}</p>
       )}
-      {isRepairable(status) ? (
-        <p className="d-muted">
-          {c.repairLater}{" "}
-          {allowed.has("/sales") ? <Link to={`/sales/${saleRef}`}>{c.openSale}</Link> : null}
+      <SaleRepairAction
+        c={c}
+        scope={scope}
+        saleRef={saleRef}
+        externalId={status.externalId}
+        repairable={isRepairable(status)}
+      />
+      {allowed.has("/sales") ? (
+        <p>
+          <Link to={`/sales/${saleRef}`}>{c.openSale}</Link>
         </p>
       ) : null}
     </>
@@ -227,7 +236,7 @@ function SaleInspector({
         <FailureBlock c={c} failure={status.inlineError} retry={status.retry} />
       ) : null}
       {shown && status.data ? (
-        <StatusBlock c={c} status={status.data} allowed={allowed} saleRef={saleRef} />
+        <StatusBlock c={c} scope={scope} status={status.data} allowed={allowed} saleRef={saleRef} />
       ) : null}
       {shown ? <Timeline c={c} timeline={timeline} /> : null}
     </Inspector>
