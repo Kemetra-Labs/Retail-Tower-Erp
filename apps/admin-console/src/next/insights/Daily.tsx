@@ -4,9 +4,12 @@ import { type MetricId, metricDefinition } from "@/lib/metricRegistry";
 import type { SalesSummaryErrorRender } from "@/lib/sales-summary-queries";
 import { buildCsv } from "@/sales-core/csvExport";
 import {
+  DEFAULT_COMPLETED_DAYS,
   type DailyRange,
   type DayRow,
+  RANGE_PROBLEM_KEY,
   type ReportModel,
+  addDays,
   buildSummaryQuery,
   rangeFromSearch,
   rangeToSearch,
@@ -23,7 +26,7 @@ import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, shortDate } from "../today/format";
 import { LoadingPanel } from "../workspace";
 import { DailyChart } from "./DailyChart";
-import { RangeFilter, presetRange } from "./RangeFilter";
+import { RangeFilter } from "./RangeFilter";
 import type { InsightsCopy } from "./copy";
 import { DayLabel, MONEY, MetricCell, StatusCell, statusMetrics } from "./dayCells";
 
@@ -34,14 +37,9 @@ import { DayLabel, MONEY, MetricCell, StatusCell, statusMetrics } from "./dayCel
  * under the first, a day panel and the existing client-side CSV. Every figure is the server's; the
  * footer is `rangeTotals`; a day the read lacks is Unknown, never 0.
  */
-const RANGE_KEY: Readonly<Record<string, MessageKey>> = {
-  "to-before-from": "sales.filter.rangeReversed",
-  "range-too-wide": "sales.filter.spanTooWide",
-};
-
 /** A 400 belongs at the To field; every other failure is the body's. */
 function fieldError(error: SalesSummaryErrorRender | undefined): MessageKey | undefined {
-  if (error?.kind === "range") return RANGE_KEY[error.problem];
+  if (error?.kind === "range") return RANGE_PROBLEM_KEY[error.problem];
   return error?.kind === "field" ? "salesDaily.range.rejected" : undefined;
 }
 
@@ -320,9 +318,9 @@ function Report({
   );
 }
 
-/** The applied period: the URL's, else the last 7 days to the scope's suggested today. */
+/** The applied period: the URL's, else the classic default (7 completed days and today). */
 function appliedRange(search: URLSearchParams, today: string): DailyRange {
-  return rangeFromSearch(search) ?? presetRange("last7", today);
+  return rangeFromSearch(search) ?? { from: addDays(today, -DEFAULT_COMPLETED_DAYS), to: today };
 }
 
 export function InsightsDaily({

@@ -1,34 +1,17 @@
 import { type MessageKey, useT } from "@/i18n";
-import { type DailyRange, type RangeErrors, addDays, validateRange } from "@/sales-core/dailyLogic";
+import { type DailyRange, type RangeErrors, validateRange } from "@/sales-core/dailyLogic";
+import { PRESET_IDS, type PresetId, activePreset, presetRange } from "@/sales-core/storeLogic";
 import { useEffect, useState } from "react";
 import { Field, TextInput } from "../ui";
 import type { InsightsCopy } from "./copy";
 
 /**
- * RT-1781 the period of an Insights report (RT-1748 plan 3.2, D4): three presets and a custom from/to
+ * RT-1781 the period of an Insights report (RT-1748 plan 3.2, D4): the three presets of the classic
+ * by-store report (`sales-core/storeLogic`, each N days including today) and a custom from/to
  * pair. The URL holds the applied period (classic names `from`, `to`). The contract's range rule is
  * checked before anything is read, and a server 400 lands at the To field (`serverError`).
  */
-export type Preset = "last7" | "last10" | "month";
-
-/** A preset's period, ending on `today` (the scope's suggested today, see `defaultRange`). */
-export function presetRange(preset: Preset, today: string): DailyRange {
-  if (preset === "last10") return { from: addDays(today, -9), to: today };
-  if (preset === "month") return { from: `${today.slice(0, 8)}01`, to: today };
-  return { from: addDays(today, -7), to: today };
-}
-
-function presetOf(range: DailyRange, today: string): Preset | null {
-  const presets: Preset[] = ["last7", "last10", "month"];
-  return (
-    presets.find((p) => {
-      const r = presetRange(p, today);
-      return r.from === range.from && r.to === range.to;
-    }) ?? null
-  );
-}
-
-function presetLabel(c: InsightsCopy, preset: Preset): string {
+function presetLabel(c: InsightsCopy, preset: PresetId): string {
   return { last7: c.last7, last10: c.last10, month: c.thisMonth }[preset];
 }
 
@@ -55,7 +38,7 @@ export function RangeFilter({
     // A period from the URL is checked as it lands: an invalid one shows here and is never read.
     setErrors(validateRange({ from, to }));
   }, [from, to]);
-  const active = presetOf(range, today);
+  const active = activePreset(range, today);
   const toError = errors.to ?? (errors.from ? undefined : serverError);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,7 +50,7 @@ export function RangeFilter({
     <form className="d-panel d-ins-range" aria-label={c.filters} onSubmit={submit} noValidate>
       <fieldset className="d-ins-presets">
         <legend className="d-muted">{c.period}</legend>
-        {(["last7", "last10", "month"] as const).map((p) => (
+        {PRESET_IDS.map((p) => (
           <button
             key={p}
             type="button"
