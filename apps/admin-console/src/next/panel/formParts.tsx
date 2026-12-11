@@ -132,9 +132,19 @@ export function FormSheet({
   );
 }
 
+type Pairs = ReadonlyArray<readonly [string, string]>;
+
+const optionsOf = (pairs: Pairs) =>
+  pairs.map(([v, text]) => (
+    <option key={v} value={v}>
+      {text}
+    </option>
+  ));
+
 /**
  * A select over a list a form reads (categories, brands, a count's products and locations), as
- * `[value, text]` pairs. Moved from the product edit fields (RT-1753).
+ * `[value, text]` pairs. Moved from the product edit fields (RT-1753). `groups`, when given, are
+ * shown as labelled option groups after `options` (a store's time zone: common, then all others).
  */
 export function RefSelect({
   label,
@@ -143,6 +153,7 @@ export function RefSelect({
   required,
   value,
   options,
+  groups,
   disabled,
   onChange,
 }: Readonly<{
@@ -151,7 +162,8 @@ export function RefSelect({
   error?: string;
   required?: boolean;
   value: string;
-  options: ReadonlyArray<readonly [string, string]>;
+  options: Pairs;
+  groups?: ReadonlyArray<{ label: string; options: Pairs }>;
   disabled: boolean;
   onChange: (id: string) => void;
 }>) {
@@ -168,10 +180,11 @@ export function RefSelect({
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
           >
-            {options.map(([v, text]) => (
-              <option key={v} value={v}>
-                {text}
-              </option>
+            {optionsOf(options)}
+            {groups?.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {optionsOf(g.options)}
+              </optgroup>
             ))}
           </select>
         </span>

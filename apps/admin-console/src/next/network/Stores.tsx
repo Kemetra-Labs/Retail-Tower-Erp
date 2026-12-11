@@ -3,12 +3,16 @@ import { type Store, useStoreList } from "@/lib/useStoreList";
 import { Link, useSearchParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
+import { usePanelDraft } from "../panel/draft";
+import { useOpenCreated } from "../panel/useOpenCreated";
+import { usePanel } from "../panel/usePanel";
 import { InspectorFrame } from "../products/InspectorFrame";
 import { Message } from "../products/parts";
 import { Mono } from "../sales/writeParts";
 import { ScrollRegion } from "../table";
 import { Panel } from "../today/parts";
-import { Num, Segmented } from "../ui";
+import { Button, Num, Segmented } from "../ui";
+import { CreateStoreSheet } from "./StoreSheets";
 import type { NetworkCopy } from "./copy";
 import {
   type StoreFilters,
@@ -22,6 +26,7 @@ import {
   storeSearch,
 } from "./logic";
 import { Loading, type NetworkScope, StoreReadFailure, StoreStatePill, ZoneLabel } from "./parts";
+import { OPENERS, STORE_NEW, isRosterPanel } from "./storeWriteLogic";
 import "../products/products.css";
 import "./network.css";
 
@@ -30,7 +35,8 @@ import "./network.css";
  * /stores`, unpaged, every member), filtered here by a search on name or code and a status, both in
  * the URL. The band counts the whole roster and shows only after a successful read; a failed read is
  * never "no stores". A row opens the inspector at `?sel=` (no request: it reads the loaded row);
- * its action is the Store page. Read only: create and edit come with N3.
+ * its action is the Store page. RT-1796 (N3): owner and organization admin add a store in the side
+ * sheet (`?panel=store-new`); the new store's page opens once it is created.
  */
 
 const STATES: readonly StoreState[] = ["all", "active", "suspended"];
@@ -41,7 +47,13 @@ function Filters({
   c,
   filters,
   set,
-}: Readonly<{ c: NetworkCopy; filters: StoreFilters; set: SetFilters }>) {
+  onNew,
+}: Readonly<{
+  c: NetworkCopy;
+  filters: StoreFilters;
+  set: SetFilters;
+  onNew: (() => void) | null;
+}>) {
   return (
     <section className="d-panel d-prod-filters" aria-label={c.filters}>
       <form
@@ -83,6 +95,11 @@ function Filters({
           </button>
         )}
       </div>
+      {onNew ? (
+        <Button id="d-net-new" variant="primary" onClick={onNew}>
+          {c.newStore}
+        </Button>
+      ) : null}
     </section>
   );
 }
@@ -276,13 +293,23 @@ function Body({
   );
 }
 
-export function Stores({ c, scope }: Readonly<{ c: NetworkCopy; scope: NetworkScope }>) {
+export function Stores({
+  c,
+  scope,
+  note,
+}: Readonly<{ c: NetworkCopy; scope: NetworkScope; note: (text: string) => void }>) {
   const [params, setParams] = useSearchParams();
   const filters = storeFiltersOf(params);
   const sel = params.get("sel");
   const list = useStoreList(scope.tenantId);
   const set: SetFilters = (next, keepSel = null) =>
     setParams(storeSearch(next, keepSel), { replace: true });
+  const writer = canWriteStores(scope.role) && scope.tenantId !== null;
+  const shows = (v: string) => writer && isRosterPanel(v);
+  const panel = usePanel(OPENERS, shows);
+  const draft = usePanelDraft(panel, shows);
+  const openCreated = useOpenCreated(STORE_NEW);
+  const { adapter } = useShell();
 
   let body: React.ReactNode;
   if (list.isLoading) body = <Loading label={c.loadingStores} height={320} />;
@@ -303,8 +330,26 @@ export function Stores({ c, scope }: Readonly<{ c: NetworkCopy; scope: NetworkSc
 
   return (
     <div className="d-stack">
-      <Filters c={c} filters={filters} set={(next) => set(next, sel)} />
+      <Filters
+        c={c}
+        filters={filters}
+        set={(next) => set(next, sel)}
+        onNew={writer ? () => panel.open(STORE_NEW) : null}
+      />
       {body}
+      {writer && scope.tenantId && panel.panel === STORE_NEW ? (
+        <CreateStoreSheet
+          c={c}
+          tenantId={scope.tenantId}
+          tenantName={adapter.tenantName}
+          draft={draft}
+          onClose={panel.close}
+          onCreated={(id, name) => {
+            note(c.storeCreated(name));
+            openCreated(storePath(id));
+          }}
+        />
+      ) : null}
     </div>
   );
 }

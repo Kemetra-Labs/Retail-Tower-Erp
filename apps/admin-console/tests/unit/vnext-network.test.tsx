@@ -285,7 +285,7 @@ describe("Stores view", () => {
 });
 
 describe("Store page", () => {
-  test("shows the sections, and the edit links for the owner", async () => {
+  test("shows the sections, and the write controls for the owner (N3)", async () => {
     mount(`/next/network/stores/${S2}`);
     expect(await screen.findByRole("heading", { level: 1, name: "فرع المعادي" })).toBeTruthy();
     for (const h of [
@@ -297,7 +297,9 @@ describe("Store page", () => {
       expect(screen.getByRole("heading", { name: h })).toBeTruthy();
     }
     expect(screen.getByText("Asia/Riyadh")).toBeTruthy();
-    expect(screen.getAllByRole("link", { name: /Edit in the current console/ })).toHaveLength(2);
+    for (const name of ["Edit name", "Change time zone", "Suspend store"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
     expect(
       screen
         .getByRole("link", { name: /Open this store in the current console/ })
@@ -306,18 +308,20 @@ describe("Store page", () => {
     expect(readStore).toHaveBeenCalledWith(S2);
   });
 
-  test("a staff member reads the page with no edit links (D10)", async () => {
+  test("a staff member reads the page with no write controls (D10)", async () => {
     role = "store_staff";
     mount(`/next/network/stores/${S1}`);
     await screen.findByRole("heading", { level: 1, name: "Downtown" });
-    expect(screen.queryByRole("link", { name: /Edit in the current console/ })).toBeNull();
+    for (const name of ["Edit name", "Change time zone", "Suspend store"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
-  test("an organization admin gets the edit links too (D10)", async () => {
+  test("an organization admin gets the write controls too (D10)", async () => {
     role = "tenant_admin";
     mount(`/next/network/stores/${S1}`);
     await screen.findByRole("heading", { level: 1, name: "Downtown" });
-    expect(screen.getAllByRole("link", { name: /Edit in the current console/ })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Edit name" })).toBeTruthy();
   });
 
   test("with no Devices access there is no devices section or link (D10)", async () => {
