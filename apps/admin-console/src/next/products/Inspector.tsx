@@ -101,7 +101,7 @@ function Facts({ c, product, storeInScope }: Readonly<Omit<Props, "onClose">>) {
       <dd>{trackingLabel(c, product.trackingMode)}</dd>
       <dt>{c.updatedAt}</dt>
       <dd>
-        <span className="d-num">{dateTimeLabel(product.updatedAt, locale)}</span>
+        <span className="d-tnum">{dateTimeLabel(product.updatedAt, locale)}</span>
       </dd>
     </dl>
   );

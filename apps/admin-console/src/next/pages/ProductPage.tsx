@@ -121,11 +121,11 @@ function Facts({ c, product }: Readonly<{ c: ProductsCopy; product: CatalogProdu
         </dd>
         <dt>{c.created}</dt>
         <dd>
-          <span className="d-num">{dateTimeLabel(product.createdAt, locale)}</span>
+          <span className="d-tnum">{dateTimeLabel(product.createdAt, locale)}</span>
         </dd>
         <dt>{c.updatedAt}</dt>
         <dd>
-          <span className="d-num">{dateTimeLabel(s.updatedAt, locale)}</span>
+          <span className="d-tnum">{dateTimeLabel(s.updatedAt, locale)}</span>
         </dd>
       </dl>
     </Panel>

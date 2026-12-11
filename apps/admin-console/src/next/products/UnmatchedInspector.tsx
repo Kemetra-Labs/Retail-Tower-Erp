@@ -72,7 +72,7 @@ function Facts({ c, item }: Readonly<{ c: ProductsCopy; item: ReviewQueueItem }>
       </dd>
       <dt>{t("unknownItems.field.encounteredAt")}</dt>
       <dd>
-        <span className="d-num">{dateTimeLabel(item.encountered_at, locale)}</span>
+        <span className="d-tnum">{dateTimeLabel(item.encountered_at, locale)}</span>
       </dd>
       <dt>{t("unknownItems.field.status")}</dt>
       <dd>
@@ -88,7 +88,7 @@ function Facts({ c, item }: Readonly<{ c: ProductsCopy; item: ReviewQueueItem }>
         <>
           <dt>{t("unknownItems.field.resolvedAt")}</dt>
           <dd>
-            <span className="d-num">{dateTimeLabel(item.resolved_at, locale)}</span>
+            <span className="d-tnum">{dateTimeLabel(item.resolved_at, locale)}</span>
           </dd>
         </>
       ) : null}

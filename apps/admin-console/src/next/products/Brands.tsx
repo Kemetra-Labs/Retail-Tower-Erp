@@ -91,7 +91,7 @@ function Row({
         </Link>
       </td>
       <td className="d-hide-sm">
-        <span className="d-num">{dateTimeLabel(brand.updatedAt, locale)}</span>
+        <span className="d-tnum">{dateTimeLabel(brand.updatedAt, locale)}</span>
       </td>
       {manage ? (
         <td className="d-brands-act">
@@ -144,7 +144,7 @@ function Table({
         </table>
       </ScrollRegion>
       <div className="d-tfoot d-prod-foot">
-        <span className="d-muted d-num" aria-live="polite">
+        <span className="d-muted d-tnum" aria-live="polite">
           {c.bShown(shown.length, all)}
         </span>
       </div>

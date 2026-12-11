@@ -135,7 +135,7 @@ export function ListFoot({
   return (
     <div className="d-tfoot d-books-foot">
       <span className="d-muted">
-        <span className="d-num">{c.shown(count)}</span>
+        <span className="d-tnum">{c.shown(count)}</span>
         {hasMore ? "" : ` · ${c.endOfList}`}
       </span>
       {inlineError ? (
@@ -208,5 +208,5 @@ export function When({
   const t = useT();
   const locale = useLocale();
   if (!at) return <span className="d-muted">{t(none)}</span>;
-  return <span className="d-num">{dateTimeYearLabel(at, locale)}</span>;
+  return <span className="d-tnum">{dateTimeYearLabel(at, locale)}</span>;
 }

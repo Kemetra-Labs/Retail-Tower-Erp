@@ -37,7 +37,7 @@ export function DayLabel({
 }: Readonly<{ date: string; state: DayState; locale: Locale }>): React.JSX.Element {
   return (
     <>
-      <bdi className="d-num">{shortDate(date, locale)}</bdi> <DayMark state={state} />
+      <bdi className="d-tnum">{shortDate(date, locale)}</bdi> <DayMark state={state} />
     </>
   );
 }

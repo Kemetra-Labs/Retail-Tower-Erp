@@ -53,7 +53,7 @@ function SnapshotPanel({
     <Panel id="d-stock-snap-h" title={c.snapshot} aside={<Pill kind={pill.kind}>{pill.text}</Pill>}>
       <div className="d-stock-snap">
         <p>
-          {asOf ? <span className="d-num">{c.asOf(dateTimeLabel(asOf, locale))}</span> : c.unknown}
+          {asOf ? <span className="d-tnum">{c.asOf(dateTimeLabel(asOf, locale))}</span> : c.unknown}
         </p>
         <dl className="d-stock-meta">
           {snapshot.erpnextWarehouseRef ? (
@@ -69,7 +69,7 @@ function SnapshotPanel({
           {snapshot.recordedAt ? (
             <div>
               <dt>{c.recordedAt}</dt>
-              <dd className="d-num">{dateTimeLabel(snapshot.recordedAt, locale)}</dd>
+              <dd className="d-tnum">{dateTimeLabel(snapshot.recordedAt, locale)}</dd>
             </div>
           ) : null}
           {snapshot.reportedEntryCount !== null ? (

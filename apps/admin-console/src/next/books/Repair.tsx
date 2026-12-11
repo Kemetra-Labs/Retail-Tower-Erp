@@ -55,10 +55,14 @@ function Row({ c, item, stores, selected, params }: Readonly<QueueRowProps<Needs
       <td className="d-hide-sm">
         <Mono value={item.reasonCode} />
       </td>
-      <td className="d-hide-sm d-num">
-        {item.retryCount ?? <span className="d-muted">{t("saleSync.value.notRecorded")}</span>}
+      <td className="d-hide-sm">
+        <span className="d-tnum">
+          {item.retryCount ?? <span className="d-muted">{t("saleSync.value.notRecorded")}</span>}
+        </span>
       </td>
-      <td className="d-num">{dateTimeLabel(item.quarantinedAt, locale)}</td>
+      <td>
+        <span className="d-tnum">{dateTimeLabel(item.quarantinedAt, locale)}</span>
+      </td>
     </tr>
   );
 }
@@ -96,7 +100,7 @@ function StatusBlock({
           <Mono value={status.sourceSystem} />
         </dd>
         <dt>{t("saleSync.field.processedAt")}</dt>
-        <dd className="d-num">
+        <dd className="d-tnum">
           {status.processedAt
             ? dateTimeLabel(status.processedAt, locale)
             : t("saleSync.processedAt.none")}
@@ -116,9 +120,9 @@ function StatusBlock({
             <dt>{t("saleSync.field.retryCount")}</dt>
             <dd className="d-num">{dead.retryCount}</dd>
             <dt>{t("saleSync.field.quarantinedAt")}</dt>
-            <dd className="d-num">{dateTimeLabel(dead.quarantinedAt, locale)}</dd>
+            <dd className="d-tnum">{dateTimeLabel(dead.quarantinedAt, locale)}</dd>
             <dt>{t("saleSync.field.resolvedAt")}</dt>
-            <dd className="d-num">
+            <dd className="d-tnum">
               {dead.resolvedAt
                 ? dateTimeLabel(dead.resolvedAt, locale)
                 : t("saleSync.deadLetter.open")}
@@ -149,7 +153,7 @@ function TimelineRow({ entry }: Readonly<{ entry: AuditTimelineEntry }>) {
   const locale = useLocale();
   return (
     <li>
-      <span className="d-num">{dateTimeLabel(entry.at, locale)}</span>
+      <span className="d-tnum">{dateTimeLabel(entry.at, locale)}</span>
       <span>
         {t(eventKey(entry.event))}
         {isKnownEvent(entry.event) ? null : (

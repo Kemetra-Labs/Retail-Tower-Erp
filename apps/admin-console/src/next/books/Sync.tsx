@@ -142,7 +142,7 @@ function Reported({
       {at ? (
         <small className="d-muted">
           {t.rich("erp.conn.reportedAt", {
-            time: <span className="d-num">{dateTimeLabel(at, locale)}</span>,
+            time: <span className="d-tnum">{dateTimeLabel(at, locale)}</span>,
           })}
         </small>
       ) : null}
@@ -174,7 +174,7 @@ function ConnectionCard({ row }: Readonly<{ row: ConnectionRow }>): React.JSX.El
           {!health ? (
             t("erp.conn.unknown")
           ) : health.lastSeenAt ? (
-            <span className="d-num">{dateTimeLabel(health.lastSeenAt, locale)}</span>
+            <span className="d-tnum">{dateTimeLabel(health.lastSeenAt, locale)}</span>
           ) : (
             t("erp.conn.never")
           )}
@@ -260,7 +260,7 @@ function DomainTile({ domain }: Readonly<{ domain: DomainSummary }>): React.JSX.
       <h3 className="d-h3">{t(domainKey(domain.domain))}</h3>
       <StatusPill view={domainStatusView(domain.status)} />
       {domain.headlineCount === null || domain.headlineCount === undefined ? null : (
-        <p className="d-num">{t("erp.summary.count", { count: String(domain.headlineCount) })}</p>
+        <p className="d-tnum">{t("erp.summary.count", { count: String(domain.headlineCount) })}</p>
       )}
       {domain.detail ? (
         <p className="d-muted">
@@ -323,7 +323,9 @@ function Backlog({ c, list }: Readonly<{ c: BooksCopy; list: ListState<PostingBa
                 <span className="d-muted">{t("erp.backlog.notRecorded")}</span>
               )}
             </td>
-            <td className="d-num">{dateTimeLabel(item.deadLetteredAt, locale)}</td>
+            <td>
+              <span className="d-tnum">{dateTimeLabel(item.deadLetteredAt, locale)}</span>
+            </td>
           </tr>
         )}
       />
@@ -388,7 +390,9 @@ function Runs({
             <td>
               <StatusPill view={runStatusView(run.status)} />
             </td>
-            <td className="d-num">{dateTimeLabel(run.startedAt, locale)}</td>
+            <td>
+              <span className="d-tnum">{dateTimeLabel(run.startedAt, locale)}</span>
+            </td>
             <td>
               <Mismatches run={run} />
             </td>

@@ -40,8 +40,8 @@ export function Context({
     <p className="d-muted d-ins-context">
       {scope} ·{" "}
       {t.rich("metrics.context.range", {
-        from: <bdi className="d-num">{shortDate(from, locale)}</bdi>,
-        to: <bdi className="d-num">{shortDate(to, locale)}</bdi>,
+        from: <bdi className="d-tnum">{shortDate(from, locale)}</bdi>,
+        to: <bdi className="d-tnum">{shortDate(to, locale)}</bdi>,
       })}
       {zones ? (
         <>
@@ -54,7 +54,7 @@ export function Context({
       ) : null}
       {" · "}
       {t.rich("metrics.context.asOf", {
-        asOf: <bdi className="d-num">{dateTimeYearLabel(model.asOf, locale)}</bdi>,
+        asOf: <bdi className="d-tnum">{dateTimeYearLabel(model.asOf, locale)}</bdi>,
       })}
       {model.partial ? ` · ${t("salesDaily.context.soFar")}` : null}
     </p>

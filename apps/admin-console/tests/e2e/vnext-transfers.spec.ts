@@ -288,6 +288,36 @@ test.describe("VNext Stock: transfers (owner)", () => {
     expect(JSON.parse(calls[3]?.body ?? "{}").lines[0].quantity).toBe("3");
   });
 
+  test("each list cell sits under its own header, and a worded date keeps the page direction (RT-1801)", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockTransfers(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(LIST);
+    const table = page.getByRole("table");
+    await expect(table.locator("tbody tr").first()).toBeVisible();
+    const headers = table.locator("thead th");
+    const cells = table.locator("tbody tr").first().locator("td, th");
+    const columns = await headers.count();
+    await expect(cells).toHaveCount(columns);
+    for (let i = 0; i < columns; i++) {
+      const h = await headers.nth(i).boundingBox();
+      const d = await cells.nth(i).boundingBox();
+      expect(h && d, `column ${i}`).toBeTruthy();
+      if (!h || !d) continue;
+      // The same column: the cell's box lies within its header's (1px rounding).
+      expect(Math.abs(h.x - d.x), `column ${i} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(h.width - d.width), `column ${i} width`).toBeLessThanOrEqual(1);
+    }
+    // The row's date (its row header) is the worded date this checks.
+    const dir = await table
+      .locator("tbody .d-tnum")
+      .first()
+      .evaluate((el) => getComputedStyle(el).direction);
+    expect(dir).toBe(appLocale === "ar" ? "rtl" : "ltr");
+  });
+
   test("a Transfer's page shows its lines as the server sent them", async ({ page }) => {
     await mockTransfers(page);
     await page.goto(DETAIL);

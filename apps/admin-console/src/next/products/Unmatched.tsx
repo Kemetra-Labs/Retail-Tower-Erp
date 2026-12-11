@@ -222,7 +222,7 @@ function Row({
         )}
       </td>
       <td className="d-hide-sm">
-        <span className="d-num">{dateTimeLabel(row.encountered_at, locale)}</span>
+        <span className="d-tnum">{dateTimeLabel(row.encountered_at, locale)}</span>
       </td>
       <td className="d-prod-hide-split d-prod-ustatus">
         <EntryStatus status={row.resolution_status} />
@@ -313,7 +313,7 @@ function Foot({
   return (
     <div className="d-tfoot d-prod-foot">
       <span className="d-muted">
-        <span className="d-num">{c.loaded(list.rows.length)}</span>
+        <span className="d-tnum">{c.loaded(list.rows.length)}</span>
         {" · "}
         {footNote(c, list)}
       </span>

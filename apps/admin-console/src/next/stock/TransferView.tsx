@@ -58,7 +58,7 @@ function Facts({
         {timelineOf(transfer).map((e) => (
           <div key={e.key}>
             <dt>{t(e.key)}</dt>
-            <dd className="d-num">{dateTimeYearLabel(e.at, locale)}</dd>
+            <dd className="d-tnum">{dateTimeYearLabel(e.at, locale)}</dd>
           </div>
         ))}
         {transfer.reason ? (

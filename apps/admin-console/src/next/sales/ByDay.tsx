@@ -179,7 +179,7 @@ function Chart({
             className={r.state === "so-far" ? "now" : undefined}
             style={{ blockSize: `${Math.round(((values[i] ?? 0) / max) * 100)}%` }}
           />
-          <span className="d-num">{shortDate(r.date, locale).split(" ").slice(-2).join(" ")}</span>
+          <span className="d-tnum">{shortDate(r.date, locale).split(" ").slice(-2).join(" ")}</span>
         </div>
       ))}
     </div>
@@ -214,7 +214,7 @@ function DayTableRow({
   return (
     <tr>
       <td>
-        <span className="d-num">{shortDate(row.date, locale)}</span> <DayState c={c} row={row} />
+        <span className="d-tnum">{shortDate(row.date, locale)}</span> <DayState c={c} row={row} />
       </td>
       <td className="r em">
         <SalesCell c={c} row={row} />
