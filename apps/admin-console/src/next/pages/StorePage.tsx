@@ -5,9 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
-import { allowedLink } from "../links";
 import type { NetworkCopy } from "../network/copy";
-import { STORES_PATH, canWriteStores, classicDevicesOf } from "../network/logic";
+import { STORES_PATH, canWriteStores, devicesOf } from "../network/logic";
 import {
   Loading,
   type NetworkScope,
@@ -130,7 +129,7 @@ export function StorePage({
         store={store}
         writer={canWriteStores(scope.role)}
         classic={classic}
-        devices={allowedLink(classicDevicesOf(store.id), adapter.allowedPaths)}
+        devices={adapter.allowedPaths.has("/devices") ? devicesOf(store.id) : null}
       />
     );
   }

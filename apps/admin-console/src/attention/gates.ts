@@ -6,7 +6,7 @@
  * navigation rule: the server stays the authority and a refusal omits the element.
  */
 export { canSeeSystemDetail } from "@/context/effectiveRole";
-export { canReadDevices } from "@/devices/deviceLogic";
+export { canReadDevices } from "@/lib/deviceLogic";
 export { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 export { canReadStockDiscrepancies, statusView } from "@/stock-core/stockDiscrepancyLogic";
 export { canReadLowStock } from "./lowStockLogic";

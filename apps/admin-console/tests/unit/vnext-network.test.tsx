@@ -256,7 +256,7 @@ describe("Stores view", () => {
     );
     expect(
       within(insp).getByRole("link", { name: "This store's devices" }).getAttribute("href"),
-    ).toBe(`/devices?store=${S3}`);
+    ).toBe(`/next/network/devices?store=${S3}`);
     expect(readStore).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
     await screen.findByText("No store matches");

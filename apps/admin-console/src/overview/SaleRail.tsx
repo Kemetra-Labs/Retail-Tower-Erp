@@ -26,9 +26,9 @@ import {
   type PipelineRailNode,
   type PipelineRailStatus,
 } from "@/components/PipelineRail";
-import { canReadDevices } from "@/devices/deviceLogic";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import { type MessageKey, useT } from "@/i18n";
+import { canReadDevices } from "@/lib/deviceLogic";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import type { SalesKpis } from "@/metrics/metricRegistry";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";

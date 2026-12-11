@@ -3,7 +3,6 @@ import { type Store, useStoreList } from "@/lib/useStoreList";
 import { Link, useSearchParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
-import { allowedLink } from "../links";
 import { InspectorFrame } from "../products/InspectorFrame";
 import { Message } from "../products/parts";
 import { Mono } from "../sales/writeParts";
@@ -15,7 +14,7 @@ import {
   type StoreFilters,
   type StoreState,
   canWriteStores,
-  classicDevicesOf,
+  devicesOf,
   filterStores,
   isDefaultStoreFilters,
   storeFiltersOf,
@@ -179,7 +178,8 @@ function StoreInspector({
   onClose,
 }: Readonly<{ c: NetworkCopy; store: Store; onClose: () => void }>) {
   const { adapter } = useShell();
-  const devices = allowedLink(classicDevicesOf(store.id), adapter.allowedPaths);
+  const devices = // The Devices view follows the nav gate of the device registry (`canReadDevices`).
+    adapter.allowedPaths.has("/devices") ? devicesOf(store.id) : null;
   return (
     <InspectorFrame
       rowId={store.id}

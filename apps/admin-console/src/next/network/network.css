@@ -42,6 +42,51 @@
   align-items: flex-start;
   gap: 2px;
 }
+/* RT-1794 (N2) devices: attention flags in a row, the store picker, notes, the keyset foot and the
+   history's event list. */
+[data-ui="vnext"] .d-net-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-1);
+}
+[data-ui="vnext"] .d-net-select {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-net-select select {
+  min-block-size: var(--d-size-touch);
+  max-inline-size: 100%;
+  padding-inline: var(--d-3);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+  background: var(--d-surface);
+  color: inherit;
+  font: inherit;
+}
+[data-ui="vnext"] .d-net-note {
+  margin: 0;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-net-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+  padding: var(--d-3) var(--d-5);
+}
+[data-ui="vnext"] .d-net-events {
+  display: grid;
+  gap: var(--d-4);
+  margin: 0;
+  padding: var(--d-4) var(--d-5);
+  list-style: none;
+}
+[data-ui="vnext"] .d-net-events h3 {
+  margin: 0;
+  font-size: var(--d-t-md, 1rem);
+}
 [data-ui="vnext"] .d-net-mail {
   font-size: var(--d-t-sm);
   overflow-wrap: anywhere;

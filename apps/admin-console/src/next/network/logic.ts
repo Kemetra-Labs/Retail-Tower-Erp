@@ -8,19 +8,29 @@ import type { Store } from "@/lib/useStoreList";
 const NETWORK_BASE = "/next/network";
 export const STORES_PATH = `${NETWORK_BASE}/stores`;
 export const TEAM_PATH = `${NETWORK_BASE}/team`;
+export const DEVICES_PATH = `${NETWORK_BASE}/devices`;
+export const PAIRING_PATH = `${NETWORK_BASE}/pairing`;
 
 export const storePath = (storeId: string): string =>
   `${STORES_PATH}/${encodeURIComponent(storeId)}`;
 
-/** The classic device registry filtered to one store (N2 brings the VNext Devices view). */
-export const classicDevicesOf = (storeId: string): string =>
-  `/devices?store=${encodeURIComponent(storeId)}`;
+export const devicePath = (deviceId: string): string =>
+  `${DEVICES_PATH}/${encodeURIComponent(deviceId)}`;
 
-export type NetworkView = "stores" | "store" | "team";
+/** RT-1794 (N2): the Devices view filtered to one store, with the classic `?store=` name. */
+export const devicesOf = (storeId: string): string =>
+  `${DEVICES_PATH}?store=${encodeURIComponent(storeId)}`;
 
-/** No view in the URL is Stores (D2); a store id under Stores is its page; anything else is Stores. */
+export type NetworkView = "stores" | "store" | "team" | "devices" | "device" | "pairing";
+
+/**
+ * No view in the URL is Stores (D2); a store id under Stores is its page, a device id under Devices
+ * is the device's page; anything else is Stores.
+ */
 export function viewOf(urlView: string | undefined, item: string | undefined): NetworkView {
   if (urlView === "team") return "team";
+  if (urlView === "pairing") return "pairing";
+  if (urlView === "devices") return item ? "device" : "devices";
   if (urlView === "stores" && item) return "store";
   return "stores";
 }
