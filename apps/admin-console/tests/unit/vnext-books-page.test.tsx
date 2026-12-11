@@ -148,6 +148,12 @@ describe("Books workspace shell", () => {
     expect(screen.queryByTestId("run")).toBeNull();
   });
 
+  test("a deeper Links path is not available", () => {
+    mount("/next/books/links/anything");
+    expect(screen.queryByTestId("view-links")).toBeNull();
+    expect(screen.getByText(c().notAvailable)).toBeTruthy();
+  });
+
   test("/reconcile/<runId> is the run's results page", () => {
     mount("/next/books/reconcile/0190f000-0000-7000-8000-0000000000d1");
     expect(screen.getByTestId("run").textContent).toBe("0190f000-0000-7000-8000-0000000000d1");

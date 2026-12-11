@@ -301,7 +301,9 @@ export default function BooksPage(): React.JSX.Element {
   ]
     .filter(([, , gate]) => allowed.has(gate as string))
     .map(([to, text]) => [to as string, text as string]);
-  const scopeName = (store.fixed ? scopeLabel : allScopeLabel)(adapter.scope, shell).name;
+  // Links and Reconcile are tenant-wide: the header names all stores even when the shell fixes one.
+  const scoped = store.fixed && !TENANT_VIEWS.has(view);
+  const scopeName = (scoped ? scopeLabel : allScopeLabel)(adapter.scope, shell).name;
 
   return (
     <>

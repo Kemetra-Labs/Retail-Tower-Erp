@@ -35,7 +35,7 @@ import type { SetParams } from "../panel/useSetParams";
 import { FilterSelect } from "../sales/writeParts";
 import { QueueBody } from "./Queue";
 import type { BooksCopy } from "./copy";
-import { BooksPanel, FailureBlock, Mono, StatusPill, When } from "./parts";
+import { BooksPanel, Mono, StatusPill, When } from "./parts";
 
 /**
  * RT-1787 (Books B2) the Reconcile view and a run's results page (RT-1746 plan 2.3, 3.1): the
@@ -57,7 +57,7 @@ interface ViewProps {
 /** A class as a pill; an unknown one reads "Unknown" with the raw value beside it. */
 function ClassPill({ value }: Readonly<{ value: string }>) {
   const view = classView(value);
-  if (view.labelKey !== "productRecon.unknown") return <StatusPill view={view} />;
+  if ((RESULT_CLASSES as readonly string[]).includes(value)) return <StatusPill view={view} />;
   return (
     <span className="d-books-raw">
       <StatusPill view={view} />
@@ -92,6 +92,7 @@ function NextStep({
   classic,
 }: Readonly<{ c: BooksCopy; plan: RepairPlan; classic: string | null }>) {
   const t = useT();
+  // Links has the same gate as Reconcile (owner, tenant_admin), so whoever sees this line may open it.
   if (plan === "needs-version") {
     return <Link to="/next/books/links?state=suggested">{c.needsVersion}</Link>;
   }
@@ -103,11 +104,13 @@ function NextStep({
 
 function ClassSelect<C extends string>({
   c,
+  label,
   classes,
   value,
   onChange,
 }: Readonly<{
   c: BooksCopy;
+  label: string;
   classes: readonly C[];
   value: C | "";
   onChange: (v: string) => void;
@@ -116,7 +119,7 @@ function ClassSelect<C extends string>({
   return (
     <FilterSelect
       className="d-books-sel"
-      label={t("productRecon.backlog.col.class")}
+      label={label}
       value={value}
       onChange={onChange}
       options={[["", c.allClasses], ...classes.map((k) => [k, t(classView(k).labelKey)] as const)]}
@@ -186,6 +189,7 @@ function Backlog({ c, scope, params, set, allowed }: Readonly<ViewProps>) {
     >
       <ClassSelect
         c={c}
+        label={t("productRecon.backlog.col.class")}
         classes={BACKLOG_CLASSES}
         value={cls}
         onChange={(v) => set({ class: v || null })}
@@ -235,7 +239,9 @@ function RunRow({ run }: Readonly<{ run: ProductReconciliationRun }>) {
         <Received entries={summaryEntries(run.summary)} emptyKey="productRecon.runs.noSummary" />
       </td>
       <td>
-        <Link to={`/next/books/reconcile/${run.id}`}>{t("productRecon.runs.viewResults")}</Link>
+        <Link to={`/next/books/reconcile/${encodeURIComponent(run.id)}`}>
+          {t("productRecon.runs.viewResults")}
+        </Link>
       </td>
     </tr>
   );
@@ -325,6 +331,7 @@ function Results({
     <>
       <ClassSelect
         c={c}
+        label={t("productRecon.results.col.class")}
         classes={RESULT_CLASSES}
         value={cls}
         onChange={(v) => set({ class: v || null })}
@@ -375,11 +382,7 @@ export function RunResults(props: Readonly<ViewProps & { runId: string }>): Reac
         </span>
       </div>
       <div className="d-books-body">
-        {valid ? (
-          <Results {...props} />
-        ) : (
-          <FailureBlock c={c} failure={{ kind: "not-found" }} retry={() => undefined} />
-        )}
+        {valid ? <Results {...props} /> : <p className="d-muted d-books-note">{c.notAvailable}</p>}
       </div>
     </section>
   );
