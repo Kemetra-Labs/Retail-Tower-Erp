@@ -41,6 +41,9 @@ const CONTEXTS: ReadonlyArray<readonly [string, ReturnType<typeof ctx>]> = [
 
 const CONSOLE = ["owner", "tenant_admin", "store_manager"] as const;
 const isConsole = (r: string | null) => (CONSOLE as readonly (string | null)[]).includes(r);
+/** The console role a context renders with: a platform admin inside an organization is an owner. */
+const consoleRole = (c: ReturnType<typeof ctx>) =>
+  c.user.is_platform_admin ? "owner" : c.active_role_code;
 
 describe("shipped cutover (RT-1750): every console role is admitted and lands on /next", () => {
   test("LANDING_ROLES and PREVIEW_ROLES are the three console roles", () => {
@@ -49,7 +52,7 @@ describe("shipped cutover (RT-1750): every console role is admitted and lands on
   });
 
   test.each(CONTEXTS)("%s: /next when VNext is built in and Today serves the role", (_n, c) => {
-    const want = isConsole(c.active_role_code) ? "/next" : "/";
+    const want = isConsole(consoleRole(c)) ? "/next" : "/";
     expect(landingFor(c, { previewBuild: true })).toBe(want);
     expect(landingFor(c)).toBe(want);
     expect(landingFor(c, { previewBuild: false })).toBe("/");
@@ -64,12 +67,23 @@ describe("admission is separate from landing", () => {
     }
   });
 
-  test("a platform admin is not admitted by that status alone (D2)", () => {
-    expect(vnextAdmits(ctx(null, true), true)).toBe(false);
-    expect(vnextAdmits(ctx("cashier", true), true)).toBe(false);
-    expect(audienceOf(ctx(null, true))).toBeNull();
-    // An actual owner membership is an owner, platform admin or not.
+  test("a platform admin inside an organization is admitted as the owner the classic console shows (RT-1750)", () => {
+    expect(vnextAdmits(ctx(null, true), true)).toBe(true);
+    expect(vnextAdmits(ctx("cashier", true), true)).toBe(true);
+    expect(audienceOf(ctx(null, true))).toBe("owner");
     expect(vnextAdmits(ctx("owner", true), true)).toBe(true);
+    expect(vnextAdmits(ctx(null, true), false)).toBe(false);
+  });
+
+  test("a platform admin with no organization open has no role and is not admitted", () => {
+    const outside = {
+      user: { is_platform_admin: true },
+      active_tenant: null,
+      active_role_code: null,
+    };
+    expect(audienceOf(outside)).toBeNull();
+    expect(vnextAdmits(outside, true)).toBe(false);
+    expect(landingFor(outside, { previewBuild: true })).toBe("/");
   });
 
   test("being admitted does not move the landing when the role is not listed", () => {
@@ -98,7 +112,7 @@ describe("when every role is listed for landing", () => {
     for (const r of ROLES.filter((x) => x !== "owner")) {
       expect(target(ctx(r), true), r).toBe("/");
     }
-    expect(target(ctx(null, true), true)).toBe("/");
+    expect(target(ctx("cashier"), true)).toBe("/");
   });
 
   test("even if the preview audience is widened, a role that cannot open Today stays legacy", () => {
