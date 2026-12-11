@@ -39,7 +39,7 @@ function AsOf({
   locale,
 }: Readonly<{ c: StockCopy; row: StoreNegativeOnHandSummary; locale: Locale }>) {
   const asOf = asOfTime(row.snapshot);
-  if (asOf) return <span className="d-num">{dateTimeLabel(asOf, locale)}</span>;
+  if (asOf) return <span className="d-tnum">{dateTimeLabel(asOf, locale)}</span>;
   return (
     <span className="d-muted">
       {row.snapshot.status === "no_warehouse_mapping" ? c.noMappingReason : c.noSnapshotReason}

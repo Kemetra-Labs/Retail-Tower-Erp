@@ -267,11 +267,20 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* A bare figure, code or time: forced LTR so "-3" and "1,250.00 EGP" keep their order in RTL. Never
+   put it on a <td> (inline-block takes the cell out of the table grid, RT-1801) and never on text that
+   holds words: use .d-tnum for a worded date or a counted phrase. */
 .d-num {
   font-variant-numeric: tabular-nums lining-nums;
   unicode-bidi: isolate;
   direction: ltr;
   display: inline-block;
+}
+/* RT-1801: a worded date («9 ديسمبر 2026 08:00») or a counted phrase («8 مستخدمين»). Isolated with
+   tabular figures, but it keeps the page direction, so Arabic words read in Arabic order. */
+.d-tnum {
+  font-variant-numeric: tabular-nums lining-nums;
+  unicode-bidi: isolate;
 }
 .d-mono {
   font-family: var(--d-mono);

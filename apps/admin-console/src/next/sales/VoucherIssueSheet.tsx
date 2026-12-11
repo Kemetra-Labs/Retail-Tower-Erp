@@ -323,10 +323,12 @@ function CodesTable({ batch }: Readonly<{ batch: VoucherIssueResponse }>) {
               <td className="r">
                 <Mono value={formatVoucherAmount(v.amount_minor, v.currency_code)} />
               </td>
-              <td className="d-num">
-                {v.expires_at
-                  ? dateTimeYearLabel(v.expires_at, locale)
-                  : t("vouchers.list.noExpiry")}
+              <td>
+                <span className="d-tnum">
+                  {v.expires_at
+                    ? dateTimeYearLabel(v.expires_at, locale)
+                    : t("vouchers.list.noExpiry")}
+                </span>
               </td>
             </tr>
           ))}

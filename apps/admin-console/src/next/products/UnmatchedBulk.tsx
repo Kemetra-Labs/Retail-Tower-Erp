@@ -81,7 +81,7 @@ export function BulkBar({
     <section className="d-panel d-prod-bulk" aria-label={t("unknownItems.bulk.action")}>
       <p className="d-muted d-prod-note">{c.uSelectNote}</p>
       <div className="d-prod-bulk__row">
-        <output className="d-num">{c.uSelected(n)}</output>
+        <output className="d-tnum">{c.uSelected(n)}</output>
         {n > 0 ? (
           <button type="button" className="d-btn d-btn--text d-btn--sm" onClick={selection.clear}>
             {c.uClearSelection}

@@ -37,7 +37,7 @@ export function DayLabel({
 }: Readonly<{ date: string; state: DayState; locale: Locale }>): React.JSX.Element {
   return (
     <>
-      <bdi className="d-num">{shortDate(date, locale)}</bdi> <DayMark state={state} />
+      <bdi className="d-tnum">{shortDate(date, locale)}</bdi> <DayMark state={state} />
     </>
   );
 }
@@ -111,7 +111,7 @@ export function StatusCell({
       <ul className="d-ins-parts">
         {partsOf(metric, kpis).map(([label, count]) => (
           <li key={label}>
-            {t(label)}: <span className="d-num">{fmtInt(count)}</span>
+            {t(label)}: <span className="d-tnum">{fmtInt(count)}</span>
           </li>
         ))}
       </ul>

@@ -286,7 +286,7 @@ export function Matrix({
               <th scope="col">{t("salesByStore.matrix.store")}</th>
               {report.days.map((d) => (
                 <th key={d.businessDate} scope="col" className="r">
-                  <bdi className="d-num">{shortDate(d.businessDate, locale)}</bdi>
+                  <bdi className="d-tnum">{shortDate(d.businessDate, locale)}</bdi>
                 </th>
               ))}
             </tr>
@@ -366,7 +366,7 @@ function StoreDays({
           return (
             <li key={d.businessDate}>
               <span>
-                <bdi className="d-num">{shortDate(d.businessDate, locale)}</bdi>
+                <bdi className="d-tnum">{shortDate(d.businessDate, locale)}</bdi>
                 {mark ? <span className="d-tag d-ins-mark">{t(mark)}</span> : null}
               </span>
               <Amt value={d.total} code={code} />
@@ -447,7 +447,7 @@ export function StorePanel({
               <Dash />
             ) : (
               <>
-                <bdi className="d-num">{shortDate(r.bestDay.businessDate, locale)}</bdi>{" "}
+                <bdi className="d-tnum">{shortDate(r.bestDay.businessDate, locale)}</bdi>{" "}
                 <Amt value={r.bestDay.total} code={code} />
               </>
             )}

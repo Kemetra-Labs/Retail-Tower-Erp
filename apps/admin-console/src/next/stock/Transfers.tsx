@@ -59,7 +59,7 @@ function Row({
     <tr>
       <th scope="row">
         <Link className="d-count-rowlink" to={transfersPath(row.id)}>
-          <span className="d-num">{dateTimeLabel(row.createdAt, locale)}</span>
+          <span className="d-tnum">{dateTimeLabel(row.createdAt, locale)}</span>
         </Link>
       </th>
       <td className="d-transfer-route">
@@ -73,8 +73,12 @@ function Row({
       <td>
         <TransferStatePill state={row.state} />
       </td>
-      <td className="r d-num">{fmtInt(row.lines.length)}</td>
-      <td className="r d-num d-hide-sm">{fmtInt(row.receiptCount)}</td>
+      <td className="r">
+        <span className="d-num">{fmtInt(row.lines.length)}</span>
+      </td>
+      <td className="r d-hide-sm">
+        <span className="d-num">{fmtInt(row.receiptCount)}</span>
+      </td>
     </tr>
   );
 }

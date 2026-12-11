@@ -54,7 +54,7 @@ function VoucherFacts({
 }: Readonly<{ v: VoucherRow; stores: readonly ScopeStoreRow[]; locale: Locale }>) {
   const t = useT();
   const money = (minor: number) => <Mono value={formatVoucherAmount(minor, v.currency_code)} />;
-  const when = (at: string) => <span className="d-num">{dateTimeYearLabel(at, locale)}</span>;
+  const when = (at: string) => <span className="d-tnum">{dateTimeYearLabel(at, locale)}</span>;
   const r = v.redemption;
   return (
     <Facts

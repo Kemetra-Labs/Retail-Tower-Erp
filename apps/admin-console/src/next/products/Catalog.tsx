@@ -241,7 +241,7 @@ function Foot({ c, list }: Readonly<{ c: ProductsCopy; list: CatalogListState }>
   return (
     <div className="d-tfoot d-prod-foot">
       <span className="d-muted">
-        <span className="d-num">{c.loaded(list.rows.length)}</span>
+        <span className="d-tnum">{c.loaded(list.rows.length)}</span>
         {" · "}
         {list.ended ? c.endOfList : c.moreExist}
       </span>

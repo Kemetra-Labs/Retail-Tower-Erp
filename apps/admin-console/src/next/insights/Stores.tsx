@@ -123,7 +123,7 @@ function Context({
     model.comparing
       ? t.rich("salesByStore.context.baseline", {
           range: (
-            <bdi className="d-num">
+            <bdi className="d-tnum">
               {`${shortDate(report.baseline.from, locale)} – ${shortDate(report.baseline.to, locale)}`}
             </bdi>
           ),

@@ -458,7 +458,7 @@ function ResultsPanel({
         <h2 id="d-org-audit-h" tabIndex={-1}>
           {c.tAudit}
         </h2>
-        {count > 0 ? <span className="m d-num">{c.loaded(count)}</span> : null}
+        {count > 0 ? <span className="m d-tnum">{c.loaded(count)}</span> : null}
       </div>
       {children}
     </section>
@@ -579,7 +579,7 @@ function Results({
     <>
       <Rows c={c} rows={search.rows} sel={sel} params={params} names={names} stores={stores} />
       <div className="d-tfoot d-org-foot">
-        <span className="d-muted d-num">{c.loaded(search.rows.length)}</span>
+        <span className="d-muted d-tnum">{c.loaded(search.rows.length)}</span>
         {search.continuationError ? (
           <ErrorLine
             c={c}

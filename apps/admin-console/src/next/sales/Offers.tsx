@@ -47,9 +47,9 @@ export function Schedule({ schedule }: Readonly<{ schedule: OfferSchedule }>) {
   const t = useT();
   const s = scheduleText(schedule);
   return (
-    <span className="d-num">
+    <span className="d-tnum">
       <bdi dir="ltr">{s.start}</bdi>
-      {" → "}
+      {" – "}
       {s.end ? <bdi dir="ltr">{s.end}</bdi> : t("offers.schedule.open")}
       {s.storeLocal ? ` (${t("offers.schedule.storeLocal")})` : null}
     </span>

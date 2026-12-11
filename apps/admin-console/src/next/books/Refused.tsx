@@ -54,7 +54,9 @@ function Row({ c, item, stores, selected, params }: Readonly<QueueRowProps<Quara
       <td>
         <BadgePill view={quarantineStateView(item.state)} />
       </td>
-      <td className="d-hide-sm d-num">{dateTimeLabel(item.receivedAt, locale)}</td>
+      <td className="d-hide-sm">
+        <span className="d-tnum">{dateTimeLabel(item.receivedAt, locale)}</span>
+      </td>
     </tr>
   );
 }
@@ -103,7 +105,7 @@ function RefusedFacts({
             <Mono value={item.externalId} />
           </dd>
           <dt>{t("saleQuarantine.field.receivedAt")}</dt>
-          <dd className="d-num">{dateTimeLabel(item.receivedAt, locale)}</dd>
+          <dd className="d-tnum">{dateTimeLabel(item.receivedAt, locale)}</dd>
         </dl>
         <p className="d-muted">{t(view.meaningKey)}</p>
       </section>
@@ -125,7 +127,7 @@ function RefusedFacts({
           <dt>{t("saleQuarantine.field.tillCode")}</dt>
           <dd>{item.tillErrorCode ? <Mono value={item.tillErrorCode} /> : c.notRecorded}</dd>
           <dt>{t("saleQuarantine.field.tillRecordedAt")}</dt>
-          <dd className="d-num">{dateTimeLabel(item.tillRecordedAt, locale)}</dd>
+          <dd className="d-tnum">{dateTimeLabel(item.tillRecordedAt, locale)}</dd>
         </dl>
       </section>
       <section aria-labelledby="d-books-q-sale">
@@ -134,7 +136,7 @@ function RefusedFacts({
         </h3>
         <dl className="d-kv">
           <dt>{t("saleQuarantine.field.occurredAt")}</dt>
-          <dd className="d-num">
+          <dd className="d-tnum">
             {summary.occurredAt ? dateTimeLabel(summary.occurredAt, locale) : c.notRecorded}
           </dd>
           <dt>{t("saleQuarantine.field.total")}</dt>
@@ -157,7 +159,7 @@ function RefusedFacts({
             <>
               <dt>{t("saleQuarantine.field.lastRepair")}</dt>
               <dd>
-                <span className="d-num">{dateTimeLabel(lastRepair.at, locale)}</span>
+                <span className="d-tnum">{dateTimeLabel(lastRepair.at, locale)}</span>
                 {" · "}
                 {lastRepairLabel(t, lastRepair.outcome)}
               </dd>
@@ -166,7 +168,7 @@ function RefusedFacts({
           {writeOff ? (
             <>
               <dt>{t("saleQuarantine.field.writtenOffAt")}</dt>
-              <dd className="d-num">{dateTimeLabel(writeOff.at, locale)}</dd>
+              <dd className="d-tnum">{dateTimeLabel(writeOff.at, locale)}</dd>
               <dt>{t("saleQuarantine.field.writeOffNote")}</dt>
               <dd>
                 <bdi dir="auto">{writeOff.note}</bdi>

@@ -45,6 +45,25 @@ describe("VNext type", () => {
   });
 });
 
+describe("VNext bidi (RT-1801)", () => {
+  test("no table cell carries .d-num (inline-block takes the cell out of the table grid)", () => {
+    const offenders = code.filter((s) => /<t[dh]\b[^>]*className="[^"]*\bd-num\b/.test(s.code));
+    expect(offenders.map((s) => s.file)).toEqual([]);
+    // self-check
+    expect(/<t[dh]\b[^>]*className="[^"]*\bd-num\b/.test('<td className="r d-num">')).toBe(true);
+  });
+
+  test("a worded date or a counted phrase is never forced LTR by .d-num", () => {
+    const worded =
+      /className="[^"]*\bd-num\b[^"]*">\{(dateTimeLabel|dateTimeYearLabel|shortDate|c\.\w+\(|t\()/;
+    const offenders = code.filter((s) => worded.test(s.code));
+    expect(offenders.map((s) => s.file)).toEqual([]);
+    expect(worded.test('<span className="d-num">{dateTimeLabel(at, locale)}</span>')).toBe(true);
+    expect(css).toMatch(/\.d-tnum\s*\{[^}]*unicode-bidi:\s*isolate/);
+    expect(/\.d-tnum\s*\{[^}]*direction/.test(css)).toBe(false);
+  });
+});
+
 describe("VNext structure", () => {
   test("an <h1> is written only in the routed pages folder", () => {
     const offenders = code.filter((s) => /<h1[\s>]/.test(s.code) && !s.file.includes("/pages/"));

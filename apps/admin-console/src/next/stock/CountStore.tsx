@@ -58,7 +58,7 @@ function Row({
     <tr>
       <th scope="row">
         <Link className="d-count-rowlink" to={countsPath(storeId, row.id)}>
-          <span className="d-num">{dateTimeLabel(row.openedAt, locale)}</span>
+          <span className="d-tnum">{dateTimeLabel(row.openedAt, locale)}</span>
         </Link>
       </th>
       <td>
@@ -68,7 +68,9 @@ function Row({
       <td className="d-hide-sm">
         <NameOrRef id={row.openedBy} name={people.get(row.openedBy.toLowerCase())} />
       </td>
-      <td className="r d-hide-sm d-num">{fmtInt(row.lateEventFindingCount)}</td>
+      <td className="r d-hide-sm">
+        <span className="d-num">{fmtInt(row.lateEventFindingCount)}</span>
+      </td>
     </tr>
   );
 }

@@ -74,7 +74,7 @@ function Row({ row, locale }: Readonly<{ row: RedistributionProposalSummary; loc
     <tr>
       <th scope="row">
         <Link className="d-count-rowlink" to={redistributionPath(row.id)}>
-          <span className="d-num">{dateTimeLabel(row.createdAt, locale)}</span>
+          <span className="d-tnum">{dateTimeLabel(row.createdAt, locale)}</span>
         </Link>
       </th>
       <td>
@@ -83,9 +83,15 @@ function Row({ row, locale }: Readonly<{ row: RedistributionProposalSummary; loc
       <td className="r">
         <Mono value={`${row.objective.deficitBefore} → ${row.objective.deficitAfter}`} />
       </td>
-      <td className="r d-num">{fmtInt(row.objective.lines)}</td>
-      <td className="r d-num d-hide-sm">{fmtInt(row.excludedStoreCount)}</td>
-      <td className="r d-num d-hide-sm">{fmtInt(row.warningCount)}</td>
+      <td className="r">
+        <span className="d-num">{fmtInt(row.objective.lines)}</span>
+      </td>
+      <td className="r d-hide-sm">
+        <span className="d-num">{fmtInt(row.excludedStoreCount)}</span>
+      </td>
+      <td className="r d-hide-sm">
+        <span className="d-num">{fmtInt(row.warningCount)}</span>
+      </td>
     </tr>
   );
 }

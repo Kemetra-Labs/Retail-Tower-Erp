@@ -105,7 +105,7 @@ function SideBlock({
         <h3 className="d-h3">{c.evidence}</h3>
         <dl className="d-kv">
           <dt>{c.failedAt}</dt>
-          <dd className="d-num">{dateTimeLabel(view.deadLetteredAt, locale)}</dd>
+          <dd className="d-tnum">{dateTimeLabel(view.deadLetteredAt, locale)}</dd>
           {view.document ? (
             <>
               <dt>{c.document}</dt>
@@ -201,7 +201,7 @@ function Facts({ c, detail }: Readonly<{ c: SalesCopy; detail: Detail }>) {
   return (
     <dl className="d-kv">
       <dt>{c.occurred}</dt>
-      <dd className="d-num">{dateTimeLabel(item.occurredAt, locale)}</dd>
+      <dd className="d-tnum">{dateTimeLabel(item.occurredAt, locale)}</dd>
       <dt>{c.till}</dt>
       <dd>{item.device.label ?? "—"}</dd>
       <dt>{c.cashier}</dt>

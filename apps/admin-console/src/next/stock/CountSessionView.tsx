@@ -66,7 +66,7 @@ function ApprovalFact({
       <dt>{t("counts.fact.approved")}</dt>
       <dd>
         <NameOrRef id={approval.approvedBy} name={people.get(approval.approvedBy.toLowerCase())} />{" "}
-        · <span className="d-num">{dateTimeLabel(approval.approvedAt, locale)}</span> ·{" "}
+        · <span className="d-tnum">{dateTimeLabel(approval.approvedAt, locale)}</span> ·{" "}
         {t(
           approval.policy === "small_merchant_exception"
             ? "counts.policy.exception"
@@ -109,13 +109,13 @@ function Facts({
           <dt>{t("counts.fact.opened")}</dt>
           <dd>
             <NameOrRef id={session.openedBy} name={people.get(session.openedBy.toLowerCase())} /> ·{" "}
-            <span className="d-num">{dateTimeLabel(session.openedAt, locale)}</span>
+            <span className="d-tnum">{dateTimeLabel(session.openedAt, locale)}</span>
           </dd>
         </div>
         {cut ? (
           <div>
             <dt>{t("counts.fact.cut")}</dt>
-            <dd className="d-num">{dateTimeLabel(cut.cutAt, locale)}</dd>
+            <dd className="d-tnum">{dateTimeLabel(cut.cutAt, locale)}</dd>
           </div>
         ) : null}
         {session.submittedAt && session.submittedBy ? (
@@ -126,7 +126,7 @@ function Facts({
                 id={session.submittedBy}
                 name={people.get(session.submittedBy.toLowerCase())}
               />{" "}
-              · <span className="d-num">{dateTimeLabel(session.submittedAt, locale)}</span>
+              · <span className="d-tnum">{dateTimeLabel(session.submittedAt, locale)}</span>
             </dd>
           </div>
         ) : null}
@@ -139,7 +139,7 @@ function Facts({
                 id={cancellation.cancelledBy}
                 name={people.get(cancellation.cancelledBy.toLowerCase())}
               />{" "}
-              · <span className="d-num">{dateTimeLabel(cancellation.cancelledAt, locale)}</span> ·{" "}
+              · <span className="d-tnum">{dateTimeLabel(cancellation.cancelledAt, locale)}</span> ·{" "}
               <bdi dir="auto">{cancellation.reason}</bdi>
             </dd>
           </div>

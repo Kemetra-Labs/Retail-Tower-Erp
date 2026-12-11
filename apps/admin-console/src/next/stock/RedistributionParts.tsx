@@ -18,7 +18,7 @@ export function ProposalStatePill({ state }: Readonly<{ state: string }>): React
 
 export function When({ iso, locale }: Readonly<{ iso: string; locale: Locale }>) {
   return (
-    <time dateTime={iso} className="d-num">
+    <time dateTime={iso} className="d-tnum">
       {dateTimeYearLabel(iso, locale)}
     </time>
   );

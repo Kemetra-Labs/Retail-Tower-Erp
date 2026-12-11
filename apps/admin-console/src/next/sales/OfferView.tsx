@@ -95,7 +95,7 @@ function Pauses({
       {offer.pause ? (
         <p>
           <strong>{t("offers.facts.wholePause")}</strong> ·{" "}
-          <span className="d-num">{dateTimeYearLabel(offer.pause.pausedAt, locale)}</span> ·{" "}
+          <span className="d-tnum">{dateTimeYearLabel(offer.pause.pausedAt, locale)}</span> ·{" "}
           <bdi dir="auto">{offer.pause.reason}</bdi>
         </p>
       ) : null}
@@ -105,7 +105,7 @@ function Pauses({
             <li key={p.storeId}>
               <span>
                 <bdi dir="auto">{nameOf(p.storeId)}</bdi> ·{" "}
-                <span className="d-num">{dateTimeYearLabel(p.pausedAt, locale)}</span> ·{" "}
+                <span className="d-tnum">{dateTimeYearLabel(p.pausedAt, locale)}</span> ·{" "}
                 <bdi dir="auto">{p.reason}</bdi>
               </span>
               {canResume ? (
@@ -133,7 +133,7 @@ function OfferFacts({
 }: Readonly<{ offer: Offer; stores: readonly ScopeStoreRow[]; locale: Locale }>) {
   const t = useT();
   const current = offer.currentVersion;
-  const when = (at: string) => <span className="d-num">{dateTimeYearLabel(at, locale)}</span>;
+  const when = (at: string) => <span className="d-tnum">{dateTimeYearLabel(at, locale)}</span>;
   return (
     <Facts
       rows={[

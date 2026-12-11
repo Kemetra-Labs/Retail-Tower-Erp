@@ -364,7 +364,7 @@ function ListFoot({ c, list }: Readonly<{ c: SalesCopy; list: ListView }>) {
   return (
     <div className="d-tfoot d-sales-foot">
       <span className="d-muted">
-        <span className="d-num">{c.shown(list.rows.length)}</span>
+        <span className="d-tnum">{c.shown(list.rows.length)}</span>
         {list.ended ? ` · ${c.endOfList}` : ""}
       </span>
       {list.inlineError ? (

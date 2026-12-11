@@ -97,10 +97,14 @@ function Row({
       <td className="d-sw-wrap">
         <ValidIn row={row} stores={stores} />
       </td>
-      <td className="d-num d-hide-sm">
-        {row.expires_at ? dateTimeYearLabel(row.expires_at, locale) : t("vouchers.list.noExpiry")}
+      <td className="d-hide-sm">
+        <span className="d-tnum">
+          {row.expires_at ? dateTimeYearLabel(row.expires_at, locale) : t("vouchers.list.noExpiry")}
+        </span>
       </td>
-      <td className="d-num">{dateTimeYearLabel(row.created_at, locale)}</td>
+      <td>
+        <span className="d-tnum">{dateTimeYearLabel(row.created_at, locale)}</span>
+      </td>
     </tr>
   );
 }
