@@ -15,9 +15,9 @@ import {
   type SalesSummaryQuery,
   salesSummaryRangeProblem,
 } from "@/lib/sales-summary-queries";
+import { isCalendarDate } from "@/lib/shiftCloseDates";
 import type { SalesKpis } from "@/metrics/metricRegistry";
 import { todayIn } from "@/sales-core/saleFilters";
-import { isCalendarDate } from "@/shift-closes/shiftCloseDates";
 
 export interface DailyRange {
   from: string;
@@ -69,7 +69,8 @@ export function rangeToSearch(range: DailyRange): URLSearchParams {
 
 export type RangeErrors = Partial<Record<"from" | "to", MessageKey>>;
 
-const RANGE_PROBLEM_KEY = {
+/** The message of each range problem, at the To field (client check and server 400 alike). */
+export const RANGE_PROBLEM_KEY = {
   "to-before-from": "sales.filter.rangeReversed",
   "range-too-wide": "sales.filter.spanTooWide",
 } as const satisfies Record<string, MessageKey>;

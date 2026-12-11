@@ -200,6 +200,8 @@ export async function acceptInvitation(body: AcceptInvitationBody) {
 
 export interface AuditQuery {
   action?: string;
+  /** RT-567: `change` leaves out read-only actions; `read` returns only those (RT-1788, D3). */
+  kind?: "read" | "change";
   actor_user_id?: string;
   store_id?: string;
   from?: string;

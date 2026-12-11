@@ -45,6 +45,8 @@ export interface SalesCopy {
   postUnknown: string;
   postPosted: string;
   export: string;
+  /** RT-1781 (D1): the link from By day to the full report in Insights. */
+  fullReport: string;
   exportNote: string;
   byStoreSub: string;
   oneCurrency: (code: string) => string;
@@ -184,6 +186,7 @@ const ar: SalesCopy = {
   postUnknown: "غير مؤكد",
   postPosted: "مُرحَّل",
   export: "تصدير CSV",
+  fullReport: "التقرير الكامل",
   exportNote: "يُنشأ الملف على جهازك من الأرقام المعروضة.",
   byStoreSub: "مقارنة بالفترة السابقة المساوية لها في الطول",
   oneCurrency: (code) => `عملة واحدة في كل مرة: ${code}`,
@@ -323,6 +326,7 @@ const en: SalesCopy = {
   postUnknown: "Not confirmed",
   postPosted: "Posted",
   export: "Export CSV",
+  fullReport: "Full report",
   exportNote: "The file is built on your device from the figures shown.",
   byStoreSub: "Compared with the previous period of the same length",
   oneCurrency: (code) => `One currency at a time: ${code}`,

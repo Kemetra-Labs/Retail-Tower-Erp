@@ -11,7 +11,7 @@
 import type { MessageKey } from "@/i18n";
 import { isValidZone } from "@/i18n/format";
 import type { ErpPostingState, ReturnState, SaleListQuery, SyncStatus } from "@/lib/sale-queries";
-import { isCalendarDate } from "@/shift-closes/shiftCloseDates";
+import { isCalendarDate } from "@/lib/shiftCloseDates";
 
 export const PAGE_SIZE = 50;
 

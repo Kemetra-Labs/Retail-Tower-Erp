@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
-import { Ic } from "../icons";
+import { CloseButton } from "../panel/CloseButton";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { trapTab } from "../ui";
 import type { BooksCopy } from "./copy";
@@ -78,14 +78,7 @@ export function Inspector({
           ) : null}
         </h2>
         <span className="sp" />
-        <button
-          type="button"
-          className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
-          aria-label={c.close}
-          onClick={onClose}
-        >
-          <Ic name="x" size="sm" />
-        </button>
+        <CloseButton label={c.close} onClose={onClose} />
       </div>
       <div className="d-insp__b">{children}</div>
     </aside>
