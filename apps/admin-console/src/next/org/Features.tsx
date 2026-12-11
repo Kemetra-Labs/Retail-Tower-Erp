@@ -273,6 +273,12 @@ function Transfers({ s, access, host }: RowProps) {
         {unmet.map((u) => (
           <li key={u.code}>
             <Code text={t(transferBoundaryKey(u.code))} code={u.code} />
+            {/* RT-1804: the one transfer condition a merchant fixes in the Console. */}
+            {u.code === "transit_warehouse_unmapped" ? (
+              <Link className="d-org-inlinelink" to="/erp-connection/mappings">
+                {t("counts.activation.link.warehouse")}
+              </Link>
+            ) : null}
           </li>
         ))}
       </Unmet>

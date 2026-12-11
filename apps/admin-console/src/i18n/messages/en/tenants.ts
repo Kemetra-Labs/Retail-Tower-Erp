@@ -125,7 +125,7 @@ export const tenants: MessagesOf<typeof ar> = {
   "stores.status.activate": "Activate store",
   "stores.status.confirmLabel": "Confirm: suspend store",
   "stores.status.confirmPrompt":
-    "Suspend {name}? Sales from its tills are refused and its cashier sign-ins end. You can activate it again from this page.",
+    "Suspend {name}? Sales from its tills, including offline sales not yet sent, are refused, and no cashier can sign in there. You can activate it again from this page.",
 
   "stores.scope.prompt":
     "Select a tenant before managing stores. Use the tenant selector in the scope bar above to choose where you are working.",

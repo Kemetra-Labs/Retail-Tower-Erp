@@ -236,6 +236,7 @@ test.describe("VNext device lifecycle (owner)", () => {
     const submit = sheet.locator("button[type=submit]");
     const box = await submit.boundingBox();
     expect(box).not.toBeNull();
+    expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(768);
     // Going on with no reason stays on the details and names the problem; nothing is read or sent.
     await submit.click();

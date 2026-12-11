@@ -473,6 +473,7 @@ test.describe("VNext Organization (owner)", () => {
     // Playwright will not click an aria-disabled button; a keyboard user still can press it.
     await counts.focus();
     await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
     await expect(sheet).toHaveCount(0);
     await page.goto("/next/org/features?panel=feature:counts");
     await expect(sheet).toContainText("store_warehouse_unmapped");

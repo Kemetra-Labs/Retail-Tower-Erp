@@ -294,7 +294,6 @@ function FeatureSheet(
       formId={formId}
       submitLabel={submitLabel(values.target)}
       submitDisabled={sheet.waiting || blocked}
-      submitVariant={values.target ? "primary" : "danger"}
     >
       <Notices line={line} readFailed={p.readFailed} reread={p.reread} already={already} />
       <form id={formId} onSubmit={(e) => void onSubmit(e)} noValidate className="d-org-form">
