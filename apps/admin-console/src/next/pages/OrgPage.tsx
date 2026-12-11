@@ -134,6 +134,7 @@ function ViewBody({
         <Features
           access={{
             tenantId,
+            tenantName,
             role,
             owner: role === "owner",
             limited: adapter.scope.limited,

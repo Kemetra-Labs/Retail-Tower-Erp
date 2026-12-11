@@ -1,0 +1,389 @@
+import { setLocale } from "@/i18n/locale";
+import { createQueryClient } from "@/lib/query";
+import { ShellProvider } from "@/next/frame/context";
+import OrgPage from "@/next/pages/OrgPage";
+import type { VNextAdapter } from "@/next/types";
+import { OverlayRootProvider } from "@/next/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Outlet, RouterProvider, createMemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+/**
+ * RT-1793 (O5) Organization > Features switches: one confirm Sheet per switch (`?panel=feature:<id>`)
+ * through the classic client function and classifier. An unmet readiness 409 reads the setting again
+ * and lists the conditions by code in words; an answer that never arrived reads it again before the
+ * switch is offered again; the count refusals show their catalog messages; self-approval is the
+ * owner's, with a reason (1 to 500) when allowing it; a batch-selling change replaces the read the
+ * shell's tracking signal uses.
+ */
+const S1 = "0190f000-0000-7000-8000-0000000007a1";
+const ACTOR = "0190f000-0000-7000-8000-0000000007b1";
+const REQUEST_ID = "0190f000-0000-7000-8000-0000000007e1";
+
+let role = "owner";
+let storeId: string | null = null;
+vi.mock("@/context/ActiveContextProvider", () => ({
+  useActiveContextValue: () => ({
+    context: {
+      user: { id: "me", is_platform_admin: false },
+      active_tenant: { id: "t1", name: "Nile Demo Retail" },
+      active_store: storeId ? { id: storeId, name: "Maadi" } : null,
+      active_role_code: role,
+    },
+  }),
+}));
+vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
+vi.mock("@/lib/usePeopleNames", () => ({ usePeopleNames: () => new Map([[ACTOR, "Salma"]]) }));
+
+const api = vi.hoisted(() => ({
+  consoleGetTenantCashVariancePolicy: vi.fn(),
+  consoleListTenantCashVariancePolicyRevisions: vi.fn(),
+  consoleGetTenantVatSetting: vi.fn(),
+  getTrackedSellingSetting: vi.fn(),
+  getShipmentTransfersSetting: vi.fn(),
+  getCountSessionsSetting: vi.fn(),
+  getCountSelfApprovalSetting: vi.fn(),
+  consoleGetTenantLogo: vi.fn(),
+  listAuditEvents: vi.fn(),
+  setTrackedSellingSetting: vi.fn(),
+  setShipmentTransfersSetting: vi.fn(),
+  setCountSessionsSetting: vi.fn(),
+  setCountSelfApprovalSetting: vi.fn(),
+}));
+vi.mock("@/lib/cash-variance-policy-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/cash-variance-policy-queries")>()),
+  consoleGetTenantCashVariancePolicy: api.consoleGetTenantCashVariancePolicy,
+  consoleListTenantCashVariancePolicyRevisions: api.consoleListTenantCashVariancePolicyRevisions,
+}));
+vi.mock("@/lib/vat-setting-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/vat-setting-queries")>()),
+  consoleGetTenantVatSetting: api.consoleGetTenantVatSetting,
+}));
+vi.mock("@/lib/tracked-selling-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/tracked-selling-queries")>()),
+  getTrackedSellingSetting: api.getTrackedSellingSetting,
+  setTrackedSellingSetting: api.setTrackedSellingSetting,
+}));
+vi.mock("@/lib/inventory-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/inventory-queries")>()),
+  getShipmentTransfersSetting: api.getShipmentTransfersSetting,
+  setShipmentTransfersSetting: api.setShipmentTransfersSetting,
+}));
+vi.mock("@/lib/count-session-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/count-session-queries")>()),
+  getCountSessionsSetting: api.getCountSessionsSetting,
+  getCountSelfApprovalSetting: api.getCountSelfApprovalSetting,
+  setCountSessionsSetting: api.setCountSessionsSetting,
+  setCountSelfApprovalSetting: api.setCountSelfApprovalSetting,
+}));
+vi.mock("@/lib/tenant-branding-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/tenant-branding-queries")>()),
+  consoleGetTenantLogo: api.consoleGetTenantLogo,
+}));
+vi.mock("@/lib/client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/client")>()),
+  listAuditEvents: api.listAuditEvents,
+}));
+
+let allowed = ["/settings", "/audit", "/stores"];
+let limited = false;
+function adapter(): VNextAdapter {
+  return {
+    userId: "me",
+    userName: "Salma",
+    userInitial: "S",
+    roleLabel: "Owner",
+    tenantName: "Nile Demo Retail",
+    scope: {
+      storeId,
+      storeName: storeId ? "Maadi" : null,
+      kind: limited ? "mine" : "tenant",
+      limited,
+      accessCount: null,
+    },
+    allowedPaths: new Set(allowed),
+    destinations: [],
+    useStores: () => ({ rows: [{ id: S1, name: "Maadi" }], state: "ready", retry: () => {} }),
+    changeScope: async () => true,
+    signOut: async () => {},
+    supportBar: null,
+    banners: null,
+    renderSurface: (x) => x,
+    salesAsk: null,
+  };
+}
+
+function mount(path: string) {
+  const client = createQueryClient();
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Outlet />,
+        children: [
+          { path: "/next/org/:view?/:item?", element: <OrgPage /> },
+          { path: "*", element: <p>elsewhere</p> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <ShellProvider value={{ adapter: adapter(), workspaces: [], pickScope: async () => true }}>
+        <OverlayRootProvider value={document.body}>
+          <RouterProvider router={router} />
+        </OverlayRootProvider>
+      </ShellProvider>
+    </QueryClientProvider>,
+  );
+  return { client, router };
+}
+
+const ok = (data: unknown) => ({ status: 200, data, error: undefined, response: undefined });
+
+const TRACKED = {
+  enabled: false,
+  changedAt: null,
+  changedBy: null,
+  preconditionsMet: false,
+  unmetPreconditions: ["identity_anchor"],
+};
+const TRANSFERS = {
+  enabled: false,
+  changedAt: "2026-11-02T08:00:00Z",
+  changedBy: ACTOR,
+  delayedTransferThresholdDays: 3,
+  readinessMet: false,
+  unmetReadiness: [{ code: "transit_warehouse_unmapped", message: "server words" }],
+};
+const COUNTS = {
+  enabled: false,
+  changedAt: null,
+  changedBy: null,
+  readinessMet: false,
+  unmetReadiness: [{ code: "store_warehouse_unmapped", storeId: S1, message: "server words" }],
+};
+const SELF = { enabled: false, reason: null, changedAt: null, changedBy: null };
+
+beforeEach(() => {
+  setLocale("en");
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  role = "owner";
+  allowed = ["/settings", "/audit", "/stores"];
+  limited = false;
+  storeId = null;
+  for (const fn of Object.values(api)) fn.mockReset();
+  api.getTrackedSellingSetting.mockResolvedValue(ok(TRACKED));
+  api.getShipmentTransfersSetting.mockResolvedValue(ok(TRANSFERS));
+  api.getCountSessionsSetting.mockResolvedValue(ok(COUNTS));
+  api.getCountSelfApprovalSetting.mockResolvedValue(ok(SELF));
+});
+afterEach(() => cleanup());
+
+const answer = (status: number, code: string) => ({
+  status,
+  data: undefined,
+  error: { error: { code, message: "server words", request_id: REQUEST_ID } },
+});
+
+async function openSwitch(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  return screen.findByRole("dialog");
+}
+
+function send(dialog: HTMLElement, name: string) {
+  fireEvent.click(within(dialog).getByRole("button", { name }));
+}
+
+describe("Organization feature switches (O5)", () => {
+  test("transfers: the sheet names the change and what is not met; Send sends once, then a toast", async () => {
+    api.setShipmentTransfersSetting.mockResolvedValue(ok({ ...TRANSFERS, enabled: true }));
+    const { router } = mount("/next/org/features");
+    const dialog = await openSwitch("Switch on stock transfers");
+    expect(router.state.location.search).toBe("?panel=feature%3Atransfers");
+    expect(within(dialog).getByText(/closes the old instant transfer/)).toBeTruthy();
+    expect(within(dialog).getByText(/every store of Nile Demo Retail/)).toBeTruthy();
+    expect(within(dialog).getByText("(transit_warehouse_unmapped)")).toBeTruthy();
+    send(dialog, "Switch on stock transfers");
+    send(dialog, "Switch on stock transfers");
+    expect(await screen.findByText("Setting saved.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.setShipmentTransfersSetting).toHaveBeenCalledTimes(1);
+    expect(api.setShipmentTransfersSetting).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(api.getShipmentTransfersSetting).toHaveBeenCalledTimes(2));
+  });
+
+  test("counts: an unmet readiness 409 reads the setting again and keeps the conditions by code", async () => {
+    api.setCountSessionsSetting.mockResolvedValue(answer(409, "count_sessions_readiness_unmet"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch on Count Sessions");
+    send(dialog, "Switch on Count Sessions");
+    expect(
+      await within(dialog).findByText(/something they depend on is not proven ready/),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("(count_sessions_readiness_unmet)")).toBeTruthy();
+    expect(within(dialog).getByText(REQUEST_ID)).toBeTruthy();
+    expect(within(dialog).getByText("(store_warehouse_unmapped)")).toBeTruthy();
+    expect(api.getCountSessionsSetting.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(api.setCountSessionsSetting).toHaveBeenCalledWith({ enabled: true });
+    expect(screen.queryByText("server words")).toBeNull();
+  });
+
+  test("counts: an open count refuses switching off with its catalog message", async () => {
+    api.getCountSessionsSetting.mockResolvedValue(
+      ok({ ...COUNTS, enabled: true, readinessMet: null, unmetReadiness: null }),
+    );
+    api.setCountSessionsSetting.mockResolvedValue(answer(409, "count_sessions_open"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch off Count Sessions");
+    send(dialog, "Switch off Count Sessions");
+    expect(await within(dialog).findByText(/a count is still in progress/)).toBeTruthy();
+    expect(api.setCountSessionsSetting).toHaveBeenCalledWith({ enabled: false });
+  });
+
+  test("no answer: the setting is read again first; once it shows the change, nothing more is sent", async () => {
+    api.setShipmentTransfersSetting.mockRejectedValue(new TypeError("offline"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch on stock transfers");
+    api.getShipmentTransfersSetting.mockResolvedValue(
+      ok({ ...TRANSFERS, enabled: true, readinessMet: true, unmetReadiness: [] }),
+    );
+    send(dialog, "Switch on stock transfers");
+    expect(await within(dialog).findByText(/No answer arrived/)).toBeTruthy();
+    expect(await within(dialog).findByText(/already in this state/)).toBeTruthy();
+    const button = within(dialog).getByRole("button", { name: "Switch on stock transfers" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(api.setShipmentTransfersSetting).toHaveBeenCalledTimes(1);
+  });
+
+  test("self-approval (owner): a reason is needed to allow it; the body carries it", async () => {
+    api.setCountSelfApprovalSetting.mockResolvedValue(
+      ok({ enabled: true, reason: "One-person shop", changedAt: null, changedBy: ACTOR }),
+    );
+    mount("/next/org/features");
+    const dialog = await openSwitch("Allow self-approval");
+    send(dialog, "Allow self-approval");
+    expect(
+      await within(dialog).findByText("Write the reason for allowing self-approval."),
+    ).toBeTruthy();
+    expect(api.setCountSelfApprovalSetting).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "  One-person shop " },
+    });
+    send(dialog, "Allow self-approval");
+    expect(await screen.findByText("Setting saved.")).toBeTruthy();
+    expect(api.setCountSelfApprovalSetting).toHaveBeenCalledWith({
+      enabled: true,
+      reason: "One-person shop",
+    });
+  });
+
+  test("self-approval: the owner-only 403 shows its catalog message and code", async () => {
+    api.getCountSelfApprovalSetting.mockResolvedValue(
+      ok({ enabled: true, reason: "x", changedAt: null, changedBy: null }),
+    );
+    api.setCountSelfApprovalSetting.mockResolvedValue(
+      answer(403, "count_self_approval_owner_only"),
+    );
+    mount("/next/org/features");
+    const dialog = await openSwitch("Stop allowing self-approval");
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    send(dialog, "Stop allowing self-approval");
+    expect(
+      await within(dialog).findByText(/Only the tenant owner can read or change/),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("(count_self_approval_owner_only)")).toBeTruthy();
+    expect(api.setCountSelfApprovalSetting).toHaveBeenCalledWith({ enabled: false });
+  });
+
+  test("batch selling: a saved change replaces the read the shell's tracking signal uses", async () => {
+    const on = { ...TRACKED, enabled: true, preconditionsMet: true, unmetPreconditions: [] };
+    api.setTrackedSellingSetting.mockResolvedValue(ok(on));
+    const { client } = mount("/next/org/features");
+    const dialog = await openSwitch("Switch batch selling on");
+    send(dialog, "Switch batch selling on");
+    expect(await screen.findByText("Batch selling is switched on.")).toBeTruthy();
+    expect(client.getQueryData(["tracked-selling", "t1", "owner"])).toEqual({
+      kind: "ok",
+      setting: on,
+    });
+    expect(api.setTrackedSellingSetting).toHaveBeenCalledWith({ enabled: true });
+  });
+
+  test("batch selling: unmet conditions refuse with the classic words and read again", async () => {
+    api.setTrackedSellingSetting.mockResolvedValue(
+      answer(409, "tracked_selling_preconditions_unmet"),
+    );
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch batch selling on");
+    send(dialog, "Switch batch selling on");
+    expect(await within(dialog).findByText(/at least one condition is not met now/)).toBeTruthy();
+    await waitFor(() => expect(api.getTrackedSellingSetting).toHaveBeenCalledTimes(2));
+  });
+
+  test("batch selling: a 404 answer whose re-read also fails keeps the sheet, its line, and blocks Send", async () => {
+    api.setTrackedSellingSetting.mockResolvedValue(answer(404, "not_found"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch batch selling on");
+    api.getTrackedSellingSetting.mockResolvedValue(answer(404, "not_found"));
+    send(dialog, "Switch batch selling on");
+    expect(await within(dialog).findByText(/not available now/)).toBeTruthy();
+    expect(await within(dialog).findByText(/could not be read/)).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    const button = within(dialog).getByRole("button", { name: "Switch batch selling on" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("batch selling: no answer reads again, and the line says the outcome is unknown", async () => {
+    api.setTrackedSellingSetting.mockRejectedValue(new TypeError("offline"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch batch selling on");
+    send(dialog, "Switch batch selling on");
+    expect(await within(dialog).findByText(/whether the setting changed is unknown/)).toBeTruthy();
+    expect(api.getTrackedSellingSetting.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("counts: a 5xx is unknown (read again first); count_sessions_active shows its catalog words", async () => {
+    api.setCountSessionsSetting
+      .mockResolvedValueOnce(answer(503, "unavailable"))
+      .mockResolvedValueOnce(answer(409, "count_sessions_active"));
+    mount("/next/org/features");
+    const dialog = await openSwitch("Switch on Count Sessions");
+    send(dialog, "Switch on Count Sessions");
+    expect(await within(dialog).findByText(/No answer arrived/)).toBeTruthy();
+    await waitFor(() => expect(api.getCountSessionsSetting).toHaveBeenCalledTimes(2));
+    send(dialog, "Switch on Count Sessions");
+    expect(await within(dialog).findByText(/counts through Count Sessions/)).toBeTruthy();
+    expect(within(dialog).getByText("(count_sessions_active)")).toBeTruthy();
+  });
+
+  test("a store-limited owner gets no count switch, and is told why", async () => {
+    limited = true;
+    mount("/next/org/features");
+    expect(await screen.findByRole("button", { name: "Switch on stock transfers" })).toBeTruthy();
+    expect(await screen.findByText(/all stores/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Switch on Count Sessions" })).toBeNull();
+  });
+
+  test("a tenant_admin gets no self-approval switch, and its link opens nothing", async () => {
+    role = "tenant_admin";
+    mount("/next/org/features?panel=feature:self-approval");
+    expect(await screen.findByRole("button", { name: "Switch on stock transfers" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /self-approval/ })).toBeNull();
+  });
+
+  test("a store manager is offered no switch", async () => {
+    role = "store_manager";
+    mount("/next/org/features");
+    await waitFor(() => expect(api.getCountSessionsSetting).toHaveBeenCalled());
+    await screen.findByText("Batch selling");
+    expect(screen.queryByRole("button", { name: /^Switch/ })).toBeNull();
+  });
+});

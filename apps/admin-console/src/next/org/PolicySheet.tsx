@@ -13,11 +13,10 @@ import {
 } from "@/lib/cashPolicyLogic";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useId, useRef, useState } from "react";
-import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { ConfirmDialog, Field, TextInput } from "../ui";
-import { CopyRef, PolicyValue } from "./parts";
+import { PolicyValue, RereadLine, WriteLine } from "./parts";
 import { type PublishAnswer, usePolicyPublish } from "./usePolicyPublish";
 import type { OrgWriteCopy } from "./writeCopy";
 
@@ -50,7 +49,7 @@ function settledOf(answer: PublishAnswer, c: OrgWriteCopy, t: (k: MessageKey) =>
     case "regenerate-key":
       return {};
     case "rate-limited":
-      return { line: { text: c.publishRateLimited } };
+      return { line: { text: c.publishRateLimited, requestId: answer.requestId } };
     case "unknown":
       return { line: { text: c.unknown, requestId: answer.requestId } };
     case "in-progress":
@@ -60,23 +59,6 @@ function settledOf(answer: PublishAnswer, c: OrgWriteCopy, t: (k: MessageKey) =>
     default:
       return { line: { text: t(answer.messageKey), requestId: answer.requestId } };
   }
-}
-
-function Line({ line }: Readonly<{ line: NonNullable<Settled["line"]> }>) {
-  return (
-    <div className="d-linebanner d-linebanner--warn" role="alert">
-      <Ic name="alert" size="sm" />
-      <span className="sp">
-        {line.text}
-        {line.requestId ? (
-          <>
-            {" "}
-            <CopyRef value={line.requestId} />
-          </>
-        ) : null}
-      </span>
-    </div>
-  );
 }
 
 function policyValueOf(fields: Fields): CashVariancePolicyValue {
@@ -282,16 +264,8 @@ export function PolicySheet(
         submitLabel={c.review}
         submitDisabled={waiting || reloading || unread}
       >
-        {settled.line ? <Line line={settled.line} /> : null}
-        {unread ? (
-          <div className="d-linebanner d-linebanner--warn" role="alert">
-            <Ic name="alert" size="sm" />
-            <span className="sp">{c.rereadFailed}</span>
-            <button type="button" className="d-btn d-btn--sm" onClick={p.reread}>
-              {c.retry}
-            </button>
-          </div>
-        ) : null}
+        {settled.line ? <WriteLine {...settled.line} /> : null}
+        {unread ? <RereadLine text={c.rereadFailed} retry={c.retry} onRetry={p.reread} /> : null}
         {settled.stale && !reloading && !unread ? (
           <p className="d-org-now">
             {c.nowCurrent} <PolicyValue value={policy.tenantDefault.policyValue} />

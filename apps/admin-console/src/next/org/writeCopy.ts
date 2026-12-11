@@ -21,6 +21,18 @@ export interface OrgWriteCopy extends PanelCopy {
   unknown: string;
   rereadFailed: string;
   retry: string;
+  /** RT-1793 (O5) the feature switches. */
+  switchRecorded: (org: string) => string;
+  switchAlready: string;
+  switchNoAnswer: string;
+  switchUnmet: string;
+  reasonHint: (max: number) => string;
+  selfOn: string;
+  selfOff: string;
+  /** What switching off does (the classic catalog words only the switching on). */
+  transfersOffBody: string;
+  countsOffBody: string;
+  selfOffBody: string;
 }
 
 const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
@@ -40,6 +52,21 @@ const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
     "We couldn't confirm the change. Try again: the same request is sent and won't apply twice.",
   rereadFailed: "The current value could not be read. Read it again before sending.",
   retry: "Read again",
+  switchRecorded: (org) =>
+    `This applies to every store of ${org}. The change is recorded with who made it and when.`,
+  switchAlready: "The switch is already in this state. Nothing needs to be sent.",
+  switchNoAnswer:
+    "No answer arrived, so whether the switch changed is unknown. Its state was read again: send again only if it is still needed.",
+  switchUnmet: "The server will refuse to switch it on while these are not met.",
+  reasonHint: (max) => `Up to ${max} characters. It is kept in the audit log; no personal data.`,
+  selfOn: "Allow self-approval",
+  selfOff: "Stop allowing self-approval",
+  transfersOffBody:
+    "Switching off stops new stock transfers between stores. The server refuses while a transfer is still in progress.",
+  countsOffBody:
+    "Switching off ends the Count Sessions journey for this organization. The server refuses while a count is still open.",
+  selfOffBody:
+    "Once stopped, someone other than the counters and the submitter approves each count again.",
 };
 
 const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
@@ -56,6 +83,20 @@ const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
   unknown: "لم نتأكد من حفظ التغيير. أعد المحاولة بالطلب نفسه، ولن يُطبَّق مرتين.",
   rereadFailed: "تعذّرت قراءة القيمة الحالية. اقرأها مرة أخرى قبل الإرسال.",
   retry: "اقرأ مرة أخرى",
+  switchRecorded: (org) =>
+    `ينطبق هذا على كل متجر في المؤسسة ${org}. يُسجَّل التغيير مع من أجراه ومتى.`,
+  switchAlready: "المفتاح على هذه الحالة بالفعل. لا حاجة إلى إرسال شيء.",
+  switchNoAnswer:
+    "لم يصل رد، فلا نعرف إن تغيّر المفتاح. قُرئت حالته مرة أخرى: أرسل مرة أخرى فقط إن كان ما زال لازمًا.",
+  switchUnmet: "سيرفض الخادم التشغيل ما دامت هذه الشروط غير مستوفاة.",
+  reasonHint: (max) => `بحد أقصى ${max} حرف. يُحفظ في سجل التدقيق؛ بلا بيانات شخصية.`,
+  selfOn: "اسمح بالاعتماد الذاتي",
+  selfOff: "أوقف السماح بالاعتماد الذاتي",
+  transfersOffBody:
+    "الإيقاف يمنع تحويلات مخزون جديدة بين المتاجر. يرفض الخادم ما دام تحويل قيد التنفيذ.",
+  countsOffBody:
+    "الإيقاف ينهي مسار جلسات الجرد لهذه المؤسسة. يرفض الخادم ما دامت عملية جرد مفتوحة.",
+  selfOffBody: "بعد الإيقاف، يعتمد كل جرد شخص غير من عدّوا ومن أرسل الجرد.",
 };
 
 export function orgWriteCopyFor(locale: Locale): OrgWriteCopy {

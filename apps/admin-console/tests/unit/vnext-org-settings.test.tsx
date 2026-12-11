@@ -321,21 +321,17 @@ describe("Organization settings views (O2)", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  test("the count switches link to the active store's Counts page, or say where they are", async () => {
+  test("Features: each switch opens here for the roles the server accepts (RT-1793)", async () => {
     mount("/next/org/features");
-    expect(await screen.findByText(s.countsWhere)).toBeTruthy();
-    cleanup();
-
-    storeId = S1;
-    mount("/next/org/features");
-    await screen.findByText("Small-shop self-approval");
-    await waitFor(() => {
-      const hrefs = screen
-        .getAllByRole("link", { name: /Change it in the current console/ })
-        .map((a) => a.getAttribute("href"));
-      expect(hrefs.filter((h) => h === `/inventory/stores/${S1}/counts`)).toHaveLength(2);
-    });
-    expect(screen.queryByText(s.countsWhere)).toBeNull();
+    for (const name of [
+      "Switch batch selling on",
+      "Switch on stock transfers",
+      "Switch on Count Sessions",
+      "Stop allowing self-approval",
+    ]) {
+      expect(await screen.findByRole("button", { name })).toBeTruthy();
+    }
+    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
   });
 
   test("a failed history read says why by status; a 429 offers no retry (RT-1792)", async () => {
@@ -408,6 +404,8 @@ describe("Organization settings views (O2)", () => {
     mount("/next/org/features");
     expect(await screen.findByText(s.countsLimited)).toBeTruthy();
     expect(screen.queryByText("Small-shop self-approval")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Switch on stock transfers" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Switch on Count Sessions" })).toBeNull();
     await waitFor(() => expect(api.getShipmentTransfersSetting).toHaveBeenCalledTimes(1));
     expect(api.getCountSelfApprovalSetting).not.toHaveBeenCalled();
   });
