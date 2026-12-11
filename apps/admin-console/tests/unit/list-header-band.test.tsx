@@ -277,7 +277,6 @@ describe("applied to the existing list pages", () => {
   // Navigation-group heading of each list route (nav-model.ts).
   const PAGES: Record<string, string> = {
     "src/sales/SaleList.tsx": "shell.nav.section.daily",
-    "src/catalog/CatalogProductList.tsx": "shell.nav.section.stock",
     "src/devices/DeviceList.tsx": "shell.nav.section.daily",
     "src/shift-closes/ShiftCloseList.tsx": "shell.nav.section.daily",
     "src/inventory/InventoryStores.tsx": "shell.nav.section.stock",

@@ -163,22 +163,6 @@ const tenantRows: Mock = chain(base, async (page) => {
   );
 });
 
-const brandRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/catalog/brands**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            brandId: "0190f000-0000-7000-8000-00000000d001",
-            name: "Nike",
-            updatedAt: "2026-11-01T09:00:00Z",
-          },
-        ],
-      }),
-    ),
-  );
-});
-
 const STATES: State[] = [
   { slug: "settings-owner", route: "/settings", role: "owner", mock: base },
   { slug: "settings-tenant-admin", route: "/settings", role: "tenant_admin", mock: base },
@@ -223,7 +207,6 @@ const STATES: State[] = [
     role: "store_manager",
     mock: payerRows,
   },
-  { slug: "brands-owner", route: "/catalog/brands", role: "owner", mock: brandRows },
   { slug: "unknown-items-owner", route: "/unknown-items", role: "owner", mock: base },
   { slug: "alerts-owner", route: "/alerts", role: "owner", mock: mockOverview },
   { slug: "search-owner", route: "/search", role: "owner", mock: base },

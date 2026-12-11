@@ -114,7 +114,6 @@ test.describe(`${TICKET} sidebar and drawer`, () => {
 
 /** Pages RT-1291 moved: the band's group label must be the heading of the group that holds them. */
 const BAND_PAGES = [
-  { slug: "band-items", route: "/catalog/products" },
   { slug: "band-devices", route: "/devices" },
   { slug: "band-shift-closes", route: "/shift-closes" },
   { slug: "band-inventory", route: "/inventory" },

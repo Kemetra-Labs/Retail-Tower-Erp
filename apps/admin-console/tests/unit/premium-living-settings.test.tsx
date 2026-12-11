@@ -266,7 +266,7 @@ const WRAPPED = {
   rf6Routes: ["audit"],
   payerRoutes: ["payer-accounts"],
   voucherRoutes: ["vouchers"],
-  offerRoutes: ["offers", "offers/new", "offers/:offerId", "catalog/brands"],
+  offerRoutes: ["offers", "offers/new", "offers/:offerId"],
   deviceRoutes: ["devices", "devices/pairing-codes", "devices/download-pos", "devices/:deviceId"],
   forceActionRoutes: ["stores/:storeId/open-shifts", "shifts/force-closed"],
   settingsRoutes: ["settings"],
@@ -275,12 +275,13 @@ const WRAPPED = {
   accountRoutes: ["account"],
 } as const;
 
-const CATALOG_WRAPPED = [
-  "catalog/import",
-  "catalog/import/:batchId/:step?",
+const CATALOG_WRAPPED = ["catalog/import", "catalog/import/:batchId/:step?"];
+// RT-1750: the classic list, detail and edit are redirects to VNext Products, outside the pair.
+const CATALOG_OWN_SCOPE = [
+  "catalog/products",
+  "catalog/products/:productId",
   "catalog/products/:productId/edit",
 ];
-const CATALOG_OWN_SCOPE = ["catalog/products", "catalog/products/:productId"];
 
 const ROUTES: Record<keyof typeof WRAPPED, React.ReactElement> = {
   rf2Routes,
@@ -323,7 +324,7 @@ describe("RT-1708 phase 5: the route inventory is exactly what main had, now on 
     },
   );
 
-  test("the catalog: Products list and detail keep their own scope, import and edit join the pair", () => {
+  test("the catalog: import joins the pair; the retired Products addresses redirect outside it", () => {
     const found = tree(catalogRoutes);
     expect(found.filter((l) => l.wrapped).map((l) => l.path)).toEqual(CATALOG_WRAPPED);
     expect(found.filter((l) => !l.wrapped).map((l) => l.path)).toEqual(CATALOG_OWN_SCOPE);

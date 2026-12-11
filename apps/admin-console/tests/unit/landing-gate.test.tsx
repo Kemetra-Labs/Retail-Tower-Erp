@@ -159,7 +159,7 @@ describe("a role the owner has listed", () => {
     },
   );
 
-  test("a platform admin who is not a member stays legacy (D2)", async () => {
+  test("a platform admin who is not a member lands on /next as the owner classic showed (RT-1750)", async () => {
     mount(
       ctxOf("owner", {
         user: { ...user, is_platform_admin: true },
@@ -169,8 +169,10 @@ describe("a role the owner has listed", () => {
       "/",
       ALL,
     );
-    await settled();
-    expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "Today", level: 1 }, { timeout: 5000 }),
+    ).toBeDefined();
+    expect(screen.getByTestId("where").textContent).toBe("/next");
   });
 
   test("a preview-off build never redirects, whoever is listed", async () => {

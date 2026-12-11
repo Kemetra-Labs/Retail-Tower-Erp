@@ -9,6 +9,7 @@
  * (RT-484 / RT-485). «الأصناف» stays selected on every child route (NavLink prefix
  * match).
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
@@ -21,29 +22,25 @@ const CatalogImportWorkspace = lazyPage(
   () => import("@/catalog-import/CatalogImportWorkspace"),
   "CatalogImportWorkspace",
 );
-const CatalogProductDetail = lazyPage(
-  () => import("@/catalog/CatalogProductDetail"),
-  "CatalogProductDetail",
-);
-const CatalogProductEdit = lazyPage(
-  () => import("@/catalog/CatalogProductEdit"),
-  "CatalogProductEdit",
-);
-const CatalogProductList = lazyPage(
-  () => import("@/catalog/CatalogProductList"),
-  "CatalogProductList",
-);
+
+/** RT-1750: the VNext product page of a classic product address (`next/products/logic.ts`). */
+const productAt = (p: { productId?: string }) =>
+  `/next/products/product/${encodeURIComponent(p.productId ?? "")}`;
 
 export const catalogRoutes = (
   <>
-    <Route path="catalog/products" element={<CatalogProductList />} />
-    <Route path="catalog/products/:productId" element={<CatalogProductDetail />} />
-    {/* RT-1708 phase 5: the import workspace and the edit form sit on the scoped pair. */}
+    {/* RT-1750: the classic catalog list, product page and edit form are retired for VNext Products. */}
+    <Route path="catalog/products" element={<ClassicMoved to="/next/products" />} />
+    <Route path="catalog/products/:productId" element={<ClassicMoved to={productAt} />} />
+    <Route
+      path="catalog/products/:productId/edit"
+      element={<ClassicMoved to={productAt} add={{ panel: "edit" }} />}
+    />
+    {/* RT-1708 phase 5: the import workspace sits on the scoped pair. It stays classic (RT-1750). */}
     <Route element={<PlOpsPage />}>
       {/* RT-1509 (spec 049 S7): the product import workspace; the route carries the batch id (D2). */}
       <Route path="catalog/import" element={<CatalogImportUpload />} />
       <Route path="catalog/import/:batchId/:step?" element={<CatalogImportWorkspace />} />
-      <Route path="catalog/products/:productId/edit" element={<CatalogProductEdit />} />
     </Route>
   </>
 );

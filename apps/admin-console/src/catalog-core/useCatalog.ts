@@ -28,7 +28,7 @@ import {
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dedupeProducts, listEnded, nextCatalogCursor } from "./catalogLogic";
 
-export type CatalogError = {
+type CatalogError = {
   kind: "not-found" | "session" | "rejected" | "generic";
   requestId?: string;
 };

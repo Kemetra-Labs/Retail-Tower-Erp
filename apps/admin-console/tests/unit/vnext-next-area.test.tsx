@@ -151,13 +151,14 @@ describe("admission (RT-1750: the console roles)", () => {
     },
   );
 
-  test("a platform admin inside an organization is NOT let in by that status alone", async () => {
+  // RT-1750 parity: the classic console renders a platform admin inside an organization as an
+  // owner (RT-1468, roleCodeOf); VNext admits them the same way, and the server still decides.
+  test("a platform admin inside an organization who is not a member is shown the owner's VNext", async () => {
     mount(ownerCtx({ user: admin, active_role_code: null, memberships: [] }));
-    expect(await screen.findByRole("heading", { name: "Legacy console" })).toBeDefined();
-    expect(document.querySelector('[data-ui="vnext"]')).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
   });
 
-  test("a platform admin who holds a non-owner membership is not let in either", async () => {
+  test("a platform admin who holds a non-owner membership is shown the owner's VNext too", async () => {
     mount(
       ownerCtx({
         user: admin,
@@ -165,7 +166,7 @@ describe("admission (RT-1750: the console roles)", () => {
         memberships: [membership("cashier")],
       }),
     );
-    expect(await screen.findByRole("heading", { name: "Legacy console" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "Today", level: 1 })).toBeDefined();
   });
 
   test("a platform admin who is an actual owner of the open organization is an owner", async () => {

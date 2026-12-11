@@ -155,7 +155,7 @@ export function ResultStep({
       </div>
 
       <div className="import-step__actions">
-        <Link to="/catalog/products" className="btn-primary">
+        <Link to="/next/products" className="btn-primary">
           {t("catalogImport.result.viewProducts")}
         </Link>
         <Link to="/catalog/import" className="btn-secondary">

@@ -4,19 +4,23 @@
  * no-active-tenant prompt and its role gate. `offers/new` is a static segment, so it wins over
  * `offers/:offerId`. «العلامات التجارية» sits beside the items it classifies.
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
 const OfferList = lazyPage(() => import("@/offers/OfferList"), "OfferList");
 const OfferPage = lazyPage(() => import("@/offers/OfferPage"), "OfferPage");
-const BrandList = lazyPage(() => import("@/brands/BrandList"), "BrandList");
 
 export const offerRoutes = (
   <Route element={<PlOpsPage />}>
     <Route path="offers" element={<OfferList />} />
     <Route path="offers/new" element={<OfferPage />} />
     <Route path="offers/:offerId" element={<OfferPage />} />
-    <Route path="catalog/brands" element={<BrandList />} />
   </Route>
+);
+
+/** RT-1750: the classic brands list is retired for VNext Products › Brands (outside the scoped pair). */
+export const brandRoutes = (
+  <Route path="catalog/brands" element={<ClassicMoved to="/next/products/brands" />} />
 );

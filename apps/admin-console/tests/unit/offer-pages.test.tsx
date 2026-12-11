@@ -69,7 +69,6 @@ vi.mock("@/stores/useStoreQueries", () => ({
   }),
 }));
 
-import { BrandList } from "@/brands/BrandList";
 import { createQueryClient } from "@/lib/query";
 import { OfferList } from "@/offers/OfferList";
 import { OfferPage } from "@/offers/OfferPage";
@@ -119,7 +118,6 @@ function renderAt(path: string): void {
         <Route path="/offers" element={<OfferList />} />
         <Route path="/offers/new" element={<OfferPage />} />
         <Route path="/offers/:offerId" element={<OfferPage />} />
-        <Route path="/catalog/brands" element={<BrandList />} />
       </Routes>
     </Tree>,
   );
@@ -563,53 +561,5 @@ describe("a published offer starts its next draft", () => {
     await waitFor(() => expect(consoleUpdateOfferDraft).toHaveBeenCalledTimes(1));
     const [id, revision, sent] = consoleUpdateOfferDraft.mock.calls[0];
     expect([id, revision, sent.nameEn]).toEqual([OFFER_ID, null, "Renamed"]);
-  });
-});
-
-describe("brands page", () => {
-  test("lists the brands; an owner creates one under a fresh key and the list refreshes", async () => {
-    consoleListCatalogBrands.mockResolvedValueOnce({
-      status: 200,
-      data: { items: [{ brandId: "b1", name: "Nike", updatedAt: "2026-11-12T10:00:00Z" }] },
-    });
-    consoleCreateCatalogBrand.mockResolvedValue({
-      status: 201,
-      data: { brandId: "b2", name: "Adidas", updatedAt: "2026-11-12T11:00:00Z" },
-    });
-    renderAt("/catalog/brands");
-    expect(await screen.findByRole("cell", { name: "Nike" })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Add brand" })[0]);
-    const drawer = await screen.findByRole("dialog", { name: "Add brand" });
-    fireEvent.change(within(drawer).getByLabelText(/Name/), { target: { value: "  Adidas " } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Add brand" }));
-    await waitFor(() => expect(consoleCreateCatalogBrand).toHaveBeenCalledTimes(1));
-    expect(consoleCreateCatalogBrand.mock.calls[0][0]).toBe("Adidas");
-    expect(consoleCreateCatalogBrand.mock.calls[0][1]).toMatch(/^[\x21-\x7E]{16,128}$/);
-  });
-
-  test("a name clash returns to the name field, not a banner", async () => {
-    consoleListCatalogBrands.mockResolvedValue({ status: 200, data: { items: [] } });
-    consoleCreateCatalogBrand.mockResolvedValue({
-      status: 409,
-      error: { error: { code: "brand_name_conflict", message: "x" } },
-    });
-    renderAt("/catalog/brands");
-    fireEvent.click((await screen.findAllByRole("button", { name: "Add brand" }))[0]);
-    const drawer = await screen.findByRole("dialog", { name: "Add brand" });
-    fireEvent.change(within(drawer).getByLabelText(/Name/), { target: { value: "Nike" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Add brand" }));
-    expect(await within(drawer).findByText("A brand with this name already exists.")).toBeTruthy();
-  });
-
-  test("a store_manager reads brands and has no create or rename", async () => {
-    activeContext.mockReturnValue(managerOfA());
-    consoleListCatalogBrands.mockResolvedValue({
-      status: 200,
-      data: { items: [{ brandId: "b1", name: "Nike", updatedAt: "2026-11-12T10:00:00Z" }] },
-    });
-    renderAt("/catalog/brands");
-    expect(await screen.findByRole("cell", { name: "Nike" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add brand" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull();
   });
 });

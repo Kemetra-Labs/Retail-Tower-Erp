@@ -10,7 +10,6 @@ import { expect, test } from "./fixtures";
 const ROWS = [
   { route: `/sales?store=${STORE}&from=2026-10-07&to=2026-10-07`, row: ".filter-bar__grid" },
   { route: "/devices", row: ".filter-bar__grid" },
-  { route: "/catalog/products", row: ".filter-bar__grid" },
   { route: "/audit", row: ".filter-bar__grid" },
   { route: "/unknown-items", row: ".filter-bar__grid" },
 ];

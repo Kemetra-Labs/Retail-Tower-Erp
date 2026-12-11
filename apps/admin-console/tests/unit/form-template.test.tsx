@@ -153,7 +153,6 @@ const TEMPLATE_FORMS: Record<string, readonly string[]> = {
     "FormField",
     "FormErrorSummary",
   ],
-  "src/catalog/ProductEditForm.tsx": ["FormPage", "FormPanel", "FormSection", "FormErrorSummary"],
   "src/operators/InviteMember.tsx": ["FormPanel", "FormSection", "FormField"],
   "src/operators/EditMember.tsx": ["FormPanel", "FormSection", "FormField"],
   "src/payers/PayerCreate.tsx": ["FormPanel", "FormSection", "FormField"],

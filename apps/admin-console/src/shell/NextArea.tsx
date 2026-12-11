@@ -6,8 +6,8 @@
  *    the return path, rate limit, NoAccess, scope gate), so sign-in recovery, 429 handling and
  *    tenant selection behave exactly as before.
  *  - Admission (RT-1750 cutover, 2026-12-11): VNext is in every build except the `off` rollback
- *    build, and renders for the console membership roles (owner, tenant_admin, store_manager; never
- *    the platform-admin rendering rule). This is a rendering restriction, not authorization:
+ *    build, and renders for the console roles (owner, tenant_admin, store_manager, by `roleCodeOf`,
+ *    so a platform admin inside an organization is an owner as in the classic console). This is a rendering restriction, not authorization:
  *    Backend-Core still decides every request, and nothing here grants a role anything. The rule
  *    lives in `landing.ts` (`vnextAdmits`), the same predicate the landing of `/` uses (RT-1726).
  *  - One scope: the same `useScopeChange` (unsaved-work confirmation, then the server switch), the

@@ -69,18 +69,20 @@ test.describe("activated landing, every console role", () => {
     });
   }
 
-  test("a platform admin who is not a member is never admitted or redirected", async ({ page }) => {
+  // RT-1750 parity: classic shows a platform admin inside an organization the owner's console
+  // (RT-1468), so VNext admits and lands them the same way.
+  test("a platform admin who is not a member lands on /next as the owner classic showed", async ({
+    page,
+  }) => {
     await mockRealisticApi(page, ctx(null, { user: user({ is_platform_admin: true }) }));
     await page.goto("/");
-    await expect(page).not.toHaveURL(/\/next/);
-    await page.goto("/next");
-    await expect(page).not.toHaveURL(/\/next/);
-    await expect(vnext(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/next$/);
+    await expect(vnext(page)).toBeVisible();
   });
 
   test("deep links and /classic are never redirected for the owner", async ({ page }) => {
     await mockRealisticApi(page, ctx("owner"));
-    for (const path of ["/classic", "/audit", "/shift-closes", "/catalog/products", "/operators"]) {
+    for (const path of ["/classic", "/audit", "/shift-closes", "/offers", "/operators"]) {
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`${path.replace("/", "\\/")}$`));
       await expect(page.locator(".shell")).toBeVisible();

@@ -42,7 +42,9 @@ const offerSrc = [
   read("src/next/sales/offersLogic.ts"),
 ].join("\n");
 const brandSrc = [
-  sourceOf("src/brands"),
+  read("src/next/products/Brands.tsx"),
+  read("src/next/products/BrandSheet.tsx"),
+  read("src/next/products/brandsLogic.ts"),
   read("src/catalog-core/useBrands.ts"),
   read("src/catalog-core/brandLogic.ts"),
 ].join("\n");

@@ -10,8 +10,14 @@
  *
  * RT-1750 cutover (owner go 2026-12-11, no users before the January 2027 launch, so the staged
  * widening and the soak were waived): both lists hold every role that opens Today, VNext is in every
- * build, and `/` lands on `/next`. A role Today does not serve (a cashier, a platform admin who is
- * not a member) keeps the classic console. `/classic` stays the way back.
+ * build, and `/` lands on `/next`. A role Today does not serve (a cashier, store staff) keeps the
+ * classic console. `/classic` stays the way back.
+ *
+ * RT-1750 parity (owner-delegated 2026-12-11, supersedes D2 for VNext): the role is the one the
+ * classic console renders with, `roleCodeOf`. A platform admin with an organization open is shown
+ * what an owner sees there (RT-1468), so VNext admits them as it does an owner; with no
+ * organization open they have no role and are not admitted. The same server guards decide every
+ * request, so this widens no access beyond what the classic screens they replace already gave.
  *
  * The loop guard (I1) is built into the shape: a person is sent to `/next` only if `vnextAdmits` holds
  * for them, and `NextArea` renders `/next` only if the same `vnextAdmits` holds. A person `/next`
@@ -23,6 +29,7 @@
  * This module imports no VNext code, so a preview-off build keeps no VNext bytes (RT-1718).
  */
 import { canOpenToday } from "@/attention/gates";
+import { roleCodeOf } from "@/context/effectiveRole";
 
 interface LandingContext {
   user?: { is_platform_admin?: boolean } | null;
@@ -34,8 +41,8 @@ interface LandingContext {
 const CONSOLE_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
 
 /**
- * Who may open VNext, by membership role (RT-1750 cutover, 2026-12-11). Platform-admin status alone
- * grants nothing (D2): VNext adds no permission logic, each workspace shows what the role can open.
+ * Who may open VNext, by the console role (RT-1750 cutover, 2026-12-11). VNext adds no permission
+ * logic: each workspace shows what the role can open.
  */
 export const PREVIEW_ROLES: ReadonlySet<string> = new Set(CONSOLE_ROLES);
 
@@ -61,11 +68,12 @@ export function isNextDenied(state: unknown): boolean {
 export const nextPreviewEnabled = (): boolean => import.meta.env.VITE_VNEXT_PREVIEW !== "off";
 
 /**
- * The membership role the server reports for the open organization. A platform admin who is not a
- * member has none, and is not admitted by that status alone (D2).
+ * The role the console renders with for the open organization (`roleCodeOf`): the membership role,
+ * or `owner` for a platform admin with an organization open (RT-1468), exactly as the classic
+ * screens gate. No organization open, no role.
  */
 export function audienceOf(context: LandingContext | null | undefined): string | null {
-  return context?.active_role_code ?? null;
+  return roleCodeOf(context);
 }
 
 /** Whether `/next` admits this person (VNext built in, and an admitted role). */

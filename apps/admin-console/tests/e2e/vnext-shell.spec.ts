@@ -329,6 +329,18 @@ test.describe("VNext shell: owner", () => {
     await expect(nav(page, appLocale).getByRole("link")).toHaveCount(8);
   });
 
+  // RT-1750 parity: classic renders a platform admin inside an organization as an owner
+  // (RT-1468, roleCodeOf), so VNext does too; the server still decides every request.
+  test("a platform admin inside an organization who is not a member sees the owner's VNext", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockApp(page, ctx(null, { user: user({ is_platform_admin: true }), memberships: [] }));
+    await page.goto("/next");
+    await expect(page).toHaveURL(/\/next$/);
+    await expect(nav(page, appLocale).getByRole("link")).toHaveCount(8);
+  });
+
   test("the legacy console stays reachable from the account menu", async ({ page, appLocale }) => {
     const c = copyFor(appLocale);
     await mockApp(page, ctx("owner"));
@@ -352,15 +364,6 @@ test.describe("VNext shell: a role VNext does not admit stays on the legacy cons
       await expect(page.locator(".shell")).toBeVisible();
     });
   }
-
-  test("a platform admin working inside an organization is not let in by that status alone", async ({
-    page,
-  }) => {
-    await mockApp(page, ctx(null, { user: user({ is_platform_admin: true }), memberships: [] }));
-    await page.goto("/next");
-    await expect(page).toHaveURL(/localhost:4173\/$/);
-    await expect(page.locator("[data-ui=vnext]")).toHaveCount(0);
-  });
 
   test("a platform admin with no organization open is not shown VNext", async ({ page }) => {
     await mockApp(

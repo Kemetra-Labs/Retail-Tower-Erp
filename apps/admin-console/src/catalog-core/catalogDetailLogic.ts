@@ -78,17 +78,6 @@ export function storeDeviations(
   return overrides.map((o) => ({ storeId: o.storeId, deviations: deviationsOf(o, tenant) }));
 }
 
-export function deviationFieldKey(field: Deviation["field"]): MessageKey {
-  switch (field) {
-    case "availability":
-      return "catalog.detail.field.availability";
-    case "taxCategory":
-      return "catalog.detail.field.taxCategory";
-    case "price":
-      return "catalog.detail.field.price";
-  }
-}
-
 // --- Identifiers ----------------------------------------------------------------------
 
 const IDENTIFIER_TYPE_KEYS: Record<string, MessageKey> = {

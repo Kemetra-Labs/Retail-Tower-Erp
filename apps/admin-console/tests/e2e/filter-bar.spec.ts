@@ -12,7 +12,6 @@ const SCREENS = [
   "/sales",
   "/sales-needing-repair",
   "/devices",
-  "/catalog/products",
   "/audit",
   "/shift-closes",
   "/unknown-items",
