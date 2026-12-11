@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
  * RT-1717: the `/next` composition. One gate shared with the legacy shell (session loss, 429,
- * zero memberships, scope gate), an owner-only preview, the shell's navigation, and a scope change
+ * zero memberships, scope gate), admission of the console roles, the shell's navigation, and a scope change
  * that goes through the same guarded path and the same server call as the legacy switcher.
  */
 const getActiveContext = vi.fn();
@@ -106,7 +106,7 @@ beforeEach(() => {
   clearActiveStore.mockReset().mockResolvedValue({ status: 200, data: {} });
 });
 
-describe("owner-only preview", () => {
+describe("admission (RT-1750: the console roles)", () => {
   test("the owner gets the VNext shell: skip link, workspaces nav, Today", async () => {
     mount(ownerCtx());
     expect(

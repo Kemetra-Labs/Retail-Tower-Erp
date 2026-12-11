@@ -5,8 +5,8 @@
  *  - ONE gate: the same `ProtectedGate` the legacy shell uses (loading, session lost → /signin with
  *    the return path, rate limit, NoAccess, scope gate), so sign-in recovery, 429 handling and
  *    tenant selection behave exactly as before.
- *  - Off by default, owner-only (owner decisions 2026-12-05): the preview exists only in a build
- *    that enables it, and then renders only for an actual tenant owner (the membership role, never
+ *  - Admission (RT-1750 cutover, 2026-12-11): VNext is in every build except the `off` rollback
+ *    build, and renders for the console membership roles (owner, tenant_admin, store_manager; never
  *    the platform-admin rendering rule). This is a rendering restriction, not authorization:
  *    Backend-Core still decides every request, and nothing here grants a role anything. The rule
  *    lives in `landing.ts` (`vnextAdmits`), the same predicate the landing of `/` uses (RT-1726).
@@ -52,7 +52,7 @@ function useStores(): ScopeStores {
   return { rows: listed, state, retry: refetch };
 }
 
-// The VNext module loads on demand (and only ever for the owner), so the legacy bundle path is untouched.
+// The VNext module loads on demand (only for an admitted role), so the legacy bundle path is untouched.
 const VNextShell = lazyPage(() => import("@/next"), "VNextShell");
 
 /**
