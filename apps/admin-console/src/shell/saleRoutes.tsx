@@ -8,13 +8,12 @@
  * RT-1020: the Reports index (`/reports`) is the one sidebar entry that lists
  * it, with the review screens and the proposed reports.
  * RT-1054: the sales-by-store report (`/sales-by-store`) is listed there too.
+ * RT-1750: those classic screens and posting health are retired; their addresses go to VNext Insights.
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
-const ReportsIndex = lazyPage(() => import("@/reports/ReportsIndex"), "ReportsIndex");
-const SalesByStore = lazyPage(() => import("@/sales-by-store/SalesByStore"), "SalesByStore");
-const SalesDaily = lazyPage(() => import("@/sales-daily/SalesDaily"), "SalesDaily");
 const SaleDetail = lazyPage(() => import("@/sales/SaleDetail"), "SaleDetail");
 const SaleList = lazyPage(() => import("@/sales/SaleList"), "SaleList");
 
@@ -22,8 +21,9 @@ export const saleRoutes = (
   <>
     <Route path="sales" element={<SaleList />} />
     <Route path="sales/:saleRef" element={<SaleDetail />} />
-    <Route path="reports" element={<ReportsIndex />} />
-    <Route path="sales-daily" element={<SalesDaily />} />
-    <Route path="sales-by-store" element={<SalesByStore />} />
+    <Route path="reports" element={<ClassicMoved to="/next/insights" />} />
+    <Route path="sales-daily" element={<ClassicMoved to="/next/insights/daily" />} />
+    <Route path="sales-by-store" element={<ClassicMoved to="/next/insights/stores" />} />
+    <Route path="posting-health" element={<ClassicMoved to="/next/insights/posting" />} />
   </>
 );

@@ -7,14 +7,6 @@
   flex-wrap: wrap;
   gap: var(--d-3);
 }
-[data-ui="vnext"] .d-ins-classic {
-  margin-inline-start: auto;
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--d-3);
-  align-items: center;
-  font-size: var(--d-t-sm);
-}
 
 /* Home */
 [data-ui="vnext"] .d-ins-intro {

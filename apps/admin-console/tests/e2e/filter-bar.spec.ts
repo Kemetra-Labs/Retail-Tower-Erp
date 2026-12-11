@@ -4,14 +4,12 @@
  * fields stack full width with no sideways scroll. One apply verb, a ghost
  * Clear. Both locales.
  */
-import { CAIRO, storeSummary } from "../unit/sales-daily-fixtures";
 import { expectNoAxeViolations } from "./axe";
 import { mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
 
 const SCREENS = [
   "/sales",
-  "/sales-daily",
   "/sales-needing-repair",
   "/devices",
   "/catalog/products",
@@ -24,18 +22,6 @@ const SCREENS = [
 
 async function open(page: Page, route: string): Promise<void> {
   await mockRealisticApi(page);
-  if (route === "/sales-daily") {
-    // The realistic mock has no daily summary: give the report one it can draw.
-    await page.clock.setFixedTime(new Date("2026-10-23T09:00:00Z"));
-    const summary = storeSummary({
-      ref: CAIRO,
-      timeZone: "Africa/Cairo",
-      currentBusinessDate: "2026-10-23",
-    });
-    await page.route("**/api/v1/sales-summary?**", (r) =>
-      r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(summary) }),
-    );
-  }
   if (route === "/erp-connection" || route === "/product-reconciliation") {
     // The realistic mock has no ERP or reconciliation data: their reads fail
     // cleanly, the panels show their errors, and the filter still renders.

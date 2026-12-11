@@ -178,7 +178,8 @@ test.describe("Ctrl K quick actions", () => {
     await expect(headings).toHaveText([c.cmdQuick, c.cmdSpaces, c.cmdScreens]);
     const quick = dialog.locator(".d-cmd__list .d-opt").first();
     await quick.click();
-    await expect(page).toHaveURL(/\/sales-daily$/);
+    // RT-1750: the classic daily report is retired; its address opens VNext Insights › By day.
+    await expect(page).toHaveURL(/\/next\/insights\/daily$/);
   });
 
   test("the grouped palette has no axe violations, light and dark, with and without a query", async ({

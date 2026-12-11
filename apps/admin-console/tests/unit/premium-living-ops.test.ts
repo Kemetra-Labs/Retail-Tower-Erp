@@ -80,8 +80,6 @@ function topLevelBranches(selector: string): string[] {
 
 const OPS_PAGES = [
   "overview/OverviewPanels.tsx",
-  "sales-by-store/SalesByStore.tsx",
-  "sales-daily/SalesDaily.tsx",
   "sales/SaleDetail.tsx",
   "sales/SaleList.tsx",
   "shift-closes/ShiftCloseDetail.tsx",
@@ -117,10 +115,8 @@ const INVENTORY_PAGES = [
 const ACCOUNTING_PAGES = [
   "erp-mappings/ErpMappings.tsx",
   "erp-status/ErpStatus.tsx",
-  "posting-health/PostingHealth.tsx",
   "product-reconciliation/ProductReconciliation.tsx",
   "product-reconciliation/RunResults.tsx",
-  "reports/ReportsIndex.tsx",
   "sale-quarantine/QuarantineDetail.tsx",
   "sale-quarantine/QuarantineList.tsx",
   "sale-sync/NeedsRepairList.tsx",
