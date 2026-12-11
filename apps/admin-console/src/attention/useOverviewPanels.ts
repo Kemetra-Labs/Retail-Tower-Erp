@@ -20,9 +20,9 @@ import {
   listErpnextNegativeOnHandStores,
 } from "@/lib/stock-discrepancy-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
+import { useStoreList } from "@/lib/useStoreList";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 import { canReadStockDiscrepancies, statusView } from "@/stock-core/stockDiscrepancyLogic";
-import { useStoreList } from "@/stores/useStoreQueries";
 import { type PageCount, pageCount, shiftAttention } from "./overviewLogic";
 import {
   type ApiResult,

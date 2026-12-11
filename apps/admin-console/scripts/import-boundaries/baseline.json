@@ -4,9 +4,8 @@
     "account": ["auth", "shell"],
     "ai-manager-sales": ["observability", "sales", "sales-core", "shell", "shift-closes"],
     "alerts": ["attention", "overview", "shell"],
-    "attention": ["devices", "metrics", "sales-core", "shift-closes", "stock-core", "stores"],
+    "attention": ["devices", "metrics", "sales-core", "shift-closes", "stock-core"],
     "audit": ["people", "shell"],
-    "auth": ["operators"],
     "books-cutover": ["people", "shell", "stores"],
     "branding": ["auth", "shell"],
     "brands": ["auth", "catalog-core", "shell"],
@@ -19,7 +18,7 @@
       "tracked-selling",
       "tracking"
     ],
-    "catalog-core": ["inventory", "stores"],
+    "catalog-core": ["inventory"],
     "catalog-import": ["catalog-core", "shell"],
     "components": ["auth", "shell"],
     "count-sessions": ["auth", "inventory", "shell", "stock-core"],
@@ -72,7 +71,7 @@
     ],
     "sales-core": ["metrics"],
     "sales-daily": ["metrics", "sales", "sales-core", "shell", "shift-closes"],
-    "search": ["catalog-core", "operators", "sales", "sales-core", "shell", "shift-closes"],
+    "search": ["catalog-core", "sales", "sales-core", "shell", "shift-closes"],
     "settings": [
       "ai-entitlements",
       "branding",
@@ -95,15 +94,7 @@
       "vat-setting"
     ],
     "tracked-selling": ["people", "shell"],
-    "tracking": [
-      "auth",
-      "catalog",
-      "catalog-core",
-      "inventory",
-      "operators",
-      "shell",
-      "tracked-selling"
-    ],
+    "tracking": ["auth", "catalog", "catalog-core", "inventory", "shell", "tracked-selling"],
     "unknown-items": ["catalog"],
     "vat-setting": ["people"],
     "vouchers": ["auth", "payers", "shell"]

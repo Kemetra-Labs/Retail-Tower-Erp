@@ -2,7 +2,7 @@ import { Banner } from "@/components/Banner";
 import { GatedButton } from "@/components/GatedButton";
 import { type MessageKey, useT } from "@/i18n";
 import { queryKeys } from "@/lib/query";
-import { useAcceptInvitation } from "@/operators/useMembers";
+import { useAcceptInvitation } from "@/lib/useMembers";
 /**
  * SF5-4 — Accept invitation (public, T026/T028). Sibling of SF-1 sign-in: the
  * same RT-971 public frame (`AuthLayout`, canvas «تسجيل الدخول»), NOT behind

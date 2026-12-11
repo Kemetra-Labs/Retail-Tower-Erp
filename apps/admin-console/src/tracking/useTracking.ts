@@ -44,7 +44,7 @@ import {
   listTrackingHolds,
   listTrackingResolutionQueue,
 } from "@/lib/tracking-queries";
-import { useMembers } from "@/operators/useMembers";
+import { useMembers } from "@/lib/useMembers";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import {

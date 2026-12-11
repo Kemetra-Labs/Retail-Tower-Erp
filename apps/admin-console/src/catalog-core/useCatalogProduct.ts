@@ -8,7 +8,7 @@ import { dataOrThrow, requestIdOf, statusKindOf } from "@/lib/backend-envelope";
  * shared clock behind the gated Retry owns the countdown, RT-621).
  */
 import { type CatalogProductDetail, consoleGetCatalogProduct } from "@/lib/catalog-queries";
-import { useStoreList } from "@/stores/useStoreQueries";
+import { useStoreList } from "@/lib/useStoreList";
 import { useQuery } from "@tanstack/react-query";
 import { storeNameMap } from "./catalogDetailLogic";
 

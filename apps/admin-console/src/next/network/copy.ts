@@ -1,0 +1,271 @@
+import { type Locale, useLocale } from "@/i18n";
+import { arForm, arMinutes } from "../arabicCount";
+import { type PanelCopy, panelCopyFor } from "../panel/copy";
+
+/**
+ * RT-1779 (N1) the Stores & team workspace's own copy (RT-1747 design, section 3.4). Local to the
+ * workspace so the shared catalogs stay untouched; every other string reuses the classic catalog key
+ * (`stores.*`, `operators.*`, `role.*`). UX-12 glossary: Store is «المتجر», never «الفرع»; Latin
+ * digits in both languages; no API code in operator copy. Native Arabic review is RT-1727.
+ */
+export interface NetworkCopy extends PanelCopy {
+  title: string;
+  views: string;
+  tStores: string;
+  tTeam: string;
+  classic: string;
+  linkStores: string;
+  linkOperators: string;
+  linkDevices: string;
+  refresh: string;
+  refreshing: string;
+  updated: (time: string) => string;
+  staleBanner: (minutes: number) => string;
+  rateLimited: string;
+  noAccessTitle: string;
+  noAccessBody: string;
+  teamNoAccessBody: string;
+  notAvailableTitle: string;
+  storeNotAvailable: string;
+  memberNotAvailable: string;
+  scopeTitle: string;
+  loadingStores: string;
+  loadingStore: string;
+  loadingTeam: string;
+  // Stores view
+  filters: string;
+  search: string;
+  stateLabel: string;
+  stateAll: string;
+  stateActive: string;
+  stateSuspended: string;
+  clearFilters: string;
+  storesEmptyTitle: string;
+  storesEmptyBody: string;
+  storesEmptyReadBody: string;
+  filteredEmptyTitle: string;
+  filteredEmptyBody: string;
+  storesSummary: string;
+  activeCount: (n: number) => string;
+  suspendedCount: (n: number) => string;
+  colStore: string;
+  colCode: string;
+  colZone: string;
+  storeId: string;
+  storesNotAvailable: string;
+  inspectorStore: string;
+  openStorePage: string;
+  devicesOfStore: string;
+  // Store page
+  back: string;
+  sData: string;
+  sTiming: string;
+  sDevices: string;
+  sStatus: string;
+  sClassic: string;
+  devicesBody: string;
+  statusActiveBody: string;
+  statusSuspendedBody: string;
+  classicBody: string;
+  openClassicStore: string;
+  editInClassic: string;
+  noZone: string;
+  // Team view
+  teamTitle: string;
+  teamEmptyTitle: string;
+  teamEmptyBody: string;
+  membersSummary: string;
+  membersCount: (n: number) => string;
+  revokedCount: (n: number) => string;
+  inspectorMember: string;
+  email: string;
+  storesOfMember: string;
+  storeUnknown: (shortId: string) => string;
+  manageInClassic: string;
+  membershipId: string;
+}
+
+const en: NetworkCopy = {
+  ...panelCopyFor("en"),
+  title: "Stores & team",
+  views: "Stores & team views",
+  tStores: "Stores",
+  tTeam: "Team",
+  classic: "In the current console",
+  linkStores: "Stores",
+  linkOperators: "Users",
+  linkDevices: "Devices",
+  refresh: "Refresh",
+  refreshing: "Refreshing…",
+  updated: (time) => `Updated ${time}`,
+  staleBanner: (m) => `These values were read ${m} minutes ago. Refresh to see the latest.`,
+  rateLimited: "Too many requests. Try again in a moment.",
+  noAccessTitle: "You don't have access to Stores & team",
+  noAccessBody: "Your role can't open this workspace. Ask an owner if you need it.",
+  teamNoAccessBody: "Only an owner or an organization admin can see the team.",
+  notAvailableTitle: "Not available",
+  storeNotAvailable: "This store isn't available to you.",
+  memberNotAvailable: "This user isn't in the list. They may have been removed.",
+  scopeTitle: "Choose an organization",
+  loadingStores: "Loading stores…",
+  loadingStore: "Loading store…",
+  loadingTeam: "Loading team…",
+  filters: "Filters",
+  search: "Search stores by name or code",
+  stateLabel: "Status",
+  stateAll: "All",
+  stateActive: "Active",
+  stateSuspended: "Suspended",
+  clearFilters: "Clear filters",
+  storesEmptyTitle: "No stores yet.",
+  storesEmptyBody: "Add the first store so you can pair point-of-sale devices.",
+  storesEmptyReadBody: "Your organization has no stores yet.",
+  filteredEmptyTitle: "No store matches",
+  filteredEmptyBody: "Change the search or the filters to see more stores.",
+  storesSummary: "Store list summary",
+  activeCount: (n) => `${n} active`,
+  suspendedCount: (n) => `${n} suspended`,
+  colStore: "Store",
+  colCode: "Code",
+  colZone: "Time zone",
+  storeId: "Store ID",
+  storesNotAvailable: "The stores of this organization aren't available to you.",
+  inspectorStore: "Store",
+  openStorePage: "Open store page",
+  devicesOfStore: "This store's devices",
+  back: "Back to stores",
+  sData: "Store details",
+  sTiming: "Timing",
+  sDevices: "This store's devices",
+  sStatus: "Store status",
+  sClassic: "More in the current console",
+  devicesBody: "Paired point-of-sale devices of this store are listed in Devices.",
+  statusActiveBody: "This store is active.",
+  statusSuspendedBody: "This store is suspended.",
+  classicBody:
+    "The shift variance policy, open shifts and store deletion stay in the current console, for the roles that may use them.",
+  openClassicStore: "Open this store in the current console",
+  editInClassic: "Edit in the current console",
+  noZone: "Not set",
+  teamTitle: "Team",
+  teamEmptyTitle: "No users yet.",
+  teamEmptyBody: "Invite users from the current console.",
+  membersSummary: "Team summary",
+  membersCount: (n) => (n === 1 ? "1 user" : `${n} users`),
+  revokedCount: (n) => `${n} revoked`,
+  inspectorMember: "User",
+  email: "Email",
+  storesOfMember: "Stores",
+  storeUnknown: (id) => `Store ${id}`,
+  manageInClassic: "Manage in the current console",
+  membershipId: "Membership ID",
+};
+
+/** «متجر واحد» · «متجران» · «3 متاجر» · «11 متجرًا» · «100 متجر», with an adjective that agrees. */
+function arStoresWith(n: number, one: string, two: string, few: string, many: string): string {
+  return [
+    `متجر واحد ${one}`,
+    `متجران ${two}`,
+    `${n} متاجر ${few}`,
+    `${n} متجرًا ${many}`,
+    `${n} متجر ${one}`,
+  ][arForm(n)];
+}
+
+/** «مستخدم واحد» · «مستخدمان» · «3 مستخدمين» · «11 مستخدمًا» · «100 مستخدم». */
+function arUsers(n: number): string {
+  return ["مستخدم واحد", "مستخدمان", `${n} مستخدمين`, `${n} مستخدمًا`, `${n} مستخدم`][arForm(n)];
+}
+
+const ar: NetworkCopy = {
+  ...panelCopyFor("ar"),
+  title: "المتاجر والفريق",
+  views: "عروض المتاجر والفريق",
+  tStores: "المتاجر",
+  tTeam: "الفريق",
+  classic: "في لوحة التحكم الحالية",
+  linkStores: "المتاجر",
+  linkOperators: "المستخدمون",
+  linkDevices: "الأجهزة",
+  refresh: "تحديث",
+  refreshing: "جارٍ التحديث…",
+  updated: (time) => `آخر تحديث ${time}`,
+  staleBanner: (m) => `قُرئت هذه القيم منذ ${arMinutes(m)}. حدّث الصفحة لترى الأحدث.`,
+  rateLimited: "طلبات كثيرة. أعد المحاولة بعد قليل.",
+  noAccessTitle: "لا تملك صلاحية المتاجر والفريق",
+  noAccessBody: "لا يتيح دورك فتح هذه المساحة. اطلب ذلك من المالك إن احتجت إليها.",
+  teamNoAccessBody: "لا يرى الفريق إلا المالك أو مدير المؤسسة.",
+  notAvailableTitle: "غير متاح",
+  storeNotAvailable: "هذا المتجر غير متاح لك.",
+  memberNotAvailable: "هذا المستخدم ليس في القائمة. ربما أُزيل.",
+  scopeTitle: "اختر مؤسسة",
+  loadingStores: "جارٍ تحميل المتاجر…",
+  loadingStore: "جارٍ تحميل المتجر…",
+  loadingTeam: "جارٍ تحميل الفريق…",
+  filters: "الفلاتر",
+  search: "ابحث عن متجر بالاسم أو الرمز",
+  stateLabel: "الحالة",
+  stateAll: "الكل",
+  stateActive: "نشط",
+  stateSuspended: "موقوف",
+  clearFilters: "مسح الفلاتر",
+  storesEmptyTitle: "لا توجد متاجر بعد.",
+  storesEmptyBody: "أضف أول متجر لتتمكن من ربط أجهزة نقاط البيع.",
+  storesEmptyReadBody: "لا توجد متاجر في مؤسستك بعد.",
+  filteredEmptyTitle: "لا يوجد متجر مطابق",
+  filteredEmptyBody: "غيّر البحث أو الفلاتر لترى متاجر أخرى.",
+  storesSummary: "ملخص قائمة المتاجر",
+  activeCount: (n) => arStoresWith(n, "نشط", "نشطان", "نشطة", "نشطًا"),
+  suspendedCount: (n) => arStoresWith(n, "موقوف", "موقوفان", "موقوفة", "موقوفًا"),
+  colStore: "المتجر",
+  colCode: "الرمز",
+  colZone: "المنطقة الزمنية",
+  storeId: "معرّف المتجر",
+  storesNotAvailable: "متاجر هذه المؤسسة غير متاحة لك.",
+  inspectorStore: "المتجر",
+  openStorePage: "فتح صفحة المتجر",
+  devicesOfStore: "أجهزة هذا المتجر",
+  back: "العودة إلى المتاجر",
+  sData: "بيانات المتجر",
+  sTiming: "التوقيت",
+  sDevices: "أجهزة هذا المتجر",
+  sStatus: "حالة المتجر",
+  sClassic: "المزيد في لوحة التحكم الحالية",
+  devicesBody: "تظهر أجهزة نقاط البيع المرتبطة بهذا المتجر في «الأجهزة».",
+  statusActiveBody: "هذا المتجر نشط.",
+  statusSuspendedBody: "هذا المتجر موقوف.",
+  classicBody:
+    "تبقى سياسة فروق الوردية والورديات المفتوحة وحذف المتجر في لوحة التحكم الحالية، للأدوار التي يحق لها استخدامها.",
+  openClassicStore: "فتح هذا المتجر في لوحة التحكم الحالية",
+  editInClassic: "التعديل في لوحة التحكم الحالية",
+  noZone: "غير محددة",
+  teamTitle: "الفريق",
+  teamEmptyTitle: "لا يوجد مستخدمون بعد.",
+  teamEmptyBody: "ادعُ المستخدمين من لوحة التحكم الحالية.",
+  membersSummary: "ملخص الفريق",
+  membersCount: arUsers,
+  revokedCount: (n) =>
+    [
+      "عضوية واحدة مُبطلة",
+      "عضويتان مُبطلتان",
+      `${n} عضويات مُبطلة`,
+      `${n} عضوية مُبطلة`,
+      `${n} عضوية مُبطلة`,
+    ][arForm(n)],
+  inspectorMember: "المستخدم",
+  email: "البريد الإلكتروني",
+  storesOfMember: "المتاجر",
+  storeUnknown: (id) => `متجر ${id}`,
+  manageInClassic: "الإدارة في لوحة التحكم الحالية",
+  membershipId: "معرّف العضوية",
+};
+
+const COPY: Record<Locale, NetworkCopy> = { ar, en };
+
+export function networkCopyFor(locale: Locale): NetworkCopy {
+  return COPY[locale];
+}
+
+export function useNetworkCopy(): NetworkCopy {
+  return networkCopyFor(useLocale());
+}
