@@ -125,6 +125,20 @@
 [data-ui="vnext"] .d-books-record {
   max-inline-size: 760px;
 }
+/* RT-1786 (W1) the actions of an inspector or record page: heading, the answer, the buttons. */
+[data-ui="vnext"] .d-books-actions {
+  display: grid;
+  gap: var(--d-3);
+  margin-block-start: var(--d-4);
+}
+[data-ui="vnext"] .d-books-actrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-dialog .d-books-outcome {
+  margin-block-start: var(--d-3);
+}
 @media (max-width: 1100px) {
   [data-ui="vnext"] .d-books-sync,
   [data-ui="vnext"] .d-books-split {
@@ -158,6 +172,8 @@
     inline-size: 100%;
   }
   [data-ui="vnext"] .d-books-foot .d-btn,
+  [data-ui="vnext"] .d-books-actions .d-btn,
+  [data-ui="vnext"] .d-books-dialog .d-btn,
   [data-ui="vnext"] .d-books-filters select,
   [data-ui="vnext"] .d-books-tabs a,
   [data-ui="vnext"] .d-books-body a,

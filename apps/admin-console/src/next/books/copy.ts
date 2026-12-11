@@ -64,7 +64,6 @@ export interface BooksCopy {
   repairOpen: (ref: string) => string;
   statusTitle: string;
   timelineTitle: string;
-  repairLater: string;
   openSale: string;
   otherQueueRefused: string;
   otherQueueRepair: string;
@@ -78,7 +77,13 @@ export interface BooksCopy {
   tillTitle: string;
   saleTitle: string;
   historyTitle: string;
-  handlingLater: string;
+  actionsTitle: string;
+  confirmAgain: string;
+  unconfirmed: string;
+  repairBody: (ref: string) => string;
+  recordBody: string;
+  writeOffBody: string;
+  noteCount: (used: number, max: number) => string;
   openPage: string;
   backToQueue: string;
 }
@@ -140,7 +145,6 @@ const ar: BooksCopy = {
   repairOpen: (ref) => `فتح البيع ${ref}`,
   statusTitle: "حالة المزامنة",
   timelineTitle: "سجل المزامنة",
-  repairLater: "طلب الإصلاح متاح حاليًا من صفحة البيع في الواجهة الحالية.",
   openSale: "فتح البيع في الواجهة الحالية",
   otherQueueRefused: "مبيعات لم يستطع الجهاز إرسالها",
   otherQueueRepair: "مبيعات تحتاج إلى إصلاح",
@@ -154,7 +158,14 @@ const ar: BooksCopy = {
   tillTitle: "ما سجّله الجهاز",
   saleTitle: "ملخص البيع",
   historyTitle: "السجل",
-  handlingLater: "تسجيل البيع أو إغلاقه متاح حاليًا من صفحة العملية في الواجهة الحالية.",
+  actionsTitle: "الإجراءات",
+  confirmAgain: "أكّد مرة أخرى",
+  unconfirmed: "النتيجة غير مؤكدة: ربما نفّذ الخادم الطلب. أكّد مرة أخرى؛ لن يُنفَّذ مرتين.",
+  repairBody: (ref) =>
+    `سيحاول الخادم معالجة البيع \u2068${ref}\u2069 مرة أخرى. لا يُكرَّر البيع إن كان قد سُجّل.`,
+  recordBody: "يُسجَّل البيع فقط إن قبلته قواعد التسجيل.",
+  writeOffBody: "لن يُسجَّل هذا البيع، ولن يصل إلى الحسابات أو المخزون. لا يمكن التراجع.",
+  noteCount: (used, max) => `${used} من ${max}`,
   openPage: "فتح الصفحة كاملة",
   backToQueue: "العودة إلى القائمة",
 };
@@ -217,7 +228,6 @@ const en: BooksCopy = {
   repairOpen: (ref) => `Open sale ${ref}`,
   statusTitle: "Sync status",
   timelineTitle: "Sync timeline",
-  repairLater: "Requesting a repair is available on the sale page in the current console for now.",
   openSale: "Open the sale in the current console",
   otherQueueRefused: "Sales a till could not send",
   otherQueueRepair: "Sales that need repair",
@@ -231,8 +241,15 @@ const en: BooksCopy = {
   tillTitle: "What the till recorded",
   saleTitle: "Sale summary",
   historyTitle: "History",
-  handlingLater:
-    "Recording or closing the sale is available on the item page in the current console for now.",
+  actionsTitle: "Actions",
+  confirmAgain: "Confirm again",
+  unconfirmed: "Not confirmed: the server may have acted. Confirm again; it will not run twice.",
+  repairBody: (ref) =>
+    `The server will try to process sale \u2068${ref}\u2069 again. The sale is not duplicated if it was already recorded.`,
+  recordBody: "The sale is recorded only if the capture rules accept it.",
+  writeOffBody:
+    "This sale will not be recorded, and it will not reach the accounts or stock. This cannot be undone.",
+  noteCount: (used, max) => `${used} of ${max}`,
   openPage: "Open the full page",
   backToQueue: "Back to the list",
 };

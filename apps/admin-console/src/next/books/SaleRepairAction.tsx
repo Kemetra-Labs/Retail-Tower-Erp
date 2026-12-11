@@ -1,0 +1,102 @@
+import { OVERVIEW_KEY } from "@/attention/usePanelQuery";
+import { useT } from "@/i18n";
+import { type RepairOutcome, keepsKey, syncStatusView } from "@/sales-core/saleSyncLogic";
+import { useRepairSale } from "@/sales-core/useSaleSync";
+import type { SaleScope } from "@/sales-core/useSales";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Button } from "../ui";
+import {
+  OutcomeLine,
+  type Shown,
+  WriteDialog,
+  refusalShown,
+  useFocusHeadingWhenLost,
+} from "./Writes";
+import type { BooksCopy } from "./copy";
+
+/**
+ * RT-1786 (Books W1) "Request sync repair" on one NEEDS_REPAIR sale (`consoleRepairSaleSync`, the
+ * classic RT-726 write through `useRepairSale`): offered only while the server's status is
+ * repairable, asked first in a dialog that names the sale, never sent on its own, never retried by
+ * the console, no "repair all". The answer is the server's: a 200 shows the status it returned.
+ */
+
+const HEADING = "d-books-act-h";
+
+function shownOf(c: BooksCopy, t: ReturnType<typeof useT>, outcome: RepairOutcome): Shown {
+  if (outcome.kind === "repaired") {
+    const status = t(syncStatusView(outcome.status.syncStatus).labelKey);
+    return { tone: "ok", text: t("saleSync.repair.success", { status }) };
+  }
+  return refusalShown(c, t, outcome);
+}
+
+export function SaleRepairAction({
+  c,
+  scope,
+  saleRef,
+  externalId,
+  repairable,
+}: Readonly<{
+  c: BooksCopy;
+  scope: SaleScope;
+  saleRef: string;
+  externalId: string;
+  /** The server's status allows a repair (`isRepairable`). */
+  repairable: boolean;
+}>): React.JSX.Element | null {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const repair = useRepairSale({ scope, saleRef });
+  const [asking, setAsking] = useState(false);
+  useFocusHeadingWhenLost(asking, HEADING);
+  const { outcome } = repair;
+  const shown = outcome ? shownOf(c, t, outcome) : undefined;
+  const finished = outcome ? !keepsKey(outcome) : false;
+  // An answered repair changes Today's "needs repair" row too: read it again when next shown.
+  useEffect(() => {
+    if (finished) void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
+  }, [finished, queryClient]);
+  if (!repairable && !shown) return null;
+  return (
+    <section aria-labelledby={HEADING} className="d-books-actions">
+      <h3 id={HEADING} className="d-h3" tabIndex={-1}>
+        {c.actionsTitle}
+      </h3>
+      {shown && !asking ? <OutcomeLine shown={shown} /> : null}
+      {repairable ? (
+        <>
+          <p className="d-muted">{t("saleSync.repair.explain")}</p>
+          <Button
+            onClick={() => {
+              // A final answer is cleared for a new ask; an unconfirmed one stays, so the dialog
+              // says so and offers "Confirm again" with the same key.
+              if (finished) repair.reset();
+              setAsking(true);
+            }}
+          >
+            {t("saleSync.repair.action")}
+          </Button>
+        </>
+      ) : null}
+      {asking ? (
+        <WriteDialog
+          c={c}
+          words={{
+            title: t("saleSync.repair.title"),
+            confirm: t("saleSync.repair.confirm"),
+            cancel: t("common.cancel"),
+          }}
+          pending={repair.pending}
+          shown={shown}
+          finished={finished}
+          onConfirm={() => void repair.repair()}
+          onClose={() => setAsking(false)}
+        >
+          <p>{c.repairBody(externalId)}</p>
+        </WriteDialog>
+      ) : null}
+    </section>
+  );
+}
