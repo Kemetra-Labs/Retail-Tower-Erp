@@ -212,6 +212,27 @@ describe("Books > Links", () => {
   });
 });
 
+test("a failed transit re-read keeps the earlier answer and says so", async () => {
+  maps.tenantAdminGetErpnextTransitWarehouseMapping
+    .mockResolvedValueOnce(ok({ mapping: whRow({ erpnext_warehouse_ref: "Transit - NS" }) }))
+    .mockResolvedValue({
+      status: 503,
+      error: { error: { code: "x", message: "x", request_id: "r1" } },
+    });
+  const qc = createQueryClient();
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <Links c={c()} tenantId="t1" stores={[]} params={new URLSearchParams()} set={set} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Transit - NS")).toBeTruthy();
+  await qc.refetchQueries({ queryKey: ["erp-mappings", "t1", "transit"] });
+  expect(await screen.findByText("r1", { exact: false })).toBeTruthy();
+  expect(screen.getByText("Transit - NS")).toBeTruthy();
+});
+
 describe("Books > Reconcile", () => {
   test("a backlog line without the suggestion version links to Links; a repairable one to the current console", async () => {
     recon.listProductReconciliationBacklog.mockResolvedValue(

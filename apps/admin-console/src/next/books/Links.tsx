@@ -195,9 +195,20 @@ function ActiveTransit({ mapping }: Readonly<{ mapping: ErpnextTransitWarehouseM
 function TransitBody({ c, view }: Readonly<{ c: BooksCopy; view: TransitView }>) {
   if (view.isLoading) return <Loading c={c} />;
   if (view.failure) return <FailureBlock c={c} failure={view.failure} retry={view.retry} />;
-  if (view.mapping) return <ActiveTransit mapping={view.mapping} />;
-  if (view.mapping === null) return <p className="d-muted">{c.transitNone}</p>;
-  return null;
+  if (view.mapping === undefined) return null;
+  return (
+    <>
+      {view.mapping ? (
+        <ActiveTransit mapping={view.mapping} />
+      ) : (
+        <p className="d-muted">{c.transitNone}</p>
+      )}
+      {/* A failed re-read keeps the earlier answer on screen and says so. */}
+      {view.staleFailure ? (
+        <FailureBlock c={c} failure={view.staleFailure} retry={view.retry} />
+      ) : null}
+    </>
+  );
 }
 
 function Transit({ c, tenantId }: Readonly<Pick<Props, "c" | "tenantId">>): React.JSX.Element {

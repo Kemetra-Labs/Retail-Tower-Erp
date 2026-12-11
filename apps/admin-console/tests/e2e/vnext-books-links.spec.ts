@@ -194,9 +194,8 @@ test.describe("VNext Books: Links and Reconcile (B2)", () => {
       "href",
       "/next/books/links?state=suggested",
     );
-    // Open by keyboard: the sticky table header can sit over the first row after a scroll.
-    await page.locator(`a[href="/next/books/reconcile/${RUN_A}"]`).focus();
-    await page.keyboard.press("Enter");
+    // A pointer click: the table's sticky header sits at the top of its own scroll region.
+    await page.locator(`a[href="/next/books/reconcile/${RUN_A}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/next/books/reconcile/${RUN_A}`));
     await expect(page.getByText("ITEM-TEA-100")).toBeVisible();
 
