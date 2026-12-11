@@ -51,9 +51,14 @@ describe("VNext structure", () => {
     expect(offenders.map((s) => s.file)).toEqual([]);
   });
 
-  test("the one raw <svg> file is icons.tsx, besides the By day chart", () => {
+  test("the one raw <svg> file is icons.tsx, besides the By day chart and the pairing barcode", () => {
     const files = code.filter((s) => /<svg\b/.test(s.code)).map((s) => s.file);
-    expect(files.sort()).toEqual(["src/next/icons.tsx", "src/next/insights/DailyChart.tsx"]);
+    // RT-1798: the pairing code's Code 128 barcode is drawn as SVG, as the classic one (no package).
+    expect(files.sort()).toEqual([
+      "src/next/icons.tsx",
+      "src/next/insights/DailyChart.tsx",
+      "src/next/network/PairingSheets.tsx",
+    ]);
   });
 
   test("no HTML injection and no third-party host in VNext sources", () => {

@@ -15,7 +15,6 @@ export interface NetworkCopy extends PanelCopy {
   tTeam: string;
   tDevices: string;
   tPairing: string;
-  codesInClassic: string;
   devicesNoAccessBody: string;
   classic: string;
   linkStores: string;
@@ -132,6 +131,16 @@ export interface NetworkCopy extends PanelCopy {
   limitedFromAll: string;
   removeOutside: string;
   createdEarlier: string;
+  // N5a pairing codes
+  leaveCodeTitle: string;
+  leaveCodeBody: string;
+  leaveCode: string;
+  keepCode: string;
+  cancelCodeTitle: string;
+  reissueTitle: string;
+  codeStore: string;
+  noStoresToIssue: string;
+  storesNotLoaded: string;
 }
 
 const en: NetworkCopy = {
@@ -142,7 +151,6 @@ const en: NetworkCopy = {
   tTeam: "Team",
   tDevices: "Devices",
   tPairing: "Pairing codes",
-  codesInClassic: "Issue or cancel codes in the current console",
   devicesNoAccessBody: "Only an owner, an organization admin or a store manager can see devices.",
   classic: "In the current console",
   linkStores: "Stores",
@@ -264,6 +272,16 @@ const en: NetworkCopy = {
     "A store with this code now exists, but with other details than these: it may be the one your earlier attempt created. Open it from the roster to check.",
   limitedFromAll:
     "This person has access to all stores. You can only narrow it to stores you have access to.",
+  leaveCodeTitle: "Close the pairing code?",
+  leaveCodeBody:
+    "The code will not be shown again. Type it into the new terminal or print it first. If it is lost, cancel it and issue a new one.",
+  leaveCode: "Close",
+  keepCode: "Keep showing the code",
+  cancelCodeTitle: "Cancel pairing code?",
+  reissueTitle: "Cancel and issue a new code?",
+  codeStore: "Store",
+  noStoresToIssue: "You have no stores to issue a pairing code in.",
+  storesNotLoaded: "Your stores could not be loaded.",
 };
 
 /** «متجر واحد» · «متجران» · «3 متاجر» · «11 متجرًا» · «100 متجر», with an adjective that agrees. */
@@ -290,7 +308,6 @@ const ar: NetworkCopy = {
   tTeam: "الفريق",
   tDevices: "الأجهزة",
   tPairing: "رموز الربط",
-  codesInClassic: "إصدار الرموز أو إلغاؤها في لوحة التحكم الحالية",
   devicesNoAccessBody: "لا يرى الأجهزة إلا المالك أو مدير المؤسسة أو مدير المتجر.",
   classic: "في لوحة التحكم الحالية",
   linkStores: "المتاجر",
@@ -423,6 +440,16 @@ const ar: NetworkCopy = {
     "يوجد الآن متجر بهذا الرمز ولكن بتفاصيل أخرى غير هذه: ربما أنشأته محاولتك السابقة. افتحه من قائمة المتاجر للتحقق.",
   limitedFromAll:
     "لهذا المستخدم وصول إلى كل المتاجر. يمكنك فقط تضييقه إلى المتاجر التي لديك وصول إليها.",
+  leaveCodeTitle: "إغلاق رمز الربط؟",
+  leaveCodeBody:
+    "لن يظهر الرمز مرة أخرى. أدخله في الجهاز الجديد أو اطبعه أولًا. إذا ضاع، ألغه وأصدر رمزًا جديدًا.",
+  leaveCode: "إغلاق",
+  keepCode: "إبقاء الرمز ظاهرًا",
+  cancelCodeTitle: "إلغاء رمز الربط؟",
+  reissueTitle: "إلغاء الرمز وإصدار رمز جديد؟",
+  codeStore: "المتجر",
+  noStoresToIssue: "ليس لديك متاجر لإصدار رمز ربط فيها.",
+  storesNotLoaded: "تعذّر تحميل متاجرك.",
 };
 
 const COPY: Record<Locale, NetworkCopy> = { ar, en };

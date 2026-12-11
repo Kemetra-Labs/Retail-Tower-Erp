@@ -451,9 +451,9 @@ describe("Pairing codes view", () => {
     expect(within(table).getByText("A device outside your access")).toBeTruthy();
     expect(document.body.textContent).not.toContain("482913");
     expect(document.body.textContent).not.toContain("c0ffee-hash");
-    expect(
-      screen.getByRole("link", { name: "Issue or cancel codes in the current console" }),
-    ).toBeTruthy();
+    // RT-1798 (N5a): issue and cancel are here now, not a link to the current console.
+    expect(screen.getByRole("button", { name: "Issue pairing code" })).toBeTruthy();
+    expect(within(table).getByRole("button", { name: "Cancel code" })).toBeTruthy();
   });
 
   test("no pending code is the empty state, not an error", async () => {

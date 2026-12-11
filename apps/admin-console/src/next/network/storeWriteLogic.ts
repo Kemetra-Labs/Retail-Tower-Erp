@@ -88,23 +88,26 @@ export function idsOf(roster: StoreListResult | undefined): ReadonlySet<string> 
 const sameCode = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** What the create sent: a new store with the code counts as this create only when these match. */
+/** What a create sent: a new store with the code counts as this create only when these match. */
 type SentStore = { name: string; timezone: string };
 
 export function checkCreate(
   roster: StoreListResult | undefined,
   code: string,
   before: ReadonlySet<string> = new Set(),
-  sent?: SentStore,
+  sent: readonly SentStore[] = [],
 ): CreateCheck {
   if (roster?.kind !== "rows") return { kind: "unknown" };
   const found = roster.rows.find((s) => sameCode(s.code, code));
   if (!found) return { kind: "absent" };
   if (before.has(found.id)) return { kind: "taken" };
   // A zone the roster does not carry says nothing either way; a name or zone that differs does.
-  const differs =
-    sent !== undefined &&
-    (found.name.trim() !== sent.name.trim() ||
-      (found.timezone !== undefined && found.timezone !== sent.timezone));
+  // Every send must match (the first unanswered one and what the form holds now): a store that
+  // matches only one of them was not made with what the person now asks for.
+  const differs = sent.some(
+    (one) =>
+      found.name.trim() !== one.name.trim() ||
+      (found.timezone !== undefined && found.timezone !== one.timezone),
+  );
   return { kind: differs ? "other" : "created", storeId: found.id };
 }

@@ -126,9 +126,6 @@ function Tabs({
   );
 }
 
-/** Issue and cancel stay in the current console until N5a. */
-const CLASSIC_CODES = "/devices/pairing-codes";
-
 /** The roster, Team, Devices or Pairing codes view, or the no-access words for a view the role lacks. */
 function ListBody({
   c,
@@ -154,9 +151,7 @@ function ListBody({
   if (view === "devices" || view === "device" || view === "pairing") {
     if (!devices) return <Message title={c.noAccessTitle} body={c.devicesNoAccessBody} />;
     if (view === "pairing") {
-      return (
-        <PairingCodes key={key} c={c} manage={allowed.has("/devices") ? CLASSIC_CODES : null} />
-      );
+      return <PairingCodes key={key} c={c} />;
     }
     return <Devices key={key} c={c} download={allowed.has("/devices")} />;
   }

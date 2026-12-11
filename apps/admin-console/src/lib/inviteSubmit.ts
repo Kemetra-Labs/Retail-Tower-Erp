@@ -80,6 +80,8 @@ export async function submitInvite(
     throw error;
   }
   if (outcome.kind === "session-expired") {
+    // Even for an aborted sheet: the session is gone either way, and the console must not stay
+    // signed in on it (the refresh failed, so nothing was reissued).
     void deps.signOut();
     return { kind: "signed-out" };
   }
@@ -109,6 +111,8 @@ export async function submitInvite(
     case "key-conflict":
       return banner("danger", "operators.invite.errors.keyConflict", classified.requestId);
     case "too-early": {
+      // Aborted while the 425 was on its way back: no countdown, no wait, nothing more is sent.
+      if (deps.signal?.aborted) return { kind: "aborted" };
       if (tooEarlyRetries >= MAX_TOO_EARLY_RETRIES) {
         return banner("danger", "operators.invite.errors.tooLong");
       }
