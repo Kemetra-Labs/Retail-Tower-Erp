@@ -15,6 +15,7 @@ import OrgPage from "@/next/pages/OrgPage";
 import type { VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
 import { visibleWorkspaces } from "@/next/workspaces";
+import { navigatorNav } from "@/shell/nav-model";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
@@ -197,6 +198,23 @@ describe("orgLogic", () => {
     expect(orgViewsFor(new Set(["/settings"]))).toEqual(["overview"]);
     expect(orgViewOf(undefined)).toBe("overview");
     expect(orgViewOf("nope")).toBeNull();
+  });
+
+  test("roles (plan 2.3), from the real nav model: who gets Organization and its Audit view", () => {
+    const viewsOf = (role: string, opts: Parameters<typeof navigatorNav>[1] = {}) => {
+      const paths = new Set(navigatorNav(role, opts).flatMap((g) => g.entries.map((e) => e.to)));
+      const shown = visibleWorkspaces(paths).some((w) => w.id === "org");
+      return shown ? orgViewsFor(paths) : null;
+    };
+    expect(viewsOf("owner", { storeAccess: "all" })).toEqual(["overview", "audit"]);
+    expect(viewsOf("tenant_admin", { storeAccess: "all" })).toEqual(["overview", "audit"]);
+    expect(viewsOf("tenant_admin", { storeAccess: "specific" })).toEqual(["overview"]);
+    expect(viewsOf("store_manager")).toBeNull();
+    expect(viewsOf("store_staff")).toBeNull();
+    expect(viewsOf("tenant_admin", { platformAdmin: true, storeAccess: "all" })).toEqual([
+      "overview",
+      "audit",
+    ]);
   });
 
   test("Organization is not offered without /settings or /audit (store_manager, store_staff)", () => {
