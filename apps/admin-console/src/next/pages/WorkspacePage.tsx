@@ -17,6 +17,8 @@ const StockPage = lazy(() => import("./StockPage"));
 const ProductsPage = lazy(() => import("./ProductsPage"));
 // RT-1781: and Insights.
 const InsightsPage = lazy(() => import("./InsightsPage"));
+// RT-1788: and Organization.
+const OrgPage = lazy(() => import("./OrgPage"));
 
 /** The workspaces built so far, each its own lazy chunk; the rest render the preview page below. */
 const BUILT: Partial<Record<WorkspaceId, React.ComponentType>> = {
@@ -25,6 +27,7 @@ const BUILT: Partial<Record<WorkspaceId, React.ComponentType>> = {
   products: ProductsPage,
   stock: StockPage,
   insights: InsightsPage,
+  org: OrgPage,
 };
 
 /**

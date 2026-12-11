@@ -1,0 +1,206 @@
+/* RT-1788 Organization workspace (RT-1749 section 3.4). VNext tokens only; light and dark come from
+   the theme. Targets keep var(--d-size-touch); nothing here widens the page at 390px. */
+[data-ui="vnext"] .d-org-body {
+  display: grid;
+  gap: var(--d-6);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-org-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-org-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--d-4);
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-org-facts dd {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-org-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--d-4);
+}
+[data-ui="vnext"] .d-org-card {
+  display: grid;
+  gap: var(--d-3);
+  align-content: start;
+  padding: var(--d-5);
+}
+[data-ui="vnext"] .d-org-card .d-btn {
+  justify-self: start;
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-h3 {
+  font: 600 var(--d-t-lg) / 1.35 var(--d-display);
+}
+[data-ui="vnext"] .d-org-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--d-3);
+  padding: var(--d-4);
+}
+[data-ui="vnext"] .d-org-field {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 160px;
+  flex: 1 1 160px;
+  padding-block: 6px;
+}
+[data-ui="vnext"] .d-org-field input,
+[data-ui="vnext"] .d-org-field select {
+  min-inline-size: 0;
+  inline-size: 100%;
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-err {
+  color: var(--d-crit);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-org-kind {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-filteracts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-org-filteracts .d-btn {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-org-band .d-btn {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-results {
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-prequery {
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-org-tablewrap {
+  position: relative;
+  overflow-x: auto;
+}
+/* The table is as wide as its content and scrolls inside its wrap: a cell never runs into another. */
+[data-ui="vnext"] .d-org-table {
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+[data-ui="vnext"] .d-org-rowlink {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--d-size-touch);
+  color: inherit;
+}
+[data-ui="vnext"] .d-org-action {
+  display: grid;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-org-meta .d-mono,
+[data-ui="vnext"] .d-org-kvs .d-mono {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-org-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-org-foot .d-btn {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-panel {
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-kvs,
+[data-ui="vnext"] .d-org-meta {
+  display: grid;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-org-kv dd,
+[data-ui="vnext"] .d-org-meta dd {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-sub {
+  font-size: var(--d-t-sm);
+  color: var(--d-ink-3);
+}
+[data-ui="vnext"] .d-org-ref {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-org-ref .d-btn {
+  min-block-size: var(--d-size-touch);
+}
+/* The target truncates (the full value is in the panel); a cell never runs into its neighbour. */
+[data-ui="vnext"] .d-org-target {
+  max-inline-size: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1024px) {
+  [data-ui="vnext"] .d-org-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* 768 and below: each audit row is a card (time, action, person; the store under them). */
+@media (max-width: 768px) {
+  [data-ui="vnext"] .d-org-table thead,
+  [data-ui="vnext"] .d-org-table .d-org-target {
+    display: none;
+  }
+  [data-ui="vnext"] .d-org-table {
+    min-inline-size: 0;
+  }
+  [data-ui="vnext"] .d-org-table,
+  [data-ui="vnext"] .d-org-table tbody,
+  [data-ui="vnext"] .d-org-table tr,
+  [data-ui="vnext"] .d-org-table td {
+    display: block;
+    inline-size: 100%;
+  }
+  [data-ui="vnext"] .d-org-table tr {
+    padding: var(--d-3) var(--d-4);
+    border-block-end: 1px solid var(--d-line);
+  }
+  [data-ui="vnext"] .d-org-table td {
+    padding: 2px 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-ui="vnext"] .d-org-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  [data-ui="vnext"] .d-org-field {
+    flex-basis: 100%;
+  }
+}
