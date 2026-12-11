@@ -11,7 +11,8 @@ export async function smallTargets(page: Page) {
       ),
     ]
       .filter((el) => el.offsetParent !== null && !el.closest(".d-sr"))
-      .map((el) => el.closest<HTMLElement>("label.d-check") ?? el)
+      // A check or switch is hit through its whole label.
+      .map((el) => el.closest<HTMLElement>("label.d-check, label.d-switch") ?? el)
       .map((el) => {
         const box = el.getBoundingClientRect();
         return { t: el.textContent?.trim(), h: box.height, w: box.width };

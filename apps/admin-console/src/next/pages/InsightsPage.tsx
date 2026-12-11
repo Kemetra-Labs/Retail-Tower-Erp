@@ -10,6 +10,7 @@ import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { InsightsDaily } from "../insights/Daily";
 import { InsightsHome } from "../insights/Home";
+import { InsightsStores } from "../insights/Stores";
 import { INSIGHTS_VIEWS, type InsightsView, VIEW_GATE, insightsViewOf } from "../insights/catalog";
 import { type InsightsCopy, useInsightsCopy } from "../insights/copy";
 import { isFetchingInsights, useInsightsFreshness } from "../insights/useInsightsFreshness";
@@ -29,7 +30,7 @@ function Tabs({
   view,
   allowed,
 }: Readonly<{ c: InsightsCopy; view: InsightsView; allowed: ReadonlySet<string> }>) {
-  const label: Readonly<Record<InsightsView, string>> = { home: c.tHome, daily: c.tDaily };
+  const label = viewLabels(c);
   const shown = INSIGHTS_VIEWS.filter((v) => v === "home" || allowed.has(VIEW_GATE[v]));
   const links = allowed.has("/reports") ? [["/reports", c.linkReports]] : [];
   return (
@@ -47,6 +48,10 @@ function Tabs({
       <ClassicLinks className="d-ins-classic" label={c.classic} links={links} />
     </nav>
   );
+}
+
+function viewLabels(c: InsightsCopy): Readonly<Record<InsightsView, string>> {
+  return { home: c.tHome, daily: c.tDaily, stores: c.tStores };
 }
 
 function NoView({ c }: Readonly<{ c: InsightsCopy }>): React.JSX.Element {
@@ -86,7 +91,7 @@ export default function InsightsPage(): React.JSX.Element {
   const view = insightsViewOf(urlView);
   const open = view === "home" || allowed.has(VIEW_GATE[view]);
 
-  useWorkspaceTitle(c.title, view === "home" ? c.tHome : c.tDaily, true);
+  useWorkspaceTitle(c.title, viewLabels(c)[view], true);
 
   // An unknown view is a stale link: the home.
   if (urlView !== undefined && urlView !== view) return <Navigate to="/next/insights" replace />;
@@ -118,6 +123,16 @@ export default function InsightsPage(): React.JSX.Element {
             storeName={adapter.scope.storeName}
             today={today}
             locale={locale}
+          />
+        ) : null}
+        {view === "stores" && open ? (
+          <InsightsStores
+            c={c}
+            tenantId={scope.tenantId}
+            today={today}
+            locale={locale}
+            ask={adapter.salesAsk}
+            storeLinks={allowed.has("/stores")}
           />
         ) : null}
         {open ? null : <NoView c={c} />}

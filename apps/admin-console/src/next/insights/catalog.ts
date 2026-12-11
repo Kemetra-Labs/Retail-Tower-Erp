@@ -37,8 +37,8 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     title: "reports.item.byStore.title",
     question: "reports.item.byStore.q",
     gate: "/sales-by-store",
-    to: "/sales-by-store",
-    where: "classic",
+    to: "/next/insights/stores",
+    where: "insights",
   },
   {
     id: "posting",
@@ -86,7 +86,7 @@ export function cardsFor(allowed: ReadonlySet<string>): InsightsCard[] {
 }
 
 /** The Insights views; the home is always there for a member offered the workspace. */
-export const INSIGHTS_VIEWS = ["home", "daily"] as const;
+export const INSIGHTS_VIEWS = ["home", "daily", "stores"] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
 /** The view in the URL; none or an unknown one is the home. */
@@ -99,4 +99,5 @@ export function insightsViewOf(urlView: string | undefined): InsightsView {
 /** The classic path that gates each report view. */
 export const VIEW_GATE: Readonly<Record<Exclude<InsightsView, "home">, string>> = {
   daily: "/sales-daily",
+  stores: "/sales-by-store",
 };

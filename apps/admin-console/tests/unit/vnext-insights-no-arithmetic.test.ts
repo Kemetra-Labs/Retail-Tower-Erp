@@ -23,7 +23,7 @@ const ACCUMULATION = /\+=|-=|\*=|\/=|\.reduce\s*\(/;
 
 describe("Insights does no arithmetic on figures", () => {
   test("the scan covers the folder", () => {
-    expect(FILES.length).toBeGreaterThanOrEqual(6);
+    expect(FILES.length).toBeGreaterThanOrEqual(9);
   });
   for (const file of FILES) {
     test(`${file} converts no figure to a number`, () => {

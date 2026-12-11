@@ -47,7 +47,14 @@ export function RangeFilter({
     if (Object.keys(found).length === 0) onApply(draft);
   };
   return (
-    <form className="d-panel d-ins-range" aria-label={c.filters} onSubmit={submit} noValidate>
+    <form
+      className="d-panel d-ins-range"
+      aria-label={c.filters}
+      onSubmit={submit}
+      noValidate
+      // The period writes the URL; it is not unsaved work for the shell's leave guard.
+      data-dirty-guard="off"
+    >
       <fieldset className="d-ins-presets">
         <legend className="d-muted">{c.period}</legend>
         {PRESET_IDS.map((p) => (
