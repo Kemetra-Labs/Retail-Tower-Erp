@@ -316,17 +316,19 @@ function useLifecycleSheet() {
   const [kept, setKept] = useState<Kept | null>(null);
   const [opening, setOpening] = useState(0);
   const url = panel.panel;
+  const dropped = useRef<FlowAction | null>(null);
   // A done revoke or retire has nothing to protect: Back closes it (RT-1744). A hand-over ends once
   // the URL names its panel. A shown code stays until its own question is answered.
   useEffect(() => {
     if (!kept) return;
     const left = kept.hold === "done" && url === null;
     const arrived = kept.hold === "opening" && url === LIFECYCLE_PANEL[kept.action];
+    // A hand-over that arrived is not a sheet going away: nothing to give focus back to.
+    if (arrived) dropped.current = null;
     if (left || arrived) setKept(null);
   }, [kept, url]);
-  const dropped = useRef<FlowAction | null>(null);
   useEffect(() => {
-    if (kept) dropped.current = kept.action;
+    if (kept) dropped.current = kept.hold === "opening" ? null : kept.action;
     else if (dropped.current) {
       focusAfter(dropped.current);
       dropped.current = null;

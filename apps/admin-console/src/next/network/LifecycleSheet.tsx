@@ -573,7 +573,8 @@ function Footer({
         </Button>
       ) : null}
       {/* No answer to an issue stops here (N5a): the next step is the pending codes, not a resend. */}
-      {reviewing && (!flow.canConfirm || flow.notice?.codesLink) ? null : (
+      {reviewing &&
+      (!flow.canConfirm || (isIssueAction(action) && flow.notice?.codesLink)) ? null : (
         <Button
           type="submit"
           form={formId}

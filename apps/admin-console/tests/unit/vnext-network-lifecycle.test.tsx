@@ -720,3 +720,123 @@ describe("held writes, single flight and focus (RT-1744, AC d and f)", () => {
     expect(issue).toHaveBeenCalledOnce();
   });
 });
+
+describe("review round 2 (RT-1799)", () => {
+  const recovery = impact({
+    revokeReason: "hardware_failure",
+    verdict: "allowed_with_custody_exception",
+    requires: ["owner_or_tenant_admin", "note", "acknowledge_custody_exception"],
+    openShift,
+  });
+
+  test("a 409 with a fresh preview unticks the acknowledgement given against the old one", async () => {
+    getImpact.mockResolvedValue(ok(recovery));
+    revoke.mockResolvedValue(
+      fail(409, "impact_changed", { ...recovery, evaluatedAt: "2026-12-11T10:05:00Z" }),
+    );
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Hardware failure" }));
+    await toReview();
+    fireEvent.change(await screen.findByRole("textbox", { name: /drawer cash/i }), {
+      target: { value: "Cash in the safe" },
+    });
+    fireEvent.click(sheet().getByRole("checkbox", { name: /unresolved custody exception/i }));
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await waitFor(() => expect(revoke).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(
+        (
+          sheet().getByRole("checkbox", {
+            name: /unresolved custody exception/i,
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(false),
+    );
+  });
+
+  test("Back to the details and a second review also unticks the acknowledgement", async () => {
+    getImpact.mockResolvedValue(ok(recovery));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Hardware failure" }));
+    await toReview();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /unresolved custody exception/i }));
+    fireEvent.click(sheet().getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review impact" }));
+    const box = (await screen.findByRole("checkbox", {
+      name: /unresolved custody exception/i,
+    })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+  });
+
+  test("a note the server asks for alone stays on screen while it is typed", async () => {
+    getImpact.mockResolvedValue(ok(impact({ requires: ["note"] })));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    const note = await screen.findByRole("textbox", { name: /^note/i });
+    fireEvent.change(note, { target: { value: "Left on the bus" } });
+    expect(sheet().getByRole("textbox", { name: /^note/i })).toBe(note);
+  });
+
+  test("the review names the destination store of a move, and says a revoke is final", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "move", revokeReason: null })));
+    mount();
+    await openAction("Move to another store");
+    fireEvent.change(sheet().getByRole("combobox"), { target: { value: S2 } });
+    for (const [name, value] of [
+      [/store name on receipts/i, "Maadi"],
+      [/store address on receipts/i, "1 Nile St"],
+      [/tax registration/i, "123-456-789"],
+    ] as const) {
+      fireEvent.change(sheet().getByRole("textbox", { name }), { target: { value } });
+    }
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    expect(within(sheet().getByRole("region")).getByText("فرع المعادي")).toBeTruthy();
+    cleanup();
+    getImpact.mockResolvedValue(ok(impact()));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    expect(within(sheet().getByRole("region")).getByText(/There is no un-revoke/)).toBeTruthy();
+  });
+
+  test("a plain Back on a done revoke closes it and gives focus to the actions", async () => {
+    revoke.mockResolvedValue(ok({ outcome: "revoked", device: detail({ trustState: "revoked" }) }));
+    const router = mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Admin error" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    getDevice.mockResolvedValue(ok(detail({ trustState: "revoked" })));
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await screen.findByText("The device is revoked.");
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-net-actions-h"));
+  });
+
+  test("the Replace hand-over never shows the revoke sheet again", async () => {
+    revoke.mockResolvedValue(ok({ outcome: "revoked", device: detail({ trustState: "revoked" }) }));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await screen.findByText("The device is revoked.");
+    // The device still reads active here: a flash would mount a fresh revoke sheet.
+    fireEvent.click(sheet().getByRole("button", { name: "Replace this device" }));
+    expect(screen.getByRole("dialog", { name: /replace device/i })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: /revoke device/i })).toBeNull();
+    await waitFor(() => expect(where()).toContain("panel=device-replace"));
+  });
+});

@@ -169,6 +169,8 @@ export function useLifecycleFlow(
     setProblems(found);
     if (hasProblems(found)) return;
     setNotice(undefined);
+    // Every review asks the server again: nothing confirmed against an earlier preview is carried.
+    setDraft((d) => ({ ...d, acknowledge: false, confirmCodes: false }));
     askAgain();
     setStep("review");
   }
