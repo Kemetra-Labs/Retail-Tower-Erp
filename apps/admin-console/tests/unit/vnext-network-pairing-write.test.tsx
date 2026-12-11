@@ -524,6 +524,46 @@ describe("cancel", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  test("after a cancel that leaves codes, a later read that empties the list never moves focus", async () => {
+    cancelCode.mockResolvedValue(ok({ outcome: "cancelled" }));
+    let reread: (v: unknown) => void = () => {};
+    listCodes.mockReset();
+    listCodes
+      .mockResolvedValueOnce(
+        ok({
+          items: [pending(C1, "pair", "Till 1"), pending(C2, "replace", "Till 2", S2)],
+          nextCursor: null,
+        }),
+      )
+      .mockResolvedValueOnce(ok({ items: [pending(C1, "pair", "Till 1")], nextCursor: null }))
+      .mockImplementation(
+        () =>
+          new Promise((r) => {
+            reread = r;
+          }),
+      );
+    const { qc } = mount();
+    const table = await screen.findByRole("table", { name: /pairing codes/i });
+    fireEvent.click(
+      within(table).getAllByRole("button", { name: "Cancel code" })[1] as HTMLElement,
+    );
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel code" }),
+    );
+    await screen.findByText("The code is cancelled.");
+    await waitFor(() => expect(screen.queryByText("Till 2")).toBeNull());
+    (document.activeElement as HTMLElement).blur();
+    act(() => {
+      void qc.refetchQueries({ queryKey: ["devices", "pairing-codes"] });
+    });
+    await waitFor(() => expect(listCodes.mock.calls.length).toBe(3));
+    await act(async () => reread(ok({ items: [], nextCursor: null })));
+    await screen.findByRole("heading", { name: "No pairing codes are pending." });
+    // Let every effect of that read run before asserting focus stayed put.
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   test("a used code is refused with a warning; it never reads as success", async () => {
     cancelCode.mockResolvedValue(fail(409));
     mount();

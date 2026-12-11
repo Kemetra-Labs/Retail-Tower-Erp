@@ -148,28 +148,29 @@ function RowActions({ code, cancel }: Readonly<{ code: PairingCodeSummary; cance
  * After a cancel the row it was pressed in may be gone: focus lands on the view's heading. When the
  * refresh after it swaps the table for the empty state, that heading is replaced; focus follows it
  * only if it was lost (on the page body), never taken from where the person moved it, and only on
- * the first swap after that cancel (a later, unrelated read never moves focus).
+ * the first change of the list after that cancel (a later, unrelated read never moves focus).
  */
 function useFocusHeadingAfter(
   result: CancelResult | undefined,
   handedOff: boolean,
-  empty: boolean,
+  listKey: string,
 ): void {
   const armed = useRef(false);
-  const shape = useRef(empty);
+  const seen = useRef(listKey);
   useEffect(() => {
     armed.current = Boolean(result) && !handedOff;
     if (armed.current) focusCodesHeading();
   }, [result, handedOff]);
   useEffect(() => {
-    if (shape.current === empty) return;
-    shape.current = empty;
-    // Only the first swap after the cancel is its refresh: a later read never moves focus.
+    if (seen.current === listKey) return;
+    seen.current = listKey;
+    // The first change of the list after the cancel is its refresh, whether it emptied the list or
+    // not; it disarms, so a later, unrelated read never moves focus.
     const armedNow = armed.current;
     armed.current = false;
     const lost = document.activeElement === null || document.activeElement === document.body;
     if (armedNow && lost) focusCodesHeading();
-  }, [empty]);
+  }, [listKey]);
 }
 
 function focusCodesHeading(): void {
@@ -220,7 +221,11 @@ export function PairingCodes({ c }: Readonly<{ c: NetworkCopy }>) {
   const cancel = useCancelFlow((code) =>
     issue.open({ storeId: code.storeId, terminalLabel: code.terminalLabel }),
   );
-  useFocusHeadingAfter(cancel.result, cancel.handedOff, list.rows.length === 0);
+  useFocusHeadingAfter(
+    cancel.result,
+    cancel.handedOff,
+    list.rows.map((r) => r.pairingCodeId).join(","),
+  );
   const sheet =
     issue.panel.panel === PAIRING_ISSUE || issue.showing ? (
       <IssueSheet
