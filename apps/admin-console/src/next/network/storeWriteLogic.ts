@@ -68,10 +68,13 @@ export function fieldErrorOf(
  * - `created`: the roster holds the code, so the store was made (open it, never create it twice);
  * - `absent`: the roster read again and does not hold it, so saving again is safe;
  * - `taken`: the roster holds the code on a store that was there before Save: a conflict, not this create;
+ * - `other`: a new store holds the code but its name or zone differ from what was sent: it may be
+ *   this create or someone else's, so the draft is kept and the operator checks the roster;
  * - `unknown`: the roster could not be read, so nothing is offered but checking again.
  */
 export type CreateCheck =
   | { kind: "created"; storeId: string }
+  | { kind: "other"; storeId: string }
   | { kind: "taken" }
   | { kind: "absent" }
   | { kind: "unknown" };
@@ -85,13 +88,23 @@ export function idsOf(roster: StoreListResult | undefined): ReadonlySet<string> 
 const sameCode = (a: string, b: string): boolean =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** What the create sent: a new store with the code counts as this create only when these match. */
+type SentStore = { name: string; timezone: string };
+
 export function checkCreate(
   roster: StoreListResult | undefined,
   code: string,
   before: ReadonlySet<string> = new Set(),
+  sent?: SentStore,
 ): CreateCheck {
   if (roster?.kind !== "rows") return { kind: "unknown" };
   const found = roster.rows.find((s) => sameCode(s.code, code));
   if (!found) return { kind: "absent" };
-  return before.has(found.id) ? { kind: "taken" } : { kind: "created", storeId: found.id };
+  if (before.has(found.id)) return { kind: "taken" };
+  // A zone the roster does not carry says nothing either way; a name or zone that differs does.
+  const differs =
+    sent !== undefined &&
+    (found.name.trim() !== sent.name.trim() ||
+      (found.timezone !== undefined && found.timezone !== sent.timezone));
+  return { kind: differs ? "other" : "created", storeId: found.id };
 }

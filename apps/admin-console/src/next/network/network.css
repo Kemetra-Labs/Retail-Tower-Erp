@@ -223,3 +223,31 @@
 [data-ui="vnext"] .d-net-newbtn {
   justify-self: start;
 }
+
+/* RT-1797 (N4) Team writes: the invite button beside the band, the inspector's actions. */
+[data-ui="vnext"] .d-net-teamhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-net-member-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-net-member-acts > p {
+  margin: 0;
+  flex-basis: 100%;
+}
+[data-ui="vnext"] .d-net-outside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-net-outside > p {
+  margin: 0;
+}

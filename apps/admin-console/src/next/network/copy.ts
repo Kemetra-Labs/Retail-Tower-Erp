@@ -84,7 +84,6 @@ export interface NetworkCopy extends PanelCopy {
   email: string;
   storesOfMember: string;
   storeUnknown: (shortId: string) => string;
-  manageInClassic: string;
   membershipId: string;
   // N3 store writes (RT-1796)
   newStore: string;
@@ -107,6 +106,32 @@ export interface NetworkCopy extends PanelCopy {
   statusBusy: string;
   nameRequired: string;
   codeRequired: string;
+  // N4 team writes (RT-1797)
+  invite: string;
+  editAccess: string;
+  memberInvited: (email: string) => string;
+  memberUpdated: string;
+  memberRevoked: string;
+  selfRevoked: string;
+  revokeTitle: string;
+  revokeBody: (name: string) => string;
+  revokeSelfBody: string;
+  emailRequired: string;
+  roleRequired: string;
+  storesRequired: string;
+  roleChoose: string;
+  ownerAllStores: string;
+  limitedStores: string;
+  noStoresToGrant: string;
+  outsideStores: (n: number) => string;
+  unknownRoleKept: string;
+  grantUnchanged: string;
+  noSelfEdit: string;
+  ownerOnly: string;
+  inviteUnclear: string;
+  limitedFromAll: string;
+  removeOutside: string;
+  createdEarlier: string;
 }
 
 const en: NetworkCopy = {
@@ -184,7 +209,6 @@ const en: NetworkCopy = {
   email: "Email",
   storesOfMember: "Stores",
   storeUnknown: (id) => `Store ${id}`,
-  manageInClassic: "Manage in the current console",
   membershipId: "Membership ID",
   newStore: "New store",
   editName: "Edit name",
@@ -207,6 +231,39 @@ const en: NetworkCopy = {
   statusBusy: "The store's status is changing. Save when it is done.",
   nameRequired: "Enter the store name.",
   codeRequired: "Enter the store code.",
+  invite: "Invite",
+  editAccess: "Edit role and stores",
+  memberInvited: (email) => `Invitation sent to \u2068${email}\u2069.`,
+  memberUpdated: "Role and store access saved.",
+  memberRevoked: "Membership revoked. Their access has ended.",
+  selfRevoked: "Your membership is revoked. Your access to this organization has ended.",
+  revokeTitle: "Revoke this membership?",
+  revokeBody: (name) =>
+    `\u2068${name}\u2069 loses access to this organization and all its stores now. This cannot be undone: to restore access, invite them again.`,
+  revokeSelfBody:
+    "You lose access to this organization and all its stores now. This cannot be undone: an owner or organization admin has to invite you again.",
+  emailRequired: "Enter an email address.",
+  roleRequired: "Choose a role.",
+  storesRequired: "Choose at least one store.",
+  roleChoose: "Choose a role",
+  ownerAllStores: "An owner always has access to all stores.",
+  limitedStores: "You can grant only the stores you have access to.",
+  noStoresToGrant: "You have no stores to grant.",
+  outsideStores: (n) =>
+    n === 1
+      ? "This person also has 1 store that you cannot grant. It stays in the request; the server decides."
+      : `This person also has ${n} stores that you cannot grant. They stay in the request; the server decides.`,
+  unknownRoleKept: "Unknown role: kept unless you choose another.",
+  grantUnchanged: "Change the role or stores to save.",
+  noSelfEdit: "You cannot change your own role or store access.",
+  ownerOnly: "Only an owner can change an owner's membership.",
+  inviteUnclear:
+    "No answer came back, so the invitation may already have been sent. Sending again is safe: it is the same invitation and is never sent twice.",
+  removeOutside: "Remove the stores you cannot grant",
+  createdEarlier:
+    "A store with this code now exists, but with other details than these: it may be the one your earlier attempt created. Open it from the roster to check.",
+  limitedFromAll:
+    "This person has access to all stores. You can only narrow it to stores you have access to.",
 };
 
 /** «متجر واحد» · «متجران» · «3 متاجر» · «11 متجرًا» · «100 متجر», with an adjective that agrees. */
@@ -307,7 +364,6 @@ const ar: NetworkCopy = {
   email: "البريد الإلكتروني",
   storesOfMember: "المتاجر",
   storeUnknown: (id) => `متجر ${id}`,
-  manageInClassic: "الإدارة في لوحة التحكم الحالية",
   membershipId: "معرّف العضوية",
   newStore: "متجر جديد",
   editName: "تعديل الاسم",
@@ -330,6 +386,43 @@ const ar: NetworkCopy = {
   statusBusy: "حالة المتجر تتغيّر الآن. احفظ بعد انتهائها.",
   nameRequired: "أدخل اسم المتجر.",
   codeRequired: "أدخل رمز المتجر.",
+  invite: "دعوة",
+  editAccess: "تعديل الدور والمتاجر",
+  memberInvited: (email) => `تم إرسال الدعوة إلى \u2068${email}\u2069.`,
+  memberUpdated: "تم حفظ الدور والوصول إلى المتاجر.",
+  memberRevoked: "تم إبطال العضوية. انتهى وصوله.",
+  selfRevoked: "تم إبطال عضويتك. انتهى وصولك إلى هذه المؤسسة.",
+  revokeTitle: "إبطال هذه العضوية؟",
+  revokeBody: (name) =>
+    `يفقد \u2068${name}\u2069 الوصول إلى هذه المؤسسة وكل متاجرها الآن. لا يمكن التراجع عن ذلك: لإعادة الوصول، ادعُه مرة أخرى.`,
+  revokeSelfBody:
+    "ستفقد الوصول إلى هذه المؤسسة وكل متاجرها الآن. لا يمكن التراجع عن ذلك: يجب أن يدعوك المالك أو مسؤول المؤسسة مرة أخرى.",
+  emailRequired: "أدخل البريد الإلكتروني.",
+  roleRequired: "اختر دورًا.",
+  storesRequired: "اختر متجرًا واحدًا على الأقل.",
+  roleChoose: "اختر دورًا",
+  ownerAllStores: "للمالك دائمًا وصول إلى كل المتاجر.",
+  limitedStores: "يمكنك منح المتاجر التي لديك وصول إليها فقط.",
+  noStoresToGrant: "ليست لديك متاجر لمنحها.",
+  outsideStores: (n) =>
+    [
+      "لهذا المستخدم أيضًا متجر واحد لا يمكنك منحه. يبقى في الطلب، والقرار للخادم.",
+      "لهذا المستخدم أيضًا متجران لا يمكنك منحهما. يبقيان في الطلب، والقرار للخادم.",
+      `لهذا المستخدم أيضًا ${n} متاجر لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+      `لهذا المستخدم أيضًا ${n} متجرًا لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+      `لهذا المستخدم أيضًا ${n} متجر لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+    ][arForm(n)],
+  unknownRoleKept: "دور غير معروف: يبقى كما هو ما لم تختر دورًا آخر.",
+  grantUnchanged: "غيّر الدور أو المتاجر للحفظ.",
+  noSelfEdit: "لا يمكنك تغيير دورك أو وصولك إلى المتاجر.",
+  ownerOnly: "المالك وحده يمكنه تغيير عضوية مالك.",
+  inviteUnclear:
+    "لم يصل رد، لذا ربما أُرسلت الدعوة بالفعل. الإرسال مرة أخرى آمن: إنها الدعوة نفسها ولن تُرسل مرتين.",
+  removeOutside: "إزالة المتاجر التي لا يمكنك منحها",
+  createdEarlier:
+    "يوجد الآن متجر بهذا الرمز ولكن بتفاصيل أخرى غير هذه: ربما أنشأته محاولتك السابقة. افتحه من قائمة المتاجر للتحقق.",
+  limitedFromAll:
+    "لهذا المستخدم وصول إلى كل المتاجر. يمكنك فقط تضييقه إلى المتاجر التي لديك وصول إليها.",
 };
 
 const COPY: Record<Locale, NetworkCopy> = { ar, en };

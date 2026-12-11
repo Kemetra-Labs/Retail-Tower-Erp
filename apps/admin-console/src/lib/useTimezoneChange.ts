@@ -76,7 +76,8 @@ function reviewState(
  * @param storeId the store being edited; undefined on create (no preview).
  * @param currentZone the store's stored zone; undefined on create.
  * @param initialZone the zone the select starts on.
- * @param initialPick a zone already picked (a draft brought back, RT-1796); applied once.
+ * @param initialPick a zone already picked (a draft brought back, RT-1796). Read once, on mount, as
+ *   the `useState` initial value: a value that changes or arrives later is ignored.
  */
 export function useTimezoneChange(
   storeId: string | undefined,
