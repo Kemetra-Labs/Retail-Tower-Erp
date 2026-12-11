@@ -12,6 +12,8 @@ import type { LocaleFixtures } from "../e2e/fixtures";
  */
 const appRoot = resolve(import.meta.dirname, "../..");
 type WebServer = Exclude<NonNullable<typeof base.webServer>, readonly unknown[]>;
+/** The E2E config runs two servers; the captures use the first (:4173, the base URL). */
+const server = (Array.isArray(base.webServer) ? base.webServer[0] : base.webServer) as WebServer;
 
 export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
   ...base,
@@ -21,5 +23,5 @@ export default defineConfig<Pick<LocaleFixtures, "appLocale">>({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: { ...base.use, colorScheme: "light", contextOptions: { reducedMotion: "reduce" } },
-  webServer: { ...(base.webServer as WebServer), cwd: appRoot },
+  webServer: { ...server, cwd: appRoot },
 });
