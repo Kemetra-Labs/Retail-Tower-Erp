@@ -143,6 +143,7 @@ export default function InsightsPage(): React.JSX.Element {
             today={today}
             locale={locale}
             repair={allowed.has("/sales-needing-repair")}
+            storeName={adapter.scope.storeName}
           />
         ) : null}
         {open ? null : <NoView c={c} />}

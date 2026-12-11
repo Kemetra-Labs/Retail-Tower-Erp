@@ -91,7 +91,8 @@ describe("Insights › Posting by day", () => {
     expect(within(rowOf(t, "2026-10-23")).getByText("Running")).toBeTruthy();
     // The served range totals (RANGE_TOTALS erpPosting 70/3/1/3), never a sum of the rows.
     const foot = t.querySelector("tfoot") as HTMLElement;
-    expect(foot.textContent).toContain("70");
+    const cells = [...foot.querySelectorAll("td")].map((td) => td.textContent);
+    expect(cells).toEqual(["70", "3", "1", "3", "—"]);
     expect(foot.textContent).toContain("Total so far");
     expect(screen.getByText(/Completed days with failed postings: 1/)).toBeTruthy();
     expect(screen.getByRole("link", { name: /need/i }).getAttribute("href")).toBe(
@@ -137,13 +138,26 @@ describe("Insights › Posting by day", () => {
     );
   });
 
-  test("store_manager: no Posting tab, and a direct URL shows no access with no read", async () => {
-    role = "store_manager";
-    mountInsights(RANGE, pathsFor("store_manager", "specific"));
+  for (const access of ["all", "specific"] as const) {
+    test(`store_manager (${access} stores): no Posting tab, a direct URL shows no access, no read`, async () => {
+      role = "store_manager";
+      mountInsights(RANGE, pathsFor("store_manager", access));
+      await screen.findByText(c.viewNoAccess);
+      expect(screen.queryByRole("link", { name: c.tPosting })).toBeNull();
+      await act(async () => {});
+      expect(consoleGetSalesSummary).not.toHaveBeenCalled();
+    });
+  }
+
+  test("404 is the no-access line; 429 has Try again", async () => {
+    consoleGetSalesSummary.mockResolvedValueOnce({ status: 404, error: {} });
+    mountInsights(RANGE, pathsFor("owner"));
     await screen.findByText(c.viewNoAccess);
-    expect(screen.queryByRole("link", { name: c.tPosting })).toBeNull();
-    await act(async () => {});
-    expect(consoleGetSalesSummary).not.toHaveBeenCalled();
+    cleanup();
+    consoleGetSalesSummary.mockResolvedValueOnce({ status: 429, error: {} });
+    mountInsights(RANGE, pathsFor("owner"), undefined, createQueryClient());
+    await screen.findByText(c.rateLimitedBody);
+    expect(screen.getByRole("button", { name: c.retry })).toBeTruthy();
   });
 
   test("tenant_admin sees the tab", async () => {

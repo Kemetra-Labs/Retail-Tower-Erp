@@ -295,14 +295,8 @@
   font-weight: 700;
 }
 
-/* Posting (RT-1783): a verdict that asks for a look is tinted; its words carry the meaning. */
-[data-ui="vnext"] .d-ins-verdict[data-tone="crit"] {
-  background: var(--d-crit-bg);
-}
-[data-ui="vnext"] .d-ins-verdict[data-tone="warn"] {
-  background: var(--d-warn-bg);
-}
-[data-ui="vnext"] .d-tfoot a {
+/* Posting (RT-1783): the repair-queue link reads as a link and is a full touch target. */
+[data-ui="vnext"] .d-ins-repair a {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--d-size-touch);

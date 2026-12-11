@@ -22,7 +22,8 @@ import { DayLabel, MONEY, MetricCell, StatusCell, statusMetrics } from "./dayCel
  * under the first, a day panel and the existing client-side CSV. Every figure is the server's; the
  * footer is `rangeTotals`; a day the read lacks is Unknown, never 0.
  */
-function Context({
+/** Scope, period, zone(s) and read time: what every figure below covers (By day, Posting). */
+export function Context({
   model,
   storeName,
   locale,

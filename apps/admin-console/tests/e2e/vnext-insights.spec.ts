@@ -239,7 +239,7 @@ test.describe("VNext Insights: owner", () => {
     await expect(page).toHaveURL(/\/next\/insights\/posting$/);
     const table = page.locator("table.d-ins-table");
     await expect(table.locator("tbody tr")).toHaveCount(8);
-    await expect(table.locator("tbody .d-ins-verdict")).toHaveCount(8);
+    await expect(table.locator("tbody td:last-child > span")).toHaveCount(8);
     await page.getByRole("button", { name: c.last10 }).click();
     await expect(page).toHaveURL(new RegExp(`from=${iso(-9)}&to=${iso(0)}$`));
     await expect(table.locator("tbody tr")).toHaveCount(10);

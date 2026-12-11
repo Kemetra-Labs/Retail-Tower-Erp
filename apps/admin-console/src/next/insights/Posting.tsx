@@ -6,9 +6,11 @@ import {
   postingHealthModel,
 } from "@/sales-core/postingHealthLogic";
 import type { SaleScope } from "@/sales-core/useSales";
+import { useId } from "react";
 import { Link } from "react-router";
 import { ScrollRegion } from "../table";
-import { dateTimeYearLabel, fmtInt } from "../today/format";
+import { fmtInt } from "../today/format";
+import { Context } from "./Daily";
 import { SummaryReport } from "./SummaryReport";
 import type { InsightsCopy } from "./copy";
 import { DayLabel, Unknown } from "./dayCells";
@@ -30,7 +32,7 @@ const VERDICT_KEY: Readonly<Record<PostingVerdict, MessageKey>> = {
   notBegun: "postingHealth.verdict.notBegun",
 };
 
-/** A verdict that asks for a look carries a mark in words as well as its tag. */
+/** A verdict that asks for a look is tinted (a pill); the words carry the verdict. */
 const VERDICT_TONE: Readonly<Partial<Record<PostingVerdict, string>>> = {
   needsAttention: "crit",
   unknownRows: "warn",
@@ -51,8 +53,6 @@ function Count({ value }: Readonly<{ value: number | null | undefined }>): React
   return <span className="d-num">{fmtInt(value)}</span>;
 }
 
-type CountKey = CountKeyName;
-
 /** One row of the posting table: its header cell, the four served counts, and the verdict cell. */
 function CountsRow({
   head,
@@ -62,7 +62,7 @@ function CountsRow({
   scope = "row",
 }: Readonly<{
   head: React.ReactNode;
-  cell: (key: CountKey) => React.ReactNode;
+  cell: (key: CountKeyName) => React.ReactNode;
   tail: React.ReactNode;
   date?: string;
   scope?: "row" | "col";
@@ -85,24 +85,19 @@ function Verdict({ verdict }: Readonly<{ verdict: PostingVerdict }>): React.JSX.
   const t = useT();
   const tone = VERDICT_TONE[verdict];
   return (
-    <span className="d-tag d-ins-verdict" data-tone={tone}>
-      {t(VERDICT_KEY[verdict])}
-    </span>
+    <span className={tone ? `d-pill d-pill--${tone}` : "d-tag"}>{t(VERDICT_KEY[verdict])}</span>
   );
 }
 
-function Summary({ model, locale }: Readonly<{ model: PostingHealthModel; locale: Locale }>) {
+function Summary({ model }: Readonly<{ model: PostingHealthModel }>) {
   const t = useT();
   return (
     <div className="d-ins-context">
-      <p className="d-muted">
-        {t.rich("metrics.context.asOf", {
-          asOf: <bdi className="d-num">{dateTimeYearLabel(model.asOf, locale)}</bdi>,
-        })}
-        {model.zonesComplete
-          ? null
-          : ` · ${t("postingHealth.context.zonesPartial", { count: model.readStores })}`}
-      </p>
+      {model.zonesComplete ? null : (
+        <p className="d-muted">
+          {t("postingHealth.context.zonesPartial", { count: model.readStores })}
+        </p>
+      )}
       <p>
         {t("postingHealth.summary.days", {
           fully: fmtInt(model.fullyPostedDays),
@@ -123,14 +118,17 @@ function PostingTable({
 }: Readonly<{ model: PostingHealthModel; locale: Locale; repair: boolean }>) {
   const t = useT();
   const title = t("postingHealth.table.caption");
+  const hintId = useId();
   return (
     <section className="d-panel" aria-labelledby="d-ins-posting-h">
       <div className="d-panel__h">
         <h2 id="d-ins-posting-h">{title}</h2>
       </div>
-      <p className="d-muted d-ins-hint">{t("postingHealth.table.hint")}</p>
+      <p id={hintId} className="d-muted d-ins-hint">
+        {t("postingHealth.table.hint")}
+      </p>
       <ScrollRegion caption={title}>
-        <table className="d-table d-ins-table">
+        <table className="d-table d-ins-table" aria-describedby={hintId}>
           <caption className="d-sr">{title}</caption>
           <thead>
             <CountsRow
@@ -155,13 +153,13 @@ function PostingTable({
             <CountsRow
               head={t(model.partial ? "postingHealth.row.totalSoFar" : "postingHealth.row.total")}
               cell={(k) => <Count value={model.totals?.[k] ?? null} />}
-              tail={<span aria-hidden="true">—</span>}
+              tail="—"
             />
           </tfoot>
         </table>
       </ScrollRegion>
       {repair ? (
-        <div className="d-tfoot">
+        <div className="d-tfoot d-ins-repair">
           <span className="d-muted">
             {t("postingHealth.repairHint")}{" "}
             <Link to="/sales-needing-repair">{t("reports.item.salesRepair.title")}</Link>
@@ -178,11 +176,13 @@ export function InsightsPosting({
   today,
   locale,
   repair,
+  storeName,
 }: Readonly<{
   c: InsightsCopy;
   scope: SaleScope;
   today: string;
   locale: Locale;
+  storeName: string | null;
   /** The member may open the classic repair queue (`/sales-needing-repair`). */
   repair: boolean;
 }>): React.JSX.Element {
@@ -192,7 +192,8 @@ export function InsightsPosting({
         const model = postingHealthModel(reportModel(summary));
         return (
           <>
-            <Summary model={model} locale={locale} />
+            <Context model={reportModel(summary)} storeName={storeName} locale={locale} />
+            <Summary model={model} />
             <PostingTable model={model} locale={locale} repair={repair} />
           </>
         );
