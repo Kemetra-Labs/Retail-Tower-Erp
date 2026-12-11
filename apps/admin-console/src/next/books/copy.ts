@@ -90,12 +90,10 @@ export interface BooksCopy {
   backToQueue: string;
   // Links and Reconcile (B2)
   tenantWide: string;
-  changesClassic: string;
   itemsEmpty: string;
   transitNone: string;
   allClasses: string;
   needsVersion: string;
-  repairClassic: string;
   resultsOf: (run: string) => string;
   backToRuns: string;
   // Links writes (W2)
@@ -111,6 +109,10 @@ export interface BooksCopy {
   chosenProduct: string;
   productRequired: string;
   oneStore: string;
+  // Reconcile writes (W3)
+  reconUnconfirmed: string;
+  repairUnconfirmed: string;
+  runReadsOnly: string;
 }
 
 const ar: BooksCopy = {
@@ -196,12 +198,10 @@ const ar: BooksCopy = {
   openPage: "فتح الصفحة كاملة",
   backToQueue: "العودة إلى القائمة",
   tenantWide: "تخص هذه البيانات المؤسسة كلها، لا متجرًا واحدًا.",
-  changesClassic: "التعديل يتم حاليًا من الواجهة الحالية.",
   itemsEmpty: "لا توجد روابط أصناف بعد. اربط الصنف بمرجع صنف في ERPNext لتبدأ.",
   transitNone: "لا يوجد مستودع «بضاعة في الطريق» مربوط. تبقى تحويلات الشحن متوقفة حتى يُربط.",
   allClasses: "كل التصنيفات",
   needsVersion: "راجع الاقتراح في الروابط",
-  repairClassic: "الإصلاح في الواجهة الحالية",
   resultsOf: (run) => `نتائج العملية \u2068${run}\u2069`,
   backToRuns: "العودة إلى المطابقة",
   linkUnconfirmed:
@@ -217,6 +217,11 @@ const ar: BooksCopy = {
   chosenProduct: "المنتج",
   productRequired: "اختر المنتج أولًا.",
   oneStore: "ينطبق هذا التغيير على هذا المتجر فقط.",
+  reconUnconfirmed:
+    "النتيجة غير مؤكدة: ربما نفّذ الخادم الطلب. راجع سجل المطابقات قبل أن تبدأ من جديد.",
+  repairUnconfirmed:
+    "النتيجة غير مؤكدة: ربما سجّل الخادم الإصلاح. تُعاد قراءة القائمة؛ بعد تحديثها راجع صف المنتج قبل أن تحاول مرة أخرى.",
+  runReadsOnly: "تقرأ المطابقة أصناف ERPNext عبر الموصل ولا تغيّر شيئًا.",
 };
 
 const en: BooksCopy = {
@@ -304,12 +309,10 @@ const en: BooksCopy = {
   openPage: "Open the full page",
   backToQueue: "Back to the list",
   tenantWide: "This data is for the whole tenant, not one store.",
-  changesClassic: "Changes are made in the current console for now.",
   itemsEmpty: "No item links yet. Link a product to an ERPNext Item to start.",
   transitNone: "No transit warehouse is linked. Shipment transfers stay off until one is linked.",
   allClasses: "All classes",
   needsVersion: "Review the suggestion in Links",
-  repairClassic: "Repair in the current console",
   resultsOf: (run) => `Results of run \u2068${run}\u2069`,
   backToRuns: "Back to Reconcile",
   linkUnconfirmed:
@@ -325,6 +328,11 @@ const en: BooksCopy = {
   chosenProduct: "Product",
   productRequired: "Choose the product first.",
   oneStore: "This change applies to this store only.",
+  reconUnconfirmed:
+    "Not confirmed: the server may have acted. Check the run history before starting again.",
+  repairUnconfirmed:
+    "Not confirmed: the server may have recorded the repair. The list is being read again; once it has updated, check the product's row before you try again.",
+  runReadsOnly: "The run reads ERPNext Items through the connector and changes nothing.",
 };
 
 export function booksCopyFor(locale: Locale): BooksCopy {

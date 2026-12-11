@@ -10,6 +10,7 @@ import {
   BACKLOG_CLASSES,
   RESULT_CLASSES,
   type RepairPlan,
+  type RepairTarget,
   backlogRepair,
   classFilter,
   classView,
@@ -28,30 +29,32 @@ import {
   useRunResults,
   useRuns,
 } from "@/lib/useProductReconciliation";
+import { useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
-import { allowedLink } from "../links";
 import type { SetParams } from "../panel/useSetParams";
 import { FilterSelect } from "../sales/writeParts";
+import { Button } from "../ui";
 import { QueueBody } from "./Queue";
+import { StartRunDialog, useRepairHost, useStartRun } from "./ReconWrites";
 import type { BooksCopy } from "./copy";
 import { BooksPanel, Mono, StatusPill, When } from "./parts";
 
 /**
  * RT-1787 (Books B2) the Reconcile view and a run's results page (RT-1746 plan 2.3, 3.1): the
  * tenant's unmapped-product backlog (`?class=`), the product reconciliation run history and one
- * run's classified results, on the classic reads (`lib/useProductReconciliation`). Read only: start
- * a run and the repairs come in W3; until then a repairable line links to the current console. A
+ * run's classified results, on the classic reads (`lib/useProductReconciliation`). A
  * backlog line without both the suggestion id and version links to Links (RT-733). A malformed run
  * id is never sent, and it reads "not available" exactly as the API's 404 does. Values are shown as
  * received; an unavailable or partial ERPNext view is a reported condition, not a failure (FR-007).
+ * RT-1791 (Books W3): a run is started from the history, and a repairable line opens its repair
+ * here (`ReconWrites`) instead of linking to the current console.
  */
 interface ViewProps {
   c: BooksCopy;
   scope: ReconScope;
   params: URLSearchParams;
   set: SetParams;
-  allowed: ReadonlySet<string>;
 }
 
 /** A class as a pill; an unknown one reads "Unknown" with the raw value beside it. */
@@ -85,22 +88,43 @@ function Received({
   );
 }
 
-/** What a line offers here: Links for a suggestion without its version, else the current console. */
+/** The button that opens a line's repair, named for its kind. */
+const OPEN_KEYS: Record<RepairTarget["repairKind"], MessageKey> = {
+  suggest_confirm: "productRecon.repair.open",
+  confirm: "productRecon.repair.confirmOpen",
+  re_point: "productRecon.repair.repointOpen",
+};
+
+/** What a line offers: Links for a suggestion without its version, else its repair, if any. */
 function NextStep({
   c,
   plan,
-  classic,
-}: Readonly<{ c: BooksCopy; plan: RepairPlan; classic: string | null }>) {
+  id,
+  onRepair,
+}: Readonly<{
+  c: BooksCopy;
+  plan: RepairPlan;
+  /** The repair button's id, so focus can come back to it. */
+  id: string;
+  onRepair: (target: RepairTarget, opener: string) => void;
+}>) {
   const t = useT();
   // Links has the same gate as Reconcile (owner, tenant_admin), so whoever sees this line may open it.
   if (plan === "needs-version") {
     return <Link to="/next/books/links?state=suggested">{c.needsVersion}</Link>;
   }
-  if (typeof plan === "string" || !classic) {
+  if (typeof plan === "string") {
     return <span className="d-muted">{t("productRecon.none")}</span>;
   }
-  return <Link to={classic}>{c.repairClassic}</Link>;
+  return (
+    <Button id={id} size="sm" onClick={() => onRepair(plan, id)}>
+      {t(OPEN_KEYS[plan.repairKind])}
+    </Button>
+  );
 }
+
+/** A DOM id for a line's repair button (ids are UUIDs; anything else is reduced to safe characters). */
+const openerId = (key: string) => `d-books-rp-${key.replace(/[^A-Za-z0-9_-]/g, "")}`;
 
 function ClassSelect<C extends string>({
   c,
@@ -145,11 +169,13 @@ function FilteredEmpty({
   );
 }
 
+type OnRepair = (target: RepairTarget, opener: string) => void;
+
 function BacklogRow({
   c,
   item,
-  classic,
-}: Readonly<{ c: BooksCopy; item: BacklogItem; classic: string | null }>) {
+  onRepair,
+}: Readonly<{ c: BooksCopy; item: BacklogItem; onRepair: OnRepair }>) {
   const t = useT();
   return (
     <tr>
@@ -170,20 +196,27 @@ function BacklogRow({
         <When none="productRecon.runs.notFinished" at={item.observedAt} />
       </td>
       <td>
-        <NextStep c={c} plan={backlogRepair(item)} classic={classic} />
+        <NextStep
+          c={c}
+          plan={backlogRepair(item)}
+          id={openerId(item.tenantProductId)}
+          onRepair={onRepair}
+        />
       </td>
     </tr>
   );
 }
 
-function Backlog({ c, scope, params, set, allowed }: Readonly<ViewProps>) {
+const BACKLOG_H = "d-books-backlog2-h";
+
+function Backlog({ c, scope, params, set }: Readonly<ViewProps>) {
   const t = useT();
   const cls = classFilter<BacklogClass>(params.get("class"), BACKLOG_CLASSES);
   const list = useBacklog(scope, cls);
-  const classic = allowedLink("/product-reconciliation", allowed);
+  const repairs = useRepairHost(c, scope, BACKLOG_H);
   return (
     <BooksPanel
-      id="d-books-backlog2-h"
+      id={BACKLOG_H}
       title={t("productRecon.backlog.title")}
       note={t("productRecon.backlog.sub")}
     >
@@ -214,9 +247,10 @@ function Backlog({ c, scope, params, set, allowed }: Readonly<ViewProps>) {
           t("productRecon.backlog.col.action"),
         ]}
         row={(item) => (
-          <BacklogRow key={item.tenantProductId} c={c} item={item} classic={classic} />
+          <BacklogRow key={item.tenantProductId} c={c} item={item} onRepair={repairs.open} />
         )}
       />
+      {repairs.node}
     </BooksPanel>
   );
 }
@@ -247,14 +281,33 @@ function RunRow({ run }: Readonly<{ run: ProductReconciliationRun }>) {
   );
 }
 
+const RUNS_H = "d-books-reconruns-h";
+const START_OPENER = "d-books-start-run";
+
 function Runs({ c, scope }: Readonly<Pick<ViewProps, "c" | "scope">>) {
   const t = useT();
   const list = useRuns(scope);
+  const start = useStartRun(scope);
+  const [asking, setAsking] = useState(false);
   return (
     <BooksPanel
-      id="d-books-reconruns-h"
+      id={RUNS_H}
       title={t("productRecon.runs.title")}
       note={t("productRecon.runs.sub")}
+      aside={
+        <Button
+          id={START_OPENER}
+          size="sm"
+          className="d-books-panelact"
+          onClick={() => {
+            // Each ask is a new attempt with its own key; an old answer is not carried over.
+            if (!start.pending) start.reset();
+            setAsking(true);
+          }}
+        >
+          {t("productRecon.trigger.start")}
+        </Button>
+      }
     >
       <QueueBody
         c={c}
@@ -271,6 +324,7 @@ function Runs({ c, scope }: Readonly<Pick<ViewProps, "c" | "scope">>) {
         ]}
         row={(run) => <RunRow key={run.id} run={run} />}
       />
+      {asking ? <StartRunDialog c={c} write={start} onClose={() => setAsking(false)} /> : null}
     </BooksPanel>
   );
 }
@@ -279,9 +333,7 @@ function Runs({ c, scope }: Readonly<Pick<ViewProps, "c" | "scope">>) {
 export function Reconcile(props: Readonly<ViewProps>): React.JSX.Element {
   return (
     <div className="d-stack">
-      <p className="d-muted d-books-lead">
-        {props.c.tenantWide} {props.c.changesClassic}
-      </p>
+      <p className="d-muted d-books-lead">{props.c.tenantWide}</p>
       <Backlog {...props} />
       <Runs c={props.c} scope={props.scope} />
     </div>
@@ -291,8 +343,8 @@ export function Reconcile(props: Readonly<ViewProps>): React.JSX.Element {
 function ResultRow({
   c,
   result,
-  classic,
-}: Readonly<{ c: BooksCopy; result: ProductReconciliationResult; classic: string | null }>) {
+  onRepair,
+}: Readonly<{ c: BooksCopy; result: ProductReconciliationResult; onRepair: OnRepair }>) {
   const t = useT();
   const none = <span className="d-muted">{t("productRecon.none")}</span>;
   return (
@@ -309,24 +361,17 @@ function ResultRow({
         <Received entries={detailEntries(result.detail)} emptyKey="productRecon.none" />
       </td>
       <td>
-        <NextStep c={c} plan={resultRepair(result)} classic={classic} />
+        <NextStep c={c} plan={resultRepair(result)} id={openerId(result.id)} onRepair={onRepair} />
       </td>
     </tr>
   );
 }
 
-function Results({
-  c,
-  scope,
-  params,
-  set,
-  allowed,
-  runId,
-}: Readonly<ViewProps & { runId: string }>) {
+function Results({ c, scope, params, set, runId }: Readonly<ViewProps & { runId: string }>) {
   const t = useT();
   const cls = classFilter<MismatchClass>(params.get("class"), RESULT_CLASSES);
   const list = useRunResults(scope, runId, cls, true);
-  const classic = allowedLink(`/product-reconciliation/runs/${runId}`, allowed);
+  const repairs = useRepairHost(c, scope, RESULTS_H);
   return (
     <>
       <ClassSelect
@@ -357,11 +402,16 @@ function Results({
           [t("productRecon.results.col.detail"), "d-hide-sm"],
           t("productRecon.results.col.action"),
         ]}
-        row={(result) => <ResultRow key={result.id} c={c} result={result} classic={classic} />}
+        row={(result) => (
+          <ResultRow key={result.id} c={c} result={result} onRepair={repairs.open} />
+        )}
       />
+      {repairs.node}
     </>
   );
 }
+
+const RESULTS_H = "d-books-results-h";
 
 /** `/next/books/reconcile/<runId>`: one run's classified results on its own page. */
 export function RunResults(props: Readonly<ViewProps & { runId: string }>): React.JSX.Element {
@@ -369,11 +419,9 @@ export function RunResults(props: Readonly<ViewProps & { runId: string }>): Reac
   const t = useT();
   const valid = isRunId(runId);
   return (
-    <section className="d-panel" aria-labelledby="d-books-results-h">
+    <section className="d-panel" aria-labelledby={RESULTS_H}>
       <div className="d-panel__h">
-        <h2 id="d-books-results-h">
-          {valid ? c.resultsOf(runId) : t("productRecon.results.heading")}
-        </h2>
+        <h2 id={RESULTS_H}>{valid ? c.resultsOf(runId) : t("productRecon.results.heading")}</h2>
         <span className="m">
           <Link className="d-books-aside" to="/next/books/reconcile">
             <Ic name="arrow" size="sm" />

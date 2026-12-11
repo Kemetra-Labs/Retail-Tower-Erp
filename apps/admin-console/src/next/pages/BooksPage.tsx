@@ -39,8 +39,8 @@ import "../books/books.css";
  * header (the one `<h1>`) lives here. The store filter is the shell's active store when one is
  * chosen, else `?store=` (a malformed value is never sent). Reads happen on view load, filter change,
  * Load more, opening a record and Refresh: never on a timer. RT-1787 (B2) adds Links and Reconcile
- * (tenant-wide, read only) and a run's results page; their writes (W2, W3) stay in the classic
- * screens, which stay linked until then. Opening balances stay classic (D2).
+ * (tenant-wide) and a run's results page; their writes come in W2 (RT-1789) and W3 (RT-1791).
+ * Opening balances stay classic (D2).
  */
 
 const LABEL: Readonly<Record<BooksView, keyof BooksCopy>> = {
@@ -190,14 +190,7 @@ function RecordPage(p: Readonly<BodyProps & { item: string }>): React.JSX.Elemen
   }
   if (p.view === "reconcile") {
     return (
-      <RunResults
-        c={p.c}
-        scope={reconOf(p.scope)}
-        params={p.params}
-        set={p.set}
-        allowed={p.allowed}
-        runId={p.item}
-      />
+      <RunResults c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} runId={p.item} />
     );
   }
   return (
@@ -244,9 +237,7 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
       set={p.set}
     />
   ),
-  reconcile: (p) => (
-    <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} allowed={p.allowed} />
-  ),
+  reconcile: (p) => <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} />,
 };
 
 /** What the page shows under its tabs: a record page, or the view with its filters. */
