@@ -136,7 +136,10 @@ export function AuditRecord({ c, row, actor, store, onClose }: Readonly<Props>):
   // Opening the panel moves focus into it; closing returns it to the row that opened it.
   useEffect(() => {
     // The row link that opened the panel is the current one now; it loses that mark on close.
-    const opener = document.querySelector<HTMLElement>(`a[aria-current="true"].d-org-rowlink`);
+    // From a deep link no row is marked (or the row isn't loaded): fall back to the results heading.
+    const opener =
+      document.querySelector<HTMLElement>(`a[aria-current="true"].d-org-rowlink`) ??
+      document.getElementById("d-org-audit-h");
     ref.current?.focus({ preventScroll: true });
     return () => {
       if (opener?.isConnected) opener.focus({ preventScroll: true });

@@ -75,9 +75,9 @@ const ROWS = Array.from({ length: 120 }, (_, i) => {
   };
 });
 
-async function mockOrg(page: Page): Promise<URL[]> {
+async function mockOrg(page: Page, context: unknown = ctx): Promise<URL[]> {
   const reads: URL[] = [];
-  await mockRealisticApi(page, ctx);
+  await mockRealisticApi(page, context);
   await page.route("**/api/v1/stores", (r) => r.fulfill(json(STORES)));
   await page.route(/\/api\/v1\/audit\/events(\?.*)?$/, (r) => {
     const url = new URL(r.request().url());
@@ -162,6 +162,24 @@ test.describe("VNext Organization (owner)", () => {
         if (w === 390) expect(await smallTargets(page), `${path} targets at 390`).toEqual([]);
       }
     }
+  });
+
+  test("a store-limited owner opening an audit link is blocked, and nothing is read", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = orgCopyFor(appLocale);
+    const limited = {
+      ...ctx,
+      memberships: [
+        { ...ctx.memberships[0], store_access_kind: "specific", store_ids: [storeId(0)] },
+      ],
+    };
+    const reads = await mockOrg(page, limited);
+    await page.goto(`${RUN}&action=shift.`);
+    await expect(page.getByText(c.auditNoAccess)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(reads).toHaveLength(0);
   });
 
   for (const theme of ["light", "dark"] as const) {

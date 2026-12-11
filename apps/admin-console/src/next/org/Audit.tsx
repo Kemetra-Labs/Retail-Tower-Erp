@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
-import { timeLabel } from "../today/format";
 import type { ScopeStoreRow } from "../types";
 import { useMinutesSince } from "../useMinutesSince";
 import { LoadMoreButton, LoadingPanel } from "../workspace";
@@ -24,6 +23,7 @@ import {
   auditProblems,
   auditQueryOf,
   clearPatch,
+  sameAudit,
   shortId,
 } from "./orgLogic";
 
@@ -115,19 +115,25 @@ function Filters({
   stores,
   searched,
   set,
+  onRerun,
 }: Readonly<{
   c: OrgCopy;
   applied: AuditUrlFilters;
   stores: readonly ScopeStoreRow[];
   searched: boolean;
   set: SetParams;
+  onRerun: () => void;
 }>) {
   const [draft, setDraft] = useState<AuditUrlFilters>(applied);
-  const [shown, setShown] = useState<AuditProblem[]>([]);
+  // A `run=1` link with a bad filter shows why nothing was searched.
+  const [shown, setShown] = useState<AuditProblem[]>(() =>
+    searched ? auditProblems(applied) : [],
+  );
   const waiting = useRateLimit().active;
   const put = (patch: Partial<AuditUrlFilters>) => setDraft((d) => ({ ...d, ...patch }));
   const bad = (p: AuditProblem) => (shown.includes(p) ? problemText(c, p) : undefined);
-  const storeKnown = draft.store === "" || stores.some((s) => s.id === draft.store);
+  const storeKnown =
+    draft.store === "" || stores.some((s) => s.id.toLowerCase() === draft.store.toLowerCase());
   return (
     <form
       className="d-panel d-org-filters"
@@ -140,7 +146,10 @@ function Filters({
         if (waiting) return;
         const problems = auditProblems(draft);
         setShown(problems);
-        if (problems.length === 0) set(applyPatch(draft));
+        if (problems.length > 0) return;
+        // Apply on the search already shown searches again (classic), not a no-op.
+        if (searched && sameAudit(draft, applied)) onRerun();
+        else set(applyPatch(draft));
       }}
     >
       <TextField
@@ -228,13 +237,8 @@ function ErrorLine({
   onRetry,
 }: Readonly<{ c: OrgCopy; error: AuditError; more: boolean; onRetry: () => void }>) {
   const forbidden = error.kind === "forbidden";
-  const text = more
-    ? forbidden
-      ? c.moreForbidden
-      : c.moreFailed
-    : forbidden
-      ? c.forbidden
-      : c.failed;
+  const texts = more ? [c.moreFailed, c.moreForbidden] : [c.failed, c.forbidden];
+  const text = texts[forbidden ? 1 : 0];
   return (
     <div className="d-today-readerr" role="alert">
       <Ic name="alert" size="sm" />
@@ -375,7 +379,7 @@ function Band({
         </span>
         {readAt === null ? null : (
           <>
-            <span className={stale ? "d-crit" : "d-muted"}>{c.searchedAt(timeLabel(readAt))}</span>
+            <span className={stale ? "d-crit" : "d-muted"}>{c.searchedAt(utcClock(readAt))}</span>
             <button
               type="button"
               className="d-btn d-btn--sm"
@@ -404,18 +408,37 @@ function Band({
   );
 }
 
-/** Clears the Audit URL keys when the tenant or store changes after the view opened (S6). */
-function useScopeReset(scopeKey: string, set: SetParams): boolean {
+/** "HH:MM UTC" for the band, which says every time on the page is UTC (D9-A). */
+function utcClock(at: number): string {
+  return `${new Date(at).toISOString().slice(11, 16)} UTC`;
+}
+
+/**
+ * Clears the Audit URL keys when the store changes after the view opened (S6). `hold` is true from
+ * the render that sees the new scope until the old `run` has left the URL, so the old filters are
+ * never searched under the new scope (D8-A: no read without Apply or a `run=1` link).
+ */
+function useScopeReset(
+  scopeKey: string,
+  run: boolean,
+  set: SetParams,
+): { cleared: boolean; hold: boolean } {
   const first = useRef(scopeKey);
   const [cleared, setCleared] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the scope key is the only trigger; `set` is rebuilt each render.
+  const [waiting, setWaiting] = useState(false);
+  const moved = first.current !== scopeKey;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the scope key is the only trigger; `set` and `run` are read as of that change.
   useEffect(() => {
     if (first.current === scopeKey) return;
     first.current = scopeKey;
     set(clearPatch());
     setCleared(true);
+    setWaiting(run);
   }, [scopeKey]);
-  return cleared;
+  useEffect(() => {
+    if (!run) setWaiting(false);
+  }, [run]);
+  return { cleared, hold: moved || (waiting && run) };
 }
 
 /** The search's last successful read time, or null before any (the band hides its time then). */
@@ -432,7 +455,9 @@ function ResultsPanel({
   return (
     <section className="d-panel d-org-results" aria-labelledby="d-org-audit-h">
       <div className="d-panel__h">
-        <h2 id="d-org-audit-h">{c.tAudit}</h2>
+        <h2 id="d-org-audit-h" tabIndex={-1}>
+          {c.tAudit}
+        </h2>
         {count > 0 ? <span className="m d-num">{c.loaded(count)}</span> : null}
       </div>
       {children}
@@ -445,11 +470,11 @@ export function Audit({ c, tenantId, tenantName, storeId }: Readonly<Props>) {
   // The store picker lists the stores of this scope (the same directory as the scope switcher).
   const stores = useShell().adapter.useStores().rows;
   const [params, set] = useSetParams();
-  const cleared = useScopeReset(`${tenantId}:${storeId ?? ""}`, set);
   const applied = auditFiltersOf(params);
   const run = params.get("run") === "1";
+  const { cleared, hold } = useScopeReset(`${tenantId}:${storeId ?? ""}`, run, set);
   const filters = auditQueryOf(applied);
-  const searched = run && auditProblems(applied).length === 0;
+  const searched = run && !hold && auditProblems(applied).length === 0;
   const search = useAuditSearch(tenantId, storeId, filters, searched);
   const key = auditQueryKeys.search(tenantId, storeId, filters);
   const readAt = useReadAt(key, searched);
@@ -471,7 +496,15 @@ export function Audit({ c, tenantId, tenantName, storeId }: Readonly<Props>) {
           <span>{c.scopeCleared}</span>
         </output>
       ) : null}
-      <Filters key={filterKey} c={c} applied={applied} stores={stores} searched={run} set={set} />
+      <Filters
+        key={filterKey}
+        c={c}
+        applied={applied}
+        stores={stores}
+        searched={run}
+        set={set}
+        onRerun={rerun}
+      />
       <Band c={c} readAt={readAt} busy={search.isLoading} onRerun={rerun} />
       <div className={sel ? "d-split" : undefined}>
         <ResultsPanel c={c} count={searched ? search.rows.length : 0}>

@@ -1,6 +1,6 @@
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { useEffect, useRef } from "react";
-import { Link, NavLink, Navigate, useNavigate, useParams } from "react-router";
+import { Link, NavLink, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
@@ -58,15 +58,28 @@ function Blocked({
   );
 }
 
-/** A tenant switch after the page opened sends the person back to Overview (section 3.2). */
-function useTenantReset(tenantId: string | null): void {
-  const navigate = useNavigate();
+/** No active tenant: a prompt, with the tenant picker when the role can open it. */
+function NoTenant({ c, canChoose }: Readonly<{ c: OrgCopy; canChoose: boolean }>) {
+  const action = canChoose ? (
+    <Link className="d-btn d-btn--sm" to="/tenants">
+      {c.chooseTenant}
+    </Link>
+  ) : null;
+  return <Blocked title={c.noTenantTitle} body={c.noTenantBody} action={action} />;
+}
+
+/**
+ * A tenant switch after the page opened sends the person back to Overview (section 3.2). It is
+ * decided during render, so no view (and no audit read) ever runs under the new tenant with the old
+ * tenant's URL.
+ */
+function useTenantMoved(tenantId: string | null): boolean {
   const first = useRef(tenantId);
+  const moved = first.current !== tenantId;
   useEffect(() => {
-    if (first.current === tenantId) return;
     first.current = tenantId;
-    navigate("/next/org", { replace: true });
-  }, [tenantId, navigate]);
+  }, [tenantId]);
+  return moved;
 }
 
 export default function OrgPage(): React.JSX.Element {
@@ -77,12 +90,13 @@ export default function OrgPage(): React.JSX.Element {
   const { view: urlView, item } = useParams();
   const tenant = context?.active_tenant ?? null;
   const tenantId = tenant?.id ?? null;
-  useTenantReset(tenantId);
+  const tenantMoved = useTenantMoved(tenantId);
   const view = orgViewOf(urlView);
   const views = orgViewsFor(adapter.allowedPaths);
   const viewLabel = view === "audit" ? c.tAudit : c.tOverview;
   useWorkspaceTitle(c.title, viewLabel, true);
 
+  if (tenantMoved) return <Navigate to="/next/org" replace />;
   // An unknown view or a deeper level is a stale link: back to Overview / the view.
   if (view === null) return <Navigate to="/next/org" replace />;
   if (item !== undefined) return <Navigate to={`/next/org/${view}`} replace />;
@@ -102,17 +116,7 @@ export default function OrgPage(): React.JSX.Element {
       <Tabs c={c} view={view} views={views} links={links} />
       <div className="d-org-body">
         {tenantId === null ? (
-          <Blocked
-            title={c.noTenantTitle}
-            body={c.noTenantBody}
-            action={
-              adapter.allowedPaths.has("/tenants") ? (
-                <Link className="d-btn d-btn--sm" to="/tenants">
-                  {c.chooseTenant}
-                </Link>
-              ) : null
-            }
-          />
+          <NoTenant c={c} canChoose={adapter.allowedPaths.has("/tenants")} />
         ) : !orgViewAllowed(view, adapter.allowedPaths) ? (
           <Blocked title={c.noAccessTitle} body={c.auditNoAccess} />
         ) : view === "audit" ? (

@@ -17,7 +17,6 @@ export interface OrgCopy {
   linkSettings: string;
   linkAudit: string;
   noAccessTitle: string;
-  noAccessBody: string;
   auditNoAccess: string;
   noTenantTitle: string;
   noTenantBody: string;
@@ -87,7 +86,6 @@ const en: OrgCopy = {
   linkSettings: "Settings",
   linkAudit: "Audit",
   noAccessTitle: "Not part of your access",
-  noAccessBody: "Organization settings and the audit log are for owners and tenant admins.",
   auditNoAccess: "The audit log is for people with access to all stores.",
   noTenantTitle: "No organization chosen",
   noTenantBody: "Choose an organization first, then come back here.",
@@ -157,7 +155,6 @@ const ar: OrgCopy = {
   linkSettings: "الإعدادات",
   linkAudit: "التدقيق",
   noAccessTitle: "خارج صلاحياتك",
-  noAccessBody: "إعدادات المؤسسة وسجل التدقيق متاحة للمالك ومدير المؤسسة.",
   auditNoAccess: "سجل التدقيق متاح لمن يصل إلى كل المتاجر.",
   noTenantTitle: "لم تُختر مؤسسة",
   noTenantBody: "اختر مؤسسة أولًا ثم عد إلى هنا.",

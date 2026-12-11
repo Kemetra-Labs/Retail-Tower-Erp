@@ -161,6 +161,14 @@ describe("orgLogic", () => {
     expect(utcInstant("2026-12-11T09:30:15")).toBe("2026-12-11T09:30:15Z");
     expect(utcInstant("2026-02-30T09:30")).toBeNull();
     expect(utcInstant("2026-12-11")).toBeNull();
+    // `to` is inclusive on the server, so the end of a range keeps its whole minute.
+    expect(utcInstant("2026-12-11T09:30", true)).toBe("2026-12-11T09:30:59.999Z");
+    expect(utcInstant("2026-12-11T09:30:15", true)).toBe("2026-12-11T09:30:15.999Z");
+    expect(
+      auditProblems(
+        auditFiltersOf(new URLSearchParams("from=2026-12-11T09:30&to=2026-12-11T09:30")),
+      ),
+    ).toEqual([]);
   });
 
   test("problems: a partial user id, a bad time and a reversed range stop the search", () => {
@@ -401,5 +409,34 @@ describe("Audit log", () => {
     expect(
       await screen.findByText("The scope changed, so filters and results were cleared."),
     ).toBeTruthy();
+    // The old filters are never searched under the new store (D8-A).
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
+  });
+
+  test("a tenant switch goes back to Overview without an audit read under the new tenant", async () => {
+    api.listAuditEvents.mockResolvedValue(page([row(1)]));
+    const router = mount(`/next/org/audit?store=${S1}&run=1`);
+    await screen.findByText("shift.close.submitted");
+    tenant = { id: "t2", name: "Other Retail" };
+    await act(async () => {
+      await router.navigate(`/next/org/audit?store=${S1}&run=1&x=1`);
+    });
+    await waitFor(() => expect(where()).toBe("/next/org"));
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
+  });
+
+  test("a run=1 link with a bad filter says why nothing was searched", async () => {
+    mount("/next/org/audit?from=bad&run=1");
+    expect(await screen.findByText(/Choose filters, then Apply/)).toBeTruthy();
+    expect(screen.getByLabelText(/^From \(UTC\)/).getAttribute("aria-invalid")).toBe("true");
+    expect(api.listAuditEvents).not.toHaveBeenCalled();
+  });
+
+  test("Apply on the search already shown searches again", async () => {
+    api.listAuditEvents.mockResolvedValue(page([row(1)]));
+    mount("/next/org/audit?action=shift.&run=1");
+    await screen.findByText("shift.close.submitted");
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(api.listAuditEvents).toHaveBeenCalledTimes(2));
   });
 });

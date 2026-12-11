@@ -66,12 +66,15 @@ export function auditFiltersOf(params: URLSearchParams): AuditUrlFilters {
 
 /**
  * D9-A: a UTC wall time ("2026-12-11T09:30") as an explicit UTC instant ("2026-12-11T09:30:00Z").
- * Anything else, including a date that does not exist, is `null`.
+ * Anything else, including a date that does not exist, is `null`. With `end`, the instant is the
+ * last millisecond of the minute (or second) entered, because the server's `to` is inclusive
+ * (`occurred_at <= to`): "To 09:30" then keeps events at 09:30:40.
  */
-export function utcInstant(wall: string): string | null {
+export function utcInstant(wall: string, end = false): string | null {
   const m = WALL.exec(wall);
   if (!m) return null;
-  const [, y, mo, d, h, mi, s = "00"] = m;
+  const [, y, mo, d, h, mi, given] = m;
+  const s = given ?? (end ? "59" : "00");
   const ms = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s));
   const back = new Date(ms);
   if (
@@ -83,7 +86,7 @@ export function utcInstant(wall: string): string | null {
   ) {
     return null;
   }
-  return `${y}-${mo}-${d}T${h}:${mi}:${s}Z`;
+  return `${y}-${mo}-${d}T${h}:${mi}:${s}${end ? ".999" : ""}Z`;
 }
 
 export type AuditProblem = "actor" | "store" | "from" | "to" | "range";
@@ -94,7 +97,7 @@ export function auditProblems(f: AuditUrlFilters): AuditProblem[] {
   if (f.actor !== "" && !UUID.test(f.actor)) out.push("actor");
   if (f.store !== "" && !UUID.test(f.store)) out.push("store");
   const from = f.from === "" ? "" : utcInstant(f.from);
-  const to = f.to === "" ? "" : utcInstant(f.to);
+  const to = f.to === "" ? "" : utcInstant(f.to, true);
   if (from === null) out.push("from");
   if (to === null) out.push("to");
   if (from && to && Date.parse(from) > Date.parse(to)) out.push("range");
@@ -109,7 +112,7 @@ export function auditQueryOf(f: AuditUrlFilters): AuditFilters {
   if (f.actor !== "") q.actor_user_id = f.actor;
   if (f.store !== "") q.store_id = f.store;
   const from = f.from === "" ? null : utcInstant(f.from);
-  const to = f.to === "" ? null : utcInstant(f.to);
+  const to = f.to === "" ? null : utcInstant(f.to, true);
   if (from) q.from = from;
   if (to) q.to = to;
   return q;
@@ -137,4 +140,11 @@ export function clearPatch(): Record<string, null> {
 /** A short, stable form of an id for a cell (the full value is in the record panel). */
 export function shortId(id: string): string {
   return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}
+
+/** Whether a draft asks for the search already in the URL (Apply then searches again, as classic). */
+export function sameAudit(a: AuditUrlFilters, b: AuditUrlFilters): boolean {
+  return (Object.keys(a) as (keyof AuditUrlFilters)[]).every(
+    (k) => String(a[k]).trim() === String(b[k]).trim(),
+  );
 }
