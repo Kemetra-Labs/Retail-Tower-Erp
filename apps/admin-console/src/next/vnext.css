@@ -1300,6 +1300,25 @@
    the header down over the first row, so inside the wrap the header sticks to the wrap's own top. */
 .d-tablewrap[data-scrolls] {
   overflow-x: auto;
+  /* RT-1802: the scroll cue. A shade sits on each edge that has hidden columns: the two covers
+     scroll with the content (local) and hide the shade once its edge is reached. Physical sides, so
+     it holds in RTL and LTR alike. The header row paints over it; the body rows show it. */
+  background:
+    linear-gradient(to right, var(--d-surface) 30%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--d-surface) 30%, transparent) right / 2.5rem 100% no-repeat local,
+    radial-gradient(
+      farthest-side at 0 50%,
+      color-mix(in srgb, var(--d-ink) 30%, transparent),
+      transparent
+    )
+    left / 1.25rem 100% no-repeat scroll,
+    radial-gradient(
+      farthest-side at 100% 50%,
+      color-mix(in srgb, var(--d-ink) 30%, transparent),
+      transparent
+    )
+    right / 1.25rem 100% no-repeat scroll,
+    var(--d-surface);
 }
 .d-tablewrap[data-scrolls] .d-table th {
   inset-block-start: 0;

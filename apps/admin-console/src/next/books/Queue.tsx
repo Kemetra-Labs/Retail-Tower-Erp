@@ -1,6 +1,7 @@
 import type { SaleScope } from "@/sales-core/useSales";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { ScrollRegion } from "../table";
 import type { ScopeStoreRow } from "../types";
 import { type SetParams, rowSearch } from "./Inspector";
 import type { BooksCopy } from "./copy";
@@ -87,8 +88,7 @@ export function QueueBody<T>({
   if (list.rows.length === 0) return <>{empty}</>;
   return (
     <>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls must take focus (axe scrollable-region-focusable). */}
-      <section className="d-tablewrap d-books-tablewrap" aria-label={caption} tabIndex={0}>
+      <ScrollRegion caption={caption} className="d-books-tablewrap">
         <table className="d-table">
           <caption className="d-sr">{caption}</caption>
           <thead>
@@ -106,7 +106,7 @@ export function QueueBody<T>({
           </thead>
           <tbody>{list.rows.map(row)}</tbody>
         </table>
-      </section>
+      </ScrollRegion>
       <ListFoot
         c={c}
         count={list.rows.length}

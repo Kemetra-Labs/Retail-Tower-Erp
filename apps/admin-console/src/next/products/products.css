@@ -365,6 +365,11 @@
   min-block-size: var(--d-size-touch);
 }
 @media (max-width: 760px) {
+  /* RT-1802: Today's phone rule keeps every .d-wshead on one line; the product page's Edit and
+     Retire would then be pushed off the screen edge, so its head wraps the actions under the name. */
+  [data-ui="vnext"] .d-wshead.d-prod-pagehead {
+    flex-wrap: wrap;
+  }
   [data-ui="vnext"] .d-prod-headacts {
     inline-size: 100%;
   }

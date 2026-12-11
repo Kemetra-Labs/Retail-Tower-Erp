@@ -287,13 +287,13 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
   const copy = c.source[id];
   const canFix = row.def.canFix(ctx);
 
+  // Declared first, so on close its cleanup lifts `inert` before the focus effect's cleanup runs (RT-1802).
+  useSheetContainment(ref);
   // Opening the panel moves focus into it; closing returns it to the row that opened it.
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
     return () => document.getElementById(rowLinkId(id))?.focus({ preventScroll: true });
   }, [id]);
-
-  useSheetContainment(ref);
 
   const close = new URLSearchParams(params);
   close.delete("sel");

@@ -254,6 +254,25 @@ test.describe("VNext Products: owner", () => {
     ).toHaveAttribute("href", `/inventory/stores/${STORE}/products/${P1}`);
   });
 
+  test("at 390 the product page's Edit and Retire stay inside the screen (RT-1802)", async ({
+    page,
+  }) => {
+    await mockProducts(page, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/next/products/product/${P1}`);
+    for (const id of ["#d-prod-retire-open", "[aria-haspopup=dialog][id]"]) {
+      const box = await page.locator(".d-prod-headacts").locator(id).first().boundingBox();
+      expect(box, id).toBeTruthy();
+      if (!box) continue;
+      expect(box.x, id).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, id).toBeLessThanOrEqual(390);
+    }
+    // The codes table is wider than the phone: it scrolls in its own region, which shows the cue.
+    const wrap = page.locator(".d-tablewrap[data-scrolls]").first();
+    await expect(wrap).toHaveAttribute("tabindex", "0");
+    expect(await wrap.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain("gradient");
+  });
+
   test("a retired product has its banner and no write links", async ({ page, appLocale }) => {
     const c = productsCopyFor(appLocale);
     await mockProducts(page, false, true);

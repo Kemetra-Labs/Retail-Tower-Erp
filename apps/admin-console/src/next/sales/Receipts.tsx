@@ -10,6 +10,7 @@ import { type SaleScope, useSaleList } from "@/sales-core/useSales";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { type SetParams, useSetParams } from "../panel/useSetParams";
+import { ScrollRegion } from "../table";
 import { shortRef, timeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStoreRow, ScopeStores } from "../types";
@@ -399,7 +400,7 @@ function ReceiptsTable({
 }>) {
   return (
     <Panel id="d-sales-rec-h" title={c.tReceipts}>
-      <div className="d-tablewrap d-sales-tablewrap">
+      <ScrollRegion caption={c.tReceipts} className="d-sales-tablewrap">
         <table className="d-table">
           <caption className="d-sr">{c.tReceipts}</caption>
           <thead>
@@ -426,7 +427,7 @@ function ReceiptsTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <ListFoot c={c} list={list} />
     </Panel>
   );

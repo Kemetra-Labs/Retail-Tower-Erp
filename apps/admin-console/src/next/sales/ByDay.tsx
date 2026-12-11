@@ -9,6 +9,7 @@ import { useSalesDaily } from "@/sales-core/useSalesDaily";
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { ScrollRegion } from "../table";
 import { averageOf, percentOf } from "../today/figures";
 import { fmtInt, shortDate } from "../today/format";
 import { Panel } from "../today/parts";
@@ -279,7 +280,7 @@ export function ByDay({ c, scope, sys, storeName, clock }: Readonly<Props>): Rea
           }
         >
           {codes[0] ? <Chart model={model} code={codes[0]} locale={locale} /> : null}
-          <div className="d-tablewrap d-sales-tablewrap">
+          <ScrollRegion caption={c.tDay} className="d-sales-tablewrap">
             <table className="d-table">
               <caption className="d-sr">{c.tDay}</caption>
               <thead>
@@ -300,7 +301,7 @@ export function ByDay({ c, scope, sys, storeName, clock }: Readonly<Props>): Rea
                   ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
           <div className="d-tfoot">
             <span className="d-muted">{c.exportNote}</span>
           </div>
