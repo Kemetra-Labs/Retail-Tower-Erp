@@ -10,7 +10,16 @@ import { readSource, sourcesUnder } from "./source-scan";
  * hand-rolled fetch, no Authorization header. Static scan, comments stripped.
  */
 const wrapperSrc = readSource("src/lib/sale-quarantine-queries.ts");
-const feature = sourcesUnder("src/sale-quarantine");
+// RT-1784 (Books B0): the hooks and pure logic moved to sales-core; the scan follows them.
+const moved = [
+  "src/sales-core/quarantineLogic.ts",
+  "src/sales-core/quarantineRepairLogic.ts",
+  "src/sales-core/useQuarantine.ts",
+];
+const feature = [
+  ...sourcesUnder("src/sale-quarantine"),
+  ...moved.map((file) => ({ file, src: readSource(file) })),
+];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
 
 describe("sale quarantine boundary (RT-1312)", () => {

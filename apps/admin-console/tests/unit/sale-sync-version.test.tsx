@@ -218,7 +218,7 @@ describe("sale detail sync chip: version-based reconciliation (RT-973 §6)", () 
   });
 
   test("E6: the sync hooks add no client timeout or abort to the detail read", () => {
-    const src = readSource("src/sale-sync/useSaleSync.ts");
+    const src = readSource("src/sales-core/useSaleSync.ts");
     expect(src).not.toMatch(/AbortSignal|AbortController|setTimeout|timeout/);
   });
 });

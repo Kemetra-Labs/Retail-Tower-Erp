@@ -18,7 +18,14 @@ const FEATURE_DIR = join(process.cwd(), "src/erp-mappings");
 const featureSrc = withoutComments(
   readdirSync(FEATURE_DIR, { recursive: true, encoding: "utf8" })
     .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => readFileSync(join(FEATURE_DIR, name), "utf8"))
+    .map((name) => join(FEATURE_DIR, name))
+    // RT-1784 (Books B0): the hooks and pure logic moved to lib; the scan follows them.
+    .concat(
+      ["src/lib/erpMappingLogic.ts", "src/lib/useErpMappings.ts"].map((f) =>
+        join(process.cwd(), f),
+      ),
+    )
+    .map((file) => readFileSync(file, "utf8"))
     .join("\n"),
 );
 const wrapperSrc = withoutComments(

@@ -17,7 +17,11 @@ const withoutComments = (code: string) =>
 const FEATURE_DIR = join(process.cwd(), "src/erp-status");
 const featureFiles = readdirSync(FEATURE_DIR, { recursive: true, encoding: "utf8" })
   .filter((name) => /\.tsx?$/.test(name))
-  .map((name) => join(FEATURE_DIR, name));
+  .map((name) => join(FEATURE_DIR, name))
+  // RT-1784 (Books B0): the hooks and pure logic moved to lib; the scan follows them.
+  .concat(
+    ["src/lib/erpStatusLogic.ts", "src/lib/useErpStatus.ts"].map((f) => join(process.cwd(), f)),
+  );
 
 const raw = (path: string) => readFileSync(path, "utf8");
 const wrapperRaw = raw(join(process.cwd(), "src/lib/erp-status-queries.ts"));
