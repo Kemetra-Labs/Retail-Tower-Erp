@@ -127,7 +127,7 @@ export function FormSheet({
         onClose={requestClose}
         footer={
           <>
-            <Button onClick={requestClose} disabled={busy}>
+            <Button onClick={requestClose} disabled={busy} data-sheet-cancel>
               {c.cancel}
             </Button>
             <Button

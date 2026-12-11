@@ -216,3 +216,13 @@ export function RereadLine({
     </div>
   );
 }
+
+/**
+ * The last value that was not undefined. A read that answers failures as data drops its setting on a
+ * failed re-read; an open sheet keeps the last good one (and says it could not be read again).
+ */
+export function useLastRead<T>(value: T | undefined): T | undefined {
+  const [last, setLast] = useState(value);
+  if (value !== undefined && value !== last) setLast(value);
+  return value ?? last;
+}

@@ -22,29 +22,38 @@ import {
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useTrackedSellingQuery } from "@/lib/useTrackedSelling";
 import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
-import { boundaryKey as countBoundaryKey } from "@/stock-core/countLogic";
+import {
+  REASON_MAX as COUNT_REASON_MAX,
+  boundaryKey as countBoundaryKey,
+} from "@/stock-core/countLogic";
 import {
   type InventoryError,
   type InventoryScope,
   type ReadState,
   useInventoryRead,
 } from "@/stock-core/inventoryRead";
-import { useState } from "react";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";
-import { SavedToast, useToast } from "../panel/Toast";
-import { type DraftRef, usePanelDraft } from "../panel/draft";
-import { type PanelFocus, usePanel } from "../panel/usePanel";
-import { Button, Pill } from "../ui";
-import { type FeatureId, FeatureSheet, featurePanel } from "./FeatureSheet";
-import { Line, Person, type ReadIssue, ReadLine, SettingsPanel, issueOfResult } from "./parts";
-import { type SettingsCopy, useSettingsCopy } from "./settingsCopy";
+import type { PanelFocus } from "../panel/usePanel";
+import { Pill } from "../ui";
 import {
-  type FeatureSwitch,
-  useCountSwitch,
-  useTrackedSwitch,
-  useTransfersSwitch,
-} from "./useFeatureSwitches";
+  type FeatureId,
+  SwitchControl,
+  type SwitchHost,
+  featurePanel,
+  useSwitchHost,
+} from "./FeatureSheet";
+import {
+  Line,
+  Person,
+  type ReadIssue,
+  ReadLine,
+  SettingsPanel,
+  issueOfResult,
+  useLastRead,
+} from "./parts";
+import { type SettingsCopy, useSettingsCopy } from "./settingsCopy";
+import { useCountSwitch, useTrackedSwitch, useTransfersSwitch } from "./useFeatureSwitches";
 import { useOrgWriteCopy } from "./writeCopy";
 
 /**
@@ -89,76 +98,6 @@ function allowedSwitches(access: FeatureAccess): Set<string> {
   if (canManageTransfersSwitch(access.role) && !access.limited) ids.push("counts");
   if (access.owner) ids.push("self-approval");
   return new Set(ids.map(featurePanel));
-}
-
-/** The open switch sheet, its draft and the saved toast, held by the view for every row. */
-interface SwitchHost {
-  allowed: Set<string>;
-  current: string | null;
-  open: (id: FeatureId) => void;
-  close: () => void;
-  draft: DraftRef;
-  saved: (note: string) => void;
-  tenantName: string;
-}
-
-/** A row's switch: the opener, and its sheet while open. */
-function SwitchControl({
-  host,
-  id,
-  title,
-  enabled,
-  readFailed,
-  reread,
-  label,
-  body,
-  unmet,
-  sw,
-  opener = true,
-}: Readonly<{
-  host: SwitchHost;
-  id: FeatureId;
-  title: string;
-  enabled: boolean;
-  readFailed: boolean;
-  reread: () => void;
-  label: (on: boolean) => string;
-  body: (on: boolean) => string;
-  unmet: React.ReactNode;
-  sw: FeatureSwitch;
-  /** False while the row's read is not ok: an open sheet stays, but nothing new is offered. */
-  opener?: boolean;
-}>) {
-  if (!host.allowed.has(featurePanel(id))) return null;
-  return (
-    <>
-      {opener ? (
-        <div className="d-org-actions">
-          <Button id={`${SECTION[id]}-switch`} onClick={() => host.open(id)}>
-            {label(!enabled)}
-          </Button>
-        </div>
-      ) : null}
-      {host.current === featurePanel(id) ? (
-        <FeatureSheet
-          id={id}
-          title={title}
-          tenantName={host.tenantName}
-          enabled={enabled}
-          readFailed={readFailed}
-          reread={reread}
-          label={label}
-          body={body}
-          unmet={unmet}
-          needsReason={id === "self-approval"}
-          sw={sw}
-          draft={host.draft}
-          onClose={host.close}
-          onSaved={host.saved}
-        />
-      ) : null}
-    </>
-  );
 }
 
 function inventoryIssue(read: ReadState<unknown>): ReadIssue | null {
@@ -245,11 +184,8 @@ function TrackedSelling({ s, access, host }: RowProps) {
   const sw = useTrackedSwitch(access.tenantId, access.role);
   const issue = issueOfResult(query.isLoading, query.data);
   const setting = query.data?.kind === "ok" ? query.data.setting : undefined;
-  // The read answers failures as data, so a failed re-read after a switch answer drops `setting`:
-  // the open sheet keeps the last full read (and says it could not be read again), as classic
-  // never loses the switch's answer.
-  const [last, setLast] = useState(setting);
-  if (setting && setting !== last) setLast(setting);
+  // As classic, the switch's answer is never lost: the open sheet keeps the last good read.
+  const last = useLastRead(setting);
   const full = last && last.preconditionsMet !== null && last.unmetPreconditions !== null;
   const unmet = setting?.unmetPreconditions ?? [];
   const unmetList =
@@ -298,10 +234,11 @@ function TrackedSelling({ s, access, host }: RowProps) {
       {full ? (
         <SwitchControl
           host={host}
-          id="tracked-selling"
+          panel={featurePanel("tracked-selling")}
+          openerId="d-org-f-tracked-switch"
           title={t("trackedSelling.title")}
           enabled={last.enabled}
-          readFailed={setting === undefined && !query.isFetching}
+          readFailed={setting === undefined}
           reread={() => void query.refetch()}
           label={(on) => t(on ? "trackedSelling.turnOn" : "trackedSelling.turnOff")}
           body={(on) => t(on ? "trackedSelling.sub.manage" : "trackedSelling.confirm.body")}
@@ -364,7 +301,8 @@ function Transfers({ s, access, host }: RowProps) {
           {!setting.enabled && setting.readinessMet ? <p className="d-muted">{s.allMet}</p> : null}
           <SwitchControl
             host={host}
-            id="transfers"
+            panel={featurePanel("transfers")}
+            openerId="d-org-f-transfers-switch"
             title={t("transfers.activation.title")}
             enabled={setting.enabled}
             readFailed={issue !== null}
@@ -451,7 +389,8 @@ function Counts({ s, access, host }: RowProps) {
           {access.limited ? <p className="d-muted">{s.countsLimited}</p> : null}
           <SwitchControl
             host={host}
-            id="counts"
+            panel={featurePanel("counts")}
+            openerId="d-org-f-counts-switch"
             title={t("counts.activation.title")}
             enabled={setting.enabled}
             readFailed={issue !== null}
@@ -508,12 +447,20 @@ function SelfApproval({ s, access, host }: RowProps) {
           ) : null}
           <SwitchControl
             host={host}
-            id="self-approval"
+            panel={featurePanel("self-approval")}
+            openerId="d-org-f-self-switch"
             title={t("counts.selfSetting.title")}
             enabled={setting.enabled}
             readFailed={issue !== null}
             reread={read.retry}
             label={(on) => (on ? c.selfOn : c.selfOff)}
+            reason={{
+              always: false,
+              max: COUNT_REASON_MAX,
+              label: t("counts.selfSetting.reason"),
+              hint: c.reasonHint(COUNT_REASON_MAX),
+              error: t("counts.selfSetting.error.reason"),
+            }}
             body={(on) => (on ? t("counts.selfSetting.sub") : c.selfOffBody)}
             unmet={null}
             sw={sw}
@@ -526,23 +473,7 @@ function SelfApproval({ s, access, host }: RowProps) {
 
 export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
   const s = useSettingsCopy();
-  const allowed = allowedSwitches(access);
-  const shows = (value: string) => allowed.has(value);
-  const panel = usePanel(FOCUS, shows);
-  const draft = usePanelDraft(panel, shows);
-  const toast = useToast();
-  const host: SwitchHost = {
-    allowed,
-    current: panel.panel,
-    open: (id) => panel.open(featurePanel(id)),
-    close: panel.close,
-    draft,
-    saved: (note) => {
-      toast.note(note);
-      panel.close();
-    },
-    tenantName: access.tenantName,
-  };
+  const { host, toast } = useSwitchHost(FOCUS, allowedSwitches(access), access.tenantName);
   return (
     <div className="d-stack">
       <div className="d-org-grid">
@@ -551,7 +482,7 @@ export function Features({ access }: Readonly<{ access: FeatureAccess }>) {
         <Counts s={s} access={access} host={host} />
         {access.owner ? <SelfApproval s={s} access={access} host={host} /> : null}
       </div>
-      <SavedToast note={toast.toast} onDone={toast.clear} />
+      {toast}
     </div>
   );
 }

@@ -492,6 +492,49 @@ test.describe("VNext Organization (owner)", () => {
     expect(sent).toEqual([{ enabled: false }]);
   });
 
+  test("VAT registration (O4): sheet at 390, axe clean, Escape, one keyed publish with the classic body", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockOrg(page);
+    const sent: { body: unknown; key: string | null }[] = [];
+    await page.route(/\/api\/v1\/tenants\/t1\/vat-setting\/revisions$/, (r) => {
+      sent.push({
+        body: r.request().postDataJSON(),
+        key: r.request().headers()["idempotency-key"],
+      });
+      return r.fulfill(json({ ...VAT, vatRegistered: false, latestRevisionId: "v2" }, 201));
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/org/tax");
+    const opener = page.locator("#d-org-tax-switch");
+    await opener.click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("[data-sheet-cancel]")).toBeFocused();
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `org vat sheet ${appLocale}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/o4-vat-390-${appLocale}.png` });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    await opener.click();
+    await sheet.locator("textarea").fill("Below the threshold now");
+    await sheet.locator("input[type=checkbox]").check();
+    await sheet.locator("button[type=submit]").click();
+    await expect(sheet).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toEqual({
+      expectedRevisionId: "v1",
+      vatRegistered: false,
+      reason: "Below the threshold now",
+      accountantConfirmed: true,
+    });
+    expect(sent[0]?.key).toBeTruthy();
+  });
+
   test("a store-limited owner opening an audit link is blocked, and nothing is read", async ({
     page,
     appLocale,
