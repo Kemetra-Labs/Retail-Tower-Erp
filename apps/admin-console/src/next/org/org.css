@@ -299,3 +299,38 @@
     gap: 2px;
   }
 }
+/* RT-1792 (O3) writes: the opener under a setting, and the side-sheet form. */
+[data-ui="vnext"] .d-org-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-org-form {
+  display: grid;
+  gap: var(--d-4);
+}
+[data-ui="vnext"] .d-org-choices {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-choices legend {
+  margin-block-end: var(--d-2);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-org-choices .d-check {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-now {
+  margin: 0;
+}
+[data-ui="vnext"] .d-org-confirm {
+  display: grid;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-org-confirm p {
+  margin: 0;
+}

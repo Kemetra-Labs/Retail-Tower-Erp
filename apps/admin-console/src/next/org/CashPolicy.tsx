@@ -1,25 +1,36 @@
-import { DateTime, type MessageKey, Money, useT } from "@/i18n";
+import { DateTime, type MessageKey, useT } from "@/i18n";
 import type {
   CashVariancePolicyRevision,
-  CashVariancePolicyValue,
   TenantCashVariancePolicy,
 } from "@/lib/cash-variance-policy-queries";
-import { type ReadResult, useTenantPolicy, useTenantRevisions } from "@/lib/useCashPolicy";
+import {
+  type ReadResult,
+  policyKeys,
+  useTenantPolicy,
+  useTenantRevisions,
+} from "@/lib/useCashPolicy";
 import { usePeopleNames } from "@/lib/usePeopleNames";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router";
+import { SavedToast, useToast } from "../panel/Toast";
+import { usePanelDraft } from "../panel/draft";
+import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
-import { Pill } from "../ui";
+import { Button, Pill } from "../ui";
 import { LoadMoreButton } from "../workspace";
+import { POLICY_PANEL, PolicySheet } from "./PolicySheet";
 import { useOrgCopy } from "./copy";
-import { ClassicChange, Line, Person, type ReadIssue, ReadLine, SettingsPanel } from "./parts";
+import { Line, Person, PolicyValue, type ReadIssue, ReadLine, SettingsPanel } from "./parts";
 import { type SettingsCopy, useSettingsCopy } from "./settingsCopy";
+import { useOrgWriteCopy } from "./writeCopy";
 
 /**
  * RT-1790 (O2) Organization > Shift variance policy (RT-1749 S1): the tenant default and its
  * revision history, read only when this view opens. The reads are the classic ones
  * (`useTenantPolicy`, `useTenantRevisions`, the same query keys), and both are audited by the
- * server, so nothing else in the workspace sends them. Publishing stays on the classic screen
- * until O3; store overrides live on each store (D2).
+ * server, so nothing else in the workspace sends them. Owner and tenant admin change the default
+ * in the side sheet (O3, `PolicySheet`); store overrides live on each store (D2).
  */
 const SOURCE_KEY = {
   system: "cashPolicy.source.system",
@@ -44,19 +55,6 @@ function policyIssue(
   return { kind: "error", status: result.status, requestId: result.requestId };
 }
 
-/** `none`, or `limit` with the amount and currency, in the classic catalog's words. */
-function Value({ value }: Readonly<{ value: CashVariancePolicyValue }>) {
-  const t = useT();
-  const amount = value.mode === "limit" ? value.limitAmount : undefined;
-  const words =
-    amount === undefined
-      ? t("cashPolicy.value.none")
-      : t.rich("cashPolicy.value.limit", {
-          amount: <Money value={amount} currency={value.currencyCode} />,
-        });
-  return <span>{words}</span>;
-}
-
 const HISTORY_COLS: readonly MessageKey[] = [
   "cashPolicy.history.col.when",
   "cashPolicy.history.col.change",
@@ -73,7 +71,7 @@ function Current({ s, policy }: Readonly<{ s: SettingsCopy; policy: TenantCashVa
   return (
     <dl className="d-org-kvs">
       <Line label={t("cashPolicy.field.default")}>
-        <Value value={tenantDefault.policyValue} />
+        <PolicyValue value={tenantDefault.policyValue} />
       </Line>
       <Line label={t("cashPolicy.field.source")}>
         <Pill kind="info">{t(SOURCE_KEY[tenantDefault.policySource])}</Pill>
@@ -102,6 +100,11 @@ function RevisionRow({
   names,
 }: Readonly<{ revision: CashVariancePolicyRevision; names: ReadonlyMap<string, string> }>) {
   const t = useT();
+  const shown = revision.policyValue ? (
+    <PolicyValue value={revision.policyValue} />
+  ) : (
+    t("cashPolicy.history.noValue")
+  );
   return (
     <tr>
       <td>
@@ -113,13 +116,7 @@ function RevisionRow({
         )}
         {revision.permanent ? <Pill kind="warn">{t("cashPolicy.override.permanent")}</Pill> : null}
       </td>
-      <td>
-        {revision.policyValue ? (
-          <Value value={revision.policyValue} />
-        ) : (
-          t("cashPolicy.history.noValue")
-        )}
-      </td>
+      <td>{shown}</td>
       <td>
         <bdi>{revision.reason}</bdi>
       </td>
@@ -187,10 +184,73 @@ function History({ tenantId }: Readonly<{ tenantId: string }>) {
   );
 }
 
+const POLICY_FOCUS: PanelFocus = {
+  [POLICY_PANEL]: { opener: "d-org-publish", fallback: "d-org-cash-h" },
+};
+
+/** The publish sheet and its toast; the sheet keeps the last policy it was shown (a failed re-read). */
+function Publish({
+  tenantId,
+  tenantName,
+  policy,
+  canPublish,
+}: Readonly<{
+  tenantId: string;
+  tenantName: string;
+  policy: TenantCashVariancePolicy | undefined;
+  canPublish: boolean;
+}>) {
+  const c = useOrgWriteCopy();
+  const t = useT();
+  const shows = (value: string) => canPublish && value === POLICY_PANEL;
+  const panel = usePanel(POLICY_FOCUS, shows);
+  const draft = usePanelDraft(panel, shows);
+  const toast = useToast();
+  const reading = useIsFetching({ queryKey: policyKeys.tenant({ tenantId }) }) > 0;
+  const [last, setLast] = useState(policy);
+  if (policy && policy !== last) setLast(policy);
+  const qc = useQueryClient();
+  if (!canPublish) return null;
+  return (
+    <>
+      <div className="d-org-actions">
+        <Button id="d-org-publish" disabled={!policy} onClick={() => panel.open(POLICY_PANEL)}>
+          {t("cashPolicy.form.tenantTitle")}
+        </Button>
+      </div>
+      {panel.panel === POLICY_PANEL && last ? (
+        <PolicySheet
+          c={c}
+          tenantId={tenantId}
+          tenantName={tenantName}
+          policy={last}
+          reading={reading}
+          reread={() => void qc.invalidateQueries({ queryKey: policyKeys.tenant({ tenantId }) })}
+          draft={draft}
+          onClose={panel.close}
+          onSaved={() => {
+            toast.note(t("cashPolicy.form.saved"));
+            panel.close();
+          }}
+        />
+      ) : null}
+      <SavedToast note={toast.toast} onDone={toast.clear} />
+    </>
+  );
+}
+
 export function CashPolicy({
   tenantId,
+  tenantName,
   canSeeStores,
-}: Readonly<{ tenantId: string; canSeeStores: boolean }>) {
+  canPublish,
+}: Readonly<{
+  tenantId: string;
+  tenantName: string;
+  canSeeStores: boolean;
+  /** Owner and tenant admin (classic `canConfigurePolicy`) change the default here (O3). */
+  canPublish: boolean;
+}>) {
   const s = useSettingsCopy();
   const c = useOrgCopy();
   const read = useTenantPolicy({ tenantId });
@@ -213,9 +273,14 @@ export function CashPolicy({
                 </Link>
               ) : null}
             </p>
-            <ClassicChange s={s} to="/settings" />
           </>
         ) : null}
+        <Publish
+          tenantId={tenantId}
+          tenantName={tenantName}
+          policy={policy}
+          canPublish={canPublish}
+        />
       </SettingsPanel>
       {policy ? <History tenantId={tenantId} /> : null}
     </div>

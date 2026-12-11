@@ -1,5 +1,6 @@
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
+import { canConfigurePolicy } from "@/lib/cashPolicyAccess";
 import { useEffect, useRef } from "react";
 import { Link, NavLink, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
@@ -118,7 +119,14 @@ function ViewBody({
   const storeId = context?.active_store?.id ?? null;
   switch (view) {
     case "cash-policy":
-      return <CashPolicy tenantId={tenantId} canSeeStores={adapter.allowedPaths.has("/stores")} />;
+      return (
+        <CashPolicy
+          tenantId={tenantId}
+          tenantName={tenantName}
+          canSeeStores={adapter.allowedPaths.has("/stores")}
+          canPublish={canConfigurePolicy(role)}
+        />
+      );
     case "tax":
       return <Tax tenantId={tenantId} owner={role === "owner"} />;
     case "features":
