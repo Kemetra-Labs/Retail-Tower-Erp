@@ -352,7 +352,8 @@ export function CreateStoreSheet(
         submit: () => create.mutateAsync({ name, code, timezone: values.zone }),
       });
       if ("render" in outcome) {
-        // A conflict on the code of an earlier unanswered create may be that very store.
+        // A conflict on the code of an earlier unanswered create may be that very store. As with
+        // `checkCreate`, a store someone else made with this code since that read counts too.
         const own = outcome.render.kind === "conflict" && unanswered.current?.code === code;
         if (own) return lookFor(code);
         errors.show(outcome.render);

@@ -60,9 +60,15 @@ function useRoleOptions(c: NetworkCopy, actor: Actor, role: string, current?: st
 }
 
 /** Why the store access is narrowed: an owner has every store; a limited person grants their own. */
-function accessHintOf(c: NetworkCopy, actor: Actor, role: string): string | undefined {
+function accessHintOf(
+  c: NetworkCopy,
+  actor: Actor,
+  role: string,
+  currentAll: boolean,
+): string | undefined {
   if (role === "owner") return c.ownerAllStores;
-  return actor.limited ? c.limitedStores : undefined;
+  if (!actor.limited) return undefined;
+  return currentAll ? c.limitedFromAll : c.limitedStores;
 }
 
 /** How many of the chosen stores the person's own list does not hold (0 until it is read). */
@@ -78,6 +84,7 @@ function GrantFields({
   actor,
   grant,
   current,
+  currentAll,
   submitted,
   disabled,
   onChange,
@@ -87,6 +94,8 @@ function GrantFields({
   grant: Grant;
   /** The member's current role code, when editing (an unknown one is shown, never typed over). */
   current?: string;
+  /** The member has all stores today (editing): a store-limited person can only narrow it. */
+  currentAll?: boolean;
   submitted: boolean;
   disabled: boolean;
   onChange: (next: Grant) => void;
@@ -98,7 +107,7 @@ function GrantFields({
   const allowed = accessChoices(actor, grant.role);
   const access = allowed.includes(grant.access) ? grant.access : allowed[0];
   const outside = outsideCount(stores, grant.stores);
-  const accessHint = accessHintOf(c, actor, grant.role);
+  const accessHint = accessHintOf(c, actor, grant.role, currentAll === true);
   const keptUnknown = current !== undefined && grant.role === current && !isKnownRole(current);
   return (
     <>
@@ -217,6 +226,7 @@ export function InviteSheet({
   const [emailServer, setEmailServer] = useState(false);
   const [notice, setNotice] = useState<WriteNotice>();
   const held = useRef<HeldKey | null>(null);
+  const [unclear, setUnclear] = useState(false);
   const dirty = values.email !== "" || values.grant.role !== "" || values.grant.stores.length > 0;
   form.sync(values, dirty);
   const emailError = emailServer
@@ -228,6 +238,7 @@ export function InviteSheet({
   async function invite(body: ReturnType<typeof inviteBody>, key: string): Promise<boolean> {
     const result = await send(body, key);
     held.current = null;
+    setUnclear(false);
     if (result.kind === "invited") {
       form.settle();
       onInvited(body.email);
@@ -261,6 +272,7 @@ export function InviteSheet({
       () => invite(body, key),
       () => {
         held.current = { body: text, key };
+        setUnclear(true);
         setNotice(INVITE_UNCLEAR);
       },
     );
@@ -286,6 +298,7 @@ export function InviteSheet({
       submitDisabled={waiting}
     >
       {notice ? <WriteNoticeLine notice={notice} /> : null}
+      {unclear ? <p className="d-muted">{c.inviteUnclear}</p> : null}
       <p className="d-muted">
         {t.rich("operators.invite.scopeLine", { tenant: <bdi>{tenantName}</bdi> })}
       </p>
@@ -409,6 +422,7 @@ export function EditMemberSheet({
           actor={actor}
           grant={grant}
           current={row.roleCode}
+          currentAll={row.storeAccessKind === "all"}
           submitted={submitted}
           disabled={busy || locked}
           onChange={setGrant}

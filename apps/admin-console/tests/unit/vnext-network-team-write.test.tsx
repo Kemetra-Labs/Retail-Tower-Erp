@@ -1,6 +1,7 @@
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
+import { networkCopyFor } from "@/next/network/copy";
 import {
   type Actor,
   accessChoices,
@@ -282,6 +283,15 @@ describe("logic (client mirror of the membership hierarchy)", () => {
   });
 });
 
+describe("Arabic counts", () => {
+  test("stores outside the grant agree with the number (11 متجرًا, 100 متجر)", () => {
+    const ar = networkCopyFor("ar");
+    expect(ar.outsideStores(3)).toContain("3 متاجر");
+    expect(ar.outsideStores(11)).toContain("11 متجرًا");
+    expect(ar.outsideStores(100)).toContain("100 متجر ");
+  });
+});
+
 describe("invite (?panel=member-invite)", () => {
   test("the Invite button opens the sheet; 201 sends the classic body with a key, toasts, re-reads", async () => {
     createInvitation.mockResolvedValue(result(201));
@@ -416,6 +426,7 @@ describe("invite (?panel=member-invite)", () => {
     fillInvite();
     send();
     await inDialog().findByRole("alert");
+    expect(inDialog().getByText(/may already have been sent/)).toBeTruthy();
     send();
     await waitFor(() => expect(createInvitation).toHaveBeenCalledTimes(2));
     expect(createInvitation.mock.calls[1][1]).toBe(createInvitation.mock.calls[0][1]);
@@ -553,6 +564,18 @@ describe("edit (?panel=member-edit&sel=)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test("a store-limited admin editing an all-stores member is told it can only be narrowed", async () => {
+    role = "tenant_admin";
+    limited = true;
+    me = "u-m2";
+    await linkedSheet("/next/network/team?sel=m3&panel=member-edit");
+    expect(
+      inDialog().getByText(
+        "This person has access to all stores. You can only narrow it to stores you have access to.",
+      ),
+    ).toBeTruthy();
+  });
+
   test("an organization admin cannot edit or revoke an owner", async () => {
     role = "tenant_admin";
     me = "u-m2";
@@ -585,6 +608,8 @@ describe("revoke (inspector confirm)", () => {
     await waitFor(() => expect(revokeMembership).toHaveBeenCalledWith("m2"));
     expect((await screen.findAllByText(/Membership revoked\./)).length).toBeGreaterThan(0);
     await waitFor(() => expect(where()).not.toContain("sel="));
+    // The inspector it was pressed in is gone: focus lands on the Team heading, not <body>.
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-net-team-h"));
   });
 
   test("self revoke is allowed and says the person loses their own access", async () => {

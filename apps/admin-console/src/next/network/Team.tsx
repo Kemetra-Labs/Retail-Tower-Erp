@@ -2,6 +2,7 @@ import { roleKey, useT } from "@/i18n";
 import { groupMembers, memberCounts, memberOpenName } from "@/lib/memberGroups";
 import { type MemberRow, useMemberInvalidate, useMembers } from "@/lib/useMembers";
 import { type Store, useStoreList } from "@/lib/useStoreList";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useShell } from "../frame/context";
 import { usePanelDraft } from "../panel/draft";
@@ -343,7 +344,16 @@ function TeamRows({
   note: (text: string) => void;
   close: () => void;
 }>) {
+  const [revoked, setRevoked] = useState(false);
   const selected = sel ? rows.find((r) => r.membershipId === sel) : undefined;
+  // A revoke closes the inspector it was pressed in: focus goes to the Team heading, not <body>.
+  useEffect(() => {
+    if (!revoked || selected) return;
+    setRevoked(false);
+    const heading = document.getElementById("d-net-team-h");
+    heading?.setAttribute("tabindex", "-1");
+    heading?.focus({ preventScroll: true });
+  }, [revoked, selected]);
   const open = () => panel.open(MEMBER_INVITE);
   const sheet = tenantId ? (
     <TeamSheet
@@ -372,6 +382,7 @@ function TeamRows({
         actor,
         onEdit: () => panel.open(MEMBER_EDIT),
         onRevoked: (text) => {
+          setRevoked(true);
           note(text);
           close();
         },

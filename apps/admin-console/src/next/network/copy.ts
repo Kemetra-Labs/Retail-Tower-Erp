@@ -128,6 +128,8 @@ export interface NetworkCopy extends PanelCopy {
   grantUnchanged: string;
   noSelfEdit: string;
   ownerOnly: string;
+  inviteUnclear: string;
+  limitedFromAll: string;
 }
 
 const en: NetworkCopy = {
@@ -253,6 +255,10 @@ const en: NetworkCopy = {
   grantUnchanged: "Change the role or stores to save.",
   noSelfEdit: "You cannot change your own role or store access.",
   ownerOnly: "Only an owner can change an owner's membership.",
+  inviteUnclear:
+    "No answer came back, so the invitation may already have been sent. Sending again is safe: it is the same invitation and is never sent twice.",
+  limitedFromAll:
+    "This person has access to all stores. You can only narrow it to stores you have access to.",
 };
 
 /** «متجر واحد» · «متجران» · «3 متاجر» · «11 متجرًا» · «100 متجر», with an adjective that agrees. */
@@ -394,15 +400,21 @@ const ar: NetworkCopy = {
   limitedStores: "يمكنك منح المتاجر التي لديك وصول إليها فقط.",
   noStoresToGrant: "ليست لديك متاجر لمنحها.",
   outsideStores: (n) =>
-    n === 1
-      ? "لهذا المستخدم أيضًا متجر واحد لا يمكنك منحه. يبقى في الطلب، والقرار للخادم."
-      : n === 2
-        ? "لهذا المستخدم أيضًا متجران لا يمكنك منحهما. يبقيان في الطلب، والقرار للخادم."
-        : `لهذا المستخدم أيضًا ${n} متاجر لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+    [
+      "لهذا المستخدم أيضًا متجر واحد لا يمكنك منحه. يبقى في الطلب، والقرار للخادم.",
+      "لهذا المستخدم أيضًا متجران لا يمكنك منحهما. يبقيان في الطلب، والقرار للخادم.",
+      `لهذا المستخدم أيضًا ${n} متاجر لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+      `لهذا المستخدم أيضًا ${n} متجرًا لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+      `لهذا المستخدم أيضًا ${n} متجر لا يمكنك منحها. تبقى في الطلب، والقرار للخادم.`,
+    ][arForm(n)],
   unknownRoleKept: "دور غير معروف: يبقى كما هو ما لم تختر دورًا آخر.",
   grantUnchanged: "غيّر الدور أو المتاجر للحفظ.",
   noSelfEdit: "لا يمكنك تغيير دورك أو وصولك إلى المتاجر.",
   ownerOnly: "المالك وحده يمكنه تغيير عضوية مالك.",
+  inviteUnclear:
+    "لم يصل رد، لذا ربما أُرسلت الدعوة بالفعل. الإرسال مرة أخرى آمن: إنها الدعوة نفسها ولن تُرسل مرتين.",
+  limitedFromAll:
+    "لهذا المستخدم وصول إلى كل المتاجر. يمكنك فقط تضييقه إلى المتاجر التي لديك وصول إليها.",
 };
 
 const COPY: Record<Locale, NetworkCopy> = { ar, en };
