@@ -10,7 +10,6 @@
     "books-cutover": ["people", "shell", "stores"],
     "branding": ["auth", "shell"],
     "brands": ["auth", "catalog-core", "shell"],
-    "cash-policy": ["shift-closes"],
     "catalog": [
       "catalog-core",
       "catalog-import",
@@ -71,7 +70,7 @@
       "shell",
       "shift-closes"
     ],
-    "sales-core": ["metrics", "shift-closes"],
+    "sales-core": ["metrics"],
     "sales-daily": ["metrics", "sales", "sales-core", "shell", "shift-closes"],
     "search": ["catalog-core", "operators", "sales", "sales-core", "shell", "shift-closes"],
     "settings": [
