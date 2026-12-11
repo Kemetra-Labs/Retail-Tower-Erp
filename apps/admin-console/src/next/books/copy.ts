@@ -220,7 +220,7 @@ const ar: BooksCopy = {
   reconUnconfirmed:
     "النتيجة غير مؤكدة: ربما نفّذ الخادم الطلب. راجع سجل المطابقات قبل أن تبدأ من جديد.",
   repairUnconfirmed:
-    "النتيجة غير مؤكدة: ربما سجّل الخادم الإصلاح. أُعيدت قراءة القائمة؛ راجع صف المنتج قبل أن تحاول مرة أخرى.",
+    "النتيجة غير مؤكدة: ربما سجّل الخادم الإصلاح. تُعاد قراءة القائمة؛ بعد تحديثها راجع صف المنتج قبل أن تحاول مرة أخرى.",
   runReadsOnly: "تقرأ المطابقة أصناف ERPNext عبر الموصل ولا تغيّر شيئًا.",
 };
 
@@ -331,7 +331,7 @@ const en: BooksCopy = {
   reconUnconfirmed:
     "Not confirmed: the server may have acted. Check the run history before starting again.",
   repairUnconfirmed:
-    "Not confirmed: the server may have recorded the repair. The list has been read again; check the product's row before you try again.",
+    "Not confirmed: the server may have recorded the repair. The list is being read again; once it has updated, check the product's row before you try again.",
   runReadsOnly: "The run reads ERPNext Items through the connector and changes nothing.",
 };
 
