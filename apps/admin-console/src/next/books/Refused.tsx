@@ -175,7 +175,8 @@ function RefusedFacts({
           ) : null}
         </dl>
       </section>
-      <RefusedActions c={c} scope={scope} item={item} stores={stores} />
+      {/* One record's writes: a different record (the record page's next URL) starts clean. */}
+      <RefusedActions key={item.quarantineRef} c={c} scope={scope} item={item} stores={stores} />
     </>
   );
 }
