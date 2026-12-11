@@ -46,8 +46,8 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     title: "reports.item.postingHealth.title",
     question: "reports.item.postingHealth.q",
     gate: "/erp-connection",
-    to: "/posting-health",
-    where: "classic",
+    to: "/next/insights/posting",
+    where: "insights",
   },
   {
     id: "repair",
@@ -86,7 +86,7 @@ export function cardsFor(allowed: ReadonlySet<string>): InsightsCard[] {
 }
 
 /** The Insights views; the home is always there for a member offered the workspace. */
-export const INSIGHTS_VIEWS = ["home", "daily", "stores"] as const;
+export const INSIGHTS_VIEWS = ["home", "daily", "stores", "posting"] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
 /** The view in the URL; none or an unknown one is the home. */
@@ -100,4 +100,5 @@ export function insightsViewOf(urlView: string | undefined): InsightsView {
 export const VIEW_GATE: Readonly<Record<Exclude<InsightsView, "home">, string>> = {
   daily: "/sales-daily",
   stores: "/sales-by-store",
+  posting: "/erp-connection",
 };

@@ -10,6 +10,7 @@ import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { InsightsDaily } from "../insights/Daily";
 import { InsightsHome } from "../insights/Home";
+import { InsightsPosting } from "../insights/Posting";
 import { InsightsStores } from "../insights/Stores";
 import { INSIGHTS_VIEWS, type InsightsView, VIEW_GATE, insightsViewOf } from "../insights/catalog";
 import { type InsightsCopy, useInsightsCopy } from "../insights/copy";
@@ -51,7 +52,7 @@ function Tabs({
 }
 
 function viewLabels(c: InsightsCopy): Readonly<Record<InsightsView, string>> {
-  return { home: c.tHome, daily: c.tDaily, stores: c.tStores };
+  return { home: c.tHome, daily: c.tDaily, stores: c.tStores, posting: c.tPosting };
 }
 
 function NoView({ c }: Readonly<{ c: InsightsCopy }>): React.JSX.Element {
@@ -133,6 +134,16 @@ export default function InsightsPage(): React.JSX.Element {
             locale={locale}
             ask={adapter.salesAsk}
             storeLinks={allowed.has("/stores")}
+          />
+        ) : null}
+        {view === "posting" && open ? (
+          <InsightsPosting
+            c={c}
+            scope={scope}
+            today={today}
+            locale={locale}
+            repair={allowed.has("/sales-needing-repair")}
+            storeName={adapter.scope.storeName}
           />
         ) : null}
         {open ? null : <NoView c={c} />}

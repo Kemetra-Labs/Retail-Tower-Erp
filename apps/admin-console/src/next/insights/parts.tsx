@@ -1,6 +1,7 @@
-import { useT } from "@/i18n";
+import { type MessageKey, useT } from "@/i18n";
 import type { SalesByStoreErrorRender } from "@/lib/sales-by-store-queries";
 import type { SalesSummaryErrorRender } from "@/lib/sales-summary-queries";
+import { RANGE_PROBLEM_KEY } from "@/sales-core/dailyLogic";
 import { Ic } from "../icons";
 import type { InsightsCopy } from "./copy";
 
@@ -62,4 +63,12 @@ export function Failure({
       ) : null}
     </section>
   );
+}
+
+/** A summary read's 400 belongs at the To field (By day, Posting); every other failure is the body's. */
+export function summaryFieldError(
+  error: SalesSummaryErrorRender | undefined,
+): MessageKey | undefined {
+  if (error?.kind === "range") return RANGE_PROBLEM_KEY[error.problem];
+  return error?.kind === "field" ? "salesDaily.range.rejected" : undefined;
 }

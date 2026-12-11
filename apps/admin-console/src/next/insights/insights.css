@@ -295,6 +295,17 @@
   font-weight: 700;
 }
 
+/* Posting (RT-1783): the repair-queue link reads as a link and is a full touch target. */
+[data-ui="vnext"] .d-ins-repair a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--d-size-touch);
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Chart: a summary under its table. */
 [data-ui="vnext"] .d-ins-chart {
   display: grid;

@@ -128,7 +128,12 @@ async function mockInsights(page: Page, role = "owner", status = 200) {
   return calls;
 }
 
-const PATHS = ["/next/insights", "/next/insights/daily", "/next/insights/stores"];
+const PATHS = [
+  "/next/insights",
+  "/next/insights/daily",
+  "/next/insights/stores",
+  "/next/insights/posting",
+];
 const WIDTHS = [
   [1440, 900],
   [1280, 800],
@@ -223,6 +228,24 @@ test.describe("VNext Insights: owner", () => {
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
   });
 
+  test("Posting: from the home card, one verdict per day in words, a period, GET only", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = insightsCopyFor(appLocale);
+    const calls = await mockInsights(page);
+    await page.goto("/next/insights");
+    await page.locator('[data-card="posting"] a').click();
+    await expect(page).toHaveURL(/\/next\/insights\/posting$/);
+    const table = page.locator("table.d-ins-table");
+    await expect(table.locator("tbody tr")).toHaveCount(8);
+    await expect(table.locator("tbody td:last-child > span")).toHaveCount(8);
+    await page.getByRole("button", { name: c.last10 }).click();
+    await expect(page).toHaveURL(new RegExp(`from=${iso(-9)}&to=${iso(0)}$`));
+    await expect(table.locator("tbody tr")).toHaveCount(10);
+    expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+  });
+
   test("a 500 shows the request id and Try again", async ({ page, appLocale }) => {
     const c = insightsCopyFor(appLocale);
     await mockInsights(page, "owner", 500);
@@ -233,7 +256,7 @@ test.describe("VNext Insights: owner", () => {
   });
 
   test("no sideways scroll at five widths; 44px targets at 390", async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     await mockInsights(page);
     for (const [w, h] of WIDTHS) {
       await page.setViewportSize({ width: w, height: h });
@@ -247,7 +270,7 @@ test.describe("VNext Insights: owner", () => {
   });
 
   test("axe finds nothing, light and dark", async ({ page, appLocale }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     await mockInsights(page);
     for (const theme of ["light", "dark"] as const) {
       await page.addInitScript((t) => {
@@ -269,7 +292,7 @@ test.describe("VNext Insights: owner", () => {
 
 test("review screenshots: five widths, light and dark (AC2)", async ({ page, appLocale }) => {
   test.skip(!SHOTS, "INSIGHTS_SHOTS_DIR not set");
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   // The by-store fixture is served for 21–23 Oct: the page's "today" matches it.
   await page.clock.setFixedTime(new Date("2026-10-23T09:00:00Z"));
   await mockInsights(page);
@@ -280,7 +303,7 @@ test("review screenshots: five widths, light and dark (AC2)", async ({ page, app
     }, theme);
     for (const [w, h] of WIDTHS) {
       await page.setViewportSize({ width: w, height: h });
-      for (const view of ["home", "daily", "stores"]) {
+      for (const view of ["home", "daily", "stores", "posting"]) {
         await page.goto(view === "home" ? "/next/insights" : `/next/insights/${view}`);
         await page.waitForLoadState("networkidle");
         await page.screenshot({

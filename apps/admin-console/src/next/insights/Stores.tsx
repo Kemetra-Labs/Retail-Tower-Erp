@@ -15,7 +15,7 @@ import {
   selectedRow,
 } from "@/sales-core/storeLogic";
 import { useSalesByStore } from "@/sales-core/useSalesByStore";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AskSlot } from "../sales/AskSlot";
 import { Amt } from "../sales/parts";
@@ -166,12 +166,18 @@ function Notes({ report, model }: Readonly<{ report: SalesByStore; model: Report
 function Report({
   c,
   report,
+  model,
   locale,
   storeLinks,
-}: Readonly<{ c: InsightsCopy; report: SalesByStore; locale: Locale; storeLinks: boolean }>) {
+}: Readonly<{
+  c: InsightsCopy;
+  report: SalesByStore;
+  model: ReportModel;
+  locale: Locale;
+  storeLinks: boolean;
+}>) {
   const t = useT();
   const [chosen, choose] = useState<string | null>(null);
-  const model = reportModel(report);
   const picked = selectedRow(model.rows, chosen);
   if (!picked || report.storeCount === 0) {
     return (
@@ -238,20 +244,22 @@ export function InsightsStores({
   const invalid = rangeProblem(params) !== null;
   const read = useSalesByStore(tenantId, invalid ? null : buildQuery(params));
   const write = (next: ReportParams) => setSearch(paramsToSearch(next));
-  const served = read.report ? reportModel(read.report).currencies : [];
+  // One model per served report: the currency list and the report share it.
+  const model = useMemo(() => (read.report ? reportModel(read.report) : null), [read.report]);
   const body = () => {
     if (invalid || !tenantId) return null;
     if (read.isLoading || (!read.report && !read.error)) {
       return <LoadingPanel label={c.loadingLabel} height={260} />;
     }
     if (read.error) return <Failure c={c} error={read.error} retry={read.retry} />;
-    if (!read.report) return null;
+    if (!read.report || !model) return null;
     // A new tenant starts a new report: the picked store does not carry over.
     return (
       <Report
         key={tenantId ?? ""}
         c={c}
         report={read.report}
+        model={model}
         locale={locale}
         storeLinks={storeLinks}
       />
@@ -269,7 +277,7 @@ export function InsightsStores({
       <section className="d-panel d-ins-extra" aria-label={t("salesByStore.controls.label")}>
         <Controls
           params={params}
-          currencies={currencyOptions(params.currency, served)}
+          currencies={currencyOptions(params.currency, model?.currencies ?? [])}
           onChange={write}
         />
       </section>
