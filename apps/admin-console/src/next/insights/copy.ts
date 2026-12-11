@@ -56,6 +56,13 @@ export interface InsightsCopy {
   requestId: string;
   retry: string;
   rateLimitedBody: string;
+  tStores: string;
+  storesScopeNote: string;
+  showStore: string;
+  rankCol: string;
+  shareCol: string;
+  askLabel: string;
+  countCol: string;
 }
 
 const AR: InsightsCopy = {
@@ -107,6 +114,13 @@ const AR: InsightsCopy = {
   requestId: "رقم الطلب",
   retry: "حاول مرة أخرى",
   rateLimitedBody: "طلبات كثيرة جدًا. أعد المحاولة عند انتهاء الانتظار.",
+  tStores: "المبيعات حسب المتجر",
+  storesScopeNote: "يرتّب هذا التقرير كل متاجر نطاقك، ولا يتغيّر بالمتجر المختار.",
+  showStore: "عرض تفاصيل المتجر",
+  rankCol: "الترتيب",
+  shareCol: "النصيب",
+  askLabel: "اسأل عن المبيعات",
+  countCol: "عدد المبيعات",
 };
 
 const EN: InsightsCopy = {
@@ -159,6 +173,14 @@ const EN: InsightsCopy = {
   requestId: "Request id",
   retry: "Try again",
   rateLimitedBody: "Too many requests. Try again when the wait ends.",
+  tStores: "Sales by store",
+  storesScopeNote:
+    "This report ranks every store in your scope; the selected store does not change it.",
+  showStore: "Show store details",
+  rankCol: "Rank",
+  shareCol: "Share",
+  askLabel: "Ask about sales",
+  countCol: "Sales count",
 };
 
 export function insightsCopyFor(locale: Locale): InsightsCopy {

@@ -28,7 +28,11 @@ export function pathsFor(role: string, storeAccess: "all" | "specific" = "all"):
   return new Set(navigatorNav(role, { storeAccess }).flatMap((g) => g.entries.map((e) => e.to)));
 }
 
-function adapterOf(scope: ScopeInfo, allowedPaths: ReadonlySet<string>): VNextAdapter {
+function adapterOf(
+  scope: ScopeInfo,
+  allowedPaths: ReadonlySet<string>,
+  salesAsk: React.ReactNode,
+): VNextAdapter {
   return {
     userId: "u1",
     userName: "Salma",
@@ -44,7 +48,7 @@ function adapterOf(scope: ScopeInfo, allowedPaths: ReadonlySet<string>): VNextAd
     supportBar: null,
     banners: null,
     renderSurface: (s) => s,
-    salesAsk: null,
+    salesAsk,
   };
 }
 
@@ -58,13 +62,14 @@ export function mountInsights(
   allowed: ReadonlySet<string>,
   scope = TENANT,
   client = createQueryClient(),
+  ask: React.ReactNode = null,
 ) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <ShellProvider
           value={{
-            adapter: adapterOf(scope, allowed),
+            adapter: adapterOf(scope, allowed, ask),
             workspaces: [],
             pickScope: async () => true,
           }}

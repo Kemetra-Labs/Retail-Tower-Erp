@@ -91,7 +91,11 @@ export function ByStore({
       title={c.tStores}
       aside={
         <>
-          {c.byStoreSub} · {c.oneCurrency(report.currency)}
+          {c.byStoreSub} · {c.oneCurrency(report.currency)}{" "}
+          <Link className="d-btn d-btn--sm d-btn--text" to="/next/insights/stores">
+            {c.fullReport}
+            <Ic name="arrow" size="sm" flip />
+          </Link>
         </>
       }
     >

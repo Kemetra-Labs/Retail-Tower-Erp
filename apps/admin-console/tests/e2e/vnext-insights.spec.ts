@@ -1,4 +1,5 @@
 import { insightsCopyFor } from "../../src/next/insights/copy";
+import { report as storesReport } from "../unit/sales-by-store-fixtures";
 import { expectNoAxeViolations } from "./axe";
 import { STORE, mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
@@ -118,9 +119,16 @@ async function mockInsights(page: Page, role = "owner", status = 200) {
       json(summary(u.searchParams.get("from") ?? iso(-7), u.searchParams.get("to") ?? iso(0))),
     );
   });
+  await page.route(/\/api\/v1\/sales-by-store(\?|$)/, (r) => {
+    const u = new URL(r.request().url());
+    const compare = u.searchParams.get("compare") === "none" ? "none" : "previous_period";
+    const currency = u.searchParams.get("currency") ?? "EGP";
+    return r.fulfill(json(storesReport({ compare, currency })));
+  });
   return calls;
 }
 
+const PATHS = ["/next/insights", "/next/insights/daily", "/next/insights/stores"];
 const WIDTHS = [
   [1440, 900],
   [1280, 800],
@@ -178,6 +186,43 @@ test.describe("VNext Insights: owner", () => {
     ).toHaveCount(0);
   });
 
+  test("By store: a preset, currency and compare write the URL; reload and Back restore them, one read each", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = insightsCopyFor(appLocale);
+    const calls = await mockInsights(page);
+    const reads = () => calls.filter((x) => x.url.includes("/sales-by-store")).length;
+    await page.goto("/next/insights");
+    await page.locator('[data-card="stores"] a').click();
+    await expect(page).toHaveURL(/\/next\/insights\/stores$/);
+    const rank = page.locator("table.d-ins-rank");
+    await expect(rank.locator("tbody tr")).toHaveCount(3);
+    expect(reads()).toBe(1);
+    await page.getByRole("button", { name: c.last7 }).click();
+    await expect(page).toHaveURL(new RegExp(`from=${iso(-6)}&to=${iso(0)}$`));
+    await page.locator(".d-ins-currency select").selectOption("USD");
+    await expect(page).toHaveURL(/currency=USD/);
+    await page.locator(".d-ins-extra .d-switch input").click();
+    await expect(page).toHaveURL(/currency=USD&compare=none$/);
+    await expect(rank.locator("thead th")).toHaveCount(5);
+    expect(reads()).toBe(4);
+    await page.reload();
+    await expect(rank.locator("thead th")).toHaveCount(5);
+    await expect(page.locator(".d-ins-currency select")).toHaveValue("USD");
+    expect(reads()).toBe(5);
+    await page.goBack();
+    await expect(page).toHaveURL(/currency=USD$/);
+    await expect(rank.locator("thead th")).toHaveCount(6);
+    await expect(page.locator(".d-ins-extra .d-switch input")).toBeChecked();
+    // Back after a reload is one new read for the restored state.
+    await expect.poll(reads).toBe(6);
+    // A row picks the store the panel shows.
+    await rank.locator("tbody tr").nth(1).locator(".d-ins-pick").click();
+    await expect(page.locator(".d-ins-store h3")).toContainText("Nasr City Branch");
+    expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+  });
+
   test("a 500 shows the request id and Try again", async ({ page, appLocale }) => {
     const c = insightsCopyFor(appLocale);
     await mockInsights(page, "owner", 500);
@@ -188,10 +233,11 @@ test.describe("VNext Insights: owner", () => {
   });
 
   test("no sideways scroll at five widths; 44px targets at 390", async ({ page }) => {
+    test.setTimeout(90_000);
     await mockInsights(page);
     for (const [w, h] of WIDTHS) {
       await page.setViewportSize({ width: w, height: h });
-      for (const path of ["/next/insights", "/next/insights/daily"]) {
+      for (const path of PATHS) {
         await page.goto(path);
         await page.waitForLoadState("networkidle");
         expect(await sideways(page), `${path} at ${w}px`).toBeLessThanOrEqual(0);
@@ -201,6 +247,7 @@ test.describe("VNext Insights: owner", () => {
   });
 
   test("axe finds nothing, light and dark", async ({ page, appLocale }) => {
+    test.setTimeout(90_000);
     await mockInsights(page);
     for (const theme of ["light", "dark"] as const) {
       await page.addInitScript((t) => {
@@ -209,7 +256,7 @@ test.describe("VNext Insights: owner", () => {
       }, theme);
       for (const [w, h] of [WIDTHS[0], WIDTHS[4]]) {
         await page.setViewportSize({ width: w, height: h });
-        for (const path of ["/next/insights", "/next/insights/daily"]) {
+        for (const path of PATHS) {
           await page.goto(path);
           await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
           await page.waitForLoadState("networkidle");
@@ -222,6 +269,7 @@ test.describe("VNext Insights: owner", () => {
 
 test("review screenshots: five widths, light and dark (AC2)", async ({ page, appLocale }) => {
   test.skip(!SHOTS, "INSIGHTS_SHOTS_DIR not set");
+  test.setTimeout(180_000);
   await mockInsights(page);
   for (const theme of ["light", "dark"] as const) {
     await page.addInitScript((t) => {
@@ -230,8 +278,8 @@ test("review screenshots: five widths, light and dark (AC2)", async ({ page, app
     }, theme);
     for (const [w, h] of WIDTHS) {
       await page.setViewportSize({ width: w, height: h });
-      for (const view of ["home", "daily"]) {
-        await page.goto(view === "home" ? "/next/insights" : "/next/insights/daily");
+      for (const view of ["home", "daily", "stores"]) {
+        await page.goto(view === "home" ? "/next/insights" : `/next/insights/${view}`);
         await page.waitForLoadState("networkidle");
         await page.screenshot({
           path: `${SHOTS}/${view}-${w}-${theme}-${appLocale}.png`,

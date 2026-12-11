@@ -189,6 +189,83 @@
   min-block-size: var(--d-size-touch);
 }
 
+/* By store (RT-1782) */
+[data-ui="vnext"] .d-ins-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--d-4);
+  flex-basis: 100%;
+}
+[data-ui="vnext"] .d-ins-extra .d-switch {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-ins-currency {
+  min-inline-size: 9rem;
+}
+[data-ui="vnext"] .d-ins-hint,
+[data-ui="vnext"] .d-ins-note {
+  margin: 0;
+  padding: 0 var(--d-5) var(--d-3);
+}
+/* Screen-reader text in a scrolled cell stays inside its cell (never the sticky th). */
+[data-ui="vnext"] .d-ins-table td,
+[data-ui="vnext"] .d-ins-pick {
+  position: relative;
+}
+[data-ui="vnext"] .d-ins-pick {
+  min-block-size: var(--d-size-touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+[data-ui="vnext"] .d-ins-pick[aria-pressed="true"] {
+  text-decoration-thickness: 2px;
+}
+[data-ui="vnext"] .d-ins-rank tr[data-on] > *,
+[data-ui="vnext"] .d-ins-matrix tr[data-on] > * {
+  background: var(--d-nile-wash);
+}
+[data-ui="vnext"] .d-ins-share {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-ins-track {
+  display: block;
+  inline-size: 80px;
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--d-track);
+  overflow: hidden;
+}
+[data-ui="vnext"] .d-ins-track i {
+  display: block;
+  block-size: 100%;
+  border-radius: 4px;
+  background: var(--d-chart);
+}
+[data-ui="vnext"] .d-ins-delta--down {
+  color: var(--d-crit-ink, var(--d-ink));
+}
+[data-ui="vnext"] .d-ins-cell[data-state="so_far"] {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--d-line) 4px 5px);
+}
+[data-ui="vnext"] .d-ins-cell[data-zero] {
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-ins-total {
+  font-size: var(--d-t-lg);
+  font-weight: 700;
+}
+
 /* Chart: a summary under its table. */
 [data-ui="vnext"] .d-ins-chart {
   display: grid;
@@ -260,6 +337,8 @@
 }
 [data-ui="vnext"] .d-ins-table tfoot th {
   font-weight: 600;
+  background: var(--d-sunk);
+  border-block-start: 4px double var(--d-ink);
 }
 /* Phones open on the table (D7): the chart is a summary of it and is left out under 600px. */
 @media (max-width: 599px) {

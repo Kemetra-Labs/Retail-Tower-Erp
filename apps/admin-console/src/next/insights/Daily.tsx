@@ -29,6 +29,7 @@ import { DailyChart } from "./DailyChart";
 import { RangeFilter } from "./RangeFilter";
 import type { InsightsCopy } from "./copy";
 import { DayLabel, MONEY, MetricCell, StatusCell, statusMetrics } from "./dayCells";
+import { Failure } from "./parts";
 
 /**
  * RT-1781 Insights › Sales by day (RT-1748 plan, I1): the full daily received-sales report on the one
@@ -41,46 +42,6 @@ import { DayLabel, MONEY, MetricCell, StatusCell, statusMetrics } from "./dayCel
 function fieldError(error: SalesSummaryErrorRender | undefined): MessageKey | undefined {
   if (error?.kind === "range") return RANGE_PROBLEM_KEY[error.problem];
   return error?.kind === "field" ? "salesDaily.range.rejected" : undefined;
-}
-
-function Failure({
-  c,
-  error,
-  retry,
-}: Readonly<{ c: InsightsCopy; error: SalesSummaryErrorRender; retry: () => void }>) {
-  const t = useT();
-  if (error.kind === "range" || error.kind === "field") return null;
-  if (error.kind === "not-found") {
-    return (
-      <section className="d-panel">
-        <div className="d-empty">
-          <p>{c.viewNoAccess}</p>
-        </div>
-      </section>
-    );
-  }
-  const limited = error.kind === "rate-limited";
-  const retryable = limited || error.kind === "server";
-  const requestId = limited ? undefined : error.requestId;
-  return (
-    <section className="d-panel d-ins-fail" role="alert">
-      <p>
-        <Ic name="alert" size="sm" /> {limited ? c.rateLimitedBody : c.failed}
-        {/* A final error says why no retry helps; a retryable one has its button. */}
-        {error.kind === "generic" ? ` ${t(error.messageKey)}` : null}
-      </p>
-      {requestId ? (
-        <p className="d-muted">
-          {c.requestId}: <bdi className="d-mono">{requestId}</bdi>
-        </p>
-      ) : null}
-      {retryable ? (
-        <button type="button" className="d-btn d-btn--sm" onClick={retry}>
-          {c.retry}
-        </button>
-      ) : null}
-    </section>
-  );
 }
 
 function Context({
