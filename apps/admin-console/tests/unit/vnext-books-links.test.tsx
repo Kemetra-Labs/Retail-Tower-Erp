@@ -44,7 +44,7 @@ vi.mock("@/lib/product-reconciliation-queries", () =>
   ),
 );
 
-import { getLocale } from "@/i18n";
+import { getLocale, translate } from "@/i18n";
 import { createQueryClient } from "@/lib/query";
 import { Links } from "@/next/books/Links";
 import { Reconcile, RunResults } from "@/next/books/Reconcile";
@@ -58,6 +58,7 @@ import { booksCopyFor } from "@/next/books/copy";
  * function is ever called.
  */
 const c = () => booksCopyFor(getLocale());
+const en = (k: Parameters<typeof translate>[1]) => translate(getLocale(), k);
 const STORE = "0190f000-0000-7000-8000-0000000000a1";
 const STRAY = "0190f000-0000-7000-8000-0000000000a9";
 const scope = { tenantId: "t1", tenantName: "Northstar", role: "owner" };
@@ -234,7 +235,7 @@ test("a failed transit re-read keeps the earlier answer and says so", async () =
 });
 
 describe("Books > Reconcile", () => {
-  test("a backlog line without the suggestion version links to Links; a repairable one to the current console", async () => {
+  test("a backlog line without the suggestion version links to Links; a repairable one opens its repair", async () => {
     recon.listProductReconciliationBacklog.mockResolvedValue(
       ok({
         items: [
@@ -245,35 +246,21 @@ describe("Books > Reconcile", () => {
         nextCursor: null,
       }),
     );
-    wrap(
-      <Reconcile
-        c={c()}
-        scope={scope}
-        params={new URLSearchParams()}
-        set={set}
-        allowed={new Set(["/product-reconciliation"])}
-      />,
-    );
+    wrap(<Reconcile c={c()} scope={scope} params={new URLSearchParams()} set={set} />);
     const needs = await screen.findByRole("link", { name: c().needsVersion });
     expect(needs.getAttribute("href")).toBe("/next/books/links?state=suggested");
-    const classic = screen.getAllByRole("link", { name: c().repairClassic });
-    expect(classic).toHaveLength(2);
-    expect(classic[0]?.getAttribute("href")).toBe("/product-reconciliation");
+    expect(screen.getByRole("button", { name: en("productRecon.repair.open") })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: en("productRecon.repair.confirmOpen") }),
+    ).toBeTruthy();
     expect(screen.getAllByText("ITEM-COLA-330")).toHaveLength(2);
   });
 
-  test("without the classic screen, a repairable line offers nothing; runs open their results page", async () => {
-    wrap(
-      <Reconcile
-        c={c()}
-        scope={scope}
-        params={new URLSearchParams()}
-        set={set}
-        allowed={new Set()}
-      />,
-    );
+  test("runs open their results page; a run can be started", async () => {
+    wrap(<Reconcile c={c()} scope={scope} params={new URLSearchParams()} set={set} />);
     const results = await screen.findAllByRole("link");
     expect(results.map((a) => a.getAttribute("href"))).toEqual([`/next/books/reconcile/${RUN_A}`]);
+    expect(screen.getByRole("button", { name: en("productRecon.trigger.start") })).toBeTruthy();
   });
 
   test("the class filter is sent only for a known class", async () => {
@@ -283,7 +270,6 @@ describe("Books > Reconcile", () => {
         scope={scope}
         params={new URLSearchParams("class=suggestion_unconfirmed")}
         set={set}
-        allowed={new Set()}
       />,
     );
     await waitFor(() =>
@@ -295,22 +281,16 @@ describe("Books > Reconcile", () => {
 });
 
 describe("Books > a run's results", () => {
-  const mountRun = (runId: string, allowed: string[] = []) =>
+  const mountRun = (runId: string) =>
     wrap(
-      <RunResults
-        c={c()}
-        scope={scope}
-        params={new URLSearchParams()}
-        set={set}
-        allowed={new Set(allowed)}
-        runId={runId}
-      />,
+      <RunResults c={c()} scope={scope} params={new URLSearchParams()} set={set} runId={runId} />,
     );
 
-  test("shows the classified lines with a link to repair in the current console", async () => {
-    mountRun(RUN_A, ["/product-reconciliation"]);
-    const link = await screen.findByRole("link", { name: c().repairClassic });
-    expect(link.getAttribute("href")).toBe(`/product-reconciliation/runs/${RUN_A}`);
+  test("shows the classified lines with a button that opens the line's repair", async () => {
+    mountRun(RUN_A);
+    expect(
+      await screen.findByRole("button", { name: en("productRecon.repair.open") }),
+    ).toBeTruthy();
     expect(recon.getProductReconciliationRunResults).toHaveBeenCalledWith(RUN_A, {});
   });
 

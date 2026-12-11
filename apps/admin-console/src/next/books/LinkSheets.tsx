@@ -130,11 +130,12 @@ function LinkSheet<V>({
 }
 
 /** An ERPNext reference as typed, left to right; "required" shows once a send was tried. */
-function RefField({
+export function RefField({
   label,
   hint,
   value,
   missing,
+  error,
   disabled,
   onChange,
 }: Readonly<{
@@ -142,17 +143,14 @@ function RefField({
   hint?: string;
   value: string;
   missing: boolean;
+  /** Another error than "required" (a length bound). */
+  error?: string;
   disabled: boolean;
   onChange: (v: string) => void;
 }>) {
   const t = useT();
   return (
-    <Field
-      label={label}
-      hint={hint}
-      required
-      error={missing ? t("erp.map.form.required") : undefined}
-    >
+    <Field label={label} hint={hint} required error={missing ? t("erp.map.form.required") : error}>
       {(ids) => (
         <TextInput
           id={ids.id}

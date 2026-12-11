@@ -190,14 +190,7 @@ function RecordPage(p: Readonly<BodyProps & { item: string }>): React.JSX.Elemen
   }
   if (p.view === "reconcile") {
     return (
-      <RunResults
-        c={p.c}
-        scope={reconOf(p.scope)}
-        params={p.params}
-        set={p.set}
-        allowed={p.allowed}
-        runId={p.item}
-      />
+      <RunResults c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} runId={p.item} />
     );
   }
   return (
@@ -244,9 +237,7 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
       set={p.set}
     />
   ),
-  reconcile: (p) => (
-    <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} allowed={p.allowed} />
-  ),
+  reconcile: (p) => <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} />,
 };
 
 /** What the page shows under its tabs: a record page, or the view with its filters. */

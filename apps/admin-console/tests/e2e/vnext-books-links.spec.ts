@@ -416,6 +416,117 @@ test.describe("VNext Books: Links writes (W2)", () => {
   });
 });
 
+async function mockReconWrites(page: Page) {
+  await mockLinks(page);
+  const posts: { url: string; key: string | null; body: unknown }[] = [];
+  const keep = (r: Parameters<Parameters<Page["route"]>[1]>[0]) =>
+    posts.push({
+      url: r.request().url(),
+      key: r.request().headers()["idempotency-key"] ?? null,
+      body: r.request().postDataJSON(),
+    });
+  await page.route(/\/api\/v1\/catalog\/erpnext-product-reconciliation\/runs$/, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    keep(r);
+    return r.fulfill(json(run({ status: "running", finishedAt: null, summary: null }), 201));
+  });
+  await page.route(/\/api\/v1\/catalog\/erpnext-product-reconciliation\/repairs$/, (r) => {
+    keep(r);
+    return r.fulfill(
+      json(
+        {
+          targetKind: "backlog_item",
+          targetRef: PRODUCT_A,
+          repairKind: "suggest_confirm",
+          outcome: "mapped",
+          resolvedItemMapId: "0190f000-0000-7000-8000-0000000000c2",
+          recordedAt: "2026-10-19T08:05:00Z",
+        },
+        201,
+      ),
+    );
+  });
+  return posts;
+}
+
+test.describe("VNext Books: Reconcile writes (W3)", () => {
+  test("start a run, then map a backlog product to an item, each with its own key", async ({
+    page,
+  }) => {
+    const posts = await mockReconWrites(page);
+    await page.goto("/next/books/reconcile");
+    await page.locator("#d-books-start-run").click();
+    const ask = page.getByRole("alertdialog");
+    await ask.locator(".d-btn--primary").click();
+    await expect(ask.locator("[data-cancel]")).toBeFocused();
+    await ask.locator("[data-cancel]").click();
+    await expect(page.locator("#d-books-start-run")).toBeFocused();
+
+    await page.locator(`#d-books-rp-${PRODUCT_A}`).click();
+    await expect(page).toHaveURL(/panel=link-product/);
+    const sheet = page.getByRole("dialog");
+    await sheet.locator("input[data-books-ref]").fill(" ITEM-COLA-330 ");
+    await sheet.locator("button[type=submit]").click();
+    await expect(sheet.locator("[data-books-sheet-close]")).toBeFocused();
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.url).toMatch(/reconciliation\/runs$/);
+    expect(posts[1]).toMatchObject({
+      url: expect.stringMatching(/reconciliation\/repairs$/),
+      body: {
+        repairKind: "suggest_confirm",
+        tenantProductId: PRODUCT_A,
+        erpnextItemRef: "ITEM-COLA-330",
+      },
+    });
+    expect(posts[0]?.key).toBeTruthy();
+    expect(posts[1]?.key).toBeTruthy();
+    expect(posts[0]?.key).not.toBe(posts[1]?.key);
+    await sheet.locator("[data-books-sheet-close]").click();
+    await expect(page).not.toHaveURL(/panel=/);
+  });
+
+  test("the Sheet and the dialogs: 44px and no sideways scroll at 390, axe light and dark", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockReconWrites(page);
+    const small = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            "[role=dialog] button, [role=dialog] input, [role=alertdialog] button",
+          ),
+        ]
+          .filter((el) => el.offsetParent !== null)
+          .filter((el) => el.getBoundingClientRect().height < 44)
+          .map((el) => `${el.tagName} ${el.className} ${el.textContent?.trim().slice(0, 30)}`),
+      );
+    const over = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+    for (const theme of ["light", "dark"] as const) {
+      await page.addInitScript((t) => {
+        window.localStorage.setItem("rt.theme.v1:last", t);
+        window.localStorage.setItem("rt.theme.v1:user:u1", t);
+      }, theme);
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const [path, opener, role] of [
+        ["reconcile", "#d-books-start-run", "alertdialog"],
+        ["reconcile", `#d-books-rp-${PRODUCT_A}`, "dialog"],
+        [`reconcile/${RUN_A}`, "#d-books-rp-0190f000-0000-7000-8000-0000000000e2", "alertdialog"],
+      ] as const) {
+        await page.goto(`/next/books/${path}`);
+        await page.locator(opener).click();
+        await expect(page.getByRole(role)).toBeVisible();
+        expect(await small(), opener).toEqual([]);
+        expect(await over(), opener).toBeLessThanOrEqual(0);
+        await expectNoAxeViolations(page, `books ${opener} ${theme} ${appLocale}`);
+      }
+    }
+  });
+});
+
 test("review screenshots: Links, Reconcile and a run at 1440, 1280, 1024, 768 and 390", async ({
   page,
   appLocale,
