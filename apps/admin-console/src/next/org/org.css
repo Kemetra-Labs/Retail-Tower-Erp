@@ -240,9 +240,11 @@
   box-shadow: inset 0 0 0 1px var(--d-line);
   max-inline-size: 100%;
 }
-/* The receipt is printed black on white, so it shows on white in both themes. */
+/* The receipt is printed black on white, so it shows on white in both themes: the classic
+   receipt preview's paper token (white in every theme). */
 [data-ui="vnext"] .d-org-logo--receipt .d-org-canvas {
-  background: #fff;
+  background: var(--color-on-ink);
+  forced-color-adjust: none;
 }
 [data-ui="vnext"] .d-org-canvas {
   max-inline-size: 100%;

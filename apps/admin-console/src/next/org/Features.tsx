@@ -57,8 +57,20 @@ function inventoryIssue(read: ReadState<unknown>): ReadIssue | null {
   if (read.data !== undefined) return null;
   const error: InventoryError = read.error ?? { kind: "generic" };
   if (error.kind === "not-found") return { kind: "unavailable" };
-  const status = { session: 401, "rate-limited": 429, forbidden: 403 }[error.kind as string] ?? 0;
-  return { kind: "error", status, requestId: error.requestId };
+  return { kind: "error", status: statusOf(error.kind), requestId: error.requestId };
+}
+
+function statusOf(kind: InventoryError["kind"]): number {
+  switch (kind) {
+    case "session":
+      return 401;
+    case "forbidden":
+      return 403;
+    case "rate-limited":
+      return 429;
+    default:
+      return 0;
+  }
 }
 
 function StateAndChange({

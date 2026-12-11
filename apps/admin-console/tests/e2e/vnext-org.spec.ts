@@ -339,11 +339,9 @@ test.describe("VNext Organization (owner)", () => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
       await page.waitForLoadState("networkidle");
-      // The shell itself may read batch selling for its navigation; every other settings read
-      // must belong to this view.
+      // Overview reads none of these (asserted above), so every settings read here is this view's.
       const own = settingsReads.filter((r) => reads.includes(r));
-      const shell = "/api/inventory/v1/settings/tracked-selling";
-      const others = settingsReads.filter((r) => !reads.includes(r) && r !== shell);
+      const others = settingsReads.filter((r) => !reads.includes(r));
       expect(others, `${path} reads no other view's settings`).toEqual([]);
       expect([...new Set(own)].sort(), path).toEqual([...reads].sort());
       expect(own.length, `${path} reads once`).toBe(reads.length);
