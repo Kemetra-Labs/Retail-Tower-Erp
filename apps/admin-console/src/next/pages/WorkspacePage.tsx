@@ -15,6 +15,8 @@ const SalesPage = lazy(() => import("./SalesPage"));
 const StockPage = lazy(() => import("./StockPage"));
 // RT-1735: and Products.
 const ProductsPage = lazy(() => import("./ProductsPage"));
+// RT-1785: and Books.
+const BooksPage = lazy(() => import("./BooksPage"));
 // RT-1781: and Insights.
 const InsightsPage = lazy(() => import("./InsightsPage"));
 // RT-1788: and Organization.
@@ -28,6 +30,7 @@ const BUILT: Partial<Record<WorkspaceId, React.ComponentType>> = {
   stock: StockPage,
   insights: InsightsPage,
   org: OrgPage,
+  books: BooksPage,
 };
 
 /**

@@ -76,7 +76,14 @@ describe("Today retargets into Stock", () => {
     expect(targetHref("unknown", [], "")).toBe("/next/products/unmatched");
     expect(targetHref("unknown", ["s1"], "")).toBe("/next/products/unmatched");
   });
+  test("RT-1785: posting and refused sales open the Books queues, with one store carried", () => {
+    expect(targetHref("posting", [], "")).toBe("/next/books/repair");
+    expect(targetHref("posting", ["s1", "s2"], "")).toBe("/next/books/repair");
+    expect(targetHref("posting", ["s1"], "")).toBe("/next/books/repair?store=s1");
+    expect(targetHref("quarantine", [], "")).toBe("/next/books/refused");
+    expect(targetHref("quarantine", ["s1"], "")).toBe("/next/books/refused?store=s1");
+  });
   test("the other rows still open their current screens", () => {
-    expect(targetHref("posting", [], "")).toBe("/sales-needing-repair");
+    expect(targetHref("stale", [], "")).toBe("/stores");
   });
 });

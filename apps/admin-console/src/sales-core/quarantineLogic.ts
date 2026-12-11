@@ -226,3 +226,16 @@ export function classifyWriteOff(result: WriteOffResult): WriteOffOutcome {
 export function keepsKey(outcome: WriteOffOutcome): boolean {
   return outcome.kind === "unconfirmed" || outcome.kind === "rate-limited";
 }
+
+const LAST_REPAIR_KEYS: Readonly<Record<string, MessageKey>> = {
+  captured: "saleQuarantine.lastRepair.captured",
+  "already-captured": "saleQuarantine.lastRepair.alreadyCaptured",
+  refused: "saleQuarantine.lastRepair.refused",
+};
+
+/** The label key of the last repair's outcome; an outcome this build does not know reads "unknown". */
+export function lastRepairKey(outcome: string): MessageKey {
+  return Object.hasOwn(LAST_REPAIR_KEYS, outcome)
+    ? (LAST_REPAIR_KEYS[outcome] as MessageKey)
+    : "saleQuarantine.lastRepair.unknown";
+}

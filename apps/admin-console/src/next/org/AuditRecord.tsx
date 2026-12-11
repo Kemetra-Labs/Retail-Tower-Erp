@@ -2,7 +2,7 @@ import { formatEvidenceTime, useT } from "@/i18n";
 import { auditActionLabelKey } from "@/lib/auditActionLabel";
 import type { AuditRow } from "@/lib/useAuditSearch";
 import { useEffect, useRef, useState } from "react";
-import { Ic } from "../icons";
+import { CloseButton } from "../panel/CloseButton";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { trapTab } from "../ui";
 import type { OrgCopy } from "./copy";
@@ -166,14 +166,7 @@ export function AuditRecord({ c, row, actor, store, onClose }: Readonly<Props>):
       <div className="d-insp__h">
         <h2 id="d-org-panel-h">{c.record}</h2>
         <span className="sp" />
-        <button
-          type="button"
-          className="d-btn d-btn--quiet d-btn--icon d-btn--sm"
-          aria-label={c.close}
-          onClick={onClose}
-        >
-          <Ic name="x" size="sm" />
-        </button>
+        <CloseButton label={c.close} onClose={onClose} />
       </div>
       <div className="d-insp__b">
         {row ? (

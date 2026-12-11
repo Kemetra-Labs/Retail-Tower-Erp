@@ -211,6 +211,20 @@ export async function mockRealisticApi(page: Page, ctx: unknown = context): Prom
     r.fulfill(json({ items: [shift], nextCursor: null })),
   );
   await page.route(`**/api/v1/shift-closes/${SHIFT}`, (r) => r.fulfill(json(shiftDetail)));
+  // RT-1785: the Books reads answer valid empty shapes (an unqueried list URL has no "?").
+  await page.route(/\/api\/v1\/connector\/(instances|health)$/, (r) =>
+    r.fulfill(json({ items: [] })),
+  );
+  await page.route(/\/api\/v1\/catalog\/erpnext-sync-ops\/summary/, (r) =>
+    r.fulfill(json({ domains: [] })),
+  );
+  await page.route(
+    /\/api\/v1\/catalog\/erpnext-sync-ops\/(posting-backlog|reconciliation-runs)/,
+    (r) => r.fulfill(json({ items: [], nextCursor: null })),
+  );
+  await page.route(/\/api\/v1\/catalog\/sale-sync-ops\/quarantined-sales(\?.*)?$/, (r) =>
+    r.fulfill(json({ items: [], nextCursor: null })),
+  );
   await page.route("**/api/v1/catalog/unknown-items?*", (r) =>
     r.fulfill(json({ items: [unknownItem], next_cursor: null })),
   );

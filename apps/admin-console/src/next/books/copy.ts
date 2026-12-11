@@ -1,0 +1,246 @@
+import { type Locale, useLocale } from "@/i18n";
+import { arForm, arMinutes } from "../arabicCount";
+
+/**
+ * RT-1785 (Books B1) the Books workspace's own copy (RT-1746 plan, sections 3.3 and 3.4). Local to
+ * the workspace; the classic catalogs (`erp.*`, `saleSync.*`, `saleQuarantine.*`) are reused through
+ * `useT` wherever the meaning is the same. Latin digits in both languages. Honesty rules: a sync state
+ * is never called "posted", an unknown state is never "not posted", and there is no combined "ERP OK"
+ * (RT-560 A-4, RT-642). Native Arabic review is RT-1727 G1.
+ */
+export interface BooksCopy {
+  title: string;
+  views: string;
+  tSync: string;
+  tRepair: string;
+  tRefused: string;
+  classic: string;
+  linkMappings: string;
+  linkRecon: string;
+  linkCutover: string;
+  refresh: string;
+  refreshing: string;
+  updated: (time: string) => string;
+  staleBanner: (minutes: number) => string;
+  rateLimited: string;
+  loadingLabel: string;
+  noAccessTitle: string;
+  noAccessBody: string;
+  notAvailable: string;
+  storeNotAvailable: string;
+  stateNotAvailable: string;
+  factsTitle: string;
+  store: string;
+  allStores: string;
+  stateFilter: string;
+  stateOpen: string;
+  filters: string;
+  clearFilters: string;
+  filteredEmpty: string;
+  shown: (n: number) => string;
+  loadMore: string;
+  loadingMore: string;
+  endOfList: string;
+  retry: string;
+  close: string;
+  unknownStore: string;
+  notRecorded: string;
+  // Sync
+  pipelineTitle: string;
+  connectionTitle: string;
+  connectionNone: string;
+  summaryTitle: string;
+  summaryNote: string;
+  backlogTitle: string;
+  backlogNote: string;
+  runsTitle: string;
+  runsNote: string;
+  openDifferences: string;
+  // Repair
+  repairTitle: string;
+  repairNote: string;
+  repairEmpty: string;
+  repairEmptyStore: string;
+  repairOpen: (ref: string) => string;
+  statusTitle: string;
+  timelineTitle: string;
+  repairLater: string;
+  openSale: string;
+  otherQueueRefused: string;
+  otherQueueRepair: string;
+  // Refused
+  refusedTitle: string;
+  refusedNote: string;
+  refusedEmpty: string;
+  refusedEmptyOther: string;
+  refusedOpen: (ref: string) => string;
+  itemTitle: string;
+  tillTitle: string;
+  saleTitle: string;
+  historyTitle: string;
+  handlingLater: string;
+  openPage: string;
+  backToQueue: string;
+}
+
+const ar: BooksCopy = {
+  title: "الحسابات",
+  views: "عروض الحسابات",
+  tSync: "المزامنة",
+  tRepair: "إصلاح المبيعات",
+  tRefused: "مبيعات لم تُرسَل",
+  classic: "في الواجهة الحالية",
+  linkMappings: "روابط ERPNext",
+  linkRecon: "مطابقة الأصناف",
+  linkCutover: "الأرصدة الافتتاحية",
+  refresh: "تحديث",
+  refreshing: "جارٍ التحديث",
+  updated: (time) => `آخر تحديث ${time}`,
+  staleBanner: (m) => `قُرئت هذه البيانات قبل ${arMinutes(m)}. حدّث لرؤية الأحدث.`,
+  rateLimited: "طلبات كثيرة. يمكنك التحديث بعد قليل.",
+  loadingLabel: "جارٍ التحميل",
+  noAccessTitle: "ليست ضمن صلاحياتك",
+  noAccessBody: "الحسابات متاحة للمالك ومدير المؤسسة.",
+  notAvailable: "غير متاح.",
+  storeNotAvailable: "هذا المتجر غير متاح لك.",
+  stateNotAvailable: "هذه الحالة غير متاحة.",
+  factsTitle: "التفاصيل",
+  store: "المتجر",
+  allStores: "كل المتاجر",
+  stateFilter: "الحالة",
+  stateOpen: "مفتوحة",
+  filters: "الفلاتر",
+  clearFilters: "مسح الفلاتر",
+  filteredEmpty: "لا نتائج بهذه الفلاتر.",
+  shown: (n) =>
+    ["معروض صف واحد", "معروض صفّان", `معروض ${n} صفوف`, `معروض ${n} صفًا`, `معروض ${n} صف`][
+      arForm(n)
+    ],
+  loadMore: "تحميل المزيد",
+  loadingMore: "جارٍ تحميل المزيد",
+  endOfList: "نهاية القائمة",
+  retry: "إعادة المحاولة",
+  close: "إغلاق",
+  unknownStore: "متجر غير معروف",
+  notRecorded: "غير مسجّل",
+  pipelineTitle: "مسار البيع",
+  connectionTitle: "الاتصال بـ ERPNext",
+  connectionNone: "لا يوجد موصل مسجّل لهذه المؤسسة.",
+  summaryTitle: "ملخص المزامنة",
+  summaryNote: "لكل مجال حالته وعدده. لا توجد حالة مجمّعة «كل شيء سليم».",
+  backlogTitle: "رفضها ERPNext",
+  backlogNote: "ترحيلات رفضها ERPNext نهائيًا. لا يحمل هذا السجل سبب الرفض ولا إجراء له هنا.",
+  runsTitle: "مطابقات المخزون",
+  runsNote: "تفاصيل الفروق في المخزون > الفروق.",
+  openDifferences: "فتح الفروق",
+  repairTitle: "مبيعات تحتاج إلى إصلاح",
+  repairNote: "مبيعات وصلت إلى الخادم ولم تكتمل مزامنتها. الأحدث أولًا.",
+  repairEmpty: "لا توجد مبيعات تحتاج إلى إصلاح.",
+  repairEmptyStore: "لا توجد مبيعات تحتاج إلى إصلاح في هذا المتجر.",
+  repairOpen: (ref) => `فتح البيع ${ref}`,
+  statusTitle: "حالة المزامنة",
+  timelineTitle: "سجل المزامنة",
+  repairLater: "طلب الإصلاح متاح حاليًا من صفحة البيع في الواجهة الحالية.",
+  openSale: "فتح البيع في الواجهة الحالية",
+  otherQueueRefused: "مبيعات لم يستطع الجهاز إرسالها",
+  otherQueueRepair: "مبيعات تحتاج إلى إصلاح",
+  refusedTitle: "مبيعات لم يستطع الجهاز إرسالها",
+  refusedNote:
+    "مبيعات رفضها الخادم عند الإرسال من الجهاز، فحفظها جانبًا. ما زال المفتوح منها غير مسجَّل.",
+  refusedEmpty: "لا توجد مبيعات مفتوحة تعذّر إرسالها من الجهاز.",
+  refusedEmptyOther: "لا توجد مبيعات بهذه الحالة.",
+  refusedOpen: (ref) => `فتح العملية ${ref}`,
+  itemTitle: "العملية",
+  tillTitle: "ما سجّله الجهاز",
+  saleTitle: "ملخص البيع",
+  historyTitle: "السجل",
+  handlingLater: "تسجيل البيع أو إغلاقه متاح حاليًا من صفحة العملية في الواجهة الحالية.",
+  openPage: "فتح الصفحة كاملة",
+  backToQueue: "العودة إلى القائمة",
+};
+
+const en: BooksCopy = {
+  title: "Books",
+  views: "Books views",
+  tSync: "Sync",
+  tRepair: "Sales to repair",
+  tRefused: "Sales a till could not send",
+  classic: "In the current console",
+  linkMappings: "ERPNext links",
+  linkRecon: "Product reconciliation",
+  linkCutover: "Opening balances",
+  refresh: "Refresh",
+  refreshing: "Refreshing",
+  updated: (time) => `Updated ${time}`,
+  staleBanner: (m) =>
+    m === 1
+      ? "This data was read 1 minute ago. Refresh to see newer data."
+      : `This data was read ${m} minutes ago. Refresh to see newer data.`,
+  rateLimited: "Too many requests. You can refresh in a moment.",
+  loadingLabel: "Loading",
+  noAccessTitle: "Not part of your access",
+  noAccessBody: "Books is for owners and tenant admins.",
+  notAvailable: "Not available.",
+  storeNotAvailable: "This store is not available to you.",
+  stateNotAvailable: "This state is not available.",
+  factsTitle: "Details",
+  store: "Store",
+  allStores: "All stores",
+  stateFilter: "State",
+  stateOpen: "Open",
+  filters: "Filters",
+  clearFilters: "Clear filters",
+  filteredEmpty: "Nothing matches these filters.",
+  shown: (n) => (n === 1 ? "1 shown" : `${n} shown`),
+  loadMore: "Load more",
+  loadingMore: "Loading more",
+  endOfList: "End of list",
+  retry: "Try again",
+  close: "Close",
+  unknownStore: "Unknown store",
+  notRecorded: "Not recorded",
+  pipelineTitle: "Sale pipeline",
+  connectionTitle: "Connection to ERPNext",
+  connectionNone: "No connector is registered for this tenant.",
+  summaryTitle: "Sync summary",
+  summaryNote: "Each area has its own state and count. There is no combined “all fine”.",
+  backlogTitle: "Rejected by ERPNext",
+  backlogNote:
+    "Postings ERPNext rejected for good. This record carries no rejection reason and no action here.",
+  runsTitle: "Stock reconciliation runs",
+  runsNote: "The differences themselves are in Stock > Differences.",
+  openDifferences: "Open differences",
+  repairTitle: "Sales that need repair",
+  repairNote: "Sales the server received whose sync did not finish. Newest first.",
+  repairEmpty: "No sales need repair.",
+  repairEmptyStore: "No sales need repair in this store.",
+  repairOpen: (ref) => `Open sale ${ref}`,
+  statusTitle: "Sync status",
+  timelineTitle: "Sync timeline",
+  repairLater: "Requesting a repair is available on the sale page in the current console for now.",
+  openSale: "Open the sale in the current console",
+  otherQueueRefused: "Sales a till could not send",
+  otherQueueRepair: "Sales that need repair",
+  refusedTitle: "Sales a till could not send",
+  refusedNote:
+    "Sales the server refused when a till sent them, so it set them aside. An open one is not recorded yet.",
+  refusedEmpty: "No open sales that a till could not send.",
+  refusedEmptyOther: "No sales in this state.",
+  refusedOpen: (ref) => `Open item ${ref}`,
+  itemTitle: "Item",
+  tillTitle: "What the till recorded",
+  saleTitle: "Sale summary",
+  historyTitle: "History",
+  handlingLater:
+    "Recording or closing the sale is available on the item page in the current console for now.",
+  openPage: "Open the full page",
+  backToQueue: "Back to the list",
+};
+
+export function booksCopyFor(locale: Locale): BooksCopy {
+  return locale === "ar" ? ar : en;
+}
+
+export function useBooksCopy(): BooksCopy {
+  return booksCopyFor(useLocale());
+}
