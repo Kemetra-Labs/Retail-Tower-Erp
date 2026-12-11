@@ -1,0 +1,153 @@
+/* RT-1785 (Books B1) the Books workspace. VNext tokens only; logical properties (RTL-first). */
+[data-ui="vnext"] .d-books-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-books-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-2);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-books-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-books-sel {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 160px;
+}
+[data-ui="vnext"] .d-books-note {
+  margin: 0;
+  padding: 0 var(--d-5) var(--d-3);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-body {
+  display: grid;
+  gap: var(--d-3);
+  padding: 0 var(--d-5) var(--d-5);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-books-body > .d-books-note {
+  padding: 0;
+}
+[data-ui="vnext"] .d-books-sync {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--d-6);
+  align-items: start;
+}
+[data-ui="vnext"] .d-books-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: var(--d-6);
+  align-items: start;
+}
+[data-ui="vnext"] .d-books-insp {
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-books-insp .d-insp__b {
+  display: grid;
+  gap: var(--d-4);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-rail {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-books-rail li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-cards,
+[data-ui="vnext"] .d-books-tiles,
+[data-ui="vnext"] .d-books-timeline {
+  display: grid;
+  gap: var(--d-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-books-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+[data-ui="vnext"] .d-books-card,
+[data-ui="vnext"] .d-books-tile {
+  display: grid;
+  gap: var(--d-2);
+  padding: var(--d-3);
+  border: 1px solid var(--d-line);
+  border-radius: var(--d-r-ctl);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-books-tile p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-books-cardhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-books-stack {
+  display: grid;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-books-timeline li {
+  display: grid;
+  gap: 2px;
+}
+[data-ui="vnext"] .d-books-tablewrap {
+  position: relative;
+  overflow-x: auto;
+}
+[data-ui="vnext"] .d-books-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-books-record {
+  max-inline-size: 760px;
+}
+@media (max-width: 1100px) {
+  [data-ui="vnext"] .d-books-sync,
+  [data-ui="vnext"] .d-books-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-books-classic {
+    margin-inline-start: 0;
+  }
+  [data-ui="vnext"] .d-books-sel {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+  [data-ui="vnext"] .d-books-foot .d-btn,
+  [data-ui="vnext"] .d-books-filters select,
+  [data-ui="vnext"] .d-books-reclink,
+  [data-ui="vnext"] .d-books-qlink {
+    min-block-size: var(--d-size-touch);
+  }
+  [data-ui="vnext"] .d-books-reclink,
+  [data-ui="vnext"] .d-books-qlink {
+    display: inline-flex;
+    align-items: center;
+  }
+}

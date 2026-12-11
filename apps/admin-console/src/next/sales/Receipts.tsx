@@ -7,8 +7,9 @@ import {
 import { erpStateKey } from "@/sales-core/saleLogic";
 import { salesInsightOf } from "@/sales-core/salesInsight";
 import { type SaleScope, useSaleList } from "@/sales-core/useSales";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import { Ic } from "../icons";
+import { type SetParams, useSetParams } from "../panel/useSetParams";
 import { shortRef, timeLabel } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStoreRow, ScopeStores } from "../types";
@@ -142,7 +143,6 @@ export function shownStore(
   return stores.some((s) => s.id.toLowerCase() === fromUrl.toLowerCase()) ? fromUrl : "";
 }
 
-type SetParams = (patch: Record<string, string | null>, keepSel?: boolean) => void;
 type ListView = ReturnType<typeof useSaleList>;
 
 function StorePicker({
@@ -489,7 +489,7 @@ function InsightBanner({
       <span>{c.insight(count)}</span>
       <span className="sp" />
       {allowed.has("/sales-needing-repair") ? (
-        <Link className="d-btn d-btn--sm" to="/sales-needing-repair">
+        <Link className="d-btn d-btn--sm" to="/next/books/repair">
           {c.openQueue}
         </Link>
       ) : null}
@@ -507,21 +507,8 @@ export function Receipts({
   today,
   allowed,
 }: Readonly<Props>): React.JSX.Element {
-  const [params, setParams] = useSearchParams();
+  const [params, set] = useSetParams();
   const storeId = shownStore(scope.activeStoreId, params.get("store"), stores);
-  const set: SetParams = (patch, keepSel = false) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        for (const [k, v] of Object.entries(patch)) {
-          if (v) next.set(k, v);
-          else next.delete(k);
-        }
-        if (!keepSel) next.delete("sel");
-        return next;
-      },
-      { replace: true },
-    );
 
   const filters = filtersOf(params, storeId, today);
   const errors = validateFilters(filters);

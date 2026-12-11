@@ -1,0 +1,58 @@
+import { canReadErpStatus, isStoreFilter } from "@/lib/erpStatusLogic";
+import { isQuarantineStateFilter } from "@/sales-core/quarantineLogic";
+import { canUseSaleSyncOps, isUuid } from "@/sales-core/saleSyncLogic";
+
+/**
+ * RT-1785 (Books B1) pure rules of the Books workspace (RT-1746 plan, sections 2 and 3). The server
+ * stays the authority for roles and store scope; these gates mirror the classic screens' own gates
+ * (`canReadErpStatus`, `canUseSaleSyncOps`), so VNext offers a view exactly where classic does.
+ */
+
+export const BOOKS_VIEWS = ["sync", "repair", "refused"] as const;
+export type BooksView = (typeof BOOKS_VIEWS)[number];
+
+/** The tab in the URL; a missing or unknown one opens Sync (the default view). */
+export function booksViewOf(urlView: string | undefined): BooksView {
+  return (BOOKS_VIEWS as readonly string[]).includes(urlView ?? "")
+    ? (urlView as BooksView)
+    : "sync";
+}
+
+/** Which Books views a role may read, each by its classic screen's gate. */
+export function booksAccess(role: string | null | undefined): Readonly<Record<BooksView, boolean>> {
+  return {
+    sync: canReadErpStatus(role),
+    repair: canUseSaleSyncOps(role),
+    refused: canUseSaleSyncOps(role),
+  };
+}
+
+/**
+ * The store a Books list reads: the shell's active store when one is chosen, else the `?store=` in
+ * the URL ("" = all stores of the caller). `valid` is false for a malformed value, which is never
+ * sent (it reads "not available", like the API's non-disclosing 404 for an out-of-scope store).
+ */
+export function storeFilterOf(
+  activeStoreId: string | null,
+  fromUrl: string | null,
+): { storeId: string; valid: boolean; fixed: boolean } {
+  if (activeStoreId) return { storeId: activeStoreId, valid: true, fixed: true };
+  const storeId = fromUrl ?? "";
+  return { storeId, valid: isStoreFilter(storeId), fixed: false };
+}
+
+/** The refused-sales `?state=` filter: "" (the open queue) or one of the contract's four states. */
+export function stateFilterOf(fromUrl: string | null): { state: string; valid: boolean } {
+  const state = fromUrl ?? "";
+  return { state, valid: isQuarantineStateFilter(state) };
+}
+
+/** A record id from the URL (`?sel=`, the record page) is sent only when it is well formed. */
+export function isRecordRef(value: string | null | undefined): value is string {
+  return typeof value === "string" && isUuid(value);
+}
+
+/** Query keys of every Books read, for the page's freshness and Refresh. */
+const BOOKS_KEYS = new Set(["erp-status", "sale-sync", "sale-quarantine"]);
+
+export const isBooksRead = (key: readonly unknown[]): boolean => BOOKS_KEYS.has(String(key[0]));

@@ -32,7 +32,7 @@ import { Link, useParams } from "react-router";
 import { RepairDialog } from "./RepairDialog";
 import { WriteOffDialog } from "./WriteOffDialog";
 import { QuarantineStateBadge, TillTotal } from "./parts";
-import { canWriteOff, quarantineStateView, reasonKindKey } from "./quarantineLogic";
+import { canWriteOff, lastRepairKey, quarantineStateView, reasonKindKey } from "./quarantineLogic";
 import { useQuarantinedSale } from "./useQuarantine";
 import "../shell/surface.css";
 import "../sale-sync/sale-sync.css";
@@ -144,16 +144,8 @@ function SaleSection({ item, timeZone }: Readonly<Zoned>): React.JSX.Element {
   );
 }
 
-const LAST_REPAIR_KEYS = {
-  captured: "saleQuarantine.lastRepair.captured",
-  "already-captured": "saleQuarantine.lastRepair.alreadyCaptured",
-  refused: "saleQuarantine.lastRepair.refused",
-} as const;
-
 function lastRepairLabel(t: T, outcome: string): string {
-  return Object.hasOwn(LAST_REPAIR_KEYS, outcome)
-    ? t(LAST_REPAIR_KEYS[outcome as keyof typeof LAST_REPAIR_KEYS])
-    : t("saleQuarantine.lastRepair.unknown");
+  return t(lastRepairKey(outcome));
 }
 
 /** The status and code of the last refused repair, as the server recorded them (either may be null). */
