@@ -1,5 +1,4 @@
 import { useT } from "@/i18n";
-import { code128Modules } from "@/lib/code128";
 import { usePrintInPlace, writeClipboard } from "@/lib/codeHandoff";
 import type { PairingCodeIssued } from "@/lib/device-queries";
 import {
@@ -26,6 +25,7 @@ import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect, useFocusFirstInvalid } from "../panel/formParts";
 import { PANEL_PARAM } from "../panel/param";
 import { Button, ConfirmDialog, Field, TextInput } from "../ui";
+import { Barcode } from "./Barcode";
 import type { NetworkCopy } from "./copy";
 import { When } from "./deviceParts";
 import type { Directory } from "./directory";
@@ -33,7 +33,6 @@ import {
   type IssueNotice,
   type IssuePrefill,
   PAIRING_ISSUE,
-  barPath,
   issueNotice,
 } from "./pairingWriteLogic";
 
@@ -44,26 +43,6 @@ import {
  * shown, Close, Escape and Back ask first ("the code will not be shown again"). Each submit makes a
  * new key and is never retried; no answer stops and points at the pending codes.
  */
-
-const QUIET = 10;
-const BAR_HEIGHT = 60;
-
-/** The code as a Code 128 barcode: dark bars on white in every theme, so a scanner reads it. */
-function Barcode({ value, label }: Readonly<{ value: string; label: string }>) {
-  const modules = code128Modules(value);
-  if (!modules) return null;
-  return (
-    <svg
-      className="d-net-barcode"
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${modules.length + QUIET * 2} ${BAR_HEIGHT}`}
-      shapeRendering="crispEdges"
-    >
-      <path d={barPath(modules, QUIET, BAR_HEIGHT)} />
-    </svg>
-  );
-}
 
 function GroupedCode({ code }: Readonly<{ code: string }>) {
   return (
@@ -83,7 +62,7 @@ interface Shown {
 function PrintSheet({ shown }: Readonly<{ shown: Shown }>) {
   const t = useT();
   return createPortal(
-    <section className="d-net-print" aria-hidden="true">
+    <section className="d-net-print" data-ui="vnext" aria-hidden="true">
       <h2>{t("devices.issue.print.title")}</h2>
       <dl>
         <dt>{t("devices.issue.field.store")}</dt>

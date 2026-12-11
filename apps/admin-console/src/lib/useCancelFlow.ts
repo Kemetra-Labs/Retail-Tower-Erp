@@ -96,7 +96,11 @@ export function useCancelFlow(onReissue?: (code: PairingCodeSummary) => void): C
       setHandedOff(false);
       setConfirming(code);
     },
-    keep: () => setConfirming(null),
+    // While the cancel is in flight the confirm stays (Keep and Escape do nothing): its answer
+    // decides what follows, and a reissue must not open behind a closed confirm.
+    keep: () => {
+      if (!cancel.isPending) setConfirming(null);
+    },
     confirm,
   };
 }

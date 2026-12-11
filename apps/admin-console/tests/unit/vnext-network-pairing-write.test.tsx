@@ -462,6 +462,57 @@ describe("cancel", () => {
     await waitFor(() => expect(listCodes.mock.calls.length).toBeGreaterThan(calls));
   });
 
+  test("while a cancel is in flight Keep and Escape leave the confirm; a reissue still opens once", async () => {
+    let answer: (v: unknown) => void = () => {};
+    cancelCode.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    mount();
+    const table = await screen.findByRole("table", { name: /pairing codes/i });
+    fireEvent.click(within(table).getByRole("button", { name: "Cancel and issue new code" }));
+    const confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel and issue new code" }));
+    await waitFor(() => expect(cancelCode).toHaveBeenCalledOnce());
+    fireEvent.click(within(confirm).getByRole("button", { name: "Keep code" }));
+    fireEvent.keyDown(confirm, { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    await act(async () => answer(ok({ outcome: "cancelled" })));
+    await screen.findByRole("dialog");
+    expect((inDialog().getByRole("combobox") as HTMLSelectElement).value).toBe(S1);
+  });
+
+  test("cancelling the last code keeps focus on the view's heading once the list is empty", async () => {
+    cancelCode.mockResolvedValue(ok({ outcome: "cancelled" }));
+    let reread: (v: unknown) => void = () => {};
+    listCodes.mockReset();
+    listCodes
+      .mockResolvedValueOnce(
+        ok({ items: [pending(C2, "replace", "Till 2", S2)], nextCursor: null }),
+      )
+      .mockImplementation(
+        () =>
+          new Promise((r) => {
+            reread = r;
+          }),
+      );
+    mount();
+    const table = await screen.findByRole("table", { name: /pairing codes/i });
+    fireEvent.click(within(table).getByRole("button", { name: "Cancel code" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel code" }),
+    );
+    // The cancel answers first: focus goes to the table's heading.
+    await screen.findByText("The code is cancelled.");
+    await waitFor(() => expect(document.activeElement?.id).toBe("d-net-codes-h"));
+    // Then the read again comes back empty and replaces that heading.
+    await act(async () => reread(ok({ items: [], nextCursor: null })));
+    const empty = await screen.findByRole("heading", { name: "No pairing codes are pending." });
+    await waitFor(() => expect(document.activeElement).toBe(empty));
+  });
+
   test("a used code is refused with a warning; it never reads as success", async () => {
     cancelCode.mockResolvedValue(fail(409));
     mount();

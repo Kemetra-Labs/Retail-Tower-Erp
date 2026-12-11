@@ -95,19 +95,20 @@ export function checkCreate(
   roster: StoreListResult | undefined,
   code: string,
   before: ReadonlySet<string> = new Set(),
-  sent: readonly SentStore[] = [],
+  now?: SentStore,
+  unanswered: readonly SentStore[] = [],
 ): CreateCheck {
   if (roster?.kind !== "rows") return { kind: "unknown" };
   const found = roster.rows.find((s) => sameCode(s.code, code));
   if (!found) return { kind: "absent" };
   if (before.has(found.id)) return { kind: "taken" };
   // A zone the roster does not carry says nothing either way; a name or zone that differs does.
-  // Every send must match (the first unanswered one and what the form holds now): a store that
-  // matches only one of them was not made with what the person now asks for.
-  const differs = sent.some(
-    (one) =>
-      found.name.trim() !== one.name.trim() ||
-      (found.timezone !== undefined && found.timezone !== one.timezone),
-  );
+  const matches = (one: SentStore) =>
+    found.name.trim() === one.name.trim() &&
+    (found.timezone === undefined || found.timezone === one.timezone);
+  // The store is this create only when it matches what the form asks for now AND one of the
+  // creates that got no answer (any of them may be the one that landed).
+  const differs =
+    (now !== undefined && !matches(now)) || (unanswered.length > 0 && !unanswered.some(matches));
   return { kind: differs ? "other" : "created", storeId: found.id };
 }

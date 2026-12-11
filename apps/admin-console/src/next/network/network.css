@@ -289,8 +289,8 @@
   max-inline-size: 28rem;
   block-size: auto;
   padding-block: var(--d-2);
-  background: #fff;
-  fill: #000;
+  background: var(--d-scan-field);
+  fill: var(--d-scan-bar);
 }
 [data-ui="vnext"] .d-net-code-acts {
   display: flex;
@@ -328,8 +328,8 @@
     flex-direction: column;
     gap: 12px;
     padding: 16px;
-    color: #000;
-    background: #fff;
+    color: var(--d-scan-bar);
+    background: var(--d-scan-field);
   }
   .d-net-print dl {
     display: grid;

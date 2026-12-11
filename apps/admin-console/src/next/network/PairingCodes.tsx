@@ -5,7 +5,7 @@ import { type CancelFlow, type CancelResult, useCancelFlow } from "@/lib/useCanc
 import { useDeviceScope } from "@/lib/useDevices";
 import { usePairingCodes } from "@/lib/usePairingCodes";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { WriteNoticeLine } from "../panel/WriteNotice";
 import { usePanelDraft } from "../panel/draft";
@@ -143,14 +143,34 @@ function RowActions({ code, cancel }: Readonly<{ code: PairingCodeSummary; cance
   );
 }
 
-/** After a cancel the row it was pressed in may be gone: focus lands on the view's heading. */
-function useFocusHeadingAfter(result: CancelResult | undefined, handedOff: boolean): void {
+/**
+ * After a cancel the row it was pressed in may be gone: focus lands on the view's heading. When the
+ * refresh after it swaps the table for the empty state, that heading is replaced; focus follows it
+ * only if it was lost (on the page body), never taken from where the person moved it.
+ */
+function useFocusHeadingAfter(
+  result: CancelResult | undefined,
+  handedOff: boolean,
+  empty: boolean,
+): void {
+  const armed = useRef(false);
+  const shape = useRef(empty);
   useEffect(() => {
-    if (!result || handedOff) return;
-    const heading = document.getElementById("d-net-codes-h");
-    heading?.setAttribute("tabindex", "-1");
-    heading?.focus({ preventScroll: true });
+    armed.current = Boolean(result) && !handedOff;
+    if (armed.current) focusCodesHeading();
   }, [result, handedOff]);
+  useEffect(() => {
+    if (shape.current === empty) return;
+    shape.current = empty;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (armed.current && lost) focusCodesHeading();
+  }, [empty]);
+}
+
+function focusCodesHeading(): void {
+  const heading = document.getElementById("d-net-codes-h");
+  heading?.setAttribute("tabindex", "-1");
+  heading?.focus({ preventScroll: true });
 }
 
 function IssueButton({ onOpen }: Readonly<{ onOpen: () => void }>) {
@@ -170,8 +190,12 @@ function useIssuePanel() {
   const [prefill, setPrefill] = useState<IssuePrefill>();
   const [opening, setOpening] = useState(0);
   const [showing, setShowing] = useState(false);
+  // A reissue opens after its cancel answers: read the sheet's state then, not when it was asked,
+  // so an open sheet (a draft or a shown code) is never replaced.
+  const live = useRef({ panel: panel.panel, showing });
+  live.current = { panel: panel.panel, showing };
   const open = (next?: IssuePrefill) => {
-    if (panel.panel || showing) return;
+    if (live.current.panel || live.current.showing) return;
     draft.current = null;
     setPrefill(next);
     setOpening((n) => n + 1);
@@ -191,7 +215,7 @@ export function PairingCodes({ c }: Readonly<{ c: NetworkCopy }>) {
   const cancel = useCancelFlow((code) =>
     issue.open({ storeId: code.storeId, terminalLabel: code.terminalLabel }),
   );
-  useFocusHeadingAfter(cancel.result, cancel.handedOff);
+  useFocusHeadingAfter(cancel.result, cancel.handedOff, list.rows.length === 0);
   const sheet =
     issue.panel.panel === PAIRING_ISSUE || issue.showing ? (
       <IssueSheet

@@ -57,7 +57,7 @@ describe("VNext structure", () => {
     expect(files.sort()).toEqual([
       "src/next/icons.tsx",
       "src/next/insights/DailyChart.tsx",
-      "src/next/network/PairingSheets.tsx",
+      "src/next/network/Barcode.tsx",
     ]);
   });
 

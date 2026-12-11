@@ -301,6 +301,8 @@ describe("one icon grammar in product code", () => {
       .filter(({ file }) => !file.endsWith("/src/auth/AuthOrnament.tsx"))
       // RT-1316: the pairing-code barcode draws Code 128 bars (data), not an icon.
       .filter(({ file }) => !file.endsWith("/src/devices/Code128Barcode.tsx"))
+      // RT-1798: the VNext pairing barcode, the same Code 128 bars (data), not an icon.
+      .filter(({ file }) => !file.endsWith("/src/next/network/Barcode.tsx"))
       .filter(({ file }) => !file.includes("/src/generated/"))
       // RT-1717: the VNext frame draws its own approved icon set (Concept D v2) inside src/next.
       .filter(({ file }) => !file.endsWith("/src/next/icons.tsx"))
