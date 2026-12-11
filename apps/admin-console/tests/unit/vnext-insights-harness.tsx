@@ -53,9 +53,14 @@ function Where(): React.JSX.Element {
   return <output data-testid="where">{`${l.pathname}${l.search}`}</output>;
 }
 
-export function mountInsights(path: string, allowed: ReadonlySet<string>, scope = TENANT) {
+export function mountInsights(
+  path: string,
+  allowed: ReadonlySet<string>,
+  scope = TENANT,
+  client = createQueryClient(),
+) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <ShellProvider
           value={{

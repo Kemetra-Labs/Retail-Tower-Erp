@@ -155,7 +155,10 @@ test.describe("VNext Insights: owner", () => {
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
   });
 
-  test("Tab reaches the money table before the chart's currency", async ({ page, appLocale }) => {
+  test("the money table comes before the chart's currency in the document (focus) order", async ({
+    page,
+    appLocale,
+  }) => {
     const c = insightsCopyFor(appLocale);
     await mockInsights(page);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -204,11 +207,14 @@ test.describe("VNext Insights: owner", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const path of ["/next/insights", "/next/insights/daily"]) {
-        await page.goto(path);
-        await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
-        await page.waitForLoadState("networkidle");
-        await expectNoAxeViolations(page, `insights ${path} ${theme} ${appLocale}`);
+      for (const [w, h] of [WIDTHS[0], WIDTHS[4]]) {
+        await page.setViewportSize({ width: w, height: h });
+        for (const path of ["/next/insights", "/next/insights/daily"]) {
+          await page.goto(path);
+          await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
+          await page.waitForLoadState("networkidle");
+          await expectNoAxeViolations(page, `insights ${path} ${w} ${theme} ${appLocale}`);
+        }
       }
     }
   });
@@ -233,6 +239,23 @@ test("review screenshots: five widths, light and dark (AC2)", async ({ page, app
         });
       }
     }
+  }
+});
+
+test("review screenshots: the 429 and 500 states (AC2)", async ({ page, appLocale }) => {
+  test.skip(!SHOTS, "INSIGHTS_SHOTS_DIR not set");
+  for (const status of [429, 500]) {
+    await mockInsights(page, "owner", status);
+    for (const [w, h] of [WIDTHS[0], WIDTHS[4]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/next/insights/daily");
+      await expect(page.getByRole("alert")).toBeVisible();
+      await page.screenshot({
+        path: `${SHOTS}/daily-${status}-${w}-${appLocale}.png`,
+        fullPage: true,
+      });
+    }
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   }
 });
 

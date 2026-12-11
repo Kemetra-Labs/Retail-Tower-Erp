@@ -205,9 +205,6 @@
   margin: 0;
   font-size: var(--d-t-sm);
 }
-[data-ui="vnext"] .d-ins-chartwrap {
-  overflow-x: auto;
-}
 [data-ui="vnext"] .d-ins-svg {
   display: block;
   max-inline-size: none;
@@ -233,11 +230,11 @@
 [data-ui="vnext"] .d-ins-day,
 [data-ui="vnext"] .d-ins-miss {
   fill: var(--d-ink-2);
-  font-size: 12px;
+  font-size: var(--d-t-xs);
 }
 [data-ui="vnext"] .d-ins-val {
   fill: var(--d-ink);
-  font-size: 12px;
+  font-size: var(--d-t-xs);
   font-weight: 600;
 }
 [data-ui="vnext"] .d-ins-cur {
@@ -245,7 +242,6 @@
   align-items: center;
   gap: var(--d-2);
 }
-/* Phones open on the table (D7): the chart stays below it, scrolling inside its own box. */
 /* A row header is the day, not a column header: no sticky band, the row's own surface and line. */
 [data-ui="vnext"] .d-ins-table tbody th,
 [data-ui="vnext"] .d-ins-table tfoot th {
@@ -261,4 +257,18 @@
 }
 [data-ui="vnext"] .d-ins-table td {
   padding-block: var(--d-2);
+}
+[data-ui="vnext"] .d-ins-table tfoot th {
+  font-weight: 600;
+}
+/* Phones open on the table (D7): the chart is a summary of it and is left out under 600px. */
+@media (max-width: 599px) {
+  [data-ui="vnext"] .d-ins-chart {
+    display: none;
+  }
+}
+[data-ui="vnext"] .d-ins-zone {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--d-t-xs);
 }

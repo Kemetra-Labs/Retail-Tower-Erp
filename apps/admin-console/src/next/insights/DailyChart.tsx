@@ -2,6 +2,7 @@ import { DIRECTION, type Locale, useT } from "@/i18n";
 import { BAR_WIDTH, chartModel, currenciesOf } from "@/sales-core/chartModel";
 import type { ReportModel } from "@/sales-core/dailyLogic";
 import { useId, useState } from "react";
+import { ScrollRegion } from "../table";
 import { fmtInt } from "../today/format";
 import type { InsightsCopy } from "./copy";
 
@@ -150,9 +151,10 @@ export function DailyChart({
         <p className="d-muted">{currency ? c.chartNote(currency) : c.chartEmpty}</p>
       </figcaption>
       {currency ? (
-        <div className="d-ins-chartwrap">
+        // A long period scrolls inside its own labelled stop (focusable only while it scrolls).
+        <ScrollRegion caption={c.chartTitle}>
           <Bars model={model} currency={currency} locale={locale} />
-        </div>
+        </ScrollRegion>
       ) : null}
       {currency ? <CurrencyPick c={c} codes={codes} value={currency} onChange={setChosen} /> : null}
     </figure>

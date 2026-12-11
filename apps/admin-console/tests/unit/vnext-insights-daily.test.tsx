@@ -1,3 +1,4 @@
+import { createQueryClient } from "@/lib/query";
 import { insightsCopyFor } from "@/next/insights/copy";
 import { buildCsv } from "@/sales-core/csvExport";
 import { buildSummaryQuery, reportModel } from "@/sales-core/dailyLogic";
@@ -179,17 +180,41 @@ describe("Insights › Sales by day", () => {
   test.each([
     [500, "internal_error", true],
     [503, "service_unavailable", true],
-  ])("%s: the error, its request id and Try again", async (status, code, retry) => {
-    consoleGetSalesSummary.mockResolvedValue(failure(status, code));
-    mountInsights(RANGE, pathsFor("owner"));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(c.failed);
-    expect(alert.textContent).toContain("req-0190-e821");
-    expect(within(alert).queryByRole("button", { name: c.retry }) !== null).toBe(retry);
+    [501, "not_implemented", false],
+  ])(
+    "%s: the error and its request id; Try again only when retryable",
+    async (status, code, retry) => {
+      consoleGetSalesSummary.mockResolvedValue(failure(status, code));
+      mountInsights(RANGE, pathsFor("owner"));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(c.failed);
+      expect(alert.textContent).toContain("req-0190-e821");
+      const button = within(alert).queryByRole("button", { name: c.retry });
+      expect(button !== null).toBe(retry);
+      if (!button) return;
+      consoleGetSalesSummary.mockResolvedValue(ok(scopeSummary([cairo])));
+      fireEvent.click(button);
+      await screen.findByRole("table", { name: c.moneyTitle });
+      expect(consoleGetSalesSummary).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test("AC b: the read is cached under the classic key", async () => {
     consoleGetSalesSummary.mockResolvedValue(ok(scopeSummary([cairo])));
-    fireEvent.click(within(alert).getByRole("button", { name: c.retry }));
+    const qc = createQueryClient();
+    mountInsights(RANGE, pathsFor("owner"), TENANT, qc);
     await screen.findByRole("table", { name: c.moneyTitle });
-    expect(consoleGetSalesSummary).toHaveBeenCalledTimes(2);
+    const keys = qc
+      .getQueryCache()
+      .findAll()
+      .map((q) => q.queryKey);
+    expect(keys).toContainEqual([
+      "sales-summary",
+      "daily",
+      "t1",
+      null,
+      buildSummaryQuery({ from: "2026-10-16", to: "2026-10-23" }, null),
+    ]);
   });
 
   test("a final or undocumented error has the request id and no retry", async () => {

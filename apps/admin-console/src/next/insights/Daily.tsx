@@ -68,7 +68,8 @@ function Failure({
     <section className="d-panel d-ins-fail" role="alert">
       <p>
         <Ic name="alert" size="sm" /> {limited ? c.rateLimitedBody : c.failed}
-        {limited ? null : ` ${t(error.messageKey)}`}
+        {/* A final error says why no retry helps; a retryable one has its button. */}
+        {error.kind === "generic" ? ` ${t(error.messageKey)}` : null}
       </p>
       {requestId ? (
         <p className="d-muted">
@@ -351,7 +352,9 @@ export function InsightsDaily({
     if (read.error) return <Failure c={c} error={read.error} retry={read.retry} />;
     if (!read.summary) return null;
     return (
+      // A new scope starts a new report: the picked day and chart currency do not carry over.
       <Report
+        key={`${scope.tenantId ?? ""}:${scope.activeStoreId ?? ""}`}
         c={c}
         model={reportModel(read.summary)}
         storeName={storeName}

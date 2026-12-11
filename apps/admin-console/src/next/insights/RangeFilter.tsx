@@ -74,11 +74,17 @@ export function RangeFilter({
             className="d-chip"
             data-on={active === p ? "" : undefined}
             aria-pressed={active === p}
-            onClick={() => onApply(presetRange(p, today))}
+            onClick={() => {
+              // The same period again still clears a rejected draft (the URL does not change).
+              setDraft(presetRange(p, today));
+              setErrors({});
+              onApply(presetRange(p, today));
+            }}
           >
             {presetLabel(c, p)}
           </button>
         ))}
+        <p className="d-muted d-ins-zone">{c.zoneNote}</p>
       </fieldset>
       <div className="d-ins-dates">
         <Field label={c.from} error={errors.from ? t(errors.from) : undefined}>
