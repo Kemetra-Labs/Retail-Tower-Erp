@@ -95,6 +95,7 @@ function CancelConfirm({
       cancelLabel={t("devices.codes.cancelKeep")}
       destructive
       busy={cancel.pending}
+      cancelDisabled={cancel.pending}
       onConfirm={() => void cancel.confirm(code)}
       onCancel={cancel.keep}
     />
@@ -146,7 +147,8 @@ function RowActions({ code, cancel }: Readonly<{ code: PairingCodeSummary; cance
 /**
  * After a cancel the row it was pressed in may be gone: focus lands on the view's heading. When the
  * refresh after it swaps the table for the empty state, that heading is replaced; focus follows it
- * only if it was lost (on the page body), never taken from where the person moved it.
+ * only if it was lost (on the page body), never taken from where the person moved it, and only on
+ * the first swap after that cancel (a later, unrelated read never moves focus).
  */
 function useFocusHeadingAfter(
   result: CancelResult | undefined,
@@ -162,8 +164,11 @@ function useFocusHeadingAfter(
   useEffect(() => {
     if (shape.current === empty) return;
     shape.current = empty;
+    // Only the first swap after the cancel is its refresh: a later read never moves focus.
+    const armedNow = armed.current;
+    armed.current = false;
     const lost = document.activeElement === null || document.activeElement === document.body;
-    if (armed.current && lost) focusCodesHeading();
+    if (armedNow && lost) focusCodesHeading();
   }, [empty]);
 }
 

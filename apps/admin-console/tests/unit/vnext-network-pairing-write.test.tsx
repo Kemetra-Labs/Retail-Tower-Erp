@@ -476,7 +476,9 @@ describe("cancel", () => {
     const confirm = await screen.findByRole("alertdialog");
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel and issue new code" }));
     await waitFor(() => expect(cancelCode).toHaveBeenCalledOnce());
-    fireEvent.click(within(confirm).getByRole("button", { name: "Keep code" }));
+    const keep = within(confirm).getByRole("button", { name: "Keep code" });
+    expect(keep.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(keep);
     fireEvent.keyDown(confirm, { key: "Escape" });
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     await act(async () => answer(ok({ outcome: "cancelled" })));
@@ -498,7 +500,7 @@ describe("cancel", () => {
             reread = r;
           }),
       );
-    mount();
+    const { qc } = mount();
     const table = await screen.findByRole("table", { name: /pairing codes/i });
     fireEvent.click(within(table).getByRole("button", { name: "Cancel code" }));
     fireEvent.click(
@@ -511,6 +513,15 @@ describe("cancel", () => {
     await act(async () => reread(ok({ items: [], nextCursor: null })));
     const empty = await screen.findByRole("heading", { name: "No pairing codes are pending." });
     await waitFor(() => expect(document.activeElement).toBe(empty));
+    // A later, unrelated read that brings a code back never moves focus again.
+    (document.activeElement as HTMLElement).blur();
+    act(() => {
+      void qc.refetchQueries({ queryKey: ["devices", "pairing-codes"] });
+    });
+    await waitFor(() => expect(listCodes.mock.calls.length).toBe(3));
+    await act(async () => reread(ok({ items: [pending(C1, "pair", "Till 1")], nextCursor: null })));
+    await screen.findByRole("table", { name: /pairing codes/i });
+    expect(document.activeElement).toBe(document.body);
   });
 
   test("a used code is refused with a warning; it never reads as success", async () => {
