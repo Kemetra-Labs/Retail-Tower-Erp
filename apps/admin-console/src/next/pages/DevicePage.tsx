@@ -2,11 +2,16 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
 import type { DeviceDetail } from "@/lib/device-queries";
 import { isPastExpiry, listSearchFrom, revokeReasonKey } from "@/lib/deviceLogic";
+import type { FlowAction } from "@/lib/flowTypes";
+import { actionsFor } from "@/lib/lifecycleLogic";
 import { useDeviceSaleQueue } from "@/lib/useDeviceHealth";
 import { useDeviceDetail, useDeviceScope } from "@/lib/useDevices";
 import { usePeopleNames } from "@/lib/usePeopleNames";
-import { useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useRateLimit } from "@/lib/useRateLimit";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { LifecycleSheet } from "../network/LifecycleSheet";
 import type { NetworkCopy } from "../network/copy";
 import {
   DeviceReadFailure,
@@ -15,12 +20,24 @@ import {
   TrustPill,
   When,
 } from "../network/deviceParts";
-import { useDirectory } from "../network/directory";
-import { DEVICES_PATH, devicePath } from "../network/logic";
+import { type Directory, useDirectory } from "../network/directory";
+import {
+  ACTIONS_HEADING,
+  ACTION_LABELS,
+  LIFECYCLE_OPENERS,
+  LIFECYCLE_PANEL,
+  actionButtonId,
+  actionOfPanel,
+  isDestructive,
+  orderedActions,
+} from "../network/lifecycleWriteLogic";
+import { DEVICES_PATH, PAIRING_PATH, devicePath } from "../network/logic";
 import { Loading } from "../network/parts";
+import { usePanelDraft } from "../panel/draft";
+import { usePanel } from "../panel/usePanel";
 import { BackLink, Mono } from "../sales/writeParts";
 import { Panel } from "../today/parts";
-import { Note, Pill } from "../ui";
+import { Button, Note, Pill } from "../ui";
 import { useWorkspaceTitle } from "../workspace";
 import "../network/network.css";
 import "../sales/writes.css";
@@ -29,7 +46,8 @@ import "../sales/writes.css";
  * RT-1794 (N2) a device's page in VNext (RT-1747 section 3.1): the classic detail read (`GET
  * /devices/:id`, the device read roles, a uniform 404) with Overview and History (`?tab=history`),
  * the history naming people through the shared people directory. Times are in the device's store
- * zone. Read only: the lifecycle actions (revoke, retire, replace, move) come with N5b.
+ * zone. RT-1799 (N5b) adds the lifecycle actions (revoke, retire, replace, move), each in a sheet
+ * behind the server's impact preview.
  */
 
 type Tab = "overview" | "history";
@@ -232,6 +250,186 @@ function History({
   );
 }
 
+/**
+ * RT-1799 (N5b) the lifecycle actions: four separate actions from `actionsFor(trust)` (no generic
+ * "deactivate", no bulk), the destructive ones last; a retired device is closed out and offers none.
+ * Whether an offered action may proceed is the server's answer, in its sheet.
+ */
+function DeviceActions({
+  device,
+  onOpen,
+}: Readonly<{ device: DeviceDetail; onOpen: (action: FlowAction) => void }>) {
+  const t = useT();
+  const actions = orderedActions(device.trustState);
+  return (
+    <Panel id={ACTIONS_HEADING} title={t("devices.actions.label")}>
+      <div className="d-net-pad d-stack">
+        {device.trustState === "retired" ? (
+          <p className="d-muted">{t("devices.actions.closed")}</p>
+        ) : actions.length === 0 ? null : (
+          <>
+            <div className="d-net-member-acts">
+              {actions.map((action) => (
+                <Button
+                  key={action}
+                  id={actionButtonId(action)}
+                  variant={isDestructive(action) ? "danger" : "secondary"}
+                  onClick={() => onOpen(action)}
+                >
+                  {t(ACTION_LABELS[action])}
+                </Button>
+              ))}
+            </div>
+            <p className="d-muted">{t("devices.actions.hint")}</p>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * The page's one lifecycle sheet (`?panel=device-<action>`). It shows while the URL names an action
+ * the device offers, while a write holds it, and once done until closed: a revoke refetches the
+ * device, which then no longer offers revoke, and the done step (or an issued code) must stay.
+ */
+/** Why the page keeps a sheet the URL no longer names. */
+interface Kept {
+  action: FlowAction;
+  /** done: its outcome shows; code: a one-time code shows (Back asks first); opening: a hand-over. */
+  hold: "done" | "code" | "opening";
+}
+
+/** Focus after a kept sheet goes: its opener if it is still there, else the actions heading. */
+function focusAfter(action: FlowAction): void {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const target =
+    document.getElementById(actionButtonId(action)) ?? document.getElementById(ACTIONS_HEADING);
+  if (target && !target.matches("button")) target.setAttribute("tabindex", "-1");
+  target?.focus({ preventScroll: true });
+}
+
+function useLifecycleSheet() {
+  const shows = (v: string) => actionOfPanel(v) !== null;
+  const panel = usePanel(LIFECYCLE_OPENERS, shows);
+  const draft = usePanelDraft(panel, shows);
+  const [kept, setKept] = useState<Kept | null>(null);
+  const [opening, setOpening] = useState(0);
+  const url = panel.panel;
+  const dropped = useRef<FlowAction | null>(null);
+  // A done revoke or retire has nothing to protect: Back closes it (RT-1744). A hand-over ends once
+  // the URL names its panel. A shown code stays until its own question is answered.
+  useEffect(() => {
+    if (!kept) return;
+    const left = kept.hold === "done" && url === null;
+    const arrived = kept.hold === "opening" && url === LIFECYCLE_PANEL[kept.action];
+    // A hand-over that arrived is not a sheet going away: nothing to give focus back to.
+    if (arrived) dropped.current = null;
+    if (left || arrived) setKept(null);
+  }, [kept, url]);
+  useEffect(() => {
+    if (kept) dropped.current = kept.hold === "opening" ? null : kept.action;
+    else if (dropped.current) {
+      focusAfter(dropped.current);
+      dropped.current = null;
+    }
+  }, [kept]);
+  const open = (action: FlowAction, replace = false) => {
+    draft.current = null;
+    // A hand-over keeps the next sheet shown while the URL moves to it (no flash of the old one).
+    setKept(replace ? { action, hold: "opening" } : null);
+    setOpening((n) => n + 1);
+    panel.open(LIFECYCLE_PANEL[action], { replace });
+  };
+  const close = () => {
+    setKept(null);
+    panel.close();
+  };
+  return { panel, draft, kept, setKept, opening, open, close };
+}
+
+function SheetFor({
+  c,
+  device,
+  dir,
+  sheet,
+}: Readonly<{
+  c: NetworkCopy;
+  device: DeviceDetail;
+  dir: Directory;
+  sheet: ReturnType<typeof useLifecycleSheet>;
+}>) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const waiting = useRateLimit().active;
+  const named = actionOfPanel(sheet.panel.panel);
+  const offered = named !== null && actionsFor(device.trustState).includes(named);
+  const action = sheet.kept?.action ?? (offered ? named : null);
+  if (!action) return null;
+  return (
+    <LifecycleSheet
+      key={`${action}:${sheet.opening}`}
+      c={c}
+      action={action}
+      device={device}
+      directory={dir}
+      draft={sheet.draft}
+      waiting={waiting}
+      onClose={sheet.close}
+      onKept={(code) => sheet.setKept({ action, hold: code ? "code" : "done" })}
+      onReplace={() => sheet.open("replace", true)}
+      onForward={() => void navigate(1)}
+      onCodes={() => {
+        void qc.invalidateQueries({ queryKey: ["devices", "pairing-codes"] });
+        void navigate(PAIRING_PATH);
+      }}
+    />
+  );
+}
+
+/** The loaded device: tabs, the zone note, the custody alert, the actions, then the tab's panels. */
+function DeviceBody({
+  device,
+  dir,
+  tab,
+  system,
+  onOpen,
+}: Readonly<{
+  device: DeviceDetail;
+  dir: Directory;
+  tab: Tab;
+  system: boolean;
+  onOpen: (action: FlowAction) => void;
+}>) {
+  const t = useT();
+  const zone = dir.zoneOf(device.storeId);
+  return (
+    <>
+      <Tabs tab={tab} />
+      {/* Without a known zone the times are UTC, and the page says so (classic). */}
+      <p className="d-muted">
+        {t.rich("devices.detail.zoneNote", { zone: <bdi dir="ltr">{zone ?? "UTC"}</bdi> })}
+      </p>
+      {device.custodyExceptionShiftId ? (
+        // Classic shows it as a danger alert: an open custody exception needs action.
+        <Note kind="crit" title={t("devices.custody.title")}>
+          <p>
+            {t.rich("devices.custody.body", {
+              shift: <bdi dir="ltr">{device.custodyExceptionShiftId}</bdi>,
+            })}
+          </p>
+        </Note>
+      ) : null}
+      <DeviceActions device={device} onOpen={onOpen} />
+      {tab === "history" ? (
+        <History device={device} zone={zone} system={system} />
+      ) : (
+        <Overview device={device} store={dir.nameOf(device.storeId)} zone={zone} system={system} />
+      )}
+    </>
+  );
+}
+
 export function DevicePage({
   c,
   deviceId,
@@ -242,6 +440,7 @@ export function DevicePage({
   // Back keeps the list's filters, as the list put them in the navigation state (classic rule).
   const back = listSearchFrom(useLocation().state);
   const tab: Tab = params.get("tab") === "history" ? "history" : "overview";
+  const sheet = useLifecycleSheet();
   const read = useDeviceDetail(scope, deviceId);
   const dir = useDirectory(scope.tenantId);
   const system = canSeeSystemDetail(scope.role);
@@ -261,35 +460,14 @@ export function DevicePage({
       />
     );
   } else if (device) {
-    const zone = dir.zoneOf(device.storeId);
     body = (
-      <>
-        <Tabs tab={tab} />
-        {/* Without a known zone the times are UTC, and the page says so (classic). */}
-        <p className="d-muted">
-          {t.rich("devices.detail.zoneNote", { zone: <bdi dir="ltr">{zone ?? "UTC"}</bdi> })}
-        </p>
-        {device.custodyExceptionShiftId ? (
-          // Classic shows it as a danger alert: an open custody exception needs action.
-          <Note kind="crit" title={t("devices.custody.title")}>
-            <p>
-              {t.rich("devices.custody.body", {
-                shift: <bdi dir="ltr">{device.custodyExceptionShiftId}</bdi>,
-              })}
-            </p>
-          </Note>
-        ) : null}
-        {tab === "history" ? (
-          <History device={device} zone={zone} system={system} />
-        ) : (
-          <Overview
-            device={device}
-            store={dir.nameOf(device.storeId)}
-            zone={zone}
-            system={system}
-          />
-        )}
-      </>
+      <DeviceBody
+        device={device}
+        dir={dir}
+        tab={tab}
+        system={system}
+        onOpen={(action) => sheet.open(action)}
+      />
     );
   }
   return (
@@ -308,6 +486,7 @@ export function DevicePage({
         </div>
       </div>
       {body}
+      {device && dir.ready ? <SheetFor c={c} device={device} dir={dir} sheet={sheet} /> : null}
     </div>
   );
 }

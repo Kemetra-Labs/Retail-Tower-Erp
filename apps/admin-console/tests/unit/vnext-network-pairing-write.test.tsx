@@ -486,6 +486,38 @@ describe("cancel", () => {
     expect((inDialog().getByRole("combobox") as HTMLSelectElement).value).toBe(S1);
   });
 
+  test("a reissue that answers while an issue sheet is already open keeps that sheet and says so", async () => {
+    let answer: (v: unknown) => void = () => {};
+    cancelCode.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    const { router } = mount();
+    const table = await screen.findByRole("table", { name: /pairing codes/i });
+    fireEvent.click(within(table).getByRole("button", { name: "Cancel and issue new code" }));
+    const confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel and issue new code" }));
+    await waitFor(() => expect(cancelCode).toHaveBeenCalledOnce());
+    // Meanwhile the issue sheet opens (a linked panel) and the person types into it.
+    await act(async () => {
+      await router.navigate("/next/network/pairing?panel=pairing-issue", {
+        state: { vnextPanel: true },
+      });
+    });
+    const label = await screen.findByRole("textbox", { name: /new terminal.s label/i });
+    fireEvent.change(label, { target: { value: "Front till" } });
+    await act(async () => answer(ok({ outcome: "cancelled" })));
+    // The cancel reads as a cancel only, and says the new code was not filled in.
+    expect(await screen.findByText(/was not filled in/)).toBeTruthy();
+    // The open sheet and what was typed are kept: no store or label from the cancelled code.
+    expect(
+      (screen.getByRole("textbox", { name: /new terminal.s label/i }) as HTMLInputElement).value,
+    ).toBe("Front till");
+    expect((inDialog().getByRole("combobox") as HTMLSelectElement).value).toBe("");
+  });
+
   test("cancelling the last code keeps focus on the view's heading once the list is empty", async () => {
     cancelCode.mockResolvedValue(ok({ outcome: "cancelled" }));
     let reread: (v: unknown) => void = () => {};
@@ -509,9 +541,10 @@ describe("cancel", () => {
     // The cancel answers first: focus goes to the table's heading.
     await screen.findByText("The code is cancelled.");
     await waitFor(() => expect(document.activeElement?.id).toBe("d-net-codes-h"));
-    // Then the read again comes back empty and replaces that heading.
-    await act(async () => reread(ok({ items: [], nextCursor: null })));
+    // Then the read again comes back empty: the heading taken BEFORE it must be the one after it.
     const heading = document.getElementById("d-net-codes-h");
+    expect(heading).not.toBeNull();
+    await act(async () => reread(ok({ items: [], nextCursor: null })));
     await screen.findByText("No pairing codes are pending.");
     // The same heading element stays (table and empty list share it), and so does focus.
     expect(document.getElementById("d-net-codes-h")).toBe(heading);

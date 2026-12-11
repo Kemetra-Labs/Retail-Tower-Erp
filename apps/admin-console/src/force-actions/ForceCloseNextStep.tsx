@@ -12,15 +12,7 @@ import { useT } from "@/i18n";
 import { Link } from "react-router";
 import { canForceClose } from "./forceCloseLogic";
 
-/** The impact block codes that clear when the shift is closed (the decision record, S2). */
-const SHIFT_BLOCK_CODES: ReadonlySet<string> = new Set([
-  "unresolved_cash_session",
-  "unresolved_custody_exception",
-]);
-
-export function blockedByOpenShift(blockCode: string | null): boolean {
-  return blockCode !== null && SHIFT_BLOCK_CODES.has(blockCode);
-}
+export { blockedByOpenShift } from "@/lib/forceCloseGate";
 
 export function ForceCloseNextStep({
   storeId,

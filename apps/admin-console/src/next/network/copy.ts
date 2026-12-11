@@ -141,6 +141,7 @@ export interface NetworkCopy extends PanelCopy {
   codeStore: string;
   noStoresToIssue: string;
   storesNotLoaded: string;
+  reissueUnfilled: string;
 }
 
 const en: NetworkCopy = {
@@ -282,6 +283,8 @@ const en: NetworkCopy = {
   codeStore: "Store",
   noStoresToIssue: "You have no stores to issue a pairing code in.",
   storesNotLoaded: "Your stores could not be loaded.",
+  reissueUnfilled:
+    "A pairing code form was already open, so the new code was not filled in. Issue it from that form or start again.",
 };
 
 /** «متجر واحد» · «متجران» · «3 متاجر» · «11 متجرًا» · «100 متجر», with an adjective that agrees. */
@@ -450,6 +453,8 @@ const ar: NetworkCopy = {
   codeStore: "المتجر",
   noStoresToIssue: "ليس لديك متاجر لإصدار رمز ربط فيها.",
   storesNotLoaded: "تعذّر تحميل متاجرك.",
+  reissueUnfilled:
+    "كان نموذج رمز ربط مفتوحًا بالفعل، فلم تُملأ بيانات الرمز الجديد. أصدره من ذلك النموذج أو ابدأ من جديد.",
 };
 
 const COPY: Record<Locale, NetworkCopy> = { ar, en };
