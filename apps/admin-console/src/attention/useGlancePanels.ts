@@ -16,8 +16,8 @@
  * id, never a zero.
  */
 import { canSeeSystemDetail } from "@/context/effectiveRole";
-import { canReadDevices } from "@/devices/deviceLogic";
 import { consoleListDevices } from "@/lib/device-queries";
+import { canReadDevices } from "@/lib/deviceLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import type { SalesSummary } from "@/lib/sales-summary-queries";
 import { consoleGetSalesSummary } from "@/lib/sales-summary-queries";

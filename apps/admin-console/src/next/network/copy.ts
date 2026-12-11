@@ -13,6 +13,10 @@ export interface NetworkCopy extends PanelCopy {
   views: string;
   tStores: string;
   tTeam: string;
+  tDevices: string;
+  tPairing: string;
+  codesInClassic: string;
+  devicesNoAccessBody: string;
   classic: string;
   linkStores: string;
   linkOperators: string;
@@ -91,6 +95,10 @@ const en: NetworkCopy = {
   views: "Stores & team views",
   tStores: "Stores",
   tTeam: "Team",
+  tDevices: "Devices",
+  tPairing: "Pairing codes",
+  codesInClassic: "Issue or cancel codes in the current console",
+  devicesNoAccessBody: "Only an owner, an organization admin or a store manager can see devices.",
   classic: "In the current console",
   linkStores: "Stores",
   linkOperators: "Users",
@@ -183,6 +191,10 @@ const ar: NetworkCopy = {
   views: "عروض المتاجر والفريق",
   tStores: "المتاجر",
   tTeam: "الفريق",
+  tDevices: "الأجهزة",
+  tPairing: "رموز الربط",
+  codesInClassic: "إصدار الرموز أو إلغاؤها في لوحة التحكم الحالية",
+  devicesNoAccessBody: "لا يرى الأجهزة إلا المالك أو مدير المؤسسة أو مدير المتجر.",
   classic: "في لوحة التحكم الحالية",
   linkStores: "المتاجر",
   linkOperators: "المستخدمون",
