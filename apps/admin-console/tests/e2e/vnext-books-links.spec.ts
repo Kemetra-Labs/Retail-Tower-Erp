@@ -252,6 +252,170 @@ test.describe("VNext Books: Links and Reconcile (B2)", () => {
   });
 });
 
+/**
+ * RT-1789 (Books W2): the link writes in the real shell. Suggest a link (the product from the
+ * picker), then confirm it with the version on screen; link a warehouse for a store with none; Back
+ * closes a Sheet; the Sheets and a confirm are 44px at 390 and axe-clean in light and dark.
+ */
+async function mockWrites(page: Page) {
+  const calls = await mockLinks(page);
+  const posts: { url: string; body: unknown }[] = [];
+  const answer = (r: Parameters<Parameters<Page["route"]>[1]>[0], body: unknown) => {
+    posts.push({ url: r.request().url(), body: r.request().postDataJSON() });
+    return r.fulfill(json(body));
+  };
+  // Only the stray store's returns warehouse is linked: the caller's store can get one.
+  await page.route(/\/api\/v1\/catalog\/erpnext-warehouse-mappings(\?.*)?$/, (r) =>
+    r.request().method() === "POST"
+      ? answer(r, {
+          id: "w3",
+          store_id: STORE,
+          purpose: "stock",
+          erpnext_warehouse_ref: "x",
+          ...stamp,
+        })
+      : r.fulfill(
+          json({
+            items: [
+              {
+                id: "w2",
+                store_id: STRAY,
+                purpose: "returns",
+                erpnext_warehouse_ref: "Far Returns - NS",
+                ...stamp,
+              },
+            ],
+          }),
+        ),
+  );
+  await page.route(/\/api\/v1\/catalog\/erpnext-transit-warehouse-mapping$/, (r) =>
+    r.fulfill(json({ mapping: null })),
+  );
+  await page.route(/\/api\/v1\/catalog\/erpnext-item-mappings\/[^/]+\/confirm$/, (r) =>
+    answer(r, { id: "0190f000-0000-7000-8000-0000000000f1", state: "confirmed", ...stamp }),
+  );
+  await page.route(/\/api\/v1\/catalog\/erpnext-item-mappings$/, async (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    return answer(r, { id: "new", state: "suggested", ...stamp });
+  });
+  await page.route(/\/api\/v1\/catalog\/products(\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        items: [
+          { productId: PRODUCT_A, name: "Cola 330", primarySku: "COLA-330", trackingMode: "none" },
+        ],
+        nextCursor: null,
+      }),
+    ),
+  );
+  return { calls, posts };
+}
+
+async function openItemSheet(page: Page) {
+  await page.goto("/next/books/links");
+  await page.locator("#d-books-link-item").click();
+  await expect(page).toHaveURL(/panel=link-item/);
+  return page.getByRole("dialog");
+}
+
+test.describe("VNext Books: Links writes (W2)", () => {
+  test("suggest a link from the picker, then confirm it with the version on screen", async ({
+    page,
+  }) => {
+    const { posts } = await mockWrites(page);
+    const sheet = await openItemSheet(page);
+    await sheet.locator("input[type=search]").fill("cola");
+    await sheet.locator("input[type=search]").press("Enter");
+    await sheet.locator(".d-find-results button").first().click();
+    await sheet.locator("input[data-books-ref]").fill(" ITEM-COLA-330 ");
+    await sheet.locator("button[type=submit]").click();
+    await expect(sheet.locator("[data-books-sheet-close]")).toBeFocused();
+    expect(posts).toEqual([
+      {
+        url: expect.stringMatching(/erpnext-item-mappings$/),
+        body: { tenant_product_id: PRODUCT_A, erpnext_item_ref: "ITEM-COLA-330" },
+      },
+    ]);
+    await sheet.locator("[data-books-sheet-close]").click();
+    await expect(page).not.toHaveURL(/panel=/);
+
+    const row = page.locator("tr", { hasText: "ITEM-COLA-330" });
+    await row.locator("button").first().click();
+    const ask = page.getByRole("alertdialog");
+    await expect(ask).toContainText("ITEM-COLA-330");
+    await ask.locator(".d-btn--primary").click();
+    await expect(ask.locator("[data-cancel]")).toBeFocused();
+    expect(posts[1]).toEqual({
+      url: expect.stringMatching(/erpnext-item-mappings\/[^/]+\/confirm$/),
+      body: { version: 3 },
+    });
+  });
+
+  test("link a warehouse for the store with none; Back closes the Sheet", async ({ page }) => {
+    const { posts } = await mockWrites(page);
+    await page.goto("/next/books/links");
+    await page.locator("#d-books-link-store").click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.locator("select option")).toHaveCount(2);
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await expect(page).not.toHaveURL(/panel=/);
+    await page.locator("#d-books-link-store").click();
+    await sheet.locator("select").selectOption(STORE);
+    await sheet.locator("input[data-books-ref]").fill("Maadi Stores - NS");
+    await sheet.locator("button[type=submit]").click();
+    await expect(sheet.locator("[data-books-sheet-close]")).toBeVisible();
+    expect(posts).toEqual([
+      {
+        url: expect.stringMatching(/erpnext-warehouse-mappings$/),
+        body: { store_id: STORE, erpnext_warehouse_ref: "Maadi Stores - NS" },
+      },
+    ]);
+  });
+
+  test("the Sheets and a confirm: 44px and no sideways scroll at 390, axe light and dark", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockWrites(page);
+    const small = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            "[role=dialog] button, [role=dialog] input, [role=dialog] select, [role=alertdialog] button",
+          ),
+        ]
+          .filter((el) => el.offsetParent !== null)
+          .filter((el) => el.getBoundingClientRect().height < 44)
+          .map((el) => `${el.tagName} ${el.className} ${el.textContent?.trim().slice(0, 30)}`),
+      );
+    const over = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+    for (const theme of ["light", "dark"] as const) {
+      await page.addInitScript((t) => {
+        window.localStorage.setItem("rt.theme.v1:last", t);
+        window.localStorage.setItem("rt.theme.v1:user:u1", t);
+      }, theme);
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const opener of ["#d-books-link-item", "#d-books-link-store", "#d-books-link-transit"]) {
+        await page.goto("/next/books/links");
+        await page.locator(opener).click();
+        await expect(page.getByRole("dialog")).toBeVisible();
+        expect(await small(), opener).toEqual([]);
+        expect(await over(), opener).toBeLessThanOrEqual(0);
+        await expectNoAxeViolations(page, `books ${opener} ${theme} ${appLocale}`);
+      }
+      await page.goto("/next/books/links");
+      await page.locator("tr", { hasText: "ITEM-COLA-330" }).locator("button").last().click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      expect(await small(), "retire").toEqual([]);
+      await expectNoAxeViolations(page, `books retire ${theme} ${appLocale}`);
+    }
+  });
+});
+
 test("review screenshots: Links, Reconcile and a run at 1440, 1280, 1024, 768 and 390", async ({
   page,
   appLocale,

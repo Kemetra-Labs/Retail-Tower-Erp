@@ -22,17 +22,20 @@ import {
 } from "@/sales-core/useQuarantine";
 import type { SaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Sheet } from "../panel/Sheet";
 import { usePanel } from "../panel/usePanel";
 import type { ScopeStoreRow } from "../types";
 import { Button, Field } from "../ui";
 import {
   OutcomeLine,
+  SheetForm,
   type Shown,
   WriteDialog,
+  WriteSheetFooter,
   refusalShown,
   useFocusHeadingWhenLost,
+  useFocusSheetClose,
 } from "./Writes";
 import type { BooksCopy } from "./copy";
 import { Mono, StoreName, Total } from "./parts";
@@ -164,11 +167,8 @@ function WriteOffSheet({
   const shown = flow.outcome ? writeOffShown(c, t, flow.outcome) : undefined;
   const finished = isFinishedOutcome(flow.outcome);
   const again = flow.outcome ? keepsKey(flow.outcome) : false;
-  // Once the answer is final the submit is gone: Close takes focus (initial focus stays fixed, so
-  // the Sheet's focus handling is not torn down and set up again).
-  useEffect(() => {
-    if (finished) document.querySelector<HTMLElement>("[data-books-wo-close]")?.focus();
-  }, [finished]);
+  // Initial focus stays fixed, so the Sheet's focus handling is not torn down and set up again.
+  useFocusSheetClose(finished);
   const close = () => {
     if (!flow.pending) onClose();
   };
@@ -195,41 +195,24 @@ function WriteOffSheet({
       initialFocus="textarea"
       onClose={close}
       footer={
-        finished ? (
-          <Button data-books-wo-close="" onClick={onClose}>
-            {c.close}
-          </Button>
-        ) : (
-          <>
-            <Button onClick={close} disabled={flow.pending}>
-              {t("saleQuarantine.writeOff.cancel")}
-            </Button>
-            <Button
-              type="submit"
-              form={formId}
-              variant="destructive"
-              disabled={flow.pending || waiting}
-              aria-busy={flow.pending || undefined}
-            >
-              {again ? c.confirmAgain : t("saleQuarantine.writeOff.commit")}
-            </Button>
-          </>
-        )
+        <WriteSheetFooter
+          c={c}
+          finished={finished}
+          pending={flow.pending}
+          formId={formId}
+          cancel={t("saleQuarantine.writeOff.cancel")}
+          submit={again ? c.confirmAgain : t("saleQuarantine.writeOff.commit")}
+          destructive
+          onCancel={close}
+          onClose={onClose}
+        />
       }
     >
       <p>{c.writeOffBody}</p>
       <ItemFacts c={c} item={item} stores={stores} />
-      {shown ? <OutcomeLine shown={shown} /> : null}
-      {finished ? null : (
-        <form
-          id={formId}
-          onSubmit={(e) => void onSubmit(e)}
-          noValidate
-          className="d-prod-editfields"
-        >
-          <NoteField c={c} flow={flow} tried={tried} />
-        </form>
-      )}
+      <SheetForm shown={shown} finished={finished} formId={formId} onSubmit={onSubmit}>
+        <NoteField c={c} flow={flow} tried={tried} />
+      </SheetForm>
     </Sheet>
   );
 }

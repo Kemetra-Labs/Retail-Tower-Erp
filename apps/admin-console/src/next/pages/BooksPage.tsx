@@ -163,6 +163,7 @@ interface BodyProps {
   store: ReturnType<typeof storeFilterOf>;
   state: ReturnType<typeof stateFilterOf>;
   stores: readonly ScopeStoreRow[];
+  storesState: "loading" | "ready" | "error";
   params: URLSearchParams;
   set: SetParams;
   allowed: ReadonlySet<string>;
@@ -234,7 +235,14 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
   repair: (p) => <Repair {...queueOf(p)} allowed={p.allowed} />,
   refused: (p) => <Refused {...queueOf(p)} state={p.state.state} stateValid={p.state.valid} />,
   links: (p) => (
-    <Links c={p.c} tenantId={p.scope.tenantId} stores={p.stores} params={p.params} set={p.set} />
+    <Links
+      c={p.c}
+      tenantId={p.scope.tenantId}
+      stores={p.stores}
+      storesState={p.storesState}
+      params={p.params}
+      set={p.set}
+    />
   ),
   reconcile: (p) => (
     <Reconcile c={p.c} scope={reconOf(p.scope)} params={p.params} set={p.set} allowed={p.allowed} />
@@ -327,6 +335,7 @@ export default function BooksPage(): React.JSX.Element {
           store={store}
           state={state}
           stores={stores.rows}
+          storesState={stores.state}
           params={params}
           set={set}
           allowed={allowed}

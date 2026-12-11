@@ -98,6 +98,19 @@ export interface BooksCopy {
   repairClassic: string;
   resultsOf: (run: string) => string;
   backToRuns: string;
+  // Links writes (W2)
+  linkUnconfirmed: string;
+  wholeTenant: string;
+  retireUndo: string;
+  confirmUndo: string;
+  linkStore: string;
+  linkStoreBody: string;
+  pickProduct: string;
+  chooseProduct: (name: string) => string;
+  productsFound: string;
+  chosenProduct: string;
+  productRequired: string;
+  noStoreToLink: string;
 }
 
 const ar: BooksCopy = {
@@ -191,6 +204,19 @@ const ar: BooksCopy = {
   repairClassic: "الإصلاح في الواجهة الحالية",
   resultsOf: (run) => `نتائج العملية \u2068${run}\u2069`,
   backToRuns: "العودة إلى المطابقة",
+  linkUnconfirmed:
+    "النتيجة غير مؤكدة: ربما حفظ الخادم التغيير. أعد قراءة الصف قبل المحاولة مرة أخرى.",
+  wholeTenant: "ينطبق هذا التغيير على المؤسسة كلها، لا على متجر واحد.",
+  retireUndo: "لا يمكن التراجع عن الإيقاف. لإعادة الربط أضف ربطًا جديدًا.",
+  confirmUndo: "يمكنك إيقاف هذا الربط لاحقًا.",
+  linkStore: "ربط مستودع",
+  linkStoreBody: "اختر متجرًا ليس له مستودع ERPNext بعد، ثم اكتب مرجع المستودع.",
+  pickProduct: "ابحث عن المنتج بالاسم أو الرمز أو الباركود",
+  chooseProduct: (name) => `اختيار ⁨${name}⁩`,
+  productsFound: "المنتجات المطابقة",
+  chosenProduct: "المنتج",
+  productRequired: "اختر المنتج أولًا.",
+  noStoreToLink: "تعذّرت قراءة روابط المستودعات، لذا لا يمكن ربط مستودع الآن.",
 };
 
 const en: BooksCopy = {
@@ -286,6 +312,19 @@ const en: BooksCopy = {
   repairClassic: "Repair in the current console",
   resultsOf: (run) => `Results of run \u2068${run}\u2069`,
   backToRuns: "Back to Reconcile",
+  linkUnconfirmed:
+    "Not confirmed: the server may have saved the change. Read the row again before you try again.",
+  wholeTenant: "This change applies to the whole tenant, not one store.",
+  retireUndo: "Retiring cannot be undone. To link again, add a new link.",
+  confirmUndo: "You can retire this link later.",
+  linkStore: "Link a warehouse",
+  linkStoreBody: "Choose a store with no ERPNext warehouse yet, then type the warehouse reference.",
+  pickProduct: "Find the product by name, SKU or barcode",
+  chooseProduct: (name) => `Choose ⁨${name}⁩`,
+  productsFound: "Matching products",
+  chosenProduct: "Product",
+  productRequired: "Choose the product first.",
+  noStoreToLink: "The warehouse links could not be read, so no warehouse can be linked now.",
 };
 
 export function booksCopyFor(locale: Locale): BooksCopy {
