@@ -189,10 +189,12 @@ export function InsightsPosting({
   return (
     <SummaryReport c={c} report="posting-health" scope={scope} today={today}>
       {(summary) => {
-        const model = postingHealthModel(reportModel(summary));
+        // One base model per render, shared by the context line and the verdicts.
+        const base = reportModel(summary);
+        const model = postingHealthModel(base);
         return (
           <>
-            <Context model={reportModel(summary)} storeName={storeName} locale={locale} />
+            <Context model={base} storeName={storeName} locale={locale} />
             <Summary model={model} />
             <PostingTable model={model} locale={locale} repair={repair} />
           </>
