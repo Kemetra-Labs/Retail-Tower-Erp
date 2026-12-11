@@ -131,7 +131,25 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* At 1024px and below the inspector is a sheet over the page (the shell's .d-split rule), which
+   matches isSheet() and the containment that makes the page behind it inert. */
+@media (max-width: 1024px) {
+  [data-ui="vnext"] .d-books-split .d-insp {
+    position: fixed;
+    inset-block: var(--d-top) 0;
+    inset-inline-end: 0;
+    inline-size: min(440px, 100vw);
+    max-block-size: none;
+    overflow-y: auto;
+    border-radius: 0;
+    z-index: 50;
+    box-shadow: var(--d-shadow-ovl);
+  }
+}
 @media (max-width: 760px) {
+  [data-ui="vnext"] .d-books-split .d-insp {
+    inline-size: 100vw;
+  }
   [data-ui="vnext"] .d-books-classic {
     margin-inline-start: 0;
   }

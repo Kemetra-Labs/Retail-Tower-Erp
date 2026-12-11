@@ -164,7 +164,27 @@ describe("Books Sync", () => {
   });
 });
 
+describe("Books Sync health", () => {
+  test("a failed health read says so; the cards stay at no signal", async () => {
+    erp.listConnectorHealth.mockResolvedValue({
+      status: 500,
+      error: { error: { code: "x", message: "x", request_id: "r" } },
+    });
+    mount("/next/books/sync");
+    expect(await screen.findByText(/Couldn't read the connection status/)).toBeTruthy();
+    expect(screen.queryByText("Connected")).toBeNull();
+  });
+});
+
 describe("Books Repair", () => {
+  test("under a store filter, a sale of another store shows nothing, not even its timeline", async () => {
+    const other = "0190f000-0000-7000-8000-0000000007a2";
+    mount(`/next/books/repair?store=${other}&sel=${SALE}`);
+    const insp = await screen.findByRole("complementary");
+    expect(await within(insp).findByText("Not available.")).toBeTruthy();
+    expect(within(insp).queryByRole("list")).toBeNull();
+  });
+
   test("a row opens the read-only inspector with the sale's status and timeline", async () => {
     mount("/next/books/repair");
     const link = await screen.findByRole("link", { name: /POS-CAI-0042/ });
@@ -242,5 +262,12 @@ describe("Books Refused", () => {
     mount(`/next/books/refused?sel=${QUARANTINE_REF.toUpperCase()}`);
     const link = await screen.findByRole("link", { name: /POS-CAI-0042/ });
     expect(link.getAttribute("aria-current")).toBe("true");
+  });
+
+  test("the record page hides a record of another store than the filter", async () => {
+    const other = "0190f000-0000-7000-8000-0000000007a2";
+    mount(`/next/books/refused/${QUARANTINE_REF}?store=${other}`);
+    expect(await screen.findByText("Not available.")).toBeTruthy();
+    expect(screen.queryByText("sale_tender_mismatch")).toBeNull();
   });
 });

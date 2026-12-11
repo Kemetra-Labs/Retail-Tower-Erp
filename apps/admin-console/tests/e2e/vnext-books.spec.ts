@@ -177,7 +177,9 @@ test.describe("VNext Books: owner", () => {
     const tabs = page.getByRole("navigation", { name: c.views });
     await tabs.getByRole("link", { name: c.tRepair, exact: true }).click();
     await expect(page).toHaveURL(/\/next\/books\/repair/);
-    await page.locator("a.d-books-reclink").first().click();
+    // Open by keyboard: a sticky table header can sit over the first row after a scroll.
+    await page.locator("a.d-books-reclink").first().focus();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/sel=/);
     await expect(page.locator(".d-books-insp")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -187,7 +189,8 @@ test.describe("VNext Books: owner", () => {
 
     await tabs.getByRole("link", { name: c.tRefused, exact: true }).click();
     await expect(page).toHaveURL(/\/next\/books\/refused/);
-    await page.locator("a.d-books-qlink").first().click();
+    await page.locator("a.d-books-qlink").first().focus();
+    await page.keyboard.press("Enter");
     await expect(page.locator(".d-books-insp")).toContainText("sale_tender_mismatch");
     await page.getByRole("link", { name: c.openPage }).click();
     await expect(page).toHaveURL(new RegExp(`/next/books/refused/${QREF}`));

@@ -210,8 +210,8 @@ function SaleInspector({
     scope: valid ? scope : { ...scope, tenantId: null },
     saleRef,
   });
-  const outside = status.data !== undefined && rules.outsideStore(storeId, status.data.storeId);
-  const shown = valid && !outside;
+  // With a store filter, nothing shows until the status read confirms the sale is of that store.
+  const { shown, hidden } = rules.inspectorView(valid, storeId, status.data?.storeId);
   return (
     <Inspector
       c={c}
@@ -220,7 +220,7 @@ function SaleInspector({
       linkClass="d-books-reclink"
       onClose={onClose}
     >
-      {shown ? null : <p className="d-muted">{c.notAvailable}</p>}
+      {hidden ? <p className="d-muted">{c.notAvailable}</p> : null}
       {valid && status.isLoading ? <Loading c={c} height={160} /> : null}
       {status.error ? <FailureBlock c={c} failure={status.error} retry={status.retry} /> : null}
       {status.inlineError ? (

@@ -67,3 +67,27 @@ export const sameRef = (a: string | null, b: string): boolean =>
  */
 export const outsideStore = (filterStoreId: string, recordStoreId: string): boolean =>
   filterStoreId !== "" && filterStoreId.toLowerCase() !== recordStoreId.toLowerCase();
+
+/**
+ * The page's read predicate for one shown filter (`shown`: view, store and state). A new predicate per
+ * filter makes the page read its "Updated" time again when the filter changes, also when the list is
+ * served from a fresh cache and no request starts (useScopedFreshness).
+ */
+export function booksReadsFor(shown: string): (key: readonly unknown[]) => boolean {
+  return (key) => shown !== "" && isBooksRead(key);
+}
+
+/**
+ * Whether an inspector shows its record: the reference is well formed and, under a store filter, the
+ * record's own read confirmed it is of that store. `hidden` is a record read and found outside it.
+ */
+export function inspectorView(
+  valid: boolean,
+  filterStoreId: string,
+  recordStoreId: string | undefined,
+): { shown: boolean; hidden: boolean } {
+  const read = recordStoreId !== undefined;
+  const outside = read && outsideStore(filterStoreId, recordStoreId);
+  const confirmed = filterStoreId === "" || (read && !outside);
+  return { shown: valid && confirmed, hidden: !valid || outside };
+}

@@ -218,6 +218,19 @@ function PanelFailure({ c, state }: Readonly<{ c: BooksCopy; state: PanelState }
   return null;
 }
 
+/** C2 health could not be read: the cards fall back to no signal, and the panel says why. */
+function HealthFailed({ c, retry }: Readonly<{ c: BooksCopy; retry: () => void }>) {
+  const t = useT();
+  return (
+    <p className="d-muted d-books-note">
+      {t("erp.conn.healthFailed")}{" "}
+      <button type="button" className="d-btn d-btn--sm" onClick={retry}>
+        {c.retry}
+      </button>
+    </p>
+  );
+}
+
 function Connection({ c, state }: Readonly<{ c: BooksCopy; state: ConnectionsState }>) {
   let body: React.ReactNode;
   if (state.isLoading) body = <Loading c={c} />;
@@ -234,6 +247,7 @@ function Connection({ c, state }: Readonly<{ c: BooksCopy; state: ConnectionsSta
   return (
     <BooksPanel id="d-books-conn-h" title={c.connectionTitle}>
       <PanelFailure c={c} state={state} />
+      {state.healthFailed ? <HealthFailed c={c} retry={state.retry} /> : null}
       {body}
     </BooksPanel>
   );

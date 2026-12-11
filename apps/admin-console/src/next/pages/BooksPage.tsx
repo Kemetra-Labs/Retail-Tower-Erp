@@ -1,6 +1,7 @@
 import { useT } from "@/i18n";
 import { useSaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { Refused, RefusedBody, STATE_OPTIONS } from "../books/Refused";
 import { Repair } from "../books/Repair";
@@ -10,6 +11,7 @@ import {
   BOOKS_VIEWS,
   type BooksView,
   booksAccess,
+  booksReadsFor,
   booksViewOf,
   isBooksRead,
   stateFilterOf,
@@ -108,11 +110,13 @@ function RefusedRecord({
   scope,
   quarantineRef,
   stores,
+  storeId,
 }: Readonly<{
   c: BooksCopy;
   scope: ReturnType<typeof useSaleScope>;
   quarantineRef: string;
   stores: readonly ScopeStoreRow[];
+  storeId: string;
 }>) {
   return (
     <section className="d-panel" aria-labelledby="d-books-rec-h">
@@ -126,10 +130,22 @@ function RefusedRecord({
         </span>
       </div>
       <div className="d-books-body d-books-record">
-        <RefusedBody c={c} scope={scope} quarantineRef={quarantineRef} stores={stores} />
+        <RefusedBody
+          c={c}
+          scope={scope}
+          quarantineRef={quarantineRef}
+          stores={stores}
+          storeId={storeId}
+        />
       </div>
     </section>
   );
+}
+
+/** The "Updated" time of what is shown: read again whenever the view or a filter changes. */
+function useBooksFreshness(shown: string) {
+  const isOwn = useMemo(() => booksReadsFor(shown), [shown]);
+  return useScopedFreshness(isOwn);
 }
 
 export default function BooksPage(): React.JSX.Element {
@@ -140,7 +156,9 @@ export default function BooksPage(): React.JSX.Element {
   const qc = useQueryClient();
   const { view: urlView, item } = useParams();
   const [params, set] = useSetParams();
-  const { readAt, fetching } = useScopedFreshness(isBooksRead);
+  const { readAt, fetching } = useBooksFreshness(
+    [urlView, adapter.scope.storeId, params.get("store"), params.get("state")].join("|"),
+  );
   const rs = useRefreshState(readAt, fetching);
   const stores = adapter.useStores();
 
@@ -184,7 +202,13 @@ export default function BooksPage(): React.JSX.Element {
       <div className="d-today-body">
         <StaleBanners c={c} refresh={refresh} state={rs} />
         {deep && view === "refused" ? (
-          <RefusedRecord c={c} scope={scope} quarantineRef={item} stores={stores.rows} />
+          <RefusedRecord
+            c={c}
+            scope={scope}
+            quarantineRef={item}
+            stores={stores.rows}
+            storeId={store.storeId}
+          />
         ) : deep ? (
           <section className="d-panel">
             <div className="d-empty">

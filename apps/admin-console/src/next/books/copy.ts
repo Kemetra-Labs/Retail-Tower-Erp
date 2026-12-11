@@ -145,7 +145,8 @@ const ar: BooksCopy = {
   otherQueueRefused: "مبيعات لم يستطع الجهاز إرسالها",
   otherQueueRepair: "مبيعات تحتاج إلى إصلاح",
   refusedTitle: "مبيعات لم يستطع الجهاز إرسالها",
-  refusedNote: "مبيعات رفضها الخادم عند الإرسال من الجهاز، فحفظها جانبًا. لم يُسجَّل منها شيء بعد.",
+  refusedNote:
+    "مبيعات رفضها الخادم عند الإرسال من الجهاز، فحفظها جانبًا. ما زال المفتوح منها غير مسجَّل.",
   refusedEmpty: "لا توجد مبيعات مفتوحة تعذّر إرسالها من الجهاز.",
   refusedEmptyOther: "لا توجد مبيعات بهذه الحالة.",
   refusedOpen: (ref) => `فتح العملية ${ref}`,
@@ -222,7 +223,7 @@ const en: BooksCopy = {
   otherQueueRepair: "Sales that need repair",
   refusedTitle: "Sales a till could not send",
   refusedNote:
-    "Sales the server refused when a till sent them, so it set them aside. None of them is recorded yet.",
+    "Sales the server refused when a till sent them, so it set them aside. An open one is not recorded yet.",
   refusedEmpty: "No open sales that a till could not send.",
   refusedEmptyOther: "No sales in this state.",
   refusedOpen: (ref) => `Open item ${ref}`,

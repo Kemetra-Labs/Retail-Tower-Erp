@@ -48,6 +48,8 @@ export function Inspector({
   children: ReactNode;
 }>): React.JSX.Element {
   const ref = useRef<HTMLElement>(null);
+  // Declared first, so on close its cleanup lifts `inert` before the focus effect's cleanup runs.
+  useSheetContainment(ref);
   useEffect(() => {
     // The row is found while it is still marked: on close the URL change unmarks it in the same
     // commit that unmounts the inspector, before this cleanup runs.
@@ -57,7 +59,6 @@ export function Inspector({
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, [linkClass]);
-  useSheetContainment(ref);
   return (
     <aside
       ref={ref}
