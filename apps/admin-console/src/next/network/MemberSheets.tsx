@@ -3,6 +3,7 @@ import { requestIdOf } from "@/lib/backend-envelope";
 import { refreshSession } from "@/lib/client";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { type InviteResult, submitInvite } from "@/lib/inviteSubmit";
+import { queryKeys } from "@/lib/query";
 import {
   type MemberRow,
   useMemberInvalidate,
@@ -10,6 +11,7 @@ import {
   useUpdateMembership,
 } from "@/lib/useMembers";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useShell } from "../frame/context";
 import { type WriteNotice, WriteNoticeLine } from "../panel/WriteNotice";
@@ -22,7 +24,6 @@ import type { NetworkCopy } from "./copy";
 import {
   type Actor,
   type Grant,
-  HIERARCHY_ROLES,
   INVITE_UNCLEAR,
   MEMBER_EDIT,
   MEMBER_INVITE,
@@ -30,6 +31,7 @@ import {
   grantErrors,
   grantOf,
   inviteBody,
+  isKnownRole,
   locksMember,
   memberFailure,
   normalGrant,
@@ -46,9 +48,6 @@ import {
  * the four hierarchy roles and the stores a choice from the caller's own stores (D7): the same
  * request bodies as the classic free-text form. The server's hierarchy still decides.
  */
-
-const isKnownRole = (code: string): boolean =>
-  (HIERARCHY_ROLES as readonly string[]).includes(code);
 
 /** The role options: the roles this person may grant, an unknown current one, the prompt. */
 function useRoleOptions(c: NetworkCopy, actor: Actor, role: string, current?: string) {
@@ -102,11 +101,12 @@ function GrantFields({
 }>) {
   const t = useT();
   const stores = useShell().adapter.useStores();
-  const errors = submitted ? grantErrors(grant) : {};
+  const errors = submitted ? grantErrors(normalGrant(actor, grant)) : {};
   const roles = useRoleOptions(c, actor, grant.role, current);
   const allowed = accessChoices(actor, grant.role);
   const access = allowed.includes(grant.access) ? grant.access : allowed[0];
   const outside = outsideCount(stores, grant.stores);
+  const listed = (id: string) => stores.rows.some((s) => s.id === id);
   const accessHint = accessHintOf(c, actor, grant.role, currentAll === true);
   const keptUnknown = current !== undefined && grant.role === current && !isKnownRole(current);
   return (
@@ -145,7 +145,15 @@ function GrantFields({
         />
       ) : null}
       {access === "specific" && outside > 0 ? (
-        <p className="d-muted">{c.outsideStores(outside)}</p>
+        <div className="d-net-outside">
+          <p className="d-muted">{c.outsideStores(outside)}</p>
+          <Button
+            disabled={disabled}
+            onClick={() => onChange({ ...grant, stores: grant.stores.filter((id) => listed(id)) })}
+          >
+            {c.removeOutside}
+          </Button>
+        </div>
       ) : null}
     </>
   );
@@ -452,6 +460,7 @@ export function RevokeControl({
 }>): React.JSX.Element {
   const t = useT();
   const revoke = useRevokeMembership(tenantId);
+  const qc = useQueryClient();
   const refetch = useMemberInvalidate(tenantId);
   const waiting = useRateLimit().active;
   const [asking, setAsking] = useState(false);
@@ -466,7 +475,11 @@ export function RevokeControl({
         setNotice(memberFailure(res.status, requestIdOf(res.error)));
         // A uniform 404 may mean it was revoked elsewhere: read the list again.
         if (res.status === 404) void refetch();
-      } else onDone(self ? c.selfRevoked : c.memberRevoked);
+      } else {
+        // One's own access ended: the shell's context (role, memberships) is read again.
+        if (self) void qc.invalidateQueries({ queryKey: queryKeys.activeContext });
+        onDone(self ? c.selfRevoked : c.memberRevoked);
+      }
     } catch {
       setNotice(memberFailure(0));
     } finally {

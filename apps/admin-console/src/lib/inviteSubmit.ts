@@ -50,6 +50,9 @@ export interface InviteDeps {
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Thrown by the send when the signal was aborted (e.g. while a 401 refresh was pending). */
+class InviteAborted extends Error {}
+
 const banner = (
   variant: InviteBanner["variant"],
   messageKey: MessageKey,
@@ -63,7 +66,19 @@ export async function submitInvite(
   deps: InviteDeps,
   tooEarlyRetries = 0,
 ): Promise<InviteResult> {
-  const outcome = await runInviteWithAuth(() => createInvitation(body, key), deps.refresh);
+  // The send is checked against the signal every time it runs, including the reissue after a 401
+  // refresh inside `runInviteWithAuth`: an aborted sheet never sends (no signal: classic, unchanged).
+  const sendOnce = () => {
+    if (deps.signal?.aborted) throw new InviteAborted();
+    return createInvitation(body, key);
+  };
+  let outcome: Awaited<ReturnType<typeof runInviteWithAuth<Awaited<ReturnType<typeof sendOnce>>>>>;
+  try {
+    outcome = await runInviteWithAuth(sendOnce, deps.refresh);
+  } catch (error) {
+    if (error instanceof InviteAborted) return { kind: "aborted" };
+    throw error;
+  }
   if (outcome.kind === "session-expired") {
     void deps.signOut();
     return { kind: "signed-out" };

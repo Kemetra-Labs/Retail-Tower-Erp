@@ -130,6 +130,8 @@ export interface NetworkCopy extends PanelCopy {
   ownerOnly: string;
   inviteUnclear: string;
   limitedFromAll: string;
+  removeOutside: string;
+  createdEarlier: string;
 }
 
 const en: NetworkCopy = {
@@ -257,6 +259,9 @@ const en: NetworkCopy = {
   ownerOnly: "Only an owner can change an owner's membership.",
   inviteUnclear:
     "No answer came back, so the invitation may already have been sent. Sending again is safe: it is the same invitation and is never sent twice.",
+  removeOutside: "Remove the stores you cannot grant",
+  createdEarlier:
+    "A store with this code now exists, but with other details than these: it may be the one your earlier attempt created. Open it from the roster to check.",
   limitedFromAll:
     "This person has access to all stores. You can only narrow it to stores you have access to.",
 };
@@ -413,6 +418,9 @@ const ar: NetworkCopy = {
   ownerOnly: "المالك وحده يمكنه تغيير عضوية مالك.",
   inviteUnclear:
     "لم يصل رد، لذا ربما أُرسلت الدعوة بالفعل. الإرسال مرة أخرى آمن: إنها الدعوة نفسها ولن تُرسل مرتين.",
+  removeOutside: "إزالة المتاجر التي لا يمكنك منحها",
+  createdEarlier:
+    "يوجد الآن متجر بهذا الرمز ولكن بتفاصيل أخرى غير هذه: ربما أنشأته محاولتك السابقة. افتحه من قائمة المتاجر للتحقق.",
   limitedFromAll:
     "لهذا المستخدم وصول إلى كل المتاجر. يمكنك فقط تضييقه إلى المتاجر التي لديك وصول إليها.",
 };

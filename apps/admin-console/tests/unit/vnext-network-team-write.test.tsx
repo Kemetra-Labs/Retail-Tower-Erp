@@ -13,7 +13,7 @@ import {
 import NetworkPage from "@/next/pages/NetworkPage";
 import type { VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -338,6 +338,18 @@ describe("invite (?panel=member-invite)", () => {
     expect(createInvitation).not.toHaveBeenCalled();
   });
 
+  test("errors follow the grant that is sent: owner turns a store error off", async () => {
+    await linkedSheet("/next/network/team?panel=member-invite");
+    fillInvite("o@nile.test", "store_staff");
+    fireEvent.click(inDialog().getByLabelText("Specific stores"));
+    send();
+    expect(await inDialog().findByText("Choose at least one store.")).toBeTruthy();
+    fireEvent.change(inDialog().getByLabelText("Role", { exact: false }), {
+      target: { value: "owner" },
+    });
+    await waitFor(() => expect(inDialog().queryByText("Choose at least one store.")).toBeNull());
+  });
+
   test("an owner invite has all stores only (D5a)", async () => {
     await linkedSheet("/next/network/team?panel=member-invite");
     fillInvite("o@nile.test", "owner");
@@ -576,6 +588,37 @@ describe("edit (?panel=member-edit&sel=)", () => {
     ).toBeTruthy();
   });
 
+  test("stores the editor cannot grant can be removed in one press", async () => {
+    role = "tenant_admin";
+    limited = true;
+    me = "u-m9";
+    listMembers.mockResolvedValue(
+      ok([
+        ...MEMBERS,
+        member("m6", "Hana", "store_staff", {
+          store_access_kind: "specific",
+          accessible_store_ids: [S1, S3],
+        }),
+      ]),
+    );
+    updateMembership.mockResolvedValue({ status: 200, data: {}, error: undefined });
+    await linkedSheet("/next/network/team?sel=m6&panel=member-edit");
+    fireEvent.click(inDialog().getByRole("button", { name: "Remove the stores you cannot grant" }));
+    await waitFor(() =>
+      expect(
+        inDialog().queryByRole("button", { name: "Remove the stores you cannot grant" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(inDialog().getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(updateMembership).toHaveBeenCalledWith("m6", {
+        role_code: "store_staff",
+        store_access_kind: "specific",
+        store_ids: [S1],
+      }),
+    );
+  });
+
   test("an organization admin cannot edit or revoke an owner", async () => {
     role = "tenant_admin";
     me = "u-m2";
@@ -618,6 +661,38 @@ describe("revoke (inspector confirm)", () => {
     fireEvent.click(within(insp).getByRole("button", { name: "Revoke membership" }));
     const confirm = await screen.findByRole("alertdialog").catch(() => screen.getByRole("dialog"));
     expect(confirm.textContent).toContain("You lose access to this organization");
+  });
+
+  test("a self revoke re-reads the active context, so access ends at once", async () => {
+    revokeMembership.mockResolvedValue({ status: 204, data: undefined, error: undefined });
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    try {
+      mount("/next/network/team?sel=m1");
+      const insp = await screen.findByRole("complementary");
+      fireEvent.click(within(insp).getByRole("button", { name: "Revoke membership" }));
+      const confirm = await screen
+        .findByRole("alertdialog")
+        .catch(() => screen.getByRole("dialog"));
+      fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+      await waitFor(() =>
+        expect(spy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["activeContext"] })),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("a failed revoke line does not follow the selection to another member", async () => {
+    revokeMembership.mockResolvedValue(fail(403));
+    const router = mount("/next/network/team?sel=m2");
+    const insp = await screen.findByRole("complementary");
+    fireEvent.click(within(insp).getByRole("button", { name: "Revoke membership" }));
+    const confirm = await screen.findByRole("alertdialog").catch(() => screen.getByRole("dialog"));
+    fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+    expect((await within(insp).findByRole("alert")).textContent).toContain("req-7");
+    await act(() => router.navigate("/next/network/team?sel=m3"));
+    const next = await screen.findByRole("complementary");
+    await waitFor(() => expect(within(next).queryByText(/req-7/)).toBeNull());
   });
 
   test("a 403 (last owner) stays in the inspector with the request id", async () => {

@@ -125,9 +125,11 @@ describe("submitInvite", () => {
   });
 
   test("an aborted signal stops a key-fault resubmit too", async () => {
-    createInvitation.mockResolvedValue(result(400, "idempotency_key_required"));
     const ctl = new AbortController();
-    ctl.abort();
+    createInvitation.mockImplementation(async () => {
+      ctl.abort();
+      return result(400, "idempotency_key_required");
+    });
     await expect(submitInvite(BODY, "k", deps({ signal: ctl.signal }))).resolves.toEqual({
       kind: "aborted",
     });
@@ -142,6 +144,30 @@ describe("submitInvite", () => {
       banner: { variant: "warning", messageKey: "operators.invite.errors.selectTenant" },
     });
     expect(d.signOut).not.toHaveBeenCalled();
+  });
+
+  test("a signal aborted while the 401 refresh is pending never sends the reissue", async () => {
+    createInvitation.mockResolvedValue(result(401));
+    const ctl = new AbortController();
+    const d = deps({
+      refresh: vi.fn(async () => {
+        ctl.abort();
+        return { ok: true, status: 200 };
+      }),
+      signal: ctl.signal,
+    });
+    await expect(submitInvite(BODY, "k", d)).resolves.toEqual({ kind: "aborted" });
+    expect(createInvitation).toHaveBeenCalledOnce();
+    expect(d.signOut).not.toHaveBeenCalled();
+  });
+
+  test("an already aborted signal sends nothing", async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(submitInvite(BODY, "k", deps({ signal: ctl.signal }))).resolves.toEqual({
+      kind: "aborted",
+    });
+    expect(createInvitation).not.toHaveBeenCalled();
   });
 
   test("401 with a failed refresh signs out", async () => {

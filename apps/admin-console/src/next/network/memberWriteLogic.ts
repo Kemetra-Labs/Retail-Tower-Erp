@@ -23,9 +23,13 @@ export const TEAM_OPENERS = {
 } as const;
 
 /** D1 rank order, widest first: the four roles every tenant is seeded with. */
-export const HIERARCHY_ROLES = ["owner", "tenant_admin", "store_manager", "store_staff"] as const;
+const HIERARCHY_ROLES = ["owner", "tenant_admin", "store_manager", "store_staff"] as const;
 
 const OWNER = "owner";
+
+/** One of the four roles the console knows (any other code is shown as "Unknown role"). */
+export const isKnownRole = (code: string): boolean =>
+  (HIERARCHY_ROLES as readonly string[]).includes(code);
 
 /** Who is acting: their user id, role in the active tenant, and whether their own grant is limited. */
 export interface Actor {
@@ -121,8 +125,7 @@ export function inviteBody(email: string, g: Grant): InvitationCreateBody {
  * typed over: it is sent only when the person picked another role (D7).
  */
 export function updateBody(row: MemberRow, g: Grant): MembershipUpdateBody {
-  const known = (HIERARCHY_ROLES as readonly string[]).includes(row.roleCode);
-  const keepUnknown = !known && g.role === row.roleCode;
+  const keepUnknown = !isKnownRole(row.roleCode) && g.role === row.roleCode;
   return {
     ...(keepUnknown ? {} : { role_code: g.role }),
     store_access_kind: g.access,

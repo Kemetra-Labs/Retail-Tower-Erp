@@ -204,6 +204,23 @@ describe("logic", () => {
     expect(checkCreate(undefined, "NEW-9")).toEqual({ kind: "unknown" });
     // A code on a store that was there before Save is a conflict, never this create.
     expect(checkCreate(rows, "DT-01", new Set([S1]))).toEqual({ kind: "taken" });
+    // A new store with the code counts as this create only when what was sent matches it.
+    const sent = { name: "Downtown", timezone: "Africa/Cairo" };
+    expect(checkCreate(rows, "DT-01", new Set(), sent)).toEqual({ kind: "created", storeId: S1 });
+    expect(checkCreate(rows, "DT-01", new Set(), { ...sent, name: "Uptown" })).toEqual({
+      kind: "other",
+      storeId: S1,
+    });
+    expect(checkCreate(rows, "DT-01", new Set(), { ...sent, timezone: "Asia/Riyadh" })).toEqual({
+      kind: "other",
+      storeId: S1,
+    });
+    // A roster without the zone says nothing about it.
+    const bare = { kind: "rows" as const, rows: [{ id: S1, code: "DT-01", name: "Downtown" }] };
+    expect(checkCreate(bare, "DT-01", new Set(), { ...sent, timezone: "Asia/Riyadh" })).toEqual({
+      kind: "created",
+      storeId: S1,
+    });
   });
   test("a 403 on an edit is the classic 'can't edit this store' words; a field error has no line", () => {
     const forbidden = {
@@ -293,6 +310,24 @@ describe("create", () => {
     save("Create store");
     await waitFor(() =>
       expect(where()).toBe("/next/network/stores/0190f000-0000-7000-8000-0000000000b9"),
+    );
+    expect(createStore).toHaveBeenCalledTimes(1);
+  });
+
+  test("an unanswered create found with other details keeps the draft and says so", async () => {
+    createStore.mockRejectedValue(new TypeError("offline"));
+    await linkedSheet("/next/network/stores?panel=store-new");
+    listStores.mockResolvedValue(
+      ok([...ROSTER, store("0190f000-0000-7000-8000-0000000000b9", "Someone else's", "MA-09")]),
+    );
+    type("Store name", "Maadi");
+    type("Store code", "MA-09");
+    save("Create store");
+    expect(await within(dialog()).findByText(/but with other details than these/)).toBeTruthy();
+    expect(where()).toBe("/next/network/stores?panel=store-new");
+    expect(within(dialog()).getByLabelText("Store name", { exact: false })).toHaveProperty(
+      "value",
+      "Maadi",
     );
     expect(createStore).toHaveBeenCalledTimes(1);
   });
@@ -422,6 +457,18 @@ describe("rename", () => {
     expect(within(dialog()).getByRole("button", { name: "Save store" })).toHaveProperty(
       "disabled",
       true,
+    );
+  });
+
+  test("a stored name with outer spaces can be saved trimmed", async () => {
+    const padded = store(S1, " Downtown ", "DT-01");
+    listStores.mockResolvedValue(ok([padded, ...ROSTER.slice(1)]));
+    readStore.mockResolvedValue(ok(padded));
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-edit`);
+    type("Store name", "Downtown");
+    expect(within(dialog()).getByRole("button", { name: "Save store" })).toHaveProperty(
+      "disabled",
+      false,
     );
   });
 

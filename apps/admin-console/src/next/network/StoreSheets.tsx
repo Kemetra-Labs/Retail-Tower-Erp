@@ -238,31 +238,39 @@ interface CreateDraft {
   zone: string;
 }
 
+/** The line each check state shows; `created` and `taken` show none (the sheet closes or the field says it). */
+function checkLineOf(
+  c: NetworkCopy,
+  check: CreateCheck | "checking" | null,
+): { words: string; warn: boolean; retry: boolean } | null {
+  if (check === null) return null;
+  if (check === "checking") return { words: c.createChecking, warn: false, retry: false };
+  switch (check.kind) {
+    case "absent":
+      return { words: c.createAbsent, warn: false, retry: false };
+    case "other":
+      return { words: c.createdEarlier, warn: true, retry: false };
+    case "unknown":
+      return { words: c.createUnknown, warn: true, retry: true };
+    default:
+      return null;
+  }
+}
+
 function CheckLine({
   c,
   check,
   onCheck,
 }: Readonly<{ c: NetworkCopy; check: CreateCheck | "checking" | null; onCheck: () => void }>) {
-  if (
-    check === null ||
-    (check !== "checking" && (check.kind === "created" || check.kind === "taken"))
-  ) {
-    return null;
-  }
-  const words =
-    check === "checking"
-      ? c.createChecking
-      : check.kind === "absent"
-        ? c.createAbsent
-        : c.createUnknown;
-  const warn = check !== "checking" && check.kind === "unknown";
+  const line = checkLineOf(c, check);
+  if (!line) return null;
   return (
     <div
-      className={warn ? "d-linebanner d-linebanner--warn" : "d-linebanner"}
-      role={warn ? "alert" : "status"}
+      className={line.warn ? "d-linebanner d-linebanner--warn" : "d-linebanner"}
+      role={line.warn ? "alert" : "status"}
     >
-      <span className="sp">{words}</span>
-      {warn ? (
+      <span className="sp">{line.words}</span>
+      {line.retry ? (
         <button type="button" className="d-btn d-btn--sm" onClick={onCheck}>
           {c.checkAgain}
         </button>
@@ -326,7 +334,8 @@ export function CreateStoreSheet(
       // A failed read keeps the roster read before: it says nothing about the new store.
       const state = qc.getQueryState(key);
       const fresh = state?.status === "success" && state.dataUpdatedAt >= state.errorUpdatedAt;
-      if (fresh) found = checkCreate(qc.getQueryData<StoreListResult>(key), code, before);
+      const sent = { name: values.name.trim(), timezone: values.zone };
+      if (fresh) found = checkCreate(qc.getQueryData<StoreListResult>(key), code, before, sent);
     } catch {
       found = { kind: "unknown" };
     }
@@ -582,8 +591,9 @@ export function EditStoreSheet(p: Readonly<EditProps>): React.JSX.Element {
   const [name, setName] = useState(() => w.form.restored ?? initial);
   const [submitted, setSubmitted] = useState(false);
   const [notice, setNotice] = useState<WriteNotice>();
-  // Outer spaces are not sent, so they are not a change.
-  const dirty = name.trim() !== initial.trim();
+  // What is sent is the trimmed name: a change only when that differs from what is stored (spaces
+  // typed around an unchanged name are not one; trimming a stored padded name is).
+  const dirty = name !== initial && name.trim() !== initial;
   w.form.sync(name, dirty);
   const nameError = submitted && name.trim() === "" ? c.nameRequired : undefined;
 

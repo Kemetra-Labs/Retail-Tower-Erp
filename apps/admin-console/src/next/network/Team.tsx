@@ -179,7 +179,14 @@ function ActionsFooter({
         <p className="d-muted">{self ? c.noSelfEdit : c.ownerOnly}</p>
       )}
       {canRevokeMember(w.actor, row) ? (
-        <RevokeControl c={c} tenantId={w.tenantId} row={row} self={self} onDone={w.onRevoked} />
+        <RevokeControl
+          key={row.membershipId}
+          c={c}
+          tenantId={w.tenantId}
+          row={row}
+          self={self}
+          onDone={w.onRevoked}
+        />
       ) : null}
     </div>
   );
