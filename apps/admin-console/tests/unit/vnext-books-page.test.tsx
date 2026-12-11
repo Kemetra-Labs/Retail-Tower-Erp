@@ -22,6 +22,11 @@ vi.mock("@/sales-core/useSales", async (importOriginal) => ({
 vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
 vi.mock("@/next/books/Sync", () => ({ Sync: () => <div data-testid="view-sync" /> }));
 vi.mock("@/next/books/Repair", () => ({ Repair: () => <div data-testid="view-repair" /> }));
+vi.mock("@/next/books/Links", () => ({ Links: () => <div data-testid="view-links" /> }));
+vi.mock("@/next/books/Reconcile", () => ({
+  Reconcile: () => <div data-testid="view-reconcile" />,
+  RunResults: ({ runId }: { runId: string }) => <div data-testid="run">{runId}</div>,
+}));
 vi.mock("@/next/books/Refused", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/next/books/Refused")>()),
   Refused: () => <div data-testid="view-refused" />,
@@ -99,7 +104,7 @@ describe("Books workspace shell", () => {
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
     expect(screen.getByTestId("view-sync")).toBeTruthy();
     const tabs = screen.getByRole("navigation", { name: c().views });
-    expect(tabs.querySelectorAll("a[href^='/next/books/']").length).toBe(3);
+    expect(tabs.querySelectorAll("a[href^='/next/books/']").length).toBe(5);
   });
 
   test.each(["store_manager", "store_staff", "cashier", "platform_admin"])(
@@ -123,6 +128,30 @@ describe("Books workspace shell", () => {
     cleanup();
     mount("/next/books/refused");
     expect(screen.getByTestId("view-refused")).toBeTruthy();
+  });
+
+  test("Links and Reconcile open their views (RT-1787); both are tenant-wide, with no store filter", () => {
+    for (const v of ["links", "reconcile"]) {
+      mount(`/next/books/${v}`);
+      expect(screen.getByTestId(`view-${v}`)).toBeTruthy();
+      expect(screen.queryByLabelText(c().store)).toBeNull();
+      cleanup();
+    }
+  });
+
+  test.each(["store_manager", "cashier"])("%s gets no Links or Reconcile", (r) => {
+    role = r;
+    mount("/next/books/links");
+    expect(screen.queryByTestId("view-links")).toBeNull();
+    cleanup();
+    mount("/next/books/reconcile/0190f000-0000-7000-8000-0000000000d1");
+    expect(screen.queryByTestId("run")).toBeNull();
+  });
+
+  test("/reconcile/<runId> is the run's results page", () => {
+    mount("/next/books/reconcile/0190f000-0000-7000-8000-0000000000d1");
+    expect(screen.getByTestId("run").textContent).toBe("0190f000-0000-7000-8000-0000000000d1");
+    expect(screen.queryByTestId("view-reconcile")).toBeNull();
   });
 
   test("the classic links follow the allowed paths", () => {

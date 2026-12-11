@@ -14,6 +14,8 @@ export interface BooksCopy {
   tSync: string;
   tRepair: string;
   tRefused: string;
+  tLinks: string;
+  tReconcile: string;
   classic: string;
   linkMappings: string;
   linkRecon: string;
@@ -86,6 +88,16 @@ export interface BooksCopy {
   noteCount: (used: number, max: number) => string;
   openPage: string;
   backToQueue: string;
+  // Links and Reconcile (B2)
+  tenantWide: string;
+  changesClassic: string;
+  itemsEmpty: string;
+  transitNone: string;
+  allClasses: string;
+  needsVersion: string;
+  repairClassic: string;
+  resultsOf: (run: string) => string;
+  backToRuns: string;
 }
 
 const ar: BooksCopy = {
@@ -94,6 +106,8 @@ const ar: BooksCopy = {
   tSync: "المزامنة",
   tRepair: "إصلاح المبيعات",
   tRefused: "مبيعات لم تُرسَل",
+  tLinks: "الروابط",
+  tReconcile: "المطابقة",
   classic: "في الواجهة الحالية",
   linkMappings: "روابط ERPNext",
   linkRecon: "مطابقة الأصناف",
@@ -168,6 +182,15 @@ const ar: BooksCopy = {
   noteCount: (used, max) => `${used} من ${max}`,
   openPage: "فتح الصفحة كاملة",
   backToQueue: "العودة إلى القائمة",
+  tenantWide: "تخص هذه البيانات المؤسسة كلها، لا متجرًا واحدًا.",
+  changesClassic: "التعديل يتم حاليًا من الواجهة الحالية.",
+  itemsEmpty: "لا توجد روابط أصناف بعد. اربط الصنف بمرجع صنف في ERPNext لتبدأ.",
+  transitNone: "لا يوجد مستودع «بضاعة في الطريق» مربوط. تبقى تحويلات الشحن متوقفة حتى يُربط.",
+  allClasses: "كل التصنيفات",
+  needsVersion: "راجع الاقتراح في الروابط",
+  repairClassic: "الإصلاح في الواجهة الحالية",
+  resultsOf: (run) => `نتائج العملية \u2068${run}\u2069`,
+  backToRuns: "العودة إلى المطابقة",
 };
 
 const en: BooksCopy = {
@@ -176,6 +199,8 @@ const en: BooksCopy = {
   tSync: "Sync",
   tRepair: "Sales to repair",
   tRefused: "Sales a till could not send",
+  tLinks: "Links",
+  tReconcile: "Reconcile",
   classic: "In the current console",
   linkMappings: "ERPNext links",
   linkRecon: "Product reconciliation",
@@ -252,6 +277,15 @@ const en: BooksCopy = {
   noteCount: (used, max) => `${used} of ${max}`,
   openPage: "Open the full page",
   backToQueue: "Back to the list",
+  tenantWide: "This data is for the whole tenant, not one store.",
+  changesClassic: "Changes are made in the current console for now.",
+  itemsEmpty: "No item links yet. Link a product to an ERPNext Item to start.",
+  transitNone: "No transit warehouse is linked. Shipment transfers stay off until one is linked.",
+  allClasses: "All classes",
+  needsVersion: "Review the suggestion in Links",
+  repairClassic: "Repair in the current console",
+  resultsOf: (run) => `Results of run \u2068${run}\u2069`,
+  backToRuns: "Back to Reconcile",
 };
 
 export function booksCopyFor(locale: Locale): BooksCopy {

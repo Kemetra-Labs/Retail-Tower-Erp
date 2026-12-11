@@ -74,18 +74,18 @@ describe("blocker to resolve target (D3), every code", () => {
       to: `/devices/${DEVICE}`,
     });
   });
-  test("a barrier with a warehouse subject links to the warehouse mappings", () => {
+  test("a barrier with a warehouse subject links to Books > Links (RT-1787)", () => {
     expect(
       resolveOf(b("store_barrier_unprovable", { subject: { warehouseRef: "Main - X" } })),
     ).toEqual({
       kind: "mappings",
-      to: "/erp-connection/mappings",
+      to: "/next/books/links",
     });
   });
-  test("an unmapped store links to the warehouse mappings (static, D3)", () => {
+  test("an unmapped store links to Books > Links (static, D3; RT-1787)", () => {
     expect(resolveOf(b("store_warehouse_unmapped"))).toEqual({
       kind: "mappings",
-      to: "/erp-connection/mappings",
+      to: "/next/books/links",
     });
   });
   test.each([
@@ -147,6 +147,11 @@ describe("grouping and link gating", () => {
     expect(allowedLink("/erp-connection/mappings", new Set(["/erp-connection"]))).toBe(
       "/erp-connection/mappings",
     );
+    // RT-1787: Books > Links opens where the mappings screen does.
+    expect(allowedLink("/next/books/links", new Set(["/erp-connection"]))).toBe(
+      "/next/books/links",
+    );
+    expect(allowedLink("/next/books/links", new Set(["/inventory"]))).toBeNull();
     expect(allowedLink(undefined, new Set(["/x"]))).toBeNull();
   });
 });

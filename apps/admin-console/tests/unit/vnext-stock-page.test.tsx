@@ -386,7 +386,7 @@ describe("Counts (D4 revised)", () => {
     );
     mount("/next/stock/counts");
     const link = await screen.findByRole("link", { name: /warehouse mappings/i });
-    expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
+    expect(link.getAttribute("href")).toBe("/next/books/links");
     cleanup();
     mount("/next/stock/counts", ["/inventory"]);
     await screen.findByText(/to fix before Count Sessions/);
