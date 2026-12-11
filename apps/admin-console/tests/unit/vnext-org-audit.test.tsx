@@ -194,8 +194,21 @@ describe("orgLogic", () => {
   });
 
   test("views come from allowedPaths only; an unknown view is a stale link", () => {
-    expect(orgViewsFor(new Set(["/settings", "/audit"]))).toEqual(["overview", "audit"]);
-    expect(orgViewsFor(new Set(["/settings"]))).toEqual(["overview"]);
+    expect(orgViewsFor(new Set(["/settings", "/audit"]))).toEqual([
+      "overview",
+      "cash-policy",
+      "tax",
+      "features",
+      "brand",
+      "audit",
+    ]);
+    expect(orgViewsFor(new Set(["/settings"]))).toEqual([
+      "overview",
+      "cash-policy",
+      "tax",
+      "features",
+      "brand",
+    ]);
     expect(orgViewOf(undefined)).toBe("overview");
     expect(orgViewOf("nope")).toBeNull();
   });
@@ -206,15 +219,19 @@ describe("orgLogic", () => {
       const shown = visibleWorkspaces(paths).some((w) => w.id === "org");
       return shown ? orgViewsFor(paths) : null;
     };
-    expect(viewsOf("owner", { storeAccess: "all" })).toEqual(["overview", "audit"]);
-    expect(viewsOf("tenant_admin", { storeAccess: "all" })).toEqual(["overview", "audit"]);
-    expect(viewsOf("tenant_admin", { storeAccess: "specific" })).toEqual(["overview"]);
+    const all = ["overview", "cash-policy", "tax", "features", "brand", "audit"];
+    expect(viewsOf("owner", { storeAccess: "all" })).toEqual(all);
+    expect(viewsOf("tenant_admin", { storeAccess: "all" })).toEqual(all);
+    expect(viewsOf("tenant_admin", { storeAccess: "specific" })).toEqual([
+      "overview",
+      "cash-policy",
+      "tax",
+      "features",
+      "brand",
+    ]);
     expect(viewsOf("store_manager")).toBeNull();
     expect(viewsOf("store_staff")).toBeNull();
-    expect(viewsOf("tenant_admin", { platformAdmin: true, storeAccess: "all" })).toEqual([
-      "overview",
-      "audit",
-    ]);
+    expect(viewsOf("tenant_admin", { platformAdmin: true, storeAccess: "all" })).toEqual(all);
   });
 
   test("Organization is not offered without /settings or /audit (store_manager, store_staff)", () => {
@@ -244,13 +261,30 @@ describe("Organization page", () => {
     mount("/next/org");
     expect(await screen.findByRole("heading", { level: 1, name: "Organization" })).toBeTruthy();
     expect(screen.getByText("Nile Demo Retail", { selector: "bdi" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Open/ }).getAttribute("href")).toBe("/next/org/audit");
+    expect(
+      screen.getAllByRole("link", { name: /Open/ }).map((a) => a.getAttribute("href")),
+    ).toEqual([
+      "/next/org/cash-policy",
+      "/next/org/tax",
+      "/next/org/features",
+      "/next/org/brand",
+      "/next/org/audit",
+    ]);
     const tabs = screen.getByRole("navigation", { name: "Organization views" });
     expect(
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Overview", "Audit log", "Settings", "Audit"]);
+    ).toEqual([
+      "Overview",
+      "Shift variance policy",
+      "Tax",
+      "Features",
+      "Brand",
+      "Audit log",
+      "Settings",
+      "Audit",
+    ]);
     expect(api.listAuditEvents).not.toHaveBeenCalled();
     expect(client.getQueryCache().getAll()).toHaveLength(0);
   });

@@ -5,13 +5,17 @@ import type { AuditFilters } from "@/lib/auditQueryKeys";
  * state. Pure functions only. VNext decides no access of its own: a view is listed from the console
  * destinations the role may already open (`allowedPaths`), and the server still answers every read.
  */
-const ORG_VIEWS = ["overview", "audit"] as const;
+const ORG_VIEWS = ["overview", "cash-policy", "tax", "features", "brand", "audit"] as const;
 export type OrgView = (typeof ORG_VIEWS)[number];
 
-/** Overview is the page itself; Audit needs `/audit` (owner and tenant_admin with all-store access). */
+/**
+ * Overview is the page itself. Audit needs `/audit` (owner and tenant_admin with all-store access).
+ * RT-1790: the settings views need `/settings` (owner and tenant_admin, store-limited included),
+ * as each classic section does; the server still answers every read.
+ */
 export function orgViewAllowed(view: OrgView, allowed: ReadonlySet<string>): boolean {
   if (view === "overview") return true;
-  return allowed.has("/audit");
+  return allowed.has(view === "audit" ? "/audit" : "/settings");
 }
 
 /** The views the role may open, in tab order. */

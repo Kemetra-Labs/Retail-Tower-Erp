@@ -11,6 +11,10 @@
   flex-wrap: wrap;
   gap: var(--d-3);
 }
+/* Six views: at 390 the tab row scrolls on its own; a tab or the classic links never shrink below their labels. */
+[data-ui="vnext"] .d-org-tabs > * {
+  flex: none;
+}
 [data-ui="vnext"] .d-org-classic {
   margin-inline-start: auto;
   display: inline-flex;
@@ -121,6 +125,10 @@
 [data-ui="vnext"] .d-org-kvs .d-mono {
   overflow-wrap: anywhere;
 }
+/* A state pill keeps its own width inside a value cell. */
+[data-ui="vnext"] .d-org-kv dd > .d-pill {
+  justify-self: start;
+}
 [data-ui="vnext"] .d-org-foot {
   display: flex;
   flex-wrap: wrap;
@@ -165,7 +173,90 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* RT-1790 (O2) settings views: a panel per setting, two columns of panels at 1440, one at 1024. */
+[data-ui="vnext"] .d-org-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--d-4);
+  align-items: start;
+}
+[data-ui="vnext"] .d-org-setting {
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-setting__body {
+  display: grid;
+  gap: var(--d-4);
+  padding: 0 var(--d-5) var(--d-5);
+  min-inline-size: 0;
+}
+[data-ui="vnext"] .d-org-kvs .d-org-kv {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+  gap: var(--d-3);
+  align-items: baseline;
+}
+[data-ui="vnext"] .d-org-setting bdi {
+  overflow-wrap: anywhere;
+}
+[data-ui="vnext"] .d-org-classiclink {
+  justify-self: start;
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-unmet ul {
+  display: grid;
+  gap: var(--d-2);
+  margin: var(--d-2) 0 0;
+  padding-inline-start: var(--d-5);
+}
+[data-ui="vnext"] .d-org-unmet li {
+  overflow-wrap: anywhere;
+}
+/* A link inside a sentence still gives a full touch target. */
+[data-ui="vnext"] .d-org-inlinelink {
+  display: inline-flex;
+  margin-inline-start: var(--d-2);
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--d-size-touch);
+  min-inline-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-org-warn {
+  color: var(--d-warn);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-org-logos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-5);
+}
+[data-ui="vnext"] .d-org-logo {
+  display: grid;
+  gap: var(--d-2);
+  justify-items: start;
+  margin: 0;
+  padding: var(--d-4);
+  border-radius: var(--d-r-ctl);
+  background: var(--d-bg);
+  box-shadow: inset 0 0 0 1px var(--d-line);
+  max-inline-size: 100%;
+}
+/* The receipt is printed black on white, so it shows on white in both themes: the classic
+   receipt preview's paper token (white in every theme). */
+[data-ui="vnext"] .d-org-logo--receipt .d-org-canvas {
+  background: var(--color-on-ink);
+  forced-color-adjust: none;
+}
+[data-ui="vnext"] .d-org-canvas {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+[data-ui="vnext"] .d-org-pad {
+  padding: 0 var(--d-5) var(--d-5);
+}
 @media (max-width: 1024px) {
+  [data-ui="vnext"] .d-org-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   [data-ui="vnext"] .d-org-cards {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -202,5 +293,9 @@
   }
   [data-ui="vnext"] .d-org-field {
     flex-basis: 100%;
+  }
+  [data-ui="vnext"] .d-org-kvs .d-org-kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }

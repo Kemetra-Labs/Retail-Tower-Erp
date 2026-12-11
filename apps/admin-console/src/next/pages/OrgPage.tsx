@@ -1,20 +1,27 @@
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
+import { roleCodeOf } from "@/context/effectiveRole";
 import { useEffect, useRef } from "react";
 import { Link, NavLink, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { Audit } from "../org/Audit";
+import { Brand } from "../org/Brand";
+import { CashPolicy } from "../org/CashPolicy";
+import { Features } from "../org/Features";
 import { Overview } from "../org/Overview";
-import { type OrgCopy, useOrgCopy } from "../org/copy";
+import { Tax } from "../org/Tax";
+import { type OrgCopy, useOrgCopy, viewLabelsOf } from "../org/copy";
 import { type OrgView, orgViewAllowed, orgViewOf, orgViewsFor } from "../org/orgLogic";
+import { useSettingsCopy } from "../org/settingsCopy";
 import { ClassicLinks, useWorkspaceTitle } from "../workspace";
 import { HeadTitle } from "./parts";
 import "../org/org.css";
 
 /**
  * RT-1788 the Organization workspace (RT-1749 design record). The footer workspace for tenant
- * settings and the audit log. O1 ships Overview and the Audit log; the settings views come in O2.
+ * settings and the audit log. O1 shipped Overview and the Audit log; O2 (RT-1790) adds the settings
+ * views (read only; the writes stay on the classic screens until O3 to O6).
  * A view is listed only from the console destinations the role may open; a direct link to a view
  * the role cannot open shows why, never an empty page. A tenant switch returns to Overview.
  */
@@ -24,7 +31,7 @@ function Tabs({
   views,
   links,
 }: Readonly<{ c: OrgCopy; view: OrgView; views: readonly OrgView[]; links: string[][] }>) {
-  const label: Record<OrgView, string> = { overview: c.tOverview, audit: c.tAudit };
+  const label = viewLabelsOf(c);
   return (
     <nav className="d-tabs d-org-tabs" aria-label={c.views}>
       {views.map((id) => (
@@ -82,6 +89,57 @@ function useTenantMoved(tenantId: string | null): boolean {
   return moved;
 }
 
+/** A view the role may not open: why, never an empty page. */
+function NoView({ c, view }: Readonly<{ c: OrgCopy; view: OrgView }>) {
+  const s = useSettingsCopy();
+  return (
+    <Blocked
+      title={c.noAccessTitle}
+      body={view === "audit" ? c.auditNoAccess : s.settingsNoAccess}
+    />
+  );
+}
+
+/** One settings view or the audit log, for the active tenant (remounted on a tenant switch). */
+function ViewBody({
+  c,
+  view,
+  tenantId,
+  tenantName,
+}: Readonly<{
+  c: OrgCopy;
+  view: Exclude<OrgView, "overview">;
+  tenantId: string;
+  tenantName: string;
+}>) {
+  const { adapter } = useShell();
+  const { context } = useActiveContextValue();
+  const role = roleCodeOf(context);
+  const storeId = context?.active_store?.id ?? null;
+  switch (view) {
+    case "cash-policy":
+      return <CashPolicy tenantId={tenantId} canSeeStores={adapter.allowedPaths.has("/stores")} />;
+    case "tax":
+      return <Tax tenantId={tenantId} owner={role === "owner"} />;
+    case "features":
+      return (
+        <Features
+          access={{
+            tenantId,
+            role,
+            owner: role === "owner",
+            limited: adapter.scope.limited,
+            activeStoreId: storeId,
+          }}
+        />
+      );
+    case "brand":
+      return <Brand tenantId={tenantId} />;
+    default:
+      return <Audit c={c} tenantId={tenantId} tenantName={tenantName} storeId={storeId} />;
+  }
+}
+
 export default function OrgPage(): React.JSX.Element {
   const c = useOrgCopy();
   const shell = useCopy();
@@ -93,7 +151,7 @@ export default function OrgPage(): React.JSX.Element {
   const tenantMoved = useTenantMoved(tenantId);
   const view = orgViewOf(urlView);
   const views = orgViewsFor(adapter.allowedPaths);
-  const viewLabel = view === "audit" ? c.tAudit : c.tOverview;
+  const viewLabel = viewLabelsOf(c)[view ?? "overview"];
   useWorkspaceTitle(c.title, viewLabel, true);
 
   if (tenantMoved) return <Navigate to="/next/org" replace />;
@@ -118,16 +176,8 @@ export default function OrgPage(): React.JSX.Element {
         {tenantId === null ? (
           <NoTenant c={c} canChoose={adapter.allowedPaths.has("/tenants")} />
         ) : !orgViewAllowed(view, adapter.allowedPaths) ? (
-          <Blocked title={c.noAccessTitle} body={c.auditNoAccess} />
-        ) : view === "audit" ? (
-          <Audit
-            key={tenantId}
-            c={c}
-            tenantId={tenantId}
-            tenantName={tenantName}
-            storeId={context?.active_store?.id ?? null}
-          />
-        ) : (
+          <NoView c={c} view={view} />
+        ) : view === "overview" ? (
           <Overview
             c={c}
             tenantName={tenantName}
@@ -135,6 +185,8 @@ export default function OrgPage(): React.JSX.Element {
             scopeName={scopeName}
             views={views}
           />
+        ) : (
+          <ViewBody key={tenantId} c={c} view={view} tenantId={tenantId} tenantName={tenantName} />
         )}
       </div>
     </>
