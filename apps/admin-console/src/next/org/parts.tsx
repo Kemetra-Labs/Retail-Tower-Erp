@@ -63,8 +63,11 @@ export function issueOfResult(
     : { kind: "error", status: read.status, requestId: read.requestId };
 }
 
+const NO_RETRY = new Set([401, 403, 429]);
+
 function failText(s: SettingsCopy, section: string, status: number): string {
   if (status === 401) return s.sessionExpired;
+  if (status === 403) return s.forbidden;
   if (status === 429) return s.rateLimited;
   return s.failed(section);
 }
@@ -97,7 +100,8 @@ export function ReadLine({
           </>
         ) : null}
       </span>
-      {issue.status === 401 ? null : (
+      {/* No retry: a session, access or rate-limit answer would only repeat (plan §1, §3.2). */}
+      {NO_RETRY.has(issue.status) ? null : (
         <button type="button" className="d-btn d-btn--sm" onClick={onRetry}>
           {c.retry}
         </button>

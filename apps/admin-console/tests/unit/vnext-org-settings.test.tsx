@@ -23,12 +23,13 @@ const REQUEST_ID = "0190f000-0000-7000-8000-0000000007e1";
 const s = settingsCopyFor("en");
 
 let role = "owner";
+let storeId: string | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
       user: { id: "me", is_platform_admin: false },
       active_tenant: { id: "t1", name: "Nile Demo Retail" },
-      active_store: null,
+      active_store: storeId ? { id: storeId, name: "Maadi" } : null,
       active_role_code: role,
     },
   }),
@@ -88,8 +89,8 @@ function adapter(): VNextAdapter {
     roleLabel: "Owner",
     tenantName: "Nile Demo Retail",
     scope: {
-      storeId: null,
-      storeName: null,
+      storeId,
+      storeName: storeId ? "Maadi" : null,
       kind: limited ? "mine" : "tenant",
       limited,
       accessCount: null,
@@ -231,6 +232,7 @@ beforeEach(() => {
   role = "owner";
   allowed = ["/settings", "/audit", "/stores"];
   limited = false;
+  storeId = null;
   for (const fn of Object.values(api)) fn.mockReset();
   api.consoleGetTenantCashVariancePolicy.mockResolvedValue(ok(POLICY));
   api.consoleListTenantCashVariancePolicyRevisions.mockResolvedValue(
@@ -304,6 +306,36 @@ describe("Organization settings views (O2)", () => {
     expect(screen.getByText(REQUEST_ID)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Tighter close for the holidays")).toBeTruthy();
+  });
+
+  test("a 403 says not allowed and a 429 says wait; neither offers a retry", async () => {
+    api.consoleGetTenantCashVariancePolicy.mockResolvedValue(refused(403));
+    mount("/next/org/cash-policy");
+    expect(await screen.findByText(/You don.t have access to this setting\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    cleanup();
+
+    api.consoleGetTenantCashVariancePolicy.mockResolvedValue(refused(429));
+    mount("/next/org/cash-policy");
+    expect(await screen.findByText(/Too many requests\. Open this view again/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("the count switches link to the active store's Counts page, or say where they are", async () => {
+    mount("/next/org/features");
+    expect(await screen.findByText(s.countsWhere)).toBeTruthy();
+    cleanup();
+
+    storeId = S1;
+    mount("/next/org/features");
+    await screen.findByText("Small-shop self-approval");
+    await waitFor(() => {
+      const hrefs = screen
+        .getAllByRole("link", { name: /Change it in the current console/ })
+        .map((a) => a.getAttribute("href"));
+      expect(hrefs.filter((h) => h === `/inventory/stores/${S1}/counts`)).toHaveLength(2);
+    });
+    expect(screen.queryByText(s.countsWhere)).toBeNull();
   });
 
   test("a non-disclosing 404 says not available, never not found", async () => {

@@ -12,6 +12,7 @@ export interface SettingsCopy {
   sessionExpired: string;
   unavailable: string;
   rateLimited: string;
+  forbidden: string;
   settingsNoAccess: string;
   changeClassic: string;
   lastChange: string;
@@ -27,9 +28,9 @@ export interface SettingsCopy {
   unknownCode: string;
   storeScoped: (store: string) => string;
   countsLimited: string;
+  countsWhere: string;
   ownerOnlyNote: string;
   logoRevision: string;
-  onScreen: string;
   onReceipt: string;
   receiptSize: (mm: string) => string;
 }
@@ -39,7 +40,8 @@ const en: SettingsCopy = {
   failed: (section) => `Couldn't load ${section}. Try again.`,
   sessionExpired: "Your session ended. Sign in again to see this setting.",
   unavailable: "This setting is not available for this organization now.",
-  rateLimited: "Too many requests. You can try again in a moment.",
+  rateLimited: "Too many requests. Open this view again in a minute.",
+  forbidden: "You don't have access to this setting.",
   settingsNoAccess: "Organization settings are for the owner and organization admins.",
   changeClassic: "Change it in the current console",
   lastChange: "Last change",
@@ -52,12 +54,12 @@ const en: SettingsCopy = {
   storeList: "Stores",
   unmetTitle: "Can't switch on yet. Conditions not met:",
   allMet: "Every condition for switching on is met now.",
-  unknownCode: "Unknown condition:",
+  unknownCode: "Unknown condition",
   storeScoped: (store) => `Store: ${store}`,
   countsLimited: "Only people with access to all stores can switch count sessions on or off.",
+  countsWhere: "The switch is on each store's Counts page. Open a store there to change it.",
   ownerOnlyNote: "Only the owner sees and changes this.",
   logoRevision: "Revision",
-  onScreen: "On the POS screens",
   onReceipt: "On the receipt",
   receiptSize: (mm) => `Printed ${mm} mm wide`,
 };
@@ -67,7 +69,8 @@ const ar: SettingsCopy = {
   failed: (section) => `تعذّر تحميل ${section}. حاول مرة أخرى.`,
   sessionExpired: "انتهت جلستك. سجّل الدخول من جديد لترى هذا الإعداد.",
   unavailable: "هذا الإعداد غير متاح لهذه المؤسسة الآن.",
-  rateLimited: "طلبات كثيرة. يمكنك المحاولة بعد قليل.",
+  rateLimited: "طلبات كثيرة. افتح هذه الصفحة مرة أخرى بعد دقيقة.",
+  forbidden: "ليست لديك صلاحية لعرض هذا الإعداد.",
   settingsNoAccess: "إعدادات المؤسسة متاحة للمالك ومديري المؤسسة.",
   changeClassic: "غيّره من لوحة التحكم الحالية",
   lastChange: "آخر تغيير",
@@ -80,12 +83,12 @@ const ar: SettingsCopy = {
   storeList: "المتاجر",
   unmetTitle: "لا يمكن التشغيل بعد. الشروط غير المستوفاة:",
   allMet: "كل شروط التشغيل مستوفاة الآن.",
-  unknownCode: "شرط غير معروف:",
+  unknownCode: "شرط غير معروف",
   storeScoped: (store) => `المتجر: ${store}`,
   countsLimited: "تشغيل جلسات الجرد وإيقافها لمن يصل إلى كل المتاجر.",
+  countsWhere: "يُغيَّر هذا الإعداد من صفحة الجرد في كل متجر. افتح المتجر هناك لتغييره.",
   ownerOnlyNote: "المالك وحده يرى هذا الإعداد ويغيّره.",
   logoRevision: "المراجعة",
-  onScreen: "على شاشات نقطة البيع",
   onReceipt: "على الإيصال",
   receiptSize: (mm) => `يُطبع بعرض ${mm} مم`,
 };

@@ -36,19 +36,19 @@ function Logo({ s, branding }: Readonly<{ s: SettingsCopy; branding: TenantBrand
   const logo = branding.logo;
   const screen = logo ? renditionFor(logo.screen, "pairing", 1) : undefined;
   if (!logo || !screen) return <p className="d-muted">{t("branding.current.empty")}</p>;
-  const { widthMm, heightMm } = receiptSizeMm(logo.receipt);
+  const { widthMm } = receiptSizeMm(logo.receipt);
   return (
     <>
       <div className="d-org-logos">
         <figure className="d-org-logo">
-          <figcaption className="d-muted">{s.onScreen}</figcaption>
+          <figcaption className="d-muted">{t("branding.slot.pairing")}</figcaption>
           <RenditionCanvas
             key={`screen-${logo.version}`}
             pngBase64={screen.png_base64}
             widthPx={screen.width_px}
             heightPx={screen.height_px}
             displayWidth={`${String(screen.width_px)}px`}
-            displayHeight={`${String(screen.height_px)}px`}
+            displayHeight="auto"
             label={t("branding.current.alt")}
             className="d-org-canvas"
           />
@@ -61,7 +61,7 @@ function Logo({ s, branding }: Readonly<{ s: SettingsCopy; branding: TenantBrand
             widthPx={logo.receipt.width_px}
             heightPx={logo.receipt.height_px}
             displayWidth={`${widthMm.toFixed(1)}mm`}
-            displayHeight={`${heightMm.toFixed(1)}mm`}
+            displayHeight="auto"
             label={t("branding.current.alt")}
             className="d-org-canvas"
           />

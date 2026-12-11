@@ -169,7 +169,7 @@ const REVISIONS = Array.from({ length: 3 }, (_, i) => ({
       ? { mode: "none", currencyCode: "EGP" }
       : { mode: "limit", limitAmount: `${250 + i * 250}.00`, currencyCode: "EGP" },
   reason: ["Tighter close for the holiday season", "Opening limit", "Starting policy"][i],
-  effectiveFrom: ["2026-12-01", "2026-11-02", "2026-10-03"][i] + "T08:00:00Z",
+  effectiveFrom: `${["2026-12-01", "2026-11-02", "2026-10-03"][i]}T08:00:00Z`,
   effectiveUntil: null,
   createdByUserId: ACTOR,
   approvedByUserId: null,
@@ -339,8 +339,12 @@ test.describe("VNext Organization (owner)", () => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
       await page.waitForLoadState("networkidle");
-      // The shell itself reads batch selling for its navigation; count only this view's reads.
+      // The shell itself may read batch selling for its navigation; every other settings read
+      // must belong to this view.
       const own = settingsReads.filter((r) => reads.includes(r));
+      const shell = "/api/inventory/v1/settings/tracked-selling";
+      const others = settingsReads.filter((r) => !reads.includes(r) && r !== shell);
+      expect(others, `${path} reads no other view's settings`).toEqual([]);
       expect([...new Set(own)].sort(), path).toEqual([...reads].sort());
       expect(own.length, `${path} reads once`).toBe(reads.length);
     }

@@ -283,11 +283,28 @@ function Counts({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess
           {access.limited ? (
             <p className="d-muted">{s.countsLimited}</p>
           ) : (
-            <ClassicChange s={s} to="/inventory" />
+            <CountsChange s={s} access={access} />
           )}
         </>
       ) : null}
     </SettingsPanel>
+  );
+}
+
+/**
+ * The count switches live on a store's Counts page in the classic console: link to the active
+ * store's page, or (all stores) to the store list with a note saying where the switch is.
+ */
+function CountsChange({ s, access }: Readonly<{ s: SettingsCopy; access: FeatureAccess }>) {
+  const store = access.activeStoreId;
+  if (store) {
+    return <ClassicChange s={s} to={`/inventory/stores/${encodeURIComponent(store)}/counts`} />;
+  }
+  return (
+    <>
+      <p className="d-muted">{s.countsWhere}</p>
+      <ClassicChange s={s} to="/inventory" />
+    </>
   );
 }
 
@@ -328,7 +345,7 @@ function SelfApproval({ s, access }: Readonly<{ s: SettingsCopy; access: Feature
               </Line>
             </dl>
           ) : null}
-          <ClassicChange s={s} to="/inventory" />
+          <CountsChange s={s} access={access} />
         </>
       ) : null}
     </SettingsPanel>
