@@ -4,8 +4,8 @@ import { type Page, expect, test } from "./fixtures";
 /**
  * RT-1338 (RT-286 S6) offers E2E against mocked Backend-Core (C-5), both locales.
  *
- * J1 (acceptance 1): create a brand → assign it to a product → create an offer that includes the
- *    brand and EXCLUDES a product → save the draft → preview (the server's eligible count) → publish
+ * J1 (acceptance 1): with a brand already made (RT-1750: brands and product edit live in VNext
+ *    Products) → create an offer that includes the brand and EXCLUDES a product → save the draft → preview (the server's eligible count) → publish
  *    → pause with a required reason → end. A stateful mock plays Backend-Core; the Console computes
  *    nothing, so every number on screen is one the mock returned.
  * J2 (acceptance 2): a store_manager reads the offer and can only pause, in their own store.
@@ -250,38 +250,15 @@ async function evidence(page: Page, name: string, appLocale: string): Promise<vo
   if (dir) await page.screenshot({ path: `${dir}/${name}-${appLocale}.png`, fullPage: true });
 }
 
-test("J1: brand → product → offer with an exclusion → preview → publish → pause → end", async ({
+test("J1: offer with a brand and an exclusion → preview → publish → pause → end", async ({
   page,
   t,
   appLocale,
 }) => {
   const b = await mockBackend(page);
 
-  // 1. Create a brand.
-  await page.goto("/catalog/brands");
-  await expect(
-    page.getByRole("heading", { name: t("brands.list.title"), exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: t("brands.list.create") })
-    .first()
-    .click();
-  const brandDrawer = page.getByRole("dialog");
-  await brandDrawer.getByLabel(t("brands.form.name")).fill("Nike");
-  await brandDrawer.getByRole("button", { name: t("brands.form.saveCreate") }).click();
-  await expect(page.getByRole("cell", { name: "Nike", exact: true })).toBeVisible();
-  const created = b.calls.find((c) => c.method === "POST" && c.path === "/api/v1/catalog/brands");
-  expect(created?.body).toEqual({ name: "Nike" });
-  expect(created?.key).toMatch(/^[\x21-\x7E]{16,128}$/);
-  await expectNoAxeViolations(page, "brands list");
-
-  // 2. Assign it to a product.
-  await page.goto(`/catalog/products/${PRODUCT}/edit`);
-  await page.getByLabel(t("catalog.form.brand")).selectOption({ label: "Nike" });
-  await page.getByRole("button", { name: t("catalog.edit.save") }).click();
-  await expect(page.getByText("Nike", { exact: true }).first()).toBeVisible();
-  const patch = b.calls.find((c) => c.method === "PATCH");
-  expect(patch?.body).toEqual({ expectedUpdatedAt: "2026-11-01T08:00:00Z", brandId: BRAND_NEW });
+  // RT-1750: the brand is created and assigned in VNext Products (vnext-brands, vnext-products).
+  b.brands = [{ brandId: BRAND_NEW, name: "Nike", updatedAt: NOW }];
 
   // 3. Create an offer that includes the brand and excludes a product.
   await page.goto("/offers/new");

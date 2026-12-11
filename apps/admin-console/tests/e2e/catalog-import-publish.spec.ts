@@ -261,7 +261,7 @@ test("P4b: reopening a published batch reads the stored result and copies the re
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: t("catalogImport.result.viewProducts") }),
-  ).toHaveAttribute("href", "/catalog/products");
+  ).toHaveAttribute("href", "/next/products");
   await expectNoAxeViolations(page, "result reopened");
 });
 

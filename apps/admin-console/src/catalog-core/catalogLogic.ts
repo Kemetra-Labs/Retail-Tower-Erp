@@ -65,7 +65,7 @@ export interface CatalogFilters {
   brandId: string;
 }
 
-export const STATUS_FILTERS = ["active", "inactive", "retired", "any"] as const;
+const STATUS_FILTERS = ["active", "inactive", "retired", "any"] as const;
 
 const DEFAULT_STATUS: CatalogStatusFilter = "active";
 
@@ -159,10 +159,6 @@ export function statusKey(status: string): MessageKey {
 /** A known status is a neutral badge; an unrecognised one is danger (RT-956). */
 export function statusBadgeClass(status: string): string {
   return Object.hasOwn(STATUS_KEYS, status) ? "badge" : "badge badge--danger";
-}
-
-export function statusFilterKey(status: string): MessageKey {
-  return status === "any" ? "catalog.status.any" : statusKey(status);
 }
 
 const TRACKING_KEYS: Record<string, MessageKey> = {

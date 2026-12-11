@@ -12,7 +12,7 @@ import { useStoreList } from "@/lib/useStoreList";
 import { useQuery } from "@tanstack/react-query";
 import { storeNameMap } from "./catalogDetailLogic";
 
-export type CatalogProductError = {
+type CatalogProductError = {
   kind: "not-found" | "session" | "rate-limited" | "generic";
   requestId?: string;
 };

@@ -39,38 +39,6 @@ export function product(over: Record<string, unknown> = {}): CatalogProduct {
   } as CatalogProduct;
 }
 
-/** A product as one store resolves it (`storeView`, present only with `store_id`). */
-export function storeView(over: Record<string, unknown> = {}) {
-  return {
-    storeId: CAIRO_STORE,
-    effectivePrice: { amount: "12.0000", currencyCode: "EGP" },
-    effectiveActive: true,
-    effectiveTaxCategory: "standard",
-    hasOverride: false,
-    ...over,
-  };
-}
-
-export const categories = {
-  status: 200,
-  data: {
-    items: [
-      {
-        categoryId: CATEGORY_1,
-        name: "Beverages",
-        description: null,
-        updatedAt: "2026-10-01T08:00:00Z",
-      },
-      {
-        categoryId: CATEGORY_2,
-        name: "Snacks",
-        description: null,
-        updatedAt: "2026-10-01T08:00:00Z",
-      },
-    ],
-  },
-};
-
 export function page(items: unknown[], nextCursor: string | null = null) {
   return { status: 200, data: { items, nextCursor } };
 }
@@ -79,14 +47,9 @@ export function failure(status: number, requestId = "req-1") {
   return { status, error: { error: { code: "x", message: "y", request_id: requestId } } };
 }
 
-/** A failed write with its envelope `code` (RT-768: `stale_write`, `product_retired`, ...). */
-export function writeFailure(status: number, code: string, requestId = "req-w1") {
-  return { status, error: { error: { code, message: "m", request_id: requestId } } };
-}
-
 // --- RT-766 detail payloads (`consoleGetCatalogProduct`) ----------------------
 
-export function identifier(over: Record<string, unknown> = {}) {
+function identifier(over: Record<string, unknown> = {}) {
   return {
     identifierType: "barcode",
     value: "0012345678905",
@@ -121,8 +84,4 @@ export function detail(over: Record<string, unknown> = {}, summary: Record<strin
     storeOverrides: [],
     ...over,
   };
-}
-
-export function one(body: unknown) {
-  return { status: 200, data: body };
 }

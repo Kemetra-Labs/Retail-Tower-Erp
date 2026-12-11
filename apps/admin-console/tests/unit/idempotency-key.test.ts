@@ -1,6 +1,6 @@
+import { buildSetBody, intentFingerprint, keyForIntent } from "@/catalog-core/stockLevelLogic";
 import { newIdempotencyKey, reuseOrNewKey } from "@/lib/idempotency-key";
 import { KeyedAttempt as HeldAttempt } from "@/lib/write-outcome";
-import { buildSetBody, intentFingerprint, keyForIntent } from "@/stock-levels/stockLevelLogic";
 import { keyFor as trackingKeyFor } from "@/tracking/writeLogic";
 import { describe, expect, test } from "vitest";
 

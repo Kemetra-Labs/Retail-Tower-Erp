@@ -237,7 +237,6 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
     walk(join(root, "src"));
     return hits.sort();
   }
-  const CATALOG_PAGES = ["catalog/CatalogProductDetail.tsx", "catalog/CatalogProductList.tsx"];
   // RT-1708 phase 2: Home and the Sales area screens opt in as well (premium-living-ops.test.ts pins
   // the exact set and the `pl-ops` class that only they carry).
   const OPS_PAGES = [
@@ -290,13 +289,7 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
 
   test("only the Products pages, the RT-1708 screens of phases 2 to 4 and the phase 5 layout route carry the scope class", () => {
     expect(sourcesMatching(/className="[^"]*\bpl-scope\b/)).toEqual(
-      [
-        ...CATALOG_PAGES,
-        ...OPS_PAGES,
-        ...INVENTORY_PAGES,
-        ...ACCOUNTING_PAGES,
-        ...LAYOUT_ROUTE,
-      ].sort(),
+      [...OPS_PAGES, ...INVENTORY_PAGES, ...ACCOUNTING_PAGES, ...LAYOUT_ROUTE].sort(),
     );
   });
 

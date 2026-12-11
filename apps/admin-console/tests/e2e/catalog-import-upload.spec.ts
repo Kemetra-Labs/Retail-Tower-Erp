@@ -4,8 +4,9 @@ import { expect, test } from "./fixtures";
 
 /**
  * RT-1509 (spec 049 S7) step 1, «رفع الملف», against a mocked Backend-Core (C-5).
- *   S1 role gating: the entry is on Products for an owner and absent for a store role; a direct URL
- *      is the non-disclosing "not available".
+ *   S1 role gating: an owner opens the workspace; for a store role a direct URL is the
+ *      non-disclosing "not available". The entry itself is on VNext Products (RT-1750), unit-tested
+ *      in vnext-products-logic.
  *   S2 the upload: no default mode (the primary waits, the reason in text), the raw file goes up with
  *      the mode and file name as query values and an Idempotency-Key, then the batch opens at Map.
  *   S3 a refused file is shown by its code, linked to the file button, and nothing was created.
@@ -19,16 +20,9 @@ const FILE = {
   buffer: Buffer.from("PK-not-really-a-workbook"),
 };
 
-test("S1: owner sees the entry on Products; a store role does not and the URL is not available", async ({
-  page,
-  t,
-}) => {
+test("S1: an owner opens the import workspace", async ({ page, t }) => {
   await mockImportApi(page, "owner");
-  await page.goto("/catalog/products");
-  const link = page.getByRole("link", { name: t("catalogImport.nav.link") });
-  await expect(link).toBeVisible();
-  await link.click();
-  await expect(page).toHaveURL(/\/catalog\/import$/);
+  await page.goto("/catalog/import");
   await expect(
     page.getByRole("heading", { level: 1, name: t("catalogImport.title") }),
   ).toBeVisible();
@@ -36,8 +30,6 @@ test("S1: owner sees the entry on Products; a store role does not and the URL is
 
 test("S1b: a store manager has no entry and no form", async ({ page, t }) => {
   await mockImportApi(page, "store_manager");
-  await page.goto("/catalog/products");
-  await expect(page.getByRole("link", { name: t("catalogImport.nav.link") })).toHaveCount(0);
   await page.goto("/catalog/import");
   await expect(page.getByText(t("catalogImport.error.notAvailable"))).toBeVisible();
   await expect(page.getByRole("button", { name: t("catalogImport.upload.submit") })).toHaveCount(0);

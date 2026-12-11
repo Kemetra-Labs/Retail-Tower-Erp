@@ -57,10 +57,6 @@ export const EMPTY_IDENTIFIER_FORM: IdentifierFormValues = {
   sourceSystem: "",
 };
 
-export function isIdentifierType(type: string): type is CatalogIdentifierType {
-  return (IDENTIFIER_TYPES as readonly string[]).includes(type);
-}
-
 /** An `external_pos_id` is never store-scoped: the scope choice is hidden for it. */
 export function hasScope(type: CatalogIdentifierType): boolean {
   return type !== "external_pos_id";

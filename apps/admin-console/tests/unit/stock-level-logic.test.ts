@@ -17,7 +17,7 @@ import {
   normalizeLevel,
   normalizeLevels,
   validateLevelForm,
-} from "@/stock-levels/stockLevelLogic";
+} from "@/catalog-core/stockLevelLogic";
 import { describe, expect, test } from "vitest";
 
 /**

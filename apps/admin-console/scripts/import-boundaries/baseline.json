@@ -8,18 +8,9 @@
     "audit": ["people", "shell"],
     "books-cutover": ["people", "shell", "stores"],
     "branding": ["auth", "shell"],
-    "brands": ["auth", "catalog-core", "shell"],
-    "catalog": [
-      "catalog-core",
-      "catalog-import",
-      "shell",
-      "stock-levels",
-      "stores",
-      "tracked-selling",
-      "tracking"
-    ],
+    "catalog": ["catalog-core"],
     "catalog-core": ["inventory"],
-    "catalog-import": ["catalog-core", "shell"],
+    "catalog-import": ["shell"],
     "components": ["auth", "shell"],
     "count-sessions": ["auth", "inventory", "shell", "stock-core"],
     "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
@@ -71,7 +62,6 @@
     ],
     "shift-closes": ["people", "shell", "stores"],
     "stock-discrepancies": ["shell", "stock-core"],
-    "stock-levels": ["catalog-core"],
     "store-deletion": ["devices", "stores"],
     "stores": ["cash-policy", "force-actions", "shell", "store-deletion"],
     "tenants": [

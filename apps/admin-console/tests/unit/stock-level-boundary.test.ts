@@ -1,6 +1,6 @@
 import * as queries from "@/lib/stock-level-queries";
 import { describe, expect, test } from "vitest";
-import { readSource, sourcesUnder } from "./source-scan";
+import { readSource } from "./source-scan";
 
 /**
  * RT-1074 boundary: the stock-level editor calls exactly the five operations of
@@ -10,7 +10,13 @@ import { readSource, sourcesUnder } from "./source-scan";
  * level into a number (TH-2). Static source scan, comments stripped.
  */
 const wrapperSrc = readSource("src/lib/stock-level-queries.ts");
-const feature = sourcesUnder("src/stock-levels");
+// RT-1750: the classic editor (src/stock-levels) is retired; VNext Products owns the levels.
+const feature = [
+  "src/catalog-core/stockLevelLogic.ts",
+  "src/catalog-core/useStockLevels.ts",
+  "src/next/products/StockLevels.tsx",
+  "src/next/products/LevelSheet.tsx",
+].map((file) => ({ file, src: readSource(file) }));
 const surface = [{ file: "src/lib/stock-level-queries.ts", src: wrapperSrc }, ...feature];
 
 const FORBIDDEN: readonly [name: string, pattern: RegExp][] = [

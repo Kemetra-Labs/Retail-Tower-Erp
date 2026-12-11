@@ -38,7 +38,7 @@ import { forceActionRoutes } from "@/shell/forceActionRoutes";
 import { inventoryRoutes } from "@/shell/inventoryRoutes";
 import { NavigationBlocker } from "@/shell/navigation-blocker";
 import { nextRoutes } from "@/shell/nextRoutes";
-import { offerRoutes } from "@/shell/offerRoutes";
+import { brandRoutes, offerRoutes } from "@/shell/offerRoutes";
 import { passwordResetRoutes } from "@/shell/passwordResetRoutes";
 import { payerRoutes } from "@/shell/payerRoutes";
 import { platformRoutes } from "@/shell/platformRoutes";
@@ -129,6 +129,7 @@ const router = createBrowserRouter(
           {payerRoutes}
           {voucherRoutes}
           {offerRoutes}
+          {brandRoutes}
           {stockDiscrepancyRoutes}
           {inventoryRoutes}
           {redistributionRoutes}
