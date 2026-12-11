@@ -260,13 +260,16 @@ test.describe("VNext Products: owner", () => {
     await mockProducts(page, true);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/next/products/product/${P1}`);
-    for (const id of ["#d-prod-retire-open", "[aria-haspopup=dialog][id]"]) {
+    for (const id of ["#d-prod-retire-open", "#d-prod-edit-open"]) {
       const box = await page.locator(".d-prod-headacts").locator(id).first().boundingBox();
       expect(box, id).toBeTruthy();
       if (!box) continue;
       expect(box.x, id).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, id).toBeLessThanOrEqual(390);
     }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
     // The codes table is wider than the phone: it scrolls in its own region, which shows the cue.
     const wrap = page.locator(".d-tablewrap[data-scrolls]").first();
     await expect(wrap).toHaveAttribute("tabindex", "0");

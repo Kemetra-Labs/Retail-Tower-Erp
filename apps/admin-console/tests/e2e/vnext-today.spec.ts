@@ -305,10 +305,8 @@ test.describe("VNext Today: owner", () => {
     await mockToday(page, ctx("owner"));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/next");
-    await page
-      .getByRole("link", { name: new RegExp(c.source.posting.title) })
-      .first()
-      .click();
+    const opener = page.getByRole("link", { name: new RegExp(c.source.posting.title) }).first();
+    await opener.click();
     const sheet = page.locator("#d-today-panel-h");
     await expect(sheet).toBeVisible();
     for (let i = 0; i < 12; i++) {
@@ -321,6 +319,8 @@ test.describe("VNext Today: owner", () => {
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     await expect(page.locator(".d-stack").first()).not.toHaveAttribute("inert", "");
+    // RT-1802: inert is lifted before focus returns, so the row that opened the sheet has it.
+    await expect(opener).toBeFocused();
   });
 
   test("the store list scopes the page: This store view has tills and receipts", async ({

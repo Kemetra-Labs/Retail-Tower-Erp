@@ -161,6 +161,25 @@ test.describe("VNext Sales: owner", () => {
     }
   });
 
+  test("at 390 a table that scrolls sideways is a named keyboard stop: axe finds nothing (RT-1802)", async ({
+    page,
+    appLocale,
+  }) => {
+    await mockSales(page, "owner");
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const view of ["day", "stores"]) {
+      await page.goto(`/next/sales/${view}`);
+      await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      const wrap = page.locator(".d-sales-tablewrap").first();
+      if ((await wrap.getAttribute("data-scrolls")) !== null) {
+        await expect(wrap).toHaveAttribute("role", "region");
+        await expect(wrap).toHaveAttribute("tabindex", "0");
+      }
+      await expectNoAxeViolations(page, `sales ${view} 390 ${appLocale}`);
+    }
+  });
+
   test("axe finds nothing, light and dark", async ({ page, appLocale }) => {
     await mockSales(page, "owner");
     for (const theme of ["light", "dark"] as const) {

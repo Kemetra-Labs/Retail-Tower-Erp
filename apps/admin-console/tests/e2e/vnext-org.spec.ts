@@ -349,22 +349,26 @@ test.describe("VNext Organization (owner)", () => {
     }
   });
 
-  test("the record panel opens from a row and closes with Escape, back to the row", async ({
-    page,
-    appLocale,
-  }) => {
-    const c = orgCopyFor(appLocale);
-    await mockOrg(page);
-    await page.goto(RUN);
-    const link = page.locator(".d-org-rowlink").nth(4);
-    await link.click();
-    const panel = page.getByRole("complementary", { name: c.record });
-    await expect(panel).toBeFocused();
-    await expect(panel).toContainText("platform.support_session.opened");
-    await page.keyboard.press("Escape");
-    await expect(panel).toHaveCount(0);
-    await expect(link).toBeFocused();
-  });
+  for (const width of [1280, 390]) {
+    test(`the record panel opens from a row and closes with Escape, back to the row, at ${width}`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = orgCopyFor(appLocale);
+      await mockOrg(page);
+      // RT-1802: at 390 the panel is a sheet that inerts the page; focus must still come back.
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(RUN);
+      const link = page.locator(".d-org-rowlink").nth(4);
+      await link.click();
+      const panel = page.getByRole("complementary", { name: c.record });
+      await expect(panel).toBeFocused();
+      await expect(panel).toContainText("platform.support_session.opened");
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(link).toBeFocused();
+    });
+  }
 
   test("no sideways scroll, and 44px targets at 390", async ({ page }) => {
     // Seven views at four widths: more page loads than the default 30s covers under parallel load.
