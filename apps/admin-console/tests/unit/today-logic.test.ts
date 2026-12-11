@@ -189,8 +189,8 @@ describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
       "نوعان",
       "3 أنواع",
       "10 أنواع",
-      "11 نوعاً",
-      "25 نوعاً",
+      "11 نوعًا",
+      "25 نوعًا",
     ]);
     expect(ar.typesN(5, true)).toBe("5+ أنواع");
     expect(en.typesN(1, false)).toBe("1 type");
@@ -204,10 +204,10 @@ describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
       "وردية",
     ]);
     expect([1, 2, 3, 11].map((n) => ar.unit("stores", n))).toEqual([
-      "فرع",
-      "فرعان",
-      "فروع",
-      "فرعاً",
+      "متجر",
+      "متجران",
+      "متاجر",
+      "متجرًا",
     ]);
     expect([1, 2].map((n) => en.unit("items", n))).toEqual(["item", "items"]);
   });
@@ -226,7 +226,7 @@ describe("number agreement in Arabic and English (RT-1721 corrective)", () => {
       "جهاز لا يرسل بيانات",
       "جهازان لا يرسلان بيانات",
       "3 أجهزة لا ترسل بيانات",
-      "11 جهازاً لا يرسل بيانات",
+      "11 جهازًا لا يرسل بيانات",
     ]);
   });
 });

@@ -208,8 +208,10 @@ function Row({
           <Identifier value={row.identifier_value} />
         </Link>
       </td>
-      <td className="d-hide-sm d-prod-hide-split">{typeLabel(t, row.identifier_type)}</td>
-      <td>
+      <td className="d-hide-sm d-prod-hide-split d-prod-type">
+        {typeLabel(t, row.identifier_type)}
+      </td>
+      <td className="d-prod-ustore">
         <bdi>{storeName(row.store_id)}</bdi>
       </td>
       <td className="d-hide-sm d-prod-hide-md d-prod-hide-split">
@@ -222,7 +224,7 @@ function Row({
       <td className="d-hide-sm">
         <span className="d-num">{dateTimeLabel(row.encountered_at, locale)}</span>
       </td>
-      <td className="d-prod-hide-split">
+      <td className="d-prod-hide-split d-prod-ustatus">
         <EntryStatus status={row.resolution_status} />
       </td>
     </tr>
@@ -342,7 +344,7 @@ function Table(p: Readonly<TableProps>) {
   return (
     <Panel id="d-prod-unm-h" title={c.tUnmatched}>
       <ScrollRegion caption={c.tUnmatched}>
-        <table className="d-table d-prod-table">
+        <table className="d-table d-prod-table d-prod-unm">
           <caption className="d-sr">{c.tUnmatched}</caption>
           <thead>
             <tr>

@@ -232,11 +232,11 @@ export const purchasing = {
   "purchasing.v.supplierCreated": "أُضيف المورد.",
   "purchasing.v.supplierSaved": "حُفظ المورد.",
   "purchasing.v.supplierChanged":
-    "غيّر أحدهم هذا المورد بعد أن فتحته. ما كتبته محفوظ. احفظ مرة أخرى لتستبدل القيم الحالية بقيمك.",
+    "غيّر شخص آخر هذا المورد بعد أن فتحته. ما كتبته محفوظ. احفظ مرة أخرى لتستبدل القيم الحالية بقيمك.",
   "purchasing.v.supplierCurrent": "الحالي: {name}، مدة السداد {terms}، {state}.",
   "purchasing.v.supplierUnavailable": "هذا المورد غير متاح لك، أو غير موجود.",
   "purchasing.v.supplierReadFailed": "تعذّرت قراءة المورد.",
   "purchasing.v.retry": "حاول مرة أخرى",
   "purchasing.v.loading": "جارٍ تحميل المورد",
-  "purchasing.v.termsNone": "بلا",
+  "purchasing.v.termsNone": "غير محددة",
 } as const;

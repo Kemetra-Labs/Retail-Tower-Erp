@@ -103,7 +103,7 @@ describe("scope pill", () => {
     const { changeScope, onChanged, root } = mount(mine(2));
     fireEvent.click(screen.getByRole("button", { name: /My stores/ }));
     const dialog = within(root);
-    const row = await dialog.findByRole("button", { name: `${c.myStores} — 2 ${c.storesWord}` });
+    const row = await dialog.findByRole("button", { name: `${c.myStores} — ${c.storesCount(2)}` });
     expect(row.getAttribute("aria-current")).toBe("true");
     expect(dialog.queryByRole("button", { name: "All stores" })).toBeNull();
     fireEvent.click(dialog.getByRole("button", { name: /Maadi/ }));
@@ -111,7 +111,7 @@ describe("scope pill", () => {
     changeScope.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /My stores/ }));
     fireEvent.click(
-      await within(root).findByRole("button", { name: `${c.myStores} — 2 ${c.storesWord}` }),
+      await within(root).findByRole("button", { name: `${c.myStores} — ${c.storesCount(2)}` }),
     );
     await waitFor(() => expect(changeScope).toHaveBeenCalledWith(null));
     // The change is announced with the scope's own name, not "All stores".

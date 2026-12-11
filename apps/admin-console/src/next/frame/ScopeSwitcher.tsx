@@ -137,7 +137,7 @@ export function ScopeSwitcher({
         <span className="nm">
           <bdi>{shown.name}</bdi>
         </span>
-        {/* The grant size of a store-limited member, as the frozen design shows it: «فروعي · N». */}
+        {/* The grant size of a store-limited member, «متاجري · N» (RT-1777: the UX-12 store term replaced the frozen design's word). */}
         {shown.count === null ? null : (
           <span className="d-scope__n">
             · <span className="d-num">{shown.count}</span>

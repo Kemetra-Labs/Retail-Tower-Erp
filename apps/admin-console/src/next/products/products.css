@@ -188,6 +188,27 @@
   min-inline-size: 14rem;
   max-inline-size: 24rem;
 }
+/* RT-1777: in Arabic the unmatched table was wider than its card at 1440, so the status pill sat
+   under the scroll edge. Codes are short, so the identifier drops the product-name minimum, and
+   the store and type labels wrap instead of setting the table's width. */
+[data-ui="vnext"] .d-prod-unm td.d-prod-name {
+  min-inline-size: 0;
+}
+/* A code keeps one line up to 24 characters (an EAN-13 never breaks); a longer one (up to the
+   200 the capture accepts) wraps inside that width, so it never sets the table's width. */
+[data-ui="vnext"] .d-prod-unm td.d-prod-name .d-mono {
+  display: inline-block;
+  inline-size: max-content;
+  max-inline-size: 24ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-ui="vnext"] .d-prod-unm td.d-prod-ustore,
+[data-ui="vnext"] .d-prod-unm td.d-prod-type {
+  white-space: normal;
+  min-inline-size: 6rem;
+}
 [data-ui="vnext"] .d-prod-name .d-prod-rowlink {
   display: -webkit-box;
   -webkit-line-clamp: 2;

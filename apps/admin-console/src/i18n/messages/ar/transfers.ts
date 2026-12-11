@@ -26,7 +26,7 @@ export const transfers = {
   "transfers.notAvailable.hint":
     "قد لا تكون التحويلات مفعّلة للمؤسسة بعد. يفعّلها المالك أو مسؤول المؤسسة عند جاهزيتها.",
   "transfers.notAvailable.filtered":
-    "قد لا تكون التحويلات مفعّلة للمؤسسة، أو أن المتجر المختار غير متاح لك. أعد ضبط عوامل التصفية.",
+    "قد لا تكون التحويلات مفعّلة للمؤسسة، أو أن المتجر المختار غير متاح لك. أعد ضبط الفلاتر.",
   "transfers.route": "من {source} إلى {destination}",
 
   "transfers.state.draft": "مسودة",
@@ -44,7 +44,7 @@ export const transfers = {
   "transfers.leg.reconciliation_required": "تحتاج إلى مطابقة",
   "transfers.leg.notDispatched": "لم يُشحن بعد",
 
-  "transfers.filter.legend": "تصفية التحويلات",
+  "transfers.filter.legend": "فلاتر التحويلات",
   "transfers.filter.store": "المتجر",
   "transfers.filter.store.all": "كل المتاجر",
   "transfers.filter.direction": "الاتجاه",
@@ -53,7 +53,7 @@ export const transfers = {
   "transfers.filter.direction.inbound": "وارد إلى المتجر",
   "transfers.filter.state": "الحالة",
   "transfers.filter.state.all": "كل الحالات",
-  "transfers.filter.reset": "إعادة ضبط عوامل التصفية",
+  "transfers.filter.reset": "إعادة ضبط الفلاتر",
 
   "transfers.list.title": "التحويلات",
   "transfers.list.caption": "تحويلات المخزون، الأحدث أولًا",
@@ -67,7 +67,7 @@ export const transfers = {
   "transfers.list.loadingNoun": "التحويلات",
   "transfers.list.loadFailed": "تعذّر تحميل التحويلات.",
   "transfers.list.empty": "لا توجد تحويلات مخزون بعد.",
-  "transfers.list.emptyFiltered": "لا توجد تحويلات تطابق عوامل التصفية.",
+  "transfers.list.emptyFiltered": "لا توجد تحويلات تطابق الفلاتر.",
   "transfers.list.loadMore": "تحميل تحويلات أقدم",
 
   "transfers.detail.title": "تفاصيل التحويل",

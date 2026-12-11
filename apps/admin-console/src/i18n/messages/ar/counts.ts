@@ -35,7 +35,7 @@ export const counts = {
   "counts.list.col.products": "المنتجات",
   "counts.list.col.openedBy": "فتحها",
   "counts.list.col.findings": "ملاحظات متأخرة",
-  "counts.list.filter": "تصفية بالحالة",
+  "counts.list.filter": "فلتر الحالة",
   "counts.list.filter.all": "كل الحالات",
   "counts.list.loadingNoun": "جلسات الجرد",
   "counts.list.loadFailed": "تعذّر تحميل جلسات الجرد.",

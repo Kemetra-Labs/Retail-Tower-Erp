@@ -18,10 +18,13 @@ export type WorkspaceId =
   | "insights"
   | "org";
 
+/** The copy keys that hold a plain label (not a counted phrase). */
+type LabelKey = { [K in keyof Copy]: Copy[K] extends string ? K : never }[keyof Copy];
+
 export interface Workspace {
   readonly id: WorkspaceId;
   readonly icon: IconName;
-  readonly label: keyof Copy;
+  readonly label: LabelKey;
   /** 0 ungrouped top, 1 Operate, 2 Oversee, 3 footer (Organization). */
   readonly group: 0 | 1 | 2 | 3;
   /** Console destinations this workspace replaces; empty means always offered. */

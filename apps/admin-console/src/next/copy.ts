@@ -1,4 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
+import { arForm } from "./arabicCount";
 
 /**
  * RT-1717: the shell's own copy (RT-1716 Concept D v2). Kept beside the VNext code so the shared
@@ -35,7 +36,8 @@ export interface Copy {
   searchEsc: string;
   allStores: string;
   myStores: string;
-  storesWord: string;
+  /** "N stores", with the Arabic count form. */
+  storesCount: (n: number) => string;
   scopeTitle: string;
   scopeFind: string;
   scopeLoading: string;
@@ -137,7 +139,7 @@ const ar: Copy = {
   products: "الأصناف",
   stock: "المخزون",
   books: "الحسابات",
-  stores: "الفروع والفريق",
+  stores: "المتاجر والفريق",
   insights: "التقارير",
   organization: "إعدادات المؤسسة",
   groupDaily: "التشغيل",
@@ -146,7 +148,7 @@ const ar: Copy = {
   collapse: "طيّ القائمة",
   expand: "فتح القائمة",
   more: "المزيد",
-  search: "ابحث عن إيصال أو صنف أو فرع أو شخص",
+  search: "ابحث عن إيصال أو صنف أو متجر أو شخص",
   searchPlaceholder: "اكتب للبحث أو للانتقال",
   searchEmpty: "لا نتائج مطابقة",
   searchGo: "انتقال",
@@ -156,14 +158,20 @@ const ar: Copy = {
   searchHint: "تنقّل",
   searchOpen: "افتح",
   searchEsc: "أغلق",
-  allStores: "كل الفروع",
-  myStores: "فروعي",
-  storesWord: "فروع",
+  allStores: "كل المتاجر",
+  myStores: "متاجري",
+  storesCount: (n) => {
+    const f = arForm(n);
+    if (f === 0) return "متجر واحد";
+    if (f === 1) return "متجران";
+    if (f === 2) return `${n} متاجر`;
+    return f === 3 ? `${n} متجرًا` : `${n} متجر`;
+  },
   scopeTitle: "اختر نطاق العرض",
-  scopeFind: "ابحث عن فرع",
-  scopeLoading: "جارٍ تحميل الفروع…",
-  scopeFailed: "تعذّر تحميل الفروع.",
-  scopeNoStores: "لا فروع متاحة لك في هذه المؤسسة.",
+  scopeFind: "ابحث عن متجر",
+  scopeLoading: "جارٍ تحميل المتاجر…",
+  scopeFailed: "تعذّر تحميل المتاجر.",
+  scopeNoStores: "لا متاجر متاحة لك في هذه المؤسسة.",
   scopeRetry: "حاول مرة أخرى",
   scopeFoot: "تغيير النطاق يغيّر ما تراه، لا ما تملكه من صلاحيات.",
   scopeNow: "المعروض الآن",
@@ -231,7 +239,7 @@ const ar: Copy = {
   tblCaption: "الإيصالات",
   tblLoading: "جارٍ تحميل الإيصالات…",
   colReceipt: "الإيصال",
-  colStore: "الفرع",
+  colStore: "المتجر",
   colPosting: "الترحيل",
   colPayment: "الدفع",
   colTotal: "الإجمالي",
@@ -282,7 +290,7 @@ const en: Copy = {
   searchEsc: "close",
   allStores: "All stores",
   myStores: "My stores",
-  storesWord: "stores",
+  storesCount: (n) => (n === 1 ? "1 store" : `${n} stores`),
   scopeTitle: "Choose what you are looking at",
   scopeFind: "Find a store",
   scopeLoading: "Loading stores…",
