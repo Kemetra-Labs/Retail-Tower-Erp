@@ -4,10 +4,10 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
- * RT-1726 (RT-1725 C3/C4/C6): the landing gate in the router. With the shipped (empty) LANDING_ROLES
- * nobody is redirected, owner included: preview admission and landing activation are separate. With a
- * role listed (a later owner step, injected here), `/` and `/alerts` send an admitted role to `/next`,
- * a role `/next` does not admit stays legacy, and no path loops.
+ * RT-1726 (RT-1725 C3/C4/C6): the landing gate in the router. Since the RT-1750 cutover the shipped
+ * LANDING_ROLES and PREVIEW_ROLES hold every role that opens Today, so `/` and `/alerts` send owner,
+ * tenant_admin and store_manager to `/next`; a role `/next` does not admit stays legacy, even when
+ * listed (injected here), and no path loops.
  */
 const getActiveContext = vi.fn();
 vi.mock("@/lib/client", async (importOriginal) => {
@@ -113,27 +113,31 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("shipped default: no automatic landing for anyone", () => {
-  test.each(["/", "/alerts"])(
-    "the owner, admitted to the preview, still opens %s as before",
-    async (at) => {
-      mount(ctxOf("owner"), at);
-      await settled();
-      expect(
-        await screen.findByRole("heading", {
-          name: at === "/" ? "Legacy Overview" : "Legacy Alerts",
-        }),
-      ).toBeDefined();
-      expect(screen.getByTestId("where").textContent).toBe(at);
-    },
-  );
-
-  test("the owner can still open /next by address (preview admission is unchanged)", async () => {
-    mount(ctxOf("owner"), "/next");
+describe("shipped cutover (RT-1750): every console role lands in VNext", () => {
+  test.each([
+    ["owner", "/"],
+    ["owner", "/alerts"],
+    ["tenant_admin", "/"],
+    ["tenant_admin", "/alerts"],
+    ["store_manager", "/"],
+    ["store_manager", "/alerts"],
+  ])("%s opening %s is sent to /next", async (role, at) => {
+    mount(ctxOf(role), at);
     expect(
       await screen.findByRole("heading", { name: "Today", level: 1 }, { timeout: 5000 }),
     ).toBeDefined();
+    expect(screen.getByTestId("where").textContent).toBe("/next");
   });
+
+  test.each(["store_staff", "cashier"])(
+    "%s, a role Today does not serve, keeps the classic / and nothing loops",
+    async (role) => {
+      mount(ctxOf(role), "/");
+      await settled();
+      expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
+      expect(screen.getByTestId("where").textContent).toBe("/");
+    },
+  );
 });
 
 describe("a role the owner has listed", () => {
@@ -145,7 +149,7 @@ describe("a role the owner has listed", () => {
     expect(screen.getByTestId("where").textContent).toBe("/next");
   });
 
-  test.each(["tenant_admin", "store_manager", "store_staff", "cashier"])(
+  test.each(["store_staff", "cashier"])(
     "%s is listed but not admitted to /next, so / stays legacy and nothing loops",
     async (role) => {
       mount(ctxOf(role), "/", ALL);
@@ -192,7 +196,7 @@ describe("a role the owner has listed", () => {
   });
 
   test("a person /next denies lands on / once, with the marker, and stays", async () => {
-    mount(ctxOf("tenant_admin"), "/next/books", ALL);
+    mount(ctxOf("cashier"), "/next/books", ALL);
     await settled();
     expect(await screen.findByRole("heading", { name: "Legacy Overview" })).toBeDefined();
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/"));

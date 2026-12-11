@@ -136,23 +136,22 @@ export function previewProblems(
 
 /**
  * RT-1727: the proof of what was built. `vnextPreviewGate` (vite.config.ts) stubs
- * `shell/NextArea` out of a preview-off build, so only a preview-on build emits a
+ * `shell/NextArea` out of a `VITE_VNEXT_PREVIEW=off` build only, so a release with VNext emits a
  * `assets/NextArea-<hash>.js` chunk.
  */
 const NEXT_AREA_CHUNK = /^assets\/NextArea-[^/]+\.js$/;
 
-/** RT-1727: the built files (POSIX paths under `dist/`) must match the workflow's decision. */
+/**
+ * RT-1750 cutover (2026-12-11): VNext is the console, so every release bundle must carry it,
+ * whether or not its tag also asks for the preview marker (`expected`, kept for the version file).
+ */
 export function bundlePreviewProblems(
   files: readonly string[],
-  expected: string | undefined,
+  _expected: string | undefined,
 ): string[] {
-  const hasVNext = files.some((f) => NEXT_AREA_CHUNK.test(f));
-  if (expected === "on") {
-    return hasVNext ? [] : ["the bundle has no NextArea chunk, so it is not a preview build"];
-  }
-  return hasVNext
-    ? ["the bundle has a NextArea chunk, so VNext was built into a normal release"]
-    : [];
+  return files.some((f) => NEXT_AREA_CHUNK.test(f))
+    ? []
+    : ["the bundle has no NextArea chunk, so VNext was left out of a release"];
 }
 
 /**

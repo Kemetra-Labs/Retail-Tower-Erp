@@ -342,8 +342,8 @@ test.describe("VNext shell: owner", () => {
   });
 });
 
-test.describe("VNext shell: every other role stays on the legacy console", () => {
-  for (const role of ["tenant_admin", "store_manager"]) {
+test.describe("VNext shell: a role VNext does not admit stays on the legacy console", () => {
+  for (const role of ["store_staff", "cashier"]) {
     test(`${role} is redirected from /next to the console`, async ({ page }) => {
       await mockApp(page, ctx(role));
       await page.goto("/next/books");

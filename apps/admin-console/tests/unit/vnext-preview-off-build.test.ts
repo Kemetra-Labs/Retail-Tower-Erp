@@ -6,8 +6,9 @@ import { build } from "vite";
 import { afterAll, describe, expect, test } from "vitest";
 
 /**
- * RT-1718: a build made without VITE_VNEXT_PREVIEW=on carries no VNext CSS, no VNext font rules
- * and no VNext font files; the preview-on build still carries all of them (the control that proves
+ * RT-1718: a build made with VITE_VNEXT_PREVIEW=off (the RT-1750 rollback build) carries no VNext
+ * CSS, no VNext font rules and no VNext font files; every other build (the default since the RT-1750
+ * cutover) still carries all of them (the control that proves
  * this guard can fail: remove the gate in src/shell/nextRoutes.tsx or vite.config.ts and the
  * preview-off case goes red). Each case runs the real `vite build` into a temp folder.
  */
@@ -46,7 +47,7 @@ async function buildWith(preview: string | undefined) {
 const VNEXT_ROOT = /\[data-ui=["']?vnext["']?\]/;
 
 describe("VNext preview switch in the production bundle", () => {
-  test.each([undefined, "", "off", "true", "ON"])(
+  test.each(["off"])(
     "preview off (%j): no [data-ui=vnext] rule, no VNext font family, no font file",
     async (value) => {
       const out = await buildWith(value);
@@ -60,10 +61,14 @@ describe("VNext preview switch in the production bundle", () => {
     180_000,
   );
 
-  test("preview on: the VNext stylesheet, font rules and eight font files are present", async () => {
-    const out = await buildWith("on");
-    expect(out.css).toMatch(VNEXT_ROOT);
-    expect(out.css).toContain("VNext Plex");
-    expect(out.fonts).toHaveLength(8);
-  }, 180_000);
+  test.each([undefined, "on"])(
+    "default (%j): the VNext stylesheet, font rules and eight font files are present",
+    async (value) => {
+      const out = await buildWith(value);
+      expect(out.css).toMatch(VNEXT_ROOT);
+      expect(out.css).toContain("VNext Plex");
+      expect(out.fonts).toHaveLength(8);
+    },
+    180_000,
+  );
 });

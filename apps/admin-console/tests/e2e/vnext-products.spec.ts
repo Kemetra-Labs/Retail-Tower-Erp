@@ -1028,15 +1028,15 @@ test("review screenshots: matrix at 1440, 1280, 1024, 768 and 390", async ({ pag
 });
 
 test.describe("VNext Products: preview gate", () => {
-  test("a store manager never reaches the preview workspace (owner-only)", async ({
+  test("a cashier, a role VNext does not admit, never reaches the workspace (RT-1750)", async ({
     page,
     appLocale,
   }) => {
     const c = productsCopyFor(appLocale);
     await mockRealisticApi(page, {
       ...ctx(null),
-      active_role_code: "store_manager",
-      memberships: [{ tenant_id: "t1", role_code: "store_manager", store_access_kind: "specific" }],
+      active_role_code: "cashier",
+      memberships: [{ tenant_id: "t1", role_code: "cashier", store_access_kind: "specific" }],
     });
     await page.goto("/next/products");
     await page.waitForLoadState("networkidle");
