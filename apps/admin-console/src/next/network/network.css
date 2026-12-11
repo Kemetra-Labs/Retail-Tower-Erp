@@ -48,6 +48,10 @@
 }
 [data-ui="vnext"] .d-net-group th {
   background: var(--d-sunk);
+  border-block-end: 1px solid var(--d-line);
+  /* A group label is not the column header: no sticky stack, no heavy header rule. */
+  position: static;
+  box-shadow: none;
   text-align: start;
   font-weight: 600;
 }
@@ -123,6 +127,13 @@
   [data-ui="vnext"] .d-net-table th {
     border: 0;
     padding-block: 0;
+  }
+  /* A stacked row is one card: the selection marks the whole row, not each cell. */
+  [data-ui="vnext"] .d-prod-split .d-net-table tr[data-sel] {
+    background: var(--d-sunk);
+  }
+  [data-ui="vnext"] .d-prod-split .d-net-table tr[data-sel] td {
+    background: transparent;
   }
   [data-ui="vnext"] .d-net-table td.d-net-name {
     flex: 1 0 100%;

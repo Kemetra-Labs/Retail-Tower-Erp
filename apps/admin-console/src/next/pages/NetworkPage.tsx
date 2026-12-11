@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useRef } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { Stores } from "../network/Stores";
@@ -27,6 +27,28 @@ import { WorkspaceHead } from "./parts";
 const isNetworkRead = (key: readonly unknown[]): boolean =>
   (key[0] === "rf2" && (key[1] === "stores" || key[1] === "store")) ||
   (key[0] === "rf5" && key[1] === "members");
+
+/**
+ * A selection belongs to the organization it was made in (RT-1747 section 3.2): when the active
+ * organization changes, drop `?sel=` and leave a store's page for the roster, in place (no new entry).
+ */
+function useDropSelectionOnScopeChange(tenantId: string | null, item: string | undefined): void {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const last = useRef(tenantId);
+  useEffect(() => {
+    if (last.current === tenantId) return;
+    const had = last.current;
+    last.current = tenantId;
+    if (had === null) return;
+    if (item) navigate(STORES_PATH, { replace: true });
+    else if (params.has("sel")) {
+      const next = new URLSearchParams(params);
+      next.delete("sel");
+      setParams(next, { replace: true });
+    }
+  }, [tenantId, item, params, navigate, setParams]);
+}
 
 function Tabs({
   c,
@@ -58,6 +80,7 @@ export default function NetworkPage(): React.JSX.Element {
   const { view: urlView, item } = useParams();
   const view = viewOf(urlView, item);
   const team = canSeeTeam(scope.role);
+  useDropSelectionOnScopeChange(scope.tenantId, item);
   const { readAt, fetching } = useScopedFreshness(isNetworkRead);
   const freshness = useRefreshState(readAt, fetching);
   const refresh = useCallback(
@@ -103,7 +126,6 @@ export default function NetworkPage(): React.JSX.Element {
             c={c}
             scope={scope}
             manage={adapter.allowedPaths.has("/operators")}
-            retry={refresh}
           />
         ) : null}
         {view === "team" && !team ? (

@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
+import { allowedLink } from "../links";
 import type { NetworkCopy } from "../network/copy";
 import { STORES_PATH, canWriteStores, classicDevicesOf } from "../network/logic";
 import {
@@ -16,6 +17,7 @@ import {
 } from "../network/parts";
 import { BackLink, Mono } from "../sales/writeParts";
 import { Panel } from "../today/parts";
+import { useWorkspaceTitle } from "../workspace";
 import "../network/network.css";
 import "../sales/writes.css";
 
@@ -44,7 +46,14 @@ function Sections({
   store,
   writer,
   classic,
-}: Readonly<{ c: NetworkCopy; store: Store; writer: boolean; classic: boolean }>) {
+  devices,
+}: Readonly<{
+  c: NetworkCopy;
+  store: Store;
+  writer: boolean;
+  classic: boolean;
+  devices: string | null;
+}>) {
   const edit = `/stores/${encodeURIComponent(store.id)}/edit`;
   const suspended = store.is_active === false;
   return (
@@ -70,17 +79,19 @@ function Sections({
         </dl>
         {writer && classic ? <ActionLink to={edit}>{c.editInClassic}</ActionLink> : null}
       </Panel>
-      <Panel id="d-net-s3" title={`03 · ${c.sDevices}`}>
-        <p className="d-net-pad d-muted">{c.devicesBody}</p>
-        <ActionLink to={classicDevicesOf(store.id)}>{c.devicesOfStore}</ActionLink>
-      </Panel>
+      {devices ? (
+        <Panel id="d-net-s3" title={`03 · ${c.sDevices}`}>
+          <p className="d-net-pad d-muted">{c.devicesBody}</p>
+          <ActionLink to={devices}>{c.devicesOfStore}</ActionLink>
+        </Panel>
+      ) : null}
       <Panel id="d-net-s4" title={`04 · ${c.sStatus}`}>
         <p className="d-net-pad">{suspended ? c.statusSuspendedBody : c.statusActiveBody}</p>
         {writer && classic ? <ActionLink to={edit}>{c.editInClassic}</ActionLink> : null}
       </Panel>
       {classic ? (
         <Panel id="d-net-s5" title={`05 · ${c.sClassic}`}>
-          <p className="d-net-pad d-muted">{c.classicBody}</p>
+          {writer ? <p className="d-net-pad d-muted">{c.classicBody}</p> : null}
           <ActionLink to={`/stores/${encodeURIComponent(store.id)}`}>
             {c.openClassicStore}
           </ActionLink>
@@ -100,6 +111,7 @@ export function StorePage({
   const read = useStoreDetail(scope.tenantId ? storeId : undefined);
   const store = read.result?.kind === "store" ? read.result.store : undefined;
   const classic = adapter.allowedPaths.has("/stores");
+  useWorkspaceTitle(c.title, store?.name ?? c.tStores, true);
   let body: React.ReactNode = null;
   if (read.isLoading) body = <Loading label={c.loadingStore} height={360} />;
   else if (read.result?.kind === "error") {
@@ -112,7 +124,15 @@ export function StorePage({
       />
     );
   } else if (store) {
-    body = <Sections c={c} store={store} writer={canWriteStores(scope.role)} classic={classic} />;
+    body = (
+      <Sections
+        c={c}
+        store={store}
+        writer={canWriteStores(scope.role)}
+        classic={classic}
+        devices={allowedLink(classicDevicesOf(store.id), adapter.allowedPaths)}
+      />
+    );
   }
   return (
     <div className="d-stack">

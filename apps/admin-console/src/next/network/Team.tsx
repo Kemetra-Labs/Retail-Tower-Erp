@@ -7,8 +7,9 @@ import { InspectorFrame } from "../products/InspectorFrame";
 import { Message } from "../products/parts";
 import { Mono } from "../sales/writeParts";
 import { ScrollRegion } from "../table";
+import { useTodayCopy } from "../today/copy";
 import { shortRef } from "../today/format";
-import { Panel } from "../today/parts";
+import { Panel, ReadError } from "../today/parts";
 import { Num, Pill } from "../ui";
 import type { NetworkCopy } from "./copy";
 import { Loading, type NetworkScope } from "./parts";
@@ -213,8 +214,8 @@ export function Team({
   c,
   scope,
   manage,
-  retry,
-}: Readonly<{ c: NetworkCopy; scope: NetworkScope; manage: boolean; retry: () => void }>) {
+}: Readonly<{ c: NetworkCopy; scope: NetworkScope; manage: boolean }>) {
+  const today = useTodayCopy();
   const [params, setParams] = useSearchParams();
   const sel = params.get("sel");
   const members = useMembers(scope.tenantId);
@@ -223,24 +224,13 @@ export function Team({
 
   if (members.isLoading) return <Loading label={c.loadingTeam} height={320} />;
   const result = members.result;
-  if (result?.kind === "not-found") {
-    return (
-      <Message title={c.notAvailableTitle} body={c.teamNoAccessBody} alert>
-        {result.requestId ? (
-          <p className="d-muted">
-            <Mono value={result.requestId} />
-          </p>
-        ) : null}
-      </Message>
-    );
-  }
   if (result?.kind !== "rows") {
+    // The member list maps every failed status to one result (classic RF-5 mapping), so the page
+    // cannot tell a denial from an outage: it never blames the role, and always offers a retry.
     return (
-      <Message title={c.notAvailableTitle} body={c.teamLoadFailed} alert>
-        <button type="button" className="d-btn d-btn--sm" onClick={retry}>
-          {c.retry}
-        </button>
-      </Message>
+      <section className="d-panel">
+        <ReadError c={today} requestId={result?.requestId} retry={members.refetch} />
+      </section>
     );
   }
   if (result.rows.length === 0) return <Message title={c.teamEmptyTitle} body={c.teamEmptyBody} />;

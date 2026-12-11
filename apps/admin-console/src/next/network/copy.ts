@@ -42,6 +42,7 @@ export interface NetworkCopy extends PanelCopy {
   clearFilters: string;
   storesEmptyTitle: string;
   storesEmptyBody: string;
+  storesEmptyReadBody: string;
   filteredEmptyTitle: string;
   filteredEmptyBody: string;
   storesSummary: string;
@@ -78,7 +79,6 @@ export interface NetworkCopy extends PanelCopy {
   revokedCount: (n: number) => string;
   inspectorMember: string;
   email: string;
-  teamLoadFailed: string;
   retry: string;
   storesOfMember: string;
   storeUnknown: (shortId: string) => string;
@@ -120,6 +120,7 @@ const en: NetworkCopy = {
   clearFilters: "Clear filters",
   storesEmptyTitle: "No stores yet.",
   storesEmptyBody: "Add the first store so you can pair point-of-sale devices.",
+  storesEmptyReadBody: "Your organization has no stores yet.",
   filteredEmptyTitle: "No store matches",
   filteredEmptyBody: "Change the search or the filters to see more stores.",
   storesSummary: "Store list summary",
@@ -155,7 +156,6 @@ const en: NetworkCopy = {
   revokedCount: (n) => `${n} revoked`,
   inspectorMember: "User",
   email: "Email",
-  teamLoadFailed: "Couldn't load the team. Nothing changed. Try again.",
   retry: "Try again",
   storesOfMember: "Stores",
   storeUnknown: (id) => `Store ${id}`,
@@ -213,6 +213,7 @@ const ar: NetworkCopy = {
   clearFilters: "مسح الفلاتر",
   storesEmptyTitle: "لا توجد متاجر بعد.",
   storesEmptyBody: "أضف أول متجر لتتمكن من ربط أجهزة نقاط البيع.",
+  storesEmptyReadBody: "لا توجد متاجر في مؤسستك بعد.",
   filteredEmptyTitle: "لا يوجد متجر مطابق",
   filteredEmptyBody: "غيّر البحث أو الفلاتر لترى متاجر أخرى.",
   storesSummary: "ملخص قائمة المتاجر",
@@ -255,7 +256,6 @@ const ar: NetworkCopy = {
     ][arForm(n)],
   inspectorMember: "المستخدم",
   email: "البريد الإلكتروني",
-  teamLoadFailed: "تعذّر تحميل الفريق. لم يتغير شيء. حاول مرة أخرى.",
   retry: "حاول مرة أخرى",
   storesOfMember: "المتاجر",
   storeUnknown: (id) => `متجر ${id}`,

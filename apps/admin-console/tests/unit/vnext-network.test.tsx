@@ -22,14 +22,15 @@ const S2 = "0190f000-0000-7000-8000-0000000000a2";
 const S3 = "0190f000-0000-7000-8000-0000000000a3";
 
 let role = "owner";
+let tenant = "t1";
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
       user: { is_platform_admin: false },
-      active_tenant: { id: "t1", name: "Nile Mart" },
+      active_tenant: { id: tenant, name: "Nile Mart" },
       active_store: null,
       active_role_code: role,
-      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
+      memberships: [{ tenant_id: tenant, role_code: role, store_access_kind: "all" }],
     },
   }),
 }));
@@ -102,7 +103,11 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
-function mount(path = "/next/network", locale: "en" | "ar" = "en") {
+function mount(
+  path = "/next/network",
+  locale: "en" | "ar" = "en",
+  paths: string[] = ["/stores", "/operators", "/devices"],
+) {
   const router = createMemoryRouter(
     [
       {
@@ -121,16 +126,21 @@ function mount(path = "/next/network", locale: "en" | "ar" = "en") {
     { initialEntries: [path] },
   );
   setLocale(locale);
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <ShellProvider value={{ adapter: adapter(), workspaces: [], pickScope: async () => true }}>
+  const qc = createQueryClient();
+  const shell = { adapter: adapter(paths), workspaces: [], pickScope: async () => true };
+  const tree = () => (
+    <QueryClientProvider client={qc}>
+      <ShellProvider value={{ ...shell }}>
         <OverlayRootProvider value={document.body}>
           <RouterProvider router={router} />
         </OverlayRootProvider>
       </ShellProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return router;
+  const view = render(tree());
+  /** Re-render after a context change (the mocked active context is read on render). */
+  const rerender = () => view.rerender(tree());
+  return Object.assign(router, { rerender });
 }
 
 const where = () => screen.getByTestId("where").textContent ?? "";
@@ -143,6 +153,7 @@ beforeEach(() => {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
   role = "owner";
+  tenant = "t1";
   signOut = vi.fn();
   listStores.mockReset();
   listStores.mockResolvedValue(ok(ROSTER));
@@ -250,6 +261,27 @@ describe("Stores view", () => {
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
     await screen.findByText("No store matches");
   });
+
+  test("the inspector offers no devices link without Devices access", async () => {
+    mount(`/next/network/stores?sel=${S1}`, "en", ["/stores"]);
+    const insp = await screen.findByRole("complementary");
+    expect(within(insp).queryByRole("link", { name: "This store's devices" })).toBeNull();
+  });
+
+  test("a change of organization drops the selection", async () => {
+    const router = mount(`/next/network/stores?state=all&sel=${S1}`);
+    await screen.findByRole("complementary");
+    tenant = "t2";
+    router.rerender();
+    await waitFor(() => expect(where()).toBe("/next/network/stores?state=all"));
+  });
+
+  test("a reader sees an empty roster without an add prompt", async () => {
+    role = "store_staff";
+    listStores.mockResolvedValueOnce(ok([]));
+    mount("/next/network/stores");
+    await screen.findByText("Your organization has no stores yet.");
+  });
 });
 
 describe("Store page", () => {
@@ -279,6 +311,28 @@ describe("Store page", () => {
     mount(`/next/network/stores/${S1}`);
     await screen.findByRole("heading", { level: 1, name: "Downtown" });
     expect(screen.queryByRole("link", { name: /Edit in the current console/ })).toBeNull();
+  });
+
+  test("an organization admin gets the edit links too (D10)", async () => {
+    role = "tenant_admin";
+    mount(`/next/network/stores/${S1}`);
+    await screen.findByRole("heading", { level: 1, name: "Downtown" });
+    expect(screen.getAllByRole("link", { name: /Edit in the current console/ })).toHaveLength(2);
+  });
+
+  test("with no Devices access there is no devices section or link (D10)", async () => {
+    mount(`/next/network/stores/${S1}`, "en", ["/stores"]);
+    await screen.findByRole("heading", { level: 1, name: "Downtown" });
+    expect(screen.queryByRole("heading", { name: "03 · This store's devices" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "This store's devices" })).toBeNull();
+  });
+
+  test("a change of organization leaves a store's page for the roster", async () => {
+    const router = mount(`/next/network/stores/${S1}`);
+    await screen.findByRole("heading", { level: 1, name: "Downtown" });
+    tenant = "t2";
+    router.rerender();
+    await waitFor(() => expect(where()).toBe("/next/network/stores"));
   });
 
   test("a 404 is the uniform not available", async () => {
@@ -319,11 +373,22 @@ describe("Team view", () => {
     expect(listMembers).not.toHaveBeenCalled();
   });
 
-  test("a refused member read says not available with the request id", async () => {
-    listMembers.mockResolvedValueOnce(fail(404));
+  test("a failed member read never blames the role: request id and a retry that reads again", async () => {
+    listMembers.mockResolvedValueOnce(fail(503));
     mount("/next/network/team");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("req-7");
+    expect(alert.textContent).not.toContain("Only an owner");
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await screen.findByRole("table", { name: "Team" });
+    expect(listMembers).toHaveBeenCalledTimes(2);
+  });
+
+  test("an organization admin sees the Team tab and the team", async () => {
+    role = "tenant_admin";
+    mount("/next/network/team");
+    await screen.findByRole("table", { name: "Team" });
+    expect(screen.getByRole("link", { name: "Team" }).getAttribute("aria-current")).toBe("page");
   });
 });
 

@@ -2,6 +2,8 @@ import { storeCounts } from "@/lib/storeCounts";
 import { type Store, useStoreList } from "@/lib/useStoreList";
 import { Link, useSearchParams } from "react-router";
 import { useCopy } from "../copy";
+import { useShell } from "../frame/context";
+import { allowedLink } from "../links";
 import { InspectorFrame } from "../products/InspectorFrame";
 import { Message } from "../products/parts";
 import { Mono } from "../sales/writeParts";
@@ -12,6 +14,7 @@ import type { NetworkCopy } from "./copy";
 import {
   type StoreFilters,
   type StoreState,
+  canWriteStores,
   classicDevicesOf,
   filterStores,
   isDefaultStoreFilters,
@@ -175,6 +178,8 @@ function StoreInspector({
   store,
   onClose,
 }: Readonly<{ c: NetworkCopy; store: Store; onClose: () => void }>) {
+  const { adapter } = useShell();
+  const devices = allowedLink(classicDevicesOf(store.id), adapter.allowedPaths);
   return (
     <InspectorFrame
       rowId={store.id}
@@ -191,9 +196,11 @@ function StoreInspector({
           <Link className="d-btn d-btn--primary" to={storePath(store.id)}>
             {c.openStorePage}
           </Link>
-          <Link className="d-btn" to={classicDevicesOf(store.id)}>
-            {c.devicesOfStore}
-          </Link>
+          {devices ? (
+            <Link className="d-btn" to={devices}>
+              {c.devicesOfStore}
+            </Link>
+          ) : null}
         </>
       }
     >
@@ -225,15 +232,18 @@ function Body({
   filters,
   sel,
   set,
+  role,
 }: Readonly<{
   c: NetworkCopy;
+  role: string | null;
   rows: readonly Store[];
   filters: StoreFilters;
   sel: string | null;
   set: SetFilters;
 }>) {
   if (rows.length === 0) {
-    return <Message title={c.storesEmptyTitle} body={c.storesEmptyBody} />;
+    const body = canWriteStores(role) ? c.storesEmptyBody : c.storesEmptyReadBody;
+    return <Message title={c.storesEmptyTitle} body={body} />;
   }
   const shown = filterStores(rows, filters);
   const selected = sel ? rows.find((s) => s.id === sel) : undefined;
@@ -277,7 +287,9 @@ export function Stores({ c, scope }: Readonly<{ c: NetworkCopy; scope: NetworkSc
   let body: React.ReactNode;
   if (list.isLoading) body = <Loading label={c.loadingStores} height={320} />;
   else if (list.result?.kind === "rows") {
-    body = <Body c={c} rows={list.result.rows} filters={filters} sel={sel} set={set} />;
+    body = (
+      <Body c={c} role={scope.role} rows={list.result.rows} filters={filters} sel={sel} set={set} />
+    );
   } else if (list.result?.kind === "error" || list.isError) {
     body = (
       <StoreReadFailure
