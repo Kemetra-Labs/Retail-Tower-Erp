@@ -68,7 +68,8 @@ export function auditFiltersOf(params: URLSearchParams): AuditUrlFilters {
  * D9-A: a UTC wall time ("2026-12-11T09:30") as an explicit UTC instant ("2026-12-11T09:30:00Z").
  * Anything else, including a date that does not exist, is `null`. With `end`, the instant is the
  * last millisecond of the minute (or second) entered, because the server's `to` is inclusive
- * (`occurred_at <= to`): "To 09:30" then keeps events at 09:30:40.
+ * (`occurred_at <= to`): "To 09:30" then keeps events at 09:30:40. (An event in the last
+ * sub-millisecond of that minute is the one case left out: JS times carry milliseconds only.)
  */
 export function utcInstant(wall: string, end = false): string | null {
   const m = WALL.exec(wall);

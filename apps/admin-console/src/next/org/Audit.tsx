@@ -116,6 +116,7 @@ function Filters({
   searched,
   set,
   onRerun,
+  busy,
 }: Readonly<{
   c: OrgCopy;
   applied: AuditUrlFilters;
@@ -123,6 +124,7 @@ function Filters({
   searched: boolean;
   set: SetParams;
   onRerun: () => void;
+  busy: boolean;
 }>) {
   const [draft, setDraft] = useState<AuditUrlFilters>(applied);
   // A `run=1` link with a bad filter shows why nothing was searched.
@@ -148,8 +150,9 @@ function Filters({
         setShown(problems);
         if (problems.length > 0) return;
         // Apply on the search already shown searches again (classic), not a no-op.
-        if (searched && sameAudit(draft, applied)) onRerun();
-        else set(applyPatch(draft));
+        // A read already running is not restarted (as the band's Search again).
+        if (!searched || !sameAudit(draft, applied)) set(applyPatch(draft));
+        else if (!busy) onRerun();
       }}
     >
       <TextField
@@ -415,30 +418,27 @@ function utcClock(at: number): string {
 
 /**
  * Clears the Audit URL keys when the store changes after the view opened (S6). `hold` is true from
- * the render that sees the new scope until the old `run` has left the URL, so the old filters are
- * never searched under the new scope (D8-A: no read without Apply or a `run=1` link).
+ * the render that sees the new scope until the URL changes (the clear, or a later Apply), so the old
+ * filters are never searched under the new scope (D8-A: no read without Apply or a `run=1` link).
  */
 function useScopeReset(
   scopeKey: string,
-  run: boolean,
+  params: URLSearchParams,
   set: SetParams,
 ): { cleared: boolean; hold: boolean } {
   const first = useRef(scopeKey);
+  const heldParams = useRef<URLSearchParams | null>(null);
   const [cleared, setCleared] = useState(false);
-  const [waiting, setWaiting] = useState(false);
   const moved = first.current !== scopeKey;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the scope key is the only trigger; `set` and `run` are read as of that change.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the scope key is the only trigger; `set` and `params` are read as of that change.
   useEffect(() => {
     if (first.current === scopeKey) return;
     first.current = scopeKey;
+    heldParams.current = params;
     set(clearPatch());
     setCleared(true);
-    setWaiting(run);
   }, [scopeKey]);
-  useEffect(() => {
-    if (!run) setWaiting(false);
-  }, [run]);
-  return { cleared, hold: moved || (waiting && run) };
+  return { cleared, hold: moved || params === heldParams.current };
 }
 
 /** The search's last successful read time, or null before any (the band hides its time then). */
@@ -472,7 +472,7 @@ export function Audit({ c, tenantId, tenantName, storeId }: Readonly<Props>) {
   const [params, set] = useSetParams();
   const applied = auditFiltersOf(params);
   const run = params.get("run") === "1";
-  const { cleared, hold } = useScopeReset(`${tenantId}:${storeId ?? ""}`, run, set);
+  const { cleared, hold } = useScopeReset(`${tenantId}:${storeId ?? ""}`, params, set);
   const filters = auditQueryOf(applied);
   const searched = run && !hold && auditProblems(applied).length === 0;
   const search = useAuditSearch(tenantId, storeId, filters, searched);
@@ -504,6 +504,7 @@ export function Audit({ c, tenantId, tenantName, storeId }: Readonly<Props>) {
         searched={run}
         set={set}
         onRerun={rerun}
+        busy={search.isLoading}
       />
       <Band c={c} readAt={readAt} busy={search.isLoading} onRerun={rerun} />
       <div className={sel ? "d-split" : undefined}>
