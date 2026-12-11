@@ -7,6 +7,7 @@ import { csvFilename, downloadCsv } from "@/sales-core/downloadCsv";
 import type { SaleScope } from "@/sales-core/useSales";
 import { useSalesDaily } from "@/sales-core/useSalesDaily";
 import { useMemo } from "react";
+import { Link } from "react-router";
 import { Ic } from "../icons";
 import { averageOf, percentOf } from "../today/figures";
 import { fmtInt, shortDate } from "../today/format";
@@ -265,10 +266,16 @@ export function ByDay({ c, scope, sys, storeName, clock }: Readonly<Props>): Rea
           id="d-sales-days-h"
           title={c.tDay}
           aside={
-            <button type="button" className="d-btn d-btn--sm" onClick={exportCsv}>
-              <Ic name="download" size="sm" />
-              {c.export}
-            </button>
+            <>
+              <Link className="d-btn d-btn--sm d-btn--text" to="/next/insights/daily">
+                {c.fullReport}
+                <Ic name="arrow" size="sm" flip />
+              </Link>
+              <button type="button" className="d-btn d-btn--sm" onClick={exportCsv}>
+                <Ic name="download" size="sm" />
+                {c.export}
+              </button>
+            </>
           }
         >
           {codes[0] ? <Chart model={model} code={codes[0]} locale={locale} /> : null}
