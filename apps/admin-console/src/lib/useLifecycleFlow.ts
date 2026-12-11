@@ -132,12 +132,15 @@ export function useLifecycleFlow(
     () => options.initial ?? initialDraft(action, device.storeId),
   );
   const [problems, setProblems] = useState<Problems>({});
-  const [notice, setNotice] = useState<Notice | undefined>();
+  // An issue that got no answer may have made a code: no second send from this sheet, whatever
+  // Back or a fresh review shows; the notice keeps pointing at the pending codes. The lock lives
+  // in the draft, so a draft restored after browser Back keeps it too.
+  const unanswered = draft.unanswered === true;
+  const [notice, setNotice] = useState<Notice | undefined>(() =>
+    unanswered ? noticeOf({ kind: "no-answer" }, "replace-or-move") : undefined,
+  );
   const [fresh, setFresh] = useState<DeviceImpactPreview | undefined>();
   const [gone, setGone] = useState(false);
-  // An issue that got no answer may have made a code: no second send from this sheet, whatever
-  // Back or a fresh review shows; the notice keeps pointing at the pending codes.
-  const [unanswered, setUnanswered] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [outcome, setOutcome] = useState<MessageKey | undefined>();
   const [issued, setIssued] = useState<PairingCodeIssued | undefined>();
@@ -188,7 +191,9 @@ export function useLifecycleFlow(
 
   function refuse(failure: MutationFailure): void {
     setNotice(noticeOf(failure, isIssueAction(action) ? "replace-or-move" : undefined));
-    if (failure.kind === "no-answer" && isIssueAction(action)) setUnanswered(true);
+    if (failure.kind === "no-answer" && isIssueAction(action)) {
+      setDraft((d) => ({ ...d, unanswered: true }));
+    }
     if (failure.kind === "not-found") setGone(true);
     const preview = freshPreviewOf(failure);
     // RT-1799: an acknowledgement or a confirm given against the old facts is not carried over to

@@ -74,9 +74,9 @@ export const ACTION_CONFIRMS: Readonly<Record<FlowAction, MessageKey>> = {
 /** The draft differs from where the sheet started: closing it asks first (RT-1744). */
 export function isDirtyDraft(action: FlowAction, draft: Draft, deviceStoreId: string): boolean {
   const start = initialDraft(action, deviceStoreId);
-  const top = (["reason", "note", "retireReason", "acknowledge", "confirmCodes"] as const).some(
-    (k) => draft[k] !== start[k],
-  );
+  const top = (
+    ["reason", "note", "retireReason", "acknowledge", "confirmCodes", "unanswered"] as const
+  ).some((k) => draft[k] !== start[k]);
   return (
     top ||
     (Object.keys(start.issue) as (keyof Draft["issue"])[]).some(

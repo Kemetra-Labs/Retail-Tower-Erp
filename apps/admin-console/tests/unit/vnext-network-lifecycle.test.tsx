@@ -896,4 +896,38 @@ describe("CodeRabbit round (RT-1799)", () => {
     expect(sheet().queryByRole("button", { name: "Issue pairing code" })).toBeNull();
     expect(issue).toHaveBeenCalledOnce();
   });
+
+  test("after no answer, browser Back brings the draft back with its lock", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "replace", revokeReason: null })));
+    issue.mockResolvedValue(fail(502));
+    const router = mount();
+    await openAction("Replace");
+    for (const [name, value] of [
+      [/store name on receipts/i, "Downtown"],
+      [/store address on receipts/i, "1 Nile St"],
+      [/tax registration/i, "123-456-789"],
+    ] as const) {
+      fireEvent.change(sheet().getByRole("textbox", { name }), { target: { value } });
+    }
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Issue pairing code" }));
+    await screen.findByRole("button", { name: "View pending pairing codes" });
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    // The page goes forward again: the sheet comes back with the draft and the discard question.
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      (sheet().getByRole("textbox", { name: /store name on receipts/i }) as HTMLInputElement).value,
+    ).toBe("Downtown");
+    expect(sheet().getByRole("button", { name: "View pending pairing codes" })).toBeTruthy();
+    fireEvent.click(sheet().getByRole("button", { name: "Review impact" }));
+    await waitFor(() => expect(getImpact).toHaveBeenCalledTimes(2));
+    await screen.findByText("Allowed by the server.");
+    expect(sheet().queryByRole("button", { name: "Issue pairing code" })).toBeNull();
+    expect(issue).toHaveBeenCalledOnce();
+  });
 });

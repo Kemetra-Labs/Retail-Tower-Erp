@@ -27,6 +27,8 @@ export interface Draft {
   confirmCodes: boolean;
   /** The pairing-code form of Replace and Move. */
   issue: IssueDraft;
+  /** RT-1799: an issue got no answer (a code may exist); no second send from this draft. */
+  unanswered?: boolean;
 }
 
 /** A replace stays in the device's own store; a move picks another one. */
