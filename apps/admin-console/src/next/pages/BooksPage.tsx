@@ -39,8 +39,8 @@ import "../books/books.css";
  * header (the one `<h1>`) lives here. The store filter is the shell's active store when one is
  * chosen, else `?store=` (a malformed value is never sent). Reads happen on view load, filter change,
  * Load more, opening a record and Refresh: never on a timer. RT-1787 (B2) adds Links and Reconcile
- * (tenant-wide, read only) and a run's results page; their writes (W2, W3) stay in the classic
- * screens, which stay linked until then. Opening balances stay classic (D2).
+ * (tenant-wide) and a run's results page; their writes come in W2 (RT-1789) and W3 (RT-1791).
+ * Opening balances stay classic (D2).
  */
 
 const LABEL: Readonly<Record<BooksView, keyof BooksCopy>> = {

@@ -17,7 +17,7 @@ import {
   viewStatusView,
 } from "@/lib/productReconLogic";
 import { type ReconScope, useRepair, useTriggerRun } from "@/lib/useProductReconciliation";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Mono } from "../panel/Mono";
 import { Sheet } from "../panel/Sheet";
 import { usePanel } from "../panel/usePanel";
@@ -49,6 +49,8 @@ type Answer = TriggerOutcome | RepairOutcome;
 export interface ReconWrite<V, O extends Answer> {
   pending: boolean;
   outcome: O | undefined;
+  /** A send is in flight now (set before React re-renders, unlike `pending`). */
+  busy: () => boolean;
   send: (vars: V) => Promise<O | RefusedOutcome | undefined>;
   reset: () => void;
 }
@@ -64,6 +66,7 @@ function useKeyedOnce<V, O extends Answer>(mutation: {
   return {
     pending: mutation.isPending,
     outcome,
+    busy: () => inFlight.current,
     send: async (build) => {
       if (inFlight.current) return undefined;
       inFlight.current = true;
@@ -146,8 +149,12 @@ function repairShown(
 ): Shown | undefined {
   if (o === undefined) return undefined;
   if (o.kind === "refused") return refusedShown(c, t, o, version);
-  const view = repairOutcomeView(o.repair.outcome, kind);
-  return { tone: TONES[view.variant], text: t(view.messageKey) };
+  // The kind the server recorded, as received; the asked kind only when it sent none.
+  const view = repairOutcomeView(o.repair.outcome, o.repair.repairKind ?? kind);
+  const text = t(view.messageKey);
+  // An outcome this build does not know is named unknown, with the value as received.
+  const unknown = view.messageKey === "productRecon.repair.outcome.unknown";
+  return { tone: TONES[view.variant], text: unknown ? `${text} (${o.repair.outcome})` : text };
 }
 
 /** Start a run: a dialog that says it reads ERPNext Items for the whole tenant and changes nothing. */
@@ -277,6 +284,8 @@ function LinkProductSheet({
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     setTried(true);
+    // A second click before React re-renders: the first send holds the panel; do not release it.
+    if (write.busy()) return;
     const ref = itemRefOf(draft);
     if (ref === null) {
       document.getElementById(formId)?.querySelector<HTMLElement>("input")?.focus();
@@ -352,18 +361,36 @@ export function useRepairHost(
   const write = useRepairWrite(scope);
   const [ask, setAsk] = useState<{ target: RepairTarget; opener: string } | null>(null);
   const [asking, setAsking] = useState(false);
+  // The Sheet was opened by this page's own button and not closed since.
+  const [sheetLive, setSheetLive] = useState(false);
   const [draft, setDraft] = useState("");
-  const panel = usePanel({
-    [LINK_PRODUCT]: { opener: ask?.opener ?? heading, fallback: heading },
-  });
+  // The target lives only in this page's memory: a reloaded, pasted or Forward-restored
+  // `?panel=link-product` has nothing to show, so it never gets its own history entry.
+  const panel = usePanel(
+    { [LINK_PRODUCT]: { opener: ask?.opener ?? heading, fallback: heading } },
+    () => false,
+  );
   useFocusHeadingWhenLost(asking, heading);
+  const onSheet = panel.panel === LINK_PRODUCT;
+  const wasOnSheet = useRef(onSheet);
+  useEffect(() => {
+    if (onSheet && !sheetLive) panel.close();
+    // The Sheet went (Close, Back): its answer is not shown again by a later Forward.
+    if (wasOnSheet.current && !onSheet && !write.busy()) {
+      setSheetLive(false);
+      write.reset();
+    }
+    wasOnSheet.current = onSheet;
+  });
   const open = (target: RepairTarget, opener: string) => {
-    if (write.pending) return;
+    if (write.busy()) return;
     write.reset();
     if (target.tenantProductId !== ask?.target.tenantProductId) setDraft("");
     setAsk({ target, opener });
-    if (target.repairKind === "suggest_confirm") panel.open(LINK_PRODUCT);
-    else setAsking(true);
+    if (target.repairKind === "suggest_confirm") {
+      setSheetLive(true);
+      panel.open(LINK_PRODUCT);
+    } else setAsking(true);
   };
   const node = (
     <>
@@ -375,7 +402,7 @@ export function useRepairHost(
           onClose={() => setAsking(false)}
         />
       ) : null}
-      {panel.panel === LINK_PRODUCT && ask?.target.repairKind === "suggest_confirm" ? (
+      {onSheet && sheetLive && ask?.target.repairKind === "suggest_confirm" ? (
         <LinkProductSheet
           c={c}
           target={ask.target}

@@ -255,7 +255,57 @@ describe("Books > Reconcile > repair a mapping", () => {
       within(dialog()).getByRole("button", { name: tr("productRecon.repair.mapping.confirm") }),
     );
     expect(
-      await within(dialog()).findByText(tr("productRecon.repair.outcome.unknown")),
+      await within(dialog()).findByText(`${tr("productRecon.repair.outcome.unknown")} (brand_new)`),
+    ).toBeTruthy();
+  });
+
+  test("a 404 is final; a repaired row that is gone hands focus to the backlog heading", async () => {
+    mountReconcile();
+    fireEvent.click(await screen.findByRole("button", { name: confirmOpen() }));
+    recon.repairProductMapping.mockResolvedValueOnce(failure(404));
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: tr("productRecon.repair.mapping.confirm") }),
+    );
+    expect(
+      await within(dialog()).findByText(tr("productRecon.refusal.notFound"), { exact: false }),
+    ).toBeTruthy();
+    expect(
+      within(dialog()).queryByRole("button", { name: tr("productRecon.repair.mapping.confirm") }),
+    ).toBeNull();
+    fireEvent.click(within(dialog()).getByRole("button", { name: c().close }));
+
+    // A recorded confirm; the re-read no longer lists the product.
+    const open = screen.getByRole("button", { name: confirmOpen() });
+    open.focus();
+    fireEvent.click(open);
+    recon.repairProductMapping.mockResolvedValueOnce(ok(repair({ repairKind: "confirm" }), 201));
+    recon.listProductReconciliationBacklog.mockResolvedValue(
+      ok({ items: [backlogItem()], nextCursor: null }),
+    );
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: tr("productRecon.repair.mapping.confirm") }),
+    );
+    await within(dialog()).findByText(tr("productRecon.repair.outcome.mapped"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: confirmOpen() })).toBeNull());
+    fireEvent.click(within(dialog()).getByRole("button", { name: c().close }));
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe(
+        screen.getByRole("heading", { name: tr("productRecon.backlog.title") }).id,
+      ),
+    );
+  });
+
+  test("an outcome recorded for another kind is read with the server's kind", async () => {
+    mountReconcile();
+    fireEvent.click(await screen.findByRole("button", { name: confirmOpen() }));
+    recon.repairProductMapping.mockResolvedValue(
+      ok(repair({ repairKind: "confirm", outcome: "no_op_echo" }), 201),
+    );
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: tr("productRecon.repair.mapping.confirm") }),
+    );
+    expect(
+      await within(dialog()).findByText(tr("productRecon.repair.outcome.no_op_echo_mapping")),
     ).toBeTruthy();
   });
 
@@ -304,7 +354,8 @@ describe("Books > Reconcile > repair a mapping", () => {
 
 describe("Books > Reconcile > map a product to an item", () => {
   const openSheet = async () => {
-    fireEvent.click(await screen.findByRole("button", { name: tr("productRecon.repair.open") }));
+    const [first] = await screen.findAllByRole("button", { name: tr("productRecon.repair.open") });
+    fireEvent.click(first as HTMLElement);
     await waitFor(() => expect(search).toContain("panel=link-product"));
     return sheet();
   };
@@ -370,5 +421,48 @@ describe("Books > Reconcile > map a product to an item", () => {
     ).toBeTruthy();
     const [first, second] = recon.repairProductMapping.mock.calls;
     expect(keyOf(first)).not.toBe(keyOf(second));
+  });
+  test("a final answer is not shown again: a new ask opens a fresh form", async () => {
+    mountReconcile();
+    await openSheet();
+    fireEvent.change(field(), { target: { value: "ITEM-X" } });
+    recon.repairProductMapping.mockResolvedValue(failure(503));
+    submit();
+    expect(await within(sheet()).findByText(c().reconUnconfirmed, { exact: false })).toBeTruthy();
+    fireEvent.click(sheet().querySelector("[data-books-sheet-close]") as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await openSheet();
+    expect(within(sheet()).queryByText(c().reconUnconfirmed, { exact: false })).toBeNull();
+    expect((field() as HTMLInputElement).value).toBe("ITEM-X");
+    expect(recon.repairProductMapping).toHaveBeenCalledTimes(1);
+  });
+
+  test("another product opens with an empty reference", async () => {
+    recon.listProductReconciliationBacklog.mockResolvedValue(
+      ok({
+        items: [backlogItem(), backlogItem({ tenantProductId: PRODUCT_B })],
+        nextCursor: null,
+      }),
+    );
+    mountReconcile();
+    await openSheet();
+    fireEvent.change(field(), { target: { value: "ITEM-X" } });
+    fireEvent.click(within(sheet()).getByRole("button", { name: tr("common.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(
+      screen.getAllByRole("button", { name: tr("productRecon.repair.open") })[1] as HTMLElement,
+    );
+    await waitFor(() => expect(search).toContain("panel=link-product"));
+    expect(within(sheet()).getByText(PRODUCT_B)).toBeTruthy();
+    expect((field() as HTMLInputElement).value).toBe("");
+  });
+
+  test("a reloaded or pasted link to the Sheet has no target: the panel is dropped", async () => {
+    mount(
+      <Reconcile c={c()} scope={scope} params={new URLSearchParams()} set={set} />,
+      "/next/books/reconcile?panel=link-product",
+    );
+    await waitFor(() => expect(search).not.toContain("panel="));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

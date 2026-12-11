@@ -485,6 +485,40 @@ test.describe("VNext Books: Reconcile writes (W3)", () => {
     await expect(page).not.toHaveURL(/panel=/);
   });
 
+  test("the Sheet: Escape and Back close it; Back while a repair is in flight keeps it", async ({
+    page,
+  }) => {
+    const posts = await mockReconWrites(page);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route(/\/api\/v1\/catalog\/erpnext-product-reconciliation\/repairs$/, async (r) => {
+      await gate;
+      return r.fallback();
+    });
+    await page.goto("/next/books/reconcile");
+    const opener = page.locator(`#d-books-rp-${PRODUCT_A}`);
+    const sheet = page.getByRole("dialog");
+    await opener.click();
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(page).not.toHaveURL(/panel=/);
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await page.goBack();
+    await expect(sheet).toBeHidden();
+    await opener.click();
+    await sheet.locator("input[data-books-ref]").fill("ITEM-COLA-330");
+    await sheet.locator("button[type=submit]").click();
+    await page.goBack();
+    await expect(sheet).toBeVisible();
+    release();
+    await expect(sheet.locator("[data-books-sheet-close]")).toBeFocused();
+    expect(posts).toHaveLength(1);
+  });
+
   test("the Sheet and the dialogs: 44px and no sideways scroll at 390, axe light and dark", async ({
     page,
     appLocale,
