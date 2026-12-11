@@ -19,7 +19,7 @@ import { useOrgWriteCopy } from "./writeCopy";
  * new value, a reason (1 to 200), the accountant warning and the required confirmation, Cancel as the
  * safe default focus, then the classic keyed publish (`useVatSwitch`).
  */
-export const VAT_PANEL = "vat-change";
+const VAT_PANEL = "vat-change";
 
 const VAT_FOCUS: PanelFocus = {
   [VAT_PANEL]: { opener: "d-org-tax-switch", fallback: "d-org-tax-h" },
