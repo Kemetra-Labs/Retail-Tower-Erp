@@ -36,9 +36,6 @@ import { WorkspaceHead } from "./parts";
  */
 
 /** The reads this page owns: the store roster and detail (`rf2`) and the member list (`rf5`). */
-/** Issue and cancel stay in the current console until N5a. */
-const CLASSIC_CODES = "/devices/pairing-codes";
-
 const isNetworkRead = (key: readonly unknown[]): boolean =>
   (key[0] === "rf2" && (key[1] === "stores" || key[1] === "store")) ||
   (key[0] === "rf5" && key[1] === "members") ||
@@ -62,9 +59,11 @@ function useDropSelectionOnScopeChange(
     last.current = tenantId;
     if (had === null) return;
     if (item) navigate(view === "device" ? DEVICES_PATH : STORES_PATH, { replace: true });
-    else if (params.has("sel")) {
+    else if (params.has("sel") || params.has("store")) {
+      // A store of the old organization would read as "not available" in the new one.
       const next = new URLSearchParams(params);
       next.delete("sel");
+      next.delete("store");
       setParams(next, { replace: true });
     }
   }, [tenantId, view, item, params, navigate, setParams]);
@@ -123,6 +122,9 @@ function Tabs({
     </nav>
   );
 }
+
+/** Issue and cancel stay in the current console until N5a. */
+const CLASSIC_CODES = "/devices/pairing-codes";
 
 /** The roster, Team, Devices or Pairing codes view, or the no-access words for a view the role lacks. */
 function ListBody({

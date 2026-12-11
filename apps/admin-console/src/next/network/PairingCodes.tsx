@@ -78,7 +78,7 @@ export function PairingCodes({ c, manage }: Readonly<{ c: NetworkCopy; manage: s
   if (list.rows.length === 0) {
     return (
       <section className="d-panel d-empty">
-        <h3>{t("devices.codes.empty")}</h3>
+        <h2>{t("devices.codes.empty")}</h2>
         <p>{t("devices.codes.emptyHint")}</p>
         {actions}
       </section>

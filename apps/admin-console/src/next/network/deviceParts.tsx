@@ -1,4 +1,4 @@
-import { DateTime, type MessageKey, formatNumber, useT } from "@/i18n";
+import { DateTime, type MessageKey, useT } from "@/i18n";
 import { isPastExpiry, lastSeenView, trustStateView } from "@/lib/deviceLogic";
 import type { SaleQueueState } from "@/lib/saleQueueLogic";
 import type { DeviceError } from "@/lib/useDevices";
@@ -14,10 +14,13 @@ import { LoadMoreButton } from "../workspace";
  * is "not recorded", and an unknown source or state stays unknown (RT-287 D-Q6).
  */
 
-/** A time as an LTR run in either direction, in the store's zone when it is known. */
+/**
+ * A time in the store's zone when it is known. Isolated but not forced LTR: the formatter writes
+ * Arabic month names, which an LTR run would reorder (fresh-lens review of #1101).
+ */
 export function When({ value, zone }: Readonly<{ value: string; zone?: string }>) {
   return (
-    <bdi dir="ltr">
+    <bdi>
       <DateTime value={value} timeZone={zone} />
     </bdi>
   );
@@ -131,9 +134,6 @@ export function SaleQueueText({ state, zone }: Readonly<{ state: SaleQueueState;
   );
 }
 
-/** A count the operator can read, in the locale's digits rule (Latin in both, UX-12). */
-export const count = (n: number): string => formatNumber(n);
-
 /**
  * A device read that failed (classic `DeviceError`): a refusal is the uniform "not available"
  * (`notAvailable`, never "forbidden"), an ended session says so, anything else offers a retry with
@@ -142,11 +142,13 @@ export const count = (n: number): string => formatNumber(n);
 export function DeviceReadFailure({
   error,
   notAvailable,
+  hint,
   retry,
   clear,
 }: Readonly<{
   error: DeviceError;
   notAvailable: MessageKey;
+  hint?: MessageKey;
   retry: () => void;
   clear?: () => void;
 }>) {
@@ -156,6 +158,7 @@ export function DeviceReadFailure({
     return (
       <section className="d-panel d-net-line">
         <p>{t(notAvailable)}</p>
+        {hint ? <p className="d-muted">{t(hint)}</p> : null}
       </section>
     );
   }

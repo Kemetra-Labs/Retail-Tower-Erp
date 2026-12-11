@@ -24,14 +24,15 @@ const D3 = "0190f000-0000-7000-8000-0000000000d3";
 const U1 = "0190f000-0000-7000-8000-0000000000e1";
 
 let role = "owner";
+let tenant = "t1";
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
     context: {
       user: { is_platform_admin: false },
-      active_tenant: { id: "t1", name: "Nile Mart" },
+      active_tenant: { id: tenant, name: "Nile Mart" },
       active_store: null,
       active_role_code: role,
-      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
+      memberships: [{ tenant_id: tenant, role_code: role, store_access_kind: "all" }],
     },
   }),
 }));
@@ -137,18 +138,21 @@ function mount(path: string, paths = ["/stores", "/operators", "/devices"]) {
     { initialEntries: [path] },
   );
   setLocale("en");
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <ShellProvider
-        value={{ adapter: adapter(paths), workspaces: [], pickScope: async () => true }}
-      >
+  const qc = createQueryClient();
+  const shell = { adapter: adapter(paths), workspaces: [], pickScope: async () => true };
+  const tree = () => (
+    <QueryClientProvider client={qc}>
+      <ShellProvider value={{ ...shell }}>
         <OverlayRootProvider value={document.body}>
           <RouterProvider router={router} />
         </OverlayRootProvider>
       </ShellProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return router;
+  const view = render(tree());
+  /** Re-render after a context change (the mocked active context is read on render). */
+  const rerender = () => view.rerender(tree());
+  return Object.assign(router, { rerender });
 }
 
 const where = () => screen.getByTestId("where").textContent ?? "";
@@ -161,6 +165,7 @@ beforeEach(() => {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
   role = "owner";
+  tenant = "t1";
   listStores.mockReset();
   listStores.mockResolvedValue(
     ok([
@@ -267,6 +272,58 @@ describe("Devices view", () => {
     expect(screen.getByRole("link", { name: "Pairing codes" })).toBeTruthy();
   });
 
+  test("an unknown sale queue is never 0; last seen tells not recorded from an unknown source", async () => {
+    listDevices.mockResolvedValue(
+      ok({
+        items: [
+          device(D1, "Till 1", S1, {
+            lastSeenAt: "2026-12-10T09:00:00Z",
+            lastSeenSource: "something-new",
+          }),
+          device(D3, "Till 3", S1),
+        ],
+        nextCursor: null,
+      }),
+    );
+    listHealth.mockResolvedValue(
+      ok({
+        items: [
+          { deviceId: D1, heartbeatAt: null, saleQueue: null },
+          { deviceId: D3, heartbeatAt: null, saleQueue: null },
+        ],
+        nextCursor: null,
+      }),
+    );
+    mount("/next/network/devices");
+    const table = await screen.findByRole("table", { name: /Point-of-sale devices/ });
+    await waitFor(() => expect(within(table).getAllByText("Unknown")).toHaveLength(2));
+    expect(within(table).queryByText("Pending: 0")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show expiry and last seen" }));
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("Unknown source")).toBeTruthy();
+    expect(within(rows[1]).getByText("Not recorded")).toBeTruthy();
+  });
+
+  test("a failed unsent-sales read is said, with the request id and a retry; rows stay", async () => {
+    listHealth.mockResolvedValue(fail(503));
+    mount("/next/network/devices");
+    const table = await screen.findByRole("table", { name: /Point-of-sale devices/ });
+    await screen.findByText(/Could not load the unsent sale counts/, {}, { timeout: 5000 });
+    expect(document.body.textContent).toContain("req-9");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getAllByText("Unavailable").length).toBeGreaterThan(0);
+  });
+
+  test("Back from a device keeps the list's filters", async () => {
+    mount(`/next/network/devices?store=${S1}&state=active`);
+    const table = await screen.findByRole("table", { name: /Point-of-sale devices/ });
+    fireEvent.click(within(table).getAllByRole("link")[0]);
+    await waitFor(() => expect(where()).toBe(`/next/network/devices/${D1}`));
+    const back = await screen.findByRole("link", { name: "Back to devices" });
+    expect(back.getAttribute("href")).toBe(`/next/network/devices?store=${S1}&state=active`);
+  });
+
   test("store staff get no device tabs and no device read", async () => {
     role = "store_staff";
     mount("/next/network/devices", ["/stores"]);
@@ -290,11 +347,49 @@ describe("Device page", () => {
     );
     mount(`/next/network/devices/${D1}`);
     expect(await screen.findByRole("heading", { level: 1, name: "Till 1" })).toBeTruthy();
-    expect(screen.getByText("Times are in Africa/Cairo.")).toBeTruthy();
+    // The zone is an isolated LTR run inside the sentence, so the sentence spans two nodes.
+    expect(document.querySelector("main, body")?.textContent).toContain(
+      "Times are in Africa/Cairo.",
+    );
     expect(screen.getByText("Downtown")).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "History" }));
     await screen.findByText("Mona Fathy");
     expect(where()).toBe(`/next/network/devices/${D1}?tab=history`);
+  });
+
+  test("a store manager's device page reads no health and shows no device id", async () => {
+    role = "store_manager";
+    mount(`/next/network/devices/${D1}`);
+    await screen.findByRole("heading", { level: 1, name: "Till 1" });
+    expect(getHealth).not.toHaveBeenCalled();
+    expect(screen.queryByText("Device ID")).toBeNull();
+    // The test's own location probe prints the URL; read the page without it.
+    const page = document.body.cloneNode(true) as HTMLElement;
+    page.querySelector('[data-testid="where"]')?.remove();
+    expect(page.textContent).not.toContain(D1);
+  });
+
+  test("the owner's device page shows the device id and reads its unsent sales", async () => {
+    mount(`/next/network/devices/${D1}`);
+    await screen.findByRole("heading", { level: 1, name: "Till 1" });
+    expect(screen.getByText("Device ID")).toBeTruthy();
+    await waitFor(() => expect(getHealth).toHaveBeenCalledWith(D1));
+  });
+
+  test("a change of organization leaves a device page for the Devices list, without its store", async () => {
+    const router = mount(`/next/network/devices/${D1}`);
+    await screen.findByRole("heading", { level: 1, name: "Till 1" });
+    tenant = "t2";
+    router.rerender();
+    await waitFor(() => expect(where()).toBe("/next/network/devices"));
+  });
+
+  test("a change of organization drops the list's store filter", async () => {
+    const router = mount(`/next/network/devices?store=${S1}&state=revoked`);
+    await screen.findByRole("table", { name: /Point-of-sale devices/ });
+    tenant = "t2";
+    router.rerender();
+    await waitFor(() => expect(where()).toBe("/next/network/devices?state=revoked"));
   });
 
   test("a 404 is the uniform not available", async () => {
@@ -318,6 +413,9 @@ describe("Pairing codes view", () => {
             replacesDeviceId: null,
             expiresAt: "2026-12-12T00:00:00Z",
             createdAt: "2026-12-11T00:00:00Z",
+            // Never part of the read contract; if a server ever sent it, it must not render.
+            code: "482913",
+            codeHash: "c0ffee-hash",
           },
         ],
         nextCursor: null,
@@ -328,6 +426,8 @@ describe("Pairing codes view", () => {
     expect(within(table).getByText("Till 4")).toBeTruthy();
     expect(within(table).getByText("Downtown")).toBeTruthy();
     expect(within(table).getByText("A device outside your access")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("482913");
+    expect(document.body.textContent).not.toContain("c0ffee-hash");
     expect(
       screen.getByRole("link", { name: "Issue or cancel codes in the current console" }),
     ).toBeTruthy();

@@ -201,14 +201,18 @@ test.describe("VNext Devices and pairing codes (owner)", () => {
     await page.locator(`a[href$="?tab=history"]`).click();
     await expect(page.getByText("Hany Adel")).toBeVisible();
     await expect(page.getByText("Left at the counter overnight.")).toBeVisible();
-    await expect(page.locator(`a[href="${BASE}/devices"]`).first()).toBeVisible();
+    // Back keeps the list's store filter (classic rule).
+    await expect(page.locator(`a[href="${BASE}/devices?store=${S1}"]`).first()).toBeVisible();
     expect(c.tDevices.length).toBeGreaterThan(0);
   });
 
   test("a device that is not available says so", async ({ page }) => {
     await mockDevices(page);
     await page.goto(`${BASE}/devices/${GONE}`);
-    await expect(page.locator("section.d-panel.d-net-line")).toBeVisible();
+    const line = page.locator("section.d-panel.d-net-line");
+    await expect(line).toBeVisible();
+    // The classic words (devices.detail.notFound), in whichever language the shell opened in.
+    await expect(line).toContainText(/This device is not available\.|هذا الجهاز غير متاح\./);
   });
 
   test("Pairing codes: the live list, never a code value", async ({ page }) => {

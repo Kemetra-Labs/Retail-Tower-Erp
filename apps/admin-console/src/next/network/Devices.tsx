@@ -15,16 +15,19 @@ import { type Store, useStoreList } from "@/lib/useStoreList";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ScrollRegion } from "../table";
-import { Panel } from "../today/parts";
+import { useTodayCopy } from "../today/copy";
+import { Panel, ReadError } from "../today/parts";
 import { Segmented } from "../ui";
 import type { NetworkCopy } from "./copy";
 import {
   AttentionFlags,
   DeviceLabel,
   DeviceReadFailure,
+  LastSeenText,
   PagedFoot,
   SaleQueueText,
   TrustPill,
+  When,
 } from "./deviceParts";
 import { devicePath } from "./logic";
 import { Loading } from "./parts";
@@ -132,7 +135,11 @@ function Row({
   now,
   queues,
   system,
+  back,
+  details,
 }: Readonly<{
+  back: string;
+  details: boolean;
   device: DeviceSummary;
   dir: Directory;
   now: number;
@@ -144,7 +151,7 @@ function Row({
   return (
     <tr>
       <td className="em d-net-name">
-        <Link className="d-prod-rowlink" to={devicePath(device.deviceId)}>
+        <Link className="d-prod-rowlink" to={devicePath(device.deviceId)} state={{ list: back }}>
           <DeviceLabel label={device.label} />
         </Link>
       </td>
@@ -166,6 +173,20 @@ function Row({
           <SaleQueueText state={queue} zone={dir.zoneOf(device.storeId)} />
         </td>
       ) : null}
+      {details ? (
+        <>
+          <td>
+            <When value={device.expiresAt} zone={dir.zoneOf(device.storeId)} />
+          </td>
+          <td>
+            <LastSeenText
+              lastSeenAt={device.lastSeenAt}
+              lastSeenSource={device.lastSeenSource}
+              zone={dir.zoneOf(device.storeId)}
+            />
+          </td>
+        </>
+      ) : null}
     </tr>
   );
 }
@@ -177,7 +198,9 @@ function Results({
   system,
   filters,
   clear,
+  back,
 }: Readonly<{
+  back: string;
   list: DeviceListState;
   dir: Directory;
   queues: DeviceHealthIndex;
@@ -186,8 +209,6 @@ function Results({
   clear: () => void;
 }>) {
   const t = useT();
-  // One clock reading per mount: "expiry passed" does not flicker between renders.
-  const [now] = useState(() => Date.now());
   // Rows wait for the roster, so a store never reads "unknown" only because it had not arrived.
   if (list.isLoading || (list.rows.length > 0 && !dir.ready)) {
     return <Loading label={t("devices.list.loadingNoun")} height={320} />;
@@ -199,6 +220,7 @@ function Results({
         notAvailable={
           filters.storeId ? "devices.list.storeUnavailable" : "devices.list.unavailable"
         }
+        hint={filters.storeId ? "devices.list.storeUnavailableHint" : undefined}
         retry={list.retry}
         clear={clear}
       />
@@ -208,13 +230,43 @@ function Results({
     const filtered = isFiltered(filters);
     return (
       <section className="d-panel d-empty">
-        <h3>{t(filtered ? "devices.list.emptyFiltered" : "devices.list.empty")}</h3>
+        <h2>{t(filtered ? "devices.list.emptyFiltered" : "devices.list.empty")}</h2>
         <p>{t(filtered ? "devices.list.emptyFilteredHint" : "devices.list.emptyHint")}</p>
       </section>
     );
   }
+  return <DeviceTable list={list} dir={dir} queues={queues} system={system} back={back} />;
+}
+
+/** The loaded rows, the health-read failure, the details toggle, and the keyset foot. */
+function DeviceTable({
+  list,
+  dir,
+  queues,
+  system,
+  back,
+}: Readonly<{
+  list: DeviceListState;
+  dir: Directory;
+  queues: DeviceHealthIndex;
+  system: boolean;
+  back: string;
+}>) {
+  const t = useT();
+  const today = useTodayCopy();
+  // One clock reading per mount: "expiry passed" does not flicker between renders.
+  const [now] = useState(() => Date.now());
+  // Classic rule: expiry and last seen are details on demand (attention already flags a passed expiry).
+  const [details, setDetails] = useState(false);
   return (
     <Panel id="d-net-devices-h" title={t("devices.list.title")}>
+      {system && queues.status === "failed" ? (
+        // A failed health read is not a refusal: it says so, with the request id and a retry.
+        <div className="d-net-foot">
+          <span className="d-muted">{t("devices.saleQueue.loadFailed")}</span>
+          <ReadError c={today} requestId={queues.requestId} retry={queues.retry} />
+        </div>
+      ) : null}
       <ScrollRegion caption={t("devices.list.caption")}>
         <table className="d-table d-net-table">
           <caption className="d-sr">{t("devices.list.caption")}</caption>
@@ -229,6 +281,12 @@ function Results({
                   {t("devices.saleQueue.col")}
                 </th>
               ) : null}
+              {details ? (
+                <>
+                  <th scope="col">{t("devices.list.col.expires")}</th>
+                  <th scope="col">{t("devices.list.col.lastSeen")}</th>
+                </>
+              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -240,11 +298,23 @@ function Results({
                 now={now}
                 queues={queues}
                 system={system}
+                back={back}
+                details={details}
               />
             ))}
           </tbody>
         </table>
       </ScrollRegion>
+      <div className="d-net-foot">
+        <button
+          type="button"
+          className="d-btn d-btn--sm"
+          aria-expanded={details}
+          onClick={() => setDetails((v) => !v)}
+        >
+          {t(details ? "devices.list.showFewer" : "devices.list.showMore")}
+        </button>
+      </div>
       <PagedFoot list={list} loadedKey="devices.list.loaded" />
     </Panel>
   );
@@ -277,6 +347,7 @@ export function Devices({ c, download }: Readonly<{ c: NetworkCopy; download: bo
         system={system}
         filters={filters}
         clear={() => set({ storeId: "", trustState: "" })}
+        back={params.size > 0 ? `?${params.toString()}` : ""}
       />
     </div>
   );

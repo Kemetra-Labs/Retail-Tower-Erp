@@ -1,16 +1,15 @@
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { useT } from "@/i18n";
 import type { DeviceDetail } from "@/lib/device-queries";
-import { isPastExpiry, revokeReasonKey } from "@/lib/deviceLogic";
+import { isPastExpiry, listSearchFrom, revokeReasonKey } from "@/lib/deviceLogic";
 import { useDeviceSaleQueue } from "@/lib/useDeviceHealth";
 import { useDeviceDetail, useDeviceScope } from "@/lib/useDevices";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useDirectory } from "../network/Devices";
 import type { NetworkCopy } from "../network/copy";
 import {
-  DeviceLabel,
   DeviceReadFailure,
   LastSeenText,
   SaleQueueText,
@@ -37,14 +36,21 @@ type Tab = "overview" | "history";
 
 function Tabs({ tab }: Readonly<{ tab: Tab }>) {
   const t = useT();
+  const state = useLocation().state;
   return (
     <nav className="d-tabs d-net-tabs" aria-label={t("devices.detail.tabs")}>
-      <Link to={{ search: "" }} replace aria-current={tab === "overview" ? "page" : undefined}>
+      <Link
+        to={{ search: "" }}
+        replace
+        state={state}
+        aria-current={tab === "overview" ? "page" : undefined}
+      >
         {t("devices.detail.tab.overview")}
       </Link>
       <Link
         to={{ search: "?tab=history" }}
         replace
+        state={state}
         aria-current={tab === "history" ? "page" : undefined}
       >
         {t("devices.detail.tab.history")}
@@ -233,6 +239,8 @@ export function DevicePage({
   const t = useT();
   const scope = useDeviceScope();
   const [params] = useSearchParams();
+  // Back keeps the list's filters, as the list put them in the navigation state (classic rule).
+  const back = listSearchFrom(useLocation().state);
   const tab: Tab = params.get("tab") === "history" ? "history" : "overview";
   const read = useDeviceDetail(scope, deviceId);
   const dir = useDirectory(scope.tenantId);
@@ -256,7 +264,22 @@ export function DevicePage({
     body = (
       <>
         <Tabs tab={tab} />
-        {zone ? <p className="d-muted">{t("devices.detail.zoneNote", { zone })}</p> : null}
+        {/* Without a known zone the times are UTC, and the page says so (classic). */}
+        <p className="d-muted">
+          {t.rich("devices.detail.zoneNote", { zone: <bdi dir="ltr">{zone ?? "UTC"}</bdi> })}
+        </p>
+        {device.custodyExceptionShiftId ? (
+          <section className="d-panel d-net-line" role="note">
+            <p>
+              <strong>{t("devices.custody.title")}</strong>
+            </p>
+            <p>
+              {t.rich("devices.custody.body", {
+                shift: <bdi dir="ltr">{device.custodyExceptionShiftId}</bdi>,
+              })}
+            </p>
+          </section>
+        ) : null}
         {tab === "history" ? (
           <History device={device} zone={zone} system={system} />
         ) : (
@@ -273,13 +296,11 @@ export function DevicePage({
   return (
     <div className="d-stack">
       <div className="d-net-backrow">
-        <BackLink to={DEVICES_PATH} label={t("devices.detail.back")} />
+        <BackLink to={`${DEVICES_PATH}${back}`} label={t("devices.detail.back")} />
       </div>
       <div className="d-wshead d-net-pagehead">
         <div>
-          <h1 tabIndex={-1}>
-            {device ? <DeviceLabel label={device.label} /> : t("devices.list.title")}
-          </h1>
+          <h1 tabIndex={-1}>{device ? <bdi dir="auto">{title}</bdi> : t("devices.list.title")}</h1>
           {device ? (
             <div className="sub">
               <TrustPill trustState={device.trustState} />
