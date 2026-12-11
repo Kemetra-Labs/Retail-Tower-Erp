@@ -295,8 +295,21 @@
   font-weight: 400;
   margin-inline-start: .35em;
 }
+/* RT-1803: an amount and its currency code are one unit; they never break apart. */
+.d-num:has(> .d-cur) {
+  white-space: nowrap;
+}
 .d-muted {
   color: var(--d-ink-2);
+}
+/* RT-1803: a date field's value, echoed in words under it (DateEcho). */
+.d-date-echo {
+  margin: var(--d-1) 0 0;
+  font-size: var(--d-t-sm);
+}
+/* RT-1803: a range echo sits on its own line under a wrapping row of filters. */
+.d-date-echo--range {
+  flex-basis: 100%;
 }
 .d-ic {
   inline-size: 20px;

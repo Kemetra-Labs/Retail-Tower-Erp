@@ -22,6 +22,7 @@ import { inventoryStatusKey } from "@/stock-core/inventoryReadLogic";
 import { type AllLines, useAllVarianceLines } from "@/stock-core/useCounts";
 import { useState } from "react";
 import { useShell } from "../frame/context";
+import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
 import { Panel } from "../today/parts";
 import { Button, Check, Pill } from "../ui";
@@ -99,7 +100,7 @@ function Positions({
         <li key={`${o.locationId}-${o.inventoryStatus}`}>
           <bdi dir="auto">{places.get(o.locationId) ?? o.locationId}</bdi>
           {` · ${t(inventoryStatusKey(o.inventoryStatus))} · `}
-          <Mono value={o.countedQuantity} />
+          <Mono value={fmtQty(o.countedQuantity)} />
         </li>
       ))}
     </ul>
@@ -116,13 +117,13 @@ function LineRow({ line, ctx }: Readonly<{ line: CountVarianceLine; ctx: LineCtx
         <Positions line={line} places={ctx.places} />
       </th>
       <td className="r">
-        <Mono value={`${line.expectedQuantity} ${line.stockingUnit}`} />
+        <Mono value={`${fmtQty(line.expectedQuantity)} ${line.stockingUnit}`} />
       </td>
       <td className="r">
-        <Mono value={line.countedQuantity} />
+        <Mono value={fmtQty(line.countedQuantity)} />
       </td>
       <td className="r" data-testid="count-variance">
-        <Mono value={line.varianceQuantity} />
+        <Mono value={fmtQty(line.varianceQuantity)} />
       </td>
       <td>
         <div className="d-count-flags">

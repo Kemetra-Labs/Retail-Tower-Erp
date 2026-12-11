@@ -243,7 +243,7 @@ const ar: Copy = {
   colPosting: "الترحيل",
   colPayment: "الدفع",
   colTotal: "الإجمالي",
-  unitEgp: "ج.م",
+  unitEgp: "EGP",
   sNasr: "مدينة نصر",
   sMaadi: "المعادي",
   sortBy: "رتّب حسب",

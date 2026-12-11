@@ -216,7 +216,7 @@ describe("read and roles", () => {
   test("one read; each value exactly as stored, a store by its name", async () => {
     mount();
     const s = await section();
-    await within(s).findByText("5.0000");
+    await within(s).findByText("5");
     expect(levelsRead).toHaveBeenCalledTimes(1);
     expect(levelsRead).toHaveBeenCalledWith(P1);
     expect(within(s).getByText("Maadi")).toBeTruthy();
@@ -228,7 +228,7 @@ describe("read and roles", () => {
     role = "store_manager";
     mount(`/next/products/product/${P1}?panel=level-tenant`);
     const s = await section();
-    await within(s).findByText("5.0000");
+    await within(s).findByText("5");
     expect(within(s).queryByRole("button", { name: /tenant level/ })).toBeNull();
     expect(within(s).getByRole("button", { name: "Change the level for Maadi" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -237,7 +237,7 @@ describe("read and roles", () => {
     detailRead.mockResolvedValue(detail("retired"));
     mount();
     const s = await section();
-    await within(s).findByText("5.0000");
+    await within(s).findByText("5");
     expect(within(s).queryByRole("button")).toBeNull();
     expect(within(s).getByText(/retired, so its stock levels/)).toBeTruthy();
   });

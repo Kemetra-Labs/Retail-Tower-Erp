@@ -1,6 +1,7 @@
 import { type MessageKey, useT } from "@/i18n";
 import type { WriteState } from "@/lib/usePurchasing";
 import { type ReactNode, useId, useRef, useState } from "react";
+import { DateEcho } from "../DateEcho";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, useFocusFirstInvalid } from "../panel/formParts";
 import { ConfirmDialog, Field, Note, TextInput } from "../ui";
@@ -178,6 +179,7 @@ export function DateNoteFields<D extends { businessDate: string; note: string }>
         disabled={disabled}
         onChange={(businessDate) => f.edit((v) => ({ ...v, businessDate }))}
       />
+      <DateEcho value={f.values.businessDate} />
       <TextField
         label={t("purchasing.field.note")}
         optionalLabel={c.optional}

@@ -7,6 +7,7 @@ import { useProductNames } from "@/stock-core/useCounts";
 import { useShipmentTransfer } from "@/stock-core/useTransfers";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, fmtInt } from "../today/format";
 import { Panel } from "../today/parts";
@@ -116,19 +117,19 @@ function Lines({
                   ) : null}
                 </th>
                 <td className="r">
-                  <Mono value={`${l.quantity} ${l.stockingUnit}`} />
+                  <Mono value={`${fmtQty(l.quantity)} ${l.stockingUnit}`} />
                 </td>
                 <td className="r">
-                  <Mono value={l.dispatchedQuantity} />
+                  <Mono value={fmtQty(l.dispatchedQuantity)} />
                 </td>
                 <td className="r">
-                  <Mono value={l.receivedQuantity} />
+                  <Mono value={fmtQty(l.receivedQuantity)} />
                 </td>
                 <td className="r">
-                  <Mono value={l.shortClosedQuantity} />
+                  <Mono value={fmtQty(l.shortClosedQuantity)} />
                 </td>
                 <td className="r">
-                  <Mono value={l.inTransitQuantity} />
+                  <Mono value={fmtQty(l.inTransitQuantity)} />
                 </td>
               </tr>
             ))}

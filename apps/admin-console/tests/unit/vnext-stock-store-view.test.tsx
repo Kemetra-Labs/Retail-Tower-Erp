@@ -112,7 +112,7 @@ describe("a store's differences", () => {
   test("shows the snapshot and the items below zero exactly as served", async () => {
     mount();
     expect(await screen.findByText("Olive oil 1L")).toBeTruthy();
-    expect(screen.getByText("-3.000")).toBeTruthy();
+    expect(screen.getByText("-3")).toBeTruthy();
     expect(screen.getByText("Maadi - X", { selector: "dd bdi" })).toBeTruthy();
   });
   test("no snapshot: no 'nothing below zero' claim, the stock is unknown, Request is disabled without a mapping", async () => {

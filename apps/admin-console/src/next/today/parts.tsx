@@ -29,8 +29,9 @@ export function Money({
   decimals = 0,
 }: Readonly<{ value: string; code: string; c: TodayCopy; decimals?: number }>): React.JSX.Element {
   return (
-    <span>
-      <span className="d-num">{fmtAmount(value, decimals)}</span>
+    // RT-1803: amount then code, as one LTR unit, so the code never swaps sides in Arabic.
+    <span className="d-num">
+      {fmtAmount(value, decimals)}
       <span className="d-cur"> {c.currency(code)}</span>
     </span>
   );

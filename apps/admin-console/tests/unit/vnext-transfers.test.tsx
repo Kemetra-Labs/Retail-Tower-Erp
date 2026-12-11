@@ -668,7 +668,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     expect(ask.textContent).toContain("Alexandria");
     const lines = within(ask).getByTestId("transfer-confirm-lines");
     expect(await within(lines).findByText("Olive oil")).toBeTruthy();
-    expect(lines.textContent).toContain("10.0000");
+    expect(lines.textContent).toContain("Olive oil: 10 kg");
     expect(api.approveShipmentTransfer).not.toHaveBeenCalled();
     const confirm = within(ask).getByRole("button", { name: "Approve" });
     fireEvent.click(confirm);
@@ -802,7 +802,7 @@ describe("Transfer lifecycle actions (RT-1756)", () => {
     api.closeShipmentTransfer.mockResolvedValue(ok(inTransit({ state: "closed" })));
     const { sheet } = await openAction(inTransit(), "Short-close");
     const remaining = await within(sheet).findByTestId("transfer-short-close-line");
-    expect(remaining.textContent).toContain("6.0000");
+    expect(remaining.textContent).toContain("Olive oil: 6 kg");
     submitIn(sheet, "Confirm short-close");
     expect(
       await within(sheet).findByText("Enter a reason for the short-close, 1 to 500 characters."),

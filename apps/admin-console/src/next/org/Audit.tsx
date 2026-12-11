@@ -7,6 +7,7 @@ import { useRateLimit } from "@/lib/useRateLimit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { DateRangeEcho } from "../DateEcho";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
 import { ScrollRegion } from "../table";
@@ -212,6 +213,7 @@ function Filters({
         />
         <span>{c.changesOnly}</span>
       </label>
+      <DateRangeEcho from={draft.from} to={draft.to} fromLabel={c.from} toLabel={c.to} />
       <div className="d-org-filteracts">
         <button type="submit" className="d-btn d-btn--primary d-btn--sm" aria-disabled={waiting}>
           {c.apply}

@@ -323,7 +323,7 @@ test.describe("VNext Stock: transfers (owner)", () => {
     await page.goto(DETAIL);
     const line = page.getByTestId("transfer-line");
     await expect(line).toHaveCount(1);
-    await expect(line).toContainText("6.0000");
+    await expect(line.getByRole("cell", { name: "6", exact: true })).toBeVisible();
     await expect(page.locator("a[href='/inventory/transfers']")).toBeVisible();
   });
 

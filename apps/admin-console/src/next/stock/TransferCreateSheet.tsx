@@ -23,6 +23,7 @@ import { useShell } from "../frame/context";
 import { Ic } from "../icons";
 import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
+import { fmtQty } from "../quantity";
 import { Button, Field } from "../ui";
 import { AddResults, SearchRow } from "./ProductFind";
 import type { StockCopy } from "./copy";
@@ -118,13 +119,13 @@ function StockFigures({
       <div>
         <dt>{t("transfers.create.stock.physical")}</dt>
         <dd>
-          <Mono value={quantity} />
+          <Mono value={fmtQty(quantity)} />
         </dd>
       </div>
       <div>
         <dt>{t("transfers.create.stock.sellable")}</dt>
         <dd>
-          <Mono value={sellableQuantity} />
+          <Mono value={fmtQty(sellableQuantity)} />
         </dd>
       </div>
       <div>
