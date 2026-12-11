@@ -54,6 +54,33 @@ export function useFocusFirstInvalid(formId: string): () => void {
 type SheetDraft = Pick<ReturnType<typeof useDraftForm>, "ask" | "setAsk" | "settle">;
 
 /**
+ * How a sheet form closes: nothing while a write is in flight or the question is up; the discard
+ * question when it has changes; else it settles its draft and closes. `discard` is the dialog.
+ */
+export function sheetCloser(
+  c: PanelCopy,
+  form: SheetDraft,
+  dirty: boolean,
+  busy: boolean,
+  onClose: () => void,
+): { requestClose: () => void; discard: ReactNode } {
+  function leave(): void {
+    form.settle();
+    onClose();
+  }
+  return {
+    requestClose: () => {
+      if (form.ask || busy) return;
+      if (dirty) form.setAsk(true);
+      else leave();
+    },
+    discard: form.ask ? (
+      <DiscardDialog c={c} onDiscard={leave} onKeep={() => form.setAsk(false)} />
+    ) : null,
+  };
+}
+
+/**
  * A form in the side sheet (a new code, a brand): Cancel and the submit in the footer, and the
  * discard question before unsaved changes are dropped. Close (the button, Esc, the backdrop,
  * Cancel) does nothing while a write is in flight, and asks first when the form has changes.
@@ -89,15 +116,7 @@ export function FormSheet({
   submitVariant?: "primary" | "danger";
   children: ReactNode;
 }>): React.JSX.Element {
-  function leave(): void {
-    form.settle();
-    onClose();
-  }
-  function requestClose(): void {
-    if (form.ask || busy) return;
-    if (dirty) form.setAsk(true);
-    else leave();
-  }
+  const { requestClose, discard } = sheetCloser(c, form, dirty, busy, onClose);
   return (
     <>
       <Sheet
@@ -125,9 +144,7 @@ export function FormSheet({
       >
         {children}
       </Sheet>
-      {form.ask ? (
-        <DiscardDialog c={c} onDiscard={leave} onKeep={() => form.setAsk(false)} />
-      ) : null}
+      {discard}
     </>
   );
 }

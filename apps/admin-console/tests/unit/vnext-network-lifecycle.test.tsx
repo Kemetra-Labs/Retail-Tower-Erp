@@ -1,0 +1,561 @@
+import { setLocale } from "@/i18n/locale";
+import { initialDraft } from "@/lib/flowTypes";
+import { createQueryClient } from "@/lib/query";
+import { ShellProvider } from "@/next/frame/context";
+import { isDirtyDraft, orderedActions } from "@/next/network/lifecycleWriteLogic";
+import NetworkPage from "@/next/pages/NetworkPage";
+import type { VNextAdapter } from "@/next/types";
+import { OverlayRootProvider } from "@/next/ui";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+/**
+ * RT-1799 (N5b) the device lifecycle writes on the VNext Device page: revoke, retire, replace and
+ * move, each behind the server's impact preview, on the classic flow (`useLifecycleFlow` and the
+ * classic `consoleGetDeviceImpact`, `consoleRevokeDevice`, `consoleRetireDevice`,
+ * `consoleIssuePairingCode`, moved to `src/lib`). The console decides nothing: the confirm exists
+ * only for a verdict that proceeds.
+ */
+
+const S1 = "0190f000-0000-7000-8000-0000000000a1";
+const S2 = "0190f000-0000-7000-8000-0000000000a2";
+const D1 = "0190f000-0000-7000-8000-0000000000d1";
+const SHIFT = "0190f000-0000-7000-8000-0000000000b9";
+const CODE = "ABCD2345EFGH";
+
+let role = "owner";
+vi.mock("@/context/ActiveContextProvider", () => ({
+  useActiveContextValue: () => ({
+    context: {
+      user: { is_platform_admin: false },
+      active_tenant: { id: "t1", name: "Nile Mart" },
+      active_store: null,
+      active_role_code: role,
+      memberships: [{ tenant_id: "t1", role_code: role, store_access_kind: "all" }],
+    },
+  }),
+}));
+vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
+
+const listStores = vi.fn();
+vi.mock("@/lib/rf2-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/rf2-queries")>()),
+  listStores: (...a: unknown[]) => listStores(...a),
+}));
+const getDevice = vi.fn();
+const getImpact = vi.fn();
+const revoke = vi.fn();
+const retire = vi.fn();
+const issue = vi.fn();
+const listCodes = vi.fn();
+vi.mock("@/lib/device-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/device-queries")>()),
+  consoleGetDevice: (...a: unknown[]) => getDevice(...a),
+  consoleGetDeviceImpact: (...a: unknown[]) => getImpact(...a),
+  consoleRevokeDevice: (...a: unknown[]) => revoke(...a),
+  consoleRetireDevice: (...a: unknown[]) => retire(...a),
+  consoleIssuePairingCode: (...a: unknown[]) => issue(...a),
+  consoleListPairingCodes: (...a: unknown[]) => listCodes(...a),
+}));
+const getHealth = vi.fn();
+vi.mock("@/lib/device-health-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/device-health-queries")>()),
+  consoleGetDeviceHealth: (...a: unknown[]) => getHealth(...a),
+}));
+
+const ok = (data: unknown, status = 200) => ({ status, data, error: undefined });
+const fail = (status: number, code = "x", details?: unknown) => ({
+  status,
+  data: undefined,
+  error: { error: { code, message: "x", request_id: "req-7", ...(details ? { details } : {}) } },
+});
+const detail = (extra: object = {}) => ({
+  deviceId: D1,
+  storeId: S1,
+  label: "Till 1",
+  trustState: "active",
+  createdAt: "2026-11-01T08:00:00Z",
+  expiresAt: "2099-01-01T00:00:00Z",
+  lastSeenAt: null,
+  lastSeenSource: null,
+  revokedAt: null,
+  revokedByUserId: null,
+  revokeReason: null,
+  retiredAt: null,
+  custodyExceptionShiftId: null,
+  replacesDeviceId: null,
+  replacedByDeviceId: null,
+  revokeNote: null,
+  retiredByUserId: null,
+  retireReason: null,
+  ...extra,
+});
+const impact = (extra: object = {}) => ({
+  deviceId: D1,
+  action: "revoke",
+  revokeReason: "lost",
+  trustState: "active",
+  verdict: "allowed",
+  blockCode: null,
+  requires: [],
+  openShift: null,
+  custodyExceptionShiftId: null,
+  cascade: { operatorSessionCount: 2, pendingPairingCodeCount: 1 },
+  replacesDeviceId: null,
+  replacedByDeviceId: null,
+  evaluatedAt: "2026-12-11T10:00:00Z",
+  ...extra,
+});
+const openShift = {
+  shiftId: SHIFT,
+  source: "cash_up",
+  openedAt: "2026-12-11T07:30:00Z",
+  openingCashierUserId: null,
+  cashFacts: { view: "server_received", receivedCount: 3, lastReceivedAt: "2026-12-11T09:40:00Z" },
+};
+
+function adapter(): VNextAdapter {
+  return {
+    userId: "u1",
+    userName: "Salma",
+    userInitial: "S",
+    roleLabel: "",
+    tenantName: "Nile Mart",
+    scope: { storeId: null, storeName: null, kind: "tenant", limited: false, accessCount: null },
+    allowedPaths: new Set(["/stores", "/operators", "/devices"]),
+    destinations: [],
+    useStores: () => ({
+      rows: [
+        { id: S1, name: "Downtown" },
+        { id: S2, name: "فرع المعادي" },
+      ],
+      state: "ready",
+      retry: () => {},
+    }),
+    changeScope: async () => true,
+    signOut: vi.fn(),
+    supportBar: null,
+    banners: null,
+    renderSurface: (s) => s,
+    salesAsk: null,
+  };
+}
+
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
+}
+
+function mount(path = `/next/network/devices/${D1}`) {
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <>
+            <Outlet />
+            <Where />
+          </>
+        ),
+        children: [{ path: "/next/network/:view?/:item?", element: <NetworkPage /> }],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  setLocale("en");
+  const qc = createQueryClient();
+  const shell = { adapter: adapter(), workspaces: [], pickScope: async () => true };
+  render(
+    <QueryClientProvider client={qc}>
+      <ShellProvider value={shell}>
+        <OverlayRootProvider value={document.body}>
+          <RouterProvider router={router} />
+        </OverlayRootProvider>
+      </ShellProvider>
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+const where = () => screen.getByTestId("where").textContent ?? "";
+const sheet = () => within(screen.getByRole("dialog"));
+const actions = async () =>
+  within(
+    (await screen.findByRole("heading", { name: "Device lifecycle actions" })).closest(
+      "section",
+    ) as HTMLElement,
+  );
+
+async function openAction(name: string) {
+  fireEvent.click((await actions()).getByRole("button", { name }));
+  await screen.findByRole("dialog");
+}
+
+async function toReview() {
+  fireEvent.click(sheet().getByRole("button", { name: "Review impact" }));
+  await waitFor(() => expect(getImpact).toHaveBeenCalled());
+}
+
+beforeEach(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  role = "owner";
+  listStores.mockReset();
+  listStores.mockResolvedValue(
+    ok([
+      { id: S1, code: "DT-01", name: "Downtown", timezone: "Africa/Cairo", is_active: true },
+      { id: S2, code: "MA-02", name: "فرع المعادي", timezone: "Asia/Riyadh", is_active: true },
+    ]),
+  );
+  getDevice.mockReset();
+  getDevice.mockResolvedValue(ok(detail()));
+  getImpact.mockReset();
+  getImpact.mockResolvedValue(ok(impact()));
+  revoke.mockReset();
+  retire.mockReset();
+  issue.mockReset();
+  listCodes.mockReset();
+  listCodes.mockResolvedValue(ok({ items: [], nextCursor: null }));
+  getHealth.mockReset();
+  getHealth.mockResolvedValue(fail(404));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("pure parts", () => {
+  test("actions come from actionsFor(trust), the destructive ones last", () => {
+    expect(orderedActions("active")).toEqual(["replace", "move", "revoke", "retire"]);
+    expect(orderedActions("revoked")).toEqual(["replace", "move", "retire"]);
+    expect(orderedActions("retired")).toEqual([]);
+    expect(orderedActions("weird")).toEqual([]);
+  });
+
+  test("a draft is dirty only once it differs from where the sheet started", () => {
+    const start = initialDraft("replace", S1);
+    expect(isDirtyDraft("replace", start, S1)).toBe(false);
+    expect(
+      isDirtyDraft("replace", { ...start, issue: { ...start.issue, branchName: "x" } }, S1),
+    ).toBe(true);
+    expect(isDirtyDraft("revoke", { ...initialDraft("revoke", S1), reason: "lost" }, S1)).toBe(
+      true,
+    );
+  });
+});
+
+describe("actions on the Device page", () => {
+  test("an active device offers four actions; a retired one offers none and says so", async () => {
+    mount();
+    const region = await actions();
+    expect(region.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Replace",
+      "Move to another store",
+      "Revoke",
+      "Retire",
+    ]);
+    cleanup();
+    getDevice.mockResolvedValue(ok(detail({ trustState: "retired" })));
+    mount();
+    expect(
+      await screen.findByText("This device is retired. There are no further actions on it."),
+    ).toBeTruthy();
+    expect((await actions()).queryAllByRole("button")).toHaveLength(0);
+  });
+});
+
+describe("revoke", () => {
+  test("reasons are grouped security/other and never offer replaced, moved or retired", async () => {
+    mount();
+    await openAction("Revoke");
+    expect(where()).toContain("panel=device-revoke");
+    const security = sheet().getByRole("group", { name: "Security events" });
+    expect(within(security).getAllByRole("radio")).toHaveLength(3);
+    const other = sheet().getByRole("group", { name: "Other reasons" });
+    expect(within(other).getAllByRole("radio")).toHaveLength(3);
+    for (const gone of [/^replaced$/i, /^moved$/i, /^retired$/i]) {
+      expect(sheet().queryByRole("radio", { name: gone })).toBeNull();
+    }
+    // No reason: the review is not asked for, and the error is on the radios.
+    fireEvent.click(sheet().getByRole("button", { name: "Review impact" }));
+    expect(await screen.findByText("Choose a reason.")).toBeTruthy();
+    expect(getImpact).not.toHaveBeenCalled();
+  });
+
+  test("lost: the impact is asked with the reason, the confirm sends the classic body", async () => {
+    revoke.mockResolvedValue(ok({ outcome: "revoked", device: detail({ trustState: "revoked" }) }));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    expect(getImpact).toHaveBeenCalledWith(D1, "revoke", "lost");
+    expect(await screen.findByText("Allowed by the server.")).toBeTruthy();
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(D1, { reason: "lost" }));
+    expect(await screen.findByText("The device is revoked.")).toBeTruthy();
+    // A security revoke offers the replacement; it takes the revoke's history entry.
+    getDevice.mockResolvedValue(ok(detail({ trustState: "revoked" })));
+    fireEvent.click(sheet().getByRole("button", { name: "Replace this device" }));
+    await waitFor(() => expect(where()).toContain("panel=device-replace"));
+    expect(await screen.findByRole("dialog", { name: /replace device/i })).toBeTruthy();
+  });
+
+  test("a recovery revoke asks for the note, then the acknowledgement, in that order", async () => {
+    getImpact.mockResolvedValue(
+      ok(
+        impact({
+          revokeReason: "hardware_failure",
+          verdict: "allowed_with_custody_exception",
+          requires: ["owner_or_tenant_admin", "note", "acknowledge_custody_exception"],
+          openShift,
+        }),
+      ),
+    );
+    revoke.mockResolvedValue(ok({ outcome: "revoked", device: detail() }));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Hardware failure" }));
+    await toReview();
+    const note = await screen.findByRole("textbox", { name: /drawer cash/i });
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    expect(
+      await screen.findByText("Required. No personal data or PIN.", { selector: "*" }),
+    ).toBeTruthy();
+    expect(await screen.findByText("Confirm that you understand before revoking.")).toBeTruthy();
+    expect(revoke).not.toHaveBeenCalled();
+    fireEvent.change(note, { target: { value: "Screen dead; cash in the safe" } });
+    fireEvent.click(sheet().getByRole("checkbox", { name: /unresolved custody exception/i }));
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    await waitFor(() =>
+      expect(revoke).toHaveBeenCalledWith(D1, {
+        reason: "hardware_failure",
+        note: "Screen dead; cash in the safe",
+        acknowledgeCustodyException: true,
+      }),
+    );
+  });
+
+  test("forbidden_recovery shows 'needs an owner or tenant admin' and no confirm", async () => {
+    role = "store_manager";
+    getImpact.mockResolvedValue(
+      ok(impact({ revokeReason: "hardware_failure", verdict: "forbidden_recovery", openShift })),
+    );
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Hardware failure" }));
+    await toReview();
+    expect(await screen.findByText(/can only be made by an owner or a tenant admin/)).toBeTruthy();
+    expect(sheet().queryByRole("button", { name: "Revoke device" })).toBeNull();
+  });
+
+  test("a 403 recovery_revoke_forbidden on the confirm reads the same, with the request id", async () => {
+    revoke.mockResolvedValue(fail(403, "recovery_revoke_forbidden"));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    expect(await screen.findByText(/can only be made by an owner or a tenant admin/)).toBeTruthy();
+    expect(sheet().getByText("req-7")).toBeTruthy();
+  });
+
+  test("a 409 re-renders the review with the server's fresh preview", async () => {
+    revoke.mockResolvedValue(
+      fail(
+        409,
+        "impact_changed",
+        impact({ verdict: "blocked", blockCode: "unresolved_cash_session" }),
+      ),
+    );
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    expect(await screen.findByText(/Blocked: this device has an open shift/)).toBeTruthy();
+    expect(sheet().queryByRole("button", { name: "Revoke device" })).toBeNull();
+    // D4: the force-close next step is the classic link, for an owner.
+    expect(
+      sheet()
+        .getByRole("link", { name: /open shifts/i })
+        .getAttribute("href"),
+    ).toBe(`/stores/${S1}/open-shifts`);
+  });
+
+  test("already_revoked is a success", async () => {
+    revoke.mockResolvedValue(ok({ outcome: "already_revoked", device: detail() }));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Stolen" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    expect(
+      await screen.findByText("This device was already revoked. Nothing changed."),
+    ).toBeTruthy();
+  });
+
+  test("the force-close link is not shown to a store manager", async () => {
+    role = "store_manager";
+    getImpact.mockResolvedValue(
+      ok(impact({ verdict: "blocked", blockCode: "unresolved_cash_session", openShift })),
+    );
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    await toReview();
+    expect(await screen.findByText(/Blocked: this device has an open shift/)).toBeTruthy();
+    expect(sheet().queryByRole("link", { name: /open shifts/i })).toBeNull();
+  });
+
+  test("Escape with a chosen reason asks before dropping it", async () => {
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Lost" }));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(where()).toContain("panel=device-revoke");
+  });
+});
+
+describe("retire", () => {
+  test("retiring a revoked device warns about its replacement codes and asks to confirm", async () => {
+    getDevice.mockResolvedValue(ok(detail({ trustState: "revoked" })));
+    getImpact.mockResolvedValue(
+      ok(impact({ action: "retire", revokeReason: null, trustState: "revoked", cascade: null })),
+    );
+    listCodes.mockResolvedValue(
+      ok({
+        items: [
+          {
+            pairingCodeId: "c1",
+            kind: "replace",
+            storeId: S1,
+            terminalId: null,
+            terminalLabel: "New till",
+            status: "pending",
+            replacesDeviceId: D1,
+            expiresAt: "2026-12-12T10:00:00Z",
+            createdAt: "2026-12-11T10:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+    retire.mockResolvedValue(ok({ outcome: "retired", device: detail({ trustState: "retired" }) }));
+    mount();
+    await openAction("Retire");
+    fireEvent.change(sheet().getByRole("textbox", { name: /why is this device retired/i }), {
+      target: { value: "End of life" },
+    });
+    await toReview();
+    const box = await screen.findByRole("checkbox", { name: /cancel the replacement codes/i });
+    fireEvent.click(sheet().getByRole("button", { name: "Retire device" }));
+    expect(
+      await screen.findByText("Confirm cancelling the replacement codes to continue."),
+    ).toBeTruthy();
+    expect(retire).not.toHaveBeenCalled();
+    fireEvent.click(box);
+    fireEvent.click(sheet().getByRole("button", { name: "Retire device" }));
+    await waitFor(() => expect(retire).toHaveBeenCalledWith(D1, "End of life"));
+    expect(await screen.findByText("The device is retired.")).toBeTruthy();
+  });
+});
+
+describe("replace and move follow N5a's code rules", () => {
+  async function fillBinding() {
+    fireEvent.change(sheet().getByRole("textbox", { name: /store name on receipts/i }), {
+      target: { value: "Downtown" },
+    });
+    fireEvent.change(sheet().getByRole("textbox", { name: /store address on receipts/i }), {
+      target: { value: "1 Nile St" },
+    });
+    fireEvent.change(sheet().getByRole("textbox", { name: /tax registration/i }), {
+      target: { value: "123-456-789" },
+    });
+  }
+
+  test("replace keeps the device's store, sends replacesDeviceId, shows the code once and asks on close", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "replace", revokeReason: null })));
+    issue.mockResolvedValue(
+      ok(
+        {
+          pairingCodeId: "c9",
+          kind: "replace",
+          code: CODE,
+          storeId: S1,
+          terminalLabel: "Till 1",
+          createdAt: "2026-12-11T10:00:00Z",
+          expiresAt: "2026-12-11T11:00:00Z",
+        },
+        201,
+      ),
+    );
+    mount();
+    await openAction("Replace");
+    expect(sheet().queryByRole("combobox")).toBeNull();
+    expect(sheet().getByText("Downtown")).toBeTruthy();
+    await fillBinding();
+    await toReview();
+    expect(getImpact).toHaveBeenCalledWith(D1, "replace", undefined);
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Issue pairing code" }));
+    await waitFor(() =>
+      expect(issue).toHaveBeenCalledWith(
+        expect.objectContaining({ storeId: S1, replacesDeviceId: D1, branchName: "Downtown" }),
+        expect.anything(),
+      ),
+    );
+    expect(await screen.findByText("ABCD-2345-EFGH")).toBeTruthy();
+    expect(where()).not.toContain(CODE);
+    fireEvent.click(sheet().getByRole("button", { name: /close/i }));
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByText("ABCD-2345-EFGH")).toBeNull());
+    expect(where()).not.toContain("panel=");
+  });
+
+  test("move offers only the other stores; no answer stops and points at the pending codes", async () => {
+    getImpact.mockResolvedValue(ok(impact({ action: "move", revokeReason: null })));
+    issue.mockRejectedValue(new Error("network"));
+    mount();
+    await openAction("Move to another store");
+    const select = sheet().getByRole("combobox") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["", S2]);
+    fireEvent.change(select, { target: { value: S2 } });
+    await fillBinding();
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    fireEvent.click(sheet().getByRole("button", { name: "Issue pairing code" }));
+    const view = await screen.findByRole("button", { name: "View pending pairing codes" });
+    expect(issue).toHaveBeenCalledOnce();
+    fireEvent.click(view);
+    await waitFor(() => expect(where()).toBe("/next/network/pairing"));
+  });
+
+  test("a done revoke outlives the refetch that no longer offers revoke", async () => {
+    revoke.mockResolvedValue(ok({ outcome: "revoked", device: detail({ trustState: "revoked" }) }));
+    mount();
+    await openAction("Revoke");
+    fireEvent.click(sheet().getByRole("radio", { name: "Admin error" }));
+    await toReview();
+    await screen.findByText("Allowed by the server.");
+    getDevice.mockResolvedValue(ok(detail({ trustState: "revoked" })));
+    fireEvent.click(sheet().getByRole("button", { name: "Revoke device" }));
+    expect(await screen.findByText("The device is revoked.")).toBeTruthy();
+    await waitFor(() => expect(getDevice.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(screen.getByText("The device is revoked.")).toBeTruthy();
+    // Not a security or recovery reason: no replacement is offered.
+    expect(sheet().queryByRole("button", { name: "Replace this device" })).toBeNull();
+    fireEvent.click(sheet().getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

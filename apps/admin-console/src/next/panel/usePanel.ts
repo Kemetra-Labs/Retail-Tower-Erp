@@ -178,7 +178,11 @@ export function usePanel(
   shows: (value: string) => boolean = () => true,
 ): {
   panel: string | null;
-  open: (value: string) => void;
+  /**
+   * Open a panel. `replace` swaps the open panel's entry for this one (a done step handing over to
+   * the next action), so Back still leaves the panel in one step. False when the page is gone.
+   */
+  open: (value: string, options?: { replace?: boolean }) => boolean;
   close: () => void;
   /** A panel form's write started or settled (RT-1744). */
   hold: (value: string, write: PanelWrite) => void;
@@ -220,11 +224,21 @@ export function usePanel(
   return {
     panel,
     hold: write.hold,
-    open: (value) => {
+    open: (value, options) => {
+      const now = latest.current;
+      // As `close`: a late callback (a reissue answered after the page was left) moves nothing.
+      if (!now.alive) return false;
+      const replace = options?.replace === true && now.url !== null;
       void navigate(
-        { search: searchWith(latest.current.params, value), hash: latest.current.hash },
-        { state: { [PANEL_MARK]: true } },
+        { search: searchWith(now.params, value), hash: now.hash },
+        replace
+          ? {
+              replace: true,
+              state: { ...stateObject(now.state), [PANEL_MARK]: isMarked(now.state) },
+            }
+          : { state: { [PANEL_MARK]: true } },
       );
+      return true;
     },
     close: () => {
       const now = latest.current;

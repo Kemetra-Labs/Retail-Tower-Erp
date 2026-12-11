@@ -15,20 +15,7 @@ import type { MessageKey } from "@/i18n";
 /** The contract's `forcedReason` bound (1 to 200 characters). */
 export const REASON_MAX = 200;
 
-const ALLOWED_ROLES: ReadonlySet<string> = new Set(["owner", "tenant_admin"]);
-
-/**
- * `isPlatformAdmin` is required, not defaulted, so a caller cannot forget it and silently keep the
- * pre-RT-1462 rule.
- */
-export function canForceClose(
-  roleCode: string | null | undefined,
-  inSupportSession: boolean,
-  isPlatformAdmin: boolean,
-): boolean {
-  if (isPlatformAdmin) return true;
-  return !inSupportSession && typeof roleCode === "string" && ALLOWED_ROLES.has(roleCode);
-}
+export { canForceClose } from "@/lib/forceCloseGate";
 
 export function reasonProblem(raw: string): MessageKey | null {
   const reason = raw.trim();

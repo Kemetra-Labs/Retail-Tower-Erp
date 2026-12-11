@@ -103,13 +103,17 @@ function CancelConfirm({
 }
 
 /** What the last cancel answered: a success is a status line, a refusal an alert with its id. */
-function CancelLine({ result }: Readonly<{ result?: CancelResult }>) {
+function CancelLine({ c, result }: Readonly<{ c: NetworkCopy; result?: CancelResult }>) {
   const t = useT();
   if (!result) return null;
   if (result.variant === "success") {
+    // A cancel-and-reissue whose form could not open reads as a cancel only, and says so.
     return (
       <output className="d-linebanner d-net-act">
-        <span className="sp">{t(result.key)}</span>
+        <span className="sp">
+          {t(result.key)}
+          {result.reissueUnfilled ? ` ${c.reissueUnfilled}` : null}
+        </span>
       </output>
     );
   }
@@ -178,12 +182,13 @@ function useIssuePanel() {
   // so an open sheet (a draft or a shown code) is never replaced.
   const live = useRef({ panel: panel.panel, showing });
   live.current = { panel: panel.panel, showing };
-  const open = (next?: IssuePrefill) => {
-    if (live.current.panel || live.current.showing) return;
+  // False when a sheet was already open (it is kept) or the page is gone: nothing was filled in.
+  const open = (next?: IssuePrefill): boolean => {
+    if (live.current.panel || live.current.showing) return false;
     draft.current = null;
     setPrefill(next);
     setOpening((n) => n + 1);
-    panel.open(PAIRING_ISSUE);
+    return panel.open(PAIRING_ISSUE);
   };
   return { panel, draft, prefill, opening, showing, setShowing, open };
 }
@@ -226,7 +231,7 @@ export function PairingCodes({ c }: Readonly<{ c: NetworkCopy }>) {
   );
   const head = (
     <div className="d-net-teamhead">
-      <CancelLine result={cancel.result} />
+      <CancelLine c={c} result={cancel.result} />
       <IssueButton onOpen={() => issue.open()} />
     </div>
   );

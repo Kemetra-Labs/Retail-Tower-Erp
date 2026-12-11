@@ -19,6 +19,8 @@ export interface CancelResult {
   key: MessageKey;
   variant: "success" | "warning" | "danger";
   requestId?: string;
+  /** A confirmed cancel-and-reissue whose new-code form could not open (one was already open). */
+  reissueUnfilled?: boolean;
 }
 
 const CANCEL_FAILURE_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -60,7 +62,11 @@ export interface CancelFlow {
   confirm: (code: PairingCodeSummary) => Promise<void>;
 }
 
-export function useCancelFlow(onReissue?: (code: PairingCodeSummary) => void): CancelFlow {
+/**
+ * `onReissue` may answer false: the new-code form did not open (RT-1799: VNext keeps a sheet that is
+ * already open). The cancel then reads as a cancel only, and says the form was not filled in.
+ */
+export function useCancelFlow(onReissue?: (code: PairingCodeSummary) => unknown): CancelFlow {
   const cancel = useCancelPairingCode();
   const [confirming, setConfirming] = useState<PairingCodeSummary | null>(null);
   const [reissuing, setReissuing] = useState(false);
@@ -79,10 +85,12 @@ export function useCancelFlow(onReissue?: (code: PairingCodeSummary) => void): C
     } catch {
       setResult({ key: "devices.codes.error.generic", variant: "danger" });
     }
-    const handOff = cancelled && reissuing;
-    setHandedOff(handOff);
     setConfirming(null);
-    if (handOff) onReissue?.(code);
+    const opened = cancelled && reissuing && onReissue?.(code) !== false;
+    setHandedOff(opened);
+    if (cancelled && reissuing && !opened) {
+      setResult((r) => (r ? { ...r, reissueUnfilled: true } : r));
+    }
   }
 
   return {

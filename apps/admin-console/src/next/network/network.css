@@ -344,3 +344,35 @@
     max-inline-size: 12cm;
   }
 }
+
+/* RT-1799 (N5b) the device lifecycle sheets: the step line, the security reasons set apart by a
+   rule and their own legend (never colour alone), a replacement's fixed store. */
+[data-ui="vnext"] .d-net-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-2) var(--d-4);
+  margin: 0 0 var(--d-2);
+  padding: 0;
+  list-style: none;
+  counter-reset: d-net-step;
+  color: var(--d-ink-3);
+}
+[data-ui="vnext"] .d-net-steps li {
+  counter-increment: d-net-step;
+}
+[data-ui="vnext"] .d-net-steps li::before {
+  content: counter(d-net-step) ". ";
+}
+[data-ui="vnext"] .d-net-steps li[aria-current="step"] {
+  color: var(--d-ink);
+  font-weight: 700;
+}
+[data-ui="vnext"] .d-net-reasons--security {
+  padding-block-end: var(--d-3);
+  border-block-end: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-net-fixed {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}

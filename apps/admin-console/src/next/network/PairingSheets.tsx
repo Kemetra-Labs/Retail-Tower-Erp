@@ -52,7 +52,7 @@ function GroupedCode({ code }: Readonly<{ code: string }>) {
   );
 }
 
-interface Shown {
+export interface Shown {
   issued: PairingCodeIssued;
   storeName: string;
   zone?: string;
@@ -139,21 +139,31 @@ function IssuedCode({ shown }: Readonly<{ shown: Shown }>) {
  * The sheet while the code is shown. Back took `?panel` off the URL (the page keeps this sheet
  * mounted meanwhile): ask, then Close ends it, Keep goes forward to its entry again.
  */
-function IssuedSheet({
+export function IssuedSheet({
   c,
   shown,
   onDone,
   onForward,
-}: Readonly<{ c: NetworkCopy; shown: Shown; onDone: () => void; onForward: () => void }>) {
+  panel = PAIRING_ISSUE,
+  title,
+}: Readonly<{
+  c: NetworkCopy;
+  shown: Shown;
+  onDone: () => void;
+  onForward: () => void;
+  /** The sheet's `?panel` value: Back took it off when the URL no longer has it. */
+  panel?: string;
+  title?: string;
+}>) {
   const t = useT();
   const [params] = useSearchParams();
-  const away = params.get(PANEL_PARAM) !== PAIRING_ISSUE;
+  const away = params.get(PANEL_PARAM) !== panel;
   const [asked, setAsked] = useState(false);
   const asking = asked || away;
   return (
     <>
       <Sheet
-        title={t("devices.issue.title.pair")}
+        title={title ?? t("devices.issue.title.pair")}
         closeLabel={c.close}
         onClose={() => setAsked(true)}
         footer={
@@ -185,7 +195,7 @@ function IssuedSheet({
 const err = (t: ReturnType<typeof useT>, p?: FieldProblem) => (p ? t(p.key, p.params) : undefined);
 
 /** One free-text field of the binding: either script, so its direction follows what is typed. */
-function TextField({
+export function TextField({
   label,
   hint,
   problem,
@@ -260,16 +270,7 @@ function storesHint(
   return count === 0 ? c.noStoresToIssue : undefined;
 }
 
-function IssueFields({
-  c,
-  values,
-  problems,
-  stores,
-  storesState,
-  onRetryStores,
-  disabled,
-  set,
-}: Readonly<{
+interface IssueFieldProps {
   c: NetworkCopy;
   values: IssueDraft;
   problems: IssueProblems;
@@ -278,7 +279,59 @@ function IssueFields({
   onRetryStores: () => void;
   disabled: boolean;
   set: (patch: Partial<IssueDraft>) => void;
-}>) {
+}
+
+export function IssueFields({
+  c,
+  values,
+  problems,
+  stores,
+  storesState,
+  onRetryStores,
+  disabled,
+  set,
+  fixedStore,
+}: Readonly<
+  IssueFieldProps & {
+    /** A replacement stays in its device's store: the store is named, not chosen (classic). */
+    fixedStore?: string;
+  }
+>) {
+  const t = useT();
+  return (
+    <>
+      {fixedStore === undefined ? (
+        <StorePick
+          c={c}
+          values={values}
+          problems={problems}
+          stores={stores}
+          storesState={storesState}
+          onRetryStores={onRetryStores}
+          disabled={disabled}
+          set={set}
+        />
+      ) : (
+        <p className="d-net-fixed">
+          <span className="d-muted">{t("devices.issue.field.store")}</span>{" "}
+          <bdi dir="auto">{fixedStore}</bdi>
+        </p>
+      )}
+      <IssueTextFields values={values} problems={problems} disabled={disabled} set={set} />
+    </>
+  );
+}
+
+function StorePick({
+  c,
+  values,
+  problems,
+  stores,
+  storesState,
+  onRetryStores,
+  disabled,
+  set,
+}: Readonly<IssueFieldProps>) {
   const t = useT();
   return (
     <>
@@ -297,6 +350,24 @@ function IssueFields({
           {t("devices.list.retry")}
         </Button>
       ) : null}
+    </>
+  );
+}
+
+function IssueTextFields({
+  values,
+  problems,
+  disabled,
+  set,
+}: Readonly<{
+  values: IssueDraft;
+  problems: IssueProblems;
+  disabled: boolean;
+  set: (patch: Partial<IssueDraft>) => void;
+}>) {
+  const t = useT();
+  return (
+    <>
       <TextField
         label={t("devices.issue.field.terminalLabel")}
         hint={t("devices.issue.field.terminalLabelHelp")}
@@ -339,7 +410,7 @@ function IssueFields({
   );
 }
 
-function IssueNoticeLine({
+export function IssueNoticeLine({
   notice,
   onCodes,
 }: Readonly<{ notice: IssueNotice; onCodes: () => void }>) {
