@@ -492,7 +492,7 @@ export function RevokeControl({
       {notice ? <WriteNoticeLine notice={notice} /> : null}
       <Button
         id="d-net-revoke"
-        variant="destructive"
+        variant="danger"
         onClick={() => setAsking(true)}
         disabled={revoke.isPending || waiting}
         aria-busy={revoke.isPending || undefined}

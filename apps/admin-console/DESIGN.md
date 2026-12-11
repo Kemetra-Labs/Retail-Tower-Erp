@@ -1554,6 +1554,27 @@ the face can change in one place.
   component that owns each is the Phase B inventory.
 - `BusyButton` and `GatedButton` safety is unchanged: no duplicate submit, a disabled reason is
   readable.
+- **Destructive grammar in VNext (RT-1804).** Red is for an action that cannot be undone, or that
+  stops selling or access, never for a reversible housekeeping step.
+  - The opener is `.d-btn--danger` (red edge and text), placed last and set apart. Examples:
+    device revoke and retire, store suspend, member revoke, count cancel, offer end.
+  - The final commit is `.d-btn--destructive` (red fill), in a `ConfirmDialog` or as the submit of
+    the sheet's review step. Its body names the consequence in words: what stops, for whom, and
+    whether it can be undone.
+  - A sheet step that only leads to that confirm keeps `.d-btn--danger`.
+  - Reversible steps stay neutral: pause, resume, archive a finished record and switching a
+    feature off use the secondary opener and a primary commit.
+  - An action the server would refuse (for example, a feature switch with unmet conditions) is
+    `aria-disabled`, still focusable. It points with `aria-describedby` at a line that says what
+    is missing. Each condition links to where it is fixed when such a place exists.
+  - A choice that defines an irreversible action (such as a revoke reason) starts empty. Going on
+    with nothing chosen keeps the step and marks the field.
+- **Result feedback in VNext (RT-1804).**
+  - A saved write shows a `SavedToast` (polite, 6 s) and the record itself shows its new state.
+  - A failure, a refusal or an unknown outcome is a persistent line where the write was made
+    (`NoticeLine`), with the request id. It is never a toast.
+  - Known gap: Books still reports results in a banner. Align it in its own slice; do not copy
+    it.
 - Motion: 120 to 180ms for hover and press, 180 to 240ms for drawers, ease-out, no bounce.
   `prefers-reduced-motion` shortens or removes transitions; focus and selection survive it.
 

@@ -26,6 +26,8 @@ export interface OrgWriteCopy extends PanelCopy {
   switchAlready: string;
   switchNoAnswer: string;
   switchUnmet: string;
+  /** RT-1804: under a switch that cannot be turned on yet. */
+  switchBlocked: string;
   reasonHint: (max: number) => string;
   selfOn: string;
   selfOff: string;
@@ -61,6 +63,7 @@ const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
   switchNoAnswer:
     "No answer arrived, so whether the switch changed is unknown. Its state was read again: send again only if it is still needed.",
   switchUnmet: "The server will refuse to switch it on while these are not met.",
+  switchBlocked: "It can be switched on once every condition above is met.",
   reasonHint: (max) => `Up to ${max} characters. It is kept in the audit log; no personal data.`,
   selfOn: "Allow self-approval",
   selfOff: "Stop allowing self-approval",
@@ -96,6 +99,7 @@ const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
   switchNoAnswer:
     "لم يصل رد، فلا نعرف إن تغيّر المفتاح. قُرئت حالته مرة أخرى: أرسل مرة أخرى فقط إن كان ما زال لازمًا.",
   switchUnmet: "سيرفض الخادم التشغيل ما دامت هذه الشروط غير مستوفاة.",
+  switchBlocked: "يمكن تشغيله بعد استيفاء كل الشروط أعلاه.",
   reasonHint: (max) => `بحد أقصى ${max} حرف. يُحفظ في سجل التدقيق؛ بلا بيانات شخصية.`,
   selfOn: "اسمح بالاعتماد الذاتي",
   selfOff: "أوقف السماح بالاعتماد الذاتي",

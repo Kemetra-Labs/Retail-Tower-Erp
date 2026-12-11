@@ -577,7 +577,7 @@ function Footer({
         <Button
           type="submit"
           form={formId}
-          variant={reviewing && isDestructive(action) ? "danger" : "primary"}
+          variant={reviewing && isDestructive(action) ? "destructive" : "primary"}
           disabled={busy || (reviewing && waiting)}
           aria-busy={busy || undefined}
         >

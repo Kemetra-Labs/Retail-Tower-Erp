@@ -224,6 +224,26 @@ test.describe("VNext device lifecycle (owner)", () => {
     ]);
   });
 
+  test("revoke opens with no reason chosen, and its action is reachable at 1024x768 (RT-1804)", async ({
+    page,
+  }) => {
+    const writes = await mockLifecycle(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(page_(ACTIVE, "device-revoke"));
+    const sheet = sheetOf(page);
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator("input[type=radio]:checked")).toHaveCount(0);
+    const submit = sheet.locator("button[type=submit]");
+    const box = await submit.boundingBox();
+    expect(box).not.toBeNull();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(768);
+    // Going on with no reason stays on the details and names the problem; nothing is read or sent.
+    await submit.click();
+    await expect(sheet.locator(".d-net-review")).toHaveCount(0);
+    await expect(sheet.locator("[aria-invalid=true]").first()).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+
   test("the recovery revoke sends the note and the acknowledgement", async ({ page }) => {
     const writes = await mockLifecycle(page);
     await revokeDetails(page, "hardware_failure");

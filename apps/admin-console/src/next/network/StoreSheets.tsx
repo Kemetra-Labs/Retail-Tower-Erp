@@ -772,7 +772,7 @@ export function StatusControls({
       <p className="d-net-act">
         <Button
           id="d-net-status"
-          variant={active ? "destructive" : undefined}
+          variant={active ? "danger" : undefined}
           onClick={active ? () => setAsking(true) : () => void apply(true)}
           disabled={status.isPending || waiting}
           aria-busy={status.isPending || undefined}

@@ -465,9 +465,16 @@ test.describe("VNext Organization (owner)", () => {
     await page.goto("/next/org/features");
     const sheet = page.getByRole("dialog");
 
-    // Switching on with conditions not met: the sheet lists them by code.
+    // Switching on with conditions not met is not offered as live (RT-1804): the button says why
+    // and opens nothing. The sheet's own link still lists them by code.
     const counts = page.locator("#d-org-f-counts-switch");
-    await counts.click();
+    await expect(counts).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator("#d-org-f-counts-switch-blocked")).toBeVisible();
+    // Playwright will not click an aria-disabled button; a keyboard user still can press it.
+    await counts.focus();
+    await page.keyboard.press("Enter");
+    await expect(sheet).toHaveCount(0);
+    await page.goto("/next/org/features?panel=feature:counts");
     await expect(sheet).toContainText("store_warehouse_unmapped");
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     expect(await smallTargets(page)).toEqual([]);

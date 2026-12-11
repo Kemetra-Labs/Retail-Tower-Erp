@@ -381,14 +381,31 @@ export function SwitchControl({
     opener?: boolean;
   }
 >) {
+  const c = useOrgWriteCopy();
   if (!host.allowed.has(sheet.panel)) return null;
+  // RT-1804: switching on with conditions still unmet is refused by the server, so the button says
+  // so instead of looking live: it stays focusable (aria-disabled) and points at its reason.
+  const blocked = !sheet.enabled && sheet.unmet !== null;
+  const noteId = `${openerId}-blocked`;
   return (
     <>
       {opener ? (
         <div className="d-org-actions">
-          <Button id={openerId} onClick={() => host.open(sheet.panel)}>
+          <Button
+            id={openerId}
+            aria-disabled={blocked ? true : undefined}
+            aria-describedby={blocked ? noteId : undefined}
+            onClick={() => {
+              if (!blocked) host.open(sheet.panel);
+            }}
+          >
             {sheet.label(!sheet.enabled)}
           </Button>
+          {blocked ? (
+            <p id={noteId} className="d-muted">
+              {c.switchBlocked}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {host.current === sheet.panel ? (
