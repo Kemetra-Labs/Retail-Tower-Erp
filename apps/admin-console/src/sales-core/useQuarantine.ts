@@ -137,6 +137,8 @@ export interface WriteOffState {
   outcome?: WriteOffOutcome;
   /** Sends one write-off with the note as entered. Called only from the operator's confirmation. */
   commit: () => Promise<void>;
+  /** Clears the shown answer (a new ask starts clean); the key and the note stay. */
+  reset: () => void;
 }
 
 /** An outcome after which nothing more can be sent from the dialog. */
@@ -191,7 +193,7 @@ export function useWriteOff(target: Omit<QuarantineTarget, "enabled">): WriteOff
     busy.current = false;
   };
 
-  return { note, setNote, pending, outcome, commit };
+  return { note, setNote, pending, outcome, commit, reset: () => setOutcome(undefined) };
 }
 
 // --- Repair (the other write) ---------------------------------------------------------------
@@ -201,6 +203,8 @@ export interface RepairState {
   outcome?: RepairOutcome;
   /** Sends one repair. Called only from the operator's confirmation. */
   commit: () => Promise<void>;
+  /** Clears the shown answer (a new ask starts clean); the key stays. */
+  reset: () => void;
 }
 
 export function useRepair(target: Omit<QuarantineTarget, "enabled">): RepairState {
@@ -232,5 +236,5 @@ export function useRepair(target: Omit<QuarantineTarget, "enabled">): RepairStat
     busy.current = false;
   };
 
-  return { pending, outcome, commit };
+  return { pending, outcome, commit, reset: () => setOutcome(undefined) };
 }

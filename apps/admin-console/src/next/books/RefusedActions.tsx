@@ -1,6 +1,7 @@
 import { OVERVIEW_KEY } from "@/attention/usePanelQuery";
 import { type T, useT } from "@/i18n";
 import type { QuarantinedSale } from "@/lib/sale-quarantine-queries";
+import { useRateLimit } from "@/lib/useRateLimit";
 import {
   WRITE_OFF_NOTE_MAX,
   type WriteOffOutcome,
@@ -8,8 +9,17 @@ import {
   keepsKey,
   writeOffNoteProblem,
 } from "@/sales-core/quarantineLogic";
-import { type RepairOutcome, keepsRepairKey } from "@/sales-core/quarantineRepairLogic";
-import { type WriteOffState, useRepair, useWriteOff } from "@/sales-core/useQuarantine";
+import {
+  type RepairOutcome,
+  isFinishedRepair,
+  keepsRepairKey,
+} from "@/sales-core/quarantineRepairLogic";
+import {
+  type WriteOffState,
+  isFinishedOutcome,
+  useRepair,
+  useWriteOff,
+} from "@/sales-core/useQuarantine";
 import type { SaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -147,14 +157,21 @@ function WriteOffSheet({
   const t = useT();
   const formId = useId();
   const [tried, setTried] = useState(false);
+  const waiting = useRateLimit().active;
   const shown = flow.outcome ? writeOffShown(c, t, flow.outcome) : undefined;
-  const finished = flow.outcome ? !keepsKey(flow.outcome) : false;
+  const finished = isFinishedOutcome(flow.outcome);
+  const again = flow.outcome ? keepsKey(flow.outcome) : false;
+  // Once the answer is final the submit is gone: Close takes focus (initial focus stays fixed, so
+  // the Sheet's focus handling is not torn down and set up again).
+  useEffect(() => {
+    if (finished) document.querySelector<HTMLElement>("[data-books-wo-close]")?.focus();
+  }, [finished]);
   const close = () => {
     if (!flow.pending) onClose();
   };
   async function onSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
-    if (flow.pending) return;
+    if (flow.pending || waiting) return;
     setTried(true);
     if (writeOffNoteProblem(flow.note) !== null) {
       document.getElementById(formId)?.querySelector<HTMLElement>("textarea")?.focus();
@@ -172,11 +189,13 @@ function WriteOffSheet({
       title={t("saleQuarantine.writeOff.dialogTitle")}
       productName={item.externalId}
       closeLabel={c.close}
-      initialFocus={finished ? "[data-drawer-close]" : "textarea"}
+      initialFocus="textarea"
       onClose={close}
       footer={
         finished ? (
-          <Button onClick={onClose}>{c.close}</Button>
+          <Button data-books-wo-close="" onClick={onClose}>
+            {c.close}
+          </Button>
         ) : (
           <>
             <Button onClick={close} disabled={flow.pending}>
@@ -186,10 +205,10 @@ function WriteOffSheet({
               type="submit"
               form={formId}
               variant="destructive"
-              disabled={flow.pending}
+              disabled={flow.pending || waiting}
               aria-busy={flow.pending || undefined}
             >
-              {shown ? c.confirmAgain : t("saleQuarantine.writeOff.commit")}
+              {again ? c.confirmAgain : t("saleQuarantine.writeOff.commit")}
             </Button>
           </>
         )
@@ -240,11 +259,14 @@ export function RefusedActions({
   useFocusHeadingWhenLost(asking, HEADING);
   const open = canWriteOff(item);
   const repairOut = repair.outcome ? repairShown(c, t, repair.outcome) : undefined;
-  const repairDone = repair.outcome ? !keepsRepairKey(repair.outcome) : false;
-  const writeOffDone = writeOff.outcome ? !keepsKey(writeOff.outcome) : false;
-  useRefreshTodayAfter(repairDone || writeOffDone);
-  const sheet = panel.panel === WRITE_OFF && (open || writeOff.outcome !== undefined);
-  if (!open && !repairOut && !writeOff.outcome) return null;
+  const repairDone = isFinishedRepair(repair.outcome);
+  const repairAgain = repair.outcome ? keepsRepairKey(repair.outcome) : false;
+  useRefreshTodayAfter(repairDone || isFinishedOutcome(writeOff.outcome));
+  // A dialog or Sheet stays up while it is open or its write is in flight, even when a re-read
+  // meanwhile says the item is no longer open.
+  const sheet =
+    panel.panel === WRITE_OFF && (open || writeOff.pending || writeOff.outcome !== undefined);
+  if (!open && !repairOut && !writeOff.outcome && !asking && !sheet) return null;
   return (
     <section aria-labelledby={HEADING} className="d-books-actions">
       <h3 id={HEADING} className="d-h3" tabIndex={-1}>
@@ -258,10 +280,23 @@ export function RefusedActions({
         <>
           <p className="d-muted">{t("saleQuarantine.repair.explain")}</p>
           <div className="d-books-actrow">
-            <Button variant="primary" onClick={() => setAsking(true)}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                // An answered outcome is cleared for a new ask; an unconfirmed one stays.
+                if (!repairAgain) repair.reset();
+                setAsking(true);
+              }}
+            >
               {t("saleQuarantine.repair.action")}
             </Button>
-            <Button id={WRITE_OFF_OPENER} onClick={() => panel.open(WRITE_OFF)}>
+            <Button
+              id={WRITE_OFF_OPENER}
+              onClick={() => {
+                if (writeOff.outcome && !keepsKey(writeOff.outcome)) writeOff.reset();
+                panel.open(WRITE_OFF);
+              }}
+            >
               {t("saleQuarantine.writeOff.action")}
             </Button>
           </div>
@@ -277,6 +312,7 @@ export function RefusedActions({
           }}
           pending={repair.pending}
           shown={repairOut}
+          again={repairAgain}
           finished={repairDone}
           onConfirm={() => void repair.commit()}
           onClose={() => setAsking(false)}
@@ -291,7 +327,9 @@ export function RefusedActions({
           item={item}
           stores={stores}
           flow={writeOff}
-          // Held while in flight: Back then keeps the Sheet, and the answer shows in it.
+          // Held while in flight. On settle the hold ends the way usePanel ends a "failed" write
+          // for every answer: if Back took the Sheet off meanwhile, its entry is pushed again, so
+          // the answer (success too) shows in the Sheet rather than vanishing.
           onWrite={(busy) => panel.hold(WRITE_OFF, busy ? "busy" : "failed")}
           onClose={panel.close}
         />

@@ -216,19 +216,44 @@ describe("Books W1: request a sync repair", () => {
     expect(keyOf(sync.consoleRepairSaleSync, 2, 1)).toBe(first);
   });
 
-  test("a key conflict shows the classic message and ends the key", async () => {
-    sync.consoleRepairSaleSync.mockResolvedValue({
+  test("a key conflict shows the classic message; the next confirm takes a new key", async () => {
+    sync.consoleRepairSaleSync.mockResolvedValueOnce({
       status: 409,
       error: { error: { code: "idempotency_key_conflict", message: "x", request_id: "req-9" } },
     });
+    sync.consoleRepairSaleSync.mockResolvedValueOnce(
+      ok(syncStatus({ syncStatus: "failed-retryable" })),
+    );
     const dialog = await openSale();
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm repair" }));
     expect(await within(dialog).findByText(/req-9/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm repair" }));
+    await waitFor(() => expect(sync.consoleRepairSaleSync).toHaveBeenCalledTimes(2));
+    expect(keyOf(sync.consoleRepairSaleSync, 1, 1)).not.toBe(
+      keyOf(sync.consoleRepairSaleSync, 0, 1),
+    );
+    expect(await within(dialog).findByRole("status")).toBeTruthy();
     expect(
       within(dialog)
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Close"]);
+  });
+
+  test("Escape while the repair is in flight keeps the dialog and the inspector", async () => {
+    let answer: (v: unknown) => void = () => {};
+    sync.consoleRepairSaleSync.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    const dialog = await openSale();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm repair" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByRole("complementary")).toBeTruthy();
+    answer(ok(syncStatus({ syncStatus: "failed-retryable" })));
+    expect(await within(dialog).findByRole("status")).toBeTruthy();
   });
 });
 
@@ -296,7 +321,14 @@ describe("Books W1: record the sale", () => {
     await waitFor(() => expect(quarantine.consoleRepairQuarantinedSale).toHaveBeenCalled());
     expect(await within(dialog).findByRole("alert")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(await screen.findByRole("button", { name: "Record the sale" })).toBeTruthy();
+    // The item stays open: a second ask starts clean and can be sent.
+    fireEvent.click(await screen.findByRole("button", { name: "Record the sale" }));
+    const again = await screen.findByRole("alertdialog");
+    expect(within(again).queryByRole("alert")).toBeNull();
+    fireEvent.click(
+      within(again).getAllByRole("button", { name: "Record the sale" })[0] as HTMLElement,
+    );
+    await waitFor(() => expect(quarantine.consoleRepairQuarantinedSale).toHaveBeenCalledTimes(2));
   });
 });
 
@@ -354,5 +386,26 @@ describe("Books W1: close without recording", () => {
       .getAllByRole("button")
       .map((b) => b.textContent);
     expect(footer).not.toContain("Close without recording");
+  });
+
+  test("a rejected reason can be edited and sent again with a new key", async () => {
+    quarantine.consoleWriteOffQuarantinedSale
+      .mockResolvedValueOnce({
+        status: 400,
+        error: { error: { code: "validation_failed", message: "x", request_id: "req-4" } },
+      })
+      .mockResolvedValueOnce(ok(quarantined({ state: "written-off" })));
+    const sheet = await openSheet();
+    const box = within(sheet).getByRole("textbox");
+    fireEvent.change(box, { target: { value: "Bad reason" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close without recording" }));
+    expect(await within(sheet).findByText(/req-4/)).toBeTruthy();
+    fireEvent.change(within(sheet).getByRole("textbox"), { target: { value: "Better reason" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close without recording" }));
+    await waitFor(() => expect(quarantine.consoleWriteOffQuarantinedSale).toHaveBeenCalledTimes(2));
+    const fn = quarantine.consoleWriteOffQuarantinedSale;
+    expect(fn.mock.calls[1]?.[1]).toBe("Better reason");
+    expect(keyOf(fn, 1, 2)).not.toBe(keyOf(fn, 0, 2));
+    expect(await within(sheet).findByRole("status")).toBeTruthy();
   });
 });

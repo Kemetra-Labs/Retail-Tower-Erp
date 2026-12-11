@@ -24,6 +24,9 @@ import type { BooksCopy } from "./copy";
 
 const HEADING = "d-books-act-h";
 
+/** As the classic quarantine rule: after these nothing more can be sent from the dialog. */
+const FINAL = new Set<RepairOutcome["kind"]>(["repaired", "conflict", "not-found"]);
+
 function shownOf(c: BooksCopy, t: ReturnType<typeof useT>, outcome: RepairOutcome): Shown {
   if (outcome.kind === "repaired") {
     const status = t(syncStatusView(outcome.status.syncStatus).labelKey);
@@ -53,12 +56,14 @@ export function SaleRepairAction({
   useFocusHeadingWhenLost(asking, HEADING);
   const { outcome } = repair;
   const shown = outcome ? shownOf(c, t, outcome) : undefined;
-  const finished = outcome ? !keepsKey(outcome) : false;
+  const finished = outcome ? FINAL.has(outcome.kind) : false;
+  const again = outcome ? keepsKey(outcome) : false;
   // An answered repair changes Today's "needs repair" row too: read it again when next shown.
   useEffect(() => {
     if (finished) void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
   }, [finished, queryClient]);
-  if (!repairable && !shown) return null;
+  // A dialog stays up while it is open, even when a re-read meanwhile says the sale is done.
+  if (!repairable && !shown && !asking) return null;
   return (
     <section aria-labelledby={HEADING} className="d-books-actions">
       <h3 id={HEADING} className="d-h3" tabIndex={-1}>
@@ -70,9 +75,9 @@ export function SaleRepairAction({
           <p className="d-muted">{t("saleSync.repair.explain")}</p>
           <Button
             onClick={() => {
-              // A final answer is cleared for a new ask; an unconfirmed one stays, so the dialog
-              // says so and offers "Confirm again" with the same key.
-              if (finished) repair.reset();
+              // An answered outcome is cleared for a new ask; an unconfirmed one stays, so the
+              // dialog says so and offers "Confirm again" with the same key.
+              if (!again) repair.reset();
               setAsking(true);
             }}
           >
@@ -90,6 +95,7 @@ export function SaleRepairAction({
           }}
           pending={repair.pending}
           shown={shown}
+          again={again}
           finished={finished}
           onConfirm={() => void repair.repair()}
           onClose={() => setAsking(false)}
