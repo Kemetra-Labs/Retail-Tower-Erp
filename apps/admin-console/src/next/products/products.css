@@ -194,14 +194,16 @@
 [data-ui="vnext"] .d-prod-unm td.d-prod-name {
   min-inline-size: 0;
 }
-/* On a phone the row is a card, so a long code may wrap there. */
-@media (min-width: 760.02px) {
-  [data-ui="vnext"] .d-prod-unm td.d-prod-name .d-mono {
-    white-space: nowrap;
-    overflow-wrap: normal;
-    word-break: keep-all;
-  }
+/* A code keeps one line up to 24 characters (an EAN-13 never breaks); a longer one (up to the
+   200 the capture accepts) wraps inside that width, so it never sets the table's width. */
+[data-ui="vnext"] .d-prod-unm td.d-prod-name .d-mono {
+  display: inline-block;
+  inline-size: max-content;
+  max-inline-size: 24ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
+
 [data-ui="vnext"] .d-prod-unm td.d-prod-ustore,
 [data-ui="vnext"] .d-prod-unm td.d-prod-type {
   white-space: normal;

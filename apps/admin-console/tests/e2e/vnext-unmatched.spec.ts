@@ -63,10 +63,10 @@ const entry = (id: string, value: string, over: Record<string, unknown> = {}): E
 type Call = { method: string; url: string; body: string | null; key: string | null };
 
 /** A stateful queue: writes change what the next read returns, as the server would. */
-async function mockQueue(page: Page) {
+async function mockQueue(page: Page, firstValue = "6221000000017") {
   const calls: Call[] = [];
   const rows = new Map<string, Entry>([
-    [U1, entry(U1, "6221000000017")],
+    [U1, entry(U1, firstValue)],
     [U2, entry(U2, "0000412", { source_system: null })],
     [U3, entry(U3, "PLU-0042", { identifier_type: "plu" })],
     [
@@ -294,7 +294,8 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
   }
   // RT-1777: in Arabic the status pill sat half under the scroll edge at 1440.
   test("the status column stays inside the card at 1440 and 1280", async ({ page }) => {
-    await mockQueue(page);
+    // The capture accepts identifiers up to 200 characters: the longest one must not widen the table.
+    await mockQueue(page, "0123456789".repeat(20));
     for (const [w, h] of [
       [1440, 900],
       [1280, 800],
@@ -308,8 +309,9 @@ test.describe("VNext Products: unmatched barcodes (owner)", () => {
           ?.closest(".d-tablewrap");
         if (!wrap) return ["no table"];
         const box = wrap.getBoundingClientRect();
-        if (wrap.querySelectorAll("tbody tr td:last-child > *").length === 0) return ["no rows"];
-        return [...wrap.querySelectorAll<HTMLElement>("tbody tr td:last-child > *")]
+        const pills = [...wrap.querySelectorAll<HTMLElement>("tbody td.d-prod-ustatus > *")];
+        if (pills.length === 0) return ["no rows"];
+        return pills
           .map((el) => el.getBoundingClientRect())
           .filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5)
           .map(

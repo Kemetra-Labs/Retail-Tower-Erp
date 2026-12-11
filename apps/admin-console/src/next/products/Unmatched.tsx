@@ -224,7 +224,7 @@ function Row({
       <td className="d-hide-sm">
         <span className="d-num">{dateTimeLabel(row.encountered_at, locale)}</span>
       </td>
-      <td className="d-prod-hide-split">
+      <td className="d-prod-hide-split d-prod-ustatus">
         <EntryStatus status={row.resolution_status} />
       </td>
     </tr>
