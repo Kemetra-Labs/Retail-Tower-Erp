@@ -1,0 +1,274 @@
+/* RT-1781 Insights workspace: workspace-local styles, every class prefixed d-ins-. Shared classes
+   (panels, tables, chips, fields, banners) come from vnext.css. Tokens only, so light and dark both
+   come from the theme. No motion. */
+[data-ui="vnext"] .d-ins-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-ins-classic {
+  margin-inline-start: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--d-3);
+  align-items: center;
+  font-size: var(--d-t-sm);
+}
+
+/* Home */
+[data-ui="vnext"] .d-ins-intro {
+  margin: 0;
+}
+[data-ui="vnext"] .d-ins-group {
+  display: grid;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-ins-group > h2 {
+  margin: 0;
+  font-size: var(--d-t-md);
+}
+[data-ui="vnext"] .d-ins-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--d-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-ui="vnext"] .d-ins-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: var(--d-2);
+  padding: var(--d-5);
+}
+[data-ui="vnext"] .d-ins-card h3 {
+  margin: 0;
+  font-size: var(--d-t-md);
+}
+/* The whole card is the title link's target (44px and more), without nesting interactive content. */
+[data-ui="vnext"] .d-ins-card h3 a {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--d-size-touch);
+  color: inherit;
+  text-decoration: none;
+}
+[data-ui="vnext"] .d-ins-card h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--d-r-panel);
+}
+[data-ui="vnext"] .d-ins-card h3 a:focus-visible::after {
+  outline: 2px solid var(--d-focus);
+  outline-offset: 2px;
+}
+[data-ui="vnext"] .d-ins-card:hover h3 a {
+  text-decoration: underline;
+}
+[data-ui="vnext"] .d-ins-card p {
+  margin: 0;
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-ins-where {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--d-1);
+  font-size: var(--d-t-sm);
+  color: var(--d-ink-2);
+}
+
+/* Period */
+[data-ui="vnext"] .d-ins-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--d-4);
+  padding: var(--d-4);
+}
+[data-ui="vnext"] .d-ins-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--d-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+[data-ui="vnext"] .d-ins-presets legend {
+  float: inline-start;
+  margin-inline-end: var(--d-2);
+  padding: 0;
+}
+[data-ui="vnext"] .d-ins-presets .d-chip {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-ins-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-ins-dates .d-field {
+  min-inline-size: 11rem;
+}
+[data-ui="vnext"] .d-ins-dates > .d-btn {
+  margin-block-start: calc(var(--d-t-sm) * 1.5 + var(--d-1));
+  min-block-size: var(--d-size-touch);
+}
+
+/* Report */
+[data-ui="vnext"] .d-ins-context {
+  margin: 0;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-ins-table td,
+[data-ui="vnext"] .d-ins-table th {
+  vertical-align: top;
+}
+[data-ui="vnext"] .d-ins-table tfoot th,
+[data-ui="vnext"] .d-ins-table tfoot td {
+  font-weight: 600;
+  border-block-start: 2px solid var(--d-line);
+}
+[data-ui="vnext"] .d-ins-parts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--d-t-sm);
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-ins-mark {
+  margin-inline-start: var(--d-1);
+}
+[data-ui="vnext"] .d-ins-fail {
+  display: grid;
+  gap: var(--d-2);
+  justify-items: start;
+  padding: var(--d-5);
+}
+[data-ui="vnext"] .d-ins-fail p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-ins-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+  gap: var(--d-4);
+  align-items: start;
+}
+@media (max-width: 1023px) {
+  [data-ui="vnext"] .d-ins-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+[data-ui="vnext"] .d-ins-daybody {
+  display: grid;
+  gap: var(--d-3);
+  padding: 0 var(--d-5) var(--d-5);
+}
+[data-ui="vnext"] .d-ins-daybody p {
+  margin: 0;
+}
+[data-ui="vnext"] .d-ins-dl {
+  display: grid;
+  gap: var(--d-3);
+  margin: 0;
+}
+[data-ui="vnext"] .d-ins-dl dt {
+  font-size: var(--d-t-sm);
+  font-weight: 600;
+  color: var(--d-ink-2);
+}
+[data-ui="vnext"] .d-ins-dl dd {
+  margin: 0;
+}
+[data-ui="vnext"] .d-ins-daybody .d-btn {
+  justify-self: start;
+  min-block-size: var(--d-size-touch);
+}
+
+/* Chart: a summary under its table. */
+[data-ui="vnext"] .d-ins-chart {
+  display: grid;
+  gap: var(--d-3);
+  margin: 0;
+  padding: var(--d-4) var(--d-5) var(--d-5);
+  border-block-start: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-ins-chart figcaption h3 {
+  margin: 0;
+  font-size: var(--d-t-md);
+}
+[data-ui="vnext"] .d-ins-chart figcaption p {
+  margin: 0;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-ins-svg {
+  display: block;
+  max-inline-size: none;
+  font-family: inherit;
+}
+[data-ui="vnext"] .d-ins-bar {
+  stroke: var(--d-chart);
+  stroke-width: 1.5;
+}
+[data-ui="vnext"] .d-ins-bar:not(.d-ins-bar--now) {
+  fill: var(--d-chart);
+}
+[data-ui="vnext"] .d-ins-hatch-bg {
+  fill: var(--d-surface);
+}
+[data-ui="vnext"] .d-ins-hatch-ln {
+  stroke: var(--d-chart);
+}
+[data-ui="vnext"] .d-ins-grid {
+  stroke: var(--d-line);
+}
+[data-ui="vnext"] .d-ins-tick,
+[data-ui="vnext"] .d-ins-day,
+[data-ui="vnext"] .d-ins-miss {
+  fill: var(--d-ink-2);
+  font-size: var(--d-t-xs);
+}
+[data-ui="vnext"] .d-ins-val {
+  fill: var(--d-ink);
+  font-size: var(--d-t-xs);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-ins-cur {
+  display: flex;
+  align-items: center;
+  gap: var(--d-2);
+}
+/* A row header is the day, not a column header: no sticky band, the row's own surface and line. */
+[data-ui="vnext"] .d-ins-table tbody th,
+[data-ui="vnext"] .d-ins-table tfoot th {
+  position: static;
+  block-size: auto;
+  box-shadow: none;
+  background: transparent;
+  color: var(--d-ink);
+  font-weight: 400;
+  white-space: nowrap;
+  padding: var(--d-2) var(--d-cellx);
+  border-block-end: 1px solid var(--d-line);
+}
+[data-ui="vnext"] .d-ins-table td {
+  padding-block: var(--d-2);
+}
+[data-ui="vnext"] .d-ins-table tfoot th {
+  font-weight: 600;
+}
+/* Phones open on the table (D7): the chart is a summary of it and is left out under 600px. */
+@media (max-width: 599px) {
+  [data-ui="vnext"] .d-ins-chart {
+    display: none;
+  }
+}
+[data-ui="vnext"] .d-ins-zone {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--d-t-xs);
+}

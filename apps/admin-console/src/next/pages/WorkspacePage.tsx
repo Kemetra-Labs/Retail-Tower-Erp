@@ -15,8 +15,20 @@ const SalesPage = lazy(() => import("./SalesPage"));
 const StockPage = lazy(() => import("./StockPage"));
 // RT-1735: and Products.
 const ProductsPage = lazy(() => import("./ProductsPage"));
+// RT-1781: and Insights.
+const InsightsPage = lazy(() => import("./InsightsPage"));
 // RT-1788: and Organization.
 const OrgPage = lazy(() => import("./OrgPage"));
+
+/** The workspaces built so far, each its own lazy chunk; the rest render the preview page below. */
+const BUILT: Partial<Record<WorkspaceId, React.ComponentType>> = {
+  today: TodayPage,
+  sales: SalesPage,
+  products: ProductsPage,
+  stock: StockPage,
+  insights: InsightsPage,
+  org: OrgPage,
+};
 
 /**
  * RT-1717: the page every workspace route renders until its own issue builds it. It is a real,
@@ -56,42 +68,11 @@ export function WorkspacePage(): React.JSX.Element {
     );
   }
 
-  if (id === "today") {
+  const Page = BUILT[id];
+  if (Page) {
     return (
       <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
-        <TodayPage />
-      </Suspense>
-    );
-  }
-
-  if (id === "sales") {
-    return (
-      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
-        <SalesPage />
-      </Suspense>
-    );
-  }
-
-  if (id === "products") {
-    return (
-      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
-        <ProductsPage />
-      </Suspense>
-    );
-  }
-
-  if (id === "stock") {
-    return (
-      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
-        <StockPage />
-      </Suspense>
-    );
-  }
-
-  if (id === "org") {
-    return (
-      <Suspense fallback={<output className="d-sr">{c.previewTitle}</output>}>
-        <OrgPage />
+        <Page />
       </Suspense>
     );
   }
