@@ -16,7 +16,13 @@ import {
   suggestConfirmRequest,
   viewStatusView,
 } from "@/lib/productReconLogic";
-import { type ReconScope, useRepair, useTriggerRun } from "@/lib/useProductReconciliation";
+import {
+  type ReconScope,
+  productReconKeys,
+  useRepair,
+  useTriggerRun,
+} from "@/lib/useProductReconciliation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Mono } from "../panel/Mono";
 import { Sheet } from "../panel/Sheet";
@@ -96,7 +102,20 @@ type RepairWrite = ReconWrite<
 >;
 
 function useRepairWrite(scope: ReconScope): RepairWrite {
-  return useKeyedOnce(useRepair(scope));
+  const qc = useQueryClient();
+  const write = useKeyedOnce(useRepair(scope));
+  return {
+    ...write,
+    send: async (build) => {
+      const o = await write.send(build);
+      // The repair may have been recorded: read the lists again (the hook does so only for a
+      // recorded answer or a 409), so the row shows what the server has now.
+      if (o?.kind === "refused" && o.refusal === "error") {
+        void qc.invalidateQueries({ queryKey: productReconKeys.all(scope.tenantId) });
+      }
+      return o;
+    },
+  };
 }
 
 /** Answers after which nothing may be sent again from the same dialog or Sheet. */
@@ -114,9 +133,8 @@ const TONES: Record<OutcomeView["variant"], Shown["tone"]> = {
   danger: "crit",
 };
 
-function refusedShown(c: BooksCopy, t: T, o: RefusedOutcome, version?: number): Shown {
-  if (o.refusal === "error")
-    return { tone: "warn", text: c.reconUnconfirmed, requestId: o.requestId };
+function refusedShown(t: T, o: RefusedOutcome, unconfirmed: string, version?: number): Shown {
+  if (o.refusal === "error") return { tone: "warn", text: unconfirmed, requestId: o.requestId };
   if (o.refusal === "conflict" && version !== undefined) {
     return {
       tone: "warn",
@@ -128,9 +146,12 @@ function refusedShown(c: BooksCopy, t: T, o: RefusedOutcome, version?: number): 
   return { tone: TONES[view.variant], text: t(view.messageKey), requestId: o.requestId };
 }
 
+/** The view `repairOutcomeView` gives an outcome it does not know, taken from it, not copied. */
+const UNKNOWN_OUTCOME_KEY = repairOutcomeView("").messageKey;
+
 function runShown(c: BooksCopy, t: T, o: TriggerOutcome | undefined): Shown | undefined {
   if (o === undefined) return undefined;
-  if (o.kind === "refused") return refusedShown(c, t, o);
+  if (o.kind === "refused") return refusedShown(t, o, c.reconUnconfirmed);
   return {
     tone: "ok",
     text: t("productRecon.trigger.started", {
@@ -148,12 +169,12 @@ function repairShown(
   version?: number,
 ): Shown | undefined {
   if (o === undefined) return undefined;
-  if (o.kind === "refused") return refusedShown(c, t, o, version);
+  if (o.kind === "refused") return refusedShown(t, o, c.repairUnconfirmed, version);
   // The kind the server recorded, as received; the asked kind only when it sent none.
   const view = repairOutcomeView(o.repair.outcome, o.repair.repairKind ?? kind);
   const text = t(view.messageKey);
   // An outcome this build does not know is named unknown, with the value as received.
-  const unknown = view.messageKey === "productRecon.repair.outcome.unknown";
+  const unknown = view.messageKey === UNKNOWN_OUTCOME_KEY;
   return { tone: TONES[view.variant], text: unknown ? `${text} (${o.repair.outcome})` : text };
 }
 

@@ -427,12 +427,17 @@ describe("Books > Reconcile > map a product to an item", () => {
     await openSheet();
     fireEvent.change(field(), { target: { value: "ITEM-X" } });
     recon.repairProductMapping.mockResolvedValue(failure(503));
+    const before = recon.listProductReconciliationBacklog.mock.calls.length;
     submit();
-    expect(await within(sheet()).findByText(c().reconUnconfirmed, { exact: false })).toBeTruthy();
+    expect(await within(sheet()).findByText(c().repairUnconfirmed, { exact: false })).toBeTruthy();
+    // It may have been recorded: the backlog is read again.
+    await waitFor(() =>
+      expect(recon.listProductReconciliationBacklog.mock.calls.length).toBeGreaterThan(before),
+    );
     fireEvent.click(sheet().querySelector("[data-books-sheet-close]") as HTMLElement);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await openSheet();
-    expect(within(sheet()).queryByText(c().reconUnconfirmed, { exact: false })).toBeNull();
+    expect(within(sheet()).queryByText(c().repairUnconfirmed, { exact: false })).toBeNull();
     expect((field() as HTMLInputElement).value).toBe("ITEM-X");
     expect(recon.repairProductMapping).toHaveBeenCalledTimes(1);
   });
