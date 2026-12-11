@@ -1,3 +1,5 @@
+import { Money, useT } from "@/i18n";
+import type { CashVariancePolicyValue } from "@/lib/cash-variance-policy-queries";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
@@ -30,8 +32,11 @@ export function CopyRef({ value }: Readonly<{ value: string }>) {
         type="button"
         className="d-btn d-btn--sm"
         onClick={() => {
-          void navigator.clipboard?.writeText(value);
-          setDone(true);
+          // "Copied" only after the write succeeded; the id stays visible to copy by hand.
+          navigator.clipboard?.writeText(value).then(
+            () => setDone(true),
+            () => setDone(false),
+          );
         }}
       >
         {done ? c.copied : c.copy}
@@ -150,4 +155,17 @@ export function SettingsPanel({
       <div className="d-org-setting__body">{children}</div>
     </section>
   );
+}
+
+/** `none`, or `limit` with the amount and currency, in the classic catalog's words. */
+export function PolicyValue({ value }: Readonly<{ value: CashVariancePolicyValue }>) {
+  const t = useT();
+  const amount = value.mode === "limit" ? value.limitAmount : undefined;
+  const words =
+    amount === undefined
+      ? t("cashPolicy.value.none")
+      : t.rich("cashPolicy.value.limit", {
+          amount: <Money value={amount} currency={value.currencyCode} />,
+        });
+  return <span>{words}</span>;
 }

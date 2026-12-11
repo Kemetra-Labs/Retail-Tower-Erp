@@ -279,9 +279,9 @@ describe("Organization settings views (O2)", () => {
       api.consoleListTenantCashVariancePolicyRevisions,
     );
     expect(screen.getByRole("link", { name: /Stores/ }).getAttribute("href")).toBe("/stores");
-    expect(
-      screen.getByRole("link", { name: /Change it in the current console/ }).getAttribute("href"),
-    ).toBe("/settings");
+    // O3: the owner changes the default here, not on the classic screen.
+    expect(screen.getByRole("button", { name: "Change the default" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
   });
 
   test("history Load more sends the next cursor, and a failed policy read shows its request id", async () => {
@@ -336,6 +336,31 @@ describe("Organization settings views (O2)", () => {
       expect(hrefs.filter((h) => h === `/inventory/stores/${S1}/counts`)).toHaveLength(2);
     });
     expect(screen.queryByText(s.countsWhere)).toBeNull();
+  });
+
+  test("a failed history read says why by status; a 429 offers no retry (RT-1792)", async () => {
+    api.consoleListTenantCashVariancePolicyRevisions.mockResolvedValue({
+      status: 429,
+      data: undefined,
+      error: { error: { code: "rate_limited", request_id: REQUEST_ID } },
+    });
+    mount("/next/org/cash-policy");
+    const history = (await screen.findByRole("heading", { name: "Revision history" })).closest(
+      "section",
+    ) as HTMLElement;
+    expect(await within(history).findByText(/Too many requests/)).toBeTruthy();
+    expect(within(history).getByText(REQUEST_ID)).toBeTruthy();
+    expect(within(history).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  test("Copy says Copied only after the clipboard write succeeded", async () => {
+    const writeText = vi.fn(() => Promise.reject(new DOMException("denied", "NotAllowedError")));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    api.consoleGetTenantCashVariancePolicy.mockResolvedValue(refused(500));
+    mount("/next/org/cash-policy");
+    fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(REQUEST_ID));
+    expect(screen.queryByText("Copied")).toBeNull();
   });
 
   test("a non-disclosing 404 says not available, never not found", async () => {

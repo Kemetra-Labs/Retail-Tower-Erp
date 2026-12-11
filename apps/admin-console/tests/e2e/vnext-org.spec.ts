@@ -1,5 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { orgCopyFor } from "../../src/next/org/copy";
+import { orgWriteCopyFor } from "../../src/next/org/writeCopy";
 import { expectNoAxeViolations } from "./axe";
 import { mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
@@ -383,6 +384,57 @@ test.describe("VNext Organization (owner)", () => {
         if (w === 390) expect(await smallTargets(page), `${path} targets at 390`).toEqual([]);
       }
     }
+  });
+
+  test("change the default (O3): sheet and confirm at 390, axe clean, one publish, Escape", async ({
+    page,
+    appLocale,
+  }) => {
+    const w = orgWriteCopyFor(appLocale);
+    await mockOrg(page);
+    const sent: { body: unknown; key: string | null }[] = [];
+    await page.route(/\/api\/v1\/tenants\/t1\/cash-variance-policy\/revisions$/, (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      sent.push({
+        body: r.request().postDataJSON(),
+        key: r.request().headers()["idempotency-key"],
+      });
+      return r.fulfill(json({ ...POLICY, latestRevisionId: "r4" }, 201));
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/org/cash-policy");
+    const opener = page.locator("#d-org-publish");
+    await expect(opener).toBeEnabled();
+    await opener.click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `org publish sheet ${appLocale}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/o3-sheet-390-${appLocale}.png` });
+    // Escape on an unchanged form closes it, and focus goes back to the opener.
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    await opener.click();
+    await sheet.locator("input[inputmode=decimal]").fill("300");
+    await sheet.locator("input[type=text], input:not([type])").last().fill("Busy season");
+    await sheet.getByRole("button", { name: w.review }).click();
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm).toContainText("Nile Demo Retail");
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeViolations(page, `org publish confirm ${appLocale}`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/o3-confirm-390-${appLocale}.png` });
+    await confirm.locator("button").last().click();
+    await expect(sheet).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({
+      expectedRevisionId: POLICY.latestRevisionId,
+      policyValue: { mode: "limit", limitAmount: "300", currencyCode: "EGP" },
+      reason: "Busy season",
+    });
+    expect(sent[0]?.key).toBeTruthy();
   });
 
   test("a store-limited owner opening an audit link is blocked, and nothing is read", async ({

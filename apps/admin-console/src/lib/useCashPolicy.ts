@@ -125,8 +125,20 @@ export interface RevisionList {
   isLoading: boolean;
   isFetchingNextPage: boolean;
   failed: boolean;
+  /** The failed read's status (0 when no answer came) and request id, for status-specific words. */
+  failure?: { status: number; requestId?: string };
   loadMore: () => void;
   refetch: () => void;
+}
+
+/** A failed revisions page, keeping the status and request id (RT-1792). */
+class RevisionsReadError extends Error {
+  constructor(
+    readonly status: number,
+    readonly requestId: string | undefined,
+  ) {
+    super("cash-policy-revisions");
+  }
 }
 
 interface RevisionPage {
@@ -143,7 +155,9 @@ function useRevisions(
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) => {
       const res = await fetchPage({ cursor: pageParam });
-      if (res.status >= 400 || !res.data) throw new Error("cash-policy-revisions");
+      if (res.status >= 400 || !res.data) {
+        throw new RevisionsReadError(res.status, requestIdStringOf(res.error));
+      }
       return res.data;
     },
     getNextPageParam: (last) => last.nextCursor ?? undefined,
@@ -155,6 +169,11 @@ function useRevisions(
     isLoading: query.isLoading,
     isFetchingNextPage: query.isFetchingNextPage,
     failed: query.isError,
+    failure: query.error
+      ? query.error instanceof RevisionsReadError
+        ? { status: query.error.status, requestId: query.error.requestId }
+        : { status: 0 }
+      : undefined,
     loadMore: () => {
       if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
     },
@@ -189,7 +208,7 @@ export interface Publisher<B> {
 }
 
 /** The key survives only what a retry of the same body could still need. */
-function keepsKey(res: PublishResult, outcome: PublishOutcome): boolean {
+export function keepsKey(res: PublishResult, outcome: PublishOutcome): boolean {
   return outcome.kind === "in-progress" || res.status >= 500;
 }
 
