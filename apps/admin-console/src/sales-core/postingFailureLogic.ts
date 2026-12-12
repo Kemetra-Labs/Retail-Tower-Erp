@@ -58,15 +58,16 @@ const GENERIC_CAUSE: MessageKey = "postingRepair.cause.other";
 /**
  * RT-1808 (DESIGN.md §8: never recommend a retry that cannot resolve the state): a deterministic
  * rejection gives the same answer on every send until its cause is fixed, so its first action is
- * the fix, not "send again". `mapping`: a store, item or account link; `data`: the sale's data as
- * ERPNext validates it (e.g. an item's batch or serial setup); `period`: a closed accounting period.
+ * the fix, not "send again". `mapping`: a store or item link (Books › Links); `account`: an account
+ * missing from the company's chart in ERPNext (the connector's check, not a Retail Tower link);
+ * `data`: the sale's data as ERPNext validates it; `period`: a closed accounting period.
  */
-export type FixFirst = "mapping" | "data" | "period";
+export type FixFirst = "mapping" | "account" | "data" | "period";
 
 const FIX_FIRST: Readonly<Record<string, FixFirst>> = {
   unmapped_item: "mapping",
   unmapped_store: "mapping",
-  unmapped_account: "mapping",
+  unmapped_account: "account",
   validation: "data",
   closed_period: "period",
 };

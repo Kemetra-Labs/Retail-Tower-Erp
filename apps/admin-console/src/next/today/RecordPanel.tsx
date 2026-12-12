@@ -1,4 +1,3 @@
-import { addDays } from "@/attention/gates";
 import { glanceWindow } from "@/attention/glanceLogic";
 import { trimQuantity } from "@/attention/lowStockLogic";
 import type { Found, OpenShiftsToday } from "@/attention/todayPanels";
@@ -150,8 +149,8 @@ function usePostingRecords(
   active: boolean,
 ): PanelState<SaleItem[]> {
   const ids = storeIds.slice(0, FIRST_STORES);
-  const to = glanceWindow(loadedAt).to;
-  const from = addDays(to, -30);
+  // RT-1808: the same window as the count it lists (the summary read's glance window).
+  const { from, to } = glanceWindow(loadedAt);
   return usePanelQuery({
     key: [...overviewKey("today-posting-records", session), ids.join(","), from, to],
     gate: active && ids.length > 0 ? "run" : "skip",

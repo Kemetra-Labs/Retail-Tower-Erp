@@ -1,10 +1,11 @@
+import { Receipts } from "@/next/sales/Receipts";
 import { RecordPanel } from "@/next/sales/RecordPanel";
 import { salesCopyFor } from "@/next/sales/copy";
 import { receiptHref, targetHref } from "@/next/today/RecordPanel";
 import { todayCopyFor } from "@/next/today/copy";
 import { fixFirstOf } from "@/sales-core/postingFailureLogic";
-import { cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
@@ -60,7 +61,7 @@ describe("retry gating (AC3)", () => {
     ["validation", "data"],
     ["unmapped_item", "mapping"],
     ["unmapped_store", "mapping"],
-    ["unmapped_account", "mapping"],
+    ["unmapped_account", "account"],
     ["closed_period", "period"],
     ["retry_budget_exhausted", null],
     ["other", null],
@@ -72,8 +73,32 @@ describe("retry gating (AC3)", () => {
 });
 
 let category: string | null = "validation";
+const ROW = {
+  saleRef: SALE,
+  storeRef: STORE,
+  saleNumber: "R-0042",
+  businessDate: "2026-12-10",
+  occurredAt: "2026-12-10T10:00:00Z",
+  device: { label: "Till 1" },
+  operator: { displayName: "Mona" },
+  currencyCode: "EGP",
+  posTotal: "30.0000",
+  syncStatus: "synced",
+  voided: false,
+  returnState: "none",
+  erpPostingState: "failed",
+};
 vi.mock("@/sales-core/useSales", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/sales-core/useSales")>()),
+  useSaleList: () => ({
+    rows: [ROW],
+    isLoading: false,
+    ended: true,
+    hasMore: false,
+    isFetchingNextPage: false,
+    retry: () => {},
+    loadMore: () => {},
+  }),
   useSaleDetail: () => ({
     isLoading: false,
     retry: () => {},
@@ -138,16 +163,16 @@ afterEach(() => {
   category = "validation";
 });
 
-function mount(): void {
+function mount(allowed: ReadonlySet<string> = new Set(), role = "owner"): void {
   render(
     <MemoryRouter>
       <RecordPanel
         c={salesCopyFor("en")}
-        scope={{ tenantId: "t1", tenantName: "T", activeStoreId: STORE, role: "owner" }}
+        scope={{ tenantId: "t1", tenantName: "T", activeStoreId: STORE, role }}
         sys
         saleRef={SALE}
         storeId={STORE}
-        allowed={new Set()}
+        allowed={allowed}
         onClose={() => {}}
       />
     </MemoryRouter>,
@@ -178,10 +203,25 @@ describe("receipt panel: the first action (AC3)", () => {
 
   test("a mapping rejection's first action opens Links", () => {
     category = "unmapped_store";
-    mount();
+    mount(new Set(["/erp-connection"]));
     const link = screen.getByRole("link", { name: new RegExp(c.fixMappingLink) });
     expect(link.getAttribute("href")).toBe("/next/books/links");
     expect(link.className).toMatch(/d-btn--primary/);
+    expect(sendButton()?.className).not.toMatch(/d-btn--primary/);
+  });
+
+  test("Links is not offered to a person the nav model does not give it to", () => {
+    category = "unmapped_store";
+    mount(new Set());
+    expect(screen.getByText(c.fixFirst.mapping)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: new RegExp(c.fixMappingLink) })).toBeNull();
+  });
+
+  test("a missing ERPNext account is fixed in ERPNext: no Links button, send again secondary", () => {
+    category = "unmapped_account";
+    mount(new Set(["/erp-connection"]));
+    expect(screen.getByText(c.fixFirst.account)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: new RegExp(c.fixMappingLink) })).toBeNull();
     expect(sendButton()?.className).not.toMatch(/d-btn--primary/);
   });
 
@@ -192,5 +232,36 @@ describe("receipt panel: the first action (AC3)", () => {
     const send = sendButton();
     expect(send?.textContent).toContain(c.sendAgain);
     expect(send?.className).toMatch(/d-btn--primary/);
+  });
+});
+
+function Where(): React.JSX.Element {
+  return <output data-testid="where">{useLocation().search}</output>;
+}
+
+describe("Receipts failed-posting banner (AC1)", () => {
+  test("narrows the list to the failed receipts on screen, never Repair", () => {
+    render(
+      <MemoryRouter initialEntries={["/next/sales/receipts?date=2026-12-10"]}>
+        <Receipts
+          c={c}
+          scope={{ tenantId: "t1", tenantName: "T", activeStoreId: STORE, role: "owner" }}
+          sys
+          stores={[{ id: STORE }]}
+          storesState="ready"
+          storesRetry={() => {}}
+          today="2026-12-10"
+          allowed={new Set(["/erp-connection", "/sales-needing-repair"])}
+        />
+        <Where />
+      </MemoryRouter>,
+    );
+    expect(document.querySelector('a[href*="/next/books/repair"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: c.openQueue }));
+    expect(new URLSearchParams(screen.getByTestId("where").textContent ?? "").get("erp")).toBe(
+      "failed",
+    );
+    // Already narrowed: the banner keeps its count but offers nothing more.
+    expect(screen.queryByRole("button", { name: c.openQueue })).toBeNull();
   });
 });
