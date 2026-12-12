@@ -1,6 +1,8 @@
 import { deviceRoutes } from "@/shell/deviceRoutes";
 import { rf2Routes } from "@/shell/rf2Routes";
 import { rf5Routes } from "@/shell/rf5Routes";
+import { rf6Routes } from "@/shell/rf6Routes";
+import { settingsRoutes } from "@/shell/settingsRoutes";
 import { render, screen } from "@testing-library/react";
 import {
   Route,
@@ -11,7 +13,10 @@ import {
 } from "react-router";
 import { describe, expect, test } from "vitest";
 
-/** RT-1750: the real Stores & team route families send the retired classic screens to VNext. */
+/**
+ * RT-1750: the real Stores & team and Organization route families send the retired classic
+ * screens to VNext.
+ */
 function Where() {
   const { pathname, search, hash } = useLocation();
   return <output>{`${pathname}${search}${hash}`}</output>;
@@ -24,6 +29,8 @@ function landAt(entry: string): Promise<string> {
         {rf2Routes}
         {rf5Routes}
         {deviceRoutes}
+        {rf6Routes}
+        {settingsRoutes}
         <Route path="next/*" element={<Where />} />
       </Route>,
     ),
@@ -43,6 +50,17 @@ describe("retired Stores & team screens (RT-1750)", () => {
     ["/devices?store=s1&state=revoked", "/next/network/devices?store=s1&state=revoked"],
     ["/devices/pairing-codes", "/next/network/pairing"],
     ["/devices/d1?tab=history#top", "/next/network/devices/d1?tab=history#top"],
+  ])("%s lands on %s", async (from, to) => {
+    expect(await landAt(from)).toBe(to);
+  });
+});
+
+describe("retired Organization screens (RT-1750)", () => {
+  test.each([
+    ["/settings", "/next/org"],
+    ["/settings#top", "/next/org#top"],
+    ["/audit", "/next/org/audit"],
+    ["/audit?actor=u1#top", "/next/org/audit?actor=u1#top"],
   ])("%s lands on %s", async (from, to) => {
     expect(await landAt(from)).toBe(to);
   });

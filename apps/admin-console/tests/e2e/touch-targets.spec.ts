@@ -48,7 +48,7 @@ for (const width of [360, 390, 412, 768]) {
       expect(
         new Set(all.map((b) => b.route)).size,
         "routes with a primary action",
-      ).toBeGreaterThanOrEqual(3);
+      ).toBeGreaterThanOrEqual(4);
       for (const b of all) {
         expect(b.height, `${b.route} "${b.name}" height`).toBeGreaterThanOrEqual(44);
         expect(b.width, `${b.route} "${b.name}" width`).toBeGreaterThanOrEqual(44);
