@@ -301,8 +301,6 @@ describe("applied to the existing list pages", () => {
     "src/unknown-items/UnknownItemList.tsx": "shell.nav.section.stock",
     "src/inventory/InventoryStore.tsx": "shell.nav.section.stock",
     "src/inventory/InventoryProduct.tsx": "shell.nav.section.stock",
-    "src/stock-discrepancies/StockDiscrepancyStores.tsx": "shell.nav.section.stock",
-    "src/stock-discrepancies/StockDiscrepancyStore.tsx": "shell.nav.section.stock",
     "src/tracking/TrackingHolds.tsx": "shell.nav.section.stock",
     "src/tracking/TrackingIdentityDetail.tsx": "shell.nav.section.stock",
   };

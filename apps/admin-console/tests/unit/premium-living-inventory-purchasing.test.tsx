@@ -34,19 +34,6 @@ vi.mock("@/lib/purchasing-queries", () => ({
   listSupplierReturns: (...a: unknown[]) => purchasing.listSupplierReturns(...a),
   createSupplierReturn: vi.fn(),
 }));
-const redistribution = {
-  listRedistributionProposals: vi.fn(),
-  getRedistributionProposal: vi.fn(),
-};
-vi.mock("@/lib/redistribution-queries", () => ({
-  listRedistributionProposals: (...a: unknown[]) =>
-    redistribution.listRedistributionProposals(...a),
-  getRedistributionProposal: (...a: unknown[]) => redistribution.getRedistributionProposal(...a),
-  createRedistributionProposal: vi.fn(),
-  reviewRedistributionProposal: vi.fn(),
-  acceptRedistributionProposal: vi.fn(),
-  rejectRedistributionProposal: vi.fn(),
-}));
 const consoleGetCatalogProduct = vi.fn();
 vi.mock("@/lib/catalog-queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/catalog-queries")>();
@@ -70,10 +57,7 @@ vi.mock("@/catalog/ProductPicker", () => ({ ProductPicker: () => null }));
 
 import { createQueryClient } from "@/lib/query";
 import { PurchasingLayout } from "@/purchasing/PurchasingLayout";
-import { PaymentsTab, ReceiptsTab, ReturnsTab, SuppliersTab } from "@/purchasing/routes";
-import { RedistributionList } from "@/redistribution/RedistributionList";
-import { RedistributionPage } from "@/redistribution/RedistributionPage";
-import { PROPOSAL_ID, proposal, summary } from "./redistribution-fixtures";
+import { PaymentsTab } from "@/purchasing/routes";
 
 const asRole = (
   role: string,
@@ -100,10 +84,6 @@ const SUPPLIER = {
   updatedAt: "2026-12-01T08:00:00Z",
   erpMirror: "not_enabled",
 };
-const notFound = {
-  status: 404,
-  error: { error: { code: "not_found", message: "Not Found", request_id: "req-404" } },
-};
 
 function renderAt(path: string): HTMLElement {
   return render(
@@ -112,13 +92,8 @@ function renderAt(path: string): HTMLElement {
         <Routes>
           <Route path="/purchasing" element={<PurchasingLayout />}>
             <Route index element={null} />
-            <Route path="suppliers" element={<SuppliersTab />} />
-            <Route path="receipts" element={<ReceiptsTab />} />
             <Route path="payments" element={<PaymentsTab />} />
-            <Route path="returns" element={<ReturnsTab />} />
           </Route>
-          <Route path="/inventory/redistribution" element={<RedistributionList />} />
-          <Route path="/inventory/redistribution/:proposalId" element={<RedistributionPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -136,22 +111,17 @@ beforeEach(() => {
   purchasing.listSupplierPayments.mockResolvedValue(page([]));
   purchasing.listSupplierReturns.mockResolvedValue(page([]));
   consoleGetCatalogProduct.mockResolvedValue({ status: 200, data: { summary: { name: "Juice" } } });
-  redistribution.listRedistributionProposals.mockResolvedValue({
-    status: 200,
-    data: { items: [summary()], nextCursor: null },
-  });
-  redistribution.getRedistributionProposal.mockResolvedValue({ status: 200, data: proposal() });
 });
 afterEach(cleanup);
 
 describe("RT-1708 purchasing (Ctrl K only): the role gate is unchanged and every state is scoped", () => {
   test.each(["owner", "tenant_admin"])(
-    "%s: every tab is offered, on the scoped surface",
+    "%s: the classic tabs (invoices, payments; RT-1750) are offered, on the scoped surface",
     async (role) => {
       activeContext.mockReturnValue(asRole(role));
-      const c = renderAt("/purchasing/suppliers");
-      expect(await screen.findByText("Delta Foods")).toBeDefined();
-      for (const name of ["Suppliers", "Receive goods", "Supplier invoices", "Supplier payments"]) {
+      const c = renderAt("/purchasing/payments");
+      expect(await screen.findByRole("link", { name: "Supplier payments" })).toBeDefined();
+      for (const name of ["Supplier invoices", "Supplier payments"]) {
         expect(screen.getByRole("link", { name })).toBeDefined();
       }
       expect(scopedSurface(c)).not.toBeNull();
@@ -159,23 +129,11 @@ describe("RT-1708 purchasing (Ctrl K only): the role gate is unchanged and every
     },
   );
 
-  test("store_manager: suppliers, receipts and returns only; invoices and payments are never offered or read", async () => {
-    activeContext.mockReturnValue(asRole("store_manager"));
-    const c = renderAt("/purchasing/payments");
-    expect(await screen.findByText("Delta Foods")).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Supplier invoices" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Supplier payments" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add a supplier" })).toBeNull();
-    expect(purchasing.listSupplierPayments).not.toHaveBeenCalled();
-    expect(purchasing.listSupplierInvoices).not.toHaveBeenCalled();
-    expect(scopedSurface(c)).not.toBeNull();
-  });
-
   test.each(["store_staff", "cashier"])(
     "%s: the no-access view is on the pair and nothing is requested",
     async (role) => {
       activeContext.mockReturnValue(asRole(role));
-      const c = renderAt("/purchasing/suppliers");
+      const c = renderAt("/purchasing/payments");
       expect(await screen.findByText("No assigned access")).toBeDefined();
       expect(scoped(c)).not.toBeNull();
       expect(purchasing.listSuppliers).not.toHaveBeenCalled();
@@ -188,107 +146,5 @@ describe("RT-1708 purchasing (Ctrl K only): the role gate is unchanged and every
     expect(await screen.findByText("Choose an organization to see purchasing.")).toBeDefined();
     expect(scopedSurface(c)).not.toBeNull();
     expect(purchasing.listSuppliers).not.toHaveBeenCalled();
-  });
-
-  test("a failed supplier read is not an empty list, on the scoped surface", async () => {
-    purchasing.listSuppliers.mockResolvedValue({
-      status: 500,
-      error: { error: { code: "internal_error", message: "x", request_id: "req-500" } },
-    });
-    const c = renderAt("/purchasing/suppliers");
-    expect(await screen.findByText(/req-500/)).toBeDefined();
-    expect(scopedSurface(c)).not.toBeNull();
-  });
-});
-
-describe("RT-1708 redistribution (Ctrl K only, ships dark): the gates are unchanged and every state is scoped", () => {
-  test.each(["owner", "tenant_admin"])(
-    "%s with every store: the list renders on the scoped surface",
-    async (role) => {
-      activeContext.mockReturnValue(asRole(role));
-      const c = renderAt("/inventory/redistribution");
-      expect(await screen.findByRole("button", { name: /Open the proposal/ })).toBeDefined();
-      expect(scopedSurface(c)).not.toBeNull();
-      expect(c.querySelector(".list-band")).not.toBeNull();
-      expect(screen.getByRole("button", { name: "Compute a new proposal" })).toBeDefined();
-    },
-  );
-
-  test("the detail page renders the proposal as sent, on the scoped surface", async () => {
-    const c = renderAt(`/inventory/redistribution/${PROPOSAL_ID}`);
-    expect(await screen.findByText("20.0000")).toBeDefined();
-    expect(scopedSurface(c)).not.toBeNull();
-  });
-
-  test.each(["store_manager", "store_staff", "cashier"])(
-    "%s: the no-access view is on the pair at both routes and nothing is requested",
-    async (role) => {
-      activeContext.mockReturnValue(asRole(role, { access: "specific" }));
-      for (const url of ["/inventory/redistribution", `/inventory/redistribution/${PROPOSAL_ID}`]) {
-        const c = renderAt(url);
-        expect(await screen.findByText("No assigned access")).toBeDefined();
-        expect(scoped(c)).not.toBeNull();
-        cleanup();
-      }
-      expect(redistribution.listRedistributionProposals).not.toHaveBeenCalled();
-      expect(redistribution.getRedistributionProposal).not.toHaveBeenCalled();
-    },
-  );
-
-  test("a store-scoped owner gets the non-disclosing view, no compute, nothing requested, on the scoped surface", async () => {
-    activeContext.mockReturnValue(asRole("owner", { access: "specific" }));
-    const c = renderAt("/inventory/redistribution");
-    expect(
-      await screen.findByText("Redistribution proposals are not available for this organization."),
-    ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Compute a new proposal" })).toBeNull();
-    expect(redistribution.listRedistributionProposals).not.toHaveBeenCalled();
-    expect(scopedSurface(c)).not.toBeNull();
-  });
-
-  test("no active tenant: the prompt is on the pair and nothing is requested", async () => {
-    activeContext.mockReturnValue(asRole("owner", { tenant: false }));
-    for (const url of ["/inventory/redistribution", `/inventory/redistribution/${PROPOSAL_ID}`]) {
-      const c = renderAt(url);
-      expect(await screen.findByText(/Choose an organization/)).toBeDefined();
-      expect(scoped(c)).not.toBeNull();
-      cleanup();
-    }
-    expect(redistribution.listRedistributionProposals).not.toHaveBeenCalled();
-  });
-
-  test("the feature off (404) stays not available with no compute; an empty list and a failed read differ", async () => {
-    redistribution.listRedistributionProposals.mockResolvedValue(notFound);
-    const a = renderAt("/inventory/redistribution");
-    expect(
-      await screen.findByText("Redistribution proposals are not available for this organization."),
-    ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Compute a new proposal" })).toBeNull();
-    expect(scopedSurface(a)).not.toBeNull();
-    cleanup();
-    redistribution.listRedistributionProposals.mockResolvedValue({
-      status: 200,
-      data: { items: [], nextCursor: null },
-    });
-    const b = renderAt("/inventory/redistribution");
-    expect(await screen.findByText("No proposals yet.")).toBeDefined();
-    expect(scopedSurface(b)).not.toBeNull();
-    cleanup();
-    redistribution.listRedistributionProposals.mockResolvedValue({
-      status: 500,
-      error: { error: { code: "internal_error", message: "boom", request_id: "req-500" } },
-    });
-    const d = renderAt("/inventory/redistribution");
-    expect(await screen.findByText("Redistribution proposals could not be loaded.")).toBeDefined();
-    expect(screen.queryByText("No proposals yet.")).toBeNull();
-    expect(scopedSurface(d)).not.toBeNull();
-  });
-
-  test("loading: both pages already carry the pair", () => {
-    redistribution.listRedistributionProposals.mockImplementation(() => new Promise(() => {}));
-    redistribution.getRedistributionProposal.mockImplementation(() => new Promise(() => {}));
-    expect(scopedSurface(renderAt("/inventory/redistribution"))).not.toBeNull();
-    cleanup();
-    expect(scopedSurface(renderAt(`/inventory/redistribution/${PROPOSAL_ID}`))).not.toBeNull();
   });
 });

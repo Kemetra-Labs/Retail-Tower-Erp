@@ -4,12 +4,13 @@ import { type Page, expect, test } from "./fixtures";
 /**
  * RT-1693 purchasing E2E against mocked Backend-Core, in both locales (RT-399).
  *
- * J1 (acceptance): receive goods → enter the supplier invoice for that receipt → pay it. A stateful
+ * J1 (acceptance): a received receipt (recorded in VNext since RT-1750) → enter the supplier invoice
+ *    for that receipt → pay it. A stateful
  *    mock plays the I-10a runtime: it computes the receipt's line costs and total, marks the receipt
  *    billed when the invoice names it, and moves the invoice's outstanding amount when it is paid.
  *    The Console computes none of that; every amount on screen is one the mock returned. Each write
  *    carries its own Idempotency-Key. Posting is `not_enabled`, so the cost notice shows.
- * J2: a store_manager sees suppliers, receive goods and returns only.
+ * J2: a store_manager (suppliers, receipts and returns only) is sent to VNext purchasing.
  */
 const STORE = "0190f5a2-3b4c-7d8e-9f01-0000000000b1";
 const SUPPLIER = "0190f5a2-3b4c-7d8e-9f01-0000000000c1";
@@ -220,34 +221,19 @@ async function mockBackend(page: Page, role = "owner"): Promise<Backend> {
   return b;
 }
 
-test("J1: receive goods → enter the invoice → pay it", async ({ page, t, appLocale }) => {
+test("J1: a received receipt → enter the invoice → pay it", async ({ page, t, appLocale }) => {
   const b = await mockBackend(page);
 
-  // 1. Receive goods: 12 cartons of water at 45.50 each.
-  await page.goto("/purchasing/receipts");
+  // 1. Goods were received in VNext (RT-1750 retired the classic receipts tab): seed that receipt.
+  recordReceipt(b, {
+    businessDate: "2026-12-04",
+    supplierDeliveryNote: "DN-77",
+    lines: [{ tenantProductRef: WATER, quantity: "12", stockingUnit: "carton", unitCost: "45.50" }],
+  });
+  await page.goto("/purchasing/invoices");
   await expect(page.locator("html")).toHaveAttribute("dir", appLocale === "ar" ? "rtl" : "ltr");
-  await expect(page.getByText(t("purchasing.receipts.empty"))).toBeVisible();
-  await page.getByRole("button", { name: t("purchasing.receipts.add") }).click();
-  const receive = page.getByRole("dialog", { name: t("purchasing.receipts.addTitle") });
-  await receive
-    .getByRole("combobox", { name: t("purchasing.field.supplier"), exact: true })
-    .selectOption(SUPPLIER);
-  await receive.getByLabel(t("purchasing.field.deliveryNote")).fill("DN-77");
-  const list = receive.getByRole("listbox", { name: t("catalog.picker.list") });
-  await list.getByRole("option", { name: /Mineral water 1\.5L/ }).click();
-  await receive.getByLabel(t("purchasing.lines.quantityOf", { product: product.name })).fill("12");
-  await receive.getByLabel(t("purchasing.lines.unitOf", { product: product.name })).fill("carton");
-  await receive.getByLabel(t("purchasing.lines.costOf", { product: product.name })).fill("45.50");
-  await expectNoAxeViolations(page, "receive goods drawer");
-  await receive.getByRole("button", { name: t("purchasing.receipts.submit") }).click();
-  await expect(receive).toHaveCount(0);
-  // The server's total and the unbilled state; posting is off, so the cost notice shows.
-  await expect(page.getByRole("cell", { name: /546\.00/ })).toBeVisible();
-  await expect(page.getByText(t("purchasing.billing.unbilled")).last()).toBeVisible();
-  await expect(page.getByText(t("purchasing.notice.costIncomplete"))).toBeVisible();
 
   // 2. Enter the supplier invoice for that receipt.
-  await page.getByRole("link", { name: t("purchasing.tab.invoices") }).click();
   await page.getByRole("button", { name: t("purchasing.invoices.add") }).click();
   const invoice = page.getByRole("dialog", { name: t("purchasing.invoices.addTitle") });
   await invoice
@@ -283,41 +269,30 @@ test("J1: receive goods → enter the invoice → pay it", async ({ page, t, app
   await page.getByRole("link", { name: t("purchasing.tab.invoices") }).click();
   await expect(page.getByText(t("purchasing.payment.paid")).last()).toBeVisible();
 
-  // The wire: three writes, each with its own key; the invoice claims no VAT; the payment amount
+  // The wire: two writes, each with its own key; the invoice claims no VAT; the payment amount
   // is the sum of its allocations.
   expect(b.writes.map((w) => w.path.split("/").pop())).toEqual([
-    "goods-receipts",
     "supplier-invoices",
     "supplier-payments",
   ]);
-  expect(new Set(b.writes.map((w) => w.key)).size).toBe(3);
-  expect(b.writes[0]?.path).toContain(`/stores/${STORE}/`);
-  expect(b.writes[0]?.body.lines).toEqual([
-    { tenantProductRef: WATER, quantity: "12", stockingUnit: "carton", unitCost: "45.50" },
-  ]);
-  expect(b.writes[1]?.body).toMatchObject({
+  expect(new Set(b.writes.map((w) => w.key)).size).toBe(2);
+  expect(b.writes[0]?.body).toMatchObject({
     basis: "receipts",
     receiptIds: [RECEIPT],
     vatApplies: false,
     supplierTotal: "546.00",
   });
-  expect(b.writes[2]?.body).toMatchObject({
+  expect(b.writes[1]?.body).toMatchObject({
     method: "bank_transfer",
     amount: "546.00",
     allocations: [{ invoiceId: INVOICE, amount: "546.00" }],
   });
 });
 
-test("J2: a store_manager sees suppliers, receive goods and returns only", async ({ page, t }) => {
+test("J2: a store_manager has no classic purchasing tab and lands on VNext purchasing", async ({
+  page,
+}) => {
   await mockBackend(page, "store_manager");
   await page.goto("/purchasing");
-  const tabs = page.getByRole("navigation", { name: t("purchasing.tabs.label") });
-  await expect(tabs.getByRole("link")).toHaveText([
-    t("purchasing.tab.suppliers"),
-    t("purchasing.tab.receipts"),
-    t("purchasing.tab.returns"),
-  ]);
-  await expect(page.getByText("Delta Foods")).toBeVisible();
-  await expect(page.getByRole("button", { name: t("purchasing.suppliers.add") })).toHaveCount(0);
-  await expectNoAxeViolations(page, "purchasing suppliers");
+  await expect(page).toHaveURL(/\/next\/stock\/purchasing$/);
 });

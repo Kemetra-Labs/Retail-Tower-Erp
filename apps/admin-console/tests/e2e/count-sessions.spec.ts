@@ -3,10 +3,8 @@ import { type Page, expect, test } from "./fixtures";
 
 /**
  * RT-1425 part 2: Count Session pages E2E against mocked Backend-Core (C-5).
- * S1: the store's counts page, owner: the sessions list, the activation panel (off, with the
- *     readiness boundaries by catalog copy), a refused switch-on that stays off, then a
- *     recorded switch-on that is re-read from the server. Axe on each state.
- * S2: a store manager reads the state, never gets a switch, and sends no write.
+ * S1 and S2 (the classic counts list and its activation panel) were retired by RT-1750: the list is
+ * /next/stock/counts (vnext-counts.spec) and the switch is Organization › Features (vnext-org.spec).
  * S3: a submitted session's variance review renders its flagged line; axe.
  * RT-399: runs in both locales; copy comes from the catalog (`t`).
  */
@@ -128,91 +126,6 @@ const off = (): SettingBody => ({
   changedBy: null,
   readinessMet: false,
   unmetReadiness,
-});
-
-test("S1: owner reads the off state, a refused switch-on stays off, a recorded one reads on", async ({
-  page: p,
-  t,
-}) => {
-  const setting = {
-    current: off(),
-    onPut: (_body: { enabled: boolean }) =>
-      json(
-        {
-          error: {
-            code: "count_sessions_readiness_unmet",
-            message: "server words",
-            details: { boundary: "connector_not_seen", storeId: null, unmet: unmetReadiness },
-          },
-        },
-        409,
-      ),
-  };
-  const seen = await mockBase(p, "owner", setting);
-  await p.goto(`/inventory/stores/${CAIRO}/counts`);
-
-  await expect(p.getByRole("heading", { name: t("counts.activation.title") })).toBeVisible();
-  const state = p.getByTestId("count-activation-state");
-  await expect(state).toContainText(t("counts.activation.off"));
-  await expect(p.getByTestId("count-activation-unmet")).toContainText(
-    t("counts.boundary.connector_not_seen"),
-  );
-  await expect(p.getByTestId("count-activation-unmet")).not.toContainText("server words");
-  await expectNoAxeViolations(p, "counts page, activation off");
-
-  await p.getByRole("button", { name: t("counts.activation.turnOn") }).click();
-  await expect(p.getByTestId("count-outcome")).toContainText("count_sessions_readiness_unmet");
-  await expect(p.getByTestId("count-outcome")).toContainText(
-    t("counts.boundary.store_warehouse_unmapped"),
-  );
-  await expect(state).toContainText(t("counts.activation.off"));
-  await expectNoAxeViolations(p, "counts page, activation refused");
-  expect(seen.writes).toEqual([
-    {
-      method: "PUT",
-      url: expect.stringContaining("/settings/count-sessions"),
-      body: { enabled: true },
-    },
-  ]);
-
-  // The server accepts the next attempt: the panel reads on from the re-read, not a guess.
-  setting.onPut = () => {
-    setting.current = {
-      enabled: true,
-      changedAt: "2026-11-16T10:00:00Z",
-      changedBy: OWNER,
-      readinessMet: true,
-      unmetReadiness: [],
-    };
-    return json(setting.current);
-  };
-  await p.getByRole("button", { name: t("counts.activation.turnOn") }).click();
-  await expect(p.getByTestId("count-activation-state")).toContainText(t("counts.activation.on"));
-  await expect(p.getByRole("button", { name: t("counts.activation.turnOff") })).toBeVisible();
-  await expectNoAxeViolations(p, "counts page, activation on");
-});
-
-test("S2: a store manager reads the state and never gets a switch", async ({ page: p, t }) => {
-  const seen = await mockBase(p, "store_manager", {
-    current: {
-      enabled: true,
-      changedAt: null,
-      changedBy: null,
-      readinessMet: null,
-      unmetReadiness: null,
-    },
-    onPut: () => json({}, 500),
-  });
-  await p.goto(`/inventory/stores/${CAIRO}/counts`);
-  await expect(p.getByTestId("count-activation-state")).toContainText(t("counts.activation.on"));
-  await expect(p.getByText(t("counts.activation.readOnly"))).toBeVisible();
-  await expect(
-    p.getByRole("button", {
-      name: new RegExp(`${t("counts.activation.turnOn")}|${t("counts.activation.turnOff")}`),
-    }),
-  ).toHaveCount(0);
-  await expectNoAxeViolations(p, "counts page, store manager");
-  expect(seen.writes).toEqual([]);
 });
 
 test("S3: a submitted session shows its variance review with the flagged line", async ({

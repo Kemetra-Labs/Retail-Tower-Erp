@@ -102,8 +102,6 @@ import { SaleDetail } from "@/sales/SaleDetail";
 import { SaleFilterBar } from "@/sales/SaleFilterBar";
 import { StatusChips } from "@/sales/SaleParts";
 import { SalesInsight } from "@/sales/SalesInsight";
-import { StockDiscrepancyStore } from "@/stock-discrepancies/StockDiscrepancyStore";
-import { StockDiscrepancyStores } from "@/stock-discrepancies/StockDiscrepancyStores";
 import { detail as deviceDetail, summary as deviceSummary } from "./device-fixtures";
 import { detail as saleDetailFixture, item as saleItemFixture } from "./sale-fixtures";
 import { EGP_USD_DAY, storeSummary } from "./sales-daily-fixtures";
@@ -504,7 +502,7 @@ describe("D10 visibility gate — Inventory, Transfers, Count Sessions", () => {
   });
 });
 
-describe("D10 visibility gate — Direct route access (/audit & /stock-discrepancies)", () => {
+describe("D10 visibility gate — Direct route access (/audit)", () => {
   test("store_manager gets identical shared no-access state naming who can open, with zero fetches", async () => {
     activeContext.mockReturnValue(ctx("store_manager"));
 
@@ -512,22 +510,9 @@ describe("D10 visibility gate — Direct route access (/audit & /stock-discrepan
     const auditHeading = screen.getByRole("heading", { level: 1 }).textContent;
     const auditBody = screen.getByText(/owner or an organization administrator/i).textContent;
     expect(listAuditEvents).not.toHaveBeenCalled();
-
-    cleanup();
-    wrap(<StockDiscrepancyStores />, ["/stock-discrepancies"]);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(auditHeading);
-    expect(screen.getByText(/owner or an organization administrator/i).textContent).toBe(auditBody);
-    expect(listErpnextNegativeOnHandStores).not.toHaveBeenCalled();
-
-    cleanup();
-    wrap(
-      <Routes>
-        <Route path="/stock-discrepancies/:storeId" element={<StockDiscrepancyStore />} />
-      </Routes>,
-      [`/stock-discrepancies/${STORE_ID}`],
-    );
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(auditHeading);
-    expect(listErpnextNegativeOnHand).not.toHaveBeenCalled();
+    expect(auditHeading).toBeTruthy();
+    expect(auditBody).toBeTruthy();
+    // RT-1750: the stock discrepancy screens are VNext Stock › Differences now (vnext tests).
   });
 });
 

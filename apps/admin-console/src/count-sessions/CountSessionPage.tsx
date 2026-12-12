@@ -155,10 +155,7 @@ function SessionPage({ target }: Readonly<{ target: Target }>): React.JSX.Elemen
     );
   return (
     <div className="surface inventory--v4 counts pl-scope pl-ops">
-      <BackLink
-        to={`/inventory/stores/${target.storeId}/counts`}
-        label={t("counts.session.back")}
-      />
+      <BackLink to={`/next/stock/counts/${target.storeId}`} label={t("counts.session.back")} />
       <ScopeMismatchBanner storeId={target.storeId} />
       {body}
     </div>

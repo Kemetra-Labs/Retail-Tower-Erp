@@ -133,7 +133,7 @@ describe("quantity labels (RT-436)", () => {
     const erp = await screen.findByTestId("on-hand-erp-book");
     expect(erp.textContent).not.toMatch(/\d/);
     const link = erp.querySelector("a");
-    expect(link?.getAttribute("href")).toBe(`/stock-discrepancies/${STORE}`);
+    expect(link?.getAttribute("href")).toBe(`/next/stock/diff/${STORE}`);
   });
 });
 

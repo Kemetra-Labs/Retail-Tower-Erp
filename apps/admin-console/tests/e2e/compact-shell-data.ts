@@ -17,7 +17,7 @@ export const SHIFT = "0190f000-0000-7000-8000-0000000000c1";
 const LINE = "0190f000-0000-7000-8000-0000000005e1";
 const USER = "0190f000-0000-7000-8000-0000000000e1";
 
-export const user = {
+const user = {
   id: "u1",
   email: "mohamed.abdelrahman@northstar-retail.eg",
   display_name: LONG_NAME,

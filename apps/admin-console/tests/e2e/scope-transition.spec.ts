@@ -106,7 +106,7 @@ test("navigating away from a dirty form asks first", async ({ page, t }) => {
 
 test("a deep link to another store's view asks instead of switching", async ({ page, t }) => {
   activeStore = { id: "s1", name: "Cairo Festival City" };
-  await page.goto("/stock-discrepancies/s2");
+  await page.goto("/inventory/stores/s2");
   const notice = page.getByRole("region", { name: t("shell.mismatch.label") });
   await expect(notice).toContainText(t("shell.mismatch.message", { store: "Cairo Festival City" }));
   expect(storeSwitches).toEqual([]);

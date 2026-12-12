@@ -45,7 +45,6 @@
     "platform": ["shell"],
     "product-reconciliation": ["auth", "erp-status", "shell"],
     "purchasing": ["auth", "catalog", "payers", "shell"],
-    "redistribution": ["auth", "inventory", "shell"],
     "reports": ["erp-status", "sale-sync", "sales-core", "shift-closes", "stock-core"],
     "sale-quarantine": ["devices", "sale-sync", "sales", "sales-core", "shell", "shift-closes"],
     "sale-sync": ["auth", "sales", "sales-core", "shell", "stores"],
@@ -61,7 +60,6 @@
       "vat-setting"
     ],
     "shift-closes": ["people", "shell", "stores"],
-    "stock-discrepancies": ["shell", "stock-core"],
     "store-deletion": ["devices", "stores"],
     "stores": ["cash-policy", "force-actions", "shell", "store-deletion"],
     "tenants": [

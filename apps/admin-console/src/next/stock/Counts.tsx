@@ -228,12 +228,10 @@ export function Counts({
   if (wait) return wait;
   if (state.status !== "ready") return <></>;
   const storeName = (id: string) => stores.rows.find((s) => s.id === id)?.name ?? shortRef(id);
-  // The activation switch lives on a store's counts page: the active store's, else the first listed.
-  const setupStore = activeStoreId ?? stores.rows[0]?.id ?? null;
+  // RT-1750: the activation switch lives in Organization › Features (the classic counts page that
+  // held it is retired).
   const setupTo =
-    audience === "full" && setupStore && allowed.has("/inventory")
-      ? `/inventory/stores/${setupStore}/counts#counts-activation`
-      : null;
+    audience === "full" && allowed.has("/settings") ? "/next/org/features#d-org-f-counts" : null;
   return (
     <>
       <Card
