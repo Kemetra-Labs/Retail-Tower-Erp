@@ -132,6 +132,10 @@ export interface SalesCopy {
   safetyBody: string;
   categoryOnly: string;
   sendAgain: string;
+  /** RT-1808: a deterministic rejection: what to fix before sending again. */
+  fixFirst: Record<"mapping" | "account" | "data" | "period", string>;
+  fixMappingLink: string;
+  sendAgainAfterFix: string;
   confirmTitle: string;
   confirmBody: string;
   confirmYes: string;
@@ -221,7 +225,7 @@ const ar: SalesCopy = {
   loadingMore: "جارٍ التحميل…",
   endOfList: "نهاية القائمة",
   insight: (n) => `فشل ترحيل ${n} من الإيصالات المعروضة إلى الحسابات.`,
-  openQueue: "افتح قائمة الترحيل",
+  openQueue: "اعرض المتعثرة فقط",
   voidedTag: "ملغى",
   returnNone: "بلا مرتجع",
   returnPartial: "مرتجع جزئي",
@@ -272,6 +276,17 @@ const ar: SalesCopy = {
   safetyBody: "الإيصال محفوظ ولم يُفقد. الأمر متعلق بالحسابات فقط.",
   categoryOnly: "يستطيع المالك أو مدير المؤسسة إصلاح الترحيل.",
   sendAgain: "أرسل إلى ERPNext مرة أخرى",
+  fixFirst: {
+    mapping:
+      "لن ينجح الإرسال مرة أخرى قبل إصلاح السبب: ربط المتجر أو الصنف بـ ERPNext ناقص. أكمل الربط أولًا.",
+    account:
+      "لن ينجح الإرسال مرة أخرى قبل إصلاح السبب: حساب يحتاجه القيد غير موجود أو غير مفعّل في دليل حسابات الشركة في ERPNext. يضيفه المحاسب هناك أولًا.",
+    data: "لن ينجح الإرسال مرة أخرى قبل إصلاح السبب: رفض ERPNext بيانات البيع. صحّح في ERPNext ما يذكره رد ERPNext أدناه أولًا.",
+    period:
+      "لن ينجح الإرسال مرة أخرى قبل إصلاح السبب: الفترة المحاسبية مغلقة في ERPNext. يفتحها المحاسب هناك أولًا.",
+  },
+  fixMappingLink: "افتح الروابط",
+  sendAgainAfterFix: "بعد إصلاح السبب: أرسل مرة أخرى",
   confirmTitle: "إرسال هذا الإيصال مرة أخرى؟",
   confirmBody: "سيحاول النظام ترحيله إلى الحسابات من جديد. لن يتكرر القيد إن كان قد رُحِّل.",
   confirmYes: "أرسل",
@@ -363,7 +378,7 @@ const en: SalesCopy = {
   loadingMore: "Loading…",
   endOfList: "End of the list",
   insight: (n) => `${n} of the receipts shown did not post to the books.`,
-  openQueue: "Open the posting queue",
+  openQueue: "Show failed only",
   voidedTag: "Voided",
   returnNone: "No return",
   returnPartial: "Part returned",
@@ -415,6 +430,17 @@ const en: SalesCopy = {
   safetyBody: "The receipt is saved and nothing is lost. Only the books are affected.",
   categoryOnly: "The owner or a tenant admin can fix the posting.",
   sendAgain: "Send to ERPNext again",
+  fixFirst: {
+    mapping:
+      "Sending again will not work until the cause is fixed: a store or item link to ERPNext is missing. Complete the link first.",
+    account:
+      "Sending again will not work until the cause is fixed: an account the entry needs is missing or disabled in the company's chart of accounts in ERPNext. Your accountant adds it there first.",
+    data: "Sending again will not work until the cause is fixed: ERPNext refused the sale's data. Correct in ERPNext what ERPNext said below first.",
+    period:
+      "Sending again will not work until the cause is fixed: the accounting period is closed in ERPNext. Your accountant reopens it there first.",
+  },
+  fixMappingLink: "Open Links",
+  sendAgainAfterFix: "After fixing the cause: send again",
   confirmTitle: "Send this receipt again?",
   confirmBody:
     "The system will try to post it to the books again. It will not be posted twice if it already went through.",

@@ -163,7 +163,8 @@ const ar: BooksCopy = {
   summaryTitle: "ملخص المزامنة",
   summaryNote: "لكل مجال حالته وعدده. لا توجد حالة مجمّعة «كل شيء سليم».",
   backlogTitle: "رفضها ERPNext",
-  backlogNote: "ترحيلات رفضها ERPNext نهائيًا. لا يحمل هذا السجل سبب الرفض ولا إجراء له هنا.",
+  backlogNote:
+    "كل ترحيل مفتوح رفضه ERPNext نهائيًا، من أي تاريخ (عدد «اليوم» يغطي آخر 30 يومًا فقط).",
   runsTitle: "مطابقات المخزون",
   runsNote: "تفاصيل الفروق في المخزون > الفروق.",
   openDifferences: "فتح الفروق",
@@ -273,7 +274,7 @@ const en: BooksCopy = {
   summaryNote: "Each area has its own state and count. There is no combined “all fine”.",
   backlogTitle: "Rejected by ERPNext",
   backlogNote:
-    "Postings ERPNext rejected for good. This record carries no rejection reason and no action here.",
+    "Every open posting ERPNext rejected for good, of any date (Today's count covers the last 30 days only).",
   runsTitle: "Stock reconciliation runs",
   runsNote: "The differences themselves are in Stock > Differences.",
   openDifferences: "Open differences",

@@ -185,10 +185,10 @@ const ar: TodayCopy = {
   source: {
     posting: {
       title: "مبيعات لم تُرحَّل للحسابات بعد",
-      why: "محفوظة، لكنها لم تُسجَّل في الحسابات بعد. افتح عملية لمعرفة السبب.",
+      why: "محفوظة، لكنها لم تُسجَّل في الحسابات بعد. افتح عملية لمعرفة السبب. العدد هنا لمبيعات آخر 30 يومًا؛ وتعرض الحسابات › المزامنة كل رفض مفتوح من أي تاريخ.",
       who: "المالك أو مدير المؤسسة",
-      target: "الحسابات › الترحيل",
-      screen: "الترحيل",
+      target: "الحسابات › المزامنة › رفضها ERPNext",
+      screen: "المزامنة",
     },
     quarantine: {
       title: "مبيعات تعذّر على الكاشير إرسالها",
@@ -375,10 +375,10 @@ const en: TodayCopy = {
   source: {
     posting: {
       title: "Sales not posted to the books yet",
-      why: "Saved, but not in your books yet. Open one to see why.",
+      why: "Saved, but not in your books yet. Open one to see why. This count covers sales of the last 30 days; Books › Sync lists every open rejection, of any date.",
       who: "Owner or tenant admin",
-      target: "Books › Posting",
-      screen: "Posting",
+      target: "Books › Sync › Rejected by ERPNext",
+      screen: "Sync",
     },
     quarantine: {
       title: "Sales a till could not send",

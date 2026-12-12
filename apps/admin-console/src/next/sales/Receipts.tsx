@@ -484,18 +484,21 @@ function ReceiptsBody({
 function InsightBanner({
   c,
   count,
-  allowed,
-}: Readonly<{ c: SalesCopy; count: number; allowed: ReadonlySet<string> }>) {
+  filtered,
+  set,
+}: Readonly<{ c: SalesCopy; count: number; filtered: boolean; set: SetParams }>) {
   return (
     <output className="d-linebanner d-linebanner--warn">
       <Ic name="alert" />
       <span>{c.insight(count)}</span>
       <span className="sp" />
-      {allowed.has("/sales-needing-repair") ? (
-        <Link className="d-btn d-btn--sm" to="/next/books/repair">
+      {/* RT-1808: the failed receipts are these very rows (never Repair, the capture-sync queue):
+          narrow the list to them, so each keeps its number and opens its own record panel. */}
+      {filtered ? null : (
+        <button type="button" className="d-btn d-btn--sm" onClick={() => set({ erp: "failed" })}>
           {c.openQueue}
-        </Link>
-      ) : null}
+        </button>
+      )}
     </output>
   );
 }
@@ -543,7 +546,12 @@ export function Receipts({
         set={set}
       />
       {insight && insight.kind === "failedPosting" ? (
-        <InsightBanner c={c} count={insight.count} allowed={allowed} />
+        <InsightBanner
+          c={c}
+          count={insight.count}
+          filtered={filters.erpState === "failed"}
+          set={set}
+        />
       ) : null}
       <div className={sel ? "d-sales-split" : undefined}>
         <div className="d-stack">

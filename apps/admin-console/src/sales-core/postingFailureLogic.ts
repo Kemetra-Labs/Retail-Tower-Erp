@@ -55,6 +55,28 @@ const CAUSE_KEYS: Record<string, MessageKey> = {
 
 const GENERIC_CAUSE: MessageKey = "postingRepair.cause.other";
 
+/**
+ * RT-1808 (DESIGN.md §8: never recommend a retry that cannot resolve the state): a deterministic
+ * rejection gives the same answer on every send until its cause is fixed, so its first action is
+ * the fix, not "send again". `mapping`: a store or item link (Books › Links); `account`: an account
+ * missing from the company's chart in ERPNext (the connector's check, not a Retail Tower link);
+ * `data`: the sale's data as ERPNext validates it; `period`: a closed accounting period.
+ */
+export type FixFirst = "mapping" | "account" | "data" | "period";
+
+const FIX_FIRST: Readonly<Record<string, FixFirst>> = {
+  unmapped_item: "mapping",
+  unmapped_store: "mapping",
+  unmapped_account: "account",
+  validation: "data",
+  closed_period: "period",
+};
+
+/** Where a deterministic rejection is fixed; null when sending again can help on its own. */
+export function fixFirstOf(category: string | null): FixFirst | null {
+  return category !== null && Object.hasOwn(FIX_FIRST, category) ? FIX_FIRST[category] : null;
+}
+
 interface SideBase {
   side: PostingSide;
   whatKey: MessageKey;
@@ -80,6 +102,8 @@ export type SideView =
       workItemRef: string | null;
       /** "Fix the mapping first, then send again." */
       mappingHint: boolean;
+      /** RT-1808: a deterministic cause, fixed before any send again; null when a retry can help. */
+      fixFirst: FixFirst | null;
     });
 
 function causeKey(category: string | null, document: unknown): MessageKey {
@@ -125,6 +149,7 @@ function detailView(
     reason: full ? failure.reason : null,
     workItemRef,
     mappingHint: workItemRef !== null && MAPPING_CATEGORIES.includes(category ?? ""),
+    fixFirst: fixFirstOf(category),
   };
 }
 

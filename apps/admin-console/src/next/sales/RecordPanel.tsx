@@ -1,12 +1,19 @@
 import { useT } from "@/i18n";
 import { useLocale } from "@/i18n";
-import { type PostingSide, type SideView, failureViews } from "@/sales-core/postingFailureLogic";
+import { canManageMappings } from "@/lib/erpMappingLogic";
+import {
+  type FixFirst,
+  type PostingSide,
+  type SideView,
+  failureViews,
+} from "@/sales-core/postingFailureLogic";
 import { shiftClosesHref, tenderMethodKey } from "@/sales-core/saleLogic";
 import { usePostingRepair } from "@/sales-core/usePostingRepair";
 import { type SaleScope, useSaleDetail } from "@/sales-core/useSales";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
+import { allowedLink } from "../links";
 import { fmtQty } from "../quantity";
 import { isSheet, useSheetContainment } from "../today/RecordPanel";
 import { dateTimeLabel, fmtAmount } from "../today/format";
@@ -46,16 +53,61 @@ function tenderLabel(c: SalesCopy, method: string): string {
   }
 }
 
+/** RT-1808: the cause to fix before sending again, and where it is fixed when that is here. */
+function FixFirstNote({
+  c,
+  fix,
+  linksHref,
+}: Readonly<{ c: SalesCopy; fix: FixFirst; linksHref: string | null }>): React.JSX.Element {
+  const links = fix === "mapping" ? linksHref : null;
+  return (
+    <div className="d-stack">
+      <p>{c.fixFirst[fix]}</p>
+      {links ? (
+        <Link className="d-btn d-btn--primary" to={links}>
+          {c.fixMappingLink}
+          <Ic name="arrow" size="sm" flip />
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+/** RT-1808: after a deterministic cause, sending again is a secondary step, never the first. */
+function SendAgain({
+  c,
+  fix,
+  busy,
+  onSend,
+}: Readonly<{ c: SalesCopy; fix: FixFirst | null; busy: boolean; onSend: () => void }>) {
+  const label = fix ? c.sendAgainAfterFix : c.sendAgain;
+  return (
+    <button
+      type="button"
+      className={fix ? "d-btn" : "d-btn d-btn--primary"}
+      aria-busy={busy || undefined}
+      aria-disabled={busy}
+      onClick={() => !busy && onSend()}
+    >
+      <Ic name="retry" size="sm" />
+      {busy ? c.sending : label}
+    </button>
+  );
+}
+
 function SideBlock({
   c,
   view,
   repair,
   timeZone,
+  linksHref,
 }: Readonly<{
   c: SalesCopy;
   view: SideView;
   repair: ReturnType<typeof usePostingRepair>;
   timeZone: string;
+  /** Books › Links, when this person may open it; null hides the link (RT-1808). */
+  linksHref: string | null;
 }>): React.JSX.Element {
   const t = useT();
   const locale = useLocale();
@@ -82,22 +134,9 @@ function SideBlock({
       </Note>
       <div>
         <h3 className="d-h3">{c.action}</h3>
+        {view.fixFirst ? <FixFirstNote c={c} fix={view.fixFirst} linksHref={linksHref} /> : null}
         {view.workItemRef ? (
-          <>
-            {view.mappingHint ? (
-              <p className="d-muted">{t("postingRepair.action.mappingHint")}</p>
-            ) : null}
-            <button
-              type="button"
-              className="d-btn d-btn--primary"
-              aria-busy={busy || undefined}
-              aria-disabled={busy}
-              onClick={() => !busy && setConfirm(true)}
-            >
-              <Ic name="retry" size="sm" />
-              {busy ? c.sending : c.sendAgain}
-            </button>
-          </>
+          <SendAgain c={c} fix={view.fixFirst} busy={busy} onSend={() => setConfirm(true)} />
         ) : (
           <p className="d-muted">{c.categoryOnly}</p>
         )}
@@ -280,18 +319,27 @@ function DetailBody({
   sys,
   repair,
   allowed,
+  linksHref,
 }: Readonly<{
   c: SalesCopy;
   detail: Detail;
   sys: boolean;
   repair: Repair;
   allowed: ReadonlySet<string>;
+  linksHref: string | null;
 }>) {
   const views = sys ? failureViews(detail) : [];
   return (
     <>
       {views.map((v) => (
-        <SideBlock key={v.side} c={c} view={v} repair={repair} timeZone={detail.storeTimezone} />
+        <SideBlock
+          key={v.side}
+          c={c}
+          view={v}
+          repair={repair}
+          timeZone={detail.storeTimezone}
+          linksHref={linksHref}
+        />
       ))}
       <Outcome c={c} repair={repair} />
       <Facts c={c} detail={detail} />
@@ -377,6 +425,10 @@ export function RecordPanel({
   const detail =
     read.detail && sameStore(read.detail.summary.storeRef, storeId) ? read.detail : undefined;
   const foreign = read.detail !== undefined && detail === undefined;
+  // Books › Links, by the nav model's entry and the Links view's own gate (booksAccess).
+  const linksHref = canManageMappings(scope.role)
+    ? allowedLink("/next/books/links", allowed)
+    : null;
   return (
     <aside
       ref={ref}
@@ -397,7 +449,14 @@ export function RecordPanel({
         ) : null}
         {foreign ? <FailurePanel c={c} failure={{ kind: "not-found" }} retry={read.retry} /> : null}
         {detail ? (
-          <DetailBody c={c} detail={detail} sys={sys} repair={repair} allowed={allowed} />
+          <DetailBody
+            c={c}
+            detail={detail}
+            sys={sys}
+            repair={repair}
+            allowed={allowed}
+            linksHref={linksHref}
+          />
         ) : null}
       </div>
     </aside>
