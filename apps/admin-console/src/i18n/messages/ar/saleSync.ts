@@ -67,7 +67,7 @@ export const saleSync = {
   "saleSync.reason.authInvalid": "رفض الربط مع نظام المحاسبة بيانات الدخول.",
   "saleSync.reason.forbidden": "رفض الربط مع نظام المحاسبة الإجراء لعدم وجود صلاحية.",
   "saleSync.reason.reconnectAuthFailure": "فشلت إعادة الاتصال بنظام المحاسبة عند تسجيل الدخول.",
-  "saleSync.reason.validation": "رفض نظام المحاسبة بيانات البيع.",
+  "saleSync.reason.validation": "لم تجتز بيانات البيع التحقق أثناء المعالجة.",
   "saleSync.reason.transient": "تعذّر الوصول إلى نظام المحاسبة مؤقتًا.",
   "saleSync.field.classification": "التصنيف",
   "saleSync.field.reason": "السبب",

@@ -56,7 +56,7 @@ export const saleSync: MessagesOf<typeof ar> = {
     "The accounting system connection refused the action for lack of permission.",
   "saleSync.reason.reconnectAuthFailure":
     "Reconnecting to the accounting system failed at sign-in.",
-  "saleSync.reason.validation": "The accounting system rejected the sale's data.",
+  "saleSync.reason.validation": "The sale's data failed validation during processing.",
   "saleSync.reason.transient": "The accounting system was temporarily unreachable.",
   "saleSync.field.classification": "Classification",
   "saleSync.field.reason": "Reason",
