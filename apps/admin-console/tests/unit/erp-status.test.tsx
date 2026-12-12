@@ -74,7 +74,7 @@ function renderPage(entry = "/erp-connection"): void {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/erp-connection" element={<ErpStatus />} />
-          <Route path="/stock-discrepancies/*" element={<LocationProbe />} />
+          <Route path="/next/stock/diff/*" element={<LocationProbe />} />
           <Route path="/signin" element={<LocationProbe />} />
         </Routes>
       </MemoryRouter>
@@ -439,9 +439,7 @@ describe("reconciliation runs", () => {
     expect(within(rows[1]).getByText("None recorded")).toBeDefined();
     expect(within(runs).getByRole("link", { name: "Stock discrepancies" })).toBeDefined();
     fireEvent.click(within(rows[0]).getByRole("link", { name: "Maadi" }));
-    expect((await screen.findByTestId("location")).textContent).toBe(
-      `/stock-discrepancies/${STORE_A}`,
-    );
+    expect((await screen.findByTestId("location")).textContent).toBe(`/next/stock/diff/${STORE_A}`);
   });
 });
 

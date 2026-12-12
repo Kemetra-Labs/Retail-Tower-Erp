@@ -213,7 +213,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     expect(within(stock).getByText(/as of/)).toBeTruthy();
     expect(
       within(stock).getByRole("link", { name: "View store discrepancies" }).getAttribute("href"),
-    ).toBe(`/stock-discrepancies/${A}`);
+    ).toBe(`/next/stock/diff/${A}`);
 
     const shift = await findRow(SHIFT);
     await within(shift).findByText("Closes: 2");
@@ -553,7 +553,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     const r = await findRow(READINESS);
     await within(r).findByText("Blockers: 2");
     expect(within(r).getByRole("link", { name: "Review blockers" }).getAttribute("href")).toBe(
-      `/inventory/stores/${A}/counts#counts-activation`,
+      "/next/org/features#d-org-f-counts",
     );
   });
 

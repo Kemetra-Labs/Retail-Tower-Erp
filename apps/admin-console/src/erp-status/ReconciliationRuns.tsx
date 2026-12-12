@@ -57,7 +57,7 @@ function RunRow({
   return (
     <tr className="data-table__row erp-row">
       <th scope="row" className="erp-row__name">
-        <Link to={`/stock-discrepancies/${run.storeId}`}>
+        <Link to={`/next/stock/diff/${run.storeId}`}>
           {nameOf(run.storeId) ?? t("erp.runs.unknownStore")}
         </Link>
       </th>
@@ -91,7 +91,7 @@ export function ReconciliationRuns({
     <Panel id="erp-runs" title={t("erp.runs.title")} index={4}>
       <p className="content__sub">
         {t.rich("erp.runs.sub", {
-          link: <Link to="/stock-discrepancies">{t("shell.nav.stockDiscrepancies")}</Link>,
+          link: <Link to="/next/stock/diff">{t("shell.nav.stockDiscrepancies")}</Link>,
         })}
       </p>
       <StaleError panel={list} />

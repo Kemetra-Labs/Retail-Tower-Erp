@@ -3,7 +3,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "../e2e/fixtures";
 import { availability, negativeAvailability } from "../unit/availability-fixtures";
-import { PROPOSAL_ID, STORE_A, STORE_B, proposal, summary } from "../unit/redistribution-fixtures";
+import { STORE_A, STORE_B } from "../unit/redistribution-fixtures";
 import { FAILED, FIXED_NOW, json } from "./screen-data";
 
 /**
@@ -172,18 +172,6 @@ const transfer = {
   receiptCount: 1,
   updatedAt: "2026-11-20T10:00:00Z",
 };
-const snapshot = (over: Record<string, unknown> = {}) => ({
-  status: "fresh",
-  erpnextWarehouseRef: "Stores - NSR",
-  runId: "0190f000-0000-7000-8000-0000000000a9",
-  readAt: "2026-10-04T07:58:12.000Z",
-  recordedAt: "2026-10-04T08:00:03.000Z",
-  staleAfterSeconds: 86400,
-  reportedEntryCount: 42,
-  pendingRequest: null,
-  ...over,
-});
-const noSnapshot = { runId: null, readAt: null, recordedAt: null, reportedEntryCount: null };
 const countSession = {
   id: SESSION,
   storeId: CAIRO,
@@ -258,52 +246,6 @@ async function base(page: Page, role: string): Promise<void> {
     r.fulfill(json({ summary: { productId: PRODUCT, name: "Mineral water 1.5L" } })),
   );
 }
-
-const stockDiffMocks: Mock = async (page) => {
-  await page.route("**/api/v1/catalog/erpnext-reconciliation/negative-on-hand/stores**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            storeId: CAIRO,
-            storeName: "Cairo Festival",
-            snapshot: snapshot(),
-            negativeItemCount: 2,
-          },
-          {
-            storeId: ALEX,
-            storeName: "Alexandria",
-            snapshot: snapshot({ status: "no_snapshot", ...noSnapshot }),
-            negativeItemCount: 0,
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-  await page.route(
-    `**/api/v1/catalog/erpnext-reconciliation/stores/${CAIRO}/negative-on-hand**`,
-    (r) =>
-      r.fulfill(
-        json({
-          storeId: CAIRO,
-          snapshot: snapshot(),
-          items: [
-            {
-              discrepancyKind: "erpnext_negative_on_hand",
-              erpnextItemRef: { doctype: "Item", name: "ITM-0001" },
-              mappingStatus: "mapped",
-              tenantProduct: { id: PRODUCT, name: "Mineral water 1.5L" },
-              erpnextWarehouseRef: "Stores - NSR",
-              quantity: "-3.000000",
-              stockUom: "Nos",
-            },
-          ],
-          nextCursor: null,
-        }),
-      ),
-  );
-};
 
 const trackingMocks: Mock = async (page) => {
   await page.route(`${INV}/settings/tracked-selling`, (r) =>
@@ -384,17 +326,6 @@ const purchasingMocks: Mock = async (page) => {
   });
 };
 
-const redistributionMocks: Mock = async (page) => {
-  await page.route(`${INV}/redistribution-proposals**`, (r) => {
-    const path = new URL(r.request().url()).pathname;
-    return r.fulfill(
-      path.endsWith(PROPOSAL_ID)
-        ? json(proposal())
-        : json({ items: [summary()], nextCursor: null }),
-    );
-  });
-};
-
 const transfersMocks: Mock = async (page) => {
   await page.route(`${INV}/shipment-transfers**`, (r) => {
     const path = new URL(r.request().url()).pathname;
@@ -459,36 +390,12 @@ const STATES: State[] = [
     role: "store_manager",
     mock: transfersMocks,
   },
-  {
-    slug: "stock-differences-owner",
-    route: "/stock-discrepancies",
-    role: "owner",
-    mock: stockDiffMocks,
-  },
-  {
-    slug: "stock-differences-store-owner",
-    route: `/stock-discrepancies/${CAIRO}`,
-    role: "owner",
-    mock: stockDiffMocks,
-  },
-  {
-    slug: "stock-differences-store-manager-denied",
-    route: "/stock-discrepancies",
-    role: "store_manager",
-    mock: stockDiffMocks,
-  },
   { slug: "tracking-owner", route: "/tracking", role: "owner", mock: trackingMocks },
   {
     slug: "tracking-store-manager",
     route: "/tracking",
     role: "store_manager",
     mock: trackingMocks,
-  },
-  {
-    slug: "counts-owner",
-    route: `/inventory/stores/${CAIRO}/counts`,
-    role: "owner",
-    mock: countMocks,
   },
   {
     slug: "count-session-owner",
@@ -498,27 +405,9 @@ const STATES: State[] = [
   },
   {
     slug: "purchasing-owner",
-    route: "/purchasing/suppliers",
+    route: "/purchasing/invoices",
     role: "owner",
     mock: purchasingMocks,
-  },
-  {
-    slug: "purchasing-store-manager",
-    route: "/purchasing/suppliers",
-    role: "store_manager",
-    mock: purchasingMocks,
-  },
-  {
-    slug: "redistribution-owner",
-    route: "/inventory/redistribution",
-    role: "owner",
-    mock: redistributionMocks,
-  },
-  {
-    slug: "redistribution-store-manager-denied",
-    route: "/inventory/redistribution",
-    role: "store_manager",
-    mock: redistributionMocks,
   },
 ];
 

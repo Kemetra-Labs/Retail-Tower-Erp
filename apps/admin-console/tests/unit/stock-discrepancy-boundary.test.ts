@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stock as arStock } from "@/i18n/messages/ar/stock";
 import { stock as enStock } from "@/i18n/messages/en/stock";
@@ -17,19 +17,18 @@ import { describe, expect, test } from "vitest";
 function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 }
-function filesUnder(dir: string, acc: string[] = []): string[] {
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) filesUnder(full, acc);
-    else if (/\.(ts|tsx)$/.test(entry)) acc.push(full);
-  }
-  return acc;
-}
 
 const wrapperSrc = stripComments(
   readFileSync(join(process.cwd(), "src/lib/stock-discrepancy-queries.ts"), "utf8"),
 );
-const moduleFiles = filesUnder(join(process.cwd(), "src/stock-discrepancies"));
+// RT-1750: the classic src/stock-discrepancies screens are retired; the VNext view and the shared
+// stock-core reads hold to the same boundary.
+const moduleFiles = [
+  "src/next/stock/Differences.tsx",
+  "src/next/stock/DifferenceStore.tsx",
+  "src/stock-core/useStockDiscrepancies.ts",
+  "src/stock-core/stockDiscrepancyLogic.ts",
+].map((f) => join(process.cwd(), f));
 const moduleSrc = moduleFiles.map((f) => stripComments(readFileSync(f, "utf8"))).join("\n");
 const allSrc = `${wrapperSrc}\n${moduleSrc}`;
 

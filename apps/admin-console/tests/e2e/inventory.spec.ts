@@ -238,7 +238,7 @@ test("S3: owner records a Sellable → Damaged move; the on-hand is re-read", as
   await expect(p.getByTestId("on-hand-sellable")).toHaveText("12.0000 kg");
   const erp = p.getByTestId("on-hand-erp-book");
   await expect(erp).toContainText(t("inventory.onHand.erpBookLink"));
-  await expect(erp.getByRole("link")).toHaveAttribute("href", `/stock-discrepancies/${CAIRO}`);
+  await expect(erp.getByRole("link")).toHaveAttribute("href", `/next/stock/diff/${CAIRO}`);
   // A single-location store: no location field (simple-retailer UX).
   await expect(p.getByLabel(t("inventory.move.location"))).toHaveCount(0);
   await expectNoAxeViolations(p, "inventory status move form");

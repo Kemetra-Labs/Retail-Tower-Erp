@@ -105,7 +105,7 @@ function ErpBookEntry({
       <dt>{t("inventory.onHand.erpBook")}</dt>
       <dd data-testid="on-hand-erp-book" className="inventory__erp-book">
         {canReadStockDiscrepancies(role) ? (
-          <Link to={`/stock-discrepancies/${storeId}`}>{t("inventory.onHand.erpBookLink")}</Link>
+          <Link to={`/next/stock/diff/${storeId}`}>{t("inventory.onHand.erpBookLink")}</Link>
         ) : (
           t("inventory.onHand.erpBookNone")
         )}

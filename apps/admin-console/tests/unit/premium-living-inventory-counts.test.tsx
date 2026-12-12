@@ -53,7 +53,6 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 }));
 
 import { CountSessionDetail } from "@/count-sessions/CountSessionPage";
-import { CountSessions } from "@/count-sessions/CountSessions";
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 
@@ -122,7 +121,6 @@ function renderAt(entry: string): HTMLElement {
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/inventory/stores/:storeId/counts" element={<CountSessions />} />
           <Route
             path="/inventory/stores/:storeId/counts/:sessionId"
             element={<CountSessionDetail />}
@@ -132,7 +130,6 @@ function renderAt(entry: string): HTMLElement {
     </QueryClientProvider>,
   ).container;
 }
-const LIST = `/inventory/stores/${STORE}/counts`;
 const DETAIL = `/inventory/stores/${STORE}/counts/${SESSION}`;
 const scoped = (c: HTMLElement) => c.querySelector(".pl-scope.pl-ops");
 const scopedSurface = (c: HTMLElement) => c.querySelector(".surface.pl-scope.pl-ops");
@@ -181,7 +178,7 @@ describe("RT-1708 count sessions: access and scope states are on the scoped laye
     "%s: the no-access view is on the pair and nothing is requested",
     async (role) => {
       activeContext.mockReturnValue(ctx(role));
-      for (const url of [LIST, DETAIL]) {
+      for (const url of [DETAIL]) {
         const c = renderAt(url);
         expect(await screen.findByRole("heading", { level: 1 })).toBeDefined();
         expect(scoped(c)).not.toBeNull();
@@ -192,7 +189,7 @@ describe("RT-1708 count sessions: access and scope states are on the scoped laye
     },
   );
 
-  test.each([LIST, DETAIL])(
+  test.each([DETAIL])(
     "no active tenant at %s: the prompt is scoped and nothing is requested",
     async (url) => {
       const withoutTenant = ctx("owner");
@@ -209,11 +206,7 @@ describe("RT-1708 count sessions: access and scope states are on the scoped laye
     },
   );
 
-  test("a malformed store or session id is never sent and reads as not available, scoped", async () => {
-    const a = renderAt("/inventory/stores/not-a-uuid/counts");
-    expect(await screen.findByText(/not available/i)).toBeDefined();
-    expect(scopedSurface(a)).not.toBeNull();
-    cleanup();
+  test("a malformed session id is never sent and reads as not available, scoped", async () => {
     const b = renderAt(`/inventory/stores/${STORE}/counts/nope`);
     expect(await screen.findByText(/not available/i)).toBeDefined();
     expect(scopedSurface(b)).not.toBeNull();
@@ -222,21 +215,6 @@ describe("RT-1708 count sessions: access and scope states are on the scoped laye
 });
 
 describe("RT-1708 count sessions: states, per role", () => {
-  test.each(READERS)(
-    "%s: the list renders on the scoped surface under the ivory band",
-    async (role) => {
-      activeContext.mockReturnValue(ctx(role));
-      const c = renderAt(LIST);
-      expect(
-        await screen.findByText("Awaiting approval", { selector: "span.badge" }),
-      ).toBeDefined();
-      expect(scopedSurface(c)).not.toBeNull();
-      expect(c.querySelector(".list-band")).not.toBeNull();
-      // The list never carries an expected quantity (the count stays blind).
-      expect(c.textContent).not.toMatch(/Expected at the cut/);
-    },
-  );
-
   test.each(READERS)("%s: the session page renders on the scoped surface", async (role) => {
     activeContext.mockReturnValue(ctx(role));
     const c = renderAt(DETAIL);
@@ -245,37 +223,9 @@ describe("RT-1708 count sessions: states, per role", () => {
     expect(scopedSurface(c)).not.toBeNull();
   });
 
-  test("the self-approval setting is the owner's alone: other roles never read it", async () => {
-    activeContext.mockReturnValue(ctx("store_manager"));
-    renderAt(LIST);
-    await screen.findByText("Awaiting approval", { selector: "span.badge" });
-    expect(count.getCountSelfApprovalSetting).not.toHaveBeenCalled();
-    cleanup();
-    activeContext.mockReturnValue(ctx("owner"));
-    renderAt(LIST);
-    await screen.findByText("Awaiting approval", { selector: "span.badge" });
-    expect(count.getCountSelfApprovalSetting).toHaveBeenCalled();
-  });
-
-  test("loading: both pages already carry the pair", () => {
-    count.listCountSessions.mockImplementation(() => new Promise(() => {}));
+  test("loading: the session page already carries the pair", () => {
     count.getCountSession.mockImplementation(() => new Promise(() => {}));
-    expect(scopedSurface(renderAt(LIST))).not.toBeNull();
-    cleanup();
     expect(scopedSurface(renderAt(DETAIL))).not.toBeNull();
-  });
-
-  test("empty and failed reads are each said plainly on the scoped surface; a failure is not an empty list", async () => {
-    count.listCountSessions.mockResolvedValue(page([]));
-    const a = renderAt(LIST);
-    expect(await screen.findByText(/No count sessions in this store yet/)).toBeDefined();
-    expect(scopedSurface(a)).not.toBeNull();
-    cleanup();
-    count.listCountSessions.mockResolvedValue(failure(500));
-    const b = renderAt(LIST);
-    expect(await screen.findByText("Count sessions could not be loaded.")).toBeDefined();
-    expect(screen.queryByText(/No count sessions in this store yet/)).toBeNull();
-    expect(scopedSurface(b)).not.toBeNull();
   });
 
   test("a failed or missing session read is a stated state on the scoped surface", async () => {

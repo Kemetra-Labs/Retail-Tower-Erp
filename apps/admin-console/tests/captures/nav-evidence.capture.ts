@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { STORE, context, mockRealisticApi } from "../e2e/compact-shell-data";
+import { context, mockRealisticApi } from "../e2e/compact-shell-data";
 import { type Page, expect, test } from "../e2e/fixtures";
 import { FIXED_NOW, MEMBERS, json, member, rows } from "./screen-data";
 
@@ -117,7 +117,6 @@ const BAND_PAGES = [
   { slug: "band-devices", route: "/devices" },
   { slug: "band-shift-closes", route: "/shift-closes" },
   { slug: "band-inventory", route: "/inventory" },
-  { slug: "band-stock-discrepancies", route: "/stock-discrepancies" },
   { slug: "band-tracking", route: "/tracking" },
 ] as const;
 
@@ -129,32 +128,6 @@ test.describe(`${TICKET} header bands`, () => {
       await mockRealisticApi(page);
       await page.route("**/api/v1/catalog/tracking-summary", (r) =>
         r.fulfill(json({ hasTrackedProducts: true })),
-      );
-      // The Stock discrepancies page needs its own read, as tests/e2e/stock-discrepancies*.spec.ts
-      // provide; the generic mock's shape made it show the route-error screen (RT-1293 run 42526959154).
-      await page.route("**/api/v1/catalog/erpnext-reconciliation/negative-on-hand/stores**", (r) =>
-        r.fulfill(
-          json({
-            items: [
-              {
-                storeId: STORE,
-                storeName: "فرع كايرو فستيفال سيتي",
-                snapshot: {
-                  status: "fresh",
-                  erpnextWarehouseRef: "Stores - NSR",
-                  runId: "0190f000-0000-7000-8000-0000000000b1",
-                  readAt: "2026-10-04T07:58:12.000Z",
-                  recordedAt: "2026-10-04T08:00:03.000Z",
-                  staleAfterSeconds: 86400,
-                  reportedEntryCount: 312,
-                  pendingRequest: null,
-                },
-                negativeItemCount: 2,
-              },
-            ],
-            nextCursor: null,
-          }),
-        ),
       );
       const found: Record<number, Awaited<ReturnType<typeof snapshot>>> = {};
       for (const width of [1280, 390]) {

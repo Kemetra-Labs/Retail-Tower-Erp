@@ -4,21 +4,18 @@
  * context gate. Pure additive registration. The API is the authority on who
  * may read (non-disclosing 404 otherwise); the sidebar entry mirrors its roles.
  */
-import { lazyPage } from "@/shell/lazyPage";
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { Route } from "react-router";
 
-const StockDiscrepancyStore = lazyPage(
-  () => import("@/stock-discrepancies/StockDiscrepancyStore"),
-  "StockDiscrepancyStore",
-);
-const StockDiscrepancyStores = lazyPage(
-  () => import("@/stock-discrepancies/StockDiscrepancyStores"),
-  "StockDiscrepancyStores",
-);
-
+/** RT-1750: the classic stock discrepancy screens are retired for VNext Stock › Differences. */
 export const stockDiscrepancyRoutes = (
   <>
-    <Route path="stock-discrepancies" element={<StockDiscrepancyStores />} />
-    <Route path="stock-discrepancies/:storeId" element={<StockDiscrepancyStore />} />
+    <Route path="stock-discrepancies" element={<ClassicMoved to="/next/stock/diff" />} />
+    <Route
+      path="stock-discrepancies/:storeId"
+      element={
+        <ClassicMoved to={(p) => `/next/stock/diff/${encodeURIComponent(p.storeId ?? "")}`} />
+      }
+    />
   </>
 );

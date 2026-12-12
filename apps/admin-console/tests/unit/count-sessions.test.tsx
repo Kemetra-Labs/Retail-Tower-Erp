@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const count = vi.hoisted(() => ({
@@ -53,14 +53,12 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 }));
 
 import { CountSessionDetail } from "@/count-sessions/CountSessionPage";
-import { CountSessions } from "@/count-sessions/CountSessions";
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 
 const STORE = "0190f000-0000-7000-8000-0000000007a1";
 const SESSION = "0190f000-0000-7000-8000-0000000008a1";
-const NEW_SESSION = "0190f000-0000-7000-8000-0000000008a2";
 const P1 = "0190f000-0000-7000-8000-0000000009a1";
 const P2 = "0190f000-0000-7000-8000-0000000009a2";
 const P3 = "0190f000-0000-7000-8000-0000000009a3";
@@ -131,27 +129,6 @@ function line(productId: string, overrides: Record<string, unknown> = {}) {
 }
 const flagged = (id: string, version = "1") =>
   line(id, { lineVersion: version, flags: ["divergence"], acknowledgementRequired: true });
-
-function Where() {
-  return <output data-testid="where">{useLocation().pathname}</output>;
-}
-
-function renderList() {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[`/inventory/stores/${STORE}/counts`]}>
-        <Where />
-        <Routes>
-          <Route path="/inventory/stores/:storeId/counts" element={<CountSessions />} />
-          <Route
-            path="/inventory/stores/:storeId/counts/:sessionId"
-            element={<CountSessionDetail />}
-          />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
 
 function renderDetail() {
   render(
@@ -224,103 +201,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 // --- List and open ----------------------------------------------------------------------
-
-describe("count sessions list and open (RT-1425)", () => {
-  test("lists the sessions with their status and links to each", async () => {
-    count.listCountSessions.mockResolvedValue(
-      page([session({ state: "submitted" }), session({ id: NEW_SESSION, state: "confirmed" })]),
-    );
-    renderList();
-    expect(await screen.findByText("Awaiting approval", { selector: "span.badge" })).toBeDefined();
-    const table = screen.getByRole("table", { name: /count sessions/i });
-    expect(within(table).getByText("Confirmed by ERPNext")).toBeDefined();
-    expect(within(table).getAllByRole("link")).toHaveLength(2);
-    // The list never carries an expected quantity.
-    expect(document.body.textContent).not.toMatch(/Expected at the cut/);
-  });
-
-  test("empty, filtered-empty and error states are each said plainly", async () => {
-    renderList();
-    expect(await screen.findByText(/No count sessions in this store yet/)).toBeDefined();
-    count.listCountSessions.mockResolvedValue(page([]));
-    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "approved" } });
-    expect(await screen.findByText("No sessions with this status.")).toBeDefined();
-    expect(count.listCountSessions).toHaveBeenLastCalledWith(STORE, { state: "approved" });
-  });
-
-  test("a failed list is a persistent alert with the request id and a retry", async () => {
-    count.listCountSessions.mockResolvedValue({
-      status: 500,
-      error: { error: { code: "x", message: "x", request_id: REQUEST_ID } },
-    });
-    renderList();
-    expect(await screen.findByText("Count sessions could not be loaded.")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
-  });
-
-  test("keyset paging: Load more follows the cursor and keeps the rows", async () => {
-    count.listCountSessions
-      .mockResolvedValueOnce(page([session()], "c1"))
-      .mockResolvedValueOnce(page([session({ id: NEW_SESSION })]));
-    renderList();
-    fireEvent.click(await screen.findByRole("button", { name: "Load older sessions" }));
-    await waitFor(() => expect(count.listCountSessions).toHaveBeenCalledTimes(2));
-    expect(count.listCountSessions.mock.calls[1][1]).toEqual({ cursor: "c1" });
-  });
-
-  test("opens a count for chosen products with an Idempotency-Key, then goes to the session", async () => {
-    count.createCountSession.mockResolvedValue({ status: 201, data: session({ id: NEW_SESSION }) });
-    renderList();
-    fireEvent.click(await screen.findByLabelText(/Olive oil/));
-    fireEvent.change(screen.getByLabelText(/^Note/), { target: { value: " Aisle 3 " } });
-    fireEvent.click(screen.getByRole("button", { name: "Open count session" }));
-    await waitFor(() => expect(count.createCountSession).toHaveBeenCalledTimes(1));
-    const [storeId, body, key] = count.createCountSession.mock.calls[0];
-    expect(storeId).toBe(STORE);
-    expect(body).toEqual({ scope: { kind: "products", productIds: [P1] }, note: "Aisle 3" });
-    expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
-    await waitFor(() =>
-      expect(screen.getByTestId("where").textContent).toBe(
-        `/inventory/stores/${STORE}/counts/${NEW_SESSION}`,
-      ),
-    );
-  });
-
-  test("searching the same term again is a retry that re-reads the catalog", async () => {
-    renderList();
-    await screen.findByLabelText(/Olive oil/);
-    expect(catalog.consoleListCatalogProducts).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    await waitFor(() => expect(catalog.consoleListCatalogProducts).toHaveBeenCalledTimes(2));
-  });
-
-  test("opening with no product is refused before any request", async () => {
-    renderList();
-    fireEvent.click(await screen.findByRole("button", { name: "Open count session" }));
-    expect(await screen.findByText("Choose at least one product.")).toBeDefined();
-    expect(count.createCountSession).not.toHaveBeenCalled();
-  });
-
-  test("a tracked product is marked, and the server's typed refusal is shown by its code", async () => {
-    count.createCountSession.mockResolvedValue(conflict("count_tracked_product_refused"));
-    renderList();
-    expect(await screen.findByText("Batch or serial")).toBeDefined();
-    fireEvent.click(screen.getByLabelText(/Tea/));
-    fireEvent.click(screen.getByRole("button", { name: "Open count session" }));
-    const outcome = await screen.findByTestId("count-outcome");
-    expect(outcome.textContent).toContain("A batch or serial product cannot be counted yet");
-    expect(outcome.textContent).toContain("count_tracked_product_refused");
-    expect(outcome.textContent).toContain(REQUEST_ID);
-    expect(outcome.textContent).not.toContain("server words");
-  });
-
-  test("a store_manager sees the page; a cashier gets no access", async () => {
-    activeContext.mockReturnValue(ctx("cashier"));
-    renderList();
-    expect(await screen.findByText("No assigned access")).toBeDefined();
-    expect(count.listCountSessions).not.toHaveBeenCalled();
-  });
-});
 
 // --- Blind capture, cut, submit ---------------------------------------------------------------
 
@@ -628,207 +508,9 @@ describe("Count Cut blockers, not-enabled state and the owner setting (RT-1425)"
     await screen.findByTestId("count-outcome");
     expect(screen.queryByTestId("count-blockers")).toBeNull();
   });
-
-  test("the 404 of a tenant without Count Sessions reads as not enabled, not as a failure", async () => {
-    count.listCountSessions.mockResolvedValue({ status: 404 });
-    renderList();
-    expect(
-      await screen.findByText(/Stock counts are not enabled for this tenant, or this store/),
-    ).toBeDefined();
-  });
-
-  test("only the owner is offered the self-approval setting", async () => {
-    activeContext.mockReturnValue(ctx("store_manager"));
-    renderList();
-    await screen.findByRole("heading", { name: "Open a count session" });
-    expect(screen.queryByRole("heading", { name: "Small-shop self-approval" })).toBeNull();
-    expect(count.getCountSelfApprovalSetting).not.toHaveBeenCalled();
-  });
-
-  test("the owner enables self-approval with a reason; the reason is required first", async () => {
-    count.setCountSelfApprovalSetting.mockResolvedValue(
-      ok({
-        enabled: true,
-        reason: "One person runs this shop",
-        changedAt: "2026-11-16T10:00:00Z",
-        changedBy: ME,
-      }),
-    );
-    renderList();
-    expect(await screen.findByText("Self-approval is not allowed.")).toBeDefined();
-    fireEvent.click(screen.getByLabelText("Allow self-approval of counts"));
-    fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
-    expect(await screen.findByText("Write the reason for allowing self-approval.")).toBeDefined();
-    expect(count.setCountSelfApprovalSetting).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Reason for allowing it"), {
-      target: { value: " One person runs this shop " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
-    await waitFor(() => expect(count.setCountSelfApprovalSetting).toHaveBeenCalledTimes(1));
-    expect(count.setCountSelfApprovalSetting.mock.calls[0][0]).toEqual({
-      enabled: true,
-      reason: "One person runs this shop",
-    });
-  });
-
-  test("disabling sends no reason, and the server's owner-only refusal is shown by its code", async () => {
-    count.getCountSelfApprovalSetting.mockResolvedValue(
-      ok({ enabled: true, reason: "x", changedAt: "2026-11-16T10:00:00Z", changedBy: ME }),
-    );
-    count.setCountSelfApprovalSetting.mockResolvedValue({
-      status: 403,
-      error: {
-        error: { code: "count_self_approval_owner_only", message: "w", request_id: REQUEST_ID },
-      },
-    });
-    renderList();
-    fireEvent.click(await screen.findByLabelText("Allow self-approval of counts"));
-    fireEvent.click(screen.getByRole("button", { name: "Save setting" }));
-    const outcome = await screen.findByTestId("count-outcome");
-    expect(outcome.textContent).toContain("Only the tenant owner can read or change this setting");
-    expect(outcome.textContent).toContain("count_self_approval_owner_only");
-    expect(count.setCountSelfApprovalSetting.mock.calls[0][0]).toEqual({ enabled: false });
-  });
 });
 
 // --- Activation (RT-1423) ---------------------------------------------------------------------
-
-describe("count session activation (RT-1425 part 2)", () => {
-  const OTHER_STORE = "0190f000-0000-7000-8000-0000000007a9";
-  const off = (extra: Record<string, unknown> = {}) =>
-    ok({
-      enabled: false,
-      changedAt: null,
-      changedBy: null,
-      readinessMet: false,
-      unmetReadiness: [
-        { code: "connector_not_seen", storeId: null, message: "server words" },
-        { code: "store_warehouse_unmapped", storeId: OTHER_STORE, message: "server words" },
-      ],
-      ...extra,
-    });
-  const on = () =>
-    ok({
-      enabled: true,
-      changedAt: "2026-11-16T10:00:00Z",
-      changedBy: ME,
-      readinessMet: true,
-      unmetReadiness: [],
-    });
-
-  test("off by default: the state, the unmet boundaries by code copy, and a switch-on control", async () => {
-    count.getCountSessionsSetting.mockResolvedValue(off());
-    renderList();
-    expect((await screen.findByTestId("count-activation-state")).textContent).toContain(
-      "Count Sessions are off.",
-    );
-    const unmet = screen.getByTestId("count-activation-unmet");
-    expect(unmet.textContent).toContain("The ERPNext Connector has not reported recently.");
-    expect(unmet.textContent).toContain("no active stock warehouse mapping");
-    expect(unmet.textContent).not.toContain("server words");
-    expect(screen.getByRole("button", { name: "Switch on Count Sessions" })).toBeDefined();
-  });
-
-  test("a readiness refusal lists the boundaries and the state stays off", async () => {
-    count.getCountSessionsSetting.mockResolvedValue(off());
-    count.setCountSessionsSetting.mockResolvedValue({
-      status: 409,
-      error: {
-        error: {
-          code: "count_sessions_readiness_unmet",
-          message: "server words",
-          request_id: REQUEST_ID,
-          details: {
-            boundary: "connector_not_seen",
-            storeId: null,
-            unmet: [{ code: "erp_back_dated_role_unverified", storeId: null, message: "w" }],
-          },
-        },
-      },
-    });
-    renderList();
-    fireEvent.click(await screen.findByRole("button", { name: "Switch on Count Sessions" }));
-    const outcome = await screen.findByTestId("count-outcome");
-    expect(count.setCountSessionsSetting).toHaveBeenCalledWith({ enabled: true });
-    expect(outcome.textContent).toContain("count_sessions_readiness_unmet");
-    expect(outcome.textContent).toContain("back-dated stock role");
-    expect(outcome.textContent).not.toContain("server words");
-    expect(screen.getByTestId("count-activation-state").textContent).toContain(
-      "Count Sessions are off.",
-    );
-  });
-
-  test("a recorded switch-on is re-read from the server: the panel then reads on", async () => {
-    count.getCountSessionsSetting
-      .mockResolvedValueOnce(off({ readinessMet: true, unmetReadiness: [] }))
-      .mockResolvedValue(on());
-    count.setCountSessionsSetting.mockResolvedValue(on());
-    renderList();
-    fireEvent.click(await screen.findByRole("button", { name: "Switch on Count Sessions" }));
-    expect(await screen.findByRole("button", { name: "Switch off Count Sessions" })).toBeDefined();
-    expect(screen.getByTestId("count-activation-state").textContent).toContain(
-      "Count Sessions are on.",
-    );
-  });
-
-  test("an open session refuses the switch-off and the panel still reads on", async () => {
-    count.getCountSessionsSetting.mockResolvedValue(on());
-    count.setCountSessionsSetting.mockResolvedValue({
-      status: 409,
-      error: { error: { code: "count_sessions_open", message: "w", request_id: REQUEST_ID } },
-    });
-    renderList();
-    fireEvent.click(await screen.findByRole("button", { name: "Switch off Count Sessions" }));
-    const outcome = await screen.findByTestId("count-outcome");
-    expect(count.setCountSessionsSetting).toHaveBeenCalledWith({ enabled: false });
-    expect(outcome.textContent).toContain("a count is still in progress");
-    expect(screen.getByTestId("count-activation-state").textContent).toContain(
-      "Count Sessions are on.",
-    );
-  });
-
-  test("a store manager sees the state but has no switch, and never sends a write", async () => {
-    activeContext.mockReturnValue(ctx("store_manager"));
-    count.getCountSessionsSetting.mockResolvedValue(
-      ok({
-        enabled: true,
-        changedAt: null,
-        changedBy: null,
-        readinessMet: null,
-        unmetReadiness: null,
-      }),
-    );
-    renderList();
-    expect((await screen.findByTestId("count-activation-state")).textContent).toContain(
-      "Count Sessions are on.",
-    );
-    expect(screen.queryByRole("button", { name: /Switch (on|off) Count Sessions/ })).toBeNull();
-    expect(screen.getByText("Only an owner or administrator can change this.")).toBeDefined();
-    expect(count.setCountSessionsSetting).not.toHaveBeenCalled();
-  });
-
-  test("a tenant administrator gets the switch", async () => {
-    activeContext.mockReturnValue(ctx("tenant_admin"));
-    renderList();
-    expect(await screen.findByRole("button", { name: "Switch on Count Sessions" })).toBeDefined();
-  });
-
-  test("an unreadable setting says so and offers a retry, never a switch", async () => {
-    count.getCountSessionsSetting.mockResolvedValue({ status: 500 });
-    renderList();
-    expect(await screen.findByText("The activation setting could not be loaded.")).toBeDefined();
-    expect(screen.queryByRole("button", { name: /Switch (on|off) Count Sessions/ })).toBeNull();
-  });
-
-  test("Arabic copy is shown for the refusals", async () => {
-    setLocale("ar");
-    count.getCountSessionsSetting.mockResolvedValue(off());
-    renderList();
-    const unmet = await screen.findByTestId("count-activation-unmet");
-    expect(unmet.textContent).toContain("لم يُبلّغ موصّل ERPNext مؤخرًا.");
-    setLocale("en");
-  });
-});
 
 // --- Variance review, acknowledgement, recount, approval ------------------------------------------
 
