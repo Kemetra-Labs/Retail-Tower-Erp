@@ -432,7 +432,11 @@ describe("one product at one store (S-B2)", () => {
   });
   test("the product name is a heading, and 'Unnamed' is never shown while the name loads", async () => {
     let answer: (v: unknown) => void = () => {};
-    productRead.mockReturnValue(new Promise((r) => (answer = r)));
+    productRead.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
     mount(PATH);
     expect(await screen.findByTestId("onhand-fact-physical")).toBeTruthy();
     expect(screen.queryByText(/Unnamed product/)).toBeNull();
