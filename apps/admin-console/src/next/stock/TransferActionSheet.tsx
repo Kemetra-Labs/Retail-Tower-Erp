@@ -39,6 +39,7 @@ import { type DraftRef, useDraftForm } from "../panel/draft";
 import { FormSheet, RefSelect } from "../panel/formParts";
 import { fmtQty } from "../quantity";
 import { ConfirmDialog, Field } from "../ui";
+import { ApproveStock } from "./ApproveStock";
 import { Mono } from "./countParts";
 import { useCountsCopy } from "./countsCopy";
 import { ErrorLine, QuantityInput, TransferOutcome } from "./transferParts";
@@ -545,7 +546,10 @@ function ActionFields({
   return (
     <>
       {action === "approve" ? (
-        <ApproveFields days={values.days} disabled={busy} onChange={(days) => edit({ days })} />
+        <>
+          <ApproveFields days={values.days} disabled={busy} onChange={(days) => edit({ days })} />
+          <ApproveStock transfer={transfer} names={names} />
+        </>
       ) : null}
       {action === "receive" ? (
         <ReceiveFields

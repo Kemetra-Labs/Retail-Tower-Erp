@@ -221,6 +221,15 @@ export const transfers = {
   "transfers.approve.days.3": "3 أيام",
   "transfers.approve.days.7": "7 أيام",
   "transfers.approve.until": "ينتهي الحجز حوالي {at}.",
+  // RT-1806 D2: ما يتبقى في المتجر المصدر بعد الاعتماد؛ تنبيه لا يمنع.
+  "transfers.approve.stock.title": "المخزون في {store} بعد الاعتماد",
+  "transfers.approve.stock.checking": "جارٍ فحص المخزون في المتجر المصدر…",
+  "transfers.approve.stock.fine": "يبقى كل منتج عند حدوده أو فوقها.",
+  "transfers.approve.stock.short": "{product}: المطلوب {quantity}، والمتاح للبيع {available} فقط.",
+  "transfers.approve.stock.critical": "{product}: يتبقى {after}، وهذا أقل من الحدّ الحرج ({level}).",
+  "transfers.approve.stock.low": "{product}: يتبقى {after}، وهذا أقل من حدّ إعادة الطلب ({level}).",
+  "transfers.approve.stock.unknown": "{product}: المخزون في هذا المتجر غير معروف.",
+  "transfers.approve.stock.still": "يمكنك الاعتماد مع ذلك، فالحجز لا يُرفض بسبب المخزون.",
   "transfers.approve.submit": "اعتماد",
   "transfers.cancel.open": "إلغاء التحويل",
   "transfers.cancel.intro":

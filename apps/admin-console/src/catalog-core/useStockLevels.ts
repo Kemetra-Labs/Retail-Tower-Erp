@@ -30,7 +30,13 @@ import {
   consoleSetStoreStockLevel,
   consoleSetTenantStockLevel,
 } from "@/lib/stock-level-queries";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   type LevelTarget,
   type LevelWriteOp,
@@ -68,6 +74,50 @@ function errorOf(error: unknown): StockLevelsError | undefined {
   return error instanceof StockLevelsFetchError ? error.detail : { kind: "generic" };
 }
 
+async function readLevels(productId: string): Promise<ProductStockLevels> {
+  const res = await consoleGetProductStockLevels(productId);
+  return normalizeLevels(
+    productId,
+    dataOrThrow(
+      res,
+      (r) =>
+        new StockLevelsFetchError({
+          kind: statusKindOf(STATUS_KINDS, r.status),
+          requestId: requestIdOf(r.error),
+        }),
+    ),
+  );
+}
+
+/**
+ * RT-1806 D2: the levels of several products under the same keys as `useStockLevels`, each as its
+ * value, "failed", or undefined while loading. Disabled (or no tenant) reads nothing: all "failed".
+ */
+export function useStockLevelsOf(
+  tenantId: string | null,
+  storeId: string | null,
+  productIds: readonly string[],
+  enabled: boolean,
+): ReadonlyMap<string, ProductStockLevels | "failed" | undefined> {
+  const unique = [...new Set(productIds)];
+  const active = enabled && Boolean(tenantId);
+  const results = useQueries({
+    queries: unique.map((productId) => ({
+      queryKey: stockLevelsKey(tenantId, storeId, productId),
+      enabled: active,
+      retry: false,
+      queryFn: () => readLevels(productId),
+    })),
+  });
+  return new Map(
+    unique.map((id, i) => {
+      const r = results[i];
+      if (!active) return [id, "failed"] as const;
+      return [id, r?.data ?? (r?.isError ? "failed" : undefined)] as const;
+    }),
+  );
+}
+
 export interface StockLevelsState {
   levels?: ProductStockLevels;
   isLoading: boolean;
@@ -89,20 +139,7 @@ export function useStockLevels(
     queryKey: stockLevelsKey(tenantId, storeId, productId),
     enabled: active,
     retry: false,
-    queryFn: async () => {
-      const res = await consoleGetProductStockLevels(productId);
-      return normalizeLevels(
-        productId,
-        dataOrThrow(
-          res,
-          (r) =>
-            new StockLevelsFetchError({
-              kind: statusKindOf(STATUS_KINDS, r.status),
-              requestId: requestIdOf(r.error),
-            }),
-        ),
-      );
-    },
+    queryFn: () => readLevels(productId),
   });
   return {
     levels: result.data,

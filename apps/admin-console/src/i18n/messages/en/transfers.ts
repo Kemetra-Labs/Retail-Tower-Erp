@@ -217,6 +217,18 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.approve.days.3": "3 days",
   "transfers.approve.days.7": "7 days",
   "transfers.approve.until": "The reservation ends around {at}.",
+  // RT-1806 D2: what approving leaves at the source store; a hint, never a block.
+  "transfers.approve.stock.title": "Stock at {store} after approving",
+  "transfers.approve.stock.checking": "Checking stock at the source store…",
+  "transfers.approve.stock.fine": "Every product stays at or above its levels.",
+  "transfers.approve.stock.short":
+    "{product}: {quantity} asked, only {available} available to sell.",
+  "transfers.approve.stock.critical":
+    "{product}: leaves {after}, below the critical level ({level}).",
+  "transfers.approve.stock.low": "{product}: leaves {after}, below the reorder level ({level}).",
+  "transfers.approve.stock.unknown": "{product}: stock at this store is not known.",
+  "transfers.approve.stock.still":
+    "You can still approve: the reservation is never refused for stock.",
   "transfers.approve.submit": "Approve",
   "transfers.cancel.open": "Cancel transfer",
   "transfers.cancel.intro":
