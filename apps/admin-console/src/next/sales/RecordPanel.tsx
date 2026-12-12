@@ -1,6 +1,7 @@
 import { useT } from "@/i18n";
 import { useLocale } from "@/i18n";
 import { canManageMappings } from "@/lib/erpMappingLogic";
+import { zoneCity } from "@/lib/timezones";
 import {
   type FixFirst,
   type PostingSide,
@@ -146,24 +147,9 @@ function SideBlock({
         <dl className="d-kv">
           <dt>{c.failedAt}</dt>
           <dd className="d-tnum">{dateTimeLabel(view.deadLetteredAt, locale)}</dd>
-          {view.document ? (
-            <>
-              <dt>{c.document}</dt>
-              <dd className="d-mono">
-                <bdi>{`${view.document.doctype} ${view.document.name}`}</bdi>
-              </dd>
-            </>
-          ) : null}
-          {view.reason ? (
-            <>
-              <dt>{c.reason}</dt>
-              <dd className="d-mono">
-                <bdi>{view.reason}</bdi>
-              </dd>
-            </>
-          ) : null}
         </dl>
-        <span className="d-sr">{timeZone}</span>
+        <span className="d-sr">{c.storeTimeIn(zonePlace(timeZone, locale))}</span>
+        <TechDetail c={c} view={view} />
       </div>
       {confirm && view.workItemRef ? (
         <ConfirmDialog
@@ -180,6 +166,42 @@ function SideBlock({
         />
       ) : null}
     </div>
+  );
+}
+
+/** RT-1812: the store's city; a zone outside the curated list reads its last segment, in words. */
+export function zonePlace(zone: string, locale: "ar" | "en"): string {
+  return zoneCity(zone, locale) ?? (zone.split("/").pop() ?? zone).replaceAll("_", " ");
+}
+
+/** RT-1812: the ERP document and its raw reply stay available, folded, never as merchant copy. */
+function TechDetail({
+  c,
+  view,
+}: Readonly<{ c: SalesCopy; view: Extract<SideView, { kind: "detail" }> }>) {
+  if (!view.document && !view.reason) return null;
+  return (
+    <details className="d-tech">
+      <summary>{c.techDetail}</summary>
+      <dl className="d-kv">
+        {view.document ? (
+          <>
+            <dt>{c.document}</dt>
+            <dd className="d-mono">
+              <bdi>{`${view.document.doctype} ${view.document.name}`}</bdi>
+            </dd>
+          </>
+        ) : null}
+        {view.reason ? (
+          <>
+            <dt>{c.reason}</dt>
+            <dd className="d-mono">
+              <bdi>{view.reason}</bdi>
+            </dd>
+          </>
+        ) : null}
+      </dl>
+    </details>
   );
 }
 

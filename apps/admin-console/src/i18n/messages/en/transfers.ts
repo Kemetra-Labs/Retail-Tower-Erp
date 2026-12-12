@@ -6,9 +6,8 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.title": "Stock transfers",
   "transfers.sub": "Goods moving between the organization's stores, newest first.",
   "transfers.note.readOnly":
-    "Read only. No transfer is created, approved, dispatched or received here.",
-  "transfers.note.inTransit":
-    "In transit is a quantity of the transfer line, not a stock location or a stock status.",
+    "You can follow transfers here. Your role does not create or change them.",
+  "transfers.note.inTransit": "In transit means dispatched and not yet received or closed.",
 
   "transfers.value.unknown": "Unknown",
   "transfers.value.none": "—",
@@ -104,7 +103,7 @@ export const transfers: MessagesOf<typeof ar> = {
   "transfers.receipts.loadMore": "Load later receipts",
 
   "transfers.note.writes":
-    "Here you can draft, approve, cancel, dispatch and receive transfers, and close them. Short-closing a missing quantity is for owners and tenant admins.",
+    "Here you can draft, approve, cancel, dispatch and receive transfers, and close them. Short-closing a missing quantity is for owners and organization admins.",
 
   "transfers.create.open": "New transfer",
   "transfers.create.title": "New transfer",

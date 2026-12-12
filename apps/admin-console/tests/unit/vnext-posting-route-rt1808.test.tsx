@@ -1,5 +1,5 @@
 import { Receipts } from "@/next/sales/Receipts";
-import { RecordPanel } from "@/next/sales/RecordPanel";
+import { RecordPanel, zonePlace } from "@/next/sales/RecordPanel";
 import { salesCopyFor } from "@/next/sales/copy";
 import { receiptHref, targetHref } from "@/next/today/RecordPanel";
 import { todayCopyFor } from "@/next/today/copy";
@@ -123,7 +123,7 @@ vi.mock("@/sales-core/useSales", async (importOriginal) => ({
           rejectionCategory: category,
           deadLetteredAt: "2026-12-10T11:00:00Z",
           reason: "TrackedLineRejected",
-          reconciliationDocumentRef: null,
+          reconciliationDocumentRef: { doctype: "Sales Invoice", name: "SINV-0001" },
           repair: { workItemRef: "w-1" },
         },
         reversal: null,
@@ -263,5 +263,31 @@ describe("Receipts failed-posting banner (AC1)", () => {
     );
     // Already narrowed: the banner keeps its count but offers nothing more.
     expect(screen.queryByRole("button", { name: c.openQueue })).toBeNull();
+  });
+});
+
+describe("RT-1812: raw ERP evidence stays folded", () => {
+  test("the stored reply sits under Technical detail; the zone is said as a city", () => {
+    mount();
+    const reply = screen.getByText("TrackedLineRejected");
+    const details = reply.closest("details");
+    expect(details).toBeTruthy();
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector("summary")?.textContent).toBe(c.techDetail);
+    expect(screen.queryByText("Africa/Cairo")).toBeNull();
+    expect(screen.getByText(c.storeTimeIn("Cairo"))).toBeTruthy();
+  });
+
+  test("the ERP document row is folded too", () => {
+    category = "validation";
+    mount();
+    expect(screen.getByText(c.document).closest("details")).toBeTruthy();
+  });
+
+  test("Arabic says the store's city; an uncurated zone reads its place name", () => {
+    const ar = salesCopyFor("ar");
+    expect(ar.techDetail).toBe("تفاصيل تقنية");
+    expect(ar.storeTimeIn(zonePlace("Africa/Cairo", "ar"))).toBe("بتوقيت المتجر: القاهرة");
+    expect(zonePlace("America/Port_of_Spain", "en")).toBe("Port of Spain");
   });
 });

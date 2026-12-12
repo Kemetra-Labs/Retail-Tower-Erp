@@ -145,6 +145,10 @@ export interface SalesCopy {
   failedAt: string;
   document: string;
   reason: string;
+  /** RT-1812: the raw ERP document and reply sit behind this disclosure. */
+  techDetail: string;
+  /** RT-1812: said to screen readers next to the failure time, with the store's city. */
+  storeTimeIn: (place: string) => string;
   shiftCloses: string;
   openFull: string;
   changedState: string;
@@ -296,6 +300,8 @@ const ar: SalesCopy = {
   failedAt: "وقت الفشل",
   document: "المستند",
   reason: "رد ERPNext",
+  techDetail: "تفاصيل تقنية",
+  storeTimeIn: (place) => `بتوقيت المتجر: ${place}`,
   shiftCloses: "إغلاقات الورديات لهذا اليوم",
   openFull: "افتح الإيصال كاملًا",
   changedState: "تغيّرت حالة الترحيل. حدّث الصفحة.",
@@ -451,6 +457,8 @@ const en: SalesCopy = {
   failedAt: "Failed at",
   document: "Document",
   reason: "ERPNext said",
+  techDetail: "Technical detail",
+  storeTimeIn: (place) => `Store time: ${place}`,
   shiftCloses: "Shift closes for this day",
   openFull: "Open the full receipt",
   changedState: "The posting state changed. Refresh the page.",
