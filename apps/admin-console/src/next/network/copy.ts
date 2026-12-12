@@ -253,11 +253,12 @@ const en: NetworkCopy = {
   roleChoose: "Choose a role",
   roleHelp: {
     owner: "Full control of the organization and every store, including the team and settings.",
-    tenant_admin: "Runs the organization: stores, products, team and books. Cannot manage owners.",
+    tenant_admin:
+      "Runs the organization: stores, products, team and accounting. Cannot manage owners.",
     store_manager: "Runs the chosen stores: sales, stock, counts and shifts.",
-    store_staff: "Works in the chosen stores, mostly on the till.",
+    store_staff: "Uses the till only, in the chosen stores; no Admin Console pages.",
   },
-  accessFirst: (name, more) => (more > 0 ? `${name} +${more}` : name),
+  accessFirst: (name, more) => (more > 0 ? `${name} and ${more} more` : name),
   ownerAllStores: "An owner always has access to all stores.",
   limitedStores: "You can grant only the stores you have access to.",
   noStoresToGrant: "You have no stores to grant.",
@@ -421,12 +422,13 @@ const ar: NetworkCopy = {
   storesRequired: "اختر متجرًا واحدًا على الأقل.",
   roleChoose: "اختر دورًا",
   roleHelp: {
-    owner: "تحكّم كامل في المؤسسة وكل متاجرها، ومنه الفريق والإعدادات.",
-    tenant_admin: "يدير المؤسسة: المتاجر والمنتجات والفريق والحسابات. لا يدير الملّاك.",
+    owner: "تحكّم كامل في المؤسسة وكل متاجرها، بما في ذلك الفريق والإعدادات.",
+    tenant_admin: "يدير المؤسسة: المتاجر والأصناف والفريق والمحاسبة. لا يدير الملّاك.",
     store_manager: "يدير المتاجر المختارة: المبيعات والمخزون والجرد والورديات.",
-    store_staff: "يعمل في المتاجر المختارة، وغالبًا على جهاز الكاشير.",
+    store_staff: "يعمل على نقطة البيع فقط في المتاجر المختارة، ولا يفتح لوحة الإدارة.",
   },
-  accessFirst: (name, more) => (more > 0 ? `${name} +${more}` : name),
+  accessFirst: (name, more) =>
+    more > 0 ? `${name} و${arStoresWith(more, "آخر", "آخران", "أخرى", "آخر")}` : name,
   ownerAllStores: "للمالك دائمًا وصول إلى كل المتاجر.",
   limitedStores: "يمكنك منح المتاجر التي لديك وصول إليها فقط.",
   noStoresToGrant: "ليست لديك متاجر لمنحها.",

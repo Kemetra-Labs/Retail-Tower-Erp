@@ -28,10 +28,10 @@ import {
   MEMBER_EDIT,
   MEMBER_INVITE,
   accessChoices,
-  defaultAccess,
   grantErrors,
   grantOf,
   inviteBody,
+  inviteRoleChange,
   isKnownRole,
   locksMember,
   memberFailure,
@@ -117,19 +117,17 @@ function GrantFields({
     <>
       <RefSelect
         label={t("operators.form.role")}
-        hint={keptUnknown ? c.unknownRoleKept : undefined}
+        // RT-1811: one line on what the chosen role may do, tied to the select (aria-describedby).
+        hint={keptUnknown ? c.unknownRoleKept : c.roleHelp[grant.role]}
         error={errors.role ? c.roleRequired : undefined}
         required
         value={grant.role}
         options={roles}
         disabled={disabled}
         onChange={(role) =>
-          onChange(
-            invite ? { ...grant, role, access: defaultAccess(actor, role) } : { ...grant, role },
-          )
+          onChange(invite ? inviteRoleChange(actor, grant, role) : { ...grant, role })
         }
       />
-      {isKnownRole(grant.role) ? <p className="d-muted">{c.roleHelp[grant.role]}</p> : null}
       <ChoiceRadios
         legend={t("operators.form.storeAccess")}
         name="d-net-access"

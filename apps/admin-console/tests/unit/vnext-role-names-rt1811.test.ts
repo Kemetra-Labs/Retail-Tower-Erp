@@ -18,9 +18,11 @@ function sources(dir: string): Array<{ file: string; code: string }> {
   });
 }
 
-describe("one Arabic name for the organization admin (RT-1811)", () => {
+describe("one Arabic name per role (RT-1811)", () => {
   test("no other name for the role appears in src", () => {
-    const other = /مسؤول المؤسسة|مسؤول المستأجر|مدير المستأجر|مسؤولها|المالك أو المسؤول/;
+    // The owner is «المالك» (role.owner), never «مالك المؤسسة».
+    const other =
+      /مسؤول المؤسسة|مسؤول المستأجر|مدير المستأجر|مسؤولها|المالك أو المسؤول|مالك المؤسسة/;
     const hits = sources(join(root, "src"))
       .filter((s) => other.test(s.code))
       .map((s) => s.file);

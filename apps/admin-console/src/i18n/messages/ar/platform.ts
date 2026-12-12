@@ -101,7 +101,7 @@ export const platform = {
   "platform.start.purpose.required": "اختر غرض الجلسة.",
   "platform.start.ticket.label": "مرجع التذكرة",
   "platform.start.ticket.hint":
-    "حتى 64 حرفًا: حروف إنجليزية وأرقام و . _ : # / - فقط، بدون مسافات. يظهر لمالك المؤسسة في سجل التدقيق، فلا تضع فيه بيانات العملاء.",
+    "حتى 64 حرفًا: حروف إنجليزية وأرقام و . _ : # / - فقط، بدون مسافات. يظهر للمالك في سجل التدقيق، فلا تضع فيه بيانات العملاء.",
   "platform.start.ticket.invalid.space": "مرجع التذكرة يحتوي على مسافة.",
   "platform.start.ticket.invalid.start": "يجب أن يبدأ مرجع التذكرة بحرف أو رقم.",
   "platform.start.ticket.invalid.chars": "مرجع التذكرة يحتوي على حرف غير مسموح به.",

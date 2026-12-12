@@ -768,13 +768,34 @@ describe("RT-1811 least privilege, role help and store names", () => {
     expect(all().checked).toBe(false);
   });
 
+  test("stores already chosen are kept when the role becomes an organization role", async () => {
+    await linkedSheet("/next/network/team?panel=member-invite");
+    fillInvite("m@nile.test", "store_staff");
+    fireEvent.click(inDialog().getByLabelText("Downtown"));
+    fillInvite("m@nile.test", "tenant_admin");
+    expect((inDialog().getByLabelText("Specific stores") as HTMLInputElement).checked).toBe(true);
+    expect((inDialog().getByLabelText("Downtown") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test("the store list reads as a phrase: first name, then how many more", () => {
+    expect(networkCopyFor("en").accessFirst("Downtown", 0)).toBe("Downtown");
+    expect(networkCopyFor("en").accessFirst("Downtown", 2)).toBe("Downtown and 2 more");
+    const ar = networkCopyFor("ar");
+    expect(ar.accessFirst("وسط البلد", 1)).toBe("وسط البلد ومتجر واحد آخر");
+    expect(ar.accessFirst("وسط البلد", 2)).toBe("وسط البلد ومتجران آخران");
+    expect(ar.accessFirst("وسط البلد", 3)).toBe("وسط البلد و3 متاجر أخرى");
+  });
+
   test("the picker says in one line what the chosen role may do", async () => {
     await linkedSheet("/next/network/team?panel=member-invite");
     const c = networkCopyFor("en");
     fillInvite("m@nile.test", "store_manager");
     expect(inDialog().getByText(c.roleHelp.store_manager as string)).toBeTruthy();
     fillInvite("m@nile.test", "tenant_admin");
-    expect(inDialog().getByText(c.roleHelp.tenant_admin as string)).toBeTruthy();
+    const help = inDialog().getByText(c.roleHelp.tenant_admin as string);
+    // Tied to the role select, so a screen reader hears it with the field.
+    const select = inDialog().getByLabelText("Role", { exact: false });
+    expect(select.getAttribute("aria-describedby") ?? "").toContain(help.id);
   });
 
   test("the team table names a member's store (AC3)", async () => {
