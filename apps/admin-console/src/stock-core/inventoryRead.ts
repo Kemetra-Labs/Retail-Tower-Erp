@@ -17,7 +17,10 @@ import {
 import {
   type PageQuery,
   type StockLocationList,
+  type StockMovement,
+  type StockMovementList,
   listStockLocations,
+  listStoreMovements,
 } from "@/lib/inventory-queries";
 import { type UseQueryResult, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ReadErrorKind, nextCursorOf, readErrorKind } from "./inventoryReadLogic";
@@ -197,4 +200,13 @@ export function useInventoryPages<T, P extends { items: T[]; nextCursor?: string
     retry: false,
   });
   return pagedState<T, P>(result);
+}
+
+/** RT-1806 S-B1 (moved from inventory/useInventory.ts): the store's whole ledger (`scope=all`), newest first. */
+export function useStoreMovements(target: StoreTarget): PagedState<StockMovement> {
+  return useInventoryPages<StockMovement, StockMovementList>({
+    queryKey: inventoryQueryKeys.movements(target),
+    scope: target.scope,
+    fetchPage: (query) => listStoreMovements(target.storeId, query),
+  });
 }

@@ -11,6 +11,12 @@ import { type Page, expect, test } from "./fixtures";
  */
 const SHOTS = process.env.STOCK_SHOTS_DIR;
 const DEVICE = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const LOC = "0190f000-0000-7000-8000-0000000000c1";
+const PRODUCT = "0190f000-0000-7000-8000-0000000000a1";
+const LOAD_OLDER: Record<string, string> = {
+  en: "Load older movements",
+  ar: "تحميل حركات أقدم",
+};
 const json = (body: unknown, status = 200) => ({
   status,
   contentType: "application/json",
@@ -137,6 +143,46 @@ async function mockStock(page: Page, role: string) {
       }),
     ),
   );
+  // RT-1806 S-B1: the On hand view's reads.
+  await page.route(`**/api/inventory/v1/stores/${STORE}/locations**`, (r) =>
+    r.fulfill(
+      json({
+        items: [
+          {
+            id: LOC,
+            storeId: STORE,
+            name: "Front shelf",
+            code: "FRONT",
+            kind: "primary",
+            isActive: true,
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route(`**/api/inventory/v1/stores/${STORE}/movements**`, (r) => {
+    const cursor = new URL(r.request().url()).searchParams.get("cursor");
+    const m = (id: string, qty: string) => ({
+      id,
+      storeId: STORE,
+      movementType: "inbound",
+      tenantProductRef: id === "m1" ? PRODUCT : null,
+      quantity: qty,
+      stockingUnit: "bottle",
+      stockLocationId: LOC,
+      inventoryStatus: "sellable",
+      reason: "Supplier delivery",
+      integrationState: "confirmed",
+      occurredAt: new Date().toISOString(),
+    });
+    return r.fulfill(
+      json(
+        cursor
+          ? { items: [m("m2", "7.0000")], nextCursor: null }
+          : { items: [m("m1", "12.5000")], nextCursor: "c2" },
+      ),
+    );
+  });
   return calls;
 }
 
@@ -173,6 +219,36 @@ test.describe("VNext Stock: owner", () => {
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
   });
 
+  test("On hand: a store's locations and ledger, Load more at 390, GET only (RT-1806 S-B1)", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = stockCopyFor(appLocale);
+    const calls = await mockStock(page, "owner");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/stock");
+    await page.getByRole("link", { name: c.tOnHand, exact: true }).click();
+    await expect(page).toHaveURL(/\/next\/stock\/onhand$/);
+    await page
+      .getByRole("link", { name: new RegExp(c.openStoreStock) })
+      .first()
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/next/stock/onhand/${STORE}$`));
+    await expect(page.locator("th bdi", { hasText: "Front shelf" })).toBeVisible();
+    const qty = page.getByTestId("onhand-qty");
+    await expect(qty).toHaveCount(1);
+    await expect(qty.first()).toContainText("12.5");
+    // The product cell links to its on-hand page (classic until S-B2).
+    await expect(
+      page.locator(`a[href="/inventory/stores/${STORE}/products/${PRODUCT}"]`),
+    ).toBeVisible();
+    await page.getByRole("button", { name: LOAD_OLDER[appLocale] }).click();
+    await expect(qty).toHaveCount(2);
+    await expect(qty.nth(1)).toContainText("7");
+    await shot(page, "stock-onhand-store", appLocale);
+    expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+  });
+
   test("no sideways scroll at 1440, 1024 and 390", async ({ page }) => {
     await mockStock(page, "owner");
     for (const [w, h] of [
@@ -181,7 +257,7 @@ test.describe("VNext Stock: owner", () => {
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      for (const view of ["low", "diff", `diff/${STORE}`, "counts"]) {
+      for (const view of ["low", "diff", `diff/${STORE}`, "counts", `onhand/${STORE}`]) {
         await page.goto(`/next/stock/${view}`);
         await page.waitForLoadState("networkidle");
         const over = await page.evaluate(
@@ -200,7 +276,7 @@ test.describe("VNext Stock: owner", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const view of ["low", "diff", "counts"]) {
+      for (const view of ["low", "diff", "counts", `onhand/${STORE}`]) {
         await page.goto(`/next/stock/${view}`);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
@@ -224,7 +300,7 @@ test("review screenshots: views at 1440, 1024 and 390", async ({ page, appLocale
     [390, 844],
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
-    for (const view of ["low", "diff", `diff/${STORE}`, "counts"]) {
+    for (const view of ["low", "diff", `diff/${STORE}`, "counts", `onhand/${STORE}`]) {
       await page.goto(`/next/stock/${view}`);
       await page.waitForLoadState("networkidle");
       await page.screenshot({

@@ -198,3 +198,16 @@
     flex-direction: column;
   }
 }
+
+/* RT-1806 S-B1 On hand: one store's heading (back link, name, notes, counts link). */
+[data-ui="vnext"] .d-onhand-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-onhand-title {
+  margin: 0;
+  font-size: var(--d-t-lg);
+  font-weight: 600;
+}

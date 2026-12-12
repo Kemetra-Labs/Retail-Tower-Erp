@@ -11,20 +11,13 @@
  */
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
-import type {
-  OnHand,
-  StockMovement,
-  StockMovementList,
-  TrackingIdentity,
-  TrackingIdentityList,
-} from "@/lib/inventory-queries";
-import { getOnHand, listStoreMovements, listTrackingIdentities } from "@/lib/inventory-queries";
+import type { OnHand, TrackingIdentity, TrackingIdentityList } from "@/lib/inventory-queries";
+import { getOnHand, listTrackingIdentities } from "@/lib/inventory-queries";
 import {
   type InventoryScope,
   type PagedState,
   type ProductTarget,
   type ReadState,
-  type StoreTarget,
   inventoryQueryKeys,
   useInventoryPages,
   useInventoryRead,
@@ -42,6 +35,7 @@ export {
   useInventoryPages,
   useInventoryRead,
   useStockLocations,
+  useStoreMovements,
 } from "@/stock-core/inventoryRead";
 
 /** Active tenant + store (the query scope) and the active role, from RF-1's context. */
@@ -71,15 +65,6 @@ export function useOnHand(target: ProductTarget): ReadState<OnHand> {
     queryKey: inventoryQueryKeys.onHand(target),
     scope: target.scope,
     load: () => getOnHand(target.storeId, target.productId),
-  });
-}
-
-/** The store's whole ledger (`scope=all`), newest first. */
-export function useStoreMovements(target: StoreTarget): PagedState<StockMovement> {
-  return useInventoryPages<StockMovement, StockMovementList>({
-    queryKey: inventoryQueryKeys.movements(target),
-    scope: target.scope,
-    fetchPage: (query) => listStoreMovements(target.storeId, query),
   });
 }
 

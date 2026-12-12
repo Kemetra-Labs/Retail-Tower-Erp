@@ -17,7 +17,7 @@ import {
   resolveOf,
   subjectOf,
 } from "./logic";
-import { NotReady } from "./parts";
+import { NotReady, StoreLinks } from "./parts";
 import { useCountsSetting } from "./useStockReads";
 
 /**
@@ -176,33 +176,15 @@ function ByStore({
   allowed: ReadonlySet<string>;
 }>): React.JSX.Element | null {
   if (!allowed.has("/inventory")) return null;
-  const rows = stores.rows.filter((s) => activeStoreId === null || s.id === activeStoreId);
   return (
     <Panel id="d-stock-bystore-h" title={c.countsByStore} aside={c.countsByStoreNote}>
-      {stores.state === "loading" ? <p className="d-muted d-stock-pad">{c.loadingLabel}</p> : null}
-      {stores.state === "error" ? (
-        <div className="d-today-readerr d-stock-pad" role="alert">
-          <Ic name="alert" size="sm" />
-          <span>{c.couldNot}.</span>
-          <button type="button" className="d-btn d-btn--sm" onClick={stores.retry}>
-            {c.retry}
-          </button>
-        </div>
-      ) : null}
-      {stores.state === "ready" && rows.length === 0 ? (
-        <p className="d-muted d-stock-pad">{c.noStoresInScope}</p>
-      ) : null}
-      <ul className="d-stock-stores">
-        {rows.map((s) => (
-          <li key={s.id}>
-            <Link className="d-btn d-btn--text d-btn--sm" to={countsPath(s.id)}>
-              <bdi>{s.name ?? s.id}</bdi>
-              <span className="d-sr"> — {c.openCounts}</span>
-              <Ic name="arrow" size="sm" flip />
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <StoreLinks
+        c={c}
+        stores={stores}
+        activeStoreId={activeStoreId}
+        to={countsPath}
+        openLabel={c.openCounts}
+      />
     </Panel>
   );
 }
