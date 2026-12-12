@@ -121,9 +121,25 @@ async function mockTransfers(page: Page): Promise<Call[]> {
         stockingUnit: "kg",
         negativeBalance: false,
         sellableQuantity: "36.0000",
-        statusQuantities: [],
+        statusQuantities: [{ inventoryStatus: "sellable", quantity: "36.0000" }],
+        // RT-1806 D2: only 2 available to sell, so approving 3 says so (and still approves).
+        availability: {
+          primaryLocationId: "loc-main",
+          primarySellable: "36.0000",
+          expiredTrackedSellable: "0.0000",
+          activeReserved: "34.0000",
+          safetyProtection: "0.0000",
+          availableToSell: "2.0000",
+          inTransitInbound: "0.0000",
+          inTransitOutbound: "0.0000",
+          onOrder: null,
+        },
       }),
     );
+  });
+  await page.route(/\/stock-levels(\?.*)?$/, (r) => {
+    const productId = new URL(r.request().url()).pathname.split("/").slice(-2)[0];
+    return r.fulfill(json({ productId, tenantLevel: null, storeLevels: [] }));
   });
   await page.route(new RegExp(`${INV}/shipment-transfers(\\?.*)?$`), (r) => {
     if (r.request().method() === "POST") {
@@ -275,7 +291,10 @@ test.describe("VNext Stock: transfers (owner)", () => {
       }
       await expect(page.getByRole("dialog")).toHaveCount(0);
     };
-    await step("#d-transfer-approve", true);
+    await step("#d-transfer-approve", true, async () => {
+      // RT-1806 D2: the hint names the short product; the approve below still goes through.
+      await expect(page.getByRole("dialog").locator(".d-approve-warn li")).toHaveCount(1);
+    });
     await step("#d-transfer-dispatch", true);
     await step("#d-transfer-receive", true, async () => {
       await page.getByRole("dialog").locator("input[inputmode=decimal]").first().fill("3");

@@ -79,6 +79,12 @@ vi.mock("@/lib/catalog-queries", async (orig) => ({
   consoleGetCatalogProduct: (...a: unknown[]) => catalog.get(...a),
 }));
 
+const levelsApi = vi.hoisted(() => ({ consoleGetProductStockLevels: vi.fn() }));
+vi.mock("@/lib/stock-level-queries", async (orig) => ({
+  ...(await orig<typeof import("@/lib/stock-level-queries")>()),
+  ...levelsApi,
+}));
+
 const ok = <T,>(data: T, status = 200) => ({ status, data });
 const page = (items: unknown[], nextCursor: string | null = null) => ok({ items, nextCursor });
 const refused = (status: number, code: string) => ({
@@ -253,6 +259,10 @@ beforeEach(() => {
     { id: ALEX, name: "Alexandria" },
   ];
   for (const fn of [...Object.values(api), listStores, catalog.list, catalog.get]) fn.mockReset();
+  levelsApi.consoleGetProductStockLevels.mockReset();
+  levelsApi.consoleGetProductStockLevels.mockImplementation(async (productId: string) =>
+    ok({ productId, tenantLevel: null, storeLevels: [] }),
+  );
   listStores.mockResolvedValue({ status: 200, data: STORES });
   api.listShipmentTransfers.mockResolvedValue(page([transfer()]));
   api.getShipmentTransfer.mockResolvedValue(ok(transfer()));
@@ -655,6 +665,145 @@ async function openAction(row: ReturnType<typeof transfer>, button: string) {
 
 const submitIn = (sheet: HTMLElement, name: RegExp | string) =>
   fireEvent.click(within(sheet).getByRole("button", { name }));
+
+/** An on-hand read with Available To Sell, as Backend-Core sends it. */
+function onHand(storeId: string, productId: string, sellable: string, available: string) {
+  return ok({
+    storeId,
+    productId,
+    quantity: sellable,
+    stockingUnit: "kg",
+    negativeBalance: false,
+    sellableQuantity: sellable,
+    statusQuantities: [{ inventoryStatus: "sellable", quantity: sellable }],
+    availability: {
+      primaryLocationId: LOC_MAIN,
+      primarySellable: sellable,
+      expiredTrackedSellable: "0.0000",
+      activeReserved: "0.0000",
+      safetyProtection: "0.0000",
+      availableToSell: available,
+      inTransitInbound: "0.0000",
+      inTransitOutbound: "0.0000",
+      onOrder: null,
+    },
+  });
+}
+
+const level = (reorderLevel: string, criticalLevel: string | null) => ({
+  reorderLevel,
+  criticalLevel,
+  updatedAt: "2026-12-01T00:00:00Z",
+});
+
+describe("RT-1806 D2: approving says what it leaves at the source store, never blocks", () => {
+  const hint = (sheet: HTMLElement) =>
+    within(sheet).findByRole("heading", { name: "Stock at Cairo Festival after approving" });
+
+  test("short: asks more than is available to sell, and the approve still sends", async () => {
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "12", "6"));
+    api.approveShipmentTransfer.mockResolvedValue(ok(transfer({ state: "approved" })));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    await hint(sheet);
+    expect(
+      await within(sheet).findByText("Olive oil: 10 asked, only 6 available to sell."),
+    ).toBeTruthy();
+    expect(within(sheet).getByText(/You can still approve/)).toBeTruthy();
+    submitIn(sheet, "Approve");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve" }),
+    );
+    await waitFor(() => expect(api.approveShipmentTransfer).toHaveBeenCalledTimes(1));
+  });
+
+  test("low: what is left is below the store's reorder level (the store level wins as a pair)", async () => {
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "14", "14"));
+    levelsApi.consoleGetProductStockLevels.mockImplementation(async (productId: string) =>
+      ok({
+        productId,
+        tenantLevel: level("2", "1"),
+        storeLevels: [{ storeId: CAIRO, ...level("5", null) }],
+      }),
+    );
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(
+      await within(sheet).findByText("Olive oil: leaves 4, below the reorder level (5)."),
+    ).toBeTruthy();
+  });
+
+  test("critical: below the critical level when the level has one", async () => {
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "11", "11"));
+    levelsApi.consoleGetProductStockLevels.mockImplementation(async (productId: string) =>
+      ok({ productId, tenantLevel: level("5", "2"), storeLevels: [] }),
+    );
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(
+      await within(sheet).findByText("Olive oil: leaves 1, below the critical level (2)."),
+    ).toBeTruthy();
+  });
+
+  test("fine: nothing falls below a level; exactly at the level is not below", async () => {
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "15", "15"));
+    levelsApi.consoleGetProductStockLevels.mockImplementation(async (productId: string) =>
+      ok({ productId, tenantLevel: level("5", null), storeLevels: [] }),
+    );
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(
+      await within(sheet).findByText("Every product stays at or above its levels."),
+    ).toBeTruthy();
+  });
+
+  test("not known: a failed read is never read as zero", async () => {
+    api.getOnHand.mockResolvedValue(refused(500, "internal"));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(
+      await within(sheet).findByText("Olive oil: stock at this store is not known."),
+    ).toBeTruthy();
+  });
+
+  test("a store manager with another store active: levels are not checked, said as not known", async () => {
+    role = "store_manager";
+    activeStore = { id: ALEX, name: "Alexandria" };
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "15", "15"));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(
+      await within(sheet).findByText("Olive oil: stock at this store is not known."),
+    ).toBeTruthy();
+    expect(levelsApi.consoleGetProductStockLevels).not.toHaveBeenCalled();
+  });
+
+  test("an approved Transfer reads nothing for the hint", async () => {
+    api.approveShipmentTransfer.mockResolvedValue(ok(transfer({ state: "approved" })));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    await within(sheet).findByRole("heading", { name: "Stock at Cairo Festival after approving" });
+    cleanup();
+    api.getOnHand.mockClear();
+    levelsApi.consoleGetProductStockLevels.mockClear();
+    api.getShipmentTransfer.mockResolvedValue(ok(transfer({ state: "approved" })));
+    mount(RECORD);
+    await screen.findByRole("button", { name: "Dispatch transfer" });
+    expect(screen.queryByText(/after approving/)).toBeNull();
+    expect(levelsApi.consoleGetProductStockLevels).not.toHaveBeenCalled();
+  });
+
+  test("a store manager of the source store sees the same hint", async () => {
+    role = "store_manager";
+    activeStore = { id: CAIRO, name: "Cairo Festival" };
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "12", "6"));
+    const { sheet } = await openAction(transfer(), "Approve transfer");
+    expect(
+      await within(sheet).findByText("Olive oil: 10 asked, only 6 available to sell."),
+    ).toBeTruthy();
+    expect(api.getOnHand).toHaveBeenCalledWith(CAIRO, OIL);
+  });
+
+  test("Arabic", async () => {
+    setLocale("ar");
+    api.getOnHand.mockImplementation(async (s: string, p: string) => onHand(s, p, "12", "6"));
+    const { sheet } = await openAction(transfer(), "اعتماد التحويل");
+    expect(await within(sheet).findByText(/المطلوب 10، والمتاح للبيع 6 فقط\./)).toBeTruthy();
+  });
+});
 
 describe("Transfer lifecycle actions (RT-1756)", () => {
   test("a draft offers approve and cancel; approve asks first naming stores and quantities, then sends once with a key", async () => {

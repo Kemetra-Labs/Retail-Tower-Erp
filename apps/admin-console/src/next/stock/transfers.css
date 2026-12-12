@@ -46,3 +46,21 @@
     min-block-size: var(--d-size-touch);
   }
 }
+
+/* RT-1806 D2: what approving leaves at the source store; a hint, never a block. */
+[data-ui="vnext"] .d-approve-stock {
+  margin-block-start: var(--d-3);
+}
+[data-ui="vnext"] .d-approve-stock h3 {
+  font-size: var(--d-t-sm);
+  margin: 0 0 var(--d-2);
+}
+[data-ui="vnext"] .d-approve-stock .d-approve-warn {
+  margin: 0 0 var(--d-2);
+  padding: var(--d-2) var(--d-3);
+  padding-inline-start: var(--d-6);
+  background: var(--d-warn-bg);
+  color: var(--d-warn);
+  border-radius: var(--d-r-ctl);
+  overflow-wrap: anywhere;
+}
