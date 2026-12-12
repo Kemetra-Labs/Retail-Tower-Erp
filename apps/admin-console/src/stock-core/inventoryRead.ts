@@ -15,12 +15,17 @@ import {
   dataOrThrow as sharedDataOrThrow,
 } from "@/lib/backend-envelope";
 import {
+  type OnHand,
   type PageQuery,
   type StockLocationList,
   type StockMovement,
   type StockMovementList,
+  type TrackingIdentity,
+  type TrackingIdentityList,
+  getOnHand,
   listStockLocations,
   listStoreMovements,
+  listTrackingIdentities,
 } from "@/lib/inventory-queries";
 import { type UseQueryResult, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ReadErrorKind, nextCursorOf, readErrorKind } from "./inventoryReadLogic";
@@ -209,5 +214,23 @@ export function useStoreMovements(target: StoreTarget): PagedState<StockMovement
     queryKey: inventoryQueryKeys.movements(target),
     scope: target.scope,
     fetchPage: (query) => listStoreMovements(target.storeId, query),
+  });
+}
+
+/** RT-1806 S-B2 (moved from inventory/useInventory.ts): one product's on-hand at one store. */
+export function useOnHand(target: ProductTarget): ReadState<OnHand> {
+  return useInventoryRead({
+    queryKey: inventoryQueryKeys.onHand(target),
+    scope: target.scope,
+    load: () => getOnHand(target.storeId, target.productId),
+  });
+}
+
+/** RT-1806 S-B2 (moved): the product's tracking identities; only mounted for owner / tenant_admin. */
+export function useTrackingIdentities(target: ProductTarget): PagedState<TrackingIdentity> {
+  return useInventoryPages<TrackingIdentity, TrackingIdentityList>({
+    queryKey: inventoryQueryKeys.tracking(target),
+    scope: target.scope,
+    fetchPage: (query) => listTrackingIdentities(target.productId, query),
   });
 }

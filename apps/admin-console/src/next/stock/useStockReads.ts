@@ -45,13 +45,21 @@ export function useCountsSetting(
   });
 }
 
+/** RT-1806 the On hand view's reads (inventoryQueryKeys): ledger, locations, on-hand, tracking. */
+const ON_HAND_READS: ReadonlySet<string> = new Set([
+  "movements",
+  "locations",
+  "on-hand",
+  "tracking",
+]);
+
 /** The reads this page owns: its own panel reads, the Differences reads and the count reads. */
 export const isFetchingStock = (key: readonly unknown[]): boolean =>
   key[0] === "stock-discrepancies" ||
   key[0] === "counts" ||
   key[0] === "transfers" ||
-  // RT-1806 S-B1: the On hand view's ledger and locations (inventoryQueryKeys).
-  (key[0] === "inventory" && (key[3] === "movements" || key[3] === "locations")) ||
+  // RT-1806 the On hand view (S-B1 ledger and locations, S-B2 on-hand and tracking).
+  (key[0] === "inventory" && typeof key[3] === "string" && ON_HAND_READS.has(key[3])) ||
   (key[0] === OVERVIEW_KEY[0] && typeof key[1] === "string" && key[1].startsWith("stock-"));
 
 /** The Stock page's "Updated" time and whether any of its reads is in flight (useScopedFreshness). */

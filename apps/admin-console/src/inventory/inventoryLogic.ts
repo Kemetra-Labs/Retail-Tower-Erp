@@ -9,14 +9,14 @@
  *
  * RT-399: helpers return catalog message keys, never copy.
  */
-import type { MessageKey } from "@/i18n";
 import type { StockMovement } from "@/lib/inventory-queries";
-import { type ReadErrorKind, messageKeyOf as keyOf } from "@/stock-core/inventoryReadLogic";
 
 // RT-1752 the read helpers VNext Stock shares live in stock-core; these paths stay for the
 // inventory screens and their tests.
 export {
-  type ReadErrorKind,
+  canReadTracking,
+  isHiddenSection,
+  trackingKindKey,
   canReadInventory,
   integrationStateKey,
   inventoryStatusKey,
@@ -28,13 +28,6 @@ export {
   nextCursorOf,
   readErrorKind,
 } from "@/stock-core/inventoryReadLogic";
-
-/** `listTrackingIdentities` is owner / tenant_admin only (any other role: 404). */
-export const TRACKING_ROLES = ["owner", "tenant_admin"] as const;
-
-export function canReadTracking(role: string | null | undefined): boolean {
-  return (TRACKING_ROLES as readonly string[]).includes(role ?? "");
-}
 
 // --- Movement fields ----------------------------------------------------------
 
@@ -55,18 +48,4 @@ export function integrationTone(code: StockMovement["integrationState"]): string
   if (code === null || code === undefined) return "";
   if (code === "not_posted" || code === "external" || code === "erp_absorbed") return "";
   return INTEGRATION_TONES[code] ?? "badge--danger";
-}
-
-const TRACKING_KIND_KEYS: Record<string, MessageKey> = {
-  batch: "inventory.tracking.kind.batch",
-  serial: "inventory.tracking.kind.serial",
-};
-
-export function trackingKindKey(code: string): MessageKey {
-  return keyOf(TRACKING_KIND_KEYS, code, "inventory.value.unknown");
-}
-
-/** A 403 or 404 on an optional section (tracking) means: not for this caller, omit it. */
-export function isHiddenSection(kind: ReadErrorKind): boolean {
-  return kind === "forbidden" || kind === "not-found";
 }

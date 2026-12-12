@@ -7,7 +7,7 @@
  */
 import type { MessageKey } from "@/i18n";
 import { UUID_PATTERN, statusKindOf } from "@/lib/backend-envelope";
-import type { InventoryStatus, StockMovement } from "@/lib/inventory-queries";
+import type { InventoryStatus, OnHand, StockMovement } from "@/lib/inventory-queries";
 
 /** A route id that is not a UUID would be a contract 400: it renders as not-found. */
 export function isUuid(value: string | undefined): value is string {
@@ -15,7 +15,7 @@ export function isUuid(value: string | undefined): value is string {
 }
 
 /** A code's message key from its map, or the fallback for a code this console does not know. */
-export function messageKeyOf(
+function messageKeyOf(
   map: Record<string, MessageKey>,
   code: string,
   fallback: MessageKey,
@@ -126,4 +126,54 @@ export function locationLabel(
 ): string | undefined {
   const found = locations?.find((l) => l.id === id);
   return found ? found.name || found.code : undefined;
+}
+
+// --- RT-1806 S-B2: moved from inventory/ (RT-728, RT-1579), which imports them from here ---
+
+/** `listTrackingIdentities` is owner / tenant_admin only (any other role: 404). */
+const TRACKING_ROLES = ["owner", "tenant_admin"] as const;
+
+export function canReadTracking(role: string | null | undefined): boolean {
+  return (TRACKING_ROLES as readonly string[]).includes(role ?? "");
+}
+
+const TRACKING_KIND_KEYS: Record<string, MessageKey> = {
+  batch: "inventory.tracking.kind.batch",
+  serial: "inventory.tracking.kind.serial",
+};
+
+export function trackingKindKey(code: string): MessageKey {
+  return messageKeyOf(TRACKING_KIND_KEYS, code, "inventory.value.unknown");
+}
+
+/** A 403 or 404 on an optional section (tracking) means: not for this caller, omit it. */
+export function isHiddenSection(kind: ReadErrorKind): boolean {
+  return kind === "forbidden" || kind === "not-found";
+}
+
+/**
+ * A decimal string below zero: the API's own sign, read, never parsed. A
+ * negative zero is not below zero, and a missing value is not negative.
+ */
+export function isNegative(value: unknown): boolean {
+  return typeof value === "string" && value.trim().startsWith("-") && /[1-9]/.test(value);
+}
+
+export type InsightKind = "allSellable" | "otherStatuses";
+
+/**
+ * What an on-hand balance means (modern concept 2/6, rule 4), or null while its read is not ready,
+ * a re-read has failed, or the balance is negative (its own warning carries that). Reads only which
+ * statuses the API listed: no quantity is parsed, summed or compared.
+ */
+export function insightOf(onHand: {
+  data?: OnHand;
+  inlineError?: unknown;
+}): InsightKind | null {
+  const data = onHand.data;
+  if (!data || onHand.inlineError) return null;
+  if (data.negativeBalance) return null;
+  const rows = data.statusQuantities;
+  if (rows.length === 0) return null;
+  return rows.some((row) => row.inventoryStatus !== "sellable") ? "otherStatuses" : "allSellable";
 }

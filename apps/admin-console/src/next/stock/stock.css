@@ -211,3 +211,33 @@
   font-size: var(--d-t-lg);
   font-weight: 600;
 }
+/* RT-1806 S-B2 On hand, one product: the stock-quantity groups as label and figure rows. */
+[data-ui="vnext"] .d-onhand-group {
+  margin: 0 0 var(--d-2);
+  font-size: var(--d-t-sm);
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-onhand-ledger {
+  margin: 0;
+  display: grid;
+  gap: var(--d-2);
+}
+[data-ui="vnext"] .d-onhand-ledger > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--d-3);
+}
+[data-ui="vnext"] .d-onhand-ledger dd {
+  margin: 0;
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-onhand-hint {
+  display: block;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-onhand-total {
+  border-top: 1px solid var(--d-line);
+  padding-top: var(--d-2);
+  font-weight: 600;
+}
