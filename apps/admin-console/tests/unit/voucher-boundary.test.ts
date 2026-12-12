@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as client from "@/lib/client";
 import { describe, expect, test } from "vitest";
@@ -16,15 +16,6 @@ import { describe, expect, test } from "vitest";
 function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 }
-function filesUnder(dir: string, acc: string[] = []): string[] {
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) filesUnder(full, acc);
-    else if (/\.(ts|tsx)$/.test(entry)) acc.push(full);
-  }
-  return acc;
-}
-
 const clientSrc = stripComments(readFileSync(join(process.cwd(), "src/lib/client.ts"), "utf8"));
 const read = (files: readonly string[]) =>
   files.map((f) => stripComments(readFileSync(join(process.cwd(), f), "utf8"))).join("\n");
@@ -36,7 +27,6 @@ const MOVED = [
   "voucherCodes",
 ];
 const codePath = [
-  ...filesUnder(join(process.cwd(), "src/vouchers")).map((f) => f.slice(process.cwd().length + 1)),
   ...MOVED.map((m) => `src/lib/${m}.ts`),
   "src/next/sales/VoucherIssueSheet.tsx",
   "src/next/sales/VoucherView.tsx",

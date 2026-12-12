@@ -1,4 +1,4 @@
-import { type PayerCreateResult, classifyPayerCreateOutcome } from "@/payers/payerIdempotency";
+import { type PayerCreateResult, classifyPayerCreateOutcome } from "@/lib/payerIdempotency";
 import { describe, expect, test } from "vitest";
 
 /**

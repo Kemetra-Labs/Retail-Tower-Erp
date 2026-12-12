@@ -81,10 +81,8 @@ vi.mock("@/vat-setting/TenantVatSettingSection", () => ({
 
 import { createQueryClient } from "@/lib/query";
 import { deviceRoutes } from "@/shell/deviceRoutes";
-import { payerRoutes } from "@/shell/payerRoutes";
 import { rf6Routes } from "@/shell/rf6Routes";
 import { settingsRoutes } from "@/shell/settingsRoutes";
-import { voucherRoutes } from "@/shell/voucherRoutes";
 
 const PAIR = ".pl-scope.pl-ops.pl-page";
 const asRole = (role: string, tenant = true) => ({
@@ -148,103 +146,6 @@ describe("RT-1708 phase 5: Settings on the scoped pair for every role", () => {
     const prompt = await screen.findByText(/choose a tenant first/i);
     expect(pairOf(prompt)).not.toBeNull();
   });
-});
-
-describe("RT-1708 phase 5: Vouchers and Payer accounts (owner and tenant_admin only)", () => {
-  test.each(["owner", "tenant_admin"])(
-    "%s reads the voucher list inside the pair",
-    async (role) => {
-      activeContext.mockReturnValue(asRole(role));
-      consoleListVouchers.mockResolvedValue({
-        status: 200,
-        data: {
-          items: [
-            {
-              voucher_id: "11111111-1111-4111-8111-111111111111",
-              batch_id: "22222222-2222-4222-8222-222222222222",
-              amount_minor: 5000,
-              currency_code: "EGP",
-              status: "active",
-              expires_at: null,
-              applies_to_all_stores: false,
-              eligible_store_ids: ["s1"],
-              note: null,
-              created_at: "2026-11-11T10:00:00Z",
-              cancelled_at: null,
-              redemption: null,
-            },
-          ],
-          next_cursor: null,
-        },
-      });
-      const c = renderAt(voucherRoutes, "/vouchers");
-      expect(pair(c)).not.toBeNull();
-      const cell = await screen.findByText("50.00 EGP");
-      expect(pairOf(cell)).not.toBeNull();
-      expect(consoleListVouchers).toHaveBeenCalled();
-    },
-  );
-
-  test.each(["store_manager", "store_staff"])(
-    "%s: the voucher no-access state is inside the pair and nothing is requested",
-    async (role) => {
-      activeContext.mockReturnValue(asRole(role));
-      renderAt(voucherRoutes, "/vouchers");
-      const title = await screen.findByText("No assigned access");
-      expect(pairOf(title)).not.toBeNull();
-      expect(consoleListVouchers).not.toHaveBeenCalled();
-    },
-  );
-
-  test("vouchers: the scope prompt (no tenant) and a failed read are inside the pair", async () => {
-    activeContext.mockReturnValue(asRole("owner", false));
-    renderAt(voucherRoutes, "/vouchers");
-    const prompt = await screen.findByText("Select a tenant to manage its vouchers.");
-    expect(pairOf(prompt)).not.toBeNull();
-    expect(consoleListVouchers).not.toHaveBeenCalled();
-    cleanup();
-    activeContext.mockReturnValue(asRole("owner"));
-    consoleListVouchers.mockResolvedValue(failure(500));
-    renderAt(voucherRoutes, "/vouchers");
-    const alert = await screen.findByRole("alert");
-    expect(pairOf(alert)).not.toBeNull();
-  });
-
-  test.each(["owner", "tenant_admin"])("%s reads the payer list inside the pair", async (role) => {
-    activeContext.mockReturnValue(asRole(role));
-    consoleListPayerAccounts.mockResolvedValue({
-      status: 200,
-      data: {
-        items: [
-          {
-            payerRef: "p1",
-            category: "insurer",
-            displayName: "MedCover Insurance",
-            externalRef: "INS-99",
-            status: "active",
-            storeId: null,
-            version: 0,
-          },
-        ],
-        nextCursor: null,
-      },
-    });
-    renderAt(payerRoutes, "/payer-accounts");
-    const cell = await screen.findByText("MedCover Insurance");
-    expect(pairOf(cell)).not.toBeNull();
-  });
-
-  test.each(["store_manager", "store_staff"])(
-    "%s: the payer no-access state is inside the pair and nothing is requested",
-    async (role) => {
-      activeContext.mockReturnValue(asRole(role));
-      renderAt(payerRoutes, "/payer-accounts");
-      const title = await screen.findByText("No assigned access");
-      expect(pairOf(title)).not.toBeNull();
-      expect(screen.queryByRole("table")).toBeNull();
-      expect(consoleListPayerAccounts).not.toHaveBeenCalled();
-    },
-  );
 });
 
 describe("RT-1708 phase 5: Audit (owner and tenant_admin; hidden from the store manager, D10)", () => {

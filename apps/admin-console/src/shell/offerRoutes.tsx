@@ -9,12 +9,12 @@ import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
-const OfferList = lazyPage(() => import("@/offers/OfferList"), "OfferList");
 const OfferPage = lazyPage(() => import("@/offers/OfferPage"), "OfferPage");
 
 export const offerRoutes = (
   <Route element={<PlOpsPage />}>
-    <Route path="offers" element={<OfferList />} />
+    {/* RT-1750: the classic offers list is retired for VNext Sales › Offers; the editor stays. */}
+    <Route path="offers" element={<ClassicMoved to="/next/sales/offers" />} />
     <Route path="offers/new" element={<OfferPage />} />
     <Route path="offers/:offerId" element={<OfferPage />} />
   </Route>

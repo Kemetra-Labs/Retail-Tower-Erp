@@ -41,7 +41,7 @@
       "sales-core",
       "stock-core"
     ],
-    "payers": ["auth", "shell", "stores"],
+    "payers": ["shell", "stores"],
     "platform": ["shell"],
     "product-reconciliation": ["auth", "erp-status", "shell"],
     "purchasing": ["auth", "catalog", "payers", "shell"],
@@ -73,7 +73,6 @@
     "tracked-selling": ["people", "shell"],
     "tracking": ["auth", "catalog", "catalog-core", "inventory", "shell", "tracked-selling"],
     "unknown-items": ["catalog"],
-    "vat-setting": ["people"],
-    "vouchers": ["auth", "payers", "shell"]
+    "vat-setting": ["people"]
   }
 }

@@ -8,11 +8,12 @@ import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
 import { canReadDevices } from "@/lib/deviceLogic";
+import { canReadPayers } from "@/lib/payerAccess";
 import { canUseStorePurchasing } from "@/lib/purchasingLogic";
 import { canReadRedistribution } from "@/lib/redistributionLogic";
 import { canReadUnknownItems } from "@/lib/unknownItemAccess";
+import { canReadVouchers } from "@/lib/voucherLogic";
 import { canReadOffers } from "@/offers/offerLogic";
-import { canReadPayers } from "@/payers/payerAccess";
 import { canUseProductReconciliation } from "@/product-reconciliation/productReconLogic";
 import { canOpenAnyReport } from "@/reports/reportsLogic";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
@@ -21,7 +22,6 @@ import { canOpenSettings } from "@/settings/settingsLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 import { showTrackingNav } from "@/tracking/trackingLogic";
-import { canReadVouchers } from "@/vouchers/voucherLogic";
 
 /**
  * The shell's destinations (RT-969, Shell v3). One model feeds the sidebar, the

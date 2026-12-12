@@ -264,8 +264,6 @@ const WRAPPED = {
   rf4aRoutes: ["unknown-items"],
   rf5Routes: ["operators"],
   rf6Routes: ["audit"],
-  payerRoutes: ["payer-accounts"],
-  voucherRoutes: ["vouchers"],
   offerRoutes: ["offers", "offers/new", "offers/:offerId"],
   deviceRoutes: ["devices", "devices/pairing-codes", "devices/download-pos", "devices/:deviceId"],
   forceActionRoutes: ["stores/:storeId/open-shifts", "shifts/force-closed"],
@@ -288,8 +286,6 @@ const ROUTES: Record<keyof typeof WRAPPED, React.ReactElement> = {
   rf4aRoutes,
   rf5Routes,
   rf6Routes,
-  payerRoutes,
-  voucherRoutes,
   offerRoutes,
   deviceRoutes,
   forceActionRoutes,
@@ -312,6 +308,9 @@ const OWN_SCOPE: Record<string, React.ReactElement> = {
   shiftCloseRoutes,
   erpStatusRoutes,
   productReconciliationRoutes,
+  // RT-1750: the retired voucher and payer lists are redirects to VNext Sales, outside the pair.
+  payerRoutes,
+  voucherRoutes,
 };
 
 describe("RT-1708 phase 5: the route inventory is exactly what main had, now on the scoped pair", () => {
@@ -351,14 +350,12 @@ describe("RT-1708 phase 5: the route inventory is exactly what main had, now on 
         "shell/deviceRoutes.tsx",
         "shell/forceActionRoutes.tsx",
         "shell/offerRoutes.tsx",
-        "shell/payerRoutes.tsx",
         "shell/rf2Routes.tsx",
         "shell/rf4aRoutes.tsx",
         "shell/rf5Routes.tsx",
         "shell/rf6Routes.tsx",
         "shell/searchRoutes.tsx",
         "shell/settingsRoutes.tsx",
-        "shell/voucherRoutes.tsx",
       ].sort(),
     );
   });

@@ -1,17 +1,10 @@
 /**
- * 017 payer-accounts route registration. Mounts inside the protected layout
- * route (`/` → ProtectedArea → AppShell → <Outlet/>), behind RF-1's context
- * gate. Pure additive route registration — one reviewable seam. The PayerList
- * surface owns its own no-active-tenant scope prompt.
+ * 017 payer-accounts route registration. RT-1750: the classic payer list (with its create drawer) is
+ * retired for VNext Sales › Payers; the address redirects there.
  */
-import { PlOpsPage } from "@/shell/PlOpsPage";
-import { lazyPage } from "@/shell/lazyPage";
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { Route } from "react-router";
 
-const PayerList = lazyPage(() => import("@/payers/PayerList"), "PayerList");
-
 export const payerRoutes = (
-  <Route element={<PlOpsPage />}>
-    <Route path="payer-accounts" element={<PayerList />} />
-  </Route>
+  <Route path="payer-accounts" element={<ClassicMoved to="/next/sales/payers" />} />
 );

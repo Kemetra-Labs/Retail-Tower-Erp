@@ -111,7 +111,7 @@ async function mockListTables(page: Page): Promise<void> {
 test.describe("AC 5: list tables reflow at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  for (const path of ["/operators", "/devices/pairing-codes", "/payer-accounts", "/audit"]) {
+  for (const path of ["/operators", "/devices/pairing-codes", "/audit"]) {
     test(`${path}: no sideways page scroll; the table region is focusable`, async ({ page, t }) => {
       await mockListTables(page);
       await page.goto(path);
