@@ -749,6 +749,16 @@ describe("RT-1814: receiving with no suppliers", () => {
     expect(within(sheet).getByText(/Close this receipt first/)).toBeTruthy();
   });
 
+  test("a changed date alone also keeps the receipt: close it first", async () => {
+    role = "owner";
+    api.listSuppliers.mockResolvedValue(items([]));
+    const sheet = await openReceiveSheet();
+    await within(sheet).findByRole("link", { name: "Add a supplier" });
+    fireEvent.change(within(sheet).getByLabelText(/^Date/), { target: { value: "2020-01-02" } });
+    expect(within(sheet).queryByRole("link", { name: "Add a supplier" })).toBeNull();
+    expect(within(sheet).getByText(/Close this receipt first/)).toBeTruthy();
+  });
+
   test("cancelling the add goes back to the receipt", async () => {
     role = "owner";
     api.listSuppliers.mockResolvedValue(items([]));

@@ -1,5 +1,6 @@
+import { zonePlace } from "@/lib/timezones";
 import { Receipts } from "@/next/sales/Receipts";
-import { RecordPanel, zonePlace } from "@/next/sales/RecordPanel";
+import { RecordPanel } from "@/next/sales/RecordPanel";
 import { salesCopyFor } from "@/next/sales/copy";
 import { receiptHref, targetHref } from "@/next/today/RecordPanel";
 import { todayCopyFor } from "@/next/today/copy";

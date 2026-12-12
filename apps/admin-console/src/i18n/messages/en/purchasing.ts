@@ -197,6 +197,8 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.v.storeNone": "No store is available to you.",
   "purchasing.v.noSuppliers": "No active suppliers yet. A receipt needs one.",
   "purchasing.v.suppliersFailed": "The suppliers could not be loaded, so none can be chosen now.",
+  "purchasing.v.suppliersFailedCached":
+    "The supplier list could not be refreshed; only suppliers already shown can be chosen.",
   "purchasing.v.closeThenAddSupplier":
     "Close this receipt first, then add a supplier in Suppliers.",
   "purchasing.v.askForSupplier": "Ask an owner or organization admin to add one.",

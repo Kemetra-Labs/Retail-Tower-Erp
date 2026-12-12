@@ -89,6 +89,9 @@ export type PresetId = "last7" | "last10" | "month";
 
 const PRESET_DAYS = { last7: 7, last10: 10 } as const;
 
+/** How many business days the report opens on, today included (the empty state names it). */
+export const DEFAULT_STORE_DAYS = PRESET_DAYS.last10;
+
 /** Today of the scope: the latest of its stores' business dates, so every store's day is in range. */
 export function latestToday(zones: readonly string[], now: Date = new Date()): string {
   const todays = (zones.length > 0 ? zones : ["UTC"]).map((zone) => todayIn(zone, now));
@@ -113,7 +116,7 @@ export function activePreset(range: DailyRange, today: string): PresetId | null 
   );
 }
 
-/** The report starts on the last 10 business days, ending today. */
+/** The report starts on the last DEFAULT_STORE_DAYS business days, ending today. */
 export function defaultParams(zones: readonly string[], now: Date = new Date()): ReportParams {
   return {
     ...presetRange("last10", latestToday(zones, now)),

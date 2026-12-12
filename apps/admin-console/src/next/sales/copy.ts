@@ -1,5 +1,5 @@
 import { type Locale, useLocale } from "@/i18n";
-import { arMinutes } from "../arabicCount";
+import { arForm, arMinutes } from "../arabicCount";
 
 /**
  * RT-1729 the Sales workspace's own copy (RT-1723 design record, sections 3 and 7). Local to the
@@ -7,6 +7,12 @@ import { arMinutes } from "../arabicCount";
  * 2026-12-05). No API identifier appears in operator-facing text. Native Arabic review by a person
  * is deferred to the pre-cutover verification gate (RT-1727).
  */
+
+/** "N days" after «آخر», with Arabic number agreement (see arForm). */
+function arDays(n: number): string {
+  return ["يوم", "يومين", `${n} أيام`, `${n} يومًا`, `${n} يوم`][arForm(n)];
+}
+
 export interface SalesCopy {
   title: string;
   views: string;
@@ -96,9 +102,10 @@ export interface SalesCopy {
   erpFailed: string;
   erpUnknown: string;
   noSalesTitle: string;
-  noSalesBody: string;
-  /** RT-1813: By store's empty state: its window is fixed. */
-  noSalesBodyStores: string;
+  /** RT-1813: By day's empty state names its window: `days` completed days and today. */
+  noSalesBody: (days: number) => string;
+  /** RT-1813: By store's empty state names its window: `days` days, today included. */
+  noSalesBodyStores: (days: number) => string;
   /** RT-1813: the state cell of a sale with nothing to flag, said to screen readers. */
   stateNormal: string;
   /** RT-1813: the number search reads the chosen day only. */
@@ -252,10 +259,10 @@ const ar: SalesCopy = {
   erpFailed: "فشل",
   erpUnknown: "غير مؤكد",
   noSalesTitle: "لم تصل أي مبيعات في هذه الفترة",
-  noSalesBody:
-    "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر 7 أيام واليوم؛ ولأي يوم آخر استخدم الإيصالات.",
-  noSalesBodyStores:
-    "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر 10 أيام، منها اليوم؛ ولأي يوم آخر استخدم الإيصالات.",
+  noSalesBody: (days) =>
+    `إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر ${arDays(days)} واليوم؛ ولأي يوم آخر استخدم الإيصالات.`,
+  noSalesBodyStores: (days) =>
+    `إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر ${arDays(days)}، منها اليوم؛ ولأي يوم آخر استخدم الإيصالات.`,
   stateNormal: "لا ملاحظات",
   searchDayHint: "يبحث في اليوم المختار فقط",
   oneStoreNote: (store) => `تُعرض الإيصالات لمتجر واحد في كل مرة. المعروض الآن: ${store}.`,
@@ -413,10 +420,10 @@ const en: SalesCopy = {
   erpFailed: "Failed",
   erpUnknown: "Not confirmed",
   noSalesTitle: "No sales were received in this period",
-  noSalesBody:
-    "If tills were trading, their sales may still be queued on them. This view covers the last 7 days and today; for any other day, use Receipts.",
-  noSalesBodyStores:
-    "If tills were trading, their sales may still be queued on them. This view covers the last 10 days, including today; for any other day, use Receipts.",
+  noSalesBody: (days) =>
+    `If tills were trading, their sales may still be queued on them. This view covers the last ${days} days and today; for any other day, use Receipts.`,
+  noSalesBodyStores: (days) =>
+    `If tills were trading, their sales may still be queued on them. This view covers the last ${days} days, including today; for any other day, use Receipts.`,
   stateNormal: "Nothing to flag",
   searchDayHint: "Searches the chosen day only",
   oneStoreNote: (store) => `Receipts are listed one store at a time. Showing ${store}.`,

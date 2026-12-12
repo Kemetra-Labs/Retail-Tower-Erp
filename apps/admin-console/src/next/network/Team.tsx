@@ -50,7 +50,8 @@ function StoreAccess({
   const ids = row.accessibleStoreIds;
   const specific = row.storeAccessKind === "specific";
   const name = specific ? stores?.find((s) => s.id === ids[0])?.name : undefined;
-  if (name) return <bdi dir="auto">{c.accessFirst(name, ids.length - 1)}</bdi>;
+  // The copy isolates the name itself, so the phrase follows the page direction.
+  if (name) return <span>{c.accessFirst(name, ids.length - 1)}</span>;
   const text = specific
     ? t("operators.storeAccess.count", { count: ids.length })
     : t("operators.storeAccess.all");

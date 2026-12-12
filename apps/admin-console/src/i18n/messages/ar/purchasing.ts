@@ -194,6 +194,7 @@ export const purchasing = {
   "purchasing.v.storeNone": "لا يوجد متجر متاح لك.",
   "purchasing.v.noSuppliers": "لا يوجد مورّدون نشطون بعد، والاستلام يحتاج مورّدًا.",
   "purchasing.v.suppliersFailed": "تعذّر تحميل المورّدين، فلا يمكن اختيار مورّد الآن.",
+  "purchasing.v.suppliersFailedCached": "تعذّر تحديث قائمة المورّدين، ويمكن اختيار المعروض منهم فقط.",
   "purchasing.v.closeThenAddSupplier": "أغلق هذا الاستلام أولًا، ثم أضف مورّدًا من قسم المورّدين.",
   "purchasing.v.askForSupplier": "اطلب من المالك أو مدير المؤسسة إضافة مورّد.",
   "purchasing.v.showLines": "أصناف {what} من {supplier} بتاريخ {date}",

@@ -59,6 +59,14 @@ function isDirty(v: Draft): boolean {
   return Boolean(v.supplierId || v.deliveryNote.trim() || v.note.trim() || v.lines.length > 0);
 }
 
+/** Leaving for add-supplier loses the sheet, so a changed date counts too. */
+function hasTyped(v: Draft): boolean {
+  return isDirty(v) || v.businessDate !== todayDate();
+}
+
+/** RT-1814: how far the active-supplier list was read; only "all" may say there are none. */
+export type SuppliersRead = "loading" | "failed" | "partial" | "all";
+
 function AddProduct({
   tenantId,
   lines,
@@ -181,8 +189,12 @@ function newLine(id: number, p: CatalogProduct): GoodsLineDraft {
 }
 
 /** RT-1814: the supplier field's hint when there is nothing to choose, or the list failed. */
-function supplierHint(read: string, activeCount: number): MessageKey | undefined {
-  if (read === "failed") return "purchasing.v.suppliersFailed";
+function supplierHint(read: SuppliersRead, activeCount: number): MessageKey | undefined {
+  if (read === "failed") {
+    return activeCount === 0
+      ? "purchasing.v.suppliersFailed"
+      : "purchasing.v.suppliersFailedCached";
+  }
   return read === "all" && activeCount === 0 ? "purchasing.v.noSuppliers" : undefined;
 }
 
@@ -208,8 +220,7 @@ export function ReceiptSheet(
     CreateSheetProps<WriteState<GoodsReceipt>> & {
       tenantId: string;
       suppliers: readonly Supplier[];
-      /** RT-1814: how far the active-supplier list was read; only "all" may say there are none. */
-      suppliersRead: "loading" | "failed" | "partial" | "all";
+      suppliersRead: SuppliersRead;
       /** RT-1814: add a supplier and come back; null when this person cannot add one. */
       addSupplierHref: string | null;
     }
@@ -273,7 +284,7 @@ export function ReceiptSheet(
           onChange={(supplierId) => edit((v) => ({ ...v, supplierId }))}
         />
         {hint === "purchasing.v.noSuppliers" ? (
-          <AddSupplierPath href={props.addSupplierHref} dirty={isDirty(values)} />
+          <AddSupplierPath href={props.addSupplierHref} dirty={hasTyped(values)} />
         ) : null}
       </div>
       <section className="d-transfer-lines" aria-labelledby={`${f.formId}-lines`}>

@@ -76,6 +76,13 @@ describe("Today: the full store list decides 'no longer listed'", () => {
     expect(rosterState({ isLoading: false, result: undefined })).toBe("error");
     expect(rosterState({ isLoading: false, result: { kind: "forbidden" } })).toBe("error");
     expect(rosterState({ isLoading: false, result: { kind: "rows" } })).toBe("ready");
+    // A failed refetch keeps the cached rows: still not ready.
+    expect(rosterState({ isLoading: false, isError: true, result: { kind: "rows" } })).toBe(
+      "error",
+    );
+    expect(rosterState({ isLoading: false, isError: false, result: { kind: "rows" } })).toBe(
+      "ready",
+    );
   });
 });
 
