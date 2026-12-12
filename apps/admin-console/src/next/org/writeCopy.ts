@@ -62,15 +62,15 @@ const en: Omit<OrgWriteCopy, keyof PanelCopy> = {
   switchAlready: "The switch is already in this state. Nothing needs to be sent.",
   switchNoAnswer:
     "No answer arrived, so whether the switch changed is unknown. Its state was read again: send again only if it is still needed.",
-  switchUnmet: "The server will refuse to switch it on while these are not met.",
+  switchUnmet: "It stays off until these are met.",
   switchBlocked: "It can be switched on once every condition above is met.",
   reasonHint: (max) => `Up to ${max} characters. It is kept in the audit log; no personal data.`,
   selfOn: "Allow self-approval",
   selfOff: "Stop allowing self-approval",
   transfersOffBody:
-    "Switching off stops new stock transfers between stores. The server refuses while a transfer is still in progress.",
+    "Switching off stops new stock transfers between stores. It can't be switched off while a transfer is not finished, drafts included.",
   countsOffBody:
-    "Switching off ends the Count Sessions journey for this organization. The server refuses while a count is still open.",
+    "Switching off ends the Count Sessions journey for this organization. It can't be switched off while a count is still open.",
   selfOffBody:
     "Once stopped, someone other than the counters and the submitter approves each count again.",
   vatOnBody:
@@ -98,15 +98,15 @@ const ar: Omit<OrgWriteCopy, keyof PanelCopy> = {
   switchAlready: "المفتاح على هذه الحالة بالفعل. لا حاجة إلى إرسال شيء.",
   switchNoAnswer:
     "لم يصل رد، فلا نعرف إن تغيّر المفتاح. قُرئت حالته مرة أخرى: أرسل مرة أخرى فقط إن كان ما زال لازمًا.",
-  switchUnmet: "سيرفض الخادم التشغيل ما دامت هذه الشروط غير مستوفاة.",
+  switchUnmet: "يبقى متوقفًا حتى تُستوفى هذه الشروط.",
   switchBlocked: "يمكن تشغيله بعد استيفاء كل الشروط أعلاه.",
   reasonHint: (max) => `بحد أقصى ${max} حرف. يُحفظ في سجل التدقيق؛ بلا بيانات شخصية.`,
   selfOn: "اسمح بالاعتماد الذاتي",
   selfOff: "أوقف السماح بالاعتماد الذاتي",
   transfersOffBody:
-    "الإيقاف يمنع تحويلات مخزون جديدة بين المتاجر. يرفض الخادم ما دام تحويل قيد التنفيذ.",
+    "الإيقاف يمنع تحويلات مخزون جديدة بين المتاجر. ولا يمكن إيقافه ما دام هناك تحويل لم ينتهِ، ولو مسودة.",
   countsOffBody:
-    "الإيقاف ينهي مسار جلسات الجرد لهذه المؤسسة. يرفض الخادم ما دامت عملية جرد مفتوحة.",
+    "الإيقاف ينهي مسار جلسات الجرد لهذه المؤسسة. ولا يمكن إيقافه ما دامت عملية جرد مفتوحة.",
   selfOffBody: "بعد الإيقاف، يعتمد كل جرد شخص غير من عدّوا ومن أرسل الجرد.",
   vatOnBody:
     "تصبح المؤسسة مسجلة في ضريبة القيمة المضافة: بعد التطبيق في نظام المحاسبة، تحمل المبيعات المُرحَّلة إليه الضريبة.",

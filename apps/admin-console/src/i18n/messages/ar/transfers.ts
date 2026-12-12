@@ -15,9 +15,8 @@ export const transfers = {
   "transfers.entry": "تحويلات المخزون بين المتاجر",
   "transfers.title": "تحويلات المخزون",
   "transfers.sub": "تحويلات البضاعة بين متاجر المؤسسة، الأحدث أولًا.",
-  "transfers.note.readOnly": "عرض للقراءة فقط. لا يُنشأ هنا أي تحويل ولا يُعتمد ولا يُشحن ولا يُستلم.",
-  "transfers.note.inTransit":
-    "الكمية «قيد النقل» كمية في سطر التحويل، وليست موقع تخزين ولا حالة مخزون.",
+  "transfers.note.readOnly": "يمكنك متابعة التحويلات هنا، ودورك لا يسمح بإنشائها أو تعديلها.",
+  "transfers.note.inTransit": "«قيد النقل» يعني ما شُحن ولم يُستلم أو يُغلق بعد.",
 
   "transfers.value.unknown": "غير معروف",
   "transfers.value.none": "—",

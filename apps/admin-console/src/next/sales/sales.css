@@ -168,3 +168,30 @@
 [data-ui="vnext"] .d-sales-leader {
   min-inline-size: 0;
 }
+
+/* RT-1812: the raw ERP document and reply, folded under "Technical detail". */
+[data-ui="vnext"] .d-sales-fail .d-tech {
+  margin-block-start: var(--d-2);
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-sales-fail .d-tech summary {
+  list-style: none;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--d-ink-2);
+  min-block-size: var(--d-size-touch);
+  display: flex;
+  align-items: center;
+}
+[data-ui="vnext"] .d-sales-fail .d-tech summary::-webkit-details-marker {
+  display: none;
+}
+[data-ui="vnext"] .d-sales-fail .d-tech summary::before {
+  content: "▸";
+}
+[dir="rtl"] .d-sales-fail .d-tech summary::before {
+  content: "◂";
+}
+[data-ui="vnext"] .d-sales-fail .d-tech[open] summary::before {
+  content: "▾";
+}
