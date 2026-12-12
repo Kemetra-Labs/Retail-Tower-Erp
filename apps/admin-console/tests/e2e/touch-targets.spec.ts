@@ -42,12 +42,13 @@ for (const width of [360, 390, 412, 768]) {
       const all: Box[] = [];
       for (const route of TIER1) all.push(...(await primaryBoxes(page, route)));
       expect(await page.evaluate(() => window.innerWidth), "viewport not zoomed out").toBe(width);
-      // Filter bars on /sales, /devices, /shift-closes and /audit, and the new-store link.
-      expect(all.length).toBeGreaterThanOrEqual(5);
+      // Filter bars on /sales, /shift-closes and /unknown-items, and the store page's action
+      // (RT-1750 moved /devices, the store list and /audit to VNext, which has its own 44px specs).
+      expect(all.length).toBeGreaterThanOrEqual(4);
       expect(
         new Set(all.map((b) => b.route)).size,
         "routes with a primary action",
-      ).toBeGreaterThanOrEqual(4);
+      ).toBeGreaterThanOrEqual(3);
       for (const b of all) {
         expect(b.height, `${b.route} "${b.name}" height`).toBeGreaterThanOrEqual(44);
         expect(b.width, `${b.route} "${b.name}" width`).toBeGreaterThanOrEqual(44);
@@ -75,7 +76,7 @@ test.describe("desktop density above 768px is unchanged", () => {
     await mockRealisticApi(page);
     const all: Box[] = [];
     for (const route of TIER1) all.push(...(await primaryBoxes(page, route)));
-    expect(all.length).toBeGreaterThanOrEqual(5);
+    expect(all.length).toBeGreaterThanOrEqual(4);
     for (const b of all) expect(b.height, `${b.route} "${b.name}"`).toBe(36);
   });
 });

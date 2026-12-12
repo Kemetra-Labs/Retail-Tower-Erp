@@ -1,17 +1,18 @@
 /**
  * RF-6 nested route registration (T009). Mounts inside the protected layout
  * route (`/` → ProtectedArea → AppShell → <Outlet/>), behind RF-1's context
- * gate (FR-006-005). The `<Outlet/>` already exists from slice 004, so this is
- * pure additive route registration. One reviewable seam per slice.
+ * gate (FR-006-005).
+ *
+ * RT-1750: the classic audit search moved to VNext Organization › Audit. The address stays,
+ * behind the same guard, and sends the person there (VNext gates the view on the same `/audit`
+ * nav entry).
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { PlOpsPage } from "@/shell/PlOpsPage";
-import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
-
-const AuditSearch = lazyPage(() => import("@/audit/AuditSearch"), "AuditSearch");
 
 export const rf6Routes = (
   <Route element={<PlOpsPage />}>
-    <Route path="audit" element={<AuditSearch />} />
+    <Route path="audit" element={<ClassicMoved to="/next/org/audit" />} />
   </Route>
 );

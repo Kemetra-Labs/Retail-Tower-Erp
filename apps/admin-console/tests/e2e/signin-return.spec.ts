@@ -43,19 +43,19 @@ async function signIn(page: Page, t: LocaleFixtures["t"]): Promise<void> {
 
 test("S1: a deep link survives sign-in and auto-select returns to it", async ({ page, t }) => {
   await mockSignIn(page, [t1]);
-  await page.goto("/audit?actor=u1#top");
+  // RT-1750: the classic audit screen moved to VNext; the search page is a classic deep link.
+  await page.goto("/search?ref=deep#top");
   await expect(page).toHaveURL(/\/signin$/);
 
   await signIn(page, t);
 
-  await expect(page).toHaveURL(/\/audit\?actor=u1#top$/);
-  // Exact: the results panel's own heading is "Audit events" (RT-1019).
-  await expect(page.getByRole("heading", { name: t("audit.title"), exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/search\?ref=deep#top$/);
+  await expect(page.getByRole("heading", { name: t("search.title"), exact: true })).toBeVisible();
 });
 
 test("S2: several tenants land on the chooser at /, not the deep link", async ({ page, t }) => {
   await mockSignIn(page, [t1, t2]);
-  await page.goto("/audit?actor=u1");
+  await page.goto("/search?q=u1");
   await expect(page).toHaveURL(/\/signin$/);
 
   await signIn(page, t);

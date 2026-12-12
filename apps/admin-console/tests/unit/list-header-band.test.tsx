@@ -280,7 +280,6 @@ describe("applied to the existing list pages", () => {
     "src/shift-closes/ShiftCloseList.tsx": "shell.nav.section.daily",
     "src/inventory/InventoryStores.tsx": "shell.nav.section.stock",
     "src/erp-status/ErpStatus.tsx": "erp.nav.section",
-    "src/audit/AuditSearch.tsx": "erp.nav.section",
   };
 
   test.each(Object.entries(PAGES))("%s renders the band with its navigation group", (file, key) => {

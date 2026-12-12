@@ -131,28 +131,6 @@ export async function mockErp(page: Page): Promise<void> {
   await page.route(ERP_RUNS, (r) => r.fulfill(json({ items: [erpRun(1)], nextCursor: null })));
 }
 
-// --- Users / operators (users-band.spec.ts) ---
-
-export function member(i: number) {
-  const roles = ["tenant_admin", "store_manager", "manager", "cashier", "auditor"];
-  const names = ["منى السيد", "كريم عادل", "هالة فوزي", "يوسف ناصر", null, "طارق منير"];
-  const stores = i % 4;
-  return {
-    membership_id: `m-${i}`,
-    user: {
-      id: `u-${i}`,
-      email: `member${i}@northstar-retail.eg`,
-      display_name: names[i % names.length],
-    },
-    role_code: roles[i % roles.length],
-    store_access_kind: stores === 0 ? "all" : "specific",
-    accessible_store_ids: Array.from({ length: stores }, (_, s) => `s${s}`),
-    revoked_at: i % 6 === 5 ? "2026-06-01T00:00:00Z" : null,
-  };
-}
-
-export const MEMBERS = "**/api/v1/tenants/t1/members";
-
 // --- Daily sales (reports-v4.spec.ts) ---
 
 export const SUMMARY = "**/api/v1/sales-summary?**";

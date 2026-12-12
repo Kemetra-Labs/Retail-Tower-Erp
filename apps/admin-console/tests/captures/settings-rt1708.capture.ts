@@ -70,11 +70,6 @@ const tenantRows: Mock = chain(base, async (page) => {
 });
 
 const STATES: State[] = [
-  { slug: "settings-owner", route: "/settings", role: "owner", mock: base },
-  { slug: "settings-tenant-admin", route: "/settings", role: "tenant_admin", mock: base },
-  { slug: "settings-store-manager", route: "/settings", role: "store_manager", mock: base },
-  { slug: "audit-owner", route: "/audit", role: "owner", mock: base },
-  { slug: "audit-store-manager-denied", route: "/audit", role: "store_manager", mock: base },
   { slug: "store-detail-owner", route: `/stores/${STORE}`, role: "owner", mock: base },
   { slug: "tenants-owner", route: "/tenants", role: "owner", mock: tenantRows },
   { slug: "unknown-items-owner", route: "/unknown-items", role: "owner", mock: base },

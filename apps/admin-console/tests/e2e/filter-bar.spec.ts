@@ -10,7 +10,6 @@ import { type Page, expect, test } from "./fixtures";
 
 const SCREENS = [
   "/sales",
-  "/audit",
   "/shift-closes",
   "/unknown-items",
   "/erp-connection",
@@ -179,35 +178,4 @@ test("unknown items: a non-default filter is a chip; removing it restores the de
   );
 });
 
-test("audit: an applied filter is a chip; removing it clears the field and applies", async ({
-  page,
-  t,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await mockRealisticApi(page);
-  // The realistic mock answers a query-less URL with {}: give the audit search a
-  // real (empty) page, as the audit specs do, so an unfiltered search renders.
-  await page.route("**/api/v1/audit/events**", (r) =>
-    r.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ items: [], next_cursor: null }),
-    }),
-  );
-  await page.goto("/audit");
-  await page.getByLabel(t("audit.field.action"), { exact: true }).fill("auth.");
-  await page.getByRole("button", { name: t("filter.apply"), exact: true }).click();
-  const chips = page.getByRole("list", { name: t("filter.applied") });
-  await expect(chips).toContainText("auth.");
-  // An edit not yet applied stays a draft: removing a chip never applies it.
-  const actor = page.getByLabel(t("audit.field.actor"), { exact: true });
-  await actor.fill("u-draft");
-  await chips.getByRole("button").first().click();
-  await expect(chips).toHaveCount(0);
-  await expect(page.getByLabel(t("audit.field.action"), { exact: true })).toHaveValue("");
-  await expect(actor).toHaveValue("u-draft");
-  // The page stays up after the unfiltered search settles.
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByText(t("audit.list.empty"))).toBeVisible();
-  await expect(actor).toHaveValue("u-draft");
-});
+// RT-1750: the audit filter chips left with the classic audit screen (VNext Organization › Audit).
