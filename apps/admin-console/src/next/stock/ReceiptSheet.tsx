@@ -1,4 +1,4 @@
-import { useT } from "@/i18n";
+import { type MessageKey, useT } from "@/i18n";
 import type { CatalogProduct } from "@/lib/catalog-queries";
 import type { CreateGoodsReceiptRequest, GoodsReceipt, Supplier } from "@/lib/purchasing-queries";
 import {
@@ -11,7 +11,9 @@ import {
 } from "@/lib/purchasingLogic";
 import type { WriteState } from "@/lib/usePurchasing";
 import { useState } from "react";
+import { Link } from "react-router";
 import { RefSelect } from "../panel/formParts";
+import { pushedPanelState } from "../panel/usePanel";
 import { Button, Field, TextInput } from "../ui";
 import { AddResults, SearchRow } from "./ProductFind";
 import {
@@ -23,6 +25,7 @@ import {
   useCreateForm,
 } from "./PurchasingForm";
 import { useCountsCopy } from "./countsCopy";
+import { fromReceiptState } from "./purchasingPaths";
 import { ErrorLine, QuantityInput } from "./transferParts";
 
 /**
@@ -177,11 +180,38 @@ function newLine(id: number, p: CatalogProduct): GoodsLineDraft {
   };
 }
 
+/** RT-1814: the supplier field's hint when there is nothing to choose, or the list failed. */
+function supplierHint(read: string, activeCount: number): MessageKey | undefined {
+  if (read === "failed") return "purchasing.v.suppliersFailed";
+  return read === "all" && activeCount === 0 ? "purchasing.v.noSuppliers" : undefined;
+}
+
+/** RT-1814: where to add a supplier (or who can); a typed receipt is closed first, never dropped. */
+function AddSupplierPath({
+  href,
+  dirty,
+}: Readonly<{ href: string | null; dirty: boolean }>): React.JSX.Element {
+  const t = useT();
+  if (!href) return <p className="d-muted">{t("purchasing.v.askForSupplier")}</p>;
+  if (dirty) return <p className="d-muted">{t("purchasing.v.closeThenAddSupplier")}</p>;
+  return (
+    <p>
+      <Link className="d-btn d-btn--text" to={href} state={fromReceiptState(pushedPanelState)}>
+        {t("purchasing.suppliers.add")}
+      </Link>
+    </p>
+  );
+}
+
 export function ReceiptSheet(
   props: Readonly<
     CreateSheetProps<WriteState<GoodsReceipt>> & {
       tenantId: string;
       suppliers: readonly Supplier[];
+      /** RT-1814: how far the active-supplier list was read; only "all" may say there are none. */
+      suppliersRead: "loading" | "failed" | "partial" | "all";
+      /** RT-1814: add a supplier and come back; null when this person cannot add one. */
+      addSupplierHref: string | null;
     }
   >,
 ): React.JSX.Element {
@@ -193,6 +223,7 @@ export function ReceiptSheet(
   const { values, edit, errors } = f;
   const busy = write.pending;
   const active = suppliers.filter((s) => s.active);
+  const hint = supplierHint(props.suppliersRead, active.length);
   const supplierName = active.find((s) => s.supplierId === values.supplierId)?.name ?? "";
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>): void {
@@ -230,6 +261,7 @@ export function ReceiptSheet(
       <div className="d-prod-editfields">
         <RefSelect
           label={t("purchasing.field.supplier")}
+          hint={hint ? t(hint) : undefined}
           required
           value={values.supplierId}
           options={[
@@ -240,6 +272,9 @@ export function ReceiptSheet(
           disabled={busy}
           onChange={(supplierId) => edit((v) => ({ ...v, supplierId }))}
         />
+        {hint === "purchasing.v.noSuppliers" ? (
+          <AddSupplierPath href={props.addSupplierHref} dirty={isDirty(values)} />
+        ) : null}
       </div>
       <section className="d-transfer-lines" aria-labelledby={`${f.formId}-lines`}>
         <h3 id={`${f.formId}-lines`}>{t("purchasing.lines.title")}</h3>

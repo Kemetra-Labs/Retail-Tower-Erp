@@ -33,6 +33,33 @@ export function supplierEditIdOf(value: string | null): string | null {
 export const isSupplierPanel = (value: string): boolean =>
   value === SUPPLIER_NEW_PANEL || supplierEditIdOf(value) !== null;
 
+/** RT-1814: add a supplier from an empty receipt (the link's history state says to come back). */
+export function addSupplierHref(storeId: string): string {
+  const q = new URLSearchParams({ panel: SUPPLIER_NEW_PANEL });
+  if (storeId) q.set("store", storeId);
+  return `/next/stock/purchasing/suppliers?${q}`;
+}
+
+const FROM_RECEIPT = "rtFromReceipt";
+
+/**
+ * The link's history state: a pushed panel entry (its Cancel, Escape or Back returns to the receipt)
+ * marked as opened from the receipt. Only that entry returns after a save; the URL carries nothing,
+ * so a pasted, reloaded-in-a-new-tab or later ordinary add stays on Suppliers.
+ */
+export const fromReceiptState = (pushed: Readonly<Record<string, boolean>>) => ({
+  ...pushed,
+  [FROM_RECEIPT]: true,
+});
+
+export function cameFromReceipt(state: unknown): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as Record<string, unknown>)[FROM_RECEIPT] === true
+  );
+}
+
 /** The section in the URL: none opens receipts; anything else is not a page. */
 export function sectionOf(item: string | undefined): PurchasingSection | null {
   if (item === undefined) return "receipts";

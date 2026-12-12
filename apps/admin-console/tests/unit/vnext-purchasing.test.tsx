@@ -672,3 +672,102 @@ describe("Suppliers (W6b)", () => {
     expect(api.updateSupplier).not.toHaveBeenCalled();
   });
 });
+
+describe("RT-1814: receiving with no suppliers", () => {
+  test("a store manager is told why and who can add one; no link", async () => {
+    api.listSuppliers.mockResolvedValue(items([]));
+    const sheet = await openReceiveSheet();
+    expect(
+      await within(sheet).findByText(/No active suppliers yet\. A receipt needs one\./),
+    ).toBeTruthy();
+    expect(within(sheet).getByText(/Ask an owner or organization admin to add one\./)).toBeTruthy();
+    expect(within(sheet).queryByRole("link", { name: "Add a supplier" })).toBeNull();
+  });
+
+  test("an owner adds one from the receipt and comes back to the receipt", async () => {
+    role = "owner";
+    api.listSuppliers.mockResolvedValue(items([]));
+    api.createSupplier.mockResolvedValue(ok(nile({ name: "Delta Oils" }), 201));
+    const sheet = await openReceiveSheet();
+    fireEvent.click(await within(sheet).findByRole("link", { name: "Add a supplier" }));
+    await waitFor(() => expect(where()).toBe(`${SUPPLIERS}?panel=supplier-new&store=${STORE_A}`));
+    const add = await screen.findByRole("dialog");
+    fireEvent.change(field(add, /^Supplier name/), { target: { value: "Delta Oils" } });
+    api.listSuppliers.mockResolvedValue(
+      items([{ supplierId: SUPPLIER, name: "Delta Oils", active: true, version: 1 }]),
+    );
+    fireEvent.click(within(add).getByRole("button", { name: "Add a supplier" }));
+    // Back to the receipt's own entry: no second receipt entry is left in the history.
+    await waitFor(() => expect(where()).toBe(`${RECEIPTS}?panel=receipt-new`));
+    const back = await screen.findByRole("dialog");
+    expect(await within(back).findByRole("option", { name: "Delta Oils" })).toBeTruthy();
+    expect(within(back).queryByText(/No active suppliers yet/)).toBeNull();
+    fireEvent.click(within(back).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(where()).toBe(RECEIPTS));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a pasted add link ends as an ordinary add, on Suppliers", async () => {
+    role = "owner";
+    api.createSupplier.mockResolvedValue(ok(nile({ name: "Delta Oils" }), 201));
+    mount(`${SUPPLIERS}?panel=supplier-new&store=${STORE_A}`);
+    fireEvent.click(await screen.findByRole("dialog"));
+    const add = await screen.findByRole("dialog");
+    fireEvent.change(field(add, /^Supplier name/), { target: { value: "Delta Oils" } });
+    fireEvent.click(within(add).getByRole("button", { name: "Add a supplier" }));
+    await waitFor(() => expect(api.createSupplier).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(where()).toBe(`${SUPPLIERS}?store=${STORE_A}`);
+    expect(await screen.findByText("Supplier added.")).toBeTruthy();
+  });
+
+  test("while suppliers load nothing claims there are none", async () => {
+    api.listSuppliers.mockReturnValue(new Promise(() => {}));
+    const sheet = await openReceiveSheet();
+    expect(within(sheet).queryByText(/No active suppliers yet/)).toBeNull();
+  });
+
+  test("a failed supplier read says so on the field, not that there are none", async () => {
+    api.listSuppliers.mockResolvedValue({
+      status: 500,
+      error: { error: { code: "x", message: "x", request_id: "r" } },
+    });
+    const sheet = await openReceiveSheet();
+    const select = within(sheet).getByLabelText(/^Supplier/);
+    const hint = await within(sheet).findByText(/The suppliers could not be loaded/);
+    expect(select.getAttribute("aria-describedby") ?? "").toContain(hint.id);
+    expect(within(sheet).queryByText(/No active suppliers yet/)).toBeNull();
+  });
+
+  test("a typed receipt is never dropped by the link: close it first", async () => {
+    role = "owner";
+    api.listSuppliers.mockResolvedValue(items([]));
+    const sheet = await openReceiveSheet();
+    await within(sheet).findByRole("link", { name: "Add a supplier" });
+    fireEvent.change(within(sheet).getByLabelText(/^Note/), { target: { value: "x" } });
+    expect(within(sheet).queryByRole("link", { name: "Add a supplier" })).toBeNull();
+    expect(within(sheet).getByText(/Close this receipt first/)).toBeTruthy();
+  });
+
+  test("cancelling the add goes back to the receipt", async () => {
+    role = "owner";
+    api.listSuppliers.mockResolvedValue(items([]));
+    const sheet = await openReceiveSheet();
+    fireEvent.click(await within(sheet).findByRole("link", { name: "Add a supplier" }));
+    const add = await screen.findByRole("dialog");
+    fireEvent.click(within(add).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(where()).toBe(`${RECEIPTS}?panel=receipt-new`));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  test("Arabic", async () => {
+    setLocale("ar");
+    api.listSuppliers.mockResolvedValue(items([]));
+    mount(RECEIPTS);
+    fireEvent.click(await screen.findByRole("button", { name: "استلام بضاعة" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(
+      await within(sheet).findByText(/لا يوجد مورّدون نشطون بعد، والاستلام يحتاج مورّدًا\./),
+    ).toBeTruthy();
+  });
+});

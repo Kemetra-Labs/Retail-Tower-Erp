@@ -195,6 +195,11 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.v.intro":
     "Receive goods from a supplier and return goods to it, per store. Supplier invoices and payments stay on the classic console.",
   "purchasing.v.storeNone": "No store is available to you.",
+  "purchasing.v.noSuppliers": "No active suppliers yet. A receipt needs one.",
+  "purchasing.v.suppliersFailed": "The suppliers could not be loaded, so none can be chosen now.",
+  "purchasing.v.closeThenAddSupplier":
+    "Close this receipt first, then add a supplier in Suppliers.",
+  "purchasing.v.askForSupplier": "Ask an owner or organization admin to add one.",
   "purchasing.v.showLines": "Items of the {what} from {supplier} on {date}",
   "purchasing.v.receipt": "receipt",
   "purchasing.v.return": "return",
