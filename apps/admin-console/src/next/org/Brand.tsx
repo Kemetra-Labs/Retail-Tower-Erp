@@ -90,12 +90,12 @@ export function Brand({ tenantId }: Readonly<{ tenantId: string }>) {
       {issue ? (
         <ReadLine s={s} section={c.tBrand} issue={issue} onRetry={() => void read.refetch()} />
       ) : null}
-      {read.result?.kind === "ok" ? (
-        <>
-          <Logo s={s} branding={read.result.data} />
-          <ClassicChange s={s} to={`/tenants/${tenantId}/branding`} />
-        </>
-      ) : null}
+      {read.result?.kind === "ok" ? <Logo s={s} branding={read.result.data} /> : null}
+      {/* RT-1750: the logo upload stays classic (D4-B); its link does not wait for the preview read,
+          as the classic Settings link did not. A refused read means the role cannot change it. */}
+      {read.isLoading || read.result?.kind === "noAccess" ? null : (
+        <ClassicChange s={s} to={`/tenants/${tenantId}/branding`} />
+      )}
     </SettingsPanel>
   );
 }

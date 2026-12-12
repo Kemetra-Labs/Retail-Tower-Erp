@@ -427,6 +427,20 @@ describe("Organization settings views (O2)", () => {
     onlyReads(api.consoleGetTenantLogo);
   });
 
+  test("Brand: a failed read keeps the classic change link (RT-1750); a refused read hides it", async () => {
+    api.consoleGetTenantLogo.mockResolvedValue(refused(500));
+    mount("/next/org/brand");
+    expect(await screen.findByRole("button", { name: /Try again/ })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /Change it in the current console/ }).getAttribute("href"),
+    ).toBe("/tenants/t1/branding");
+    cleanup();
+    api.consoleGetTenantLogo.mockResolvedValue(refused(404));
+    mount("/next/org/brand");
+    expect(await screen.findByText(s.unavailable)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
+  });
+
   test("a direct link to a settings view without /settings explains why, and reads nothing", async () => {
     allowed = ["/audit"];
     mount("/next/org/tax");

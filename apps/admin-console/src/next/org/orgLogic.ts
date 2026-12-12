@@ -44,6 +44,11 @@ export interface AuditUrlFilters {
 /** Every URL key the Audit log owns; a scope change or Clear removes them all. */
 const AUDIT_KEYS = ["action", "kind", "actor", "store", "from", "to", "run", "sel"] as const;
 
+/** Whether the URL holds any key the Audit log owns. */
+export function hasAuditKeys(params: URLSearchParams): boolean {
+  return AUDIT_KEYS.some((k) => params.has(k));
+}
+
 export const EMPTY_AUDIT: AuditUrlFilters = {
   action: "",
   changesOnly: false,
