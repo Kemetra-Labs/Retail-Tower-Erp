@@ -146,7 +146,7 @@ describe("AlertsPage", () => {
     expect(within(stock).getByText("Negative items: 3")).toBeTruthy();
     expect(
       within(stock).getByRole("link", { name: "View store discrepancies" }).getAttribute("href"),
-    ).toBe(`/stock-discrepancies/${A}`);
+    ).toBe(`/next/stock/diff/${A}`);
     const shift = await findRow(SHIFT);
     await within(shift).findByText("Closes: 2");
     expect(within(shift).getByRole("link", { name: "Review closes" }).getAttribute("href")).toBe(

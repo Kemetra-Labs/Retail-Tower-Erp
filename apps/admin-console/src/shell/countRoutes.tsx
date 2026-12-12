@@ -5,10 +5,10 @@
  * them (non-disclosing 404 outside the caller's stores); the pages mirror the
  * inventory read roles.
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
-const CountSessions = lazyPage(() => import("@/count-sessions/CountSessions"), "CountSessions");
 const CountSessionDetail = lazyPage(
   () => import("@/count-sessions/CountSessionPage"),
   "CountSessionDetail",
@@ -16,7 +16,14 @@ const CountSessionDetail = lazyPage(
 
 export const countRoutes = (
   <>
-    <Route path="inventory/stores/:storeId/counts" element={<CountSessions />} />
+    {/* RT-1750: a store's count list is retired for VNext Stock › Counts; the session page stays
+        classic (late findings and ERP posting are only there). */}
+    <Route
+      path="inventory/stores/:storeId/counts"
+      element={
+        <ClassicMoved to={(p) => `/next/stock/counts/${encodeURIComponent(p.storeId ?? "")}`} />
+      }
+    />
     <Route path="inventory/stores/:storeId/counts/:sessionId" element={<CountSessionDetail />} />
   </>
 );

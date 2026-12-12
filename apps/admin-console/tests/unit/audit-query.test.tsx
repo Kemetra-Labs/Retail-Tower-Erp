@@ -1,4 +1,4 @@
-import { auditQueryKeys } from "@/audit/auditQueryKeys";
+import { auditQueryKeys } from "@/lib/auditQueryKeys";
 import { describe, expect, test } from "vitest";
 
 /**

@@ -1,4 +1,3 @@
-import type { NeedsRepairItem } from "@/lib/sale-sync-ops-queries";
 import { STORE, context, mockRealisticApi } from "../e2e/compact-shell-data";
 import type { Page } from "../e2e/fixtures";
 import { CAIRO, storeSummary } from "../unit/sales-daily-fixtures";
@@ -60,20 +59,6 @@ export function saleRow(i: number, over: Record<string, unknown> = {}) {
     returnState: i % 5 === 0 ? "partial" : "none",
     erpPostingState: i % 3 === 0 ? "failed" : "unknown",
     ...over,
-  };
-}
-
-/** A repair-queue row (NeedsRepairItem), typed so the compiler checks the contract. */
-export function repairItem(i: number): NeedsRepairItem {
-  return {
-    saleRef: uuid("5b", i),
-    storeId: STORE,
-    syncStatus: "failed-needs-repair",
-    sourceSystem: i % 2 === 0 ? "pos-windows" : "pos-windows-lab",
-    externalId: `R-${String(i).padStart(4, "0")}-CFC-1000`,
-    reasonCode: ["tender_mismatch", "unknown_item", "store_closed"][i % 3],
-    retryCount: i % 4 === 0 ? undefined : i % 5,
-    quarantinedAt: "2026-10-07T10:31:00Z",
   };
 }
 
@@ -144,33 +129,6 @@ export async function mockErp(page: Page): Promise<void> {
     r.fulfill(json({ items: [], nextCursor: null })),
   );
   await page.route(ERP_RUNS, (r) => r.fulfill(json({ items: [erpRun(1)], nextCursor: null })));
-}
-
-// --- Users / operators (users-band.spec.ts) ---
-
-export function member(i: number) {
-  const roles = ["tenant_admin", "store_manager", "manager", "cashier", "auditor"];
-  const names = ["منى السيد", "كريم عادل", "هالة فوزي", "يوسف ناصر", null, "طارق منير"];
-  const stores = i % 4;
-  return {
-    membership_id: `m-${i}`,
-    user: {
-      id: `u-${i}`,
-      email: `member${i}@northstar-retail.eg`,
-      display_name: names[i % names.length],
-    },
-    role_code: roles[i % roles.length],
-    store_access_kind: stores === 0 ? "all" : "specific",
-    accessible_store_ids: Array.from({ length: stores }, (_, s) => `s${s}`),
-    revoked_at: i % 6 === 5 ? "2026-06-01T00:00:00Z" : null,
-  };
-}
-
-export const MEMBERS = "**/api/v1/tenants/t1/members";
-
-export async function mockMembers(page: Page): Promise<void> {
-  await mockRealisticApi(page);
-  await page.route(MEMBERS, (r) => r.fulfill(json(rows(7, member))));
 }
 
 // --- Daily sales (reports-v4.spec.ts) ---

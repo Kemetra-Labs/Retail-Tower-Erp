@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as queries from "@/lib/erp-mapping-queries";
 import { describe, expect, test } from "vitest";
@@ -14,18 +14,18 @@ import { describe, expect, test } from "vitest";
 const withoutComments = (code: string) =>
   code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
-const FEATURE_DIR = join(process.cwd(), "src/erp-mappings");
+// RT-1750: the classic src/erp-mappings screens are retired; the scan follows the moved hooks and
+// logic (lib, RT-1784) and the VNext Books › Links views that replace them.
 const featureSrc = withoutComments(
-  readdirSync(FEATURE_DIR, { recursive: true, encoding: "utf8" })
-    .filter((name) => /\.tsx?$/.test(name))
-    .map((name) => join(FEATURE_DIR, name))
-    // RT-1784 (Books B0): the hooks and pure logic moved to lib; the scan follows them.
-    .concat(
-      ["src/lib/erpMappingLogic.ts", "src/lib/useErpMappings.ts"].map((f) =>
-        join(process.cwd(), f),
-      ),
-    )
-    .map((file) => readFileSync(file, "utf8"))
+  [
+    "src/lib/erpMappingLogic.ts",
+    "src/lib/useErpMappings.ts",
+    "src/next/books/Links.tsx",
+    "src/next/books/LinkPlaces.tsx",
+    "src/next/books/LinkSheets.tsx",
+    "src/next/books/LinkWrites.tsx",
+  ]
+    .map((f) => readFileSync(join(process.cwd(), f), "utf8"))
     .join("\n"),
 );
 const wrapperSrc = withoutComments(
@@ -81,11 +81,9 @@ describe("ERPNext mapping boundary (RT-725)", () => {
     expect(featureSrc).not.toMatch(
       /tenant-products|listTenantProducts|catalog\/products|consoleListCatalogProducts/,
     );
-    // RT-767: the product id sent with a suggestion is a prop, never an input. It
-    // comes from a mapping row (a retired mapping's product) or from the shared
-    // catalog picker, the only way this feature reads the catalog.
-    expect(featureSrc).toContain("tenant_product_id: productId");
-    expect(featureSrc).toContain("productId={retired.tenant_product_id}");
-    expect(featureSrc).toContain('from "@/catalog/ProductPicker"');
+    // RT-767: the product id sent with a suggestion is never typed. In VNext Books › Links it is the
+    // product chosen in the shared catalog finder, the only way this feature reads the catalog.
+    expect(featureSrc).toContain("tenant_product_id: draft.product.productId");
+    expect(featureSrc).toContain('from "../panel/ProductFind"');
   });
 });

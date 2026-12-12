@@ -6,17 +6,13 @@ import { maadi, report } from "../unit/sales-by-store-fixtures";
 import {
   ERP_INSTANCES,
   ERP_RUNS,
-  MEMBERS,
   OVERVIEW_GLANCE,
   SUMMARY,
   erpRun,
   json,
-  member,
   mockErp,
-  mockMembers,
   mockOverview,
   mockSalesDaily,
-  repairItem,
   rows,
   saleRow,
 } from "./screen-data";
@@ -45,7 +41,6 @@ export interface Screen {
 }
 
 const DENSE = 25;
-const NEEDS_REPAIR = "**/api/v1/catalog/sale-sync-ops/needs-repair**";
 
 async function fulfill(page: Page, glob: string, body: unknown): Promise<void> {
   await page.route(glob, (r) => r.fulfill(json(body)));
@@ -62,7 +57,6 @@ const salesPage = (items: unknown[]) => ({
 const DETAIL_READS: Record<keyof typeof DETAIL_ROUTES, string> = {
   sale: `**/api/v1/sales/${SALE}`,
   shift: `**${DETAIL_ROUTES.shift.replace("/shift-closes/", "/api/v1/shift-closes/")}`,
-  device: `**${DETAIL_ROUTES.device.replace("/devices/", "/api/v1/devices/")}`,
   store: `**${DETAIL_ROUTES.store.replace("/stores/", "/api/v1/stores/")}`,
 };
 
@@ -103,29 +97,6 @@ export const SCREENS: Screen[] = [
     dense: {
       mock: (page) => fulfill(page, ERP_RUNS, { items: rows(DENSE, erpRun), nextCursor: null }),
     },
-  },
-  {
-    ticket: "RT-1011",
-    slug: "sales-needing-repair",
-    route: "/sales-needing-repair",
-    // compact-shell-data answers this read with sale rows; the list reads the repair-queue shape.
-    mock: async (page) => {
-      await mockRealisticApi(page);
-      await fulfill(page, NEEDS_REPAIR, { items: rows(1, repairItem), nextCursor: null });
-    },
-    failRead: NEEDS_REPAIR,
-    dense: {
-      mock: (page) =>
-        fulfill(page, NEEDS_REPAIR, { items: rows(DENSE, repairItem), nextCursor: null }),
-    },
-  },
-  {
-    ticket: "RT-1014",
-    slug: "operators",
-    route: "/operators",
-    mock: mockMembers,
-    failRead: MEMBERS,
-    dense: { mock: (page) => fulfill(page, MEMBERS, rows(DENSE, member)) },
   },
   {
     ticket: "RT-1018",

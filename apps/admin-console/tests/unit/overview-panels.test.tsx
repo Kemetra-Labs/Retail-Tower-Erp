@@ -213,7 +213,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     expect(within(stock).getByText(/as of/)).toBeTruthy();
     expect(
       within(stock).getByRole("link", { name: "View store discrepancies" }).getAttribute("href"),
-    ).toBe(`/stock-discrepancies/${A}`);
+    ).toBe(`/next/stock/diff/${A}`);
 
     const shift = await findRow(SHIFT);
     await within(shift).findByText("Closes: 2");
@@ -541,7 +541,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     await within(await findRow(FORCE_CLOSED)).findByText("Closes without a count: 2 or more");
   });
 
-  test("RT-1440: count-activation blockers show their count and link to the store's activation panel; hidden once the switch is on", async () => {
+  test("RT-1440: count-activation blockers show their count and link to Organization › Features; hidden once the switch is on", async () => {
     activeContext.mockReturnValue(ctx("owner", { id: A, name: "Cairo Festival City" }));
     getCountSessionsSetting.mockImplementation(() =>
       ok({
@@ -553,7 +553,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     const r = await findRow(READINESS);
     await within(r).findByText("Blockers: 2");
     expect(within(r).getByRole("link", { name: "Review blockers" }).getAttribute("href")).toBe(
-      `/inventory/stores/${A}/counts#counts-activation`,
+      "/next/org/features#d-org-f-counts",
     );
   });
 

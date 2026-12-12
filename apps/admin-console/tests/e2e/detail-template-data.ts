@@ -195,6 +195,5 @@ export async function mockDetailTemplate(page: Page): Promise<void> {
 export const DETAIL_ROUTES = {
   sale: `/sales/${SALE}`,
   shift: `/shift-closes/${SHIFT}`,
-  device: `/devices/${DEVICE}`,
   store: `/stores/${STORE}`,
 } as const;

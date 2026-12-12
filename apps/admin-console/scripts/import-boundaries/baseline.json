@@ -5,16 +5,14 @@
     "ai-manager-sales": ["observability", "sales", "sales-core", "shell", "shift-closes"],
     "alerts": ["attention", "overview", "shell"],
     "attention": ["metrics", "sales-core", "shift-closes", "stock-core"],
-    "audit": ["people", "shell"],
     "books-cutover": ["people", "shell", "stores"],
     "branding": ["auth", "shell"],
     "catalog": ["catalog-core"],
     "catalog-core": ["inventory"],
     "catalog-import": ["shell"],
-    "components": ["auth", "shell"],
+    "components": ["shell"],
     "count-sessions": ["auth", "inventory", "shell", "stock-core"],
-    "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
-    "erp-mappings": ["auth", "catalog", "erp-status", "shell", "stores"],
+    "devices": ["platform", "shell"],
     "erp-status": ["auth", "shell", "stores"],
     "force-actions": [
       "attention",
@@ -29,7 +27,6 @@
     "next": ["attention", "catalog-core", "sales-core", "stock-core"],
     "observability": ["shell"],
     "offers": ["auth", "catalog", "catalog-core", "payers", "shell"],
-    "operators": ["shell"],
     "overview": [
       "ai-manager-sales",
       "attention",
@@ -41,27 +38,17 @@
       "sales-core",
       "stock-core"
     ],
-    "payers": ["auth", "shell", "stores"],
+    "payers": ["shell", "stores"],
     "platform": ["shell"],
     "product-reconciliation": ["auth", "erp-status", "shell"],
     "purchasing": ["auth", "catalog", "payers", "shell"],
-    "redistribution": ["auth", "inventory", "shell"],
     "reports": ["erp-status", "sale-sync", "sales-core", "shift-closes", "stock-core"],
     "sale-quarantine": ["devices", "sale-sync", "sales", "sales-core", "shell", "shift-closes"],
-    "sale-sync": ["auth", "sales", "sales-core", "shell", "stores"],
+    "sale-sync": ["auth", "sales", "sales-core", "shell"],
     "sales": ["erp-status", "sale-sync", "sales-core", "shell", "shift-closes"],
     "sales-core": ["metrics"],
     "search": ["catalog-core", "sales", "sales-core", "shell", "shift-closes"],
-    "settings": [
-      "ai-entitlements",
-      "branding",
-      "cash-policy",
-      "shell",
-      "tracked-selling",
-      "vat-setting"
-    ],
     "shift-closes": ["people", "shell", "stores"],
-    "stock-discrepancies": ["shell", "stock-core"],
     "store-deletion": ["devices", "stores"],
     "stores": ["cash-policy", "force-actions", "shell", "store-deletion"],
     "tenants": [
@@ -75,7 +62,6 @@
     "tracked-selling": ["people", "shell"],
     "tracking": ["auth", "catalog", "catalog-core", "inventory", "shell", "tracked-selling"],
     "unknown-items": ["catalog"],
-    "vat-setting": ["people"],
-    "vouchers": ["auth", "payers", "shell"]
+    "vat-setting": ["people"]
   }
 }

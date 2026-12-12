@@ -82,16 +82,12 @@ function sourcesMatching(pattern: RegExp): string[] {
 }
 
 const PAGES = [
-  "erp-mappings/ErpMappings.tsx",
   "erp-status/ErpStatus.tsx",
   "product-reconciliation/ProductReconciliation.tsx",
-  "product-reconciliation/RunResults.tsx",
   "sale-quarantine/QuarantineDetail.tsx",
-  "sale-quarantine/QuarantineList.tsx",
-  "sale-sync/NeedsRepairList.tsx",
   "sale-sync/SyncOpsGate.tsx",
 ];
-const MARKERS = ".erp-surface, .sale-sync-surface, .quarantine-surface";
+const MARKERS = ".erp-surface, .quarantine-surface";
 
 describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Inventory are unchanged", () => {
   test("every selector branch of every rule of the layer needs .pl-scope.pl-ops", () => {
@@ -127,17 +123,17 @@ describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Invento
 
   test("the marker classes sit on the same element as the pair, so the rules are compound", () => {
     // `.pl-scope.pl-ops .erp-surface a` would never match: the marker is on the pair's own element.
-    expect(layer).not.toMatch(/\.pl-scope\.pl-ops\s+:is\((?:\.erp-surface|\.sale-sync-surface)/);
+    expect(layer).not.toMatch(/\.pl-scope\.pl-ops\s+:is\((?:\.erp-surface|\.quarantine-surface)/);
     expect(layer).toContain(`.pl-scope.pl-ops:is(${MARKERS})`);
   });
 
-  test("the resting shadow of the two panel kinds is dropped; the edge is the hairline role already", () => {
-    expect(layer).toMatch(/:is\(\.erp-panel, \.sale-sync__panel\) \{\s*box-shadow: none;\s*\}/);
+  test("the resting shadow of the panel is dropped; the edge is the hairline role already", () => {
+    expect(layer).toMatch(/\.pl-ops \.erp-panel \{\s*box-shadow: none;\s*\}/);
   });
 
-  test("the 3 and 4px info strips are retired for the link-down note and the two explanatory lines", () => {
+  test("the 3 and 4px info strip is retired for the link-down note", () => {
     expect(layer).toMatch(
-      /:is\(\.erp-linkdown, \.sale-sync__intro\) \{[^}]*border-inline-start: 1px solid var\(--pl-hairline\)/,
+      /\.pl-ops \.erp-linkdown \{[^}]*border-inline-start: 1px solid var\(--pl-hairline\)/,
     );
   });
 
@@ -169,7 +165,7 @@ describe("RT-1708 phase 4 containment: legacy, Products, Home, Sales and Invento
   test("forced colours keep a system edge on the quiet notes", () => {
     const forced = layer.slice(layer.indexOf("@media (forced-colors: active)"));
     expect(forced).toMatch(/border: 1px solid CanvasText/);
-    for (const name of [".erp-linkdown", ".sale-sync__intro"]) expect(forced).toContain(name);
+    expect(forced).toContain(".erp-linkdown");
   });
 
   test("only the app entry imports the layer", () => {
@@ -195,7 +191,8 @@ describe("RT-1708 phase 4: every state of a Reports or Accounting screen is on t
   });
 
   test("the marker classes the layer names are carried by these pages and by no other", () => {
-    for (const marker of ["erp-surface", "sale-sync-surface", "quarantine-surface"]) {
+    // RT-1750: the repair queue page is retired for VNext Books.
+    for (const marker of ["erp-surface", "quarantine-surface"]) {
       const carriers = sourcesMatching(new RegExp(`className="[^"]*\\b${marker}\\b`));
       expect(carriers.length, marker).toBeGreaterThan(0);
       expect(

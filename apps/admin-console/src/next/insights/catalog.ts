@@ -6,7 +6,7 @@ import type { MessageKey } from "@/i18n";
  * (`adapter.allowedPaths`, built from the navigator with each screen's own gate), so a card carries
  * exactly the classic screen's role rule and VNext adds no permission logic. No figures (no read).
  */
-export type CardWhere = "insights" | "stock" | "classic";
+export type CardWhere = "insights" | "stock" | "books" | "classic";
 export type CardGroup = "sales" | "books" | "review";
 
 export interface InsightsCard {
@@ -55,8 +55,9 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     title: "reports.item.salesRepair.title",
     question: "reports.item.salesRepair.q",
     gate: "/sales-needing-repair",
-    to: "/sales-needing-repair",
-    where: "classic",
+    // RT-1750: the classic repair queue is retired for VNext Books › Repair.
+    to: "/next/books/repair",
+    where: "books",
   },
   {
     id: "shifts",

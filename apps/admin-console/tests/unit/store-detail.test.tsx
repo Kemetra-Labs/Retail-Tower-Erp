@@ -63,7 +63,7 @@ describe("StoreDetail", () => {
     expect(screen.getByText("CFC")).toBeDefined();
     expect(screen.getByText("Active").className).toBe("badge");
     expect(screen.getByRole("link", { name: "Edit store" }).getAttribute("href")).toBe(
-      "/stores/s1/edit",
+      "/next/network/stores/s1?panel=store-edit",
     );
     expect(screen.queryByRole("button", { name: /delete/i })).toBeNull();
   });
@@ -172,7 +172,7 @@ describe("StoreDetail", () => {
     renderDetail();
     await screen.findByRole("heading", { name: "Cairo Festival City" });
     expect(screen.getByRole("link", { name: /Back to stores/ }).getAttribute("href")).toBe(
-      "/stores",
+      "/next/network/stores",
     );
     expectBackLinkFirst();
     expect(screen.getByText("CFC").closest(".section-panel")).not.toBeNull();

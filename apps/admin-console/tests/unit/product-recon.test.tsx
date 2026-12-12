@@ -42,7 +42,6 @@ import { translate } from "@/i18n";
 import { createQueryClient } from "@/lib/query";
 import { reportRateLimited, resetRateLimit } from "@/lib/rate-limit";
 import { ProductReconciliation } from "@/product-reconciliation/ProductReconciliation";
-import { RunResults } from "@/product-reconciliation/RunResults";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -67,7 +66,6 @@ function renderAt(entry: string): void {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/product-reconciliation" element={<ProductReconciliation />} />
-          <Route path="/product-reconciliation/runs/:runId" element={<RunResults />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -97,7 +95,6 @@ describe("RT-727 gate mirrors the API's roles", () => {
       activeContext.mockReturnValue(ctx(role));
       renderAt("/product-reconciliation");
       expect(await screen.findByRole("heading", { name: /access/i })).toBeDefined();
-      renderAt(`/product-reconciliation/runs/${RUN_A}`);
       for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
     },
   );
@@ -150,7 +147,7 @@ describe("listProductReconciliationBacklog", () => {
     const link = within(row).getByRole("link", {
       name: "Confirm this suggestion from the item mappings screen.",
     });
-    expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
+    expect(link.getAttribute("href")).toBe("/next/books/links");
   });
 
   test("an unknown class reads Unknown with the raw value, never a known label", async () => {
@@ -247,7 +244,7 @@ describe("listProductReconciliationRuns", () => {
     expect(within(done).getByText("Available")).toBeDefined();
     expect(within(done).getByText("unmapped_dp2_product")).toBeDefined();
     expect(within(done).getByRole("link", { name: "View results" }).getAttribute("href")).toBe(
-      `/product-reconciliation/runs/${RUN_A}`,
+      `/next/books/reconcile/${RUN_A}`,
     );
     expect(within(running).getByText("Running")).toBeDefined();
     expect(within(running).getByText("Unavailable")).toBeDefined();
@@ -577,156 +574,5 @@ describe("repairProductMapping confirm (RT-733): the mapping id and version as r
     }
     const button = within(panel).getByRole("button", { name: "Confirm mapping" });
     expect((button as HTMLButtonElement).disabled).toBe(false);
-  });
-});
-
-describe("getProductReconciliationRunResults", () => {
-  test("lines show class, refs, state and detail as received", async () => {
-    api.getProductReconciliationRunResults.mockResolvedValue(
-      ok({
-        items: [
-          result(),
-          result({
-            id: MAPPING_B,
-            mismatchClass: "attribute_drift",
-            erpnextItemRef: "ITEM-COLA-330",
-            resultState: "accepted",
-            detail: { attributes: { uom: "Nos" } },
-          }),
-          result({
-            id: PRODUCT_B,
-            mismatchClass: "unmapped_erpnext_item",
-            tenantProductId: null,
-            erpnextItemRef: "ITEM-ORPHAN",
-          }),
-        ],
-        nextCursor: null,
-      }),
-    );
-    renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    const results = region("Classified results");
-    await within(results).findByText('{"uom":"Nos"}');
-    const [, open, drift, orphan] = within(results).getAllByRole("row");
-    expect(within(open).getByText("Open")).toBeDefined();
-    expect(within(open).getByRole("button", { name: "Map to item" })).toBeDefined();
-    expect(within(drift).getByText("Attribute drift")).toBeDefined();
-    expect(within(drift).getByText("Accepted")).toBeDefined();
-    expect(within(drift).getByText('{"uom":"Nos"}')).toBeDefined();
-    expect(within(drift).queryByRole("button")).toBeNull();
-    expect(within(orphan).getByText("ERPNext item not mapped")).toBeDefined();
-    expect(within(orphan).queryByRole("button")).toBeNull();
-    expect(api.getProductReconciliationRunResults).toHaveBeenCalledWith(RUN_A, {});
-  });
-
-  test("the class filter is sent as `class`", async () => {
-    renderAt(`/product-reconciliation/runs/${RUN_A}?class=attribute_drift`);
-    await waitFor(() =>
-      expect(api.getProductReconciliationRunResults).toHaveBeenCalledWith(RUN_A, {
-        class: "attribute_drift",
-      }),
-    );
-  });
-
-  test("a result repair carries the run and result ids", async () => {
-    api.repairProductMapping.mockResolvedValue(
-      ok(repair({ targetKind: "result", targetRef: RESULT_A }), 201),
-    );
-    renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    fireEvent.click(await screen.findByRole("button", { name: "Map to item" }));
-    const panel = screen.getByRole("region", { name: "Map a product to an ERPNext item" });
-    fireEvent.change(within(panel).getByLabelText("ERPNext item reference"), {
-      target: { value: "ITEM-1" },
-    });
-    fireEvent.click(within(panel).getByRole("button", { name: "Review" }));
-    fireEvent.click(within(panel).getByRole("button", { name: "Map and confirm" }));
-    await within(panel).findByText("The mapping is now confirmed and active.");
-    expect(api.repairProductMapping.mock.calls[0][0]).toEqual({
-      repairKind: "suggest_confirm",
-      tenantProductId: PRODUCT_A,
-      erpnextItemRef: "ITEM-1",
-      runId: RUN_A,
-      resultId: RESULT_A,
-    });
-  });
-
-  test("an open suggestion line is confirmed, a drift line re-pointed, with the line's version", async () => {
-    api.getProductReconciliationRunResults.mockResolvedValue(
-      ok({
-        items: [
-          result({
-            mismatchClass: "suggestion_unconfirmed",
-            erpnextItemRef: "ITEM-COLA-330",
-            mappingId: MAPPING_B,
-            mappingVersion: 5,
-          }),
-          result({
-            id: PRODUCT_B,
-            mismatchClass: "attribute_drift",
-            erpnextItemRef: "ITEM-COLA-330",
-            mappingId: MAPPING_B,
-            mappingVersion: 6,
-          }),
-        ],
-        nextCursor: null,
-      }),
-    );
-    api.repairProductMapping.mockResolvedValue(
-      ok(repair({ targetKind: "result", repairKind: "re_point" }), 201),
-    );
-    renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    const results = region("Classified results");
-    await within(results).findByRole("button", { name: "Re-point" });
-    const [, suggestion, drift] = within(results).getAllByRole("row");
-    expect(within(suggestion).getByRole("button", { name: "Confirm" })).toBeDefined();
-    fireEvent.click(within(drift).getByRole("button", { name: "Re-point" }));
-    const panel = screen.getByRole("region", { name: "Re-point the mapping" });
-    expect(panel.textContent).toContain("version 6");
-    fireEvent.click(within(panel).getByRole("button", { name: "Re-point and confirm" }));
-    await within(panel).findByText("The mapping is now confirmed and active.");
-    expect(api.repairProductMapping.mock.calls[0][0]).toEqual({
-      repairKind: "re_point",
-      tenantProductId: PRODUCT_A,
-      mappingId: MAPPING_B,
-      version: 6,
-      runId: RUN_A,
-      resultId: PRODUCT_B,
-    });
-  });
-
-  test("a suggestion line without its version links to the item mappings screen", async () => {
-    api.getProductReconciliationRunResults.mockResolvedValue(
-      ok({ items: [result({ mismatchClass: "suggestion_unconfirmed" })], nextCursor: null }),
-    );
-    renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    const link = await screen.findByRole("link", {
-      name: "Confirm this suggestion from the item mappings screen.",
-    });
-    expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
-  });
-
-  test("a 404 is the non-disclosing 'run not available', with no retry", async () => {
-    api.getProductReconciliationRunResults.mockResolvedValue(failure(404, "not_found"));
-    renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("This run isn't available to you.");
-    expect(within(alert).queryByRole("button")).toBeNull();
-  });
-
-  test("a malformed run id is never sent and reads not-available", async () => {
-    renderAt("/product-reconciliation/runs/latest");
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "This run isn't available to you.",
-    );
-    expect(api.getProductReconciliationRunResults).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    [401, "Your session has ended. Sign in again."],
-    [429, "Too many requests."],
-    [500, "Couldn't load the run's results."],
-  ])("a %i read shows its message", async (status, message) => {
-    api.getProductReconciliationRunResults.mockResolvedValue(failure(status));
-    renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    expect((await screen.findByRole("alert")).textContent).toContain(message);
   });
 });

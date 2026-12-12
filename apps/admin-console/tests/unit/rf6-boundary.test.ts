@@ -26,17 +26,19 @@ function stripComments(code: string): string {
 const files = handWrittenSources(join(process.cwd(), "src"));
 const allCode = files.map((f) => stripComments(readFileSync(f, "utf8"))).join("\n");
 
-// RF-6 files: src/audit/ + the RF-6 route seam + the audit modules moved to src/lib (RT-1778).
+// RF-6 files: the audit modules moved to src/lib (RT-1778) and the VNext Organization audit view
+// that replaced the classic src/audit screen (RT-1750).
 const rf6LibFiles = ["useAuditSearch.ts", "auditQueryKeys.ts", "auditActionLabel.ts"];
+const orgDir = join(process.cwd(), "src", "next", "org");
 const rf6Files = files.filter(
   (f) =>
-    /[\\/]audit[\\/]/.test(f) ||
-    f.endsWith("rf6Routes.tsx") ||
+    f === join(orgDir, "Audit.tsx") ||
+    f === join(orgDir, "AuditRecord.tsx") ||
     rf6LibFiles.some((name) => f === join(process.cwd(), "src", "lib", name)),
 );
 const rf6Code = rf6Files.map((f) => stripComments(readFileSync(f, "utf8"))).join("\n");
-// RF-6 styles for the gold-scope-only check.
-const rf6Styles = handWrittenSourcesCss(join(process.cwd(), "src", "audit"));
+// RF-6 styles for the gold-scope-only check (the Organization workspace styles hold the audit view).
+const rf6Styles = handWrittenSourcesCss(orgDir);
 
 function handWrittenSourcesCss(dir: string): string {
   let css = "";

@@ -1,12 +1,3 @@
-import { tabForKey, tabFromSearch } from "@/devices/DeviceTabs";
-import {
-  EMPTY_FILTERS,
-  PAGE_SIZE,
-  buildListQuery,
-  filtersFromSearch,
-  filtersToSearch,
-  isFiltered,
-} from "@/devices/deviceFilters";
 import {
   canReadDevices,
   flattenDevicePages,
@@ -23,7 +14,6 @@ import {
   DEVICE_1,
   DEVICE_2,
   DEVICE_3,
-  DUBAI_STORE,
   EXPIRES_FUTURE,
   EXPIRES_PAST,
   summary,
@@ -160,51 +150,5 @@ describe("device detail navigation (RT-371)", () => {
     expect(listSearchFrom({ list: 3 })).toBe("");
     expect(listSearchFrom(null)).toBe("");
     expect(listSearchFrom(undefined)).toBe("");
-  });
-
-  test("tabFromSearch: only `history` selects History", () => {
-    expect(tabFromSearch(new URLSearchParams("tab=history"))).toBe("history");
-    expect(tabFromSearch(new URLSearchParams("tab=health"))).toBe("overview");
-    expect(tabFromSearch(new URLSearchParams())).toBe("overview");
-  });
-
-  test("tabForKey: either arrow moves to the other tab (RTL-safe), Home / End, else nothing", () => {
-    expect(tabForKey("ArrowLeft", "overview")).toBe("history");
-    expect(tabForKey("ArrowRight", "overview")).toBe("history");
-    expect(tabForKey("ArrowLeft", "history")).toBe("overview");
-    expect(tabForKey("Home", "history")).toBe("overview");
-    expect(tabForKey("End", "overview")).toBe("history");
-    expect(tabForKey("Enter", "overview")).toBeUndefined();
-  });
-});
-
-describe("device filters (RT-371)", () => {
-  test("parse the URL: store as given, trust state only from the closed set", () => {
-    expect(filtersFromSearch(new URLSearchParams(`store=${DUBAI_STORE}&state=revoked`))).toEqual({
-      storeId: DUBAI_STORE,
-      trustState: "revoked",
-    });
-    expect(filtersFromSearch(new URLSearchParams("state=expired"))).toEqual(EMPTY_FILTERS);
-  });
-
-  test("write the URL without empty values", () => {
-    expect(filtersToSearch({ storeId: DUBAI_STORE, trustState: "" }).toString()).toBe(
-      `store=${DUBAI_STORE}`,
-    );
-    expect(filtersToSearch(EMPTY_FILTERS).toString()).toBe("");
-  });
-
-  test("build the list query: the server applies store and trust state", () => {
-    expect(buildListQuery(EMPTY_FILTERS)).toEqual({ page_size: PAGE_SIZE });
-    expect(buildListQuery({ storeId: DUBAI_STORE, trustState: "active" })).toEqual({
-      page_size: PAGE_SIZE,
-      store_id: DUBAI_STORE,
-      trust_state: "active",
-    });
-  });
-
-  test("isFiltered", () => {
-    expect(isFiltered(EMPTY_FILTERS)).toBe(false);
-    expect(isFiltered({ storeId: "", trustState: "retired" })).toBe(true);
   });
 });

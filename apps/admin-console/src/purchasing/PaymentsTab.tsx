@@ -39,7 +39,7 @@ import {
   WriteDrawer,
   useActiveSuppliers,
 } from "./PurchasingParts";
-import { useStoreChoice } from "./ReceiptsTab";
+import { useStoreChoice } from "./documentParts";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const METHOD_KEY: Record<PaymentMethod, MessageKey> = {

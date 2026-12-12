@@ -143,7 +143,7 @@ describe("RT-1071 overall (worst-of)", () => {
 
 describe("RT-1071 destinations (D-5, UX-09)", () => {
   test("closed links map to existing routes; none and unknown map to nothing", () => {
-    expect(linkRoute("sale_sync_ops")).toBe("/sales-needing-repair");
+    expect(linkRoute("sale_sync_ops")).toBe("/next/books/repair");
     expect(linkRoute("erp_connection")).toBe("/erp-connection");
     expect(linkRoute("none")).toBeNull();
     expect(linkRoute("https://elsewhere.example")).toBeNull();

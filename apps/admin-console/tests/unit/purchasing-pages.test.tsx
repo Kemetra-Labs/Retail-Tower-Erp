@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const listSuppliers = vi.fn();
@@ -48,7 +48,8 @@ vi.mock("@/catalog/ProductPicker", () => ({
 
 import { createQueryClient } from "@/lib/query";
 import { PurchasingLayout } from "@/purchasing/PurchasingLayout";
-import { PaymentsTab, ReceiptsTab, ReturnsTab, SuppliersTab } from "@/purchasing/routes";
+import { PaymentsTab } from "@/purchasing/routes";
+import { ClassicMoved } from "@/shell/ClassicMoved";
 
 /**
  * RT-1693: the purchasing pages' role gate, the receive-goods write (one Idempotency-Key per
@@ -99,6 +100,11 @@ const INVOICE = {
   posting: posting(),
 };
 
+function Where() {
+  const { pathname } = useLocation();
+  return <output>{pathname}</output>;
+}
+
 function renderAt(path: string): void {
   const client = createQueryClient();
   render(
@@ -107,11 +113,18 @@ function renderAt(path: string): void {
         <Routes>
           <Route path="/purchasing" element={<PurchasingLayout />}>
             <Route index element={null} />
-            <Route path="suppliers" element={<SuppliersTab />} />
-            <Route path="receipts" element={<ReceiptsTab />} />
+            <Route
+              path="suppliers"
+              element={<ClassicMoved to="/next/stock/purchasing/suppliers" />}
+            />
+            <Route
+              path="receipts"
+              element={<ClassicMoved to="/next/stock/purchasing/receipts" />}
+            />
             <Route path="payments" element={<PaymentsTab />} />
-            <Route path="returns" element={<ReturnsTab />} />
+            <Route path="returns" element={<ClassicMoved to="/next/stock/purchasing/returns" />} />
           </Route>
+          <Route path="/next/*" element={<Where />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -129,23 +142,30 @@ beforeEach(() => {
 });
 
 describe("role gate", () => {
-  test("a store_manager gets suppliers, receive goods and returns, and cannot add a supplier", async () => {
+  // RT-1750: suppliers, receipts and returns are VNext Stock › Purchasing; invoices and payments stay.
+  test("a store_manager, with neither invoices nor payments, is sent to VNext Purchasing", async () => {
     activeContext.mockReturnValue(asRole("store_manager"));
     renderAt("/purchasing");
-    expect(await screen.findByRole("link", { name: "Suppliers", current: "page" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Receive goods" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Returns to supplier" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Supplier invoices" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Supplier payments" })).toBeNull();
-    expect(await screen.findByText("Delta Foods")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add a supplier" })).toBeNull();
+    expect((await screen.findByRole("status")).textContent).toBe("/next/stock/purchasing");
+    expect(listSupplierPayments).not.toHaveBeenCalled();
   });
 
-  test("a store_manager sent to the payments tab lands on suppliers; payments are never read", async () => {
-    activeContext.mockReturnValue(asRole("store_manager"));
+  test.each(["suppliers", "receipts", "returns"])(
+    "an owner opening the retired %s tab lands on its VNext page",
+    async (tab) => {
+      renderAt(`/purchasing/${tab}`);
+      expect((await screen.findByRole("status")).textContent).toBe(`/next/stock/purchasing/${tab}`);
+    },
+  );
+
+  test("an owner keeps only invoices and payments as classic tabs", async () => {
     renderAt("/purchasing/payments");
-    expect(await screen.findByRole("link", { name: "Suppliers", current: "page" })).toBeTruthy();
-    expect(listSupplierPayments).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("link", { name: "Supplier payments", current: "page" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Supplier invoices" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Suppliers" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Receive goods" })).toBeNull();
   });
 
   test.each(["store_staff", "cashier"])(
@@ -163,92 +183,6 @@ describe("role gate", () => {
     renderAt("/purchasing");
     expect(await screen.findByText("Choose an organization to see purchasing.")).toBeTruthy();
     expect(listSuppliers).not.toHaveBeenCalled();
-  });
-});
-
-async function fillReceipt(): Promise<void> {
-  fireEvent.click(await screen.findByRole("button", { name: "Receive goods" }));
-  const supplier = await screen.findByRole("combobox", { name: /Supplier/ });
-  await screen.findByRole("option", { name: "Delta Foods" });
-  fireEvent.change(supplier, { target: { value: "sup-1" } });
-  fireEvent.click(screen.getByRole("button", { name: "Pick mineral water" }));
-  fireEvent.change(screen.getByLabelText("Quantity of Mineral water"), { target: { value: "١٢" } });
-  fireEvent.change(screen.getByLabelText("Stocking unit of Mineral water"), {
-    target: { value: "carton" },
-  });
-  fireEvent.change(screen.getByLabelText("Unit cost of Mineral water"), {
-    target: { value: "45.50" },
-  });
-}
-
-describe("receive goods", () => {
-  test("a receipt is sent for the chosen store with the typed lines, and the drawer closes", async () => {
-    createGoodsReceipt.mockResolvedValue({ status: 201, data: {} });
-    renderAt("/purchasing/receipts");
-    await fillReceipt();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm the receipt" }));
-    await waitFor(() => expect(createGoodsReceipt).toHaveBeenCalledTimes(1));
-    const [storeId, body, key] = createGoodsReceipt.mock.calls[0] as [string, unknown, string];
-    expect(storeId).toBe("store-a");
-    expect(body).toMatchObject({
-      supplierId: "sup-1",
-      lines: [
-        { tenantProductRef: "prod-1", quantity: "12", stockingUnit: "carton", unitCost: "45.50" },
-      ],
-    });
-    expect(key).toMatch(/\S{8,}/);
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Confirm the receipt" })).toBeNull(),
-    );
-  });
-
-  test("an unclear answer keeps the drawer and the key, so the retry replays the same receipt", async () => {
-    createGoodsReceipt
-      .mockResolvedValueOnce({
-        status: 503,
-        error: { error: { code: "unavailable", message: "x", request_id: "req-503" } },
-      })
-      .mockResolvedValueOnce({ status: 201, data: {} });
-    renderAt("/purchasing/receipts");
-    await fillReceipt();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm the receipt" }));
-    expect(await screen.findByText(/req-503/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm the receipt" }));
-    await waitFor(() => expect(createGoodsReceipt).toHaveBeenCalledTimes(2));
-    expect(createGoodsReceipt.mock.calls[1]?.[2]).toBe(createGoodsReceipt.mock.calls[0]?.[2]);
-  });
-
-  test("nothing is sent while a line has no quantity", async () => {
-    renderAt("/purchasing/receipts");
-    await fillReceipt();
-    fireEvent.change(screen.getByLabelText("Quantity of Mineral water"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm the receipt" }));
-    expect(await screen.findByText("This field is required.")).toBeTruthy();
-    expect(createGoodsReceipt).not.toHaveBeenCalled();
-  });
-
-  test("the cost notice shows while a receipt's posting is not live", async () => {
-    listGoodsReceipts.mockResolvedValue(
-      page([
-        {
-          receiptId: "rec-1",
-          storeId: "store-a",
-          supplierId: "sup-1",
-          supplierName: "Delta Foods",
-          businessDate: "2026-12-04",
-          recordedAt: "2026-12-04T09:00:00Z",
-          currencyCode: "EGP",
-          lines: [],
-          totalCost: "546.00",
-          billing: "unbilled",
-          posting: posting(),
-        },
-      ]),
-    );
-    renderAt("/purchasing/receipts");
-    expect(
-      await screen.findByText(/inventory cost in the financial statements is not complete/),
-    ).toBeTruthy();
   });
 });
 

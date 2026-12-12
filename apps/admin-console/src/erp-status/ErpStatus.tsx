@@ -111,7 +111,7 @@ function ErpStatusContent({ scope }: Readonly<{ scope: ErpScope }>): React.JSX.E
         }
         actions={
           <div className="erp-head-actions">
-            <Link className="btn-secondary" to="/erp-connection/mappings">
+            <Link className="btn-secondary" to="/next/books/links">
               {t("erp.map.link")}
             </Link>
             <button type="button" className="btn-secondary" onClick={refreshAll}>

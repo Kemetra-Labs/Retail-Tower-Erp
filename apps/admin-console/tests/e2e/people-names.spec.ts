@@ -2,7 +2,7 @@ import { expectNoAxeViolations } from "./axe";
 import { type Page, expect, test } from "./fixtures";
 
 /**
- * RT-1070: display names beside user ids on audit and shift-close detail, via
+ * RT-1070: display names beside user ids on shift-close detail (audit: VNext, RT-1750), via
  * the Backend-Core people-name read (mocked, C-5). The id stays visible; a
  * failed lookup falls back to the id without a banner. Runs in ar and en,
  * light and dark; axe over each.
@@ -62,22 +62,6 @@ async function mockBase(page: Page, peopleStatus = 200, role = "store_manager"):
   return asked;
 }
 
-const events = {
-  items: [
-    {
-      id: "e1",
-      occurred_at: "2026-06-01T21:14:03Z",
-      action: "shift.forced_close",
-      actor_label: null,
-      actor_user_id: OMAR,
-      store_id: STORE,
-      request_id: "11111111-1111-1111-1111-111111111111",
-      metadata: {},
-    },
-  ],
-  next_cursor: null,
-};
-
 const detail = {
   shiftId: SHIFT,
   storeId: STORE,
@@ -112,16 +96,7 @@ async function darkAxe(page: Page, label: string): Promise<void> {
   await expectNoAxeViolations(page, `${label} dark`);
 }
 
-test("audit: the actor name sits beside the short id", async ({ page, t }) => {
-  const asked = await mockBase(page, 200, "owner");
-  await page.route("**/api/v1/audit/events**", (r) => r.fulfill(json(events)));
-  await page.goto("/audit");
-  await page.getByRole("button", { name: t("filter.apply"), exact: true }).click();
-  await expect(page.getByText("Omar Khaled")).toBeVisible();
-  await expect(page.getByText(`${OMAR.slice(0, 8)}…`).first()).toBeVisible();
-  expect(asked).toEqual([OMAR]);
-  await darkAxe(page, "audit");
-});
+// RT-1750: the audit names moved with the audit view to VNext Organization (vnext-org tests).
 
 test("shift-close: names beside the ids, null name falls back to the id", async ({ page, t }) => {
   const asked = await mockBase(page);

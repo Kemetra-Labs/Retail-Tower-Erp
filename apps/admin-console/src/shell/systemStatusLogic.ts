@@ -81,7 +81,7 @@ export const COMPONENT_LABEL: Record<ComponentId, MessageKey> = {
 
 /** The Console routes for the D-5 destinations; `none` has no route. */
 const LINK_ROUTE: Record<string, string | null> = {
-  sale_sync_ops: "/sales-needing-repair",
+  sale_sync_ops: "/next/books/repair",
   erp_connection: "/erp-connection",
   none: null,
 };

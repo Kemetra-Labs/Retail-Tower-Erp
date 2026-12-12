@@ -13,7 +13,9 @@ function groupTitle(c: InsightsCopy, group: CardGroup): string {
 }
 
 function whereLabel(c: InsightsCopy, where: CardWhere): string {
-  return { insights: c.inInsights, stock: c.inStock, classic: c.inClassic }[where];
+  return { insights: c.inInsights, stock: c.inStock, books: c.inBooks, classic: c.inClassic }[
+    where
+  ];
 }
 
 export function InsightsHome({

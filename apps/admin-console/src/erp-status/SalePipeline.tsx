@@ -76,7 +76,7 @@ export function SalePipeline({
       id: "server",
       status: "unknown",
       fact: t.rich("erp.pipeline.server.noCount", {
-        link: <Link to="/sales-needing-repair">{t("erp.pipeline.server.repairLink")}</Link>,
+        link: <Link to="/next/books/repair">{t("erp.pipeline.server.repairLink")}</Link>,
       }),
     },
     { id: "erp", status: erp.status, fact: erpFact },

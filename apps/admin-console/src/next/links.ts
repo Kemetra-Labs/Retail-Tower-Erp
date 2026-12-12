@@ -7,6 +7,9 @@
 /** The nav entry a deeper page opens from: a device page from Devices, a product's pages from Products. */
 function rootOf(to: string): string {
   if (to.startsWith("/devices/")) return "/devices";
+  // RT-1750: the device pages moved to VNext Stores & team; they open where Devices does.
+  if (to.startsWith("/next/network/devices") || to.startsWith("/next/network/pairing"))
+    return "/devices";
   if (to.startsWith("/erp-connection/")) return "/erp-connection";
   // RT-1787: the Books Links view replaces the mappings screen and opens where it does.
   if (to.startsWith("/next/books/links")) return "/erp-connection";

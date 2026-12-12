@@ -81,7 +81,7 @@ async function mockBase(page: Page, role: string): Promise<void> {
   await page.route(`**/api/v1/stores/${CAIRO}`, (r) => r.fulfill(json(store)));
 }
 
-test("S1: owner → queue → item → confirmed write-off → closed", async ({ page: p, t }) => {
+test("S1: owner → item → confirmed write-off → closed", async ({ page: p, t }) => {
   await mockBase(p, "owner");
   let written = false;
   const writes: { key: string | null; method: string; body: unknown }[] = [];
@@ -107,21 +107,13 @@ test("S1: owner → queue → item → confirmed write-off → closed", async ({
   const requested: URL[] = [];
   p.on("request", (r) => requested.push(new URL(r.url())));
 
-  await p
-    .getByRole("navigation", { name: t("shell.nav.label") })
-    .getByRole("link", { name: t("saleQuarantine.nav.label") })
-    .click();
-  await expect(
-    p.getByRole("heading", { level: 1, name: t("saleQuarantine.list.title") }),
-  ).toBeVisible();
-  await expect(p.getByText(t("saleQuarantine.list.note"))).toBeVisible();
-  const row = p.getByRole("row").filter({ hasText: "POS-CAI-0042" });
-  await expect(row).toContainText("Cairo Festival");
-  await expectNoAxeViolations(p, "quarantine list");
-
-  await row
-    .getByRole("link", { name: t("saleQuarantine.list.openItem", { ref: "POS-CAI-0042" }) })
-    .click();
+  // RT-1750: the classic queue is retired. VNext Books › Refused opens the item in its inspector,
+  // which links to this kept classic page. In-app navigation: no reload, so no boot reads.
+  await p.evaluate((to) => {
+    window.history.pushState({}, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, `/next/books/refused?sel=${ITEM}`);
+  await p.locator(`a[href$="/quarantined-sales/${ITEM}"]`).click();
   await expect(p).toHaveURL(new RegExp(`/quarantined-sales/${ITEM}$`));
   await expect(
     p
@@ -160,11 +152,14 @@ test("S1: owner → queue → item → confirmed write-off → closed", async ({
   expect(api).toContain(`${SYNC}/quarantined-sales/${ITEM}/write-off`);
   for (const path of api) {
     expect(path).not.toMatch(/\/repair$/);
-    expect(path).toMatch(/^\/api\/v1\/(stores|context|devices|catalog\/sale-sync-ops)(\/|$)/);
+    // system-status: the classic sidebar status read when the kept item page mounts (RT-1750).
+    expect(path).toMatch(
+      /^\/api\/v1\/(stores|context|devices|system-status|catalog\/sale-sync-ops)(\/|$)/,
+    );
   }
 });
 
-test("S2: store_manager has no entry and the list is no access", async ({ page: p, t }) => {
+test("S2: store_manager has no entry", async ({ page: p, t }) => {
   await mockBase(p, "store_manager");
   const syncCalls: string[] = [];
   await p.route(`**${SYNC}/**`, (r) => {
@@ -176,10 +171,6 @@ test("S2: store_manager has no entry and the list is no access", async ({ page: 
   await expect(overviewHeading(p, t)).toBeVisible();
   await expect(p.getByRole("link", { name: t("saleQuarantine.nav.label") })).toHaveCount(0);
 
-  await p.goto("/quarantined-sales");
-  await expect(
-    p.getByRole("heading", { level: 1, name: t("saleQuarantine.list.title") }),
-  ).toHaveCount(0);
   expect(syncCalls).toEqual([]);
 });
 

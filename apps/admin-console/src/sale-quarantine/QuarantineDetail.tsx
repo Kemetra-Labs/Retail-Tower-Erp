@@ -45,7 +45,7 @@ interface Zoned {
 function BackLink(): React.JSX.Element {
   const t = useT();
   return (
-    <Link to="/quarantined-sales" className="surface__back">
+    <Link to="/next/books/refused" className="surface__back">
       <BackArrow /> {t("saleQuarantine.detail.back")}
     </Link>
   );
@@ -70,7 +70,7 @@ function ItemSection({ item, timeZone }: Readonly<Zoned>): React.JSX.Element {
           {store.name ? <bdi dir="auto">{store.name}</bdi> : <Machine value={item.storeId} />}
         </Field>
         <Field label={t("saleQuarantine.field.device")}>
-          <Link to={`/devices/${item.deviceId}`}>
+          <Link to={`/next/network/devices/${item.deviceId}`}>
             <Machine value={item.deviceId} />
           </Link>
         </Field>
@@ -109,7 +109,7 @@ function TillSection({ item, timeZone }: Readonly<Zoned>): React.JSX.Element {
         </Field>
         {item.previousTerminalId ? (
           <Field label={t("saleQuarantine.field.previousTerminal")}>
-            <Link to={`/devices/${item.previousTerminalId}`}>
+            <Link to={`/next/network/devices/${item.previousTerminalId}`}>
               <Machine value={item.previousTerminalId} />
             </Link>
           </Field>

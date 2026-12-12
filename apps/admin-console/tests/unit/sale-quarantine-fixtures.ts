@@ -4,7 +4,6 @@ import type { QuarantinedSale } from "@/lib/sale-quarantine-queries";
 export { OTHER_STORE, REQUEST_ID, SALE, STORE, ctx, failure, ok } from "./sale-sync-fixtures";
 
 export const QUARANTINE_REF = "0190f000-0000-7000-8000-0000000009a1";
-export const QUARANTINE_REF_2 = "0190f000-0000-7000-8000-0000000009a2";
 export const DEVICE = "0190f000-0000-7000-8000-0000000009d1";
 
 /**

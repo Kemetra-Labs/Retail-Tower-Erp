@@ -63,7 +63,7 @@ export function RepairAction({
 }: Readonly<{ plan: RepairPlan; onRepair: (target: RepairTarget) => void }>): React.JSX.Element {
   const t = useT();
   if (plan === "needs-version") {
-    return <Link to="/erp-connection/mappings">{t("productRecon.repair.needsVersion")}</Link>;
+    return <Link to="/next/books/links">{t("productRecon.repair.needsVersion")}</Link>;
   }
   if (typeof plan === "string") return <span className="muted">{t("productRecon.none")}</span>;
   return (
@@ -119,7 +119,7 @@ function readErrorMessage(
 }
 
 /** A read failure: the mapped copy, its request id and a retry where retrying can help. */
-export function ReadErrorBanner({
+function ReadErrorBanner({
   error,
   failedMessage,
   notFoundMessage,

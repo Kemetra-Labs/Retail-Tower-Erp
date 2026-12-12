@@ -350,7 +350,7 @@ describe("Differences", () => {
 
 describe("Counts (D4 revised)", () => {
   test("an all-store owner sees the blockers by code wording, the links and the setup link", async () => {
-    mount("/next/stock/counts");
+    mount("/next/stock/counts", ["/inventory", "/devices", "/erp-connection", "/settings"]);
     expect(
       await screen.findByText("2 checks to fix before Count Sessions can be switched on"),
     ).toBeTruthy();
@@ -359,14 +359,14 @@ describe("Counts (D4 revised)", () => {
     expect(screen.queryByText(/RAW SERVER ENGLISH|RAW CONNECTOR ENGLISH/)).toBeNull();
     expect(screen.getByText("Fixed on the Connector, not in this console")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open the till/ }).getAttribute("href")).toBe(
-      `/devices/${DEVICE}`,
+      `/next/network/devices/${DEVICE}`,
     );
     expect(
       screen.getByRole("link", { name: /Open ERP connection status/ }).getAttribute("href"),
     ).toBe("/erp-connection");
     expect(
       screen.getByRole("link", { name: /Open Count Sessions setup/ }).getAttribute("href"),
-    ).toBe("/inventory/stores/11111111-1111-4111-8111-111111111111/counts#counts-activation");
+    ).toBe("/next/org/features#d-org-f-counts");
     // RT-1753: a store's count sessions open in VNext.
     expect(screen.getByRole("link", { name: /Nasr City/ }).getAttribute("href")).toBe(
       "/next/stock/counts/11111111-1111-4111-8111-111111111111",

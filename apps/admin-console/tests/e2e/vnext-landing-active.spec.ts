@@ -82,7 +82,13 @@ test.describe("activated landing, every console role", () => {
 
   test("deep links and /classic are never redirected for the owner", async ({ page }) => {
     await mockRealisticApi(page, ctx("owner"));
-    for (const path of ["/classic", "/audit", "/shift-closes", "/offers", "/operators"]) {
+    for (const path of [
+      "/classic",
+      "/search",
+      "/shift-closes",
+      "/offers/new",
+      "/devices/download-pos",
+    ]) {
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`${path.replace("/", "\\/")}$`));
       await expect(page.locator(".shell")).toBeVisible();
@@ -173,10 +179,10 @@ test.describe("sign-in return path and tenant switch with landing on", () => {
     t,
   }) => {
     await mockSession(page, [{ ...t1, role_code: "owner" }], true);
-    await page.goto("/audit?actor=u1#top");
+    await page.goto("/search?q=u1#top");
     await expect(page).toHaveURL(/\/signin$/);
     await signIn(page, t);
-    await expect(page).toHaveURL(/\/audit\?actor=u1#top$/);
+    await expect(page).toHaveURL(/\/search\?q=u1#top$/);
     await expect(vnext(page)).toHaveCount(0);
   });
 

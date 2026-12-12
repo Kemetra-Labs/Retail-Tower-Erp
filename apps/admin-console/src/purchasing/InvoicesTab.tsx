@@ -44,7 +44,7 @@ import {
   WriteDrawer,
   useActiveSuppliers,
 } from "./PurchasingParts";
-import { DocumentLines, useStoreChoice } from "./ReceiptsTab";
+import { DocumentLines, useStoreChoice } from "./documentParts";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const PAYMENT_KEY: Record<SupplierInvoice["payment"], MessageKey> = {

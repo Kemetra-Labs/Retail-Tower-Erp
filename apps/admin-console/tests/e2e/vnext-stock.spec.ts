@@ -167,7 +167,7 @@ test.describe("VNext Stock: owner", () => {
     await expect(page.getByText(c.stopsTitle(2))).toBeVisible();
     await expect(page.getByRole("link", { name: c.resolveDevice })).toHaveAttribute(
       "href",
-      `/devices/${DEVICE}`,
+      `/next/network/devices/${DEVICE}`,
     );
     await shot(page, "stock-counts", appLocale);
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);

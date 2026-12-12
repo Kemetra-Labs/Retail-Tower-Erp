@@ -87,9 +87,7 @@ function SwitchBody({
                 {u.code === "transit_warehouse_unmapped" ? (
                   <>
                     {" "}
-                    <Link to="/erp-connection/mappings">
-                      {t("transfers.activation.mapTransit")}
-                    </Link>
+                    <Link to="/next/books/links">{t("transfers.activation.mapTransit")}</Link>
                   </>
                 ) : null}
               </li>

@@ -12,8 +12,7 @@ import { mockContext, mockQueue, pendingItem } from "./unknown-items-mocks";
  * P2: every refusal the link can meet is a persistent message; alias_conflict
  *     names no product; target_unavailable keeps the picker open. axe clean.
  * P3: the picker's own failures (500 with request id, 429) are states; axe clean.
- * P4: ERP mappings → Suggest a mapping from the picker, keyboard walk, confirm;
- *     the suggestion carries the picked product id; axe clean.
+ * (P4, the classic ERP mappings suggest, was retired by RT-1750: VNext Books › Links covers it.)
  * Every request stays on Backend-Core `/api/v1/`; the picker asks for active
  * products only, with no store, and renders no price.
  */
@@ -188,83 +187,4 @@ test("P3: the picker's own failures are states: 500 with a request id, then 429;
   await drawer.getByRole("button", { name: t("catalog.picker.retry") }).click();
   await expect(drawer.getByText(t("catalog.picker.error.rateLimited"))).toBeVisible();
   await expectNoAxeViolations(page, "picker 429");
-});
-
-function erpContext() {
-  return {
-    user: { id: "u1", email: "amal@northstar.eg", display_name: "Amal Saleh" },
-    active_tenant: { id: "t1", name: "Northstar Retail" },
-    active_store: null,
-    active_role_code: "owner",
-    memberships: [{ tenant_id: "t1", tenant_name: "Northstar Retail", role_code: "owner" }],
-  };
-}
-
-test("P4: suggest an ERPNext mapping for a picked product; keyboard walk, conflict, axe", async ({
-  page,
-  t,
-}) => {
-  const requested: string[] = [];
-  page.on("request", (r) => {
-    if (["fetch", "xhr"].includes(r.resourceType())) requested.push(new URL(r.url()).pathname);
-  });
-  await page.route("**/api/v1/**", (r) => r.fulfill(json({})));
-  await page.route("**/api/v1/context/me", (r) => r.fulfill(json(erpContext())));
-  await page.route("**/api/v1/stores", (r) => r.fulfill(json([])));
-  await page.route("**/api/v1/catalog/erpnext-warehouse-mappings**", (r) =>
-    r.fulfill(json({ items: [] })),
-  );
-  const sent: unknown[] = [];
-  let post = json(errorBody("conflict", "req-dup"), 409);
-  await page.route("**/api/v1/catalog/erpnext-item-mappings**", (r) => {
-    if (r.request().method() === "GET") return r.fulfill(json({ items: [] }));
-    sent.push(r.request().postDataJSON());
-    return r.fulfill(post);
-  });
-  const queries = await mockProducts(page);
-
-  await page.goto("/erp-connection/mappings");
-  const items = page.getByRole("region", { name: t("erp.map.items.title") });
-  await items.getByRole("button", { name: t("erp.map.items.suggestNew.action") }).click();
-  await expect(items.getByRole("listbox", { name: t("catalog.picker.list") })).toBeVisible();
-  await expectNoAxeViolations(page, "erp suggest with the picker open");
-
-  await chooseByKeyboard(page, t, 0);
-  const form = items.getByRole("form", { name: t("erp.map.items.suggestNew.label") });
-  await expect(form).toContainText("Mineral water 1.5L");
-  await expect(form).toContainText(WATER);
-  await form.getByLabel(t("erp.map.items.suggest.ref")).fill("ITEM-WATER-15");
-  await form.getByRole("button", { name: t("erp.map.review") }).click();
-  const confirm = items.getByRole("region", { name: t("erp.map.items.suggestNew.label") });
-  expect(sent).toEqual([]);
-  await confirm.getByRole("button", { name: t("erp.map.items.suggest.action") }).click();
-  await expect(confirm.getByRole("alert")).toContainText("req-dup");
-  await expectNoAxeViolations(page, "erp suggest conflict");
-
-  post = json(
-    {
-      id: "i3",
-      tenant_product_id: WATER,
-      erpnext_item_ref: "ITEM-WATER-15",
-      state: "suggested",
-      suggestion_source: "manual",
-      version: 1,
-      suggested_by: null,
-      suggested_at: T0,
-      confirmed_by: null,
-      confirmed_at: null,
-      retired_at: null,
-      created_at: T0,
-      updated_at: T0,
-    },
-    201,
-  );
-  await confirm.getByRole("button", { name: t("erp.map.items.suggest.action") }).click();
-  await expect(items.getByText(t("erp.map.items.notice.suggested"))).toBeVisible();
-  expect(sent).toEqual([
-    { tenant_product_id: WATER, erpnext_item_ref: "ITEM-WATER-15" },
-    { tenant_product_id: WATER, erpnext_item_ref: "ITEM-WATER-15" },
-  ]);
-  expect(queries.every((q) => q.get("status") === "active" && !q.has("store_id"))).toBe(true);
-  expect(requested.filter((p) => !p.startsWith("/api/v1/"))).toEqual([]);
 });

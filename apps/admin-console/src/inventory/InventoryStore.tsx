@@ -405,7 +405,7 @@ function StoreView({
       <div className="inventory__strip">
         <p className="inventory__note">{t("inventory.note.readOnly")}</p>
         {showSystem ? <p className="inventory__note">{t("inventory.note.erpBook")}</p> : null}
-        <Link className="inventory__note" to={`/inventory/stores/${storeId}/counts`}>
+        <Link className="inventory__note" to={`/next/stock/counts/${storeId}`}>
           {t("inventory.counts.link")}
         </Link>
       </div>

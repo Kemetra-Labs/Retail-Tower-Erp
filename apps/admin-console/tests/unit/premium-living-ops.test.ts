@@ -91,21 +91,14 @@ const OPS_PAGES = [
 // layer of this file plus premium-living-inventory.css, pinned in premium-living-inventory.test.ts).
 const INVENTORY_PAGES = [
   "auth/NoAccess.tsx",
-  "redistribution/RedistributionScopePrompt.tsx",
   "count-sessions/CountParts.tsx",
   "count-sessions/CountSessionPage.tsx",
-  "count-sessions/CountSessions.tsx",
   "inventory/InventoryProduct.tsx",
   "inventory/InventoryStore.tsx",
   "inventory/InventoryStores.tsx",
   "inventory/parts.tsx",
   "inventory/transfers/InventoryTransfers.tsx",
   "purchasing/PurchasingLayout.tsx",
-  "redistribution/RedistributionList.tsx",
-  "redistribution/RedistributionPage.tsx",
-  "stock-discrepancies/StockDiscrepancyStore.tsx",
-  "stock-discrepancies/StockDiscrepancyStores.tsx",
-  "stock-discrepancies/shared.tsx",
   "tracked-selling/TrackingPagesGate.tsx",
   "tracking/TrackingHolds.tsx",
   "tracking/TrackingIdentityDetail.tsx",
@@ -113,13 +106,9 @@ const INVENTORY_PAGES = [
 
 // RT-1708 phase 4: the Reports and Accounting screens opt in too (premium-living-accounting.test.ts).
 const ACCOUNTING_PAGES = [
-  "erp-mappings/ErpMappings.tsx",
   "erp-status/ErpStatus.tsx",
   "product-reconciliation/ProductReconciliation.tsx",
-  "product-reconciliation/RunResults.tsx",
   "sale-quarantine/QuarantineDetail.tsx",
-  "sale-quarantine/QuarantineList.tsx",
-  "sale-sync/NeedsRepairList.tsx",
   "sale-sync/SyncOpsGate.tsx",
 ];
 

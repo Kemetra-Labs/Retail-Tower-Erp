@@ -196,6 +196,7 @@ export function RefusedBody({
   quarantineRef,
   stores,
   storeId = "",
+  allowed,
 }: Readonly<{
   c: BooksCopy;
   scope: SaleScope;
@@ -203,6 +204,8 @@ export function RefusedBody({
   stores: readonly ScopeStoreRow[];
   /** The list's store filter: a record of another store is not shown. */
   storeId?: string;
+  /** Classic paths this role may open (the kept classic item page is offered only when allowed). */
+  allowed: ReadonlySet<string>;
 }>): React.JSX.Element {
   const { valid, read } = useRefusedItem(scope, quarantineRef);
   if (!valid || (read.data && outsideStore(storeId, read.data.storeId)))
@@ -216,6 +219,13 @@ export function RefusedBody({
         <FailureBlock c={c} failure={read.inlineError} retry={read.retry} />
       ) : null}
       <RefusedFacts c={c} scope={scope} item={read.data} stores={stores} />
+      {allowed.has("/quarantined-sales") ? (
+        <p>
+          <Link to={`/quarantined-sales/${encodeURIComponent(read.data.quarantineRef)}`}>
+            {c.openRefusedClassic}
+          </Link>
+        </p>
+      ) : null}
     </>
   );
 }
@@ -223,6 +233,7 @@ export function RefusedBody({
 interface Props extends QueueProps {
   state: string;
   stateValid: boolean;
+  allowed: ReadonlySet<string>;
 }
 
 function emptyTitle(c: BooksCopy, storeId: string, state: string): string {
@@ -240,6 +251,7 @@ export function Refused({
   set,
   state,
   stateValid,
+  allowed,
 }: Readonly<Props>): React.JSX.Element {
   const t = useT();
   const enabled = valid && stateValid;
@@ -266,6 +278,7 @@ export function Refused({
               quarantineRef={sel}
               stores={stores}
               storeId={storeId}
+              allowed={allowed}
             />
             {isRecordRef(sel) ? (
               <p>

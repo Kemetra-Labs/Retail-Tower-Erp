@@ -11,14 +11,14 @@ const DEVICE = "0198a0c4-0000-7000-8000-000000000d01";
 describe("subjectLinkOf", () => {
   it("a device subject links to the device page, where the close or the retire is offered", () => {
     expect(subjectLinkOf({ deviceId: DEVICE })).toEqual({
-      to: `/devices/${DEVICE}`,
+      to: `/next/network/devices/${DEVICE}`,
       labelKey: "counts.activation.link.device",
     });
   });
 
-  it("a warehouse subject links to the ERP mappings", () => {
+  it("a warehouse subject links to the ERP mappings (VNext Books › Links, RT-1750)", () => {
     expect(subjectLinkOf({ warehouseRef: "Stores - RT" })).toEqual({
-      to: "/erp-connection/mappings",
+      to: "/next/books/links",
       labelKey: "counts.activation.link.warehouse",
     });
   });

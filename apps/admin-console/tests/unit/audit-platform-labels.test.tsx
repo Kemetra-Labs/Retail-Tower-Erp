@@ -1,10 +1,8 @@
-import { AuditInspectDrawer } from "@/audit/AuditInspectDrawer";
-import { AuditTable } from "@/audit/AuditTable";
-import { auditActionLabelKey } from "@/audit/auditActionLabel";
-import type { AuditRow } from "@/audit/useAuditSearch";
+import { type MessageKey, t } from "@/i18n";
 import { setLocale } from "@/i18n/locale";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { auditActionLabelKey } from "@/lib/auditActionLabel";
+import type { AuditRow } from "@/lib/useAuditSearch";
+import { afterEach, describe, expect, test } from "vitest";
 
 /**
  * RT-784 (RT-777 S5): platform support-session rows in the tenant's own audit
@@ -13,6 +11,8 @@ import { describe, expect, test, vi } from "vitest";
  * (`SupportSessionAuditMetadata`, `CrossTenantAccessAuditMetadata`). Each row
  * keeps its verbatim, LTR-isolated action code; a known code also gets a
  * recognisable label. An unknown code renders the code alone.
+ * RT-1750: the classic audit screen is retired; VNext Organization › Audit renders these labels
+ * (vnext-org-audit tests). This file keeps the label logic shared by both.
  */
 
 const SESSION = "01a16955-845f-7559-99ae-7197bef2b47e";
@@ -83,59 +83,23 @@ const CASES: { row: AuditRow; en: string; ar: string }[] = [
 ];
 
 describe("RT-784 audit labels for platform support-session rows", () => {
-  for (const { row, en } of CASES) {
-    const name = `${row.action} (${String(row.metadata?.outcome)})`;
+  afterEach(() => setLocale("en"));
 
-    test(`table: ${name} shows "${en}" and keeps the code verbatim, LTR`, () => {
-      render(<AuditTable rows={[row]} onInspect={vi.fn()} />);
-      const button = screen.getByRole("button");
-      expect(within(button).getByText(en)).toBeDefined();
-      const code = within(button).getByText(row.action);
-      expect(code.tagName).toBe("BDI");
-      expect(code.getAttribute("dir")).toBe("ltr");
-      // The accessible name carries both, so the row is recognisable to AT.
-      expect(button.textContent).toContain(en);
-      expect(button.textContent).toContain(row.action);
-    });
-
-    test(`inspect: ${name} shows "${en}" beside the verbatim code`, () => {
-      render(<AuditInspectDrawer row={row} onClose={vi.fn()} />);
-      const dialog = screen.getByRole("dialog");
-      expect(within(dialog).getByText(en)).toBeDefined();
-      expect(within(dialog).getByText(row.action).getAttribute("dir")).toBe("ltr");
-    });
-  }
-
-  test("Arabic: every label renders in Arabic in the table and the drawer; codes unchanged", () => {
-    setLocale("ar");
-    for (const { row, ar, en } of CASES) {
-      const table = render(<AuditTable rows={[row]} onInspect={vi.fn()} />);
-      expect(within(table.container).getByText(ar)).toBeDefined();
-      expect(within(table.container).queryByText(en)).toBeNull();
-      expect(within(table.container).getByText(row.action)).toBeDefined();
-      table.unmount();
-
-      const drawer = render(<AuditInspectDrawer row={row} onClose={vi.fn()} />);
-      const dialog = within(drawer.baseElement).getByRole("dialog");
-      expect(within(dialog).getByText(ar)).toBeDefined();
-      expect(within(dialog).getByText(row.action)).toBeDefined();
-      drawer.unmount();
+  test("each known platform row gets its label in English and Arabic", () => {
+    for (const { row, en, ar } of CASES) {
+      const key = auditActionLabelKey(row) as MessageKey;
+      expect(key).toBeDefined();
+      setLocale("en");
+      expect(t(key)).toBe(en);
+      setLocale("ar");
+      expect(t(key)).toBe(ar);
     }
   });
 
-  test("an unknown future platform action renders its code alone, without a label or a crash", () => {
+  test("an unknown future platform action gets no label", () => {
     const future = platformRow("platform.support_session.suspended", { outcome: "succeeded" });
-    render(<AuditTable rows={[future]} onInspect={vi.fn()} />);
-    const button = screen.getByRole("button");
-    expect(button.textContent).toBe("platform.support_session.suspended");
     expect(auditActionLabelKey(future)).toBeUndefined();
-  });
-
-  test("an unknown action still opens in the drawer with its code", () => {
-    const future = platformRow("platform.break_glass.started", {});
-    render(<AuditInspectDrawer row={future} onClose={vi.fn()} />);
-    expect(screen.getByText("platform.break_glass.started")).toBeDefined();
-    for (const { en } of CASES) expect(screen.queryByText(en)).toBeNull();
+    expect(auditActionLabelKey(platformRow("platform.break_glass.started", {}))).toBeUndefined();
   });
 
   test("an unrecognised cross-tenant outcome, or no metadata, falls back to the neutral access label", () => {
@@ -145,8 +109,6 @@ describe("RT-784 audit labels for platform support-session rows", () => {
     expect(auditActionLabelKey(bare)).toBe("audit.action.crossTenantAccessed");
     const nullMeta = { ...accessed, metadata: null } as unknown as AuditRow;
     expect(auditActionLabelKey(nullMeta)).toBe("audit.action.crossTenantAccessed");
-    render(<AuditTable rows={[bare, nullMeta]} onInspect={vi.fn()} />);
-    expect(screen.getAllByText("Platform support access")).toHaveLength(2);
   });
 
   test("codes that only look like object keys get no label (no prototype lookup)", () => {
@@ -160,25 +122,13 @@ describe("RT-784 audit labels for platform support-session rows", () => {
     expect(auditActionLabelKey(malformed)).toBeUndefined();
   });
 
-  test("non-platform rows are unchanged: no label, code only", () => {
+  test("non-platform rows get no label", () => {
     const shift: AuditRow = {
       id: "e1",
       occurred_at: "2026-06-01T09:30:00Z",
       action: "shift.forced_close",
       actor_label: "Omar Khaled",
     };
-    render(<AuditTable rows={[shift]} onInspect={vi.fn()} />);
-    expect(screen.getByRole("button").textContent).toBe("shift.forced_close");
-  });
-
-  test("the actor label and metadata are untrusted text: rendered as text, never as markup", () => {
-    const hostile = platformRow("platform.support_session.opened", {
-      purpose: "<img src=x onerror=alert(1)>",
-    });
-    const withLabel = { ...hostile, actor_label: "<b>platform_support</b>" };
-    const { container } = render(<AuditInspectDrawer row={withLabel} onClose={vi.fn()} />);
-    expect(container.ownerDocument.querySelector("img")).toBeNull();
-    expect(container.ownerDocument.querySelector("b")).toBeNull();
-    expect(screen.getByText("<b>platform_support</b>")).toBeDefined();
+    expect(auditActionLabelKey(shift)).toBeUndefined();
   });
 });

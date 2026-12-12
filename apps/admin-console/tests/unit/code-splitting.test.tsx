@@ -45,7 +45,24 @@ describe("route-level code splitting (RT-962)", () => {
         .map((spec) => `${file}: ${spec}`),
     );
     expect(offenders).toEqual([]);
-    for (const file of routeFiles) expect(readSource(file), file).toMatch(/import\("@\//);
+    // RT-1750: a family whose every address is retired holds only ClassicMoved redirects, no screen.
+    const redirectOnly = (src: string) =>
+      valueImports(src).every((s) =>
+        ["react-router", "@/shell/ClassicMoved", "@/shell/PlOpsPage"].includes(s),
+      );
+    for (const file of routeFiles) {
+      const src = readSource(file);
+      if (!redirectOnly(src)) expect(src, file).toMatch(/import\("@\//);
+    }
+    expect(routeFiles.filter((f) => redirectOnly(readSource(f))).sort()).toEqual([
+      "src/shell/payerRoutes.tsx",
+      "src/shell/redistributionRoutes.tsx",
+      "src/shell/rf5Routes.tsx",
+      "src/shell/rf6Routes.tsx",
+      "src/shell/settingsRoutes.tsx",
+      "src/shell/stockDiscrepancyRoutes.tsx",
+      "src/shell/voucherRoutes.tsx",
+    ]);
   });
 
   test("App.tsx eagerly imports only the shell, sign-in and error paths (its chunk loads with the catalog, RT-1774)", () => {

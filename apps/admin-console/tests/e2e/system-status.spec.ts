@@ -68,7 +68,7 @@ test.describe("RT-1071 system-status block", () => {
     await expect(block.getByText(t("shell.status.reason.queue_behind"))).toBeVisible();
     await expect(
       block.getByRole("link", { name: t("shell.status.component.saleSync") }),
-    ).toHaveAttribute("href", "/sales-needing-repair");
+    ).toHaveAttribute("href", "/next/books/repair");
     await expect(block.getByRole("link", { name: t("shell.status.component.server") })).toHaveCount(
       0,
     );

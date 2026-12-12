@@ -42,8 +42,8 @@ import "../stock/stock.css";
  * the existing permissions: Low stock, Differences, Counts, (RT-1755) Transfers and (RT-1758)
  * Redistribution. The page header (the one `<h1>`) lives
  * here. The tab in the URL always wins; with none, Low stock opens for everyone (D1). The ledger,
- * transfers, purchasing, rebalance, recalls, the Count Sessions switch and count review stay on the
- * current console, as role-gated links. RT-1753: a store's count sessions and capture live under
+ * transfers, purchasing invoices and payments, rebalance, recalls and count review stay on the
+ * current console, as role-gated links (the Count Sessions switch is in Organization › Features, RT-1750). RT-1753: a store's count sessions and capture live under
  * Counts (`/next/stock/counts/:storeId[/:sessionId]`). Reads happen on view load, Load more and Refresh: never on a
  * timer.
  */

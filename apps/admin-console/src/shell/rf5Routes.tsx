@@ -6,14 +6,13 @@
  *
  * One reviewable seam per slice (sibling of rf2Routes).
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { PlOpsPage } from "@/shell/PlOpsPage";
-import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
-const MemberList = lazyPage(() => import("@/operators/MemberList"), "MemberList");
-
+/** RT-1750: the team list moved to VNext Stores & team › Team. */
 export const rf5Routes = (
   <Route element={<PlOpsPage />}>
-    <Route path="operators" element={<MemberList />} />
+    <Route path="operators" element={<ClassicMoved to="/next/network/team" />} />
   </Route>
 );

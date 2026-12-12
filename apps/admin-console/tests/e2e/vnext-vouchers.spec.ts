@@ -143,6 +143,11 @@ test.describe("VNext Sales: vouchers (owner)", () => {
     });
     expect(calls[0]?.key?.length ?? 0).toBeGreaterThanOrEqual(16);
     expect(page.url()).not.toContain(CODE);
+    // Codes are shown once: never kept in browser storage (RT-1750 kept this from the classic S2).
+    const stored = await page.evaluate(
+      () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }),
+    );
+    expect(stored).not.toContain(CODE);
     await page.keyboard.press("Escape");
     const ask = page.getByRole("alertdialog");
     await expect(ask).toBeVisible();
@@ -150,6 +155,10 @@ test.describe("VNext Sales: vouchers (owner)", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText(CODE)).toHaveCount(0);
     await expect(page.getByRole("table").locator("tbody tr")).toHaveCount(2);
+    // A reload never shows the codes again.
+    await page.reload();
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.getByText(CODE)).toHaveCount(0);
   });
 
   test("cancel: confirmed first, one keyed POST, then the cancelled state", async ({ page }) => {

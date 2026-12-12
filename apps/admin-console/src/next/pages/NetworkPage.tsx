@@ -22,7 +22,7 @@ import { type NetworkScope, useNetworkScope } from "../network/parts";
 import { SavedToast, useToast } from "../panel/Toast";
 import { Message } from "../products/parts";
 import { useScopedFreshness } from "../useScopedFreshness";
-import { ClassicLinks, StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
+import { StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
 import { DevicePage } from "./DevicePage";
 import { StorePage } from "./StorePage";
 import { WorkspaceHead } from "./parts";
@@ -92,13 +92,11 @@ function Tabs({
   view,
   team,
   devices,
-  links,
 }: Readonly<{
   c: NetworkCopy;
   view: NetworkView;
   team: boolean;
   devices: boolean;
-  links: string[][];
 }>) {
   const at = (v: NetworkView) => (VIEW_TITLE[view] === VIEW_TITLE[v] ? "page" : undefined);
   return (
@@ -121,7 +119,6 @@ function Tabs({
           </Link>
         </>
       ) : null}
-      <ClassicLinks className="d-net-classic" label={c.classic} links={links} />
     </nav>
   );
 }
@@ -204,11 +201,6 @@ export default function NetworkPage(): React.JSX.Element {
     );
   }
 
-  const links = [
-    ["/stores", c.linkStores],
-    ["/operators", c.linkOperators],
-    ["/devices", c.linkDevices],
-  ].filter(([to]) => adapter.allowedPaths.has(to));
   return (
     <>
       <WorkspaceHead
@@ -222,7 +214,7 @@ export default function NetworkPage(): React.JSX.Element {
         onRefresh={refresh}
       />
       <ListTitle c={c} view={view} />
-      <Tabs c={c} view={view} team={team} devices={devices} links={links} />
+      <Tabs c={c} view={view} team={team} devices={devices} />
       <div className="d-today-body">
         {banners}
         <ListBody c={c} view={view} scope={scope} team={team} devices={devices} note={toast.note} />

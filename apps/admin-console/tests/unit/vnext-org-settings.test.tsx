@@ -278,7 +278,9 @@ describe("Organization settings views (O2)", () => {
       api.consoleGetTenantCashVariancePolicy,
       api.consoleListTenantCashVariancePolicyRevisions,
     );
-    expect(screen.getByRole("link", { name: /Stores/ }).getAttribute("href")).toBe("/stores");
+    expect(screen.getByRole("link", { name: /Stores/ }).getAttribute("href")).toBe(
+      "/next/network/stores",
+    );
     // O3: the owner changes the default here, not on the classic screen.
     expect(screen.getByRole("button", { name: "Change the default" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Change it in the classic console/ })).toBeNull();
@@ -423,6 +425,20 @@ describe("Organization settings views (O2)", () => {
       screen.getByRole("link", { name: /Change it in the classic console/ }).getAttribute("href"),
     ).toBe("/tenants/t1/branding");
     onlyReads(api.consoleGetTenantLogo);
+  });
+
+  test("Brand: a failed read keeps the classic change link (RT-1750); a refused read hides it", async () => {
+    api.consoleGetTenantLogo.mockResolvedValue(refused(500));
+    mount("/next/org/brand");
+    expect(await screen.findByRole("button", { name: /Try again/ })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /Change it in the classic console/ }).getAttribute("href"),
+    ).toBe("/tenants/t1/branding");
+    cleanup();
+    api.consoleGetTenantLogo.mockResolvedValue(refused(404));
+    mount("/next/org/brand");
+    expect(await screen.findByText(s.unavailable)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Change it in the classic console/ })).toBeNull();
   });
 
   test("a direct link to a settings view without /settings explains why, and reads nothing", async () => {

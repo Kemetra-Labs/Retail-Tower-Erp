@@ -120,10 +120,7 @@ async function mockBase(page: Page, role: string): Promise<void> {
   await page.route(`**/api/v1/sales/${SALE}`, (r) => r.fulfill(json(detail)));
 }
 
-test("S1: owner → queue → sale → confirmed repair → the server's status", async ({
-  page: p,
-  t,
-}) => {
+test("S1: owner → sale → confirmed repair → the server's status", async ({ page: p, t }) => {
   await mockBase(p, "owner");
   let repaired = false;
   const repairs: { key: string | null; method: string }[] = [];
@@ -148,20 +145,12 @@ test("S1: owner → queue → sale → confirmed repair → the server's status"
   const requested: URL[] = [];
   p.on("request", (r) => requested.push(new URL(r.url())));
 
-  await p
-    .getByRole("navigation", { name: t("shell.nav.label") })
-    .getByRole("link", { name: t("saleSync.nav.label") })
-    .click();
-  await expect(p.getByRole("heading", { level: 1, name: t("saleSync.list.title") })).toBeVisible();
-  await expect(p.getByText(t("saleSync.list.note"))).toBeVisible();
-  const row = p.getByRole("row").filter({ hasText: "POS-CAI-0042" });
-  await expect(row).toContainText("validation_error");
-  await expect(row).toContainText("Cairo Festival");
-  await expectNoAxeViolations(p, "needs-repair list");
-
-  await row
-    .getByRole("link", { name: t("saleSync.list.openSale", { ref: "POS-CAI-0042" }) })
-    .click();
+  // RT-1750: the classic queue is retired (VNext Books › Repair, vnext-books.spec); open the sale.
+  // In-app navigation, as the retired list's link did: no page reload, so no boot reads.
+  await p.evaluate((to) => {
+    window.history.pushState({}, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, `/sales/${SALE}`);
   await expect(p).toHaveURL(new RegExp(`/sales/${SALE}$`));
   const status = p.getByRole("region", { name: t("saleSync.section.status") });
   await expect(status.getByText(t("saleSync.meaning.failedNeedsRepair"))).toBeVisible();
@@ -202,10 +191,7 @@ test("S1: owner → queue → sale → confirmed repair → the server's status"
   }
 });
 
-test("S2: store_manager sees the sale without sync-ops; the list is no access", async ({
-  page: p,
-  t,
-}) => {
+test("S2: store_manager sees the sale without sync-ops", async ({ page: p, t }) => {
   await mockBase(p, "store_manager");
   const syncCalls: string[] = [];
   await p.route(`**${SYNC}/**`, (r) => {
@@ -223,7 +209,5 @@ test("S2: store_manager sees the sale without sync-ops; the list is no access", 
   await expect(p.getByRole("region", { name: t("sales.section.erp") })).toHaveCount(0);
   await expect(p.getByRole("region", { name: t("saleSync.section.status") })).toHaveCount(0);
 
-  await p.goto("/sales-needing-repair");
-  await expect(p.getByRole("heading", { level: 1, name: t("saleSync.list.title") })).toHaveCount(0);
   expect(syncCalls).toEqual([]);
 });

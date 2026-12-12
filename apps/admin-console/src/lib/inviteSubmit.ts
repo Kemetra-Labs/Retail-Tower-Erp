@@ -25,7 +25,7 @@ import { runInviteWithAuth } from "@/lib/useInviteAuth";
 
 export const MAX_TOO_EARLY_RETRIES = 3;
 
-export type InviteBanner = {
+type InviteBanner = {
   variant: "danger" | "warning";
   messageKey: MessageKey;
   requestId?: string;

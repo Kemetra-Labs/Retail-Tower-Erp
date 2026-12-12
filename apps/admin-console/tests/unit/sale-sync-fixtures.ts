@@ -4,7 +4,6 @@ import type { DeadLetterDetail, SaleSyncStatus } from "@/lib/sale-sync-ops-queri
 export const STORE = "0190f000-0000-7000-8000-0000000007a1";
 export const OTHER_STORE = "0190f000-0000-7000-8000-0000000007a2";
 export const SALE = "0190f000-0000-7000-8000-0000000007b1";
-export const SALE_2 = "0190f000-0000-7000-8000-0000000007b2";
 export const CORRELATION = "0190f000-0000-7000-8000-0000000007c1";
 export const REQUEST_ID = "11111111-2222-4333-8444-555555555555";
 
@@ -36,7 +35,7 @@ export function timeline(entries: unknown[] = defaultEntries()) {
   return { saleRef: SALE, entries };
 }
 
-export function defaultEntries() {
+function defaultEntries() {
   return [
     { at: "2026-10-07T10:30:04Z", event: "sale.captured", correlationId: null },
     { at: "2026-10-07T10:31:00Z", event: "sync.needs_repair", correlationId: CORRELATION },

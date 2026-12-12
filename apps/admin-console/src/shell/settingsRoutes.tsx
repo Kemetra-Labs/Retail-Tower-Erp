@@ -1,18 +1,17 @@
 /**
- * RF-7 (spec 016) route registration: the Settings destination at `/settings`,
- * inside the protected layout behind RF-1's context gate. A thin hub over the
- * tenant sections that already exist (branding, cash policy, AI plan,
- * tracked selling); listed in the sidebar's Management group for owner /
- * tenant_admin (settingsLogic).
+ * RF-7 (spec 016) route registration: the Settings destination at `/settings`.
+ *
+ * RT-1750: the classic Settings hub moved to VNext Organization (cash policy, tax, features and
+ * brand). The address stays, behind the same guard, and sends the person there (VNext gates the
+ * views on the same `/settings` nav entry). The logo upload stays on the classic branding page,
+ * linked from VNext Brand.
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { PlOpsPage } from "@/shell/PlOpsPage";
-import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
-
-const SettingsPage = lazyPage(() => import("@/settings/SettingsPage"), "SettingsPage");
 
 export const settingsRoutes = (
   <Route element={<PlOpsPage />}>
-    <Route path="settings" element={<SettingsPage />} />
+    <Route path="settings" element={<ClassicMoved to="/next/org" />} />
   </Route>
 );

@@ -6,7 +6,7 @@ import {
   payerCategoryKey,
   payerScope,
   payerStatusKey,
-} from "@/payers/payerListLogic";
+} from "@/lib/payerListLogic";
 import { describe, expect, test } from "vitest";
 
 /**

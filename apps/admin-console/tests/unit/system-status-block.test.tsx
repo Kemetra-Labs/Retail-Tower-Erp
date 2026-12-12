@@ -101,7 +101,7 @@ describe("RT-1071 system-status block", () => {
     expect(screen.getByText("Degraded")).toBeDefined();
     expect(screen.getByText("Some instances are silent")).toBeDefined();
     expect(screen.getByRole("link", { name: "Sale sync" }).getAttribute("href")).toBe(
-      "/sales-needing-repair",
+      "/next/books/repair",
     );
     expect(screen.getByRole("link", { name: "ERP connector" }).getAttribute("href")).toBe(
       "/erp-connection",

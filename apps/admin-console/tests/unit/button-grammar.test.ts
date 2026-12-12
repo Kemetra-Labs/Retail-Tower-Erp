@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { readSource, sourcesUnder } from "./source-scan";
+import { sourcesUnder } from "./source-scan";
 
 /**
  * RT-957 / DESIGN.md §9 button grammar, enforced over the TSX source.
@@ -46,22 +46,13 @@ describe("button grammar (RT-957, DESIGN.md §9)", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("device revoke and retire open with btn-danger-quiet; replace and move stay secondary", () => {
-    const src = readSource("src/devices/DeviceActions.tsx");
-    expect(src).toMatch(/btn-danger-quiet/);
-    expect(src).toMatch(/revoke/);
-    expect(src).toMatch(/retire/);
-    expect(src).toMatch(/"btn-secondary"/);
-  });
-
   test("store suspend opens with btn-danger-quiet and confirms with btn-destructive", () => {
-    // RT-1441: the inline confirm is one shared component (`SuspendConfirm`), used by the edit
-    // screen's status section and by the detail page's danger zone, which both open it.
+    // RT-1441: the inline confirm is one shared component (`SuspendConfirm`), opened by the detail
+    // page's danger zone (RT-1750 retired the classic edit screen and its status section).
     const suspendIn = (file: string): string[] =>
       uses
         .filter((u) => u.file.endsWith(file) && u.keys.includes("stores.status.suspend"))
         .map((u) => u.cls);
-    expect(suspendIn("stores/StoreStatusSection.tsx")).toEqual(["btn-danger-quiet"]);
     expect(suspendIn("store-deletion/StoreDangerZone.tsx")).toEqual(["btn-danger-quiet"]);
     expect(suspendIn("stores/SuspendConfirm.tsx")).toEqual(["btn-destructive"]);
   });

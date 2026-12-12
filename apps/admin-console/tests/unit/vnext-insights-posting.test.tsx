@@ -96,7 +96,7 @@ describe("Insights › Posting by day", () => {
     expect(foot.textContent).toContain("Total so far");
     expect(screen.getByText(/Completed days with failed postings: 1/)).toBeTruthy();
     expect(screen.getByRole("link", { name: /need/i }).getAttribute("href")).toBe(
-      "/sales-needing-repair",
+      "/next/books/repair",
     );
   });
 

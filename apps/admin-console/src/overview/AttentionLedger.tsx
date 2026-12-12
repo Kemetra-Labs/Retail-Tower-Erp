@@ -181,7 +181,7 @@ function StockRows({
   state,
 }: Readonly<{ state: PanelState<StockPanel> }>): React.JSX.Element | null {
   const t = useT();
-  const all: RowLink = { to: "/stock-discrepancies", text: t("overview.stock.openAll") };
+  const all: RowLink = { to: "/next/stock/diff", text: t("overview.stock.openAll") };
   if (state.status === "hidden") return null;
   if (state.status !== "ready") {
     return (
@@ -204,7 +204,7 @@ function StockRows({
         <LedgerRow
           key={row.storeId}
           label={t("overview.stock.label", { store: row.storeName })}
-          link={{ to: `/stock-discrepancies/${row.storeId}`, text: t("overview.stock.open") }}
+          link={{ to: `/next/stock/diff/${row.storeId}`, text: t("overview.stock.open") }}
           tone={
             row.snapshot.status !== "fresh" || (row.negativeItemCount ?? 0) > 0
               ? "attention"
@@ -240,9 +240,8 @@ export function AttentionLedger({
   const forceClosedHref = session.activeStoreId
     ? `/shifts/force-closed?store=${session.activeStoreId}`
     : "/shifts/force-closed";
-  const readinessHref = session.activeStoreId
-    ? `/inventory/stores/${session.activeStoreId}/counts#counts-activation`
-    : "/inventory";
+  // RT-1750: the activation switch and its blockers live in Organization › Features.
+  const readinessHref = "/next/org/features#d-org-f-counts";
 
   return (
     <section className="section-panel overview__attention" aria-labelledby="overview-attention">

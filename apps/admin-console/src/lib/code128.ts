@@ -10,7 +10,7 @@
 
 /** Symbol widths by value: 0..102 data, 103..105 Start A/B/C. */
 // biome-ignore format: eight symbols per row keeps the table checkable against the standard
-export const CODE128_PATTERNS: readonly string[] = [
+const CODE128_PATTERNS: readonly string[] = [
   "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312",
   "132212", "221213", "221312", "231212", "112232", "122132", "122231", "113222",
   "123122", "123221", "223211", "221132", "221231", "213212", "223112", "312131",
@@ -28,7 +28,7 @@ export const CODE128_PATTERNS: readonly string[] = [
 ];
 
 /** The stop symbol with its final bar: 13 modules. */
-export const CODE128_STOP = "2331112";
+const CODE128_STOP = "2331112";
 
 const START_B = 104;
 const CHECK_MODULUS = 103;

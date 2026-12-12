@@ -61,8 +61,8 @@ describe("device registry boundary (RT-371, RT-372)", () => {
     const readers = featureFiles
       .filter((f) => /issued\??\.code|\.data\??\.code/.test(f.src))
       .map((f) => f.file);
-    expect(readers).toHaveLength(1);
-    expect(readers[0]).toMatch(/src\/devices\/IssuedCode\.tsx$/);
+    // RT-1750: the classic pairing screen is retired; VNext reads it (the next test).
+    expect(readers).toEqual([]);
     // RT-1798 moved the issue hook to lib (`useDeviceLifecycle` re-exports it), unchanged.
     expect(readSource("src/lib/useIssuePairingCode.ts")).toMatch(
       /gcTime: 0,\s+mutationFn: \(body: PairingCodeIssueRequest\)/,
@@ -96,9 +96,11 @@ describe("device registry boundary (RT-371, RT-372)", () => {
   });
 
   test("the revoke note renders only in the History tab", () => {
-    const readers = featureFiles.filter((f) => f.src.includes("revokeNote")).map((f) => f.file);
-    expect(readers).toHaveLength(1);
-    expect(readers[0]).toMatch(/src\/devices\/DeviceHistory\.tsx$/);
+    // RT-1750: the classic device page is retired; VNext shows the note on the History tab only.
+    const readers = [...featureFiles, ...sourcesUnder("src/next")]
+      .filter((f) => f.src.includes("revokeNote"))
+      .map((f) => f.file);
+    expect(readers).toEqual([expect.stringMatching(/src\/next\/pages\/DevicePage\.tsx$/)]);
   });
 
   test("the revoke note never reaches a log, the URL, the title or storage", () => {

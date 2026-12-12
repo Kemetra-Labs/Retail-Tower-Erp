@@ -88,11 +88,6 @@ test("sale detail: line amounts and the anchored total line up; row headers keep
   await expectNoAxeViolations(page, "sale detail");
 });
 
-test("device detail: axe clean on the templated overview", async ({ page }) => {
-  await open(page, DETAIL_ROUTES.device);
-  await expectNoAxeViolations(page, "device detail");
-});
-
 for (const [name, route] of Object.entries(DETAIL_ROUTES)) {
   test(`${name} detail at 390px: no page-header action is clipped (RT-974)`, async ({ page }) => {
     await mockDetailTemplate(page);

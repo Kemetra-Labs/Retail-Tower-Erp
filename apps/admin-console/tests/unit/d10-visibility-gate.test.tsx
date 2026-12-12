@@ -82,17 +82,13 @@ vi.mock("@/sale-sync/SaleSyncSections", () => ({ SaleSyncSections: () => null })
 vi.mock("@/inventory/AvailabilitySection", () => ({ AvailabilitySection: () => null }));
 vi.mock("@/inventory/StatusMoveSection", () => ({ StatusMoveSection: () => null }));
 
-import { AuditSearch } from "@/audit/AuditSearch";
 import { CountStatusPanel } from "@/count-sessions/CountStatusPanel";
-import { DeviceList } from "@/devices/DeviceList";
-import { DeviceOverview } from "@/devices/DeviceOverview";
 import { ReleaseLedger } from "@/devices/DownloadPosPanels";
 import { setLocale } from "@/i18n/locale";
 import { InventoryProduct } from "@/inventory/InventoryProduct";
 import { InventoryStore } from "@/inventory/InventoryStore";
 import { InventoryTransfers } from "@/inventory/transfers/InventoryTransfers";
 import type { CountSession } from "@/lib/count-session-queries";
-import type { DeviceDetail } from "@/lib/device-queries";
 import { createQueryClient } from "@/lib/query";
 import type { SaleItem } from "@/lib/sale-queries";
 import { RecentSales } from "@/overview/RecentSales";
@@ -102,9 +98,6 @@ import { SaleDetail } from "@/sales/SaleDetail";
 import { SaleFilterBar } from "@/sales/SaleFilterBar";
 import { StatusChips } from "@/sales/SaleParts";
 import { SalesInsight } from "@/sales/SalesInsight";
-import { StockDiscrepancyStore } from "@/stock-discrepancies/StockDiscrepancyStore";
-import { StockDiscrepancyStores } from "@/stock-discrepancies/StockDiscrepancyStores";
-import { detail as deviceDetail, summary as deviceSummary } from "./device-fixtures";
 import { detail as saleDetailFixture, item as saleItemFixture } from "./sale-fixtures";
 import { EGP_USD_DAY, storeSummary } from "./sales-daily-fixtures";
 
@@ -504,84 +497,9 @@ describe("D10 visibility gate — Inventory, Transfers, Count Sessions", () => {
   });
 });
 
-describe("D10 visibility gate — Direct route access (/audit & /stock-discrepancies)", () => {
-  test("store_manager gets identical shared no-access state naming who can open, with zero fetches", async () => {
-    activeContext.mockReturnValue(ctx("store_manager"));
-
-    wrap(<AuditSearch />, ["/audit"]);
-    const auditHeading = screen.getByRole("heading", { level: 1 }).textContent;
-    const auditBody = screen.getByText(/owner or an organization administrator/i).textContent;
-    expect(listAuditEvents).not.toHaveBeenCalled();
-
-    cleanup();
-    wrap(<StockDiscrepancyStores />, ["/stock-discrepancies"]);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(auditHeading);
-    expect(screen.getByText(/owner or an organization administrator/i).textContent).toBe(auditBody);
-    expect(listErpnextNegativeOnHandStores).not.toHaveBeenCalled();
-
-    cleanup();
-    wrap(
-      <Routes>
-        <Route path="/stock-discrepancies/:storeId" element={<StockDiscrepancyStore />} />
-      </Routes>,
-      [`/stock-discrepancies/${STORE_ID}`],
-    );
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(auditHeading);
-    expect(listErpnextNegativeOnHand).not.toHaveBeenCalled();
-  });
-});
-
-describe("D10a visibility gate — Devices", () => {
-  test("DeviceList keeps till management for store_manager but hides device ids, sale queue column, and health fetch", async () => {
-    const row = deviceSummary({ deviceId: STORE_ID, label: "Till 1", storeId: STORE_ID });
-    consoleListDevices.mockResolvedValue({ status: 200, data: { items: [row], nextCursor: null } });
-    consoleListDeviceHealth.mockResolvedValue({
-      status: 200,
-      data: { items: [], nextCursor: null },
-    });
-
-    activeContext.mockReturnValue(ctx("store_manager"));
-    wrap(<DeviceList />, ["/devices"]);
-    expect(await screen.findByText("Till 1")).toBeDefined();
-    // Management actions kept:
-    expect(screen.getByRole("link", { name: "Pairing codes" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Download POS" })).toBeDefined();
-    // Technical fields hidden + health query skipped:
-    expect(screen.queryByText(STORE_ID)).toBeNull();
-    expect(screen.queryByRole("columnheader", { name: /unsent sales/i })).toBeNull();
-    expect(consoleListDeviceHealth).not.toHaveBeenCalled();
-
-    cleanup();
-    activeContext.mockReturnValue(ctx("owner"));
-    wrap(<DeviceList />, ["/devices"]);
-    expect(await screen.findByText("Till 1")).toBeDefined();
-    expect(screen.getByText(STORE_ID)).toBeDefined();
-    expect(screen.getByRole("columnheader", { name: /unsent sales/i })).toBeDefined();
-    expect(consoleListDeviceHealth).toHaveBeenCalled();
-  });
-
-  test("DeviceOverview hides deviceId and SaleQueuePanel (and skips health fetch) for store_manager", () => {
-    const dev = deviceDetail({
-      deviceId: STORE_ID,
-      label: "Till 1",
-      storeId: STORE_ID,
-    }) as unknown as DeviceDetail;
-    consoleGetDeviceHealth.mockResolvedValue({ status: 200, data: {} });
-
-    activeContext.mockReturnValue(ctx("store_manager"));
-    wrap(<DeviceOverview device={dev} storeName="Cairo Festival City" now={Date.now()} />);
-    expect(screen.getByText("Till 1")).toBeDefined();
-    expect(screen.queryByText(STORE_ID)).toBeNull();
-    expect(screen.queryByText(/unsent sales/i)).toBeNull();
-    expect(consoleGetDeviceHealth).not.toHaveBeenCalled();
-
-    cleanup();
-    activeContext.mockReturnValue(ctx("owner"));
-    wrap(<DeviceOverview device={dev} storeName="Cairo Festival City" now={Date.now()} />);
-    expect(screen.getByText(STORE_ID)).toBeDefined();
-    expect(consoleGetDeviceHealth).toHaveBeenCalled();
-  });
-
+// RT-1750: /audit is VNext Organization › Audit now; its no-access state and zero-read checks
+// are in vnext-org-audit tests.
+describe("D10a visibility gate — Download POS", () => {
   test("ReleaseLedger hides app build/version identifier when showVersion=false", () => {
     const facts = {
       version: "1.4.2-pilot.9",

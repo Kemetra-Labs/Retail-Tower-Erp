@@ -276,7 +276,7 @@ export function CashPolicy({
             <p className="d-muted">
               {s.storeOverrides}
               {canSeeStores ? (
-                <Link className="d-org-inlinelink" to="/stores">
+                <Link className="d-org-inlinelink" to="/next/network/stores">
                   {s.storeList}
                 </Link>
               ) : null}

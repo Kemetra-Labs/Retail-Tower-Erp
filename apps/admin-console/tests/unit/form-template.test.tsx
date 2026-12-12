@@ -139,13 +139,6 @@ describe("form page template", () => {
 
 /** AC 1: the listed forms are on the template; the classes it replaced are gone from them. */
 const TEMPLATE_FORMS: Record<string, readonly string[]> = {
-  "src/stores/StoreForm.tsx": [
-    "FormPage",
-    "FormPanel",
-    "FormSection",
-    "FormField",
-    "FormErrorSummary",
-  ],
   "src/tenants/TenantForm.tsx": [
     "FormPage",
     "FormPanel",
@@ -153,11 +146,6 @@ const TEMPLATE_FORMS: Record<string, readonly string[]> = {
     "FormField",
     "FormErrorSummary",
   ],
-  "src/operators/InviteMember.tsx": ["FormPanel", "FormSection", "FormField"],
-  "src/operators/EditMember.tsx": ["FormPanel", "FormSection", "FormField"],
-  "src/payers/PayerCreate.tsx": ["FormPanel", "FormSection", "FormField"],
-  "src/erp-mappings/WarehouseMappings.tsx": ["FormPanel", "FormSection", "FormField"],
-  "src/erp-mappings/SuggestMapping.tsx": ["FormPanel", "FormSection", "FormField"],
 };
 
 const RETIRED = [

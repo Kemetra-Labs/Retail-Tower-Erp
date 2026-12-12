@@ -222,8 +222,9 @@ for (const width of [360, 390, 412, 640, 768]) {
       await expect(button).toHaveAttribute("aria-expanded", "false");
 
       await button.tap();
-      await dialog.getByRole("link", { name: t("shell.nav.stores") }).tap();
-      await expect(page).toHaveURL(/\/stores$/);
+      // RT-1750: Stores now opens VNext; a classic screen keeps the shell's focus hand-off.
+      await dialog.getByRole("link", { name: t("shell.nav.shiftCloses") }).tap();
+      await expect(page).toHaveURL(/\/shift-closes$/);
       await expect(dialog).toBeHidden();
       // RT-963: a navigation hands focus to the new page's title, not back to the menu.
       await expect(page.locator("h1[data-page-title]")).toBeFocused();
@@ -340,7 +341,7 @@ test.describe("compact shell checks at 390px", () => {
   }) => {
     await mockApi(page);
     await page.emulateMedia({ forcedColors: "active" });
-    await page.goto("/stores");
+    await page.goto("/tenants");
     await page.locator(".content").waitFor();
     // RT-963: past the skip link to the menu button.
     await page.keyboard.press("Tab");

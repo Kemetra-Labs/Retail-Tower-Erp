@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { DEVICE, STORE, context, mockRealisticApi } from "../e2e/compact-shell-data";
+import { STORE, context, mockRealisticApi } from "../e2e/compact-shell-data";
 import { type Page, expect, test } from "../e2e/fixtures";
-import { neverBeat } from "../unit/device-health-fixtures";
-import { FAILED, FIXED_NOW, json, mockMembers, mockOverview } from "./screen-data";
+import { FIXED_NOW, json, mockOverview } from "./screen-data";
 
 /**
  * RT-1708 phase 5 (Premium Living, Settings and the remaining tenant screens): evidence captures, run
@@ -13,8 +12,8 @@ import { FAILED, FIXED_NOW, json, mockMembers, mockOverview } from "./screen-dat
  * and for desktop (1280) and compact (390): Settings (owner, tenant_admin, store_manager), the device
  * list (owner with a till whose unsent-sales queue the Console cannot read, store_manager, a failed
  * read), a device, the pairing codes, audit (owner, and the store manager's no-access view), stores
- * (list, a store with its hero band, its edit form), users, tenants, offers, vouchers (owner, and the
- * store manager's no-access view), payer accounts, brands, unknown items, alerts, search and account,
+ * (list, a store with its hero band, its edit form), users, tenants, unknown items, alerts, search and
+ * account (RT-1750 retired the classic offers, vouchers, payer accounts and brands lists),
  * each as the role the state names (the context answers that exact role, so an owner state is the
  * owner). Each state saves a screenshot, the axe results (WCAG 2.1 A/AA) as JSON, and a findings file
  * with what the page rendered (the scope classes, the headings, the computed style of the plain links,
@@ -55,12 +54,6 @@ interface State {
   mock?: Mock;
 }
 
-const fail =
-  (glob: string): Mock =>
-  async (page) => {
-    await page.route(glob, (r) => r.fulfill(FAILED));
-  };
-
 /** Runs the given mocks in order: a later route for the same URL wins in Playwright. */
 const chain =
   (...steps: Mock[]): Mock =>
@@ -70,93 +63,6 @@ const chain =
 
 const base: Mock = (page) => mockRealisticApi(page);
 
-/** The till's unsent-sales queue is unknown: the device never reported a heartbeat. */
-const deviceUnknownQueue: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/device-health**", (r) =>
-    r.fulfill(json({ items: [neverBeat({ deviceId: DEVICE, storeId: STORE })], nextCursor: null })),
-  );
-});
-
-const offerRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/offers**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            offerId: "0190f000-0000-7000-8000-00000000a001",
-            state: "active",
-            nameAr: "اشترِ واحصل",
-            nameEn: "Buy and get",
-            currentVersion: 2,
-            hasDraft: false,
-            schedule: { timeBasis: "store_local", startsAt: "2026-11-20T09:00", endsAt: null },
-            storeScope: { allStores: true },
-            updatedAt: "2026-11-12T10:00:00Z",
-            rematerialisationConflictCount: 0,
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-});
-
-const voucherRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/vouchers**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            voucher_id: "11111111-1111-4111-8111-111111111111",
-            batch_id: "22222222-2222-4222-8222-222222222222",
-            amount_minor: 5000,
-            currency_code: "EGP",
-            status: "active",
-            expires_at: null,
-            applies_to_all_stores: false,
-            eligible_store_ids: [STORE],
-            note: null,
-            created_at: "2026-11-11T10:00:00Z",
-            cancelled_at: null,
-            redemption: null,
-          },
-        ],
-        next_cursor: null,
-      }),
-    ),
-  );
-});
-
-const payerRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/settlement/payer-accounts**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            payerRef: "p1",
-            category: "insurer",
-            displayName: "MedCover Insurance",
-            externalRef: "INS-99",
-            status: "active",
-            storeId: null,
-            version: 0,
-          },
-          {
-            payerRef: "p2",
-            category: "patient_plan",
-            displayName: "Delta Co",
-            externalRef: null,
-            status: "suspended",
-            storeId: STORE,
-            version: 1,
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-});
-
 const tenantRows: Mock = chain(base, async (page) => {
   await page.route("**/api/v1/tenants", (r) =>
     r.fulfill(json([{ id: "t1", slug: "northstar", name: "Northstar Retail" }])),
@@ -164,49 +70,8 @@ const tenantRows: Mock = chain(base, async (page) => {
 });
 
 const STATES: State[] = [
-  { slug: "settings-owner", route: "/settings", role: "owner", mock: base },
-  { slug: "settings-tenant-admin", route: "/settings", role: "tenant_admin", mock: base },
-  { slug: "settings-store-manager", route: "/settings", role: "store_manager", mock: base },
-  { slug: "devices-owner", route: "/devices", role: "owner", mock: base },
-  {
-    slug: "devices-unknown-queue-owner",
-    route: "/devices",
-    role: "owner",
-    mock: deviceUnknownQueue,
-  },
-  { slug: "devices-store-manager", route: "/devices", role: "store_manager", mock: base },
-  {
-    slug: "devices-error",
-    route: "/devices",
-    role: "owner",
-    mock: chain(base, fail("**/api/v1/devices?**")),
-  },
-  { slug: "device-detail-owner", route: `/devices/${DEVICE}`, role: "owner", mock: base },
-  { slug: "pairing-codes-owner", route: "/devices/pairing-codes", role: "owner", mock: base },
-  { slug: "audit-owner", route: "/audit", role: "owner", mock: base },
-  { slug: "audit-store-manager-denied", route: "/audit", role: "store_manager", mock: base },
-  { slug: "stores-owner", route: "/stores", role: "owner", mock: base },
   { slug: "store-detail-owner", route: `/stores/${STORE}`, role: "owner", mock: base },
-  { slug: "store-edit-owner", route: `/stores/${STORE}/edit`, role: "owner", mock: base },
-  { slug: "users-owner", route: "/operators", role: "owner", mock: mockMembers },
   { slug: "tenants-owner", route: "/tenants", role: "owner", mock: tenantRows },
-  { slug: "offers-owner", route: "/offers", role: "owner", mock: offerRows },
-  { slug: "offers-store-manager", route: "/offers", role: "store_manager", mock: offerRows },
-  { slug: "offers-store-staff-denied", route: "/offers", role: "store_staff", mock: offerRows },
-  { slug: "vouchers-owner", route: "/vouchers", role: "owner", mock: voucherRows },
-  {
-    slug: "vouchers-store-manager-denied",
-    route: "/vouchers",
-    role: "store_manager",
-    mock: voucherRows,
-  },
-  { slug: "payer-accounts-owner", route: "/payer-accounts", role: "owner", mock: payerRows },
-  {
-    slug: "payer-accounts-store-manager-denied",
-    route: "/payer-accounts",
-    role: "store_manager",
-    mock: payerRows,
-  },
   { slug: "unknown-items-owner", route: "/unknown-items", role: "owner", mock: base },
   { slug: "alerts-owner", route: "/alerts", role: "owner", mock: mockOverview },
   { slug: "search-owner", route: "/search", role: "owner", mock: base },

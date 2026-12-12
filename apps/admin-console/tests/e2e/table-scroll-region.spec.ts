@@ -95,13 +95,6 @@ async function expectContainedScroll(page: Page, caption: string, label: string)
 
 test.use({ viewport: { width: 360, height: 740 } });
 
-test("stores table scrolls inside its region at 360px", async ({ page, t }) => {
-  await mock(page);
-  await page.goto("/stores");
-  await expect(page.getByRole("row").filter({ hasText: "Cairo Festival City" })).toBeVisible();
-  await expectContainedScroll(page, t("stores.list.caption"), "stores 360px");
-});
-
 test("sales table scrolls inside its region at 360px", async ({ page, t }) => {
   await mock(page);
   await page.goto(`/sales?store=${CAIRO}&from=2026-10-01&to=2026-10-07`);
@@ -111,7 +104,7 @@ test("sales table scrolls inside its region at 360px", async ({ page, t }) => {
 
 test("content gutter is 16px at <=600px and unchanged on desktop", async ({ page }) => {
   await mock(page);
-  await page.goto("/stores");
+  await page.goto(`/sales?store=${CAIRO}&from=2026-10-01&to=2026-10-07`);
   const pad = () =>
     page.locator(".content").evaluate((el) => {
       const s = getComputedStyle(el);

@@ -32,7 +32,7 @@ const QUICK_ACTIONS: readonly { to: string; label: MessageKey; note: MessageKey;
     gate: canReadSales,
   },
   {
-    to: "/sales-needing-repair",
+    to: "/next/books/repair",
     label: "overview.quick.repair",
     note: "overview.quick.repairNote",
     gate: canUseSaleSyncOps,
@@ -45,7 +45,7 @@ const QUICK_ACTIONS: readonly { to: string; label: MessageKey; note: MessageKey;
   },
   // The navigation lists users for every role (`nav-model.ts`); the API decides.
   {
-    to: "/operators",
+    to: "/next/network/team",
     label: "overview.quick.operators",
     note: "overview.quick.operatorsNote",
     gate: always,

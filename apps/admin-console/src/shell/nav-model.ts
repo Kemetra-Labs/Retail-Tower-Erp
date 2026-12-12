@@ -8,11 +8,12 @@ import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
 import { canReadDevices } from "@/lib/deviceLogic";
+import { canReadPayers } from "@/lib/payerAccess";
 import { canUseStorePurchasing } from "@/lib/purchasingLogic";
 import { canReadRedistribution } from "@/lib/redistributionLogic";
 import { canReadUnknownItems } from "@/lib/unknownItemAccess";
+import { canReadVouchers } from "@/lib/voucherLogic";
 import { canReadOffers } from "@/offers/offerLogic";
-import { canReadPayers } from "@/payers/payerAccess";
 import { canUseProductReconciliation } from "@/product-reconciliation/productReconLogic";
 import { canOpenAnyReport } from "@/reports/reportsLogic";
 import { canUseSaleSyncOps } from "@/sale-sync/saleSyncLogic";
@@ -21,7 +22,6 @@ import { canOpenSettings } from "@/settings/settingsLogic";
 import { canReadShiftCloses } from "@/shift-closes/shiftCloseLogic";
 import { canReadStockDiscrepancies } from "@/stock-core/stockDiscrepancyLogic";
 import { showTrackingNav } from "@/tracking/trackingLogic";
-import { canReadVouchers } from "@/vouchers/voucherLogic";
 
 /**
  * The shell's destinations (RT-969, Shell v3). One model feeds the sidebar, the
@@ -279,7 +279,8 @@ const TENANT_NAV: readonly GatedGroup[] = [
   },
   {
     // الإعدادات (area 7). Stores and Operators are `always` on main, so a role that cannot open
-    // Settings still has them here (route matrix finding 5); no gate changes.
+    // Settings still has them here (route matrix finding 5); no gate changes. RT-1750: their
+    // addresses redirect to VNext Stores & team, which also reads these entries as its gates.
     id: "settings",
     heading: "shell.nav.area.settings",
     entries: [
@@ -288,8 +289,9 @@ const TENANT_NAV: readonly GatedGroup[] = [
       // RT-371: the device registry, for the roles the RT-365 API lets read it (D10a: a store
       // manager keeps till management).
       { label: "devices.nav.label", to: "/devices", icon: "terminal", canRead: canReadDevices },
-      // RT-372: pairing codes and the POS download live on the device list,
-      // so the sidebar omits them; navigator-only so Ctrl K finds them.
+      // RT-372: pairing codes and the POS download live under Devices (VNext Stores & team since
+      // RT-1750, which keeps these paths as its gates), so the sidebar omits them; navigator-only
+      // so Ctrl K finds them.
       {
         label: "devices.list.pairingCodes",
         to: "/devices/pairing-codes",
@@ -321,9 +323,9 @@ const TENANT_NAV: readonly GatedGroup[] = [
         canRead: canReadBooksCutover,
         navigatorOnly: true,
       },
-      // RF-7 (spec 016): the Settings destination gathers the tenant sections
-      // (branding, cash policy, AI plan, tracked selling). Owner /
-      // tenant_admin only. The building glyph is shared with Tenants until a
+      // RF-7 (spec 016): the Settings destination, owner / tenant_admin only. RT-1750: `/settings`
+      // and `/audit` open VNext Organization now; the entries stay because VNext gates its views
+      // on these paths (orgLogic). The building glyph is shared with Tenants until a
       // dedicated settings glyph is vendored (no Fluent `settings` path lives
       // in the repo yet); the sidebar already reuses glyphs this way.
       { label: "settings.nav.label", to: "/settings", icon: "tenant", canRead: canOpenSettings },

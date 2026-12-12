@@ -148,7 +148,7 @@ export function SettingsPanel({
   children,
 }: Readonly<{ id: string; title: string; children: React.ReactNode }>) {
   return (
-    <section className="d-panel d-org-setting" aria-labelledby={`${id}-h`}>
+    <section id={id} className="d-panel d-org-setting" aria-labelledby={`${id}-h`}>
       <div className="d-panel__h">
         <h2 id={`${id}-h`}>{title}</h2>
       </div>

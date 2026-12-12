@@ -20,9 +20,9 @@ function filesUnder(dir: string, acc: string[] = []): string[] {
   }
   return acc;
 }
-// RT-1758: the moved reads, commands and rules (lib) and the VNext view hold to the same boundary.
+// RT-1758: the moved reads, commands and rules (lib) and the VNext view hold to the same boundary
+// (RT-1750: the classic src/redistribution screens are retired).
 const source = [
-  ...filesUnder(join(process.cwd(), "src/redistribution")),
   ...["redistributionLogic.ts", "redistributionOutcomes.ts", "useRedistribution.ts"].map((f) =>
     join(process.cwd(), "src/lib", f),
   ),

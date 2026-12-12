@@ -375,13 +375,13 @@ describe("pipeline rail", () => {
     await within(node("ERPNext")).findByText(/Posted: 329 of 338/);
     const links = screen.getByRole("navigation", { name: "Sale pipeline screens" });
     expect(within(links).getByRole("link", { name: "View devices" }).getAttribute("href")).toBe(
-      "/devices",
+      "/next/network/devices",
     );
     expect(within(links).getByRole("link", { name: "View sales" }).getAttribute("href")).toBe(
       `/sales?store=${CAIRO}&from=${TODAY}&to=${TODAY}`,
     );
     expect(within(links).getByRole("link", { name: "Repair sales" }).getAttribute("href")).toBe(
-      "/sales-needing-repair",
+      "/next/books/repair",
     );
     cleanup();
     consoleListDevices.mockClear();
@@ -543,9 +543,9 @@ describe("side column", () => {
     expect(links.length).toBeLessThanOrEqual(4);
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "/sales-daily",
-      "/sales-needing-repair",
+      "/next/books/repair",
       "/catalog/products",
-      "/operators",
+      "/next/network/team",
     ]);
     for (const link of links) expect(link.getAttribute("aria-describedby")).toBeTruthy();
     cleanup();

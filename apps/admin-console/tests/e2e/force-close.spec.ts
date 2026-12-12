@@ -178,22 +178,14 @@ async function mockStuckTill(
   return calls;
 }
 
-test("S1: a blocked retire leads to the open shifts, the close without a count, and then the retire is allowed", async ({
+test("S1: the open shifts, the close without a count, and the list empties", async ({
   page,
   t,
 }) => {
   const calls = await mockStuckTill(page, "owner");
-  await page.goto(`/devices/${DEVICE_1}`);
-
-  // The retire is blocked by the open shift, and the panel offers the one next step.
-  await page.getByRole("button", { name: t("devices.actions.retire") }).click();
-  let drawer = page.getByRole("dialog");
-  await drawer.getByLabel(t("devices.retire.reason")).fill("End of life");
-  await drawer.getByRole("button", { name: t("devices.flow.review") }).click();
-  await expect(drawer.getByText(t("devices.impact.blocked.cashSessionRetire"))).toBeVisible();
-  await drawer.getByRole("link", { name: t("forceActions.deviceLink") }).click();
-  // The retire form holds typed work, so leaving it asks first (RT-268): the operator discards it.
-  await page.getByRole("button", { name: t("shell.leave.discard") }).click();
+  // RT-1750: the classic device page that led here is retired; VNext's lifecycle sheet links here
+  // (vnext-network-lifecycle.spec).
+  await page.goto(`/stores/${DUBAI_STORE}/open-shifts`);
 
   // The store's open shifts, with the server's verdict as text.
   await expect(page).toHaveURL(new RegExp(`/stores/${DUBAI_STORE}/open-shifts$`));
@@ -224,14 +216,6 @@ test("S1: a blocked retire leads to the open shifts, the close without a count, 
 
   await dialog.getByRole("button", { name: t("forceActions.close.done") }).click();
   await expect(page.getByText(t("forceActions.openShifts.empty"))).toBeVisible();
-
-  // Back on the device, the server now allows the retire.
-  await page.goto(`/devices/${DEVICE_1}`);
-  await page.getByRole("button", { name: t("devices.actions.retire") }).click();
-  drawer = page.getByRole("dialog");
-  await drawer.getByLabel(t("devices.retire.reason")).fill("End of life");
-  await drawer.getByRole("button", { name: t("devices.flow.review") }).click();
-  await expect(drawer.getByText(t("devices.impact.verdict.allowed"))).toBeVisible();
 });
 
 test("S2: the dialog has no serious accessibility violation and keeps Tab inside, in both locales", async ({
@@ -258,19 +242,8 @@ test("S2: the dialog has no serious accessibility violation and keeps Tab inside
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("S3: a store_manager sees neither the device next step nor the close action", async ({
-  page,
-  t,
-}) => {
+test("S3: a store_manager does not see the close action", async ({ page, t }) => {
   await mockStuckTill(page, "store_manager");
-  await page.goto(`/devices/${DEVICE_1}`);
-  await page.getByRole("button", { name: t("devices.actions.retire") }).click();
-  const drawer = page.getByRole("dialog");
-  await drawer.getByLabel(t("devices.retire.reason")).fill("End of life");
-  await drawer.getByRole("button", { name: t("devices.flow.review") }).click();
-  await expect(drawer.getByText(t("devices.impact.blocked.cashSessionRetire"))).toBeVisible();
-  await expect(drawer.getByRole("link", { name: t("forceActions.deviceLink") })).toHaveCount(0);
-
   // The page itself reads as not available (the server's uniform 404), with no action.
   await page.goto(`/stores/${DUBAI_STORE}/open-shifts`);
   await expect(page.getByText(t("forceActions.openShifts.notAvailable"))).toBeVisible();

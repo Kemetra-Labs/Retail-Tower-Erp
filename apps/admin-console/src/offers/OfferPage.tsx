@@ -147,7 +147,7 @@ function OfferLoading({ error }: Readonly<{ error: OfferReadError | undefined }>
   const t = useT();
   return (
     <FormPage
-      back={{ to: "/offers", label: t("offers.page.back") }}
+      back={{ to: "/next/sales/offers", label: t("offers.page.back") }}
       title={t("offers.page.title")}
       notices={
         error ? (
@@ -228,7 +228,7 @@ function OfferWorkspace({
   }
   return (
     <FormPage
-      back={{ to: "/offers", label: t("offers.page.back") }}
+      back={{ to: "/next/sales/offers", label: t("offers.page.back") }}
       title={title}
       subtitle={subtitle}
       notices={notices}

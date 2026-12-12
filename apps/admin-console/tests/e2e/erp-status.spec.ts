@@ -148,7 +148,7 @@ test("S1: owner sees no signal on today's main, separate domains, and a Backend-
   await expect(history.getByRole("row", { name: /Maadi/ })).toBeVisible();
   await expect(
     history.getByRole("link", { name: t("shell.nav.stockDiscrepancies") }),
-  ).toHaveAttribute("href", "/stock-discrepancies");
+  ).toHaveAttribute("href", "/next/stock/diff");
 
   // A-7: every request went to this origin's Backend-Core API.
   const erpCalls = urls.filter((u) => ERP_PATHS.test(u));

@@ -5,7 +5,6 @@ import { STORE, context, mockRealisticApi } from "../e2e/compact-shell-data";
 import { type Page, expect, test } from "../e2e/fixtures";
 import { RUN_A, backlogItem, result, run, suggestionItem } from "../unit/product-recon-fixtures";
 import { QUARANTINE_REF, quarantined } from "../unit/sale-quarantine-fixtures";
-import { repairItem } from "../unit/sale-sync-fixtures";
 import { CAIRO, storeSummary, zeroDays } from "../unit/sales-daily-fixtures";
 import { FAILED, FIXED_NOW, json, mockErp, mockSalesDaily } from "./screen-data";
 
@@ -74,31 +73,11 @@ const chain =
     for (const step of steps) await step(page);
   };
 
-const NEEDS_REPAIR = "**/api/v1/catalog/sale-sync-ops/needs-repair**";
 const QUARANTINED = "**/api/v1/catalog/sale-sync-ops/quarantined-sales**";
 const QUARANTINED_ITEM = `**/api/v1/catalog/sale-sync-ops/quarantined-sales/${QUARANTINE_REF}`;
 const RECON = "**/api/v1/catalog/erpnext-product-reconciliation";
 
 const sales = (over: Record<string, unknown> = {}) => quarantined({ storeId: STORE, ...over });
-
-const repairQueue: Mock = async (page) => {
-  await page.route(NEEDS_REPAIR, (r) =>
-    r.fulfill(
-      json({
-        items: [
-          repairItem({ storeId: STORE }),
-          repairItem({
-            saleRef: "0190f000-0000-7000-8000-0000000007b2",
-            externalId: "POS-CAI-0043",
-            reasonCode: "unknown_item",
-            retryCount: null,
-          }),
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-};
 
 const quarantineQueue: Mock = async (page) => {
   await page.route(QUARANTINED, (r) => r.fulfill(json({ items: [sales()], nextCursor: null })));
@@ -115,39 +94,6 @@ const reconMocks: Mock = async (page) => {
   );
   await page.route(`${RECON}/runs/${RUN_A}/results**`, (r) =>
     r.fulfill(json({ items: [result()], nextCursor: null })),
-  );
-};
-
-const mappingMocks: Mock = async (page) => {
-  await page.route("**/api/v1/catalog/erpnext-item-mappings**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            id: "0190f000-0000-7000-8000-0000000000b1",
-            tenant_product_id: "0190f000-0000-7000-8000-0000000000c1",
-            erpnext_item_ref: "ITEM-COLA-330",
-            state: "suggested",
-            suggestion_source: "manual",
-            version: 3,
-            suggested_by: null,
-            suggested_at: "2026-10-18T09:00:00Z",
-            confirmed_by: null,
-            confirmed_at: null,
-            retired_at: null,
-            created_at: "2026-10-18T09:00:00Z",
-            updated_at: "2026-10-18T09:00:00Z",
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-  await page.route("**/api/v1/catalog/erpnext-warehouse-mappings**", (r) =>
-    r.fulfill(json({ items: [] })),
-  );
-  await page.route("**/api/v1/catalog/erpnext-transit-warehouse-mapping", (r) =>
-    r.fulfill(json({ error: { code: "not_found", message: "x", request_id: "r" } }, 404)),
   );
 };
 
@@ -266,52 +212,6 @@ const STATES: State[] = [
     mock: mockErp,
   },
   {
-    slug: "erp-mappings-owner",
-    route: "/erp-connection/mappings",
-    role: "owner",
-    mock: mappingMocks,
-  },
-  {
-    slug: "erp-mappings-store-manager-denied",
-    route: "/erp-connection/mappings",
-    role: "store_manager",
-    mock: mappingMocks,
-  },
-  { slug: "needs-repair-owner", route: "/sales-needing-repair", role: "owner", mock: repairQueue },
-  {
-    slug: "needs-repair-empty",
-    route: "/sales-needing-repair",
-    role: "owner",
-    mock: async (page) => {
-      await page.route(NEEDS_REPAIR, (r) => r.fulfill(json({ items: [], nextCursor: null })));
-    },
-  },
-  {
-    slug: "needs-repair-error",
-    route: "/sales-needing-repair",
-    role: "owner",
-    mock: fail(NEEDS_REPAIR),
-  },
-  {
-    slug: "needs-repair-store-manager-denied",
-    route: "/sales-needing-repair",
-    role: "store_manager",
-    mock: repairQueue,
-  },
-  {
-    slug: "needs-repair-store-staff-denied",
-    route: "/sales-needing-repair",
-    role: "store_staff",
-    mock: repairQueue,
-  },
-  { slug: "quarantine-owner", route: "/quarantined-sales", role: "owner", mock: quarantineQueue },
-  {
-    slug: "quarantine-store-manager-denied",
-    route: "/quarantined-sales",
-    role: "store_manager",
-    mock: quarantineQueue,
-  },
-  {
     slug: "quarantine-item-owner",
     route: `/quarantined-sales/${QUARANTINE_REF}`,
     role: "owner",
@@ -351,12 +251,6 @@ const STATES: State[] = [
     role: "store_manager",
     mock: reconMocks,
   },
-  {
-    slug: "product-reconciliation-run-owner",
-    route: `/product-reconciliation/runs/${RUN_A}`,
-    role: "owner",
-    mock: reconMocks,
-  },
 ];
 
 const stem = (slug: string, locale: string, theme: string, width: number) =>
@@ -389,7 +283,7 @@ async function findings(page: Page, role: string) {
   return page.evaluate((expectedRole: string) => {
     const text = (e: Element) => e.textContent?.trim() ?? "";
     const style = (e: Element) => getComputedStyle(e);
-    const marked = ".erp-surface, .sale-sync-surface, .posting-surface, .quarantine-surface";
+    const marked = ".erp-surface, .posting-surface, .quarantine-surface";
     return {
       path: location.pathname,
       role: expectedRole,
@@ -420,10 +314,10 @@ async function findings(page: Page, role: string) {
         borderStyle: style(e).borderTopStyle,
         color: style(e).color,
       })),
-      panels: [...document.querySelectorAll(".erp-panel, .sale-sync__panel, .reports-card")]
+      panels: [...document.querySelectorAll(".erp-panel, .reports-card")]
         .slice(0, 6)
         .map((e) => ({ cls: e.className, boxShadow: style(e).boxShadow })),
-      infoNotes: [...document.querySelectorAll(".erp-linkdown, .sale-sync__intro")].map((e) => ({
+      infoNotes: [...document.querySelectorAll(".erp-linkdown")].map((e) => ({
         cls: e.className,
         startBorderWidth: style(e).borderInlineStartWidth,
       })),
