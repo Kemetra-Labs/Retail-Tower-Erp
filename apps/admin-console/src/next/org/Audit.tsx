@@ -6,7 +6,7 @@ import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useRateLimit } from "@/lib/useRateLimit";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { DateRangeEcho } from "../DateEcho";
 import { useShell } from "../frame/context";
 import { Ic } from "../icons";
@@ -60,9 +60,32 @@ function patched(prev: URLSearchParams, patch: Record<string, string | null>): U
   return out;
 }
 
-function useSetParams(): [URLSearchParams, SetParams] {
+/**
+ * The history state that marks an Audit URL with the scope it was written under. The shell remounts
+ * the view on a scope change (its outlet is keyed by scope) without changing the URL, so the mark is
+ * how a remounted view knows the filters belong to another scope. A link from elsewhere carries no
+ * mark and is taken as written for the current scope.
+ */
+interface AuditMark {
+  auditScope: string;
+}
+
+function markOf(scopeKey: string): AuditMark {
+  return { auditScope: scopeKey };
+}
+
+function markedScope(state: unknown): string | null {
+  const scope = (state as Partial<AuditMark> | null | undefined)?.auditScope;
+  return typeof scope === "string" ? scope : null;
+}
+
+function useSetParams(scopeKey: string): [URLSearchParams, SetParams] {
   const [params, setParams] = useSearchParams();
-  return [params, (patch) => setParams((prev) => patched(prev, patch), { replace: true })];
+  return [
+    params,
+    (patch) =>
+      setParams((prev) => patched(prev, patch), { replace: true, state: markOf(scopeKey) }),
+  ];
 }
 
 function problemText(c: OrgCopy, p: AuditProblem): string {
@@ -299,8 +322,10 @@ function Rows({
   params,
   names,
   stores,
+  scopeKey,
 }: Readonly<{
   c: OrgCopy;
+  scopeKey: string;
   rows: readonly AuditRow[];
   sel: string | null;
   params: URLSearchParams;
@@ -331,6 +356,7 @@ function Rows({
                   <Link
                     className="d-org-rowlink"
                     to={{ search: `?${next.toString()}` }}
+                    state={markOf(scopeKey)}
                     replace
                     aria-current={on ? "true" : undefined}
                   >
@@ -429,13 +455,19 @@ function useScopeReset(
   params: URLSearchParams,
   set: SetParams,
 ): { cleared: boolean; hold: boolean } {
-  const first = useRef(scopeKey);
+  const marked = markedScope(useLocation().state);
+  // A URL marked under another scope was left by the view before the shell remounted it.
+  const first = useRef(marked ?? scopeKey);
   const heldParams = useRef<URLSearchParams | null>(null);
   const [cleared, setCleared] = useState(false);
   const moved = first.current !== scopeKey;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the scope key is the only trigger; `set` and `params` are read as of that change.
   useEffect(() => {
-    if (first.current === scopeKey) return;
+    if (first.current === scopeKey) {
+      // An unmarked link with Audit keys is marked for this scope, so a later switch clears it.
+      if (marked === null && params.size > 0) set({});
+      return;
+    }
     first.current = scopeKey;
     heldParams.current = params;
     set(clearPatch());
@@ -472,10 +504,11 @@ export function Audit({ c, tenantId, tenantName, storeId }: Readonly<Props>) {
   const qc = useQueryClient();
   // The store picker lists the stores of this scope (the same directory as the scope switcher).
   const stores = useShell().adapter.useStores().rows;
-  const [params, set] = useSetParams();
+  const scopeKey = `${tenantId}:${storeId ?? ""}`;
+  const [params, set] = useSetParams(scopeKey);
   const applied = auditFiltersOf(params);
   const run = params.get("run") === "1";
-  const { cleared, hold } = useScopeReset(`${tenantId}:${storeId ?? ""}`, params, set);
+  const { cleared, hold } = useScopeReset(scopeKey, params, set);
   const filters = auditQueryOf(applied);
   const searched = run && !hold && auditProblems(applied).length === 0;
   const search = useAuditSearch(tenantId, storeId, filters, searched);
@@ -521,6 +554,7 @@ export function Audit({ c, tenantId, tenantName, storeId }: Readonly<Props>) {
             params={params}
             names={names}
             stores={stores}
+            scopeKey={scopeKey}
             onRetry={rerun}
             onClear={() => set(clearPatch())}
           />
@@ -549,10 +583,12 @@ function Results({
   params,
   names,
   stores,
+  scopeKey,
   onRetry,
   onClear,
 }: Readonly<{
   c: OrgCopy;
+  scopeKey: string;
   search: ReturnType<typeof useAuditSearch>;
   searched: boolean;
   tenantName: string;
@@ -580,7 +616,15 @@ function Results({
   }
   return (
     <>
-      <Rows c={c} rows={search.rows} sel={sel} params={params} names={names} stores={stores} />
+      <Rows
+        c={c}
+        scopeKey={scopeKey}
+        rows={search.rows}
+        sel={sel}
+        params={params}
+        names={names}
+        stores={stores}
+      />
       <div className="d-tfoot d-org-foot">
         <span className="d-muted d-tnum">{c.loaded(search.rows.length)}</span>
         {search.continuationError ? (

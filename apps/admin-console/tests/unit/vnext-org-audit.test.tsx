@@ -18,6 +18,7 @@ import { visibleWorkspaces } from "@/next/workspaces";
 import { navigatorNav } from "@/shell/nav-model";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { Outlet, RouterProvider, createMemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -82,13 +83,30 @@ function Where() {
   return <output data-testid="where">{`${loc.pathname}${loc.search}`}</output>;
 }
 
+/** Rerenders the layout as the shell does after a scope switch, without a navigation. */
+let rerenderShell: () => void = () => {};
+
+/** The VNext shell keys its outlet by scope, so a scope switch remounts the view (VNextShell). */
+function KeyedByScope() {
+  const [, setTick] = useState(0);
+  rerenderShell = () => setTick((n) => n + 1);
+  return (
+    <>
+      <Outlet key={activeStore?.id ?? "all"} />
+      <Where />
+    </>
+  );
+}
+
 let client: ReturnType<typeof createQueryClient>;
-function mount(path: string) {
+function mount(path: string, keyed = false) {
   client = createQueryClient();
   const router = createMemoryRouter(
     [
       {
-        element: (
+        element: keyed ? (
+          <KeyedByScope />
+        ) : (
           <>
             <Outlet />
             <Where />
@@ -481,6 +499,32 @@ describe("Audit log", () => {
       await screen.findByText("The scope changed, so filters and results were cleared."),
     ).toBeTruthy();
     // The old filters are never searched under the new store (D8-A).
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
+  });
+
+  test("a scope switch that remounts the view still clears what the old scope applied (RT-1750)", async () => {
+    api.listAuditEvents.mockResolvedValue(page([row(1)]));
+    mount("/next/org/audit", true);
+    await screen.findByText(/Choose filters, then Apply/);
+    fireEvent.change(screen.getByLabelText("Action"), { target: { value: "shift." } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await screen.findByText("shift.close.submitted");
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
+    activeStore = { id: S1, name: "Maadi" };
+    act(() => rerenderShell());
+    await waitFor(() => expect(where()).toBe("/next/org/audit"));
+    expect(
+      await screen.findByText("The scope changed, so filters and results were cleared."),
+    ).toBeTruthy();
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
+  });
+
+  test("a link from elsewhere keeps its filters on the remounted view's first open", async () => {
+    api.listAuditEvents.mockResolvedValue(page([row(1)]));
+    activeStore = { id: S1, name: "Maadi" };
+    mount("/next/org/audit?action=shift.&run=1", true);
+    await screen.findByText("shift.close.submitted");
+    expect(where()).toBe("/next/org/audit?action=shift.&run=1");
     expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
   });
 
