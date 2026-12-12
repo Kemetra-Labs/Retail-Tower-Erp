@@ -66,7 +66,7 @@ function renderPage(): void {
       <MemoryRouter initialEntries={[`/stores/${STORE}`]}>
         <Routes>
           <Route path="/stores/:storeId" element={<StoreDetail />} />
-          <Route path="/stores" element={<p>THE STORE LIST</p>} />
+          <Route path="/next/network/stores" element={<p>THE STORE LIST</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,

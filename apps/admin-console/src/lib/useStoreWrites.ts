@@ -127,7 +127,7 @@ export function useRefreshStoreTimezone(storeId: string | undefined) {
 }
 
 /** A store request that threw (offline, aborted) before any HTTP status. */
-export const STORE_REQUEST_FAILED: Rf2ErrorRender = {
+const STORE_REQUEST_FAILED: Rf2ErrorRender = {
   kind: "generic",
   messageKey: "errors.generic",
 };

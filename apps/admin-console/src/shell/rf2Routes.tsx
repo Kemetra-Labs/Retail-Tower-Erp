@@ -9,13 +9,12 @@
  * Kept as a single fragment so route registration is one reviewable seam, not
  * scattered edits across App.tsx per surface.
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { PlOpsPage } from "@/shell/PlOpsPage";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
 const StoreDetail = lazyPage(() => import("@/stores/StoreDetail"), "StoreDetail");
-const StoreFormRoute = lazyPage(() => import("@/stores/StoreFormRoute"), "StoreFormRoute");
-const StoreList = lazyPage(() => import("@/stores/StoreList"), "StoreList");
 const TenantBrandingPage = lazyPage(
   () => import("@/branding/TenantBrandingPage"),
   "TenantBrandingPage",
@@ -32,9 +31,22 @@ export const rf2Routes = (
     <Route path="tenants/:tenantId/edit" element={<TenantFormRoute mode="edit" />} />
     {/* RT-474: the tenant logo page (owner / tenant_admin of the active tenant). */}
     <Route path="tenants/:tenantId/branding" element={<TenantBrandingPage />} />
-    <Route path="stores" element={<StoreList />} />
-    <Route path="stores/new" element={<StoreFormRoute mode="create" />} />
+    {/* RT-1750: the store list, create and edit moved to VNext Stores & team. The store page stays
+        (store deletion, the shift variance policy and the open-shifts link are not in VNext yet). */}
+    <Route path="stores" element={<ClassicMoved to="/next/network/stores" />} />
+    <Route
+      path="stores/new"
+      element={<ClassicMoved to="/next/network/stores" add={{ panel: "store-new" }} />}
+    />
     <Route path="stores/:storeId" element={<StoreDetail />} />
-    <Route path="stores/:storeId/edit" element={<StoreFormRoute mode="edit" />} />
+    <Route
+      path="stores/:storeId/edit"
+      element={
+        <ClassicMoved
+          to={(p) => `/next/network/stores/${encodeURIComponent(p.storeId ?? "")}`}
+          add={{ panel: "store-edit" }}
+        />
+      }
+    />
   </Route>
 );

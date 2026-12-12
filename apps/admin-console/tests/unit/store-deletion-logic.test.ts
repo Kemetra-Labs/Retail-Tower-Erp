@@ -174,16 +174,16 @@ describe("blockerRows: each blocker is linked to its fix", () => {
   it("an unretired device links to each device that is not retired", () => {
     const [row] = blockerRows([{ code: "store_has_unretired_device", count: 2 }], full, STORE);
     expect(row.links).toEqual([
-      { kind: "device", to: `/devices/${DEV_A}`, label: "till-A" },
-      { kind: "device", to: `/devices/${DEV_B}`, label: null },
+      { kind: "device", to: `/next/network/devices/${DEV_A}`, label: "till-A" },
+      { kind: "device", to: `/next/network/devices/${DEV_B}`, label: null },
     ]);
   });
 
   it("an unsynced queue links to each non-retired device whose queue is unknown or not empty", () => {
     const [row] = blockerRows([{ code: "store_device_queue_unsynced", count: 2 }], full, STORE);
     expect(row.links.map((l) => (l.kind === "device" ? l.to : ""))).toEqual([
-      `/devices/${DEV_A}`,
-      `/devices/${DEV_B}`,
+      `/next/network/devices/${DEV_A}`,
+      `/next/network/devices/${DEV_B}`,
     ]);
   });
 

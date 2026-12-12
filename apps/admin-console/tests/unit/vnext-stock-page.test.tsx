@@ -359,7 +359,7 @@ describe("Counts (D4 revised)", () => {
     expect(screen.queryByText(/RAW SERVER ENGLISH|RAW CONNECTOR ENGLISH/)).toBeNull();
     expect(screen.getByText("Fixed on the Connector, not in this console")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open the till/ }).getAttribute("href")).toBe(
-      `/devices/${DEVICE}`,
+      `/next/network/devices/${DEVICE}`,
     );
     expect(
       screen.getByRole("link", { name: /Open ERP connection status/ }).getAttribute("href"),

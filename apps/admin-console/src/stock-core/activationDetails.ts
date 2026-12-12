@@ -39,7 +39,7 @@ export function subjectLinkOf(subject: unknown): { to: string; labelKey: Message
   if (typeof subject !== "object" || subject === null) return null;
   const { deviceId, warehouseRef } = subject as { deviceId?: unknown; warehouseRef?: unknown };
   if (typeof deviceId === "string" && UUID.test(deviceId)) {
-    return { to: `/devices/${deviceId}`, labelKey: "counts.activation.link.device" };
+    return { to: `/next/network/devices/${deviceId}`, labelKey: "counts.activation.link.device" };
   }
   if (typeof warehouseRef === "string" && warehouseRef !== "") {
     return WAREHOUSE_MAPPINGS_LINK;

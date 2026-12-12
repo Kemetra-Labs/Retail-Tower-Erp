@@ -51,7 +51,11 @@ describe("UnmetList keys", () => {
       </MemoryRouter>,
     );
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual([`/devices/${D1}`, `/devices/${D2}`, "/next/books/links"]);
+    expect(hrefs).toEqual([
+      `/next/network/devices/${D1}`,
+      `/next/network/devices/${D2}`,
+      "/next/books/links",
+    ]);
     const keyWarnings = error.mock.calls.filter((c) => String(c[0]).includes("same key"));
     expect(keyWarnings).toEqual([]);
   });

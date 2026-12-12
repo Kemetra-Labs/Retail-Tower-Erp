@@ -71,7 +71,7 @@ describe("blocker to resolve target (D3), every code", () => {
   test("a barrier with a device subject links to the till's page", () => {
     expect(resolveOf(b("store_barrier_unprovable", { subject: { deviceId: DEVICE } }))).toEqual({
       kind: "device",
-      to: `/devices/${DEVICE}`,
+      to: `/next/network/devices/${DEVICE}`,
     });
   });
   test("a barrier with a warehouse subject links to Books > Links (RT-1787)", () => {
@@ -141,6 +141,10 @@ describe("grouping and link gating", () => {
   test("a link shows only where the existing nav model offers the screen", () => {
     expect(allowedLink(`/devices/${DEVICE}`, new Set(["/devices"]))).toBe(`/devices/${DEVICE}`);
     expect(allowedLink(`/devices/${DEVICE}`, new Set())).toBeNull();
+    // RT-1750: the VNext device page opens where Devices does.
+    const vnextDevice = `/next/network/devices/${DEVICE}`;
+    expect(allowedLink(vnextDevice, new Set(["/devices"]))).toBe(vnextDevice);
+    expect(allowedLink(vnextDevice, new Set())).toBeNull();
     expect(allowedLink("/erp-connection", new Set(["/erp-connection"]))).toBe("/erp-connection");
     expect(allowedLink("/erp-connection/mappings", new Set())).toBeNull();
     // The mappings page is a child of the one ERP nav entry, so that entry offers it.

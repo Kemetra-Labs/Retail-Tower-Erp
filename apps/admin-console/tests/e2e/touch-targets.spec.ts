@@ -59,21 +59,6 @@ for (const width of [360, 390, 412, 768]) {
 test.describe("Tier 1 primary actions at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("a drawer's primary action is 44px too", async ({ page }) => {
-    await mockRealisticApi(page);
-    await page.goto("/devices/pairing-codes");
-    await page.locator(".content h1").first().waitFor();
-    await page.locator(".content .btn-primary").first().tap();
-    const submit = page.locator(".drawer .btn-primary");
-    await expect(submit.first()).toBeVisible();
-    for (const box of await submit.evaluateAll((els) =>
-      els.map((el) => el.getBoundingClientRect()),
-    )) {
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      expect(box.width).toBeGreaterThanOrEqual(44);
-    }
-  });
-
   test("axe passes on every Tier 1 route", async ({ page }) => {
     await mockRealisticApi(page);
     for (const route of TIER1) {

@@ -7,7 +7,7 @@
  */
 import type { DeviceListQuery, TrustState } from "@/lib/device-queries";
 
-export const PAGE_SIZE = 50;
+const PAGE_SIZE = 50;
 
 export interface DeviceFilters {
   storeId: string;
@@ -15,8 +15,6 @@ export interface DeviceFilters {
 }
 
 const TRUST_STATES: ReadonlySet<string> = new Set(["active", "revoked", "retired"]);
-
-export const EMPTY_FILTERS: DeviceFilters = { storeId: "", trustState: "" };
 
 export function filtersFromSearch(search: URLSearchParams): DeviceFilters {
   const state = search.get("state") ?? "";

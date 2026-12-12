@@ -82,7 +82,13 @@ test.describe("activated landing, every console role", () => {
 
   test("deep links and /classic are never redirected for the owner", async ({ page }) => {
     await mockRealisticApi(page, ctx("owner"));
-    for (const path of ["/classic", "/audit", "/shift-closes", "/offers/new", "/operators"]) {
+    for (const path of [
+      "/classic",
+      "/audit",
+      "/shift-closes",
+      "/offers/new",
+      "/devices/download-pos",
+    ]) {
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`${path.replace("/", "\\/")}$`));
       await expect(page.locator(".shell")).toBeVisible();

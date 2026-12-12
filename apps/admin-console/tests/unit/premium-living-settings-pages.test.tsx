@@ -1,17 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  DEVICE_1,
-  DUBAI_STORE,
-  ctx as deviceCtx,
-  failure,
-  page,
-  stores,
-  summary,
-} from "./device-fixtures";
-import { health, healthPage, neverBeat } from "./device-health-fixtures";
+import { stores } from "./device-fixtures";
 
 /**
  * RT-1708 phase 5 (Premium Living, Settings and the remaining tenant screens; DESIGN.md §13.5,
@@ -20,9 +11,8 @@ import { health, healthPage, neverBeat } from "./device-health-fixtures";
  * lost its wrapper fails here. Pinned: the scoped pair and the `pl-page` marker are on the page in
  * every state (the lazy-load fallback, loaded, empty, error, no-access, the scope prompt), owner and
  * tenant_admin read, store_manager and store_staff get the same no-access state they had and
- * nothing is requested (vouchers, payer accounts, audit); unknown stays unknown (an unsent-sales
- * queue the Console cannot read is "Unknown", never 0, with the unknown hooks and not the danger
- * look), and a revoked device keeps its danger badge. Each test awaits the state's own text before
+ * nothing is requested (vouchers, payer accounts, audit); unknown stays unknown. RT-1750 retired the
+ * classic device list (VNext Stores & team › Devices). Each test awaits the state's own text before
  * it judges the scope, because the loading surface carries the pair too.
  */
 const consoleListVouchers = vi.fn();
@@ -37,16 +27,6 @@ vi.mock("@/lib/client", async (importOriginal) => {
     listAuditEvents: (...a: unknown[]) => listAuditEvents(...a),
   };
 });
-const consoleListDevices = vi.fn();
-vi.mock("@/lib/device-queries", () => ({
-  consoleListDevices: (...a: unknown[]) => consoleListDevices(...a),
-  consoleGetDevice: vi.fn(),
-}));
-const consoleListDeviceHealth = vi.fn();
-vi.mock("@/lib/device-health-queries", () => ({
-  consoleListDeviceHealth: (...a: unknown[]) => consoleListDeviceHealth(...a),
-  consoleGetDeviceHealth: vi.fn(),
-}));
 const listStores = vi.fn();
 vi.mock("@/lib/rf2-queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rf2-queries")>();
@@ -80,7 +60,6 @@ vi.mock("@/vat-setting/TenantVatSettingSection", () => ({
 }));
 
 import { createQueryClient } from "@/lib/query";
-import { deviceRoutes } from "@/shell/deviceRoutes";
 import { rf6Routes } from "@/shell/rf6Routes";
 import { settingsRoutes } from "@/shell/settingsRoutes";
 
@@ -112,8 +91,6 @@ beforeEach(() => {
     consoleListVouchers,
     consoleListPayerAccounts,
     listAuditEvents,
-    consoleListDevices,
-    consoleListDeviceHealth,
     listStores,
     activeContext,
   ]) {
@@ -171,76 +148,4 @@ describe("RT-1708 phase 5: Audit (owner and tenant_admin; hidden from the store 
       expect(screen.queryByRole("button", { name: /apply/i })).toBeNull();
     },
   );
-});
-
-describe("RT-1708 phase 5: Devices on the scoped pair; unknown stays unknown", () => {
-  beforeEach(() => {
-    consoleListDevices.mockResolvedValue(page([summary()]));
-    consoleListDeviceHealth.mockResolvedValue(healthPage([health()]));
-  });
-
-  test.each(["owner", "tenant_admin", "store_manager"])(
-    "%s: the list, its table and its scope prompt are inside the pair",
-    async (role) => {
-      activeContext.mockReturnValue(deviceCtx(role));
-      const c = renderAt(deviceRoutes, "/devices");
-      expect(pair(c)).not.toBeNull();
-      const cell = await screen.findByText("Till 1");
-      expect(pairOf(cell)).not.toBeNull();
-      cleanup();
-      activeContext.mockReturnValue(deviceCtx(role, null));
-      renderAt(deviceRoutes, "/devices");
-      const prompt = await screen.findByText("Select a tenant to view devices.");
-      expect(pairOf(prompt)).not.toBeNull();
-    },
-  );
-
-  test("an empty list and a failed read are inside the pair", async () => {
-    activeContext.mockReturnValue(deviceCtx("owner"));
-    consoleListDevices.mockResolvedValue(page([]));
-    renderAt(deviceRoutes, "/devices");
-    expect(pairOf(await screen.findByText("No devices are paired."))).not.toBeNull();
-    cleanup();
-    consoleListDevices.mockResolvedValue(failure(500));
-    renderAt(deviceRoutes, "/devices");
-    expect(pairOf(await screen.findByRole("alert"))).not.toBeNull();
-  });
-
-  test("an unsent-sales queue the Console cannot read is Unknown, never 0, with the unknown hooks", async () => {
-    activeContext.mockReturnValue(deviceCtx("owner"));
-    consoleListDeviceHealth.mockResolvedValue(healthPage([neverBeat({ deviceId: DEVICE_1 })]));
-    renderAt(deviceRoutes, "/devices");
-    const row = (await screen.findByText("Till 1")).closest("tr") as HTMLElement;
-    const unknown = await within(row).findByText("Unknown");
-    expect(unknown.className).toContain("device-flag--unknown");
-    // The legacy class stays for the look outside the scope; the pair carries the dashed style.
-    expect(unknown.className).toContain("device-flag--danger");
-    expect(pairOf(unknown)).not.toBeNull();
-    expect(unknown.textContent).toBe("Unknown");
-    expect(row.textContent).not.toMatch(/Unsent sales[^A-Za-z]*0\b/);
-  });
-
-  test("a trust state this build does not know is Unknown with the hook; Revoked keeps the danger badge only", async () => {
-    activeContext.mockReturnValue(deviceCtx("owner"));
-    consoleListDevices.mockResolvedValue(
-      page([
-        summary({ deviceId: DEVICE_1, label: "Till 1", trustState: "quarantined" }),
-        summary({
-          deviceId: "0190f000-0000-7000-8000-0000000000e2",
-          storeId: DUBAI_STORE,
-          label: "Till 2",
-          trustState: "revoked",
-        }),
-      ]),
-    );
-    renderAt(deviceRoutes, "/devices");
-    const rowOne = (await screen.findByText("Till 1")).closest("tr") as HTMLElement;
-    const rowTwo = screen.getByText("Till 2").closest("tr") as HTMLElement;
-    const unknownBadge = rowOne.querySelector(".badge.device-trust--unknown");
-    expect(unknownBadge?.textContent).toBe("Unknown state");
-    const revoked = within(rowTwo).getByText("Revoked");
-    expect(revoked.className).toContain("badge--danger");
-    expect(revoked.className).not.toContain("device-trust--unknown");
-    await waitFor(() => expect(consoleListDevices).toHaveBeenCalled());
-  });
 });

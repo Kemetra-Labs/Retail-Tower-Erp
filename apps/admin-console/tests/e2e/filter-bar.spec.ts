@@ -10,7 +10,6 @@ import { type Page, expect, test } from "./fixtures";
 
 const SCREENS = [
   "/sales",
-  "/devices",
   "/audit",
   "/shift-closes",
   "/unknown-items",
@@ -127,7 +126,8 @@ for (const route of SCREENS) {
 test("a removable chip has a 24px target and removing it applies at once", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockRealisticApi(page);
-  await page.goto("/devices?state=revoked");
+  // RT-1750: the classic device list moved to VNext; the shift-closes list keeps chips.
+  await page.goto("/shift-closes?kind=forced");
   const remove = page.locator(".filter-bar__chip-remove").first();
   await expect(remove).toBeVisible();
   // The ::after hit area: the point 11px off the glyph's centre still hits it.
@@ -142,7 +142,7 @@ test("a removable chip has a 24px target and removing it applies at once", async
   });
   expect(hits).toEqual([true, true]);
   await remove.click();
-  await expect(page).not.toHaveURL(/state=revoked/);
+  await expect(page).not.toHaveURL(/kind=forced/);
 });
 
 // RT-960: every list with two or more filters shows its applied filters as chips.

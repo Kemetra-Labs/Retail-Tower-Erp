@@ -3,13 +3,12 @@
  * select and button renders at the shared `--control-h` (36px), so a field
  * never sits taller than the button beside it. Desktop width, both locales.
  */
-import { DEVICE, STORE, mockRealisticApi } from "./compact-shell-data";
+import { STORE, mockRealisticApi } from "./compact-shell-data";
 import { expect, test } from "./fixtures";
 
 // RT-960: every list filters through the shared FilterBar; its grid holds the fields.
 const ROWS = [
   { route: `/sales?store=${STORE}&from=2026-10-07&to=2026-10-07`, row: ".filter-bar__grid" },
-  { route: "/devices", row: ".filter-bar__grid" },
   { route: "/audit", row: ".filter-bar__grid" },
   { route: "/unknown-items", row: ".filter-bar__grid" },
 ];
@@ -82,14 +81,4 @@ test("the audit row action has a 36px hit area without a taller row", async ({ p
     });
   });
   expect(hits).toEqual([true, true]);
-});
-
-test("a device detail tab is at least 36px tall", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await mockRealisticApi(page);
-  await page.goto(`/devices/${DEVICE}`);
-  const tab = page.locator(".device-tab").first();
-  await expect(tab).toBeVisible();
-  const height = await tab.evaluate((el) => Math.round(el.getBoundingClientRect().height));
-  expect(height).toBeGreaterThanOrEqual(36);
 });

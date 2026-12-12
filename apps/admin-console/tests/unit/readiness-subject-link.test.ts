@@ -11,7 +11,7 @@ const DEVICE = "0198a0c4-0000-7000-8000-000000000d01";
 describe("subjectLinkOf", () => {
   it("a device subject links to the device page, where the close or the retire is offered", () => {
     expect(subjectLinkOf({ deviceId: DEVICE })).toEqual({
-      to: `/devices/${DEVICE}`,
+      to: `/next/network/devices/${DEVICE}`,
       labelKey: "counts.activation.link.device",
     });
   });

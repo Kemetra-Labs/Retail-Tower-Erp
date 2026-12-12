@@ -13,7 +13,7 @@ import { FIXED_NOW, MEMBERS, json, member, rows } from "./screen-data";
  * 1. the sidebar with every group visible (1280 x 1400) and the compact drawer open
  *    at 390 wide, with a measurement of whether any heading is clipped;
  * 2. the header band of the pages RT-1291 moved into "Daily" and "Stock and items";
- * 3. `/audit` and `/operators` for owner, store_manager and cashier, with the API
+ * 3. `/audit` (RT-1750 retired the classic `/operators`) for owner, store_manager and cashier, with the API
  *    answering as Backend-Core does on `main` (audit 403, members 404 for a denied role).
  *
  * A capture records what it finds in `*__findings.json`; it does not fail on what a page
@@ -114,7 +114,6 @@ test.describe(`${TICKET} sidebar and drawer`, () => {
 
 /** Pages RT-1291 moved: the band's group label must be the heading of the group that holds them. */
 const BAND_PAGES = [
-  { slug: "band-devices", route: "/devices" },
   { slug: "band-shift-closes", route: "/shift-closes" },
   { slug: "band-inventory", route: "/inventory" },
   { slug: "band-tracking", route: "/tracking" },
@@ -221,7 +220,7 @@ test.describe(`${TICKET} Audit and Operators by role`, () => {
       });
       result["/"] = await snapshot(page);
       observedApiStatus["/"] = seen;
-      for (const route of ["/audit", "/operators"]) {
+      for (const route of ["/audit"]) {
         seen = emptySeen();
         await open(page, route, 1280);
         if (route === "/audit")
