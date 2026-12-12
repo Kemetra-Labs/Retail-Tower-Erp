@@ -60,6 +60,21 @@ export function accessChoices(actor: Actor, role: string): Array<"all" | "specif
   return actor.limited ? ["specific"] : ["all", "specific"];
 }
 
+/** The roles whose work is one store's (RT-1811): they start on chosen stores, never on all. */
+const STORE_ROLES: readonly string[] = ["store_manager", "store_staff"];
+
+/**
+ * RT-1811 (least privilege): the access an invitation starts from once a role is chosen. A store
+ * role starts on "specific stores" with none chosen, so all stores is never granted unnoticed and
+ * the invitation cannot be sent until a store is chosen (`grantErrors`). An organization role
+ * keeps the widest access it may have. The server still decides.
+ */
+export function defaultAccess(actor: Actor, role: string): "all" | "specific" {
+  const allowed = accessChoices(actor, role);
+  if (STORE_ROLES.includes(role) && allowed.includes("specific")) return "specific";
+  return allowed[0];
+}
+
 /** D2 + D4: no one edits themselves; only an owner edits an owner; a revoked row is history. */
 export function canEditMember(actor: Actor, row: MemberRow): boolean {
   if (row.revoked || isSelf(actor, row)) return false;

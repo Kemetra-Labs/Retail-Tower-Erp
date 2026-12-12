@@ -7,6 +7,7 @@ import {
   accessChoices,
   canEditMember,
   canRevokeMember,
+  defaultAccess,
   roleChoices,
   updateBody,
 } from "@/next/network/memberWriteLogic";
@@ -227,7 +228,8 @@ async function linkedSheet(path: string) {
 }
 const inDialog = () => within(dialog());
 const send = () => fireEvent.click(inDialog().getByRole("button", { name: "Send invitation" }));
-function fillInvite(email = "new@nile.test", roleCode = "store_staff") {
+// An organization role keeps all stores (RT-1811), so a filled invite can be sent as is.
+function fillInvite(email = "new@nile.test", roleCode = "tenant_admin") {
   fireEvent.change(inDialog().getByLabelText("Email", { exact: false }), {
     target: { value: email },
   });
@@ -305,7 +307,7 @@ describe("invite (?panel=member-invite)", () => {
     const [body, key] = createInvitation.mock.calls[0];
     expect(body).toEqual({
       email: "new@nile.test",
-      role_code: "store_staff",
+      role_code: "tenant_admin",
       store_access_kind: "all",
       store_ids: undefined,
     });
@@ -725,5 +727,60 @@ describe("revoke (inspector confirm)", () => {
     const line = await within(insp).findByRole("alert");
     expect(line.textContent).toContain("req-7");
     expect(where()).toContain("sel=m1");
+  });
+});
+
+describe("RT-1811 least privilege, role help and store names", () => {
+  test("a store role starts on specific stores; an organization role keeps all", () => {
+    expect(defaultAccess(ACTOR, "store_manager")).toBe("specific");
+    expect(defaultAccess(ACTOR, "store_staff")).toBe("specific");
+    expect(defaultAccess(ACTOR, "tenant_admin")).toBe("all");
+    expect(defaultAccess(ACTOR, "owner")).toBe("all");
+    expect(defaultAccess({ ...ACTOR, limited: true }, "tenant_admin")).toBe("specific");
+  });
+
+  test("inviting a store role cannot be sent until a store is chosen (AC1)", async () => {
+    createInvitation.mockResolvedValue(result(201));
+    await linkedSheet("/next/network/team?panel=member-invite");
+    fillInvite("m@nile.test", "store_manager");
+    expect((inDialog().getByLabelText("Specific stores") as HTMLInputElement).checked).toBe(true);
+    send();
+    expect(await inDialog().findByText("Choose at least one store.")).toBeTruthy();
+    expect(createInvitation).not.toHaveBeenCalled();
+    fireEvent.click(inDialog().getByLabelText("Downtown"));
+    send();
+    await waitFor(() => expect(createInvitation).toHaveBeenCalledOnce());
+    expect(createInvitation.mock.calls[0][0]).toMatchObject({
+      role_code: "store_manager",
+      store_access_kind: "specific",
+      store_ids: [S1],
+    });
+  });
+
+  test("changing to an organization role restores all stores; back to a store role narrows again", async () => {
+    await linkedSheet("/next/network/team?panel=member-invite");
+    fillInvite("m@nile.test", "store_staff");
+    const all = () => inDialog().getByLabelText("All stores") as HTMLInputElement;
+    expect(all().checked).toBe(false);
+    fillInvite("m@nile.test", "tenant_admin");
+    expect(all().checked).toBe(true);
+    fillInvite("m@nile.test", "store_staff");
+    expect(all().checked).toBe(false);
+  });
+
+  test("the picker says in one line what the chosen role may do", async () => {
+    await linkedSheet("/next/network/team?panel=member-invite");
+    const c = networkCopyFor("en");
+    fillInvite("m@nile.test", "store_manager");
+    expect(inDialog().getByText(c.roleHelp.store_manager as string)).toBeTruthy();
+    fillInvite("m@nile.test", "tenant_admin");
+    expect(inDialog().getByText(c.roleHelp.tenant_admin as string)).toBeTruthy();
+  });
+
+  test("the team table names a member's store (AC3)", async () => {
+    mount("/next/network/team");
+    const link = await screen.findByRole("link", { name: /Karim/ });
+    const tr = link.closest("tr") as HTMLElement;
+    await waitFor(() => expect(within(tr).getByText("Downtown")).toBeTruthy());
   });
 });

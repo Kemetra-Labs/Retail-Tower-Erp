@@ -228,7 +228,7 @@ export const purchasing = {
   "purchasing.v.returnDone": "سُجّل الإرجاع.",
   "purchasing.v.sendAgain": "أرسل مرة أخرى",
   "purchasing.v.suppliersIntro":
-    "الموردون مشتركون بين كل المتاجر. يضيفهم المالك ومسؤول المستأجر ويعدّلونهم.",
+    "الموردون مشتركون بين كل المتاجر. يضيفهم المالك ومدير المؤسسة ويعدّلونهم.",
   "purchasing.v.supplierCreated": "أُضيف المورد.",
   "purchasing.v.supplierSaved": "حُفظ المورد.",
   "purchasing.v.supplierChanged":

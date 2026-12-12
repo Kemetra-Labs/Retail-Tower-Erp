@@ -225,7 +225,7 @@ export const stock = {
     other: "{count} صنف لم يعد متاحًا فلم يُستبعد.",
   },
   "unknownItems.errors.reopenForbidden":
-    "إعادة الفتح تتطلب صلاحية على مستوى المؤسسة كلها. اطلب ذلك من مسؤول المؤسسة.",
+    "إعادة الفتح تتطلب صلاحية على مستوى المؤسسة كلها. اطلب ذلك من مدير المؤسسة.",
   "unknownItems.errors.reopenResolved":
     "تمت معالجة هذا الصنف، ولا يُعاد فتح إلا صنف مستبعد. حدّث القائمة لرؤية حالته الحالية.",
   "unknownItems.errors.createValidation":

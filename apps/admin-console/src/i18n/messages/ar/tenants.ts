@@ -152,5 +152,5 @@ export const tenants = {
   "stores.errors.storeHasOpenShift":
     "لدى هذا المتجر وردية مفتوحة، لذا لا يمكن تغيير منطقته الزمنية الآن. أغلق الوردية المفتوحة ثم حاول مجددًا. لم يتغيّر شيء.",
   "stores.errors.editDeniedTitle": "ليست لديك صلاحية لتعديل هذا المتجر.",
-  "stores.errors.editDeniedBody": "لم يتغيّر شيء. يستطيع مالك المؤسسة أو مسؤولها إجراء هذا التعديل.",
+  "stores.errors.editDeniedBody": "لم يتغيّر شيء. يستطيع المالك أو مدير المؤسسة إجراء هذا التعديل.",
 } satisfies Messages;

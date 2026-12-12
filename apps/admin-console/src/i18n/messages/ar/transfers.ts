@@ -24,7 +24,7 @@ export const transfers = {
   "transfers.notFound": "هذا التحويل غير متاح.",
   "transfers.notAvailable": "تحويلات المخزون غير متاحة لهذه المؤسسة.",
   "transfers.notAvailable.hint":
-    "قد لا تكون التحويلات مفعّلة للمؤسسة بعد. يفعّلها المالك أو مسؤول المؤسسة عند جاهزيتها.",
+    "قد لا تكون التحويلات مفعّلة للمؤسسة بعد. يفعّلها المالك أو مدير المؤسسة عند جاهزيتها.",
   "transfers.notAvailable.filtered":
     "قد لا تكون التحويلات مفعّلة للمؤسسة، أو أن المتجر المختار غير متاح لك. أعد ضبط الفلاتر.",
   "transfers.route": "من {source} إلى {destination}",
@@ -113,7 +113,7 @@ export const transfers = {
   "transfers.receipts.loadMore": "تحميل استلامات أحدث",
 
   "transfers.note.writes":
-    "هنا يمكن إنشاء التحويلات واعتمادها وإلغاؤها وشحنها واستلامها وإغلاقها. إغلاق الكمية الناقصة للمالك ومسؤول المؤسسة فقط.",
+    "هنا يمكن إنشاء التحويلات واعتمادها وإلغاؤها وشحنها واستلامها وإغلاقها. إغلاق الكمية الناقصة للمالك ومدير المؤسسة فقط.",
 
   "transfers.create.open": "تحويل جديد",
   "transfers.create.title": "تحويل جديد",
@@ -295,7 +295,7 @@ export const transfers = {
   "transfers.activation.noAnswer": "لا رد من الخادم. الحالة أدناه مقروءة من الخادم من جديد.",
   "transfers.activation.refused.notReady": "غير جاهز بعد. أصلح البنود أدناه ثم حاول مرة أخرى.",
   "transfers.activation.refused.inFlight": "يوجد تحويل لم ينتهِ. أكمله أو ألغِه قبل الإيقاف.",
-  "transfers.activation.refused.forbidden": "التغيير للمالك أو المسؤول فقط.",
+  "transfers.activation.refused.forbidden": "التغيير للمالك أو مدير المؤسسة فقط.",
   "transfers.activation.refused.generic": "رفض الخادم التغيير. حاول مرة أخرى.",
   "transfers.activation.loadingNoun": "إعداد تحويلات المخزون",
   "transfers.activation.loadFailed": "تعذّر تحميل إعداد تحويلات المخزون.",
