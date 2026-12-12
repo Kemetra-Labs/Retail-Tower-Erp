@@ -416,7 +416,7 @@ describe("RT-1750: the kept classic refused-sale page stays reachable", () => {
   const allowed = adapter.allowedPaths as Set<string>;
   afterEach(() => allowed.delete("/quarantined-sales"));
   const classicLink = () =>
-    screen.queryByRole("link", { name: "All details in the current console" });
+    screen.queryByRole("link", { name: "Open the refused sale in the current console" });
 
   test.each([
     ["inspector", `/next/books/refused?sel=${QUARANTINE_REF}`],
@@ -426,7 +426,7 @@ describe("RT-1750: the kept classic refused-sale page stays reachable", () => {
     mount(path);
     await screen.findAllByText("sale_tender_mismatch");
     expect(
-      await screen.findByRole("link", { name: "All details in the current console" }),
+      await screen.findByRole("link", { name: "Open the refused sale in the current console" }),
     ).toHaveProperty("href", expect.stringContaining(`/quarantined-sales/${QUARANTINE_REF}`));
   });
 

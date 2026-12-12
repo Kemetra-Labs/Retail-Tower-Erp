@@ -152,7 +152,7 @@ test("S1: owner → item → confirmed write-off → closed", async ({ page: p, 
   expect(api).toContain(`${SYNC}/quarantined-sales/${ITEM}/write-off`);
   for (const path of api) {
     expect(path).not.toMatch(/\/repair$/);
-    // system-status: the VNext shell's status read on the way in through Books (RT-1750).
+    // system-status: the classic sidebar status read when the kept item page mounts (RT-1750).
     expect(path).toMatch(
       /^\/api\/v1\/(stores|context|devices|system-status|catalog\/sale-sync-ops)(\/|$)/,
     );
