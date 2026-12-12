@@ -183,7 +183,7 @@ export function InsightsPosting({
   today: string;
   locale: Locale;
   storeName: string | null;
-  /** The member may open the classic repair queue (`/sales-needing-repair`). */
+  /** The member may open the repair queue (VNext Books › Repair; gated as `/sales-needing-repair`). */
   repair: boolean;
 }>): React.JSX.Element {
   return (

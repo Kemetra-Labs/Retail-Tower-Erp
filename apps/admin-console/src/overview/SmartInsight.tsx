@@ -15,7 +15,7 @@ import type { PanelState } from "@/attention/usePanelQuery";
  *
  * Priority is the most urgent thing first: failed postings, then sales
  * needing repair, then critically low stock. The call to action goes to
- * `/sales-needing-repair` only where the role may open it
+ * the repair queue (`/next/books/repair`, RT-1750) only where the role may open it
  * (`canUseSaleSyncOps`, the same gate as the side column's repair action);
  * critically low stock has no owning screen to link to (the low-stock panel
  * itself links nowhere), so it states the count with no link. The quiet line

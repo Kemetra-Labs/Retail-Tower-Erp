@@ -283,7 +283,7 @@ async function findings(page: Page, role: string) {
   return page.evaluate((expectedRole: string) => {
     const text = (e: Element) => e.textContent?.trim() ?? "";
     const style = (e: Element) => getComputedStyle(e);
-    const marked = ".erp-surface, .sale-sync-surface, .posting-surface, .quarantine-surface";
+    const marked = ".erp-surface, .posting-surface, .quarantine-surface";
     return {
       path: location.pathname,
       role: expectedRole,
@@ -314,10 +314,10 @@ async function findings(page: Page, role: string) {
         borderStyle: style(e).borderTopStyle,
         color: style(e).color,
       })),
-      panels: [...document.querySelectorAll(".erp-panel, .sale-sync__panel, .reports-card")]
+      panels: [...document.querySelectorAll(".erp-panel, .reports-card")]
         .slice(0, 6)
         .map((e) => ({ cls: e.className, boxShadow: style(e).boxShadow })),
-      infoNotes: [...document.querySelectorAll(".erp-linkdown, .sale-sync__intro")].map((e) => ({
+      infoNotes: [...document.querySelectorAll(".erp-linkdown")].map((e) => ({
         cls: e.className,
         startBorderWidth: style(e).borderInlineStartWidth,
       })),

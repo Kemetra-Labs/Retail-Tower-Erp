@@ -66,6 +66,8 @@ export interface BooksCopy {
   statusTitle: string;
   timelineTitle: string;
   openSale: string;
+  /** The kept classic refused-sale page: source system, terminal, device and captured-sale links. */
+  openRefusedClassic: string;
   otherQueueRefused: string;
   otherQueueRepair: string;
   // Refused
@@ -173,6 +175,7 @@ const ar: BooksCopy = {
   statusTitle: "حالة المزامنة",
   timelineTitle: "سجل المزامنة",
   openSale: "فتح البيع في الواجهة الحالية",
+  openRefusedClassic: "كل التفاصيل في الواجهة الحالية",
   otherQueueRefused: "مبيعات لم يستطع الجهاز إرسالها",
   otherQueueRepair: "مبيعات تحتاج إلى إصلاح",
   refusedTitle: "مبيعات لم يستطع الجهاز إرسالها",
@@ -282,6 +285,7 @@ const en: BooksCopy = {
   statusTitle: "Sync status",
   timelineTitle: "Sync timeline",
   openSale: "Open the sale in the current console",
+  openRefusedClassic: "All details in the current console",
   otherQueueRefused: "Sales a till could not send",
   otherQueueRepair: "Sales that need repair",
   refusedTitle: "Sales a till could not send",

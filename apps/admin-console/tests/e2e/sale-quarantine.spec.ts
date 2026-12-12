@@ -107,12 +107,13 @@ test("S1: owner → item → confirmed write-off → closed", async ({ page: p, 
   const requested: URL[] = [];
   p.on("request", (r) => requested.push(new URL(r.url())));
 
-  // RT-1750: the classic queue is retired (VNext Books › Refused, vnext-books.spec); open the item.
-  // In-app navigation, as the retired list's link did: no page reload, so no boot reads.
+  // RT-1750: the classic queue is retired. VNext Books › Refused opens the item in its inspector,
+  // which links to this kept classic page. In-app navigation: no reload, so no boot reads.
   await p.evaluate((to) => {
     window.history.pushState({}, "", to);
     window.dispatchEvent(new PopStateEvent("popstate"));
-  }, `/quarantined-sales/${ITEM}`);
+  }, `/next/books/refused?sel=${ITEM}`);
+  await p.locator(`a[href$="/quarantined-sales/${ITEM}"]`).click();
   await expect(p).toHaveURL(new RegExp(`/quarantined-sales/${ITEM}$`));
   await expect(
     p
@@ -151,7 +152,10 @@ test("S1: owner → item → confirmed write-off → closed", async ({ page: p, 
   expect(api).toContain(`${SYNC}/quarantined-sales/${ITEM}/write-off`);
   for (const path of api) {
     expect(path).not.toMatch(/\/repair$/);
-    expect(path).toMatch(/^\/api\/v1\/(stores|context|devices|catalog\/sale-sync-ops)(\/|$)/);
+    // system-status: the VNext shell's status read on the way in through Books (RT-1750).
+    expect(path).toMatch(
+      /^\/api\/v1\/(stores|context|devices|system-status|catalog\/sale-sync-ops)(\/|$)/,
+    );
   }
 });
 

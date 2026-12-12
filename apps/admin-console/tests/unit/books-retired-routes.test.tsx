@@ -41,7 +41,7 @@ describe("retired Books addresses (RT-1750)", () => {
       "/next/books/reconcile/r-1?class=attribute_drift",
     ],
     ["/sales-needing-repair?store=s-1", "/next/books/repair?store=s-1"],
-    ["/quarantined-sales?state=written_off#top", "/next/books/refused?state=written_off#top"],
+    ["/quarantined-sales?state=written-off#top", "/next/books/refused?state=written-off#top"],
   ])("%s lands on %s", (from, to) => {
     expect(landAt(from)).toBe(to);
   });

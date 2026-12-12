@@ -118,12 +118,14 @@ function RefusedRecord({
   quarantineRef,
   stores,
   storeId,
+  allowed,
 }: Readonly<{
   c: BooksCopy;
   scope: ReturnType<typeof useSaleScope>;
   quarantineRef: string;
   stores: readonly ScopeStoreRow[];
   storeId: string;
+  allowed: ReadonlySet<string>;
 }>) {
   return (
     <section className="d-panel" aria-labelledby="d-books-rec-h">
@@ -143,6 +145,7 @@ function RefusedRecord({
           quarantineRef={quarantineRef}
           stores={stores}
           storeId={storeId}
+          allowed={allowed}
         />
       </div>
     </section>
@@ -185,6 +188,7 @@ function RecordPage(p: Readonly<BodyProps & { item: string }>): React.JSX.Elemen
         quarantineRef={p.item}
         stores={p.stores}
         storeId={p.store.storeId}
+        allowed={p.allowed}
       />
     );
   }
@@ -226,7 +230,9 @@ const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>
     />
   ),
   repair: (p) => <Repair {...queueOf(p)} allowed={p.allowed} />,
-  refused: (p) => <Refused {...queueOf(p)} state={p.state.state} stateValid={p.state.valid} />,
+  refused: (p) => (
+    <Refused {...queueOf(p)} state={p.state.state} stateValid={p.state.valid} allowed={p.allowed} />
+  ),
   links: (p) => (
     <Links
       c={p.c}
