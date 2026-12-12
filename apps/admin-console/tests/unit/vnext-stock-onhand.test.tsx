@@ -2,6 +2,7 @@ import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
 import StockPage from "@/next/pages/StockPage";
+import { stockCopyFor } from "@/next/stock/copy";
 import { isFetchingStock } from "@/next/stock/useStockReads";
 import type { ScopeStores, VNextAdapter } from "@/next/types";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -153,6 +154,7 @@ describe("the On hand tab", () => {
   test("a role without inventory reads is told so and nothing is read", () => {
     role = "cashier";
     mount(`/next/stock/onhand/${STORE}`);
+    expect(screen.getByText(stockCopyFor("en").noAccessTitle)).toBeTruthy();
     expect(inv.movements).not.toHaveBeenCalled();
     expect(inv.locations).not.toHaveBeenCalled();
   });
@@ -270,6 +272,33 @@ describe("one store", () => {
 });
 
 describe("Refresh", () => {
+  test("a failed re-read of an empty ledger says so, never 'no movements'", async () => {
+    inv.movements.mockResolvedValue({ status: 200, data: { items: [], nextCursor: null } });
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/next/stock/onhand/${STORE}`]}>
+          <ShellProvider
+            value={{
+              adapter: adapter(["/inventory"]),
+              workspaces: [],
+              pickScope: async () => true,
+            }}
+          >
+            <Routes>
+              <Route path="/next/stock/:view?/:item?/:sub?" element={<StockPage />} />
+            </Routes>
+          </ShellProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("No stock movements at this store yet.")).toBeTruthy();
+    inv.movements.mockResolvedValue({ status: 500 });
+    await client.refetchQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
+    expect(await screen.findByText(/Stock movements could not be loaded/)).toBeTruthy();
+    expect(screen.queryByText("No stock movements at this store yet.")).toBeNull();
+  });
+
   test("re-reads the ledger and locations, not the product pages", () => {
     const k = (part: string) => ["inventory", "t1", null, part, STORE];
     expect(isFetchingStock(k("movements"))).toBe(true);

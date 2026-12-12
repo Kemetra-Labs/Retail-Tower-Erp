@@ -24,7 +24,7 @@ import { Link } from "react-router";
 import { Ic } from "../icons";
 import { fmtQty } from "../quantity";
 import { ScrollRegion } from "../table";
-import { dateTimeLabel, fmtInt, shortRef } from "../today/format";
+import { dateTimeYearLabel, fmtInt, shortRef } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
 import { Pill, type PillKind } from "../ui";
@@ -128,14 +128,16 @@ function LocationsBody({
     failed: "inventory.locations.loadFailed",
     notFound: "inventory.store.notFound",
   } as const;
-  if (read.error) {
+  const items = read.data?.items ?? [];
+  // A failed re-read of an empty list is still a failure: never "no locations" over it.
+  const failure = read.error ?? (items.length === 0 ? read.inlineError : undefined);
+  if (failure) {
     return (
       <div className="d-stock-pad">
-        <CountReadError error={read.error} keys={keys} retry={read.retry} retryLabel={c.retry} />
+        <CountReadError error={failure} keys={keys} retry={read.retry} retryLabel={c.retry} />
       </div>
     );
   }
-  const items = read.data?.items ?? [];
   if (items.length === 0) {
     return <p className="d-muted d-stock-pad">{t("inventory.locations.empty")}</p>;
   }
@@ -225,7 +227,7 @@ function MovementRow({ c, storeId, movement, locations, names, showSystem, local
   return (
     <tr>
       <td>
-        <span className="d-tnum">{dateTimeLabel(movement.occurredAt, locale)}</span>
+        <span className="d-tnum">{dateTimeYearLabel(movement.occurredAt, locale)}</span>
       </td>
       <td>{t(movementTypeKey(movement.movementType))}</td>
       <td className="em">
@@ -323,11 +325,13 @@ function LedgerBody(
   );
   const names = useProductNames(p.scope, ids);
   if (ledger.isLoading) return <Loading c={c} height={160} />;
-  if (ledger.error) {
+  // A failed re-read of an empty ledger is still a failure: never "no movements" over it.
+  const failure = ledger.error ?? (ledger.rows.length === 0 ? ledger.inlineError : undefined);
+  if (failure) {
     return (
       <div className="d-stock-pad">
         <CountReadError
-          error={ledger.error}
+          error={failure}
           keys={LEDGER_KEYS}
           retry={ledger.retry}
           retryLabel={c.retry}
