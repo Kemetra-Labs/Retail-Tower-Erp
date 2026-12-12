@@ -185,7 +185,7 @@ describe("QuarantineDetail (RT-1312)", () => {
     expect(field(item, "Source reference").querySelector("bdi")?.getAttribute("dir")).toBe("ltr");
     await waitFor(() => expect(within(item).getByText("Cairo Festival")).toBeDefined());
     const device = within(item).getByRole("link", { name: DEVICE });
-    expect(device.getAttribute("href")).toBe(`/devices/${DEVICE}`);
+    expect(device.getAttribute("href")).toBe(`/next/network/devices/${DEVICE}`);
 
     const till = region("What the till recorded");
     expect(field(till, "Why it is stuck (the till's claim)").textContent).toBe(

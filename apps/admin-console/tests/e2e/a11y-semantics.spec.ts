@@ -1,4 +1,3 @@
-import { pending } from "../unit/device-pairing-fixtures";
 import { TIER1, mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
 
@@ -47,45 +46,6 @@ test("AC 1: each Tier 1 route sets its own document title", async ({ page, t }) 
 
 async function mockListTables(page: Page): Promise<void> {
   await mockRealisticApi(page);
-  await page.route("**/api/v1/tenants/t1/members", (r) =>
-    r.fulfill(
-      json([
-        {
-          membership_id: "m1",
-          user: {
-            id: "u1",
-            email: "mohamed.abdelrahman@northstar-retail.eg",
-            display_name: "محمد عبد الرحمن السيد",
-          },
-          role_code: "tenant_admin",
-          store_access_kind: "specific",
-          accessible_store_ids: ["s1", "s2", "s3"],
-          revoked_at: null,
-        },
-      ]),
-    ),
-  );
-  await page.route("**/api/v1/pairing-codes?**", (r) =>
-    r.fulfill(json({ items: [pending()], nextCursor: null })),
-  );
-  await page.route("**/api/v1/settlement/payer-accounts**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            payerRef: "p1",
-            category: "insurer",
-            displayName: "شركة التأمين الطبي المتحدة للخدمات الصحية",
-            externalRef: "INS-99-NORTHSTAR-CAIRO",
-            status: "active",
-            storeId: null,
-            version: 0,
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
   await page.route("**/api/v1/audit/events**", (r) =>
     r.fulfill(
       json({
@@ -111,7 +71,7 @@ async function mockListTables(page: Page): Promise<void> {
 test.describe("AC 5: list tables reflow at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  for (const path of ["/operators", "/devices/pairing-codes", "/audit"]) {
+  for (const path of ["/audit"]) {
     test(`${path}: no sideways page scroll; the table region is focusable`, async ({ page, t }) => {
       await mockListTables(page);
       await page.goto(path);

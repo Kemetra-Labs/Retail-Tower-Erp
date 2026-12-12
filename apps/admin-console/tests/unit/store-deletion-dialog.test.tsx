@@ -259,7 +259,7 @@ describe("StoreDeletionDialog", () => {
       expect(href("Open shifts in this store")).toBe(`/stores/${STORE}/open-shifts`);
       // The retired till is never linked: only the one that still holds the store.
       expect(screen.getAllByRole("link", { name: "Open the terminal till-A" })).toHaveLength(2);
-      expect(href("Open the terminal till-A")).toBe(`/devices/${DEV_A}`);
+      expect(href("Open the terminal till-A")).toBe(`/next/network/devices/${DEV_A}`);
       expect(href("Open count session 1")).toBe(`/inventory/stores/${STORE}/counts/${COUNT}`);
 
       expect(screen.queryByRole("button", { name: /Confirm deleting/ })).toBeNull();

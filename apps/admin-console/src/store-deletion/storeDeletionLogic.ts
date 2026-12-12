@@ -158,7 +158,7 @@ function queueUnsynced(d: PreviewDevice): boolean {
 }
 
 function deviceLink(d: PreviewDevice): BlockerLink {
-  return { kind: "device", to: `/devices/${d.deviceId}`, label: d.label };
+  return { kind: "device", to: `/next/network/devices/${d.deviceId}`, label: d.label };
 }
 
 function linksFor(

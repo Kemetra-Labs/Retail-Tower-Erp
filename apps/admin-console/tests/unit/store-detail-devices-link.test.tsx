@@ -36,7 +36,7 @@ function renderDetail(role: string): void {
       <MemoryRouter initialEntries={[`/stores/${STORE}`]}>
         <Routes>
           <Route path="/stores/:storeId" element={<StoreDetail />} />
-          <Route path="/devices" element={<p>devices</p>} />
+          <Route path="/next/network/devices" element={<p>devices</p>} />
         </Routes>
         <LocationProbe />
       </MemoryRouter>
@@ -67,11 +67,13 @@ describe("Store Detail → Devices deep link (RT-371)", () => {
     async (role) => {
       renderDetail(role);
       const link = await screen.findByRole("link", { name: "Devices in this store" });
-      expect(link.getAttribute("href")).toBe(`/devices?store=${STORE}`);
+      expect(link.getAttribute("href")).toBe(`/next/network/devices?store=${STORE}`);
       // The edit action is unchanged beside it.
       expect(screen.getByRole("link", { name: "Edit store" })).toBeDefined();
       fireEvent.click(link);
-      expect(screen.getByTestId("location").textContent).toBe(`/devices?store=${STORE}`);
+      expect(screen.getByTestId("location").textContent).toBe(
+        `/next/network/devices?store=${STORE}`,
+      );
     },
   );
 });

@@ -2,7 +2,7 @@ import { type Page, expect, test } from "./fixtures";
 
 /**
  * RT-267 (UX-11) — outline-focus + forced-colors baseline. Keyboard-walks the
- * shell, a table surface (/stores) and a form (/tenants/new) in normal and
+ * shell, a store page (/stores/:id) and a form (/tenants/new) in normal and
  * forced-colors modes and asserts every focus stop draws a real outline (not a
  * box-shadow, which forced-colors drops). Also checks the non-color cues for
  * "current" state: the active-nav marker and the active scope-menu item.
@@ -28,6 +28,14 @@ async function mockApi(page: Page): Promise<void> {
   );
   await page.route("**/api/v1/context/me", (r) =>
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(context) }),
+  );
+  // RT-1750: the classic store list moved to VNext; the store page (kept classic) is the surface.
+  await page.route("**/api/v1/stores/s1", (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ id: "s1", code: "CFC", name: "Cairo Festival City", is_active: true }),
+    }),
   );
   await page.route("**/api/v1/stores", (r) =>
     r.fulfill({
@@ -185,9 +193,11 @@ for (const forcedColors of ["none", "active"] as const) {
       await mockApi(page);
     });
 
-    test("shell + store table: every keyboard focus stop shows an outline", async ({ page }) => {
-      await page.goto("/stores");
-      await expect(page.getByRole("cell", { name: "Cairo Festival City" })).toBeVisible();
+    test("shell + store page: every keyboard focus stop shows an outline", async ({ page }) => {
+      await page.goto("/stores/s1");
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Cairo Festival City" }),
+      ).toBeVisible();
       expectVisibleOutlines(await walkFocus(page));
     });
 
@@ -222,7 +232,7 @@ for (const forcedColors of ["none", "active"] as const) {
       page,
       t,
     }) => {
-      await page.goto("/stores");
+      await page.goto("/stores/s1");
       const scopeBtn = page.getByRole("button", { name: /Northstar Retail/ });
       await scopeBtn.focus();
       await page.keyboard.press("Enter");
@@ -242,7 +252,7 @@ for (const forcedColors of ["none", "active"] as const) {
       page,
       t,
     }) => {
-      await page.goto("/stores");
+      await page.goto("/stores/s1");
       const active = page.locator(".sidebar a[aria-current='page']");
       await expect(active).toHaveText(t("shell.nav.stores"));
       const { marker, background } = await active.evaluate((el) => ({

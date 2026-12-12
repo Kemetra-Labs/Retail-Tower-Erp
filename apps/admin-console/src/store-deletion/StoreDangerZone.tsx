@@ -104,7 +104,7 @@ function DangerZone(props: Readonly<StoreDangerZoneProps>): React.JSX.Element {
     setOpen(false);
     if (!deleted) return;
     // The store is gone: leave its page for the list, and drop its cached detail so nothing reads it again.
-    navigate("/stores", { replace: true });
+    navigate("/next/network/stores", { replace: true });
     qc.removeQueries({ queryKey: rf2QueryKeys.store(props.storeId) });
   }
 

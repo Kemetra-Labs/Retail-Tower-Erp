@@ -153,11 +153,6 @@ export function member(i: number) {
 
 export const MEMBERS = "**/api/v1/tenants/t1/members";
 
-export async function mockMembers(page: Page): Promise<void> {
-  await mockRealisticApi(page);
-  await page.route(MEMBERS, (r) => r.fulfill(json(rows(7, member))));
-}
-
 // --- Daily sales (reports-v4.spec.ts) ---
 
 export const SUMMARY = "**/api/v1/sales-summary?**";

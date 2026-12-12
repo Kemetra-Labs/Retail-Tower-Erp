@@ -134,7 +134,7 @@ export function SaleRail({
   ];
   const links = [
     canReadDevices(session.role)
-      ? { to: "/devices", text: t("overview.pipeline.openDevices") }
+      ? { to: "/next/network/devices", text: t("overview.pipeline.openDevices") }
       : null,
     today
       ? {

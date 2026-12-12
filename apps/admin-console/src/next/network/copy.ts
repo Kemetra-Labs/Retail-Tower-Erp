@@ -16,10 +16,6 @@ export interface NetworkCopy extends PanelCopy {
   tDevices: string;
   tPairing: string;
   devicesNoAccessBody: string;
-  classic: string;
-  linkStores: string;
-  linkOperators: string;
-  linkDevices: string;
   refresh: string;
   refreshing: string;
   updated: (time: string) => string;
@@ -153,10 +149,6 @@ const en: NetworkCopy = {
   tDevices: "Devices",
   tPairing: "Pairing codes",
   devicesNoAccessBody: "Only an owner, an organization admin or a store manager can see devices.",
-  classic: "In the current console",
-  linkStores: "Stores",
-  linkOperators: "Users",
-  linkDevices: "Devices",
   refresh: "Refresh",
   refreshing: "Refreshing…",
   updated: (time) => `Updated ${time}`,
@@ -312,10 +304,6 @@ const ar: NetworkCopy = {
   tDevices: "الأجهزة",
   tPairing: "رموز الربط",
   devicesNoAccessBody: "لا يرى الأجهزة إلا المالك أو مدير المؤسسة أو مدير المتجر.",
-  classic: "في لوحة التحكم الحالية",
-  linkStores: "المتاجر",
-  linkOperators: "المستخدمون",
-  linkDevices: "الأجهزة",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
   updated: (time) => `آخر تحديث ${time}`,

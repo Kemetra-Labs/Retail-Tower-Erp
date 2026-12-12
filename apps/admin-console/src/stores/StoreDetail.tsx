@@ -81,7 +81,7 @@ export function StoreDetail(): React.JSX.Element {
           message={t(result.render.messageKey)}
           requestId={result.render.kind === "banner" ? result.render.requestId : undefined}
         />
-        <Link to="/stores" className="surface__back">
+        <Link to="/next/network/stores" className="surface__back">
           <BackArrow /> {t("stores.detail.back")}
         </Link>
       </div>
@@ -96,7 +96,7 @@ export function StoreDetail(): React.JSX.Element {
   const suspended = store.is_active === false;
   return (
     <div className="surface stores-v4">
-      <Link to="/stores" className="surface__back">
+      <Link to="/next/network/stores" className="surface__back">
         <BackArrow /> {t("stores.detail.back")}
       </Link>
       <div className="store-hero">
@@ -106,7 +106,10 @@ export function StoreDetail(): React.JSX.Element {
           title={store.name}
           actions={
             <div className="surface__actions surface__actions--head">
-              <Link to={`/stores/${store.id}/edit`} className="btn-primary">
+              <Link
+                to={`/next/network/stores/${encodeURIComponent(store.id)}?panel=store-edit`}
+                className="btn-primary"
+              >
                 {t("stores.detail.edit")}
               </Link>
             </div>
@@ -145,7 +148,10 @@ export function StoreDetail(): React.JSX.Element {
               </LedgerField>
             </dl>
             <p className="store-panel-row">
-              <Link to={`/stores/${store.id}/edit`} className="store-panel-link">
+              <Link
+                to={`/next/network/stores/${encodeURIComponent(store.id)}?panel=store-edit`}
+                className="store-panel-link"
+              >
                 {t("stores.detail.changeTimezone")}
               </Link>
             </p>
@@ -158,7 +164,10 @@ export function StoreDetail(): React.JSX.Element {
           <p className="store-panel-note">{t("stores.detail.devicesBody")}</p>
           <p className="store-panel-row">
             <Link
-              to={{ pathname: "/devices", search: `?store=${encodeURIComponent(store.id)}` }}
+              to={{
+                pathname: "/next/network/devices",
+                search: `?store=${encodeURIComponent(store.id)}`,
+              }}
               className="store-panel-link"
             >
               {t("stores.detail.devices")}
@@ -179,7 +188,10 @@ export function StoreDetail(): React.JSX.Element {
             {t(suspended ? "stores.detail.statusBodySuspended" : "stores.detail.statusBody")}
           </p>
           <p className="store-panel-row">
-            <Link to={`/stores/${store.id}/edit`} className="store-panel-link">
+            <Link
+              to={`/next/network/stores/${encodeURIComponent(store.id)}?panel=store-edit`}
+              className="store-panel-link"
+            >
               {t(suspended ? "stores.detail.activateStatus" : "stores.detail.changeStatus")}
             </Link>
           </p>

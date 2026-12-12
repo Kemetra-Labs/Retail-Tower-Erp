@@ -13,7 +13,7 @@
     "catalog-import": ["shell"],
     "components": ["auth", "shell"],
     "count-sessions": ["auth", "inventory", "shell", "stock-core"],
-    "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
+    "devices": ["platform", "shell"],
     "erp-status": ["auth", "shell", "stores"],
     "force-actions": [
       "attention",
@@ -28,7 +28,6 @@
     "next": ["attention", "catalog-core", "sales-core", "stock-core"],
     "observability": ["shell"],
     "offers": ["auth", "catalog", "catalog-core", "payers", "shell"],
-    "operators": ["shell"],
     "overview": [
       "ai-manager-sales",
       "attention",

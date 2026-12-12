@@ -278,7 +278,9 @@ describe("Organization settings views (O2)", () => {
       api.consoleGetTenantCashVariancePolicy,
       api.consoleListTenantCashVariancePolicyRevisions,
     );
-    expect(screen.getByRole("link", { name: /Stores/ }).getAttribute("href")).toBe("/stores");
+    expect(screen.getByRole("link", { name: /Stores/ }).getAttribute("href")).toBe(
+      "/next/network/stores",
+    );
     // O3: the owner changes the default here, not on the classic screen.
     expect(screen.getByRole("button", { name: "Change the default" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();

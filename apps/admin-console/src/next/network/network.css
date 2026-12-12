@@ -6,14 +6,6 @@
   flex-wrap: wrap;
   gap: var(--d-3);
 }
-[data-ui="vnext"] .d-net-classic {
-  margin-inline-start: auto;
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--d-3);
-  align-items: center;
-  font-size: var(--d-t-sm);
-}
 [data-ui="vnext"] .d-net-band {
   display: flex;
   flex-wrap: wrap;
@@ -150,9 +142,6 @@
 }
 /* Phones: one record per row, its status beside the name; quiet links keep a full touch target. */
 @media (max-width: 760px) {
-  [data-ui="vnext"] .d-net-classic {
-    margin-inline-start: 0;
-  }
   [data-ui="vnext"] .d-net-table thead {
     position: absolute;
     inline-size: 1px;

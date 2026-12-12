@@ -277,13 +277,10 @@ describe("applied to the existing list pages", () => {
   // Navigation-group heading of each list route (nav-model.ts).
   const PAGES: Record<string, string> = {
     "src/sales/SaleList.tsx": "shell.nav.section.daily",
-    "src/devices/DeviceList.tsx": "shell.nav.section.daily",
     "src/shift-closes/ShiftCloseList.tsx": "shell.nav.section.daily",
     "src/inventory/InventoryStores.tsx": "shell.nav.section.stock",
     "src/erp-status/ErpStatus.tsx": "erp.nav.section",
     "src/audit/AuditSearch.tsx": "erp.nav.section",
-    "src/stores/StoreList.tsx": "shell.nav.section.management",
-    "src/operators/MemberList.tsx": "shell.nav.section.management",
   };
 
   test.each(Object.entries(PAGES))("%s renders the band with its navigation group", (file, key) => {

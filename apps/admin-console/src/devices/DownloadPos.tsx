@@ -96,7 +96,7 @@ function NotAvailable(): React.JSX.Element {
   const t = useT();
   return (
     <div className="surface">
-      <Link to="/devices" className="surface__back">
+      <Link to="/next/network/devices" className="surface__back">
         <BackArrow /> {t("devices.codes.back")}
       </Link>
       <ListState state="empty" emptyMessage={t("devices.download.notAllowed")} />
@@ -130,7 +130,7 @@ export function DownloadPos(): React.JSX.Element {
   const busy = state.kind === "busy";
   return (
     <div className="surface">
-      <Link to="/devices" className="surface__back">
+      <Link to="/next/network/devices" className="surface__back">
         <BackArrow /> {t("devices.codes.back")}
       </Link>
       <PageHeader

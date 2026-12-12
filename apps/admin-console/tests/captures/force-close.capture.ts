@@ -263,17 +263,9 @@ test("RT-1440 a live drawer is blocked with its reason", async ({ page, t, appLo
   await shot(page, "dialog-blocked", appLocale);
 });
 
-test("RT-1440 the force-closed list and the device next step", async ({ page, t, appLocale }) => {
+test("RT-1440 the force-closed list", async ({ page, t, appLocale }) => {
   await mock(page);
   await page.goto("/shifts/force-closed");
   await page.getByText(t("forceActions.closed.channel.console")).first().waitFor();
   await shot(page, "force-closed-list", appLocale);
-
-  await page.goto(`/devices/${DEVICE_1}`);
-  await page.getByRole("button", { name: t("devices.actions.retire") }).click();
-  const drawer = page.getByRole("dialog");
-  await drawer.getByLabel(t("devices.retire.reason")).fill("End of life");
-  await drawer.getByRole("button", { name: t("devices.flow.review") }).click();
-  await drawer.getByRole("link", { name: t("forceActions.deviceLink") }).waitFor();
-  await shot(page, "device-next-step", appLocale);
 });

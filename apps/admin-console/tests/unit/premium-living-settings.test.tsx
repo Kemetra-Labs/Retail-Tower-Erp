@@ -402,27 +402,6 @@ describe("RT-1708 phase 5: the layout route carries the scoped pair around whate
 });
 
 describe("RT-1708 phase 5: the markup hooks of the unknown values", () => {
-  test("the device unknown flags keep the danger class for the legacy look and add the unknown hook", () => {
-    for (const file of ["devices/SaleQueueParts.tsx", "devices/ImpactPanel.tsx"]) {
-      expect(read(`src/${file}`), file).toMatch(
-        /device-flag device-flag--danger device-flag--unknown/,
-      );
-    }
-    expect(read("src/devices/DeviceParts.tsx")).toMatch(
-      /device-flag device-flag--danger device-flag--unknown/,
-    );
-    // Only the unknown spots carry the hook: a refused or held count keeps its danger flag.
-    const carriers = sourcesMatching(/device-flag--unknown/);
-    expect(carriers).toEqual([
-      "devices/DeviceParts.tsx",
-      "devices/ImpactPanel.tsx",
-      "devices/SaleQueueParts.tsx",
-    ]);
-    expect(read("src/devices/SaleQueueParts.tsx")).toMatch(
-      /const flagIf = \(count: number\): string \| undefined =>\s*count > 0 \? "device-flag device-flag--danger" : undefined;/,
-    );
-  });
-
   test("the unrecognised trust state is the only badge with the unknown hook", () => {
     const source = read("src/devices/DeviceParts.tsx");
     expect(source.match(/device-trust--unknown/g)).toHaveLength(1);

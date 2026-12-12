@@ -244,12 +244,9 @@ export async function mockRealisticApi(page: Page, ctx: unknown = context): Prom
 /** Tier 1 routes (13206), with the ids the mocks above answer. */
 export const TIER1 = [
   "/",
-  "/stores",
   `/stores/${STORE}`,
   "/sales",
   `/sales/${SALE}`,
-  "/devices",
-  `/devices/${DEVICE}`,
   "/shift-closes",
   `/shift-closes/${SHIFT}`,
   "/unknown-items",

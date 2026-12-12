@@ -28,8 +28,6 @@ import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import { StoreDetail } from "@/stores/StoreDetail";
 import { storeInitial } from "@/stores/StoreInitials";
-import { StoreList } from "@/stores/StoreList";
-import { storeCounts } from "@/stores/storeCounts";
 
 function renderWith(ui: ReactNode): void {
   render(
@@ -40,33 +38,11 @@ function renderWith(ui: ReactNode): void {
 }
 
 /** The band's facts as «label → figure», read from the served `dl`. */
-function bandFacts(): Record<string, string> {
-  const dl = document.querySelector("dl.list-band__facts");
-  if (!dl) return {};
-  return Object.fromEntries(
-    [...dl.querySelectorAll("div")].map((d) => [
-      d.querySelector("dt")?.textContent ?? "",
-      d.querySelector("dd")?.textContent ?? "",
-    ]),
-  );
-}
-
 /**
  * RT-1012 (v4.0): the store list band shows the whole roster's counts (the
  * list is unpaged), the rows carry the initials tile as decoration, and the
  * detail page numbers its sections in the board's order.
  */
-describe("storeCounts (RT-1012)", () => {
-  test("counts the full roster; a store with no flag is active, as its badge reads", () => {
-    expect(storeCounts([{ is_active: true }, { is_active: false }, {}])).toEqual({
-      total: 3,
-      active: 2,
-      suspended: 1,
-    });
-    expect(storeCounts([])).toEqual({ total: 0, active: 0, suspended: 0 });
-  });
-});
-
 describe("storeInitial (RT-1012)", () => {
   test("is the first grapheme of the name, not a stripped word or half a pair", () => {
     expect(storeInitial("cairo mall")).toBe("C");
@@ -74,74 +50,6 @@ describe("storeInitial (RT-1012)", () => {
     expect(storeInitial("😀 Shop")).toBe("😀");
     expect(storeInitial("  ")).toBe("?");
     expect(storeInitial(undefined)).toBe("?");
-  });
-});
-
-describe("StoreList band facts (RT-1012)", () => {
-  beforeEach(() => {
-    listStores.mockReset();
-    readStore.mockReset();
-    act(() => setLocale("en"));
-  });
-
-  test("the three facts equal the full roster, a missing flag counting as active", async () => {
-    listStores.mockResolvedValue({
-      status: 200,
-      data: [
-        { id: "s1", code: "A", name: "Alpha", is_active: true, timezone: "Africa/Cairo" },
-        { id: "s2", code: "B", name: "Beta", is_active: false, timezone: "Africa/Cairo" },
-        { id: "s3", code: "C", name: "Gamma", timezone: "Africa/Cairo" },
-      ],
-    });
-    renderWith(<StoreList />);
-    await screen.findByText("Alpha");
-    expect(bandFacts()).toEqual({
-      Stores: "3",
-      "Active stores": "2",
-      "Suspended stores": "1",
-    });
-    expect(document.querySelector("dl.list-band__facts")?.getAttribute("aria-label")).toBe(
-      "Store list summary",
-    );
-  });
-
-  test("a failed read shows no facts (never a zero)", async () => {
-    listStores.mockResolvedValue({ status: 500, error: { error: { request_id: "req-500" } } });
-    renderWith(<StoreList />);
-    await screen.findByRole("alert");
-    expect(document.querySelector("dl.list-band__facts")).toBeNull();
-  });
-
-  test("while the read is pending there are no facts", () => {
-    listStores.mockReturnValue(new Promise(() => {}));
-    renderWith(<StoreList />);
-    expect(document.querySelector("dl.list-band__facts")).toBeNull();
-  });
-
-  test("the initials tile is decoration: hidden from assistive tech, not text of the row", async () => {
-    listStores.mockResolvedValue({
-      status: 200,
-      data: [{ id: "s1", code: "A", name: "Alpha", is_active: true }],
-    });
-    renderWith(<StoreList />);
-    const name = await screen.findByText("Alpha");
-    const tile = name.closest("td")?.querySelector(".store-initials");
-    expect(tile?.getAttribute("aria-hidden")).toBe("true");
-    expect(tile?.textContent).toBe("");
-    expect(tile?.getAttribute("data-initial")).toBe("A");
-    expect(name.closest("td")?.textContent).toBe("Alpha");
-  });
-
-  test("Arabic: the facts are named in Arabic", async () => {
-    act(() => setLocale("ar"));
-    listStores.mockResolvedValue({
-      status: 200,
-      data: [{ id: "s1", code: "A", name: "Alpha", is_active: false }],
-    });
-    renderWith(<StoreList />);
-    await screen.findByText("Alpha");
-    expect(Object.keys(bandFacts())).toEqual(["متاجر", "متاجر نشطة", "متاجر موقوفة"]);
-    act(() => setLocale("en"));
   });
 });
 
@@ -174,7 +82,7 @@ describe("StoreDetail sections (RT-1012)", () => {
       expect(s.querySelector("h2")?.textContent).not.toMatch(/^\d/);
     }
 
-    const edit = "/stores/s1/edit";
+    const edit = "/next/network/stores/s1?panel=store-edit";
     const timing = within(sections[1] as HTMLElement).getByRole("link", {
       name: "Change time zone",
     });
@@ -187,7 +95,7 @@ describe("StoreDetail sections (RT-1012)", () => {
       within(sections[2] as HTMLElement)
         .getByRole("link", { name: "Devices in this store" })
         .getAttribute("href"),
-    ).toBe("/devices?store=s1");
+    ).toBe("/next/network/devices?store=s1");
   });
 
   test("the entity band keeps the one h1 and the one primary; the ornament is hidden", async () => {
