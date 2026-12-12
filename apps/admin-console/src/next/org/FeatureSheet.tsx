@@ -371,6 +371,7 @@ export function SwitchControl({
   host,
   openerId,
   opener = true,
+  notReady = false,
   ...sheet
 }: Readonly<
   Omit<SheetProps, "tenantName" | "draft" | "onClose" | "onSaved"> & {
@@ -378,13 +379,15 @@ export function SwitchControl({
     openerId: string;
     /** False while the read is not ok: an open sheet stays, but nothing new is offered. */
     opener?: boolean;
+    /** RT-1804: the read says the server would refuse switching on (its own readiness flag). */
+    notReady?: boolean;
   }
 >) {
   const c = useOrgWriteCopy();
   if (!host.allowed.has(sheet.panel)) return null;
   // RT-1804: switching on with conditions still unmet is refused by the server, so the button says
   // so instead of looking live: it stays focusable (aria-disabled) and points at its reason.
-  const blocked = !sheet.enabled && sheet.unmet !== null;
+  const blocked = !sheet.enabled && notReady;
   const noteId = `${openerId}-blocked`;
   return (
     <>

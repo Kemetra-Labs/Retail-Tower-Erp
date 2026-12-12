@@ -228,6 +228,15 @@ describe("Organization feature switches (O5)", () => {
     expect(router.state.location.search).toBe("");
   });
 
+  test("a not-ready read with no listed condition still blocks the switch (RT-1804)", async () => {
+    api.getCountSessionsSetting.mockResolvedValue(
+      ok({ ...COUNTS, readinessMet: false, unmetReadiness: [] }),
+    );
+    mount("/next/org/features");
+    const button = await screen.findByRole("button", { name: "Switch on Count Sessions" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
   test("once its conditions are met, the switch opens its sheet from the button", async () => {
     api.getShipmentTransfersSetting.mockResolvedValue(
       ok({ ...TRANSFERS, readinessMet: true, unmetReadiness: [] }),

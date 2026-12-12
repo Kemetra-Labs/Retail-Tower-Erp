@@ -29,6 +29,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * warehouse mappings. Read defensively: anything but a well-formed device id or a non-empty
  * warehouse ref is no link.
  */
+/** Where an unmapped ERP warehouse is fixed (counts and transfers readiness share it). */
+export const WAREHOUSE_MAPPINGS_LINK: Readonly<{ to: string; labelKey: MessageKey }> = {
+  to: "/erp-connection/mappings",
+  labelKey: "counts.activation.link.warehouse",
+};
+
 export function subjectLinkOf(subject: unknown): { to: string; labelKey: MessageKey } | null {
   if (typeof subject !== "object" || subject === null) return null;
   const { deviceId, warehouseRef } = subject as { deviceId?: unknown; warehouseRef?: unknown };
@@ -36,7 +42,7 @@ export function subjectLinkOf(subject: unknown): { to: string; labelKey: Message
     return { to: `/devices/${deviceId}`, labelKey: "counts.activation.link.device" };
   }
   if (typeof warehouseRef === "string" && warehouseRef !== "") {
-    return { to: "/erp-connection/mappings", labelKey: "counts.activation.link.warehouse" };
+    return WAREHOUSE_MAPPINGS_LINK;
   }
   return null;
 }
