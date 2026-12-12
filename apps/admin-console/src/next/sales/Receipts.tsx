@@ -228,6 +228,8 @@ function FilterBar({
   return (
     <form
       className="d-sales-filters"
+      // Filters write the URL; they are not unsaved work for the shell's leave guard (RT-1809).
+      data-dirty-guard="off"
       onSubmit={(e) => {
         e.preventDefault();
         const v = new FormData(e.currentTarget).get("number");

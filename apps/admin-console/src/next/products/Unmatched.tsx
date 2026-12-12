@@ -59,6 +59,8 @@ function SourceForm({
   return (
     <form
       className="d-prod-search"
+      // A filter writes the URL; it is not unsaved work for the shell's leave guard (RT-1809).
+      data-dirty-guard="off"
       onSubmit={(e) => {
         e.preventDefault();
         const v = new FormData(e.currentTarget).get("source");

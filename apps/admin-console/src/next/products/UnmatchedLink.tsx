@@ -116,6 +116,8 @@ function Search({
   return (
     <form
       className="d-prod-search"
+      // A product search is not unsaved work: closing the panel must not ask to discard it (RT-1809).
+      data-dirty-guard="off"
       onSubmit={(e) => {
         e.preventDefault();
         const v = new FormData(e.currentTarget).get("q");
