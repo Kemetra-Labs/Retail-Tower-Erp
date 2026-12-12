@@ -117,7 +117,7 @@ describe("NeedsRepairList (RT-726)", () => {
     const link = within(row).getByRole("link", { name: "Open sale POS-CAI-0042" });
     expect(link.getAttribute("href")).toBe(`/sales/${SALE}`);
     expect(link.querySelector("bdi")?.getAttribute("dir")).toBe("ltr");
-    expect(row.textContent).toContain("validation_error");
+    expect(row.textContent).toContain("validation_failure");
     await waitFor(() => expect(row.textContent).toContain("Cairo Festival"));
     expect(screen.queryByRole("button", { name: /repair/i })).toBeNull();
     expect(screen.getByText(/missing from the list is not proof it was posted/)).toBeDefined();
