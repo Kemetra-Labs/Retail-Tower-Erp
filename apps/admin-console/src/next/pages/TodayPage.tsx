@@ -266,7 +266,8 @@ function PageHead({
         {reads.erp.status === "ready" ? (
           <span className="d-today-status">
             <span className={`d-dot ${reads.erp.data === "ok" ? "" : "d-dot--warn"}`} />
-            {c.erp}: {c.erpState[reads.erp.data]}
+            {/* RT-1805: the colon belongs to the Latin name, so it stays on its side in Arabic. */}
+            <bdi dir="ltr">{c.erp}:</bdi> {c.erpState[reads.erp.data]}
           </span>
         ) : null}
       </HeadTitle>

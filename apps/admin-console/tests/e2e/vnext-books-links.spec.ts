@@ -60,6 +60,10 @@ async function mockLinks(page: Page) {
     if (r.url().includes("/api/v1/")) calls.push({ method: r.method(), url: r.url() });
   });
   await mockRealisticApi(page, ctx);
+  // RT-1805: an item link names its product (one catalog read per product shown).
+  await page.route(new RegExp(`/api/v1/catalog/products/${PRODUCT_A}$`), (r) =>
+    r.fulfill(json({ summary: { productId: PRODUCT_A, name: "Cola 330" } })),
+  );
   await page.route(/\/api\/v1\/catalog\/erpnext-item-mappings(\?.*)?$/, (r) =>
     r.fulfill(
       json({
@@ -181,6 +185,8 @@ test.describe("VNext Books: Links and Reconcile (B2)", () => {
     await tabs.getByRole("link", { name: c.tLinks, exact: true }).click();
     await expect(page).toHaveURL(/\/next\/books\/links/);
     await expect(page.getByText("ITEM-COLA-330")).toBeVisible();
+    // RT-1805: the product reads by its name first, its id after it.
+    await expect(page.locator("tr", { hasText: "ITEM-COLA-330" })).toContainText("Cola 330");
     await expect(page.getByText("Maadi Stores - NS")).toBeVisible();
     await expect(page.getByText("Goods In Transit - NS")).toBeVisible();
     // A warehouse link for a store outside the caller's list names it unknown, with its id.

@@ -193,7 +193,7 @@ export const purchasing: MessagesOf<typeof ar> = {
   "purchasing.returns.returnNowOf": "Return quantity of {product}",
   "purchasing.v.sections": "Purchasing documents",
   "purchasing.v.intro":
-    "Receive goods from a supplier and return goods to it, per store. Supplier invoices and payments stay on the current console.",
+    "Receive goods from a supplier and return goods to it, per store. Supplier invoices and payments stay on the classic console.",
   "purchasing.v.storeNone": "No store is available to you.",
   "purchasing.v.showLines": "Items of the {what} from {supplier} on {date}",
   "purchasing.v.receipt": "receipt",

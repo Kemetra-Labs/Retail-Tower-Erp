@@ -101,6 +101,23 @@ export function classificationKey(code: string): MessageKey {
   return keyOf(CLASSIFICATION_KEYS, code, "saleSync.deadLetter.unknown");
 }
 
+/**
+ * RT-1805: the worker's closed set of redacted reason labels (sale-sync-failure-classifier), in
+ * words. A label not in the set has no sentence: it is shown as its code, never guessed.
+ */
+const REASON_KEYS: Record<string, MessageKey> = {
+  auth_invalid: "saleSync.reason.authInvalid",
+  forbidden: "saleSync.reason.forbidden",
+  reconnect_auth_failure: "saleSync.reason.reconnectAuthFailure",
+  validation_failure: "saleSync.reason.validation",
+  validation_error: "saleSync.reason.validation",
+  transient_5xx: "saleSync.reason.transient",
+};
+
+export function reasonKey(code: string): MessageKey | null {
+  return Object.hasOwn(REASON_KEYS, code) ? (REASON_KEYS[code] ?? null) : null;
+}
+
 // --- Audit timeline ------------------------------------------------------------
 
 /** The labels Backend-Core emits today, plus the contract's documented examples. */

@@ -190,7 +190,7 @@ export const purchasing = {
   "purchasing.returns.returnNowOf": "كمية إرجاع {product}",
   "purchasing.v.sections": "مستندات المشتريات",
   "purchasing.v.intro":
-    "استلم بضاعة من مورّد وأرجع بضاعة إليه، لكل متجر. تبقى فواتير الموردين ودفعاتهم في وحدة التحكم الحالية.",
+    "استلم بضاعة من مورّد وأرجع بضاعة إليه، لكل متجر. تبقى فواتير الموردين ودفعاتهم في الواجهة الكلاسيكية.",
   "purchasing.v.storeNone": "لا يوجد متجر متاح لك.",
   "purchasing.v.showLines": "أصناف {what} من {supplier} بتاريخ {date}",
   "purchasing.v.receipt": "الاستلام",

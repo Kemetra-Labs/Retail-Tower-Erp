@@ -9,6 +9,7 @@ import {
   eventKey,
   isKnownEvent,
   isRepairable,
+  reasonKey,
   syncStatusView,
 } from "@/sales-core/saleSyncLogic";
 import {
@@ -36,6 +37,13 @@ interface Props extends QueueProps {
   allowed: ReadonlySet<string>;
 }
 
+/** RT-1805: a reason in words; a label outside the known set stays its code. */
+function ReasonText({ code }: Readonly<{ code: string }>) {
+  const t = useT();
+  const key = reasonKey(code);
+  return key ? <>{t(key)}</> : <Mono value={code} />;
+}
+
 function Row({ c, item, stores, selected, params }: Readonly<QueueRowProps<NeedsRepairItem>>) {
   const t = useT();
   const locale = useLocale();
@@ -53,7 +61,7 @@ function Row({ c, item, stores, selected, params }: Readonly<QueueRowProps<Needs
         storeId={item.storeId}
       />
       <td className="d-hide-sm">
-        <Mono value={item.reasonCode} />
+        <ReasonText code={item.reasonCode} />
       </td>
       <td className="d-hide-sm">
         <span className="d-tnum">
@@ -113,6 +121,10 @@ function StatusBlock({
           <dl className="d-kv">
             <dt>{t("saleSync.field.classification")}</dt>
             <dd>{t(classificationKey(dead.classification))}</dd>
+            <dt>{t("saleSync.field.reason")}</dt>
+            <dd>
+              <ReasonText code={dead.reasonCode} />
+            </dd>
             <dt>{t("saleSync.field.reasonCode")}</dt>
             <dd>
               <Mono value={dead.reasonCode} />

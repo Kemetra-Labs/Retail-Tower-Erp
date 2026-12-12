@@ -8,6 +8,7 @@ import {
   useRetireItemMapping,
   useSuggestItemMapping,
 } from "@/lib/useErpMappings";
+import { type ProductNames, useProductNames } from "@/lib/useProductNames";
 import { useState } from "react";
 import { usePanel } from "../panel/usePanel";
 import type { SetParams } from "../panel/useSetParams";
@@ -67,17 +68,36 @@ export interface LinksProps {
 
 type ItemAsk = { kind: "confirm" | "retire"; row: ErpnextItemMapping };
 
+/**
+ * RT-1805: a product reads by its catalog name first; its id stays as secondary machine text. A
+ * name that is not read (yet, or at all) leaves the id alone, never a guess.
+ */
+function ProductRef({ id, names }: Readonly<{ id: string; names: ProductNames }>) {
+  const name = names.nameOf(id);
+  if (!name) return <Mono value={id} />;
+  return (
+    <>
+      <bdi>{name}</bdi> <Mono value={id} />
+    </>
+  );
+}
+
 function ItemRow({
   row,
+  names,
   onAsk,
-}: Readonly<{ row: ErpnextItemMapping; onAsk: (ask: ItemAsk) => void }>) {
+}: Readonly<{
+  row: ErpnextItemMapping;
+  names: ProductNames;
+  onAsk: (ask: ItemAsk) => void;
+}>) {
   const t = useT();
   const source = sourceKey(row.suggestion_source);
   const state = stateView(row.state);
   return (
     <tr>
       <td className="em">
-        <Mono value={row.tenant_product_id} />
+        <ProductRef id={row.tenant_product_id} names={names} />
       </td>
       <td>
         <Mono value={row.erpnext_item_ref} />
@@ -113,18 +133,20 @@ function ItemRow({
 function ItemDialog({
   c,
   ask,
+  names: productNames,
   writes,
   onClose,
 }: Readonly<{
   c: BooksCopy;
   ask: ItemAsk;
+  names: ProductNames;
   writes: Record<ItemAsk["kind"], LinkWrite<VersionedTarget>>;
   onClose: () => void;
 }>) {
   const t = useT();
   const { row } = ask;
   const names = {
-    product: <Mono value={row.tenant_product_id} />,
+    product: <ProductRef id={row.tenant_product_id} names={productNames} />,
     item: <Mono value={row.erpnext_item_ref} />,
   };
   const confirm = ask.kind === "confirm";
@@ -158,6 +180,11 @@ function Items({
   const t = useT();
   const state = parseStateFilter(params.get("state"));
   const list = useItemMappings(tenantId, state, true);
+  const names = useProductNames(
+    tenantId,
+    list.rows.map((r) => r.tenant_product_id),
+    {},
+  );
   const writes = {
     confirm: useLinkWrite("confirm", useConfirmItemMapping(tenantId)),
     retire: useLinkWrite("retireItem", useRetireItemMapping(tenantId)),
@@ -231,6 +258,7 @@ function Items({
           <ItemRow
             key={row.id}
             row={row}
+            names={names}
             onAsk={(next) => {
               writes[next.kind].reset();
               setAsk(next);
@@ -238,7 +266,9 @@ function Items({
           />
         )}
       />
-      {ask ? <ItemDialog c={c} ask={ask} writes={writes} onClose={() => setAsk(null)} /> : null}
+      {ask ? (
+        <ItemDialog c={c} ask={ask} names={names} writes={writes} onClose={() => setAsk(null)} />
+      ) : null}
       {tenantId && panel.panel === LINK_ITEM ? (
         <SuggestSheet
           c={c}
