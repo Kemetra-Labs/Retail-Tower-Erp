@@ -7,11 +7,11 @@ import {
 } from "@/lib/purchasing-queries";
 import { purchasingKeys, usePagedList, usePurchasingWrite } from "@/lib/usePurchasing";
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { SavedToast, useToast } from "../panel/Toast";
 import { usePanelDraft } from "../panel/draft";
 import { PANEL_PARAM } from "../panel/param";
-import { type PanelFocus, usePanel } from "../panel/usePanel";
+import { type PanelFocus, isPushedPanel, usePanel } from "../panel/usePanel";
 import { Panel } from "../today/parts";
 import { Button, Check, Pill } from "../ui";
 import { DocTable, ListFoot, ListState } from "./PurchasingParts";
@@ -19,6 +19,7 @@ import { CreateSupplierSheet, EditSupplierSheet } from "./SupplierSheet";
 import type { StockCopy } from "./copy";
 import {
   SUPPLIER_NEW_PANEL,
+  cameFromReceipt,
   isSupplierPanel,
   supplierEditIdOf,
   supplierEditPanel,
@@ -123,10 +124,16 @@ function SupplierSheets({
     (body, key) => (supplierId ? updateSupplier(supplierId, body, key) : createSupplier(body, key)),
     slot,
   );
+  const location = useLocation();
   const done = (text: string) => () => {
     note(text);
     panel.close();
   };
+  // RT-1814: a supplier added from an empty receipt's link goes back to that receipt's own entry
+  // (the panel's own close: one step back, guarded). Only the link's entry does; a pasted URL or the
+  // page's own add ends as any other add.
+  const returns = !supplierId && cameFromReceipt(location.state) && isPushedPanel(location.state);
+  const created = returns ? panel.close : done(t("purchasing.v.supplierCreated"));
   if (!supplierId) {
     return (
       <CreateSupplierSheet
@@ -134,7 +141,7 @@ function SupplierSheets({
         panel={value}
         write={write}
         onClose={panel.close}
-        onDone={done(t("purchasing.v.supplierCreated"))}
+        onDone={created}
       />
     );
   }

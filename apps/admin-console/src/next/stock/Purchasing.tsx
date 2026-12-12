@@ -43,6 +43,7 @@ import {
   type PurchasingSection,
   RECEIPT_NEW_PANEL,
   RETURN_NEW_PANEL,
+  addSupplierHref,
   chosenStore,
   purchasingPath,
 } from "./purchasingPaths";
@@ -108,6 +109,13 @@ function useSuppliers(tenantId: string | null) {
   );
 }
 
+/** RT-1814: whether the receipt sheet may say there are none, or that the read failed. */
+function suppliersReadOf(l: { isLoading: boolean; error?: unknown; hasMore: boolean }) {
+  if (l.isLoading) return "loading";
+  if (l.error) return "failed";
+  return l.hasMore ? "partial" : "all";
+}
+
 function useReceipts(tenantId: string | null, storeId: string) {
   return usePagedList<GoodsReceipt>(
     purchasingKeys.list(tenantId, "receipts", storeId, ""),
@@ -130,6 +138,8 @@ interface SectionProps {
   tenantId: string;
   storeId: string;
   storeName: string;
+  /** RT-1760: owners and tenant admins add suppliers (RT-1814: offered from an empty receipt). */
+  manage: boolean;
 }
 
 interface Doc {
@@ -285,7 +295,7 @@ function DocSection<T>({
   );
 }
 
-function Receipts({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
+function Receipts({ s, tenantId, storeId, storeName, manage }: Readonly<SectionProps>) {
   const t = useT();
   const list = useReceipts(tenantId, storeId);
   const suppliers = useSuppliers(tenantId);
@@ -327,6 +337,8 @@ function Receipts({ s, tenantId, storeId, storeName }: Readonly<SectionProps>) {
           tenantId={tenantId}
           storeName={storeName}
           suppliers={suppliers.rows}
+          suppliersRead={suppliersReadOf(suppliers)}
+          addSupplierHref={manage ? addSupplierHref(storeId) : null}
           write={write}
           draft={create.draft}
           panel={RECEIPT_NEW_PANEL}
@@ -429,6 +441,7 @@ export function Purchasing({
           tenantId={session.tenantId}
           storeId={storeId}
           storeName={storeName}
+          manage={manage}
         />
       ) : (
         <p className="d-muted d-stock-pad">

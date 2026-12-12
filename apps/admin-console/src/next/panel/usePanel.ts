@@ -11,6 +11,15 @@ export type PanelWrite = "busy" | "saved" | "failed";
 /** The history-state mark of an entry this page pushed for a panel (Back from it closes the panel). */
 const PANEL_MARK = "vnextPanel";
 
+/**
+ * RT-1814: the history state of a link that opens another page's panel as if pushed by it, so the
+ * panel's close (Cancel, Escape, Back) goes back to the page the link was on.
+ */
+export const pushedPanelState: Readonly<Record<string, boolean>> = { [PANEL_MARK]: true };
+
+/** RT-1814: whether this entry was pushed for a panel (its close goes back one entry). */
+export const isPushedPanel = (state: unknown): boolean => isMarked(state);
+
 function stateObject(state: unknown): Record<string, unknown> {
   return typeof state === "object" && state !== null ? (state as Record<string, unknown>) : {};
 }
