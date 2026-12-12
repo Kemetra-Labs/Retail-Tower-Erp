@@ -6,11 +6,12 @@ import { type Page, expect, test } from "./fixtures";
  * RT-958: a page that throws renders its fallback inside the shell. The
  * sidebar, the top bar and the scope header stay; the scope does not change;
  * another page opens without a reload. The route error is forced with a
- * deliberately malformed body: `{}` for the payer-accounts page, whose contract
- * (PayerAccountPage) requires `items`. A contract-valid body renders the page.
+ * deliberately malformed body: `{}` for the shift-closes list, whose contract
+ * requires `items` (the payer-accounts page it used before moved to VNext,
+ * RT-1750). A contract-valid body renders the page.
  */
 
-const PAYERS = "**/api/v1/settlement/payer-accounts**";
+const SHIFT_CLOSES = "**/api/v1/shift-closes?**";
 
 /** Marks the document, so a full reload (which drops the mark) is detectable. */
 async function markDocument(page: Page): Promise<void> {
@@ -25,7 +26,7 @@ async function documentKept(page: Page): Promise<boolean> {
 
 test.beforeEach(async ({ page }) => {
   await mockRealisticApi(page);
-  await page.route(PAYERS, (r) =>
+  await page.route(SHIFT_CLOSES, (r) =>
     r.fulfill({ status: 200, contentType: "application/json", body: "{}" }),
   );
 });
@@ -41,7 +42,7 @@ test("a page error stays in the shell, keeps the scope, and another page opens w
   await markDocument(page);
 
   const nav = page.getByRole("navigation", { name: t("shell.nav.label") });
-  await nav.getByRole("link", { name: t("payers.nav.label") }).click();
+  await nav.getByRole("link", { name: t("shell.nav.shiftCloses") }).click();
 
   // The in-shell fallback: one h1, What → Safety → Action, no raw keys.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(t("app.routeError.title"));
@@ -80,7 +81,7 @@ test("Go to Overview leaves the failed page without a reload", async ({ page, t 
   await markDocument(page);
   await page
     .getByRole("navigation", { name: t("shell.nav.label") })
-    .getByRole("link", { name: t("payers.nav.label") })
+    .getByRole("link", { name: t("shell.nav.shiftCloses") })
     .click();
   await page.getByRole("link", { name: t("app.routeError.toOverview") }).click();
 
