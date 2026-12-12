@@ -127,9 +127,9 @@ const adapter = (allowed: string[]): VNextAdapter => ({
   salesAsk: null,
 });
 
-function mount(path: string, allowed: string[] = ["/inventory"]) {
+function mount(path: string, allowed: string[] = ["/inventory"], client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <ShellProvider
           value={{ adapter: adapter(allowed), workspaces: [], pickScope: async () => true }}
@@ -424,6 +424,38 @@ describe("one product at one store (S-B2)", () => {
     mount(PATH);
     expect(await screen.findByText("LOT-7")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "LOT-7" })).toBeNull();
+  });
+  test("a store zone the browser does not know falls back to the viewer's, and says so", async () => {
+    stores = { ...stores, rows: [{ id: STORE, name: "Maadi", timezone: "Not/AZone" }] };
+    mount(PATH);
+    expect(await screen.findByText(/your time zone/)).toBeTruthy();
+  });
+  test("the product name is a heading, and 'Unnamed' is never shown while the name loads", async () => {
+    let answer: (v: unknown) => void = () => {};
+    productRead.mockReturnValue(new Promise((r) => (answer = r)));
+    mount(PATH);
+    expect(await screen.findByTestId("onhand-fact-physical")).toBeTruthy();
+    expect(screen.queryByText(/Unnamed product/)).toBeNull();
+    answer({ status: 200, data: { summary: { name: "Olive oil 1L" } } });
+    expect(await screen.findByRole("heading", { name: "Olive oil 1L" })).toBeTruthy();
+  });
+  test("a failed re-read hides the summary and insight and offers a retry", async () => {
+    const client = createQueryClient();
+    mount(PATH, ["/inventory"], client);
+    expect(await screen.findByTestId("onhand-fact-physical")).toBeTruthy();
+    expect(screen.getByText(/Stock also sits in other statuses/)).toBeTruthy();
+    inv.onHand.mockResolvedValue({ status: 500 });
+    await client.refetchQueries({ predicate: (q) => isFetchingStock(q.queryKey) });
+    expect(await screen.findByText(/On-hand could not be loaded/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByTestId("onhand-fact-physical")).toBeNull();
+    expect(screen.queryByText(/Stock also sits in other statuses/)).toBeNull();
+  });
+  test("a store outside the scope is not found, and its product is never read", async () => {
+    const outside = "44444444-4444-4444-8444-444444444444";
+    mount(`/next/stock/onhand/${outside}/${P1}`);
+    expect(await screen.findByText("Store not found")).toBeTruthy();
+    expect(inv.onHand).not.toHaveBeenCalled();
   });
   test("a malformed product id is never sent", async () => {
     mount(`/next/stock/onhand/${STORE}/not-a-uuid`);

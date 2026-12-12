@@ -2,6 +2,7 @@ import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type Locale, type MessageKey, useT } from "@/i18n";
 import type { OnHand, TrackingIdentity } from "@/lib/inventory-queries";
+import { canMoveStock } from "@/lib/statusMoveLogic";
 import {
   type InventoryScope,
   type PagedState,
@@ -19,6 +20,7 @@ import {
   trackingKindKey,
 } from "@/stock-core/inventoryReadLogic";
 import { useProductNames } from "@/stock-core/useCounts";
+import { useIsFetching } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { fmtQty } from "../quantity";
@@ -59,8 +61,15 @@ function Qty({ value, unit }: Readonly<{ value: string; unit?: string | null }>)
   );
 }
 
-/** The as-of time in the store's own zone; the viewer's zone (said so) when the store has none. */
-function asOfLabel(iso: string, locale: Locale, timeZone: string | null | undefined): string {
+/**
+ * The as-of time in the store's own zone. `storeZone` is false when the store has no zone or
+ * the zone is not one the browser knows: the time is then in the viewer's zone, and said so.
+ */
+function asOfLabel(
+  iso: string,
+  locale: Locale,
+  timeZone: string | null | undefined,
+): { text: string; storeZone: boolean } {
   const opts: Intl.DateTimeFormatOptions = {
     day: "numeric",
     month: "short",
@@ -70,12 +79,16 @@ function asOfLabel(iso: string, locale: Locale, timeZone: string | null | undefi
     hourCycle: "h23",
   };
   const tag = locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  const viewer = {
+    text: new Intl.DateTimeFormat(tag, opts).format(new Date(iso)),
+    storeZone: false,
+  };
+  if (!timeZone) return viewer;
   try {
-    return new Intl.DateTimeFormat(tag, { ...opts, timeZone: timeZone ?? undefined }).format(
-      new Date(iso),
-    );
+    const text = new Intl.DateTimeFormat(tag, { ...opts, timeZone }).format(new Date(iso));
+    return { text, storeZone: true };
   } catch {
-    return new Intl.DateTimeFormat(tag, opts).format(new Date(iso));
+    return viewer;
   }
 }
 
@@ -372,8 +385,9 @@ function QuantitiesPanel({
   // With no answer the on-hand panel above carries the error and its retry.
   else if (read.data) body = <Figures onHand={read.data} />;
   else body = <AtsUnknown />;
-  const aside = asOf
-    ? `${c.asOfAt(asOfLabel(asOf, locale, timeZone))}${timeZone ? "" : ` (${c.yourTimeZone})`}`
+  const label = asOf ? asOfLabel(asOf, locale, timeZone) : undefined;
+  const aside = label
+    ? `${c.asOfAt(label.text)}${label.storeZone ? "" : ` (${c.yourTimeZone})`}`
     : undefined;
   return (
     <Panel id="d-onhand-qty-h" title={t("inventory.availability.title")} aside={aside}>
@@ -499,20 +513,22 @@ function Facts({ c, read }: Readonly<{ c: StockCopy; read: ReadState<OnHand> }>)
   if (!read.data || read.inlineError) return null;
   const unit = read.data.stockingUnit;
   return (
-    <dl className="d-stock-meta" aria-label={c.onHandFacts}>
-      <div>
-        <dt>{t("inventory.onHand.physical")}</dt>
-        <dd data-testid="onhand-fact-physical">
-          <Qty value={read.data.quantity} unit={unit} />
-        </dd>
-      </div>
-      <div>
-        <dt>{t("inventory.onHand.sellable")}</dt>
-        <dd data-testid="onhand-fact-sellable">
-          <Qty value={read.data.sellableQuantity} unit={unit} />
-        </dd>
-      </div>
-    </dl>
+    <section aria-label={c.onHandFacts}>
+      <dl className="d-stock-meta">
+        <div>
+          <dt>{t("inventory.onHand.physical")}</dt>
+          <dd data-testid="onhand-fact-physical">
+            <Qty value={read.data.quantity} unit={unit} />
+          </dd>
+        </div>
+        <div>
+          <dt>{t("inventory.onHand.sellable")}</dt>
+          <dd data-testid="onhand-fact-sellable">
+            <Qty value={read.data.sellableQuantity} unit={unit} />
+          </dd>
+        </div>
+      </dl>
+    </section>
   );
 }
 
@@ -528,6 +544,22 @@ function Insight({ read }: Readonly<{ read: ReadState<OnHand> }>) {
           : "inventory.insight.otherStatuses",
       )}
     </Note>
+  );
+}
+
+/** The product's name; its short ref alone while the name loads, so "Unnamed" is never a guess. */
+function ProductTitle({
+  c,
+  name,
+  productId,
+  pending,
+}: Readonly<{ c: StockCopy; name: string | undefined; productId: string; pending: boolean }>) {
+  if (name !== undefined) return <bdi dir="auto">{name}</bdi>;
+  if (pending) return <Mono value={shortRef(productId)} />;
+  return (
+    <>
+      {c.unnamedProduct} <Mono value={shortRef(productId)} />
+    </>
   );
 }
 
@@ -549,6 +581,8 @@ export function OnHandProduct(p: Readonly<ProductPageProps>): React.JSX.Element 
   const target: ProductTarget = { scope, storeId, productId };
   const read = useOnHand(target);
   const name = useProductNames(scope, [productId]).get(productId);
+  const namePending =
+    useIsFetching({ queryKey: ["count-products", scope.tenantId, "name", productId] }) > 0;
   const other = session.activeStoreId !== null && session.activeStoreId !== storeId;
   return (
     <>
@@ -557,21 +591,15 @@ export function OnHandProduct(p: Readonly<ProductPageProps>): React.JSX.Element 
           <Ic name="arrow" size="sm" className="d-count-backic" />
           {t("inventory.product.back")}
         </Link>
-        <p className="d-onhand-title">
-          {name === undefined ? (
-            <>
-              {c.unnamedProduct} <Mono value={shortRef(productId)} />
-            </>
-          ) : (
-            <bdi dir="auto">{name}</bdi>
-          )}
-        </p>
+        <h2 className="d-onhand-title">
+          <ProductTitle c={c} name={name} productId={productId} pending={namePending} />
+        </h2>
         <p className="d-muted">
           <bdi>{p.storeName}</bdi>
         </p>
         <Facts c={c} read={read} />
-        {/* Status moves stay on the classic console; every inventory reader may record one. */}
-        {p.allowed.has("/inventory") ? (
+        {/* Status moves stay on the classic console. */}
+        {p.allowed.has("/inventory") && canMoveStock(session.role) ? (
           <Link
             className="d-btn d-btn--text d-btn--sm"
             to={`/inventory/stores/${storeId}/products/${productId}`}
