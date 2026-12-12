@@ -160,7 +160,7 @@ describe("AC1 roles and the view", () => {
     expect(brandsRead).toHaveBeenCalledTimes(1);
     expect(productsRead).not.toHaveBeenCalled();
     // The classic Brands link is gone; import stays.
-    expect(screen.queryByRole("link", { name: /current console/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /classic console/i })).toBeNull();
     expect(document.querySelector('a[href="/catalog/brands"]')).toBeNull();
     expect(document.title).toContain("Brands");
   });

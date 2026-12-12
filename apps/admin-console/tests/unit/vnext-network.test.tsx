@@ -302,7 +302,7 @@ describe("Store page", () => {
     }
     expect(
       screen
-        .getByRole("link", { name: /Open this store in the current console/ })
+        .getByRole("link", { name: /Open this store in the classic console/ })
         .getAttribute("href"),
     ).toBe(`/stores/${S2}`);
     expect(readStore).toHaveBeenCalledWith(S2);

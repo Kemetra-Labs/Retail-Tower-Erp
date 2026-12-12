@@ -121,8 +121,8 @@ const en: CountsCopy = {
   cancelled: "Count session cancelled.",
   reviewTitle: "Late findings and posting",
   reviewBody:
-    "Late findings and the ERP posting status are on the current console for now. Open this session there:",
-  openClassic: "Open on the current console",
+    "Late findings and the ERP posting status are on the classic console for now. Open this session there:",
+  openClassic: "Open on the classic console",
   recordedNote: "This list keeps only what you recorded on this page since it opened.",
   findLabel: "Find a product: name, SKU, or scan its barcode",
   findMatches: "Products in this count that match",
@@ -170,8 +170,8 @@ const ar: CountsCopy = {
   cancelled: "أُلغيت جلسة الجرد.",
   reviewTitle: "النتائج المتأخرة والترحيل",
   reviewBody:
-    "النتائج المتأخرة وحالة الترحيل إلى نظام الحسابات ما زالت في الواجهة الحالية. افتح هذه الجلسة هناك:",
-  openClassic: "افتح في الواجهة الحالية",
+    "النتائج المتأخرة وحالة الترحيل إلى نظام الحسابات ما زالت في الواجهة الكلاسيكية. افتح هذه الجلسة هناك:",
+  openClassic: "افتح في الواجهة الكلاسيكية",
   recordedNote: "تعرض هذه القائمة ما سجّلته في هذه الصفحة منذ فتحها فقط.",
   findLabel: "ابحث عن منتج: بالاسم أو رمز الصنف، أو امسح الباركود ضوئيًا",
   findMatches: "منتجات مطابقة في هذا الجرد",

@@ -39,7 +39,8 @@ export function useProductNames(
   });
   const fetched = new Map<string, string>();
   lookups.forEach((id, index) => {
-    const name = results[index]?.data?.summary.name;
+    // RT-1805: a body without a summary (a proxy page, a partial answer) names nothing, never a crash.
+    const name = results[index]?.data?.summary?.name;
     if (name) fetched.set(id, name);
   });
   return {

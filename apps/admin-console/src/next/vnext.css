@@ -311,6 +311,10 @@
 .d-date-echo--range {
   flex-basis: 100%;
 }
+/* RT-1805: a short phrase that must not break (a bracketed note). */
+.d-keep {
+  white-space: nowrap;
+}
 .d-ic {
   inline-size: 20px;
   block-size: 20px;

@@ -57,7 +57,7 @@ export const redistribution = {
   "redistribution.detail.expiresAt": "ينتهي في",
   "redistribution.detail.rejectReason": "سبب الرفض: {reason}",
   "redistribution.phase.shadow":
-    "مرحلة التجربة: سجّل لكل سطر «سأقبله» أو «سأرفضه». لا يُنشأ أي تحويل في هذه المرحلة.",
+    "مرحلة التجربة: سجّل لكل سطر «قبول مبدئي» أو «رفض مبدئي». لا يُنشأ أي تحويل في هذه المرحلة.",
   "redistribution.phase.live":
     "المرحلة الفعلية: السطور التي تقبلها تصبح تحويلات في حالة مسودة. لا يُعتمد أي تحويل ولا يُشحن من هنا.",
 
@@ -74,8 +74,8 @@ export const redistribution = {
   "redistribution.lines.rowLabel": "مراجعة سطر {product}",
   "redistribution.lines.select": "اختيار سطر {product} للقبول",
 
-  "redistribution.review.wouldAccept": "سأقبله",
-  "redistribution.review.wouldReject": "سأرفضه",
+  "redistribution.review.wouldAccept": "قبول مبدئي",
+  "redistribution.review.wouldReject": "رفض مبدئي",
   "redistribution.review.none": "لم يُراجع",
   "redistribution.review.done": "تم تسجيل المراجعة.",
 

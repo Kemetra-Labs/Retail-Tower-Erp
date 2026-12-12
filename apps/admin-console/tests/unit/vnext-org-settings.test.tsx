@@ -283,7 +283,7 @@ describe("Organization settings views (O2)", () => {
     );
     // O3: the owner changes the default here, not on the classic screen.
     expect(screen.getByRole("button", { name: "Change the default" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Change it in the classic console/ })).toBeNull();
   });
 
   test("history Load more sends the next cursor, and a failed policy read shows its request id", async () => {
@@ -333,7 +333,7 @@ describe("Organization settings views (O2)", () => {
     ]) {
       expect(await screen.findByRole("button", { name })).toBeTruthy();
     }
-    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Change it in the classic console/ })).toBeNull();
   });
 
   test("a failed history read says why by status; a 429 offers no retry (RT-1792)", async () => {
@@ -422,7 +422,7 @@ describe("Organization settings views (O2)", () => {
     mount("/next/org/brand");
     expect(await screen.findByText(/The tenant has no logo/)).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /Change it in the current console/ }).getAttribute("href"),
+      screen.getByRole("link", { name: /Change it in the classic console/ }).getAttribute("href"),
     ).toBe("/tenants/t1/branding");
     onlyReads(api.consoleGetTenantLogo);
   });
@@ -432,13 +432,13 @@ describe("Organization settings views (O2)", () => {
     mount("/next/org/brand");
     expect(await screen.findByRole("button", { name: /Try again/ })).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /Change it in the current console/ }).getAttribute("href"),
+      screen.getByRole("link", { name: /Change it in the classic console/ }).getAttribute("href"),
     ).toBe("/tenants/t1/branding");
     cleanup();
     api.consoleGetTenantLogo.mockResolvedValue(refused(404));
     mount("/next/org/brand");
     expect(await screen.findByText(s.unavailable)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Change it in the current console/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Change it in the classic console/ })).toBeNull();
   });
 
   test("a direct link to a settings view without /settings explains why, and reads nothing", async () => {

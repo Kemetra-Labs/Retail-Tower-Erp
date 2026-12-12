@@ -569,7 +569,7 @@ describe("AC6 product page", () => {
     mount(`/next/products/product/${P1}`, []);
     await screen.findByRole("heading", { level: 1, name: "Olive oil 1L" });
     expect(
-      screen.queryByRole("navigation", { name: "Change it in the current console" }),
+      screen.queryByRole("navigation", { name: "Change it in the classic console" }),
     ).toBeNull();
   });
 });

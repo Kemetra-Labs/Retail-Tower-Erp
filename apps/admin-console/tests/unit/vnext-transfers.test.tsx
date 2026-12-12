@@ -345,7 +345,7 @@ describe("the tenant's Transfers (RT-1755)", () => {
     expect(screen.getAllByText("Draft").length).toBeGreaterThan(0);
     expect(api.getShipmentTransfer).toHaveBeenCalledWith(T1);
     expect(
-      screen.getByRole("link", { name: "Open transfers on the current console" }),
+      screen.getByRole("link", { name: "Open transfers on the classic console" }),
     ).toBeTruthy();
   });
 
