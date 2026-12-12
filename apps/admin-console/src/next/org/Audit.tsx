@@ -25,6 +25,7 @@ import {
   auditProblems,
   auditQueryOf,
   clearPatch,
+  hasAuditKeys,
   sameAudit,
   shortId,
 } from "./orgLogic";
@@ -455,7 +456,8 @@ function useScopeReset(
   params: URLSearchParams,
   set: SetParams,
 ): { cleared: boolean; hold: boolean } {
-  const marked = markedScope(useLocation().state);
+  const location = useLocation();
+  const marked = markedScope(location.state);
   // A URL marked under another scope was left by the view before the shell remounted it.
   const first = useRef(marked ?? scopeKey);
   const heldParams = useRef<URLSearchParams | null>(null);
@@ -463,16 +465,19 @@ function useScopeReset(
   const moved = first.current !== scopeKey;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the scope key is the only trigger; `set` and `params` are read as of that change.
   useEffect(() => {
-    if (first.current === scopeKey) {
-      // An unmarked link with Audit keys is marked for this scope, so a later switch clears it.
-      if (marked === null && params.size > 0) set({});
-      return;
-    }
+    if (first.current === scopeKey) return;
     first.current = scopeKey;
+    if (!hasAuditKeys(params)) return;
     heldParams.current = params;
     set(clearPatch());
     setCleared(true);
   }, [scopeKey]);
+  // A link from elsewhere (unmarked) with Audit keys is marked for this scope, so a later switch
+  // clears it. Each new location is checked, not only the first one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new location is the only trigger.
+  useEffect(() => {
+    if (!moved && marked === null && hasAuditKeys(params)) set({});
+  }, [location.key]);
   return { cleared, hold: moved || params === heldParams.current };
 }
 

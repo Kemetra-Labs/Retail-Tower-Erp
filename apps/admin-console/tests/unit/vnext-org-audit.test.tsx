@@ -519,12 +519,20 @@ describe("Audit log", () => {
     expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
   });
 
-  test("a link from elsewhere keeps its filters on the remounted view's first open", async () => {
+  test("a link from elsewhere keeps its filters, and a later scope switch clears them", async () => {
     api.listAuditEvents.mockResolvedValue(page([row(1)]));
     activeStore = { id: S1, name: "Maadi" };
     mount("/next/org/audit?action=shift.&run=1", true);
     await screen.findByText("shift.close.submitted");
     expect(where()).toBe("/next/org/audit?action=shift.&run=1");
+    expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
+    // The link is marked for this scope on open, so a later switch still clears it.
+    activeStore = null;
+    act(() => rerenderShell());
+    await waitFor(() => expect(where()).toBe("/next/org/audit"));
+    expect(
+      await screen.findByText("The scope changed, so filters and results were cleared."),
+    ).toBeTruthy();
     expect(api.listAuditEvents).toHaveBeenCalledTimes(1);
   });
 
