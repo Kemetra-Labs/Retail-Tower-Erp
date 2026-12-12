@@ -22,7 +22,7 @@ export type PurchasingOutlet = PurchasingScope;
 
 /** The tabs still on the classic console (RT-1750); the rest redirect to VNext. */
 const CLASSIC_TABS: ReadonlySet<PurchasingTab> = new Set(["invoices", "payments"]);
-const MOVED = /\/purchasing\/(suppliers|receipts|returns)$/;
+const MOVED = /\/purchasing\/(suppliers|receipts|returns)\/?$/;
 
 export function PurchasingLayout(): React.JSX.Element {
   const t = useT();

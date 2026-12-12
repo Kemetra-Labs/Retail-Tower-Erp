@@ -541,7 +541,7 @@ describe("Overview panels (RT-559, spec 009)", () => {
     await within(await findRow(FORCE_CLOSED)).findByText("Closes without a count: 2 or more");
   });
 
-  test("RT-1440: count-activation blockers show their count and link to the store's activation panel; hidden once the switch is on", async () => {
+  test("RT-1440: count-activation blockers show their count and link to Organization › Features; hidden once the switch is on", async () => {
     activeContext.mockReturnValue(ctx("owner", { id: A, name: "Cairo Festival City" }));
     getCountSessionsSetting.mockImplementation(() =>
       ok({
