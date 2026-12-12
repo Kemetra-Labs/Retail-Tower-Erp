@@ -51,7 +51,13 @@ export function Schedule({ schedule }: Readonly<{ schedule: OfferSchedule }>) {
       <bdi dir="ltr">{s.start}</bdi>
       {" – "}
       {s.end ? <bdi dir="ltr">{s.end}</bdi> : t("offers.schedule.open")}
-      {s.storeLocal ? ` (${t("offers.schedule.storeLocal")})` : null}
+      {/* RT-1805: the note and its brackets wrap as one piece, never a lone bracket. */}
+      {s.storeLocal ? (
+        <>
+          {" "}
+          <span className="d-keep">({t("offers.schedule.storeLocal")})</span>
+        </>
+      ) : null}
     </span>
   );
 }

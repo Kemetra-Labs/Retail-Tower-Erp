@@ -133,7 +133,7 @@ describe("SaleSyncSections (RT-726)", () => {
     const region = await statusLoaded();
     expect(field(region, "Sync status").textContent).toBe("Needs repair");
     expect(field(region, "Classification").textContent).toBe("Needs repair");
-    expect(field(region, "Reason code").textContent).toBe("validation_error");
+    expect(field(region, "Reason code").textContent).toBe("validation_failure");
     expect(field(region, "Attempts").textContent).toBe("3");
     expect(field(region, "Resolved").textContent).toBe("Open");
   });

@@ -51,7 +51,15 @@ export const saleSync: MessagesOf<typeof ar> = {
   "saleSync.deadLetter.retryable": "Retryable",
   "saleSync.deadLetter.needsRepair": "Needs repair",
   "saleSync.deadLetter.unknown": "Unknown classification",
+  "saleSync.reason.authInvalid": "The accounting system connection refused its sign-in details.",
+  "saleSync.reason.forbidden":
+    "The accounting system connection refused the action for lack of permission.",
+  "saleSync.reason.reconnectAuthFailure":
+    "Reconnecting to the accounting system failed at sign-in.",
+  "saleSync.reason.validation": "The accounting system rejected the sale's data.",
+  "saleSync.reason.transient": "The accounting system was temporarily unreachable.",
   "saleSync.field.classification": "Classification",
+  "saleSync.field.reason": "Reason",
   "saleSync.field.reasonCode": "Reason code",
   "saleSync.field.retryCount": "Attempts",
   "saleSync.field.quarantinedAt": "Quarantined",
