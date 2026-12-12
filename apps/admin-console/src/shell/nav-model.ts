@@ -279,7 +279,8 @@ const TENANT_NAV: readonly GatedGroup[] = [
   },
   {
     // الإعدادات (area 7). Stores and Operators are `always` on main, so a role that cannot open
-    // Settings still has them here (route matrix finding 5); no gate changes.
+    // Settings still has them here (route matrix finding 5); no gate changes. RT-1750: their
+    // addresses redirect to VNext Stores & team, which also reads these entries as its gates.
     id: "settings",
     heading: "shell.nav.area.settings",
     entries: [
@@ -288,8 +289,9 @@ const TENANT_NAV: readonly GatedGroup[] = [
       // RT-371: the device registry, for the roles the RT-365 API lets read it (D10a: a store
       // manager keeps till management).
       { label: "devices.nav.label", to: "/devices", icon: "terminal", canRead: canReadDevices },
-      // RT-372: pairing codes and the POS download live on the device list,
-      // so the sidebar omits them; navigator-only so Ctrl K finds them.
+      // RT-372: pairing codes and the POS download live under Devices (VNext Stores & team since
+      // RT-1750, which keeps these paths as its gates), so the sidebar omits them; navigator-only
+      // so Ctrl K finds them.
       {
         label: "devices.list.pairingCodes",
         to: "/devices/pairing-codes",

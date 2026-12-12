@@ -82,15 +82,15 @@ describe("StoreDetail sections (RT-1012)", () => {
       expect(s.querySelector("h2")?.textContent).not.toMatch(/^\d/);
     }
 
-    const edit = "/next/network/stores/s1?panel=store-edit";
     const timing = within(sections[1] as HTMLElement).getByRole("link", {
       name: "Change time zone",
     });
     const status = within(sections[3] as HTMLElement).getByRole("link", {
       name: "Suspend or activate this store",
     });
-    expect(timing.getAttribute("href")).toBe(edit);
-    expect(status.getAttribute("href")).toBe(edit);
+    // RT-1750: VNext opens the time zone review in its own panel; status is on the store page.
+    expect(timing.getAttribute("href")).toBe("/next/network/stores/s1?panel=store-timezone");
+    expect(status.getAttribute("href")).toBe("/next/network/stores/s1");
     expect(
       within(sections[2] as HTMLElement)
         .getByRole("link", { name: "Devices in this store" })

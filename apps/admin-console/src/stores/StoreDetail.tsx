@@ -149,7 +149,7 @@ export function StoreDetail(): React.JSX.Element {
             </dl>
             <p className="store-panel-row">
               <Link
-                to={`/next/network/stores/${encodeURIComponent(store.id)}?panel=store-edit`}
+                to={`/next/network/stores/${encodeURIComponent(store.id)}?panel=store-timezone`}
                 className="store-panel-link"
               >
                 {t("stores.detail.changeTimezone")}
@@ -189,7 +189,7 @@ export function StoreDetail(): React.JSX.Element {
           </p>
           <p className="store-panel-row">
             <Link
-              to={`/next/network/stores/${encodeURIComponent(store.id)}?panel=store-edit`}
+              to={`/next/network/stores/${encodeURIComponent(store.id)}`}
               className="store-panel-link"
             >
               {t(suspended ? "stores.detail.activateStatus" : "stores.detail.changeStatus")}
