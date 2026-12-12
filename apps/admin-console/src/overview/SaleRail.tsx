@@ -95,7 +95,7 @@ function erpNode(kpis: SalesKpis, t: T): Omit<PipelineRailNode, "id"> {
 
 function erpLink(role: string | null, t: T): { to: string; text: string } | null {
   if (canUseSaleSyncOps(role)) {
-    return { to: "/sales-needing-repair", text: t("overview.pipeline.openRepair") };
+    return { to: "/next/books/repair", text: t("overview.pipeline.openRepair") };
   }
   if (canReadErpStatus(role)) {
     return { to: "/erp-connection", text: t("overview.pipeline.openConnection") };

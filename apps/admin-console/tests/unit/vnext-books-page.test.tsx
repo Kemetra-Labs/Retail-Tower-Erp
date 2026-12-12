@@ -161,9 +161,10 @@ describe("Books workspace shell", () => {
   });
 
   test("the classic links follow the allowed paths", () => {
-    mount("/next/books/sync", tenant, ["/erp-connection"]);
-    expect(document.querySelector('a[href="/erp-connection/mappings"]')).toBeTruthy();
-    expect(document.querySelector('a[href="/product-reconciliation"]')).toBeNull();
+    mount("/next/books/sync", tenant, ["/erp-connection", "/product-reconciliation"]);
+    // RT-1750: the classic mappings screen is retired (it is Books › Links), so no link to it.
+    expect(document.querySelector('a[href="/erp-connection/mappings"]')).toBeNull();
+    expect(document.querySelector('a[href="/product-reconciliation"]')).toBeTruthy();
     expect(document.querySelector('a[href="/books-cutover"]')).toBeNull();
   });
 

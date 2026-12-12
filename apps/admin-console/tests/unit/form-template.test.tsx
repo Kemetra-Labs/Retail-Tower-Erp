@@ -155,8 +155,6 @@ const TEMPLATE_FORMS: Record<string, readonly string[]> = {
   ],
   "src/operators/InviteMember.tsx": ["FormPanel", "FormSection", "FormField"],
   "src/operators/EditMember.tsx": ["FormPanel", "FormSection", "FormField"],
-  "src/erp-mappings/WarehouseMappings.tsx": ["FormPanel", "FormSection", "FormField"],
-  "src/erp-mappings/SuggestMapping.tsx": ["FormPanel", "FormSection", "FormField"],
 };
 
 const RETIRED = [

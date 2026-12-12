@@ -10,7 +10,6 @@ import { type Page, expect, test } from "./fixtures";
 
 const SCREENS = [
   "/sales",
-  "/sales-needing-repair",
   "/devices",
   "/audit",
   "/shift-closes",

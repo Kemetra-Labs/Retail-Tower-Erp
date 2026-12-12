@@ -7,8 +7,8 @@
  * "shown", so they stay true after every Load more.
  *
  * Priority is the most urgent thing first: failed ERPNext postings, then
- * sales needing repair. The call to action goes to `/sales-needing-repair`
- * only where the role may open it (`canUseSaleSyncOps`, the same gate as the
+ * sales needing repair. The call to action goes to the repair queue
+ * (`/next/books/repair`, RT-1750) only where the role may open it (`canUseSaleSyncOps`, the same gate as the
  * Overview's insight). It renders nothing while nothing is loaded, while
  * the list is loading or failed, or when no loaded row needs attention: the
  * empty, error and loading states already speak, and a quiet list claims
@@ -48,7 +48,7 @@ export function SalesInsight({
         </p>
       </div>
       {cta ? (
-        <Link className="ledger__link sales-insight__cta" to="/sales-needing-repair">
+        <Link className="ledger__link sales-insight__cta" to="/next/books/repair">
           {t("overview.pipeline.openRepair")}
         </Link>
       ) : null}

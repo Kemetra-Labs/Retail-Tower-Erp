@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   OTHER_STORE,
   QUARANTINE_REF,
-  REQUEST_ID,
   STORE,
   ctx,
   failure,
@@ -67,8 +66,6 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 import { QuarantineDetail } from "@/sale-quarantine/QuarantineDetail";
-import { QuarantineList } from "@/sale-quarantine/QuarantineList";
-import { NeedsRepairList } from "@/sale-sync/NeedsRepairList";
 
 const stores = [
   { id: STORE, code: "CAI", name: "Cairo Festival", timezone: "Africa/Cairo", is_active: true },
@@ -81,8 +78,6 @@ function renderAt(entry: string): HTMLElement {
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/sales-needing-repair" element={<NeedsRepairList />} />
-          <Route path="/quarantined-sales" element={<QuarantineList />} />
           <Route path="/quarantined-sales/:quarantineRef" element={<QuarantineDetail />} />
           <Route path="*" element={<p>elsewhere</p>} />
         </Routes>
@@ -112,44 +107,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const URLS = [
-  "/sales-needing-repair",
-  "/quarantined-sales",
-  `/quarantined-sales/${QUARANTINE_REF}`,
-] as const;
+// RT-1750: the two queue lists are retired for VNext Books; the refused-sale item page stays.
+const URLS = [`/quarantined-sales/${QUARANTINE_REF}`] as const;
 
 describe("RT-1708 phase 4 queues: owner and tenant_admin read, on the scoped surface", () => {
-  test.each(["owner", "tenant_admin"])("%s: the repair queue renders on the pair", async (role) => {
-    activeContext.mockReturnValue(ctx(role));
-    const c = renderAt("/sales-needing-repair");
-    expect(await screen.findByRole("table")).toBeDefined();
-    expect(scopedSurface(c)?.classList.contains("sale-sync-surface")).toBe(true);
-    expect(c.querySelector(".list-band")).not.toBeNull();
-    expect(sync.consoleListNeedsRepair).toHaveBeenCalled();
-  });
-
   test.each(["owner", "tenant_admin"])(
-    "%s: the quarantine list and the item render on the pair",
+    "%s: the refused-sale item renders on the pair",
     async (role) => {
       activeContext.mockReturnValue(ctx(role));
-      const list = renderAt("/quarantined-sales");
-      expect(await screen.findByRole("link", { name: "Open item POS-CAI-0042" })).toBeDefined();
-      expect(scopedSurface(list)?.classList.contains("sale-sync-surface")).toBe(true);
-      cleanup();
       const item = renderAt(`/quarantined-sales/${QUARANTINE_REF}`);
       expect(await screen.findByRole("heading", { level: 1, name: /POS-CAI-0042/ })).toBeDefined();
       expect(scopedSurface(item)?.classList.contains("quarantine-surface")).toBe(true);
     },
   );
-
-  test("the intro link to the other queue is a plain link inside the scoped, marked surface (sage role)", async () => {
-    const c = renderAt("/sales-needing-repair");
-    await screen.findByRole("table");
-    const link = screen.getByRole("link", { name: /sales the till could not send/i });
-    expect(link.getAttribute("class")).toBeNull();
-    expect(link.closest(".pl-scope.pl-ops.sale-sync-surface")).not.toBeNull();
-    expect(scoped(c)).not.toBeNull();
-  });
 });
 
 describe("RT-1708 phase 4 queues: other roles are refused on the pair and nothing is requested", () => {
@@ -180,44 +150,9 @@ describe("RT-1708 phase 4 queues: other roles are refused on the pair and nothin
 });
 
 describe("RT-1708 phase 4 queues: every state is on the scoped surface", () => {
-  test("loading: the queue surface already carries the pair", () => {
-    sync.consoleListNeedsRepair.mockImplementation(() => new Promise(() => {}));
-    expect(scopedSurface(renderAt("/sales-needing-repair"))).not.toBeNull();
-    cleanup();
+  test("loading: the item surface already carries the pair", () => {
     quarantine.consoleGetQuarantinedSale.mockImplementation(() => new Promise(() => {}));
     expect(scopedSurface(renderAt(`/quarantined-sales/${QUARANTINE_REF}`))).not.toBeNull();
-  });
-
-  test("empty: the repair queue says nothing needs repair, never a zero count, and stays scoped", async () => {
-    sync.consoleListNeedsRepair.mockResolvedValue(page([]));
-    const c = renderAt("/sales-needing-repair");
-    expect(await screen.findByText("No open sales need repair.")).toBeDefined();
-    expect(scopedSurface(c)).not.toBeNull();
-    expect(screen.queryByRole("table")).toBeNull();
-  });
-
-  test("empty: the quarantine list says so and stays scoped", async () => {
-    quarantine.consoleListQuarantinedSales.mockResolvedValue(page([]));
-    const c = renderAt("/quarantined-sales");
-    expect(await screen.findByText("No open sales the till could not send.")).toBeDefined();
-    expect(scopedSurface(c)).not.toBeNull();
-  });
-
-  test("a failed read is a stated error with the request id, not an empty queue", async () => {
-    sync.consoleListNeedsRepair.mockResolvedValue(failure(500));
-    const a = renderAt("/sales-needing-repair");
-    expect(await screen.findByText("Sales needing repair could not be loaded.")).toBeDefined();
-    expect(screen.queryByText("No open sales need repair.")).toBeNull();
-    expect(scopedSurface(a)).not.toBeNull();
-    cleanup();
-    quarantine.consoleListQuarantinedSales.mockResolvedValue(failure(500));
-    const b = renderAt("/quarantined-sales");
-    expect(
-      await screen.findByText("Sales the till could not send could not be loaded."),
-    ).toBeDefined();
-    expect(screen.queryByText("No open sales the till could not send.")).toBeNull();
-    expect(scopedSurface(b)).not.toBeNull();
-    expect(document.body.textContent).toContain(REQUEST_ID);
   });
 
   test("an item that is gone or out of scope reads as not found, on the pair, with no action", async () => {

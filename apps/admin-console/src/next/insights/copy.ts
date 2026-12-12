@@ -26,6 +26,7 @@ export interface InsightsCopy {
   gReview: string;
   inInsights: string;
   inStock: string;
+  inBooks: string;
   inClassic: string;
   filters: string;
   period: string;
@@ -83,6 +84,7 @@ const AR: InsightsCopy = {
   gReview: "شاشات المراجعة",
   inInsights: "في التقارير",
   inStock: "في المخزون",
+  inBooks: "في الدفاتر",
   inClassic: "في الواجهة الحالية",
   filters: "الفلاتر",
   period: "الفترة",
@@ -140,6 +142,7 @@ const EN: InsightsCopy = {
   gReview: "Review screens",
   inInsights: "In Insights",
   inStock: "In Stock",
+  inBooks: "In Books",
   inClassic: "In the current console",
   filters: "Filters",
   period: "Period",

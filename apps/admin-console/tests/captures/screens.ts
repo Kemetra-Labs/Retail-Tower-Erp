@@ -16,7 +16,6 @@ import {
   mockMembers,
   mockOverview,
   mockSalesDaily,
-  repairItem,
   rows,
   saleRow,
 } from "./screen-data";
@@ -45,7 +44,6 @@ export interface Screen {
 }
 
 const DENSE = 25;
-const NEEDS_REPAIR = "**/api/v1/catalog/sale-sync-ops/needs-repair**";
 
 async function fulfill(page: Page, glob: string, body: unknown): Promise<void> {
   await page.route(glob, (r) => r.fulfill(json(body)));
@@ -102,21 +100,6 @@ export const SCREENS: Screen[] = [
     failRead: ERP_INSTANCES,
     dense: {
       mock: (page) => fulfill(page, ERP_RUNS, { items: rows(DENSE, erpRun), nextCursor: null }),
-    },
-  },
-  {
-    ticket: "RT-1011",
-    slug: "sales-needing-repair",
-    route: "/sales-needing-repair",
-    // compact-shell-data answers this read with sale rows; the list reads the repair-queue shape.
-    mock: async (page) => {
-      await mockRealisticApi(page);
-      await fulfill(page, NEEDS_REPAIR, { items: rows(1, repairItem), nextCursor: null });
-    },
-    failRead: NEEDS_REPAIR,
-    dense: {
-      mock: (page) =>
-        fulfill(page, NEEDS_REPAIR, { items: rows(DENSE, repairItem), nextCursor: null }),
     },
   },
   {

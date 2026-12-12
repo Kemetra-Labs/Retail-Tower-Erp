@@ -16,9 +16,9 @@ describe("subjectLinkOf", () => {
     });
   });
 
-  it("a warehouse subject links to the ERP mappings", () => {
+  it("a warehouse subject links to the ERP mappings (VNext Books › Links, RT-1750)", () => {
     expect(subjectLinkOf({ warehouseRef: "Stores - RT" })).toEqual({
-      to: "/erp-connection/mappings",
+      to: "/next/books/links",
       labelKey: "counts.activation.link.warehouse",
     });
   });

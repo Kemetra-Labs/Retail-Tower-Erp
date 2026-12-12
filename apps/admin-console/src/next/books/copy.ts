@@ -17,7 +17,6 @@ export interface BooksCopy {
   tLinks: string;
   tReconcile: string;
   classic: string;
-  linkMappings: string;
   linkRecon: string;
   linkCutover: string;
   refresh: string;
@@ -67,6 +66,8 @@ export interface BooksCopy {
   statusTitle: string;
   timelineTitle: string;
   openSale: string;
+  /** The kept classic refused-sale page: source system, terminal, device and captured-sale links. */
+  openRefusedClassic: string;
   otherQueueRefused: string;
   otherQueueRepair: string;
   // Refused
@@ -124,7 +125,6 @@ const ar: BooksCopy = {
   tLinks: "الروابط",
   tReconcile: "المطابقة",
   classic: "في الواجهة الحالية",
-  linkMappings: "روابط ERPNext",
   linkRecon: "مطابقة الأصناف",
   linkCutover: "الأرصدة الافتتاحية",
   refresh: "تحديث",
@@ -175,6 +175,7 @@ const ar: BooksCopy = {
   statusTitle: "حالة المزامنة",
   timelineTitle: "سجل المزامنة",
   openSale: "فتح البيع في الواجهة الحالية",
+  openRefusedClassic: "صفحة البيع المرفوض في الواجهة الحالية",
   otherQueueRefused: "مبيعات لم يستطع الجهاز إرسالها",
   otherQueueRepair: "مبيعات تحتاج إلى إصلاح",
   refusedTitle: "مبيعات لم يستطع الجهاز إرسالها",
@@ -233,7 +234,6 @@ const en: BooksCopy = {
   tLinks: "Links",
   tReconcile: "Reconcile",
   classic: "In the current console",
-  linkMappings: "ERPNext links",
   linkRecon: "Product reconciliation",
   linkCutover: "Opening balances",
   refresh: "Refresh",
@@ -285,6 +285,7 @@ const en: BooksCopy = {
   statusTitle: "Sync status",
   timelineTitle: "Sync timeline",
   openSale: "Open the sale in the current console",
+  openRefusedClassic: "Open the refused sale in the current console",
   otherQueueRefused: "Sales a till could not send",
   otherQueueRepair: "Sales that need repair",
   refusedTitle: "Sales a till could not send",

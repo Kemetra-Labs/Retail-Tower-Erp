@@ -31,7 +31,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 /** Where an unmapped ERP warehouse is fixed (counts and transfers readiness share it). */
 export const WAREHOUSE_MAPPINGS_LINK: Readonly<{ to: string; labelKey: MessageKey }> = {
-  to: "/erp-connection/mappings",
+  to: "/next/books/links",
   labelKey: "counts.activation.link.warehouse",
 };
 

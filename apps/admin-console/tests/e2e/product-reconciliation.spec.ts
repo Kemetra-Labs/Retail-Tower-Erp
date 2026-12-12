@@ -192,11 +192,8 @@ test("S1: owner maps an unmapped product, starts a run and opens its results", a
 
   // The history re-reads and links to the run's results.
   await runsPanel.getByRole("link", { name: t("productRecon.runs.viewResults") }).click();
-  await expect(page).toHaveURL(new RegExp(`/product-reconciliation/runs/${RUN}$`));
-  const resultsPanel = page.getByRole("region", { name: t("productRecon.results.title") });
-  const line = resultsPanel.getByRole("row", { name: /ITEM-WATER-1L/ });
-  await expect(line.getByText(t("productRecon.class.attribute_drift"))).toBeVisible();
-  await expect(line.getByText('{"uom":"Nos"}')).toBeVisible();
+  // RT-1750: a run's results open in VNext Books › Reconcile.
+  await expect(page).toHaveURL(new RegExp(`/next/books/reconcile/${RUN}$`));
 
   // Exactly one repair and one trigger; every request stayed on this origin's API.
   expect(calls.filter((c) => c.method === "POST" && RECON.test(c.url))).toHaveLength(2);

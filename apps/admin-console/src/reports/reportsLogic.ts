@@ -121,7 +121,7 @@ const GROUPS: readonly ReportGroup[] = [
         kind: "review",
         title: "reports.item.salesRepair.title",
         question: "reports.item.salesRepair.q",
-        to: "/sales-needing-repair",
+        to: "/next/books/repair",
         canOpen: canUseSaleSyncOps,
       },
       {

@@ -162,7 +162,7 @@ function PostingTable({
         <div className="d-tfoot d-ins-repair">
           <span className="d-muted">
             {t("postingHealth.repairHint")}{" "}
-            <Link to="/sales-needing-repair">{t("reports.item.salesRepair.title")}</Link>
+            <Link to="/next/books/repair">{t("reports.item.salesRepair.title")}</Link>
           </span>
         </div>
       ) : null}
@@ -183,7 +183,7 @@ export function InsightsPosting({
   today: string;
   locale: Locale;
   storeName: string | null;
-  /** The member may open the classic repair queue (`/sales-needing-repair`). */
+  /** The member may open the repair queue (VNext Books › Repair; gated as `/sales-needing-repair`). */
   repair: boolean;
 }>): React.JSX.Element {
   return (

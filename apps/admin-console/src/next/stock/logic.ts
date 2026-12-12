@@ -64,8 +64,7 @@ export interface Resolve {
   to?: string;
 }
 
-const MAPPINGS = "/erp-connection/mappings";
-/** RT-1787: a warehouse blocker clears in the Books Links view (offered where the mappings screen is). */
+/** RT-1787: a warehouse blocker clears in the Books Links view (the mappings screen moved there, RT-1750). */
 const BOOKS_LINKS = "/next/books/links";
 const CONNECTOR_CODES: readonly string[] = [
   "connector_not_seen",
@@ -78,7 +77,7 @@ export function resolveOf(b: Pick<CountSessionsReadinessBoundary, "code" | "subj
   if (b.code === "store_barrier_unprovable") {
     const link = subjectLinkOf(b.subject);
     if (!link) return { kind: "none" };
-    return link.to === MAPPINGS
+    return link.to === BOOKS_LINKS
       ? { kind: "mappings", to: BOOKS_LINKS }
       : { kind: "device", to: link.to };
   }

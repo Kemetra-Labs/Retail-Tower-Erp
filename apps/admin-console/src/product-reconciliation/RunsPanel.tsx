@@ -61,9 +61,7 @@ function RunRow({ run }: Readonly<{ run: ProductReconciliationRun }>): React.JSX
         <Received entries={summaryEntries(run.summary)} emptyKey="productRecon.runs.noSummary" />
       </td>
       <td>
-        <Link to={`/product-reconciliation/runs/${run.id}`}>
-          {t("productRecon.runs.viewResults")}
-        </Link>
+        <Link to={`/next/books/reconcile/${run.id}`}>{t("productRecon.runs.viewResults")}</Link>
       </td>
     </tr>
   );

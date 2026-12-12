@@ -519,7 +519,7 @@ describe("shipment transfers switch (RT-1550 follow-up)", () => {
     expect(unmet.textContent).toContain("transit_warehouse_unmapped");
     // RT-1648: the transit item links to the page that sets the mapping.
     const link = within(unmet).getByRole("link", { name: "Open the ERP warehouse mappings" });
-    expect(link.getAttribute("href")).toBe("/erp-connection/mappings");
+    expect(link.getAttribute("href")).toBe("/next/books/links");
   });
 
   test("switching on sends enabled true and shows what the server says next", async () => {

@@ -3,13 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { domain, healthView, instance, run } from "./erp-status-fixtures";
-import {
-  RUN_A,
-  backlogItem,
-  ok as reconOk,
-  run as reconRun,
-  result,
-} from "./product-recon-fixtures";
+import { backlogItem, ok as reconOk, run as reconRun, result } from "./product-recon-fixtures";
 
 /**
  * RT-1708 phase 4 (Premium Living, Accounting; DESIGN.md §13.5, §13.5a D10, §14.9): the ERP
@@ -83,12 +77,10 @@ vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => activeContext(),
 }));
 
-import { ErpMappings } from "@/erp-mappings/ErpMappings";
 import { ErpStatus } from "@/erp-status/ErpStatus";
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 import { ProductReconciliation } from "@/product-reconciliation/ProductReconciliation";
-import { RunResults } from "@/product-reconciliation/RunResults";
 
 function ctx(role: string | null = "owner", withTenant = true) {
   return {
@@ -116,9 +108,7 @@ function renderAt(entry: string): HTMLElement {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/erp-connection" element={<ErpStatus />} />
-          <Route path="/erp-connection/mappings" element={<ErpMappings />} />
           <Route path="/product-reconciliation" element={<ProductReconciliation />} />
-          <Route path="/product-reconciliation/runs/:runId" element={<RunResults />} />
           <Route path="*" element={<p>elsewhere</p>} />
         </Routes>
       </MemoryRouter>
@@ -133,12 +123,8 @@ const everyRequest = [
   ...Object.values(recon),
   listStores,
 ] as const;
-const URLS = [
-  "/erp-connection",
-  "/erp-connection/mappings",
-  "/product-reconciliation",
-  `/product-reconciliation/runs/${RUN_A}`,
-] as const;
+// RT-1750: the mappings screen and a run's results are retired for VNext Books.
+const URLS = ["/erp-connection", "/product-reconciliation"] as const;
 
 beforeEach(() => {
   for (const fn of everyRequest) fn.mockReset();
@@ -192,26 +178,12 @@ describe("RT-1708 phase 4 ERP screens: owner and tenant_admin read, on the scope
     },
   );
 
-  test.each(["owner", "tenant_admin"])(
-    "%s: mappings and reconciliation render on the pair",
-    async (role) => {
-      activeContext.mockReturnValue(ctx(role));
-      const m = renderAt("/erp-connection/mappings");
-      expect(await screen.findByRole("heading", { level: 1 })).toBeDefined();
-      expect(scopedSurface(m)).not.toBeNull();
-      expect(mapping.tenantAdminListErpnextItemMappings).toHaveBeenCalled();
-      cleanup();
-      const r = renderAt("/product-reconciliation");
-      expect(await screen.findByRole("region", { name: "Reconciliation runs" })).toBeDefined();
-      expect(scopedSurface(r)).not.toBeNull();
-      cleanup();
-      const results = renderAt(`/product-reconciliation/runs/${RUN_A}`);
-      expect(
-        await screen.findByRole("heading", { name: "Reconciliation run results" }),
-      ).toBeDefined();
-      expect(scopedSurface(results)).not.toBeNull();
-    },
-  );
+  test.each(["owner", "tenant_admin"])("%s: reconciliation renders on the pair", async (role) => {
+    activeContext.mockReturnValue(ctx(role));
+    const r = renderAt("/product-reconciliation");
+    expect(await screen.findByRole("region", { name: "Reconciliation runs" })).toBeDefined();
+    expect(scopedSurface(r)).not.toBeNull();
+  });
 });
 
 describe("RT-1708 phase 4 ERP screens: other roles are refused on the pair and nothing is requested", () => {
@@ -297,9 +269,7 @@ describe("RT-1708 phase 4 ERP screens: truth rules and states", () => {
   test("loading: every ERP surface already carries the pair", () => {
     for (const fn of [
       erp.tenantAdminListConnectorInstances,
-      mapping.tenantAdminListErpnextItemMappings,
       recon.listProductReconciliationBacklog,
-      recon.getProductReconciliationRunResults,
     ]) {
       fn.mockImplementation(() => new Promise(() => {}));
     }
@@ -307,19 +277,5 @@ describe("RT-1708 phase 4 ERP screens: truth rules and states", () => {
       expect(scopedSurface(renderAt(url)), url).not.toBeNull();
       cleanup();
     }
-  });
-
-  test("a run-results address with a malformed run id is not found, on the pair, and reads nothing", async () => {
-    const c = renderAt("/product-reconciliation/runs/not-a-run");
-    expect(await screen.findByText("This run isn't available to you.")).toBeDefined();
-    expect(scopedSurface(c)).not.toBeNull();
-    expect(recon.getProductReconciliationRunResults).not.toHaveBeenCalled();
-  });
-
-  test("the run results page keeps its back link (a classed link) on the pair", async () => {
-    const c = renderAt(`/product-reconciliation/runs/${RUN_A}`);
-    await screen.findByRole("heading", { name: "Reconciliation run results" });
-    expect(c.querySelector(".pl-scope.pl-ops .surface__back")).not.toBeNull();
-    expect(recon.getProductReconciliationRunResults).toHaveBeenCalled();
   });
 });

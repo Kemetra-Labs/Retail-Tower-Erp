@@ -266,13 +266,9 @@ describe("RT-1707 containment: legacy routes are unchanged", () => {
 
   // RT-1708 phase 4: the Reports and Accounting screens opt in too (premium-living-accounting.test.ts).
   const ACCOUNTING_PAGES = [
-    "erp-mappings/ErpMappings.tsx",
     "erp-status/ErpStatus.tsx",
     "product-reconciliation/ProductReconciliation.tsx",
-    "product-reconciliation/RunResults.tsx",
     "sale-quarantine/QuarantineDetail.tsx",
-    "sale-quarantine/QuarantineList.tsx",
-    "sale-sync/NeedsRepairList.tsx",
     "sale-sync/SyncOpsGate.tsx",
   ];
 

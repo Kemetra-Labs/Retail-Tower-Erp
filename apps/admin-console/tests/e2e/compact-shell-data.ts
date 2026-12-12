@@ -248,7 +248,6 @@ export const TIER1 = [
   `/stores/${STORE}`,
   "/sales",
   `/sales/${SALE}`,
-  "/sales-needing-repair",
   "/devices",
   `/devices/${DEVICE}`,
   "/shift-closes",
