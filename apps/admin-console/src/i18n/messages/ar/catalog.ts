@@ -180,7 +180,7 @@ export const catalog = {
   "catalog.override.taxCategoryHint":
     "اتركها فارغة ليتبع المتجر فئة ضريبة المؤسسة، {tax}. حتى 50 حرفًا، وتُحذف المسافات في طرفيها.",
   "catalog.override.taxReadOnly":
-    "فئة الضريبة في هذا المتجر: {tax}. لا يغيّرها إلا مالك المؤسسة أو مسؤولها.",
+    "فئة الضريبة في هذا المتجر: {tax}. لا يغيّرها إلا المالك أو مدير المؤسسة.",
   "catalog.override.priceKept": "لهذا المتجر سعر خاص به. يبقى كما هو ولا يُغيَّر من هنا.",
   "catalog.override.save": "حفظ قيم المتجر",
   "catalog.override.reloaded":
@@ -194,7 +194,7 @@ export const catalog = {
   "catalog.override.error.taxCategoryTooLong":
     "يجب ألا تتجاوز فئة الضريبة 50 حرفًا. اختصرها أو اتركها فارغة.",
   "catalog.override.error.validation": "رفض الخادم هذه القيم. راجع فئة الضريبة ثم حاول مرة أخرى.",
-  "catalog.override.error.taxForbidden": "لا يغيّر فئة ضريبة المتجر إلا مالك المؤسسة أو مسؤولها.",
+  "catalog.override.error.taxForbidden": "لا يغيّر فئة ضريبة المتجر إلا المالك أو مدير المؤسسة.",
   "catalog.override.error.forbidden": "ليست لديك صلاحية تغيير قيم هذا المتجر.",
   "catalog.override.error.notFound": "هذا الصنف أو المتجر أو تخصيصه لم يعد متاحًا لك.",
   "catalog.override.error.conflict":
@@ -243,7 +243,7 @@ export const catalog = {
   "catalog.edit.back": "العودة إلى الصنف",
   "catalog.edit.loadingNoun": "الصنف",
   "catalog.edit.readOnly": "يمكنك عرض هذا الصنف دون تعديله.",
-  "catalog.edit.readOnlyHint": "تعديل الأصناف متاح لمالك المؤسسة ومسؤولها.",
+  "catalog.edit.readOnlyHint": "تعديل الأصناف متاح للمالك ومدير المؤسسة.",
   "catalog.edit.retired": "أُخرج هذا الصنف من الكتالوج، لذلك هو للقراءة فقط.",
   "catalog.edit.retiredHint": "تبقى معرّفاته مرتبطة به. لا يمكن التراجع عن إخراج الصنف من هنا.",
   "catalog.edit.section": "بيانات الصنف",

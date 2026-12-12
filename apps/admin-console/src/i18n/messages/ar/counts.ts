@@ -303,7 +303,7 @@ export const counts = {
     "لم يتحقق الموصّل حديثًا من دور المخزون ذي التاريخ السابق في ERPNext.",
   "counts.activation.title": "تفعيل جلسات الجرد",
   "counts.activation.sub":
-    "فعّل رحلة الجرد الفعلي لهذه المؤسسة. وهي مفعّلة، يُرفض الجرد الفوري للمخزون فتبقى طريقة واحدة للجرد. وهي معطّلة إلى أن يفعّلها مالك أو مسؤول.",
+    "فعّل رحلة الجرد الفعلي لهذه المؤسسة. وهي مفعّلة، يُرفض الجرد الفوري للمخزون فتبقى طريقة واحدة للجرد. وهي معطّلة إلى أن يفعّلها المالك أو مدير المؤسسة.",
   "counts.activation.on": "جلسات الجرد مفعّلة.",
   "counts.activation.off": "جلسات الجرد معطّلة.",
   "counts.activation.changed": "غيّرها {who} في {when}.",
@@ -314,7 +314,7 @@ export const counts = {
   "counts.activation.link.warehouse": "افتح ربط المستودعات في نظام المحاسبة",
   "counts.activation.turnOn": "تفعيل جلسات الجرد",
   "counts.activation.turnOff": "تعطيل جلسات الجرد",
-  "counts.activation.readOnly": "المالك أو المسؤول وحده يغيّر هذا الإعداد.",
+  "counts.activation.readOnly": "لا يغيّر هذا الإعداد إلا المالك أو مدير المؤسسة.",
   "counts.activation.saved": "حُفظ الإعداد.",
   "counts.activation.failed": "لم يتغير الإعداد",
   "counts.activation.loadingNoun": "إعداد التفعيل",

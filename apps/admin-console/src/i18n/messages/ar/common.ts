@@ -158,7 +158,7 @@ export const common = {
   // glossary. owner / tenant_admin / store_manager / platform_admin are
   // PROVISIONAL until the owner approves Arabic terms (RT-266 Q4, RT-399).
   "role.owner": "المالك",
-  "role.tenant_admin": "مسؤول المؤسسة",
+  "role.tenant_admin": "مدير المؤسسة",
   "role.store_manager": "مدير المتجر",
   "role.platform_admin": "مسؤول المنصة",
   "role.manager": "المدير",

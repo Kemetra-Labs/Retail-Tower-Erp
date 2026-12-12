@@ -117,8 +117,7 @@ export const tracking = {
   "tracking.resolution.status.unresolved": "بانتظار الربط",
   "tracking.resolution.status.resolved": "تم الربط",
   "tracking.resolution.status.all": "الكل",
-  "tracking.resolution.ownerOnly":
-    "ربط الهوية حساس، ومتاح لمالك المؤسسة وحده. اطلب منه الربط إن لزم.",
+  "tracking.resolution.ownerOnly": "ربط الهوية حساس، ومتاح للمالك وحده. اطلب منه الربط إن لزم.",
   "tracking.resolution.col.sale": "البيع",
   "tracking.resolution.col.businessDate": "يوم العمل",
   "tracking.resolution.col.capturedAt": "وصل الخادم",
@@ -183,7 +182,7 @@ export const tracking = {
   "tracking.consistency.unavailable.body":
     "لا يُصدر الخادم نتائج هذا الفحص بعد، فلا يعني غيابها أن السجلات متّسقة.",
   "tracking.manager.readOnly":
-    "تسجيل الاستدعاء ووضع الحجز متاحان لمالك المؤسسة ومسؤولها. الصفوف تعرض حقول النتيجة فقط.",
+    "تسجيل الاستدعاء ووضع الحجز متاحان للمالك ومدير المؤسسة. الصفوف تعرض حقول النتيجة فقط.",
   "tracking.manager.queueCount": "المبيعات التي تنتظر ربط هوية في متاجرك:",
   "tracking.manager.queueCountFailed":
     "تعذّر تحميل عدد المبيعات التي تنتظر ربط هوية. العدد غير معروف.",
@@ -226,7 +225,7 @@ export const tracking = {
   "tracking.hold.notFound": "هذا الحجز غير متاح.",
   "tracking.release.ownerNote":
     "رفع الحجز يعيد المخزون المحجوز إلى «قابل للبيع»، أو إلى «حجز استدعاء» إن كانت الدفعة قد استُدعيت من قبل. الرفع نهائي.",
-  "tracking.release.ownerOnly": "رفع الحجز متاح لمالك المؤسسة فقط. اطلب منه رفعه إن لزم.",
+  "tracking.release.ownerOnly": "رفع الحجز متاح للمالك فقط. اطلب منه رفعه إن لزم.",
   "tracking.recall.title": "استدعاء",
   "tracking.recall.scope": "يسري في كل المتاجر ولا يُخرج الصنف من الكتالوج",
   "tracking.recall.loadingNoun": "الاستدعاء",
@@ -322,7 +321,7 @@ export const tracking = {
   "tracking.placeHold.title": "وضع حجز جودة",
   "tracking.placeHold.scope": "{code} · كل المتاجر",
   "tracking.placeHold.effect":
-    "يُنقل ما في «قابل للبيع» و«فحص مرتجع» من هذه الدفعة إلى «حجز جودة» في كل المتاجر، والدفعة المحجوزة لا تُباع. رفع الحجز لمالك المؤسسة فقط.",
+    "يُنقل ما في «قابل للبيع» و«فحص مرتجع» من هذه الدفعة إلى «حجز جودة» في كل المتاجر، والدفعة المحجوزة لا تُباع. رفع الحجز للمالك فقط.",
   "tracking.placeHold.submit": "وضع الحجز",
   "tracking.placeHold.recorded": "وُضع حجز جودة على {code}. تُعاد قراءة الحجوزات والكميات من الخادم.",
   "tracking.release.submit": "رفع الحجز",

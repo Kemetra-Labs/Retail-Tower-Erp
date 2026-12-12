@@ -28,7 +28,7 @@ export const postingRepair = {
   "postingRepair.safety": "تبقى العملية مسجّلة في Retail Tower، والإصلاح لا يغيّرها.",
 
   // --- Action ---------------------------------------------------------------------
-  "postingRepair.action.categoryOnly": "يمكن للمالك أو لمسؤول المؤسسة إصلاح هذا الترحيل.",
+  "postingRepair.action.categoryOnly": "يمكن للمالك أو لمدير المؤسسة إصلاح هذا الترحيل.",
   "postingRepair.action.send": "أعِد الإرسال إلى ERPNext",
   "postingRepair.action.mappingHint": "أصلِح الربط أولًا ثم أعِد الإرسال.",
   "postingRepair.changed": "تغيّرت حالة هذا الترحيل. حدّث الصفحة لرؤيتها.",

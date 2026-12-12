@@ -40,10 +40,21 @@ import "./network.css";
  * store access (`?panel=member-edit&sel=`) and revoke (a confirm in the inspector), in `MemberSheets`.
  */
 
-function StoreAccess({ row }: Readonly<{ row: MemberRow }>) {
+/** RT-1811: specific access names its first store (and how many more), else says the count. */
+function StoreAccess({
+  c,
+  row,
+  stores,
+}: Readonly<{ c: NetworkCopy; row: MemberRow; stores: readonly Store[] | null }>) {
   const t = useT();
-  if (row.storeAccessKind === "all") return <>{t("operators.storeAccess.all")}</>;
-  return <Num>{t("operators.storeAccess.count", { count: row.accessibleStoreIds.length })}</Num>;
+  const ids = row.accessibleStoreIds;
+  const specific = row.storeAccessKind === "specific";
+  const name = specific ? stores?.find((s) => s.id === ids[0])?.name : undefined;
+  if (name) return <bdi dir="auto">{c.accessFirst(name, ids.length - 1)}</bdi>;
+  const text = specific
+    ? t("operators.storeAccess.count", { count: ids.length })
+    : t("operators.storeAccess.all");
+  return specific ? <Num>{text}</Num> : <>{text}</>;
 }
 
 function StatePill({ row }: Readonly<{ row: MemberRow }>) {
@@ -72,7 +83,13 @@ function Table({
   c,
   rows,
   sel,
-}: Readonly<{ c: NetworkCopy; rows: readonly MemberRow[]; sel: string | null }>) {
+  stores,
+}: Readonly<{
+  c: NetworkCopy;
+  rows: readonly MemberRow[];
+  sel: string | null;
+  stores: readonly Store[] | null;
+}>) {
   const t = useT();
   return (
     <ScrollRegion caption={c.teamTitle}>
@@ -114,7 +131,7 @@ function Table({
                 </td>
                 <td className="d-prod-hide-split">{t(roleKey(row.roleCode))}</td>
                 <td className="d-hide-sm d-prod-hide-split">
-                  <StoreAccess row={row} />
+                  <StoreAccess c={c} row={row} stores={stores} />
                 </td>
                 <td>
                   <StatePill row={row} />
@@ -406,7 +423,7 @@ function TeamRows({
       ) : null}
       <div className={selected ? "d-split d-prod-split" : undefined}>
         <Panel id="d-net-team-h" title={c.teamTitle}>
-          <Table c={c} rows={rows} sel={selected ? sel : null} />
+          <Table c={c} rows={rows} sel={selected ? sel : null} stores={stores} />
         </Panel>
         {selected ? (
           <MemberInspector c={c} row={selected} stores={stores} actions={actions} onClose={close} />

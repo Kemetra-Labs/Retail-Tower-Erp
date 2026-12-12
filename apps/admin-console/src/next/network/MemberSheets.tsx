@@ -31,6 +31,7 @@ import {
   grantErrors,
   grantOf,
   inviteBody,
+  inviteRoleChange,
   isKnownRole,
   locksMember,
   memberFailure,
@@ -84,6 +85,7 @@ function GrantFields({
   grant,
   current,
   currentAll,
+  invite = false,
   submitted,
   disabled,
   onChange,
@@ -91,6 +93,8 @@ function GrantFields({
   c: NetworkCopy;
   actor: Actor;
   grant: Grant;
+  /** A new invitation: choosing a role resets store access to that role's default (RT-1811). */
+  invite?: boolean;
   /** The member's current role code, when editing (an unknown one is shown, never typed over). */
   current?: string;
   /** The member has all stores today (editing): a store-limited person can only narrow it. */
@@ -113,13 +117,16 @@ function GrantFields({
     <>
       <RefSelect
         label={t("operators.form.role")}
-        hint={keptUnknown ? c.unknownRoleKept : undefined}
+        // RT-1811: one line on what the chosen role may do, tied to the select (aria-describedby).
+        hint={keptUnknown ? c.unknownRoleKept : c.roleHelp[grant.role]}
         error={errors.role ? c.roleRequired : undefined}
         required
         value={grant.role}
         options={roles}
         disabled={disabled}
-        onChange={(role) => onChange({ ...grant, role })}
+        onChange={(role) =>
+          onChange(invite ? inviteRoleChange(actor, grant, role) : { ...grant, role })
+        }
       />
       <ChoiceRadios
         legend={t("operators.form.storeAccess")}
@@ -334,6 +341,7 @@ export function InviteSheet({
           c={c}
           actor={actor}
           grant={values.grant}
+          invite
           submitted={submitted}
           disabled={busy}
           onChange={(grant) => set({ grant })}

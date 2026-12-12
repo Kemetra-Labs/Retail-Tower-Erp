@@ -115,6 +115,10 @@ export interface NetworkCopy extends PanelCopy {
   roleRequired: string;
   storesRequired: string;
   roleChoose: string;
+  /** RT-1811: one line on what each role may do, under the role picker. */
+  roleHelp: Readonly<Record<string, string>>;
+  /** RT-1811: a member's specific stores in the Team table: the first by name, then how many more. */
+  accessFirst: (name: string, more: number) => string;
   ownerAllStores: string;
   limitedStores: string;
   noStoresToGrant: string;
@@ -247,6 +251,14 @@ const en: NetworkCopy = {
   roleRequired: "Choose a role.",
   storesRequired: "Choose at least one store.",
   roleChoose: "Choose a role",
+  roleHelp: {
+    owner: "Full control of the organization and every store, including the team and settings.",
+    tenant_admin:
+      "Runs the organization: stores, products, team and accounting. Cannot manage owners.",
+    store_manager: "Runs the chosen stores: sales, stock, counts and shifts.",
+    store_staff: "Uses the till in the chosen stores; no management pages here.",
+  },
+  accessFirst: (name, more) => (more > 0 ? `${name} and ${more} more` : name),
   ownerAllStores: "An owner always has access to all stores.",
   limitedStores: "You can grant only the stores you have access to.",
   noStoresToGrant: "You have no stores to grant.",
@@ -404,11 +416,19 @@ const ar: NetworkCopy = {
   revokeBody: (name) =>
     `يفقد \u2068${name}\u2069 الوصول إلى هذه المؤسسة وكل متاجرها الآن. لا يمكن التراجع عن ذلك: لإعادة الوصول، ادعُه مرة أخرى.`,
   revokeSelfBody:
-    "ستفقد الوصول إلى هذه المؤسسة وكل متاجرها الآن. لا يمكن التراجع عن ذلك: يجب أن يدعوك المالك أو مسؤول المؤسسة مرة أخرى.",
+    "ستفقد الوصول إلى هذه المؤسسة وكل متاجرها الآن. لا يمكن التراجع عن ذلك: يجب أن يدعوك المالك أو مدير المؤسسة مرة أخرى.",
   emailRequired: "أدخل البريد الإلكتروني.",
   roleRequired: "اختر دورًا.",
   storesRequired: "اختر متجرًا واحدًا على الأقل.",
   roleChoose: "اختر دورًا",
+  roleHelp: {
+    owner: "تحكّم كامل في المؤسسة وكل متاجرها، بما في ذلك الفريق والإعدادات.",
+    tenant_admin: "يدير المؤسسة: المتاجر والأصناف والفريق والمحاسبة. لا يدير الملّاك.",
+    store_manager: "يدير المتاجر المختارة: المبيعات والمخزون والجرد والورديات.",
+    store_staff: "يعمل على نقطة البيع في المتاجر المختارة، ولا يدير شيئًا من هنا.",
+  },
+  accessFirst: (name, more) =>
+    more > 0 ? `${name} و${arStoresWith(more, "آخر", "آخران", "أخرى", "آخر")}` : name,
   ownerAllStores: "للمالك دائمًا وصول إلى كل المتاجر.",
   limitedStores: "يمكنك منح المتاجر التي لديك وصول إليها فقط.",
   noStoresToGrant: "ليست لديك متاجر لمنحها.",

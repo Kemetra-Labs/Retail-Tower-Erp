@@ -154,5 +154,5 @@ export const shell = {
 
   // RT-1612 (D10): shared no-access state for system-plumbing routes (/audit, /stock-discrepancies).
   "shell.systemNoAccess.title": "لا يمكنك فتح هذه الصفحة",
-  "shell.systemNoAccess.body": "يستطيع فتح هذه الصفحة المالك أو مسؤول المؤسسة فقط.",
+  "shell.systemNoAccess.body": "يستطيع فتح هذه الصفحة المالك أو مدير المؤسسة فقط.",
 } satisfies Messages;
