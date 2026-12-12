@@ -370,7 +370,7 @@ export default function TodayPage(): React.JSX.Element {
       openShifts={reads.openShifts}
       showShift={showShift}
       tills={(id) => tillsOf(id)}
-      onPick={(id) => void pickScope(id, name(id))}
+      onPick={(id) => void pickScope(id, names.get(id) || null)}
     />
   );
   const scopeName = scopeLabel(adapter.scope, shellCopy).name;
