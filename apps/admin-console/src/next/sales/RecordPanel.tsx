@@ -1,7 +1,7 @@
 import { useT } from "@/i18n";
 import { useLocale } from "@/i18n";
 import { canManageMappings } from "@/lib/erpMappingLogic";
-import { zoneCity } from "@/lib/timezones";
+import { zonePlace } from "@/lib/timezones";
 import {
   type FixFirst,
   type PostingSide,
@@ -167,11 +167,6 @@ function SideBlock({
       ) : null}
     </div>
   );
-}
-
-/** RT-1812: the store's city; a zone outside the curated list reads its last segment, in words. */
-export function zonePlace(zone: string, locale: "ar" | "en"): string {
-  return zoneCity(zone, locale) ?? (zone.split("/").pop() ?? zone).replaceAll("_", " ");
 }
 
 /** RT-1812: the ERP document and its raw reply stay available, folded, never as merchant copy. */

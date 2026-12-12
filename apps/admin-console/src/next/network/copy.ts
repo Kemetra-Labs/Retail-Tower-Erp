@@ -258,7 +258,8 @@ const en: NetworkCopy = {
     store_manager: "Runs the chosen stores: sales, stock, counts and shifts.",
     store_staff: "Uses the till in the chosen stores; no management pages here.",
   },
-  accessFirst: (name, more) => (more > 0 ? `${name} and ${more} more` : name),
+  accessFirst: (name, more) =>
+    more > 0 ? `\u2068${name}\u2069 and ${more} more` : `\u2068${name}\u2069`,
   ownerAllStores: "An owner always has access to all stores.",
   limitedStores: "You can grant only the stores you have access to.",
   noStoresToGrant: "You have no stores to grant.",
@@ -428,7 +429,9 @@ const ar: NetworkCopy = {
     store_staff: "يعمل على نقطة البيع في المتاجر المختارة، ولا يدير شيئًا من هنا.",
   },
   accessFirst: (name, more) =>
-    more > 0 ? `${name} و${arStoresWith(more, "آخر", "آخران", "أخرى", "آخر")}` : name,
+    more > 0
+      ? `\u2068${name}\u2069 و${arStoresWith(more, "آخر", "آخران", "أخرى", "آخر")}`
+      : `\u2068${name}\u2069`,
   ownerAllStores: "للمالك دائمًا وصول إلى كل المتاجر.",
   limitedStores: "يمكنك منح المتاجر التي لديك وصول إليها فقط.",
   noStoresToGrant: "ليست لديك متاجر لمنحها.",

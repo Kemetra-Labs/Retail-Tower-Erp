@@ -2,6 +2,8 @@ import { ByDay } from "@/next/sales/ByDay";
 import { ByStore } from "@/next/sales/ByStore";
 import { Receipts } from "@/next/sales/Receipts";
 import { salesCopyFor } from "@/next/sales/copy";
+import { DEFAULT_COMPLETED_DAYS } from "@/sales-core/dailyLogic";
+import { DEFAULT_STORE_DAYS } from "@/sales-core/storeLogic";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -145,9 +147,10 @@ describe.each(["ar", "en"] as const)("%s", (l) => {
         <ByDay c={c} scope={SCOPE} sys={false} storeName={null} clock={0} />
       </MemoryRouter>,
     );
-    expect(screen.getByText(c.noSalesBody)).toBeTruthy();
-    expect(c.noSalesBody).toMatch(l === "ar" ? /آخر 7 أيام/ : /last 7 days/);
-    expect(c.noSalesBody).not.toMatch(l === "ar" ? /جرّب فترة أخرى/ : /another period/);
+    const body = c.noSalesBody(DEFAULT_COMPLETED_DAYS);
+    expect(screen.getByText(body)).toBeTruthy();
+    expect(body).toMatch(l === "ar" ? /آخر 7 أيام/ : /last 7 days/);
+    expect(body).not.toMatch(l === "ar" ? /جرّب فترة أخرى/ : /another period/);
   });
 
   test("Sales by store, empty: names its own window (F11)", () => {
@@ -157,9 +160,8 @@ describe.each(["ar", "en"] as const)("%s", (l) => {
         <ByStore c={c} scope={SCOPE} activeStoreId={null} receiptsDate="2026-12-10" clock={0} />
       </MemoryRouter>,
     );
-    expect(screen.getByText(c.noSalesBodyStores)).toBeTruthy();
-    expect(c.noSalesBodyStores).toMatch(
-      l === "ar" ? /آخر 10 أيام، منها اليوم/ : /last 10 days, including today/,
-    );
+    const body = c.noSalesBodyStores(DEFAULT_STORE_DAYS);
+    expect(screen.getByText(body)).toBeTruthy();
+    expect(body).toMatch(l === "ar" ? /آخر 10 أيام، منها اليوم/ : /last 10 days, including today/);
   });
 });

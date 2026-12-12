@@ -2,7 +2,13 @@ import { postingSplit } from "@/attention/glanceLogic";
 import { type Locale, useLocale } from "@/i18n";
 import { currenciesOf } from "@/sales-core/chartModel";
 import { buildCsv } from "@/sales-core/csvExport";
-import { type DayRow, buildSummaryQuery, defaultRange, reportModel } from "@/sales-core/dailyLogic";
+import {
+  DEFAULT_COMPLETED_DAYS,
+  type DayRow,
+  buildSummaryQuery,
+  defaultRange,
+  reportModel,
+} from "@/sales-core/dailyLogic";
 import { csvFilename, downloadCsv } from "@/sales-core/downloadCsv";
 import type { SaleScope } from "@/sales-core/useSales";
 import { useSalesDaily } from "@/sales-core/useSalesDaily";
@@ -259,7 +265,7 @@ export function ByDay({ c, scope, sys, storeName, clock }: Readonly<Props>): Rea
         <section className="d-panel">
           <div className="d-empty">
             <h3>{c.noSalesTitle}</h3>
-            <p>{c.noSalesBody}</p>
+            <p>{c.noSalesBody(DEFAULT_COMPLETED_DAYS)}</p>
           </div>
         </section>
       ) : (

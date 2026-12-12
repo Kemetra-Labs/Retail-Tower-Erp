@@ -34,7 +34,7 @@ import {
   PostingPill,
   useOpenRows,
 } from "./PurchasingParts";
-import { ReceiptSheet } from "./ReceiptSheet";
+import { ReceiptSheet, type SuppliersRead } from "./ReceiptSheet";
 import { REASON_KEY, ReturnSheet } from "./ReturnSheet";
 import { Suppliers } from "./Suppliers";
 import type { StockCopy } from "./copy";
@@ -110,7 +110,11 @@ function useSuppliers(tenantId: string | null) {
 }
 
 /** RT-1814: whether the receipt sheet may say there are none, or that the read failed. */
-function suppliersReadOf(l: { isLoading: boolean; error?: unknown; hasMore: boolean }) {
+function suppliersReadOf(l: {
+  isLoading: boolean;
+  error?: unknown;
+  hasMore: boolean;
+}): SuppliersRead {
   if (l.isLoading) return "loading";
   if (l.error) return "failed";
   return l.hasMore ? "partial" : "all";

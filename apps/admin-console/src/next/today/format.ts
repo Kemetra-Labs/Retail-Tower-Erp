@@ -131,8 +131,11 @@ export function storeNameOf(
  */
 export function rosterState(roster: {
   readonly isLoading: boolean;
+  readonly isError?: boolean;
   readonly result?: { readonly kind: string } | undefined;
 }): "loading" | "error" | "ready" {
   if (roster.isLoading) return "loading";
+  // A failed refetch keeps the last rows; they cannot say a store is no longer listed.
+  if (roster.isError) return "error";
   return roster.result?.kind === "rows" ? "ready" : "error";
 }

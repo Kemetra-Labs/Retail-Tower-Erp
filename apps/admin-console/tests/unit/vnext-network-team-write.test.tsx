@@ -778,12 +778,14 @@ describe("RT-1811 least privilege, role help and store names", () => {
   });
 
   test("the store list reads as a phrase: first name, then how many more", () => {
-    expect(networkCopyFor("en").accessFirst("Downtown", 0)).toBe("Downtown");
-    expect(networkCopyFor("en").accessFirst("Downtown", 2)).toBe("Downtown and 2 more");
+    expect(networkCopyFor("en").accessFirst("Downtown", 0)).toBe("\u2068Downtown\u2069");
+    expect(networkCopyFor("en").accessFirst("Downtown", 2)).toBe("\u2068Downtown\u2069 and 2 more");
     const ar = networkCopyFor("ar");
-    expect(ar.accessFirst("وسط البلد", 1)).toBe("وسط البلد ومتجر واحد آخر");
-    expect(ar.accessFirst("وسط البلد", 2)).toBe("وسط البلد ومتجران آخران");
-    expect(ar.accessFirst("وسط البلد", 3)).toBe("وسط البلد و3 متاجر أخرى");
+    expect(ar.accessFirst("وسط البلد", 1)).toBe("\u2068وسط البلد\u2069 ومتجر واحد آخر");
+    expect(ar.accessFirst("وسط البلد", 2)).toBe("\u2068وسط البلد\u2069 ومتجران آخران");
+    expect(ar.accessFirst("وسط البلد", 3)).toBe("\u2068وسط البلد\u2069 و3 متاجر أخرى");
+    // A Latin store name is isolated, so the Arabic phrase keeps its own direction.
+    expect(ar.accessFirst("Downtown", 2)).toBe("\u2068Downtown\u2069 ومتجران آخران");
   });
 
   test("the picker says in one line what the chosen role may do", async () => {
@@ -803,6 +805,6 @@ describe("RT-1811 least privilege, role help and store names", () => {
     mount("/next/network/team");
     const link = await screen.findByRole("link", { name: /Karim/ });
     const tr = link.closest("tr") as HTMLElement;
-    await waitFor(() => expect(within(tr).getByText("Downtown")).toBeTruthy());
+    await waitFor(() => expect(within(tr).getByText("\u2068Downtown\u2069")).toBeTruthy());
   });
 });

@@ -64,6 +64,11 @@ export function zoneCity(zone: string, locale: Locale): string | undefined {
   return COMMON_BY_ID.get(zone)?.[locale];
 }
 
+/** RT-1812: the store's city; a zone outside the curated list reads its last segment, in words. */
+export function zonePlace(zone: string, locale: Locale): string {
+  return zoneCity(zone, locale) ?? (zone.split("/").pop() ?? zone).replaceAll("_", " ");
+}
+
 function runtimeZones(): string[] {
   try {
     return Intl.supportedValuesOf("timeZone").filter(isIanaTimezone);
