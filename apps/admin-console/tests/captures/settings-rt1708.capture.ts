@@ -13,8 +13,8 @@ import { FAILED, FIXED_NOW, json, mockMembers, mockOverview } from "./screen-dat
  * and for desktop (1280) and compact (390): Settings (owner, tenant_admin, store_manager), the device
  * list (owner with a till whose unsent-sales queue the Console cannot read, store_manager, a failed
  * read), a device, the pairing codes, audit (owner, and the store manager's no-access view), stores
- * (list, a store with its hero band, its edit form), users, tenants, offers, vouchers (owner, and the
- * store manager's no-access view), payer accounts, brands, unknown items, alerts, search and account,
+ * (list, a store with its hero band, its edit form), users, tenants, unknown items, alerts, search and
+ * account (RT-1750 retired the classic offers, vouchers, payer accounts and brands lists),
  * each as the role the state names (the context answers that exact role, so an owner state is the
  * owner). Each state saves a screenshot, the axe results (WCAG 2.1 A/AA) as JSON, and a findings file
  * with what the page rendered (the scope classes, the headings, the computed style of the plain links,
