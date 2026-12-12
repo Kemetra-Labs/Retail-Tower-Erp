@@ -103,7 +103,7 @@ export function ByStore({
       {empty ? (
         <div className="d-empty">
           <h3>{c.noSalesTitle}</h3>
-          <p>{c.noSalesBody}</p>
+          <p>{c.noSalesBodyStores}</p>
         </div>
       ) : null}
       <ScrollRegion caption={c.tStores} className="d-sales-tablewrap">

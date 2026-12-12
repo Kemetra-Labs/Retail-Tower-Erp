@@ -7,6 +7,7 @@ import {
 import { erpStateKey } from "@/sales-core/saleLogic";
 import { salesInsightOf } from "@/sales-core/salesInsight";
 import { type SaleScope, useSaleList } from "@/sales-core/useSales";
+import { useId } from "react";
 import { Link } from "react-router";
 import { Ic } from "../icons";
 import { type SetParams, useSetParams } from "../panel/useSetParams";
@@ -208,6 +209,24 @@ function SystemFilters({
   );
 }
 
+/** RT-1813: the header's scope is all stores, but this page reads the one chosen here. */
+function OneStoreNote({
+  c,
+  storeId,
+  stores,
+  active,
+}: Readonly<{
+  c: SalesCopy;
+  storeId: string;
+  stores: readonly ScopeStoreRow[];
+  /** The header's store; null when it says all stores. Only then, with more than one, is it said. */
+  active: string | null;
+}>) {
+  if (active !== null || stores.length < 2) return null;
+  const name = stores.find((s) => s.id === storeId)?.name ?? shortRef(storeId);
+  return <p className="d-muted">{c.oneStoreNote(name)}</p>;
+}
+
 function FilterBar({
   c,
   sys,
@@ -225,6 +244,7 @@ function FilterBar({
   stores: readonly ScopeStoreRow[];
   set: SetParams;
 }>) {
+  const hintId = useId();
   return (
     <form
       className="d-sales-filters"
@@ -261,6 +281,7 @@ function FilterBar({
           placeholder={c.searchLabel}
           maxLength={96}
           dir="ltr"
+          aria-describedby={hintId}
         />
       </label>
       <button type="submit" className="d-btn d-btn--sm">
@@ -275,6 +296,10 @@ function FilterBar({
           {c.searchClear}
         </button>
       ) : null}
+      {/* RT-1813: outside the field and its label: the number search reads the chosen day only. */}
+      <span id={hintId} className="d-muted d-sales-hint">
+        {c.searchDayHint}
+      </span>
       <Select
         label={c.filterVoided}
         value={filters.voided}
@@ -305,13 +330,22 @@ type ReceiptItem = ListView["rows"][number];
 
 function StateCell({ c, r, sys }: Readonly<{ c: SalesCopy; r: ReceiptItem; sys: boolean }>) {
   const ret = returnLabel(c, r.returnState);
+  const unsynced = sys && r.syncStatus !== "synced";
   return (
     <td>
       {r.voided ? <Pill kind="warn">{c.voidedTag}</Pill> : null}
       {ret ? <Pill kind="info">{ret}</Pill> : null}
-      {sys && r.syncStatus !== "synced" ? (
-        <Pill kind="unknown">{syncLabel(c, r.syncStatus)}</Pill>
-      ) : null}
+      {unsynced ? <Pill kind="unknown">{syncLabel(c, r.syncStatus)}</Pill> : null}
+      {/* RT-1813: nothing to flag says so, never an empty cell (not "completed": the sync and
+          posting states live in their own columns or are not shown to this role). */}
+      {r.voided || ret || unsynced ? null : (
+        <>
+          <span className="d-muted" aria-hidden="true">
+            —
+          </span>
+          <span className="d-sr">{c.stateNormal}</span>
+        </>
+      )}
     </td>
   );
 }
@@ -545,6 +579,7 @@ export function Receipts({
         stores={stores}
         set={set}
       />
+      <OneStoreNote c={c} storeId={storeId} stores={stores} active={scope.activeStoreId} />
       {insight && insight.kind === "failedPosting" ? (
         <InsightBanner
           c={c}
