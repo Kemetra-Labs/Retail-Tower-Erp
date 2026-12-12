@@ -795,6 +795,7 @@ describe("RT-1811 least privilege, role help and store names", () => {
     const help = inDialog().getByText(c.roleHelp.tenant_admin as string);
     // Tied to the role select, so a screen reader hears it with the field.
     const select = inDialog().getByLabelText("Role", { exact: false });
+    expect(help.id).not.toBe("");
     expect(select.getAttribute("aria-describedby") ?? "").toContain(help.id);
   });
 

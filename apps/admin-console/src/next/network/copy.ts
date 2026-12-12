@@ -256,7 +256,7 @@ const en: NetworkCopy = {
     tenant_admin:
       "Runs the organization: stores, products, team and accounting. Cannot manage owners.",
     store_manager: "Runs the chosen stores: sales, stock, counts and shifts.",
-    store_staff: "Uses the till only, in the chosen stores; no Admin Console pages.",
+    store_staff: "Uses the till in the chosen stores; no management pages here.",
   },
   accessFirst: (name, more) => (more > 0 ? `${name} and ${more} more` : name),
   ownerAllStores: "An owner always has access to all stores.",
@@ -425,7 +425,7 @@ const ar: NetworkCopy = {
     owner: "تحكّم كامل في المؤسسة وكل متاجرها، بما في ذلك الفريق والإعدادات.",
     tenant_admin: "يدير المؤسسة: المتاجر والأصناف والفريق والمحاسبة. لا يدير الملّاك.",
     store_manager: "يدير المتاجر المختارة: المبيعات والمخزون والجرد والورديات.",
-    store_staff: "يعمل على نقطة البيع فقط في المتاجر المختارة، ولا يفتح لوحة الإدارة.",
+    store_staff: "يعمل على نقطة البيع في المتاجر المختارة، ولا يدير شيئًا من هنا.",
   },
   accessFirst: (name, more) =>
     more > 0 ? `${name} و${arStoresWith(more, "آخر", "آخران", "أخرى", "آخر")}` : name,

@@ -117,8 +117,7 @@ export const tracking = {
   "tracking.resolution.status.unresolved": "بانتظار الربط",
   "tracking.resolution.status.resolved": "تم الربط",
   "tracking.resolution.status.all": "الكل",
-  "tracking.resolution.ownerOnly":
-    "ربط الهوية حساس، ومتاح للمالك وحده. اطلب منه الربط إن لزم.",
+  "tracking.resolution.ownerOnly": "ربط الهوية حساس، ومتاح للمالك وحده. اطلب منه الربط إن لزم.",
   "tracking.resolution.col.sale": "البيع",
   "tracking.resolution.col.businessDate": "يوم العمل",
   "tracking.resolution.col.capturedAt": "وصل الخادم",
