@@ -315,8 +315,9 @@ export default function TodayPage(): React.JSX.Element {
   const namesState = rosterState(roster);
   // RT-1810: a store the list does not name (removed, or outside the list) is said in words, never
   // as a UUID tail; until the list is read it is "—".
+  const unlisted = new Map<string, number>();
   const name = (id: string): string =>
-    storeNameOf(c, id, names, namesState, adapter.scope.storeId, adapter.scope.storeName);
+    storeNameOf(c, id, names, namesState, adapter.scope.storeId, adapter.scope.storeName, unlisted);
 
   const model = buildQueue(reads.ctx, reads.readings);
   const requested = params.get("sel");

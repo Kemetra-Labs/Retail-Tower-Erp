@@ -51,8 +51,17 @@ describe("Today: no UUID tail as a store name (F5, AC2)", () => {
 
   test("a store the list does not name is said in words, never as its reference", () => {
     const n = storeNameOf(c, GONE, names, "ready", null, null);
-    expect(n).toBe(c.unlistedStore);
+    expect(n).toBe(`${c.unlistedStore} (1)`);
     expect(n).not.toMatch(/6c9733/);
+  });
+
+  test("two unnamed stores stay apart, each keeping its number", () => {
+    const order = new Map<string, number>();
+    const OTHER = "0190f000-0000-7000-8000-0000006c9734";
+    const a = storeNameOf(c, GONE, names, "ready", null, null, order);
+    const b = storeNameOf(c, OTHER, names, "ready", null, null, order);
+    expect(a).not.toBe(b);
+    expect(storeNameOf(c, GONE, names, "ready", null, null, order)).toBe(a);
   });
 
   test("before the list is read the name is —, not a reference", () => {

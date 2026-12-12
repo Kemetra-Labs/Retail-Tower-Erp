@@ -105,7 +105,7 @@ export function distinctRef(id: string, all: readonly string[]): string {
 /**
  * RT-1810: a store's name on Today. A store the list does not name (removed, or outside the list) is
  * said in words, never as a UUID tail; until the list is read it is "—". A listed store with no name
- * keeps its distinct short reference.
+ * keeps its distinct short reference. `unlisted` numbers the unnamed stores of one render.
  */
 export function storeNameOf(
   c: Pick<TodayCopy, "noFigure" | "unlistedStore">,
@@ -114,11 +114,15 @@ export function storeNameOf(
   state: "loading" | "error" | "ready",
   scopeStoreId: string | null,
   scopeStoreName: string | null,
+  unlisted: Map<string, number> = new Map(),
 ): string {
   const listed = names.get(id) || (scopeStoreId === id ? scopeStoreName : null);
   if (listed) return listed;
   if (state !== "ready") return c.noFigure;
-  return names.has(id) ? distinctRef(id, [...names.keys()]) : c.unlistedStore;
+  if (names.has(id)) return distinctRef(id, [...names.keys()]);
+  // Two stores the list does not name must stay apart: numbered in the order the page shows them.
+  if (!unlisted.has(id)) unlisted.set(id, unlisted.size + 1);
+  return `${c.unlistedStore} (${fmtInt(unlisted.get(id) ?? 1)})`;
 }
 
 /**
