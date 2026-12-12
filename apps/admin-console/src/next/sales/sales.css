@@ -195,3 +195,12 @@
 [data-ui="vnext"] .d-sales-fail .d-tech[open] summary::before {
   content: "▾";
 }
+
+/* RT-1813: the number search's scope, its own item in the filter bar. */
+[data-ui="vnext"] .d-sales-hint {
+  font-size: var(--d-t-sm);
+  align-self: end;
+  min-block-size: var(--d-size-touch);
+  display: flex;
+  align-items: center;
+}

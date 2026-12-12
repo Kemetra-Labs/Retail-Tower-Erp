@@ -97,6 +97,14 @@ export interface SalesCopy {
   erpUnknown: string;
   noSalesTitle: string;
   noSalesBody: string;
+  /** RT-1813: By store's empty state: its window is fixed. */
+  noSalesBodyStores: string;
+  /** RT-1813: the state cell of a sale with nothing to flag, said to screen readers. */
+  stateNormal: string;
+  /** RT-1813: the number search reads the chosen day only. */
+  searchDayHint: string;
+  /** RT-1813: the header may say all stores; this page reads one store at a time. */
+  oneStoreNote: (store: string) => string;
   noReceiptsTitle: string;
   noReceiptsBody: string;
   couldNot: string;
@@ -244,7 +252,13 @@ const ar: SalesCopy = {
   erpFailed: "فشل",
   erpUnknown: "غير مؤكد",
   noSalesTitle: "لم تصل أي مبيعات في هذه الفترة",
-  noSalesBody: "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. جرّب فترة أخرى.",
+  noSalesBody:
+    "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر 7 أيام واليوم؛ ولأي يوم آخر استخدم الإيصالات.",
+  noSalesBodyStores:
+    "إن كانت الأجهزة تعمل، فقد تكون المبيعات ما زالت عليها. يغطي هذا العرض آخر 10 أيام، منها اليوم؛ ولأي يوم آخر استخدم الإيصالات.",
+  stateNormal: "لا ملاحظات",
+  searchDayHint: "يبحث في اليوم المختار فقط",
+  oneStoreNote: (store) => `تُعرض الإيصالات لمتجر واحد في كل مرة. المعروض الآن: ${store}.`,
   noReceiptsTitle: "لا إيصالات تطابق هذا البحث",
   noReceiptsBody: "غيّر رقم الإيصال أو الفلاتر، أو جرّب يومًا آخر.",
   couldNot: "تعذّر تحميل هذه الأرقام",
@@ -400,7 +414,12 @@ const en: SalesCopy = {
   erpUnknown: "Not confirmed",
   noSalesTitle: "No sales were received in this period",
   noSalesBody:
-    "If tills were trading, their sales may still be queued on them. Try another period.",
+    "If tills were trading, their sales may still be queued on them. This view covers the last 7 days and today; for any other day, use Receipts.",
+  noSalesBodyStores:
+    "If tills were trading, their sales may still be queued on them. This view covers the last 10 days, including today; for any other day, use Receipts.",
+  stateNormal: "Nothing to flag",
+  searchDayHint: "Searches the chosen day only",
+  oneStoreNote: (store) => `Receipts are listed one store at a time. Showing ${store}.`,
   noReceiptsTitle: "No receipts match this search",
   noReceiptsBody: "Change the receipt number or the filters, or try another day.",
   couldNot: "Could not load these figures",
