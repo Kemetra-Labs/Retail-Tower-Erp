@@ -72,9 +72,15 @@ type ItemAsk = { kind: "confirm" | "retire"; row: ErpnextItemMapping };
  * RT-1805: a product reads by its catalog name first; its id stays as secondary machine text. A
  * name that is not read (yet, or at all) leaves the id alone, never a guess.
  */
-function ProductRef({ id, names }: Readonly<{ id: string; names: ProductNames }>) {
+function ProductRef({
+  id,
+  names,
+  nameOnly = false,
+}: Readonly<{ id: string; names: ProductNames; nameOnly?: boolean }>) {
   const name = names.nameOf(id);
   if (!name) return <Mono value={id} />;
+  // In a sentence the name is enough: the row behind the dialog still shows the id.
+  if (nameOnly) return <bdi>{name}</bdi>;
   return (
     <>
       <bdi>{name}</bdi> <Mono value={id} />
@@ -146,7 +152,7 @@ function ItemDialog({
   const t = useT();
   const { row } = ask;
   const names = {
-    product: <ProductRef id={row.tenant_product_id} names={productNames} />,
+    product: <ProductRef id={row.tenant_product_id} names={productNames} nameOnly />,
     item: <Mono value={row.erpnext_item_ref} />,
   };
   const confirm = ask.kind === "confirm";
@@ -182,7 +188,7 @@ function Items({
   const list = useItemMappings(tenantId, state, true);
   const names = useProductNames(
     tenantId,
-    list.rows.map((r) => r.tenant_product_id),
+    [...new Set(list.rows.map((r) => r.tenant_product_id))],
     {},
   );
   const writes = {

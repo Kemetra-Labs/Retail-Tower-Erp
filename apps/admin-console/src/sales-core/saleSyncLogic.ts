@@ -110,7 +110,6 @@ const REASON_KEYS: Record<string, MessageKey> = {
   forbidden: "saleSync.reason.forbidden",
   reconnect_auth_failure: "saleSync.reason.reconnectAuthFailure",
   validation_failure: "saleSync.reason.validation",
-  validation_error: "saleSync.reason.validation",
   transient_5xx: "saleSync.reason.transient",
 };
 

@@ -11,7 +11,7 @@ export const REQUEST_ID = "11111111-2222-4333-8444-555555555555";
 export function deadLetter(over: Partial<DeadLetterDetail> = {}): DeadLetterDetail {
   return {
     classification: "needs-repair",
-    reasonCode: "validation_error",
+    reasonCode: "validation_failure",
     retryCount: 3,
     quarantinedAt: "2026-10-07T10:31:00Z",
     resolvedAt: null,
@@ -50,7 +50,7 @@ export function repairItem(over: Record<string, unknown> = {}) {
     syncStatus: "failed-needs-repair",
     sourceSystem: "pos",
     externalId: "POS-CAI-0042",
-    reasonCode: "validation_error",
+    reasonCode: "validation_failure",
     retryCount: 3,
     quarantinedAt: "2026-10-07T10:31:00Z",
     ...over,
