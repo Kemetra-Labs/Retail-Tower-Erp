@@ -7,7 +7,7 @@
  */
 import type { MessageKey } from "@/i18n";
 import { UUID_PATTERN, statusKindOf } from "@/lib/backend-envelope";
-import type { InventoryStatus } from "@/lib/inventory-queries";
+import type { InventoryStatus, StockMovement } from "@/lib/inventory-queries";
 
 /** A route id that is not a UUID would be a contract 400: it renders as not-found. */
 export function isUuid(value: string | undefined): value is string {
@@ -68,4 +68,62 @@ const READ_KINDS: Record<number, ReadErrorKind> = {
 
 export function readErrorKind(status: number): ReadErrorKind {
   return statusKindOf(READ_KINDS, status);
+}
+
+// --- RT-1806 S-B1: moved from inventory/inventoryLogic.ts (RT-728), which re-exports them ---
+
+/**
+ * Console roles that may open the inventory views. The API itself checks only
+ * tenant membership and store access (non-disclosing 404 outside it); these are
+ * the console roles with store-scoped operational reads (as for sales).
+ * Navigation gate only, not an authorization decision.
+ */
+const READ_ROLES = ["owner", "tenant_admin", "store_manager"] as const;
+
+export function canReadInventory(role: string | null | undefined): boolean {
+  return (READ_ROLES as readonly string[]).includes(role ?? "");
+}
+
+const MOVEMENT_TYPE_KEYS: Record<string, MessageKey> = {
+  inbound: "inventory.movementType.inbound",
+  outbound: "inventory.movementType.outbound",
+  adjustment: "inventory.movementType.adjustment",
+  transfer_out: "inventory.movementType.transfer_out",
+  transfer_in: "inventory.movementType.transfer_in",
+  count_correction: "inventory.movementType.count_correction",
+};
+
+export function movementTypeKey(code: string): MessageKey {
+  return messageKeyOf(MOVEMENT_TYPE_KEYS, code, "inventory.value.unknown");
+}
+
+const INTEGRATION_KEYS: Record<string, MessageKey> = {
+  not_posted: "inventory.integration.not_posted",
+  pending: "inventory.integration.pending",
+  confirmed: "inventory.integration.confirmed",
+  rejected: "inventory.integration.rejected",
+  reconciliation_required: "inventory.integration.reconciliation_required",
+  external: "inventory.integration.external",
+  erp_absorbed: "inventory.integration.erp_absorbed",
+};
+
+/** A missing state is "Not recorded" (the API's null); an unrecognised one is Unknown. */
+export function integrationStateKey(code: StockMovement["integrationState"]): MessageKey {
+  if (code === null || code === undefined) return "inventory.value.notRecorded";
+  return messageKeyOf(INTEGRATION_KEYS, code, "inventory.value.unknown");
+}
+
+/** The product a movement belongs to, or undefined for an ad-hoc (null-product) movement. */
+export function movementProductId(movement: StockMovement): string | undefined {
+  const ref = movement.tenantProductRef;
+  return isUuid(ref ?? undefined) ? (ref as string) : undefined;
+}
+
+/** A stock location's display name from the store's locations, or undefined when not listed. */
+export function locationLabel(
+  locations: readonly { id: string; name: string; code: string }[] | undefined,
+  id: string,
+): string | undefined {
+  const found = locations?.find((l) => l.id === id);
+  return found ? found.name || found.code : undefined;
 }

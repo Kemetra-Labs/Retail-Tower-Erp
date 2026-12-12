@@ -1,14 +1,12 @@
 import type { Locale } from "@/i18n";
 import { isUuid } from "@/stock-core/inventoryReadLogic";
-import { useTodayCopy } from "../today/copy";
 import { shortRef } from "../today/format";
-import { ReadError } from "../today/parts";
 import type { ScopeStores } from "../types";
 import { CountSessionView } from "./CountSessionView";
 import { CountStore } from "./CountStore";
 import type { StockCopy } from "./copy";
 import { useCountsCopy } from "./countsCopy";
-import { Loading } from "./parts";
+import { Unavailable, storesWait } from "./parts";
 import "./counts.css";
 
 /**
@@ -18,17 +16,6 @@ import "./counts.css";
  * page waits for that list, and says so when it cannot be read). A
  * malformed id is never sent (it would be a contract 400) and reads as not available, as classic.
  */
-function Unavailable({ title, body }: Readonly<{ title: string; body: string }>) {
-  return (
-    <section className="d-panel">
-      <div className="d-empty">
-        <h3>{title}</h3>
-        <p>{body}</p>
-      </div>
-    </section>
-  );
-}
-
 export function CountRoutes({
   s,
   storeId,
@@ -45,7 +32,6 @@ export function CountRoutes({
   locale: Locale;
 }>): React.JSX.Element {
   const c = useCountsCopy();
-  const today = useTodayCopy();
   if (!allowed.has("/inventory")) {
     return <Unavailable title={c.noAccessTitle} body={c.noAccessBody} />;
   }
@@ -53,14 +39,8 @@ export function CountRoutes({
     return <Unavailable title={c.notAvailableTitle} body={c.notAvailableBody} />;
   }
   // The store must be in the caller's scope before anything is read or offered for it.
-  if (stores.state === "loading") return <Loading c={s} height={160} />;
-  if (stores.state === "error") {
-    return (
-      <section className="d-panel d-stock-pad">
-        <ReadError c={today} retry={stores.retry} />
-      </section>
-    );
-  }
+  const wait = storesWait(s, stores);
+  if (wait) return wait;
   const row = stores.rows.find((r) => r.id === storeId);
   if (!row) return <Unavailable title={c.notAvailableTitle} body={c.notAvailableBody} />;
   const storeName = row.name ?? shortRef(storeId);

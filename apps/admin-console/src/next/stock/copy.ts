@@ -23,6 +23,15 @@ export interface StockCopy {
   linkPurchasing: string;
   tRedistribution: string;
   tPurchasing: string;
+  /** RT-1806 S-B1 the On hand view: a store's stock locations and movement ledger. */
+  tOnHand: string;
+  onHandStores: string;
+  onHandStoresNote: string;
+  openStoreStock: string;
+  unnamedProduct: string;
+  otherStoreNote: string;
+  locationsFacts: (all: string, active: string) => string;
+  erpBookNote: string;
   linkTracking: string;
   refresh: string;
   refreshing: string;
@@ -159,6 +168,16 @@ const en: StockCopy = {
   linkPurchasing: "Supplier invoices and payments",
   tRedistribution: "Redistribution",
   tPurchasing: "Purchasing",
+  tOnHand: "On hand",
+  onHandStores: "Stores",
+  onHandStoresNote: "Choose a store to see its stock locations and movement ledger.",
+  openStoreStock: "open its stock",
+  unnamedProduct: "Unnamed product",
+  otherStoreNote:
+    "This is not your active store. You see it only if your access includes it; switching scope is up to you.",
+  locationsFacts: (all, active) => `${all} locations, ${active} active`,
+  erpBookNote:
+    "Balances here come from Retail Tower movements. ERPNext book stock is under Differences:",
   linkTracking: "Recalls & holds",
   refresh: "Refresh",
   refreshing: "Refreshing…",
@@ -326,6 +345,15 @@ const ar: StockCopy = {
   linkPurchasing: "فواتير الموردين ودفعاتهم",
   tRedistribution: "إعادة التوزيع",
   tPurchasing: "المشتريات",
+  tOnHand: "المخزون الحالي",
+  onHandStores: "المتاجر",
+  onHandStoresNote: "اختر متجرًا لعرض مواقع مخزونه وسجل حركاته.",
+  openStoreStock: "عرض مخزونه",
+  unnamedProduct: "منتج بلا اسم",
+  otherStoreNote:
+    "هذا ليس متجرك النشط. يظهر لك فقط إذا كانت صلاحياتك تشمله، وتغيير النطاق متروك لك.",
+  locationsFacts: (all, active) => `المواقع: ${all}، النشطة: ${active}`,
+  erpBookNote: "الأرصدة هنا محسوبة من حركات Retail Tower. رصيد دفاتر ERPNext موجود في الفروق:",
   linkTracking: "الاستدعاءات والحجوزات",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",

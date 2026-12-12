@@ -4,6 +4,7 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type Locale, useLocale } from "@/i18n";
 import { canManagePurchasing, canUseStorePurchasing } from "@/lib/purchasingLogic";
 import { canUseRedistribution } from "@/lib/redistributionLogic";
+import { canReadInventory } from "@/stock-core/inventoryReadLogic";
 import { isStoreId } from "@/stock-core/stockDiscrepancyLogic";
 import { useQueryClient } from "@tanstack/react-query";
 import { NavLink, useParams } from "react-router";
@@ -15,6 +16,7 @@ import { Counts } from "../stock/Counts";
 import { DifferenceStore } from "../stock/DifferenceStore";
 import { Differences } from "../stock/Differences";
 import { LowStock } from "../stock/LowStock";
+import { OnHandRoutes, OnHandStores } from "../stock/OnHand";
 import { Purchasing } from "../stock/Purchasing";
 import { Redistribution } from "../stock/Redistribution";
 import { RedistributionView } from "../stock/RedistributionView";
@@ -47,7 +49,15 @@ import "../stock/stock.css";
  * Counts (`/next/stock/counts/:storeId[/:sessionId]`). Reads happen on view load, Load more and Refresh: never on a
  * timer.
  */
-const VIEWS = ["low", "diff", "counts", "transfers", "redistribution", "purchasing"] as const;
+const VIEWS = [
+  "low",
+  "onhand",
+  "diff",
+  "counts",
+  "transfers",
+  "redistribution",
+  "purchasing",
+] as const;
 type View = (typeof VIEWS)[number];
 
 function viewOf(urlView: string | undefined): View {
@@ -56,6 +66,7 @@ function viewOf(urlView: string | undefined): View {
 
 interface Access {
   low: boolean;
+  onhand: boolean;
   diff: boolean;
   counts: boolean;
   transfers: boolean;
@@ -71,6 +82,7 @@ function Tabs({
 }: Readonly<{ c: StockCopy; view: View; access: Access; links: string[][] }>) {
   const tabs: ReadonlyArray<readonly [View, string, boolean]> = [
     ["low", c.tLow, access.low],
+    ["onhand", c.tOnHand, access.onhand],
     ["diff", c.tDiff, access.diff],
     ["counts", c.tCounts, access.counts],
     ["transfers", c.tTransfers, access.transfers],
@@ -185,6 +197,54 @@ function PurchasingView({
   );
 }
 
+/** RT-1806 S-B1: the stores in scope, or one store's locations and ledger. */
+function OnHandView(p: Readonly<BodyProps>): React.JSX.Element {
+  if (!p.item) return <OnHandStores c={p.c} stores={p.stores} activeStoreId={p.activeStoreId} />;
+  return (
+    <OnHandRoutes
+      c={p.c}
+      storeId={p.item}
+      stores={p.stores}
+      countsLink={p.audience !== "none"}
+      locale={p.locale}
+    />
+  );
+}
+
+function DiffView({ c, item, locale }: Readonly<BodyProps>): React.JSX.Element {
+  if (!item) return <Differences c={c} locale={locale} />;
+  return isStoreId(item) ? (
+    <DifferenceStore c={c} storeId={item} locale={locale} />
+  ) : (
+    <NotFound c={c} />
+  );
+}
+
+function CountsView(p: Readonly<BodyProps>): React.JSX.Element {
+  if (p.item) {
+    return (
+      <CountRoutes
+        s={p.c}
+        storeId={p.item}
+        sessionId={p.sub}
+        stores={p.stores}
+        allowed={p.allowed}
+        locale={p.locale}
+      />
+    );
+  }
+  return (
+    <Counts
+      c={p.c}
+      audience={p.audience}
+      stores={p.stores}
+      activeStoreId={p.activeStoreId}
+      allowed={p.allowed}
+      locale={p.locale}
+    />
+  );
+}
+
 function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
   const { c, view, item, locale } = p;
   if (p.denied) {
@@ -205,36 +265,8 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
     return <PurchasingView c={c} item={item} stores={p.stores} manage={p.bills} />;
   }
   if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
-  if (view === "diff") {
-    if (!item) return <Differences c={c} locale={locale} />;
-    return isStoreId(item) ? (
-      <DifferenceStore c={c} storeId={item} locale={locale} />
-    ) : (
-      <NotFound c={c} />
-    );
-  }
-  if (item) {
-    return (
-      <CountRoutes
-        s={c}
-        storeId={item}
-        sessionId={p.sub}
-        stores={p.stores}
-        allowed={p.allowed}
-        locale={locale}
-      />
-    );
-  }
-  return (
-    <Counts
-      c={c}
-      audience={p.audience}
-      stores={p.stores}
-      activeStoreId={p.activeStoreId}
-      allowed={p.allowed}
-      locale={locale}
-    />
-  );
+  if (view === "onhand") return <OnHandView {...p} />;
+  return view === "diff" ? <DiffView {...p} /> : <CountsView {...p} />;
 }
 
 function useAccess(allowed: ReadonlySet<string>) {
@@ -243,6 +275,8 @@ function useAccess(allowed: ReadonlySet<string>) {
   const audience = countsAudience(role, storeAccess);
   const access: Access = {
     low: canReadLowStock(role),
+    // RT-1806 S-B1: the inventory read roles, where the shell offers the classic inventory screens.
+    onhand: canReadInventory(role) && allowed.has("/inventory"),
     diff: canSeeSystemDetail(role),
     counts: audience !== "none",
     // Where the current console's transfers are (the shell's `/inventory`), for the same roles.
@@ -282,6 +316,7 @@ export default function StockPage(): React.JSX.Element {
   const view = viewOf(urlView);
   const label = {
     low: c.tLow,
+    onhand: c.tOnHand,
     diff: c.tDiff,
     counts: c.tCounts,
     transfers: c.tTransfers,

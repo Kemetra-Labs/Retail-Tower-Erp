@@ -50,6 +50,8 @@ export const isFetchingStock = (key: readonly unknown[]): boolean =>
   key[0] === "stock-discrepancies" ||
   key[0] === "counts" ||
   key[0] === "transfers" ||
+  // RT-1806 S-B1: the On hand view's ledger and locations (inventoryQueryKeys).
+  (key[0] === "inventory" && (key[3] === "movements" || key[3] === "locations")) ||
   (key[0] === OVERVIEW_KEY[0] && typeof key[1] === "string" && key[1].startsWith("stock-"));
 
 /** The Stock page's "Updated" time and whether any of its reads is in flight (useScopedFreshness). */

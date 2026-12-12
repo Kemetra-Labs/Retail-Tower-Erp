@@ -17,7 +17,10 @@ import {
 import {
   type PageQuery,
   type StockLocationList,
+  type StockMovement,
+  type StockMovementList,
   listStockLocations,
+  listStoreMovements,
 } from "@/lib/inventory-queries";
 import { type UseQueryResult, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ReadErrorKind, nextCursorOf, readErrorKind } from "./inventoryReadLogic";
@@ -164,7 +167,8 @@ function pagedState<T, P extends { items: T[] }>(result: InfiniteLike<P>): Paged
   const pages = result.data?.pages ?? [];
   const failure = errorOf(result.error);
   const loadMore = () => {
-    if (result.hasNextPage && !result.isFetchingNextPage) void result.fetchNextPage();
+    // Not while any read is in flight: a next page started during a Refresh cancels that refetch.
+    if (result.hasNextPage && !result.isFetching) void result.fetchNextPage();
   };
   return {
     rows: pages.flatMap((p) => p.items),
@@ -197,4 +201,13 @@ export function useInventoryPages<T, P extends { items: T[]; nextCursor?: string
     retry: false,
   });
   return pagedState<T, P>(result);
+}
+
+/** RT-1806 S-B1 (moved from inventory/useInventory.ts): the store's whole ledger (`scope=all`), newest first. */
+export function useStoreMovements(target: StoreTarget): PagedState<StockMovement> {
+  return useInventoryPages<StockMovement, StockMovementList>({
+    queryKey: inventoryQueryKeys.movements(target),
+    scope: target.scope,
+    fetchPage: (query) => listStoreMovements(target.storeId, query),
+  });
 }
