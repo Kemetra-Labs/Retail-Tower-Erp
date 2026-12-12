@@ -47,9 +47,11 @@ interface PanelProps {
 export function targetHref(id: SourceId, storeIds: readonly string[], variance: string): string {
   const one = storeIds.length === 1 ? storeIds[0] : undefined;
   switch (id) {
-    // RT-1785 (Books B1): the Books workspace's Repair and Refused views own these queues.
+    // RT-1808: an ERPNext rejection is listed in Books › Sync ("Rejected by ERPNext"), never in
+    // Repair (the server's capture-sync queue), which by construction cannot hold it.
     case "posting":
-      return one ? `/next/books/repair?store=${encodeURIComponent(one)}` : "/next/books/repair";
+      return one ? `/next/books/sync?store=${encodeURIComponent(one)}` : "/next/books/sync";
+    // RT-1785 (Books B1): the Books workspace's Refused view owns the quarantine queue.
     case "quarantine":
       return one ? `/next/books/refused?store=${encodeURIComponent(one)}` : "/next/books/refused";
     case "stale":
@@ -167,6 +169,19 @@ function usePostingRecords(
   });
 }
 
+/**
+ * RT-1808: a failed sale opens its own receipt in Sales › Receipts (its store, its business day,
+ * filtered to its number, its record panel open), so it reads the same number on every screen.
+ */
+export function receiptHref(
+  s: Pick<SaleItem, "saleRef" | "storeRef" | "businessDate" | "saleNumber">,
+): string {
+  const q = new URLSearchParams({ store: s.storeRef, date: s.businessDate });
+  if (s.saleNumber) q.set("number", s.saleNumber);
+  q.set("sel", s.saleRef);
+  return `/next/sales/receipts?${q.toString()}`;
+}
+
 function PostingRecords({
   c,
   state,
@@ -183,7 +198,9 @@ function PostingRecords({
     <ul className="d-lines">
       {state.data.map((s) => (
         <li key={s.saleRef}>
-          <bdi className="d-mono">{s.saleNumber ?? shortRef(s.saleRef)}</bdi>
+          <Link to={receiptHref(s)}>
+            <bdi className="d-mono">{s.saleNumber ?? shortRef(s.saleRef)}</bdi>
+          </Link>
           <span className="d-muted">{name(s.storeRef)}</span>
           <span className="d-num">
             {fmtAmount(s.posTotal, 2)} {c.currency(s.currencyCode)}

@@ -1,6 +1,11 @@
 import { useT } from "@/i18n";
 import { useLocale } from "@/i18n";
-import { type PostingSide, type SideView, failureViews } from "@/sales-core/postingFailureLogic";
+import {
+  type FixFirst,
+  type PostingSide,
+  type SideView,
+  failureViews,
+} from "@/sales-core/postingFailureLogic";
 import { shiftClosesHref, tenderMethodKey } from "@/sales-core/saleLogic";
 import { usePostingRepair } from "@/sales-core/usePostingRepair";
 import { type SaleScope, useSaleDetail } from "@/sales-core/useSales";
@@ -46,6 +51,43 @@ function tenderLabel(c: SalesCopy, method: string): string {
   }
 }
 
+/** RT-1808: the cause to fix before sending again, and where it is fixed when that is here. */
+function FixFirstNote({ c, fix }: Readonly<{ c: SalesCopy; fix: FixFirst }>): React.JSX.Element {
+  return (
+    <div className="d-stack">
+      <p>{c.fixFirst[fix]}</p>
+      {fix === "mapping" ? (
+        <Link className="d-btn d-btn--primary" to="/next/books/links">
+          {c.fixMappingLink}
+          <Ic name="arrow" size="sm" flip />
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+/** RT-1808: after a deterministic cause, sending again is a secondary step, never the first. */
+function SendAgain({
+  c,
+  fix,
+  busy,
+  onSend,
+}: Readonly<{ c: SalesCopy; fix: FixFirst | null; busy: boolean; onSend: () => void }>) {
+  const label = fix ? c.sendAgainAfterFix : c.sendAgain;
+  return (
+    <button
+      type="button"
+      className={fix ? "d-btn" : "d-btn d-btn--primary"}
+      aria-busy={busy || undefined}
+      aria-disabled={busy}
+      onClick={() => !busy && onSend()}
+    >
+      <Ic name="retry" size="sm" />
+      {busy ? c.sending : label}
+    </button>
+  );
+}
+
 function SideBlock({
   c,
   view,
@@ -82,22 +124,9 @@ function SideBlock({
       </Note>
       <div>
         <h3 className="d-h3">{c.action}</h3>
+        {view.fixFirst ? <FixFirstNote c={c} fix={view.fixFirst} /> : null}
         {view.workItemRef ? (
-          <>
-            {view.mappingHint ? (
-              <p className="d-muted">{t("postingRepair.action.mappingHint")}</p>
-            ) : null}
-            <button
-              type="button"
-              className="d-btn d-btn--primary"
-              aria-busy={busy || undefined}
-              aria-disabled={busy}
-              onClick={() => !busy && setConfirm(true)}
-            >
-              <Ic name="retry" size="sm" />
-              {busy ? c.sending : c.sendAgain}
-            </button>
-          </>
+          <SendAgain c={c} fix={view.fixFirst} busy={busy} onSend={() => setConfirm(true)} />
         ) : (
           <p className="d-muted">{c.categoryOnly}</p>
         )}

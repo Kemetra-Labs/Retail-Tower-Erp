@@ -484,15 +484,20 @@ function ReceiptsBody({
 function InsightBanner({
   c,
   count,
+  storeId,
   allowed,
-}: Readonly<{ c: SalesCopy; count: number; allowed: ReadonlySet<string> }>) {
+}: Readonly<{ c: SalesCopy; count: number; storeId: string; allowed: ReadonlySet<string> }>) {
   return (
     <output className="d-linebanner d-linebanner--warn">
       <Ic name="alert" />
       <span>{c.insight(count)}</span>
       <span className="sp" />
-      {allowed.has("/sales-needing-repair") ? (
-        <Link className="d-btn d-btn--sm" to="/next/books/repair">
+      {/* RT-1808: ERPNext rejections are listed in Books › Sync, never in Repair (capture sync). */}
+      {allowed.has("/erp-connection") ? (
+        <Link
+          className="d-btn d-btn--sm"
+          to={`/next/books/sync?${new URLSearchParams({ store: storeId }).toString()}`}
+        >
           {c.openQueue}
         </Link>
       ) : null}
@@ -543,7 +548,7 @@ export function Receipts({
         set={set}
       />
       {insight && insight.kind === "failedPosting" ? (
-        <InsightBanner c={c} count={insight.count} allowed={allowed} />
+        <InsightBanner c={c} count={insight.count} storeId={storeId} allowed={allowed} />
       ) : null}
       <div className={sel ? "d-sales-split" : undefined}>
         <div className="d-stack">
