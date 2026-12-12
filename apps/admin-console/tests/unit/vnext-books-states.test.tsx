@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { domain, INSTANCE_A, healthView, instance } from "./erp-status-fixtures";
+import { domain, INSTANCE_A, healthView, instance, run } from "./erp-status-fixtures";
 import { QUARANTINE_REF, quarantined } from "./sale-quarantine-fixtures";
 import { SALE, STORE, repairItem, syncStatus, timeline } from "./sale-sync-fixtures";
 
@@ -61,6 +61,7 @@ vi.mock("@/sales-core/useSales", async (importOriginal) => ({
 vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
 
 import { createQueryClient } from "@/lib/query";
+import { booksCopyFor } from "@/next/books/copy";
 import { ShellProvider } from "@/next/frame/context";
 import BooksPage from "@/next/pages/BooksPage";
 import type { VNextAdapter } from "@/next/types";
@@ -126,7 +127,12 @@ beforeEach(() => {
     ok({
       domains: [
         domain({ domain: "posting", status: "ok", headlineCount: 0, detail: "لا شيء عالق" }),
-        domain({ domain: "reconciliation", status: "attention", headlineCount: 2 }),
+        domain({
+          domain: "reconciliation",
+          status: "attention",
+          headlineCount: 2,
+          latestRun: null,
+        }),
       ],
     }),
   );
@@ -149,11 +155,53 @@ describe("Books Sync", () => {
     expect(document.body.textContent).not.toMatch(/ERP OK/i);
   });
 
-  test("the server detail is shown verbatim and direction-isolated", async () => {
+  test("RT-1810/RT-1812: the server's detail is never shown; each tile names its count and window", async () => {
     mount("/next/books/sync");
-    const detail = await screen.findByText("لا شيء عالق");
-    expect(detail.tagName).toBe("BDI");
-    expect(detail.getAttribute("dir")).toBe("auto");
+    const c = booksCopyFor("en");
+    expect(await screen.findByText(c.tilePosting(0))).toBeTruthy();
+    expect(screen.getByText(c.tileRecon(2))).toBeTruthy();
+    expect(screen.getByText(c.tileNoRun)).toBeTruthy();
+    expect(screen.queryByText("لا شيء عالق")).toBeNull();
+  });
+
+  test('RT-1810: a run without per-class counts says so, never "none"; a missing connector says why', async () => {
+    erp.consoleGetSyncOpsSummary.mockResolvedValue(
+      ok({
+        domains: [
+          domain({ domain: "reconciliation", status: "attention", headlineCount: 234 }),
+          domain({ domain: "connector_health", status: "not_available", headlineCount: null }),
+        ],
+      }),
+    );
+    erp.consoleListReconciliationRuns.mockResolvedValue(
+      page([
+        run({ runId: "0190f000-0000-7000-8000-0000000000r1", mismatchSummary: null }),
+        run({ runId: "0190f000-0000-7000-8000-0000000000r2", mismatchSummary: {} }),
+      ]),
+    );
+    mount("/next/books/sync");
+    const c = booksCopyFor("en");
+    expect(await screen.findByText(c.tileRecon(234))).toBeTruthy();
+    expect(screen.getByText(c.tileNoConnector)).toBeTruthy();
+    expect((await screen.findAllByText(c.runNoSummary)).length).toBe(2);
+    expect(screen.queryByText("None recorded", { exact: false })).toBeNull();
+  });
+
+  test("RT-1810: an older server without latestRun claims no run; another domain reads its count", async () => {
+    erp.consoleGetSyncOpsSummary.mockResolvedValue(
+      ok({
+        domains: [
+          domain({ domain: "reconciliation", status: "attention", headlineCount: 5 }),
+          domain({ domain: "product_master", status: "ok", headlineCount: 3 }),
+        ],
+      }),
+    );
+    mount("/next/books/sync");
+    const c = booksCopyFor("en");
+    expect(await screen.findByText(c.tileRecon(5))).toBeTruthy();
+    expect(screen.getByText(c.tileCount(3))).toBeTruthy();
+    expect(screen.queryByText(c.tileNoRun)).toBeNull();
+    expect(screen.queryByText(c.tileLatestRun, { exact: false })).toBeNull();
   });
 
   test("a malformed store filter is never sent; the store-narrowed reads say not available", async () => {

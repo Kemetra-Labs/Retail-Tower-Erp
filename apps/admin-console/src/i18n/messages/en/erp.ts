@@ -119,7 +119,7 @@ export const erp: MessagesOf<typeof ar> = {
   // --- Reconciliation runs (C3) ------------------------------------------------------------
   "erp.runs.title": "Reconciliation history",
   "erp.runs.sub":
-    "Stock reconciliation runs with ERPNext, newest first. Mismatch detail is in {link}.",
+    "Stock reconciliation runs with ERPNext, newest first. Items below zero in ERPNext are a separate check, in {link}.",
   "erp.runs.caption": "Stock reconciliation runs, newest first",
   "erp.runs.loadingNoun": "reconciliation runs",
   "erp.runs.empty": "No reconciliation runs recorded.",
@@ -129,7 +129,7 @@ export const erp: MessagesOf<typeof ar> = {
   "erp.runs.col.status": "Status",
   "erp.runs.col.startedAt": "Started",
   "erp.runs.col.finishedAt": "Finished",
-  "erp.runs.col.mismatches": "Mismatches by class",
+  "erp.runs.col.mismatches": "Reconciliation results by class",
   "erp.runs.trigger.on_demand": "On demand",
   "erp.runs.trigger.scheduled": "Schedule",
   "erp.runs.trigger.unknown": "Unknown",
@@ -138,7 +138,7 @@ export const erp: MessagesOf<typeof ar> = {
   "erp.runs.status.failed": "Failed",
   "erp.runs.status.unknown": "Unknown status",
   "erp.runs.notFinished": "Not finished",
-  "erp.runs.noMismatches": "None recorded",
+  "erp.runs.noMismatches": "Counts by class not recorded",
   "erp.runs.mismatch": "{kind}: {count}",
   "erp.runs.unknownStore": "Unknown store",
 

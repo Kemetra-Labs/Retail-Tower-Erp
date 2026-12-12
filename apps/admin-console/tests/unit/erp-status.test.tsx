@@ -436,7 +436,7 @@ describe("reconciliation runs", () => {
     expect(rows[0].textContent).toContain("qty_drift: 3");
     expect(within(rows[1]).getByText("Running")).toBeDefined();
     expect(within(rows[1]).getByText("Not finished")).toBeDefined();
-    expect(within(rows[1]).getByText("None recorded")).toBeDefined();
+    expect(within(rows[1]).getByText("Counts by class not recorded")).toBeDefined();
     expect(within(runs).getByRole("link", { name: "Stock discrepancies" })).toBeDefined();
     fireEvent.click(within(rows[0]).getByRole("link", { name: "Maadi" }));
     expect((await screen.findByTestId("location")).textContent).toBe(`/next/stock/diff/${STORE_A}`);

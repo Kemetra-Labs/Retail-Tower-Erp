@@ -123,7 +123,8 @@ export const erp = {
 
   // --- Reconciliation runs (C3) ------------------------------------------------------------
   "erp.runs.title": "سجل المطابقة",
-  "erp.runs.sub": "عمليات مطابقة المخزون مع ERPNext، الأحدث أولًا. تفاصيل الفروق في {link}.",
+  "erp.runs.sub":
+    "عمليات مطابقة المخزون مع ERPNext، الأحدث أولًا. الأصناف دون الصفر في ERPNext فحص آخر، في {link}.",
   "erp.runs.caption": "عمليات مطابقة المخزون، الأحدث أولًا",
   "erp.runs.loadingNoun": "عمليات المطابقة",
   "erp.runs.empty": "لا توجد عمليات مطابقة مسجّلة.",
@@ -133,7 +134,7 @@ export const erp = {
   "erp.runs.col.status": "الحالة",
   "erp.runs.col.startedAt": "وقت البدء",
   "erp.runs.col.finishedAt": "وقت الانتهاء",
-  "erp.runs.col.mismatches": "الفروق حسب الفئة",
+  "erp.runs.col.mismatches": "نتائج المطابقة حسب الفئة",
   "erp.runs.trigger.on_demand": "عند الطلب",
   "erp.runs.trigger.scheduled": "مجدولة",
   "erp.runs.trigger.unknown": "غير معروف",
@@ -142,7 +143,7 @@ export const erp = {
   "erp.runs.status.failed": "فشلت",
   "erp.runs.status.unknown": "حالة غير معروفة",
   "erp.runs.notFinished": "لم تنتهِ",
-  "erp.runs.noMismatches": "لا توجد فروق مسجّلة",
+  "erp.runs.noMismatches": "العدد حسب الفئة غير مسجّل",
   "erp.runs.mismatch": "{kind}: {count}",
   "erp.runs.unknownStore": "متجر غير معروف",
 

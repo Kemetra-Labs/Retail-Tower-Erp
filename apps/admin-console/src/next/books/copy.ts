@@ -1,5 +1,6 @@
 import { type Locale, useLocale } from "@/i18n";
 import { arForm, arMinutes } from "../arabicCount";
+import { fmtInt } from "../today/format";
 
 /**
  * RT-1785 (Books B1) the Books workspace's own copy (RT-1746 plan, sections 3.3 and 3.4). Local to
@@ -54,6 +55,15 @@ export interface BooksCopy {
   summaryNote: string;
   backlogTitle: string;
   backlogNote: string;
+  /** RT-1810: the Sync summary tiles, each saying what it counts and over which window. */
+  tilePosting: (n: number) => string;
+  tileRecon: (n: number) => string;
+  tileCount: (n: number) => string;
+  tileConnector: (n: number) => string;
+  tileNoConnector: string;
+  tileLatestRun: string;
+  tileNoRun: string;
+  runNoSummary: string;
   runsTitle: string;
   runsNote: string;
   openDifferences: string;
@@ -165,8 +175,17 @@ const ar: BooksCopy = {
   backlogTitle: "رفضها ERPNext",
   backlogNote:
     "كل ترحيل مفتوح رفضه ERPNext نهائيًا، من أي تاريخ (عدد «اليوم» يغطي آخر 30 يومًا فقط).",
+  tilePosting: (n) => `ترحيلات ما زال ERPNext يرفضها (كل التواريخ في هذا النطاق): ${fmtInt(n)}`,
+  tileRecon: (n) => `نتائج مطابقة غير محسومة (كل المطابقات في هذا النطاق): ${fmtInt(n)}`,
+  tileCount: (n) => `العدد: ${fmtInt(n)}`,
+  tileConnector: (n) => `نسخ الموصل التي تحتاج انتباهًا: ${fmtInt(n)}`,
+  tileNoConnector: "لا نسخة موصل نشطة: لا شيء مسجّل، أو كلها معطّلة.",
+  tileLatestRun: "آخر مطابقة:",
+  tileNoRun: "لا مطابقات بعد.",
+  runNoSummary: "العدد حسب الفئة غير مسجّل",
   runsTitle: "مطابقات المخزون",
-  runsNote: "تفاصيل الفروق في المخزون > الفروق.",
+  runsNote:
+    "كل مطابقة تقارن مخزون Retail Tower بـ ERPNext. الأصناف دون الصفر في ERPNext فحص آخر، في المخزون › الفروق.",
   openDifferences: "فتح الفروق",
   repairTitle: "مبيعات تحتاج إلى إصلاح",
   repairNote: "مبيعات وصلت إلى الخادم ولم تكتمل مزامنتها. الأحدث أولًا.",
@@ -275,8 +294,17 @@ const en: BooksCopy = {
   backlogTitle: "Rejected by ERPNext",
   backlogNote:
     "Every open posting ERPNext rejected for good, of any date (Today's count covers the last 30 days only).",
+  tilePosting: (n) => `Postings ERPNext still rejects (any date, in this scope): ${fmtInt(n)}`,
+  tileRecon: (n) => `Open reconciliation results (all runs in this scope): ${fmtInt(n)}`,
+  tileCount: (n) => `Count: ${fmtInt(n)}`,
+  tileConnector: (n) => `Connector instances needing attention: ${fmtInt(n)}`,
+  tileNoConnector: "No active connector instance: none registered, or all disabled.",
+  tileLatestRun: "Latest run:",
+  tileNoRun: "No reconciliation runs yet.",
+  runNoSummary: "Counts by class not recorded",
   runsTitle: "Stock reconciliation runs",
-  runsNote: "The differences themselves are in Stock > Differences.",
+  runsNote:
+    "Each run compares Retail Tower stock with ERPNext. Items below zero in ERPNext are a separate check, in Stock › Differences.",
   openDifferences: "Open differences",
   repairTitle: "Sales that need repair",
   repairNote: "Sales the server received whose sync did not finish. Newest first.",
