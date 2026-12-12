@@ -8,15 +8,16 @@
  * RT-725 adds the ERPNext item and warehouse mappings as a child of the same
  * area, so the sidebar entry stays the one ERP entry.
  */
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { lazyPage } from "@/shell/lazyPage";
 import { Route } from "react-router";
 
-const ErpMappings = lazyPage(() => import("@/erp-mappings/ErpMappings"), "ErpMappings");
 const ErpStatus = lazyPage(() => import("@/erp-status/ErpStatus"), "ErpStatus");
 
 export const erpStatusRoutes = (
   <>
     <Route path="erp-connection" element={<ErpStatus />} />
-    <Route path="erp-connection/mappings" element={<ErpMappings />} />
+    {/* RT-1750: the classic mappings screen is retired for VNext Books › Links. */}
+    <Route path="erp-connection/mappings" element={<ClassicMoved to="/next/books/links" />} />
   </>
 );

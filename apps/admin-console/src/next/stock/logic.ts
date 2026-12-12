@@ -64,7 +64,7 @@ export interface Resolve {
   to?: string;
 }
 
-const MAPPINGS = "/erp-connection/mappings";
+const MAPPINGS = "/next/books/links";
 /** RT-1787: a warehouse blocker clears in the Books Links view (offered where the mappings screen is). */
 const BOOKS_LINKS = "/next/books/links";
 const CONNECTOR_CODES: readonly string[] = [

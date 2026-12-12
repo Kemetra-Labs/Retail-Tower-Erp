@@ -162,7 +162,7 @@ function PostingTable({
         <div className="d-tfoot d-ins-repair">
           <span className="d-muted">
             {t("postingHealth.repairHint")}{" "}
-            <Link to="/sales-needing-repair">{t("reports.item.salesRepair.title")}</Link>
+            <Link to="/next/books/repair">{t("reports.item.salesRepair.title")}</Link>
           </span>
         </div>
       ) : null}

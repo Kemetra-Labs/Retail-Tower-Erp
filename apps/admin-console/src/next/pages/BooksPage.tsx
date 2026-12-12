@@ -294,7 +294,6 @@ export default function BooksPage(): React.JSX.Element {
   const refresh = () => void qc.invalidateQueries({ predicate: (q) => isBooksRead(q.queryKey) });
   const allowed = adapter.allowedPaths;
   const links = [
-    ["/erp-connection/mappings", c.linkMappings, "/erp-connection"],
     ["/product-reconciliation", c.linkRecon, "/product-reconciliation"],
     ["/books-cutover", c.linkCutover, "/books-cutover"],
   ]

@@ -381,7 +381,7 @@ describe("pipeline rail", () => {
       `/sales?store=${CAIRO}&from=${TODAY}&to=${TODAY}`,
     );
     expect(within(links).getByRole("link", { name: "Repair sales" }).getAttribute("href")).toBe(
-      "/sales-needing-repair",
+      "/next/books/repair",
     );
     cleanup();
     consoleListDevices.mockClear();
@@ -543,7 +543,7 @@ describe("side column", () => {
     expect(links.length).toBeLessThanOrEqual(4);
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "/sales-daily",
-      "/sales-needing-repair",
+      "/next/books/repair",
       "/catalog/products",
       "/operators",
     ]);

@@ -14,7 +14,6 @@
     "components": ["auth", "shell"],
     "count-sessions": ["auth", "inventory", "shell", "stock-core"],
     "devices": ["force-actions", "people", "platform", "shell", "shift-closes"],
-    "erp-mappings": ["auth", "catalog", "erp-status", "shell", "stores"],
     "erp-status": ["auth", "shell", "stores"],
     "force-actions": [
       "attention",
@@ -47,7 +46,7 @@
     "purchasing": ["auth", "catalog", "payers", "shell"],
     "reports": ["erp-status", "sale-sync", "sales-core", "shift-closes", "stock-core"],
     "sale-quarantine": ["devices", "sale-sync", "sales", "sales-core", "shell", "shift-closes"],
-    "sale-sync": ["auth", "sales", "sales-core", "shell", "stores"],
+    "sale-sync": ["auth", "sales", "sales-core", "shell"],
     "sales": ["erp-status", "sale-sync", "sales-core", "shell", "shift-closes"],
     "sales-core": ["metrics"],
     "search": ["catalog-core", "sales", "sales-core", "shell", "shift-closes"],

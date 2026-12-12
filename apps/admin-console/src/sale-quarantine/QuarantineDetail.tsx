@@ -45,7 +45,7 @@ interface Zoned {
 function BackLink(): React.JSX.Element {
   const t = useT();
   return (
-    <Link to="/quarantined-sales" className="surface__back">
+    <Link to="/next/books/refused" className="surface__back">
       <BackArrow /> {t("saleQuarantine.detail.back")}
     </Link>
   );

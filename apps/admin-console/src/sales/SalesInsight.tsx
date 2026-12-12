@@ -48,7 +48,7 @@ export function SalesInsight({
         </p>
       </div>
       {cta ? (
-        <Link className="ledger__link sales-insight__cta" to="/sales-needing-repair">
+        <Link className="ledger__link sales-insight__cta" to="/next/books/repair">
           {t("overview.pipeline.openRepair")}
         </Link>
       ) : null}

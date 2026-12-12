@@ -532,7 +532,7 @@ describe("sale pipeline and sections (RT-1011)", () => {
       within(nodes[1])
         .getByRole("link", { name: "Open sales needing repair" })
         .getAttribute("href"),
-    ).toBe("/sales-needing-repair");
+    ).toBe("/next/books/repair");
     await waitFor(() =>
       expect(within(nodes[2]).getByText("Nothing needs attention")).toBeDefined(),
     );

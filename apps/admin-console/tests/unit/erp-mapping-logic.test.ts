@@ -1,3 +1,5 @@
+import { translate } from "@/i18n";
+import type { ErpnextWarehouseMapping } from "@/lib/erp-mapping-queries";
 import {
   type MappingOp,
   canManageMappings,
@@ -11,9 +13,7 @@ import {
   sourceKey,
   stateView,
   unmappedStores,
-} from "@/erp-mappings/mappingLogic";
-import { translate } from "@/i18n";
-import type { ErpnextWarehouseMapping } from "@/lib/erp-mapping-queries";
+} from "@/lib/erpMappingLogic";
 import { describe, expect, test } from "vitest";
 
 /** RT-725 pure rules: every contract status per operation, labels, inputs. */

@@ -32,7 +32,7 @@ const QUICK_ACTIONS: readonly { to: string; label: MessageKey; note: MessageKey;
     gate: canReadSales,
   },
   {
-    to: "/sales-needing-repair",
+    to: "/next/books/repair",
     label: "overview.quick.repair",
     note: "overview.quick.repairNote",
     gate: canUseSaleSyncOps,

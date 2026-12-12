@@ -82,13 +82,9 @@ function sourcesMatching(pattern: RegExp): string[] {
 }
 
 const PAGES = [
-  "erp-mappings/ErpMappings.tsx",
   "erp-status/ErpStatus.tsx",
   "product-reconciliation/ProductReconciliation.tsx",
-  "product-reconciliation/RunResults.tsx",
   "sale-quarantine/QuarantineDetail.tsx",
-  "sale-quarantine/QuarantineList.tsx",
-  "sale-sync/NeedsRepairList.tsx",
   "sale-sync/SyncOpsGate.tsx",
 ];
 const MARKERS = ".erp-surface, .sale-sync-surface, .quarantine-surface";
@@ -195,7 +191,8 @@ describe("RT-1708 phase 4: every state of a Reports or Accounting screen is on t
   });
 
   test("the marker classes the layer names are carried by these pages and by no other", () => {
-    for (const marker of ["erp-surface", "sale-sync-surface", "quarantine-surface"]) {
+    // RT-1750: the repair queue (the sale-sync-surface page) is retired for VNext Books.
+    for (const marker of ["erp-surface", "quarantine-surface"]) {
       const carriers = sourcesMatching(new RegExp(`className="[^"]*\\b${marker}\\b`));
       expect(carriers.length, marker).toBeGreaterThan(0);
       expect(

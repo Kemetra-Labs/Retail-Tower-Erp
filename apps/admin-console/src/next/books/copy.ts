@@ -17,7 +17,6 @@ export interface BooksCopy {
   tLinks: string;
   tReconcile: string;
   classic: string;
-  linkMappings: string;
   linkRecon: string;
   linkCutover: string;
   refresh: string;
@@ -124,7 +123,6 @@ const ar: BooksCopy = {
   tLinks: "الروابط",
   tReconcile: "المطابقة",
   classic: "في الواجهة الحالية",
-  linkMappings: "روابط ERPNext",
   linkRecon: "مطابقة الأصناف",
   linkCutover: "الأرصدة الافتتاحية",
   refresh: "تحديث",
@@ -233,7 +231,6 @@ const en: BooksCopy = {
   tLinks: "Links",
   tReconcile: "Reconcile",
   classic: "In the current console",
-  linkMappings: "ERPNext links",
   linkRecon: "Product reconciliation",
   linkCutover: "Opening balances",
   refresh: "Refresh",
