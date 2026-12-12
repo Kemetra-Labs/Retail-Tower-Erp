@@ -32,6 +32,10 @@ export interface TodayCopy {
   salesSoFar: string;
   mixedDays: string;
   noFigure: string;
+  /** RT-1810: the hero on a day the read covers with no sale yet. */
+  noSalesYet: string;
+  /** RT-1810: a store with sales that the store list no longer names (removed, or out of the list). */
+  unlistedStore: string;
   ofLast: (weekday: string, pct: number, amount: string) => string;
   ofLastNoRef: (weekday: string) => string;
   receipts: string;
@@ -136,6 +140,8 @@ const ar: TodayCopy = {
   salesSoFar: "المبيعات المستلمة اليوم حتى الآن",
   mixedDays: "المتاجر على أيام عمل مختلفة، لذلك لا يوجد رقم واحد لليوم.",
   noFigure: "—",
+  noSalesYet: "لم تُستلم مبيعات اليوم حتى الآن.",
+  unlistedStore: "متجر لم يعد في القائمة",
   ofLast: (w, p, a) => `${p}% من إجمالي ${w} الماضي (يوم كامل: ${a})`,
   ofLastNoRef: (w) => `لا توجد قراءة لـ${w} الماضي.`,
   receipts: "الإيصالات",
@@ -219,8 +225,8 @@ const ar: TodayCopy = {
       screen: "الباركودات غير المعرّفة",
     },
     stockdiff: {
-      title: "فروق مخزون مع الحسابات",
-      why: "يختلف المخزون عن النظام المحاسبي في بعض المتاجر.",
+      title: "أصناف دون الصفر في ERPNext",
+      why: "تُظهر آخر لقطة مخزون من ERPNext أصنافًا رصيدها دون الصفر في بعض المتاجر. هذا غير نتائج المطابقة في الحسابات.",
       who: "المالك أو مدير المؤسسة (المدير يطّلع فقط)",
       target: "المخزون › الفروق",
       screen: "الفروق في المخزون",
@@ -333,6 +339,8 @@ const en: TodayCopy = {
   salesSoFar: "Sales received so far today",
   mixedDays: "Stores are on different business days, so there is no single figure for today.",
   noFigure: "—",
+  noSalesYet: "No sales received yet today.",
+  unlistedStore: "A store no longer listed",
   ofLast: (w, p, a) => `${p}% of last ${w}'s full-day total (${a})`,
   ofLastNoRef: (w) => `No reading for last ${w}.`,
   receipts: "Receipts",
@@ -409,8 +417,8 @@ const en: TodayCopy = {
       screen: "Unmatched barcodes",
     },
     stockdiff: {
-      title: "Stock differences with the books",
-      why: "Stock differs from the accounting system in some stores.",
+      title: "Items below zero in ERPNext",
+      why: "ERPNext's latest stock snapshot shows items below zero in some stores. These are not the Books reconciliation results.",
       who: "Owner or tenant admin (managers view only)",
       target: "Stock › Differences",
       screen: "Differences in Stock",

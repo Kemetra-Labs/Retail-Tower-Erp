@@ -1,4 +1,5 @@
 import type { Locale } from "@/i18n";
+import type { TodayCopy } from "./copy";
 
 /**
  * RT-1721 display helpers for Today. Latin digits in both languages (owner decision 2026-12-05).
@@ -99,4 +100,39 @@ export function distinctRef(id: string, all: readonly string[]): string {
     if (!all.some((o) => o !== id && o.endsWith(tail))) return id.length > 8 ? `…${tail}` : id;
   }
   return id;
+}
+
+/**
+ * RT-1810: a store's name on Today. A store the list does not name (removed, or outside the list) is
+ * said in words, never as a UUID tail; until the list is read it is "—". A listed store with no name
+ * keeps its distinct short reference. `unlisted` numbers the unnamed stores of one render.
+ */
+export function storeNameOf(
+  c: Pick<TodayCopy, "noFigure" | "unlistedStore">,
+  id: string,
+  names: ReadonlyMap<string, string>,
+  state: "loading" | "error" | "ready",
+  scopeStoreId: string | null,
+  scopeStoreName: string | null,
+  unlisted: Map<string, number> = new Map(),
+): string {
+  const listed = names.get(id) || (scopeStoreId === id ? scopeStoreName : null);
+  if (listed) return listed;
+  if (state !== "ready") return c.noFigure;
+  if (names.has(id)) return distinctRef(id, [...names.keys()]);
+  // Two stores the list does not name must stay apart: numbered in the order the page shows them.
+  if (!unlisted.has(id)) unlisted.set(id, unlisted.size + 1);
+  return `${c.unlistedStore} (${fmtInt(unlisted.get(id) ?? 1)})`;
+}
+
+/**
+ * The store list is "ready" only once the full list was read. An id missing from a partial list
+ * (still loading, or a failed read) is no proof the store is gone, so its name stays "—".
+ */
+export function rosterState(roster: {
+  readonly isLoading: boolean;
+  readonly result?: { readonly kind: string } | undefined;
+}): "loading" | "error" | "ready" {
+  if (roster.isLoading) return "loading";
+  return roster.result?.kind === "rows" ? "ready" : "error";
 }

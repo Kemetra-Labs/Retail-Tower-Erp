@@ -54,11 +54,23 @@ function RefLine({
   );
 }
 
-function Lead({
+export function Lead({
   c,
   locale,
   figures,
 }: Readonly<{ c: TodayCopy; locale: Locale; figures: TodayFigures }>): React.JSX.Element {
+  // RT-1810: a day the read covers with no sale is a known zero, never "—" (Sales says 0 too).
+  if (figures.state === "ready" && figures.lines.length === 0 && figures.receipts === 0) {
+    return (
+      <div>
+        <div className="d-perf__lbl">{c.salesSoFar}</div>
+        <div className="d-bigfig">
+          <span className="d-num">{fmtInt(0)}</span>
+        </div>
+        <div className="d-today-ref">{c.noSalesYet}</div>
+      </div>
+    );
+  }
   if (figures.state !== "ready" || figures.lines.length === 0) {
     return (
       <div>

@@ -41,8 +41,8 @@ import { BooksPanel, FailureBlock, Loading, Mono, StatusPill, StoreName } from "
  * reconciliation runs, all on the existing `erp-status` reads (`lib/useErpStatus`). Read only.
  * Honesty rules of RT-560: "no signal" never reads connected (A-1, A-2), version and reachability are
  * the connector's own dated report (A-3), there is no combined "ERP OK" (A-4), and the server's
- * `detail` is shown verbatim and direction-isolated. The connection is tenant-wide; the other reads
- * follow the store filter.
+ * English `detail` is never shown: each tile's sentence is built here (RT-1810, RT-1812). The
+ * connection is tenant-wide; the other reads follow the store filter.
  */
 interface Props {
   c: BooksCopy;
@@ -253,18 +253,47 @@ function Connection({ c, state }: Readonly<{ c: BooksCopy; state: ConnectionsSta
   );
 }
 
-function DomainTile({ domain }: Readonly<{ domain: DomainSummary }>): React.JSX.Element {
+/**
+ * RT-1810 / RT-1812: a tile's sentence is built here from `status`, `headlineCount` and
+ * `latestRun`, never the server's English `detail` (DESIGN.md §8). Each count names what it counts
+ * and over which window, so it can be read against Today's and the runs' own figures.
+ */
+function tileFact(c: BooksCopy, domain: DomainSummary): string | null {
+  const n = domain.headlineCount;
+  // A connector domain with nothing to report: none registered, or all disabled.
+  if (domain.domain === "connector_health" && domain.status === "not_available") {
+    return c.tileNoConnector;
+  }
+  if (n === null || n === undefined) return null;
+  if (domain.domain === "posting") return c.tilePosting(n);
+  if (domain.domain === "reconciliation") return c.tileRecon(n);
+  if (domain.domain === "connector_health") return c.tileConnector(n);
+  return c.tileCount(n);
+}
+
+function DomainTile({
+  c,
+  domain,
+}: Readonly<{ c: BooksCopy; domain: DomainSummary }>): React.JSX.Element {
   const t = useT();
+  const locale = useLocale();
+  const fact = tileFact(c, domain);
+  const run = domain.latestRun;
   return (
     <li className="d-books-tile">
       <h3 className="d-h3">{t(domainKey(domain.domain))}</h3>
       <StatusPill view={domainStatusView(domain.status)} />
-      {domain.headlineCount === null || domain.headlineCount === undefined ? null : (
-        <p className="d-tnum">{t("erp.summary.count", { count: String(domain.headlineCount) })}</p>
-      )}
-      {domain.detail ? (
+      {fact ? <p className="d-tnum">{fact}</p> : null}
+      {domain.domain === "reconciliation" && run !== undefined ? (
         <p className="d-muted">
-          <bdi dir="auto">{domain.detail}</bdi>
+          {run !== null ? (
+            <>
+              {c.tileLatestRun} {t(runStatusView(run.status).labelKey)} ·{" "}
+              <span className="d-tnum">{dateTimeLabel(run.at, locale)}</span>
+            </>
+          ) : (
+            c.tileNoRun
+          )}
         </p>
       ) : null}
     </li>
@@ -282,7 +311,7 @@ function Summary({ c, state }: Readonly<{ c: BooksCopy; state: SummaryState }>) 
     body = (
       <ul className="d-books-tiles">
         {domains.map((d) => (
-          <DomainTile key={d.domain} domain={d} />
+          <DomainTile key={d.domain} c={c} domain={d} />
         ))}
       </ul>
     );
@@ -333,10 +362,13 @@ function Backlog({ c, list }: Readonly<{ c: BooksCopy; list: ListState<PostingBa
   );
 }
 
-function Mismatches({ run }: Readonly<{ run: ReconciliationRunView }>) {
+function Mismatches({ c, run }: Readonly<{ c: BooksCopy; run: ReconciliationRunView }>) {
   const t = useT();
+  // RT-1810: no run stores per-class counts today (its summary holds only the bin-view report), so
+  // an absent or empty summary is "not recorded", never "none": the open results are counted in
+  // the Reconciliation tile, across all runs.
   const entries = mismatchEntries(run.mismatchSummary);
-  if (entries.length === 0) return <span className="d-muted">{t("erp.runs.noMismatches")}</span>;
+  if (entries.length === 0) return <span className="d-muted">{c.runNoSummary}</span>;
   return (
     <span className="d-books-stack">
       {entries.map(([kind, count]) => (
@@ -394,7 +426,7 @@ function Runs({
               <span className="d-tnum">{dateTimeLabel(run.startedAt, locale)}</span>
             </td>
             <td>
-              <Mismatches run={run} />
+              <Mismatches c={c} run={run} />
             </td>
           </tr>
         )}

@@ -1,5 +1,6 @@
 import { type Locale, useLocale } from "@/i18n";
 import { useRateLimit } from "@/lib/useRateLimit";
+import { useStoreList } from "@/lib/useStoreList";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useCopy } from "../copy";
@@ -14,7 +15,7 @@ import { Receipts, Tills } from "../today/StoreView";
 import { StoresNow } from "../today/StoresNow";
 import { Trend } from "../today/Trend";
 import { useTodayCopy } from "../today/copy";
-import { distinctRef, timeLabel } from "../today/format";
+import { rosterState, storeNameOf, timeLabel } from "../today/format";
 import { type QueueModel, type QueueRow, SOURCES, type SourceId, buildQueue } from "../today/queue";
 import { tillStats } from "../today/tills";
 import { useTodayReads } from "../today/useTodayReads";
@@ -302,14 +303,21 @@ export default function TodayPage(): React.JSX.Element {
   const minutes = useMinutesSince(readAt);
   const stale = minutes >= STALE_AFTER_MIN;
 
-  const names = useMemo(() => new Map(stores.rows.map((s) => [s.id, s.name ?? ""])), [stores.rows]);
+  // RT-1810: names come from the tenant's whole store list too (not only the scope menu's, which a
+  // stale grant can narrow), so a live store is never called "no longer listed".
+  const roster = useStoreList(reads.session.tenantId);
+  const names = useMemo(() => {
+    const all = roster.result?.kind === "rows" ? roster.result.rows : [];
+    return new Map([...all, ...stores.rows].map((s) => [s.id, s.name ?? ""]));
+  }, [roster.result, stores.rows]);
+  // Only "ready" once the full store list was read: an id missing from a partial list is not proof
+  // that the store is gone, so it shows "—" while loading or after a failed read.
+  const namesState = rosterState(roster);
+  // RT-1810: a store the list does not name (removed, or outside the list) is said in words, never
+  // as a UUID tail; until the list is read it is "—".
+  const unlisted = new Map<string, number>();
   const name = (id: string): string =>
-    names.get(id) ||
-    (adapter.scope.storeId === id ? adapter.scope.storeName : null) ||
-    distinctRef(
-      id,
-      stores.rows.map((s) => s.id),
-    );
+    storeNameOf(c, id, names, namesState, adapter.scope.storeId, adapter.scope.storeName, unlisted);
 
   const model = buildQueue(reads.ctx, reads.readings);
   const requested = params.get("sel");
@@ -362,7 +370,7 @@ export default function TodayPage(): React.JSX.Element {
       openShifts={reads.openShifts}
       showShift={showShift}
       tills={(id) => tillsOf(id)}
-      onPick={(id) => void pickScope(id, name(id))}
+      onPick={(id) => void pickScope(id, names.get(id) || null)}
     />
   );
   const scopeName = scopeLabel(adapter.scope, shellCopy).name;

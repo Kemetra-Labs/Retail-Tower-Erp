@@ -174,7 +174,9 @@ test.describe("VNext Books: owner", () => {
     await page.goto("/next/books");
     await expect(page.getByRole("heading", { level: 1, name: c.title })).toBeVisible();
     await expect(page.getByText("Northstar ERP")).toBeVisible();
-    await expect(page.getByText("3 rejected postings")).toBeVisible();
+    // RT-1810/RT-1812: the tile says its own count and window, never the server's English detail.
+    await expect(page.getByText(c.tilePosting(3))).toBeVisible();
+    await expect(page.getByText("3 rejected postings")).toHaveCount(0);
 
     const tabs = page.getByRole("navigation", { name: c.views });
     await tabs.getByRole("link", { name: c.tRepair, exact: true }).click();
