@@ -204,8 +204,10 @@ function OnHandView(p: Readonly<BodyProps>): React.JSX.Element {
     <OnHandRoutes
       c={p.c}
       storeId={p.item}
+      productId={p.sub}
       stores={p.stores}
       countsLink={p.audience !== "none"}
+      allowed={p.allowed}
       locale={p.locale}
     />
   );
@@ -257,7 +259,8 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
       </section>
     );
   }
-  if (p.sub !== undefined && view !== "counts") return <NotFound c={c} />;
+  // Only counts (a session) and on hand (a product) have a page under a store.
+  if (p.sub !== undefined && view !== "counts" && view !== "onhand") return <NotFound c={c} />;
   if (view === "redistribution" || view === "transfers") {
     return <RecordView c={c} view={view} item={item} locale={locale} />;
   }

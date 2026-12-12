@@ -1,12 +1,12 @@
 {
   "$comment": "RT-1200 code-health ratchet. Lower is better; counts may only go down.",
   "knipUnusedFiles": 0,
-  "knipUnusedExports": 114,
+  "knipUnusedExports": 113,
   "knipUnusedTypes": 49,
   "knipUnusedDependencies": 0,
   "knipUnlistedDependencies": 0,
   "knipDuplicateExports": 0,
-  "jscpdClones": 35,
-  "jscpdDuplicatedLines": 387,
+  "jscpdClones": 34,
+  "jscpdDuplicatedLines": 379,
   "biomeCognitiveComplexity": 8
 }

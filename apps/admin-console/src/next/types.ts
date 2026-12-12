@@ -10,6 +10,8 @@ import type { ReactNode } from "react";
 export interface ScopeStoreRow {
   readonly id: string;
   readonly name?: string;
+  /** The store's IANA time zone, when the served store row carries one (RT-1806 S-B2). */
+  readonly timezone?: string | null;
 }
 
 export interface ScopeStores {

@@ -23,6 +23,7 @@ import { DetailPanel, LedgerField, PanelBody } from "@/components/DetailPanel";
 import { ListState } from "@/components/ListState";
 import { DateTime, type MessageKey, useT } from "@/i18n";
 import type { OnHand } from "@/lib/inventory-queries";
+import { isNegative } from "@/stock-core/inventoryReadLogic";
 import { Quantity, Unit, Unknown } from "./parts";
 import type { ReadState } from "./useInventory";
 
@@ -205,14 +206,6 @@ function OutsideAts({
       </LedgerField>
     </Group>
   );
-}
-
-/**
- * A decimal string below zero: the API's own sign, read, never parsed. A
- * negative zero is not below zero, and a missing value is not negative.
- */
-function isNegative(value: unknown): boolean {
-  return typeof value === "string" && value.trim().startsWith("-") && /[1-9]/.test(value);
 }
 
 /** Available To Sell with no answer: Unknown, never zero. */

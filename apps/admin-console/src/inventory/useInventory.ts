@@ -11,17 +11,7 @@
  */
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { roleCodeOf } from "@/context/effectiveRole";
-import type { OnHand, TrackingIdentity, TrackingIdentityList } from "@/lib/inventory-queries";
-import { getOnHand, listTrackingIdentities } from "@/lib/inventory-queries";
-import {
-  type InventoryScope,
-  type PagedState,
-  type ProductTarget,
-  type ReadState,
-  inventoryQueryKeys,
-  useInventoryPages,
-  useInventoryRead,
-} from "@/stock-core/inventoryRead";
+import type { InventoryScope } from "@/stock-core/inventoryRead";
 import { useStoreList } from "@/stores/useStoreQueries";
 
 // RT-1752 the read plumbing lives in stock-core, shared with VNext Stock; these paths stay for
@@ -34,8 +24,10 @@ export {
   type ReadState,
   useInventoryPages,
   useInventoryRead,
+  useOnHand,
   useStockLocations,
   useStoreMovements,
+  useTrackingIdentities,
 } from "@/stock-core/inventoryRead";
 
 /** Active tenant + store (the query scope) and the active role, from RF-1's context. */
@@ -58,21 +50,4 @@ export function useStoreName(tenantId: string | null, storeId: string): string |
 export function useStoreTimeZone(tenantId: string | null, storeId: string): string | undefined {
   const { result } = useStoreList(tenantId);
   return result?.kind === "rows" ? result.rows.find((s) => s.id === storeId)?.timezone : undefined;
-}
-
-export function useOnHand(target: ProductTarget): ReadState<OnHand> {
-  return useInventoryRead({
-    queryKey: inventoryQueryKeys.onHand(target),
-    scope: target.scope,
-    load: () => getOnHand(target.storeId, target.productId),
-  });
-}
-
-/** The product's tracking identities; only mounted for owner / tenant_admin. */
-export function useTrackingIdentities(target: ProductTarget): PagedState<TrackingIdentity> {
-  return useInventoryPages<TrackingIdentity, TrackingIdentityList>({
-    queryKey: inventoryQueryKeys.tracking(target),
-    scope: target.scope,
-    fetchPage: (query) => listTrackingIdentities(target.productId, query),
-  });
 }

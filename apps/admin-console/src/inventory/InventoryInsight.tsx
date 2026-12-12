@@ -16,25 +16,14 @@
  */
 import { type MessageKey, useT } from "@/i18n";
 import type { OnHand } from "@/lib/inventory-queries";
+import { type InsightKind, insightOf } from "@/stock-core/inventoryReadLogic";
 import { useId } from "react";
 import type { ReadState } from "./useInventory";
-
-type InsightKind = "allSellable" | "otherStatuses";
 
 const INSIGHT_TEXT = {
   allSellable: "inventory.insight.allSellable",
   otherStatuses: "inventory.insight.otherStatuses",
 } as const satisfies Record<InsightKind, MessageKey>;
-
-/** What this balance means, or null while its read is not ready. */
-function insightOf(onHand: ReadState<OnHand>): InsightKind | null {
-  const data = onHand.data;
-  if (!data || onHand.inlineError) return null;
-  if (data.negativeBalance) return null;
-  const rows = data.statusQuantities;
-  if (rows.length === 0) return null;
-  return rows.some((row) => row.inventoryStatus !== "sellable") ? "otherStatuses" : "allSellable";
-}
 
 export function InventoryInsight({
   onHand,

@@ -31,11 +31,13 @@ vi.mock("@/context/ActiveContextProvider", () => ({
   }),
 }));
 vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
-const inv = { movements: vi.fn(), locations: vi.fn() };
+const inv = { movements: vi.fn(), locations: vi.fn(), onHand: vi.fn(), tracking: vi.fn() };
 vi.mock("@/lib/inventory-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/inventory-queries")>()),
   listStoreMovements: (...a: unknown[]) => inv.movements(...a),
   listStockLocations: (...a: unknown[]) => inv.locations(...a),
+  getOnHand: (...a: unknown[]) => inv.onHand(...a),
+  listTrackingIdentities: (...a: unknown[]) => inv.tracking(...a),
 }));
 const productRead = vi.fn();
 vi.mock("@/lib/catalog-queries", async (orig) => ({
@@ -69,6 +71,32 @@ const location = (over: Record<string, unknown> = {}) => ({
   code: "FRONT",
   kind: "primary",
   isActive: true,
+  ...over,
+});
+
+const onHand = (over: Record<string, unknown> = {}) => ({
+  storeId: STORE,
+  productId: P1,
+  quantity: "15.0000",
+  stockingUnit: "bottle",
+  negativeBalance: false,
+  sellableQuantity: "12.0000",
+  statusQuantities: [
+    { inventoryStatus: "sellable", quantity: "12.0000" },
+    { inventoryStatus: "damaged", quantity: "3.0000" },
+  ],
+  availability: {
+    asOf: "2026-12-10T09:30:00Z",
+    primaryLocationId: LOC,
+    primarySellable: "12.0000",
+    expiredTrackedSellable: "0.0000",
+    activeReserved: "2.0000",
+    safetyProtection: "1.0000",
+    availableToSell: "9.0000",
+    inTransitInbound: "4.0000",
+    inTransitOutbound: "0.0000",
+    onOrder: null,
+  },
   ...over,
 });
 
@@ -131,6 +159,22 @@ beforeEach(() => {
     status: 200,
     data: { items: [movement(), movement({ id: "m2", tenantProductRef: null })], nextCursor: null },
   });
+  inv.onHand.mockReset().mockResolvedValue({ status: 200, data: onHand() });
+  inv.tracking.mockReset().mockResolvedValue({
+    status: 200,
+    data: {
+      items: [
+        {
+          id: "tr1",
+          kind: "batch",
+          code: "LOT-7",
+          expiryDate: "2027-03-01",
+          manufacturedOn: null,
+        },
+      ],
+      nextCursor: null,
+    },
+  });
   inv.locations.mockReset().mockResolvedValue({
     status: 200,
     data: { items: [location(), location({ id: "l2", name: "Back room", isActive: false })] },
@@ -191,7 +235,7 @@ describe("one store", () => {
     // One catalog read per distinct product, never per row.
     expect(productRead).toHaveBeenCalledTimes(1);
     const product = screen.getByRole("link", { name: "Olive oil 1L" });
-    expect(product.getAttribute("href")).toBe(`/inventory/stores/${STORE}/products/${P1}`);
+    expect(product.getAttribute("href")).toBe(`/next/stock/onhand/${STORE}/${P1}`);
   });
   test("a product whose name cannot be read is unnamed, never an error", async () => {
     productRead.mockResolvedValue({ status: 403 });
@@ -250,11 +294,6 @@ describe("one store", () => {
     expect(await screen.findByText("Store not found")).toBeTruthy();
     expect(inv.movements).not.toHaveBeenCalled();
   });
-  test("a deeper path is not a page in this slice", async () => {
-    mount(`/next/stock/onhand/${STORE}/${P1}`);
-    expect(await screen.findByText("Store not found")).toBeTruthy();
-    expect(inv.movements).not.toHaveBeenCalled();
-  });
   test("another store than the active one says so; the counts link follows the counts access", async () => {
     role = "store_manager";
     activeStore = { id: OTHER, name: "Zamalek" };
@@ -299,11 +338,109 @@ describe("Refresh", () => {
     expect(screen.queryByText("No stock movements at this store yet.")).toBeNull();
   });
 
-  test("re-reads the ledger and locations, not the product pages", () => {
+  test("re-reads the On hand view: ledger, locations, on-hand and tracking", () => {
     const k = (part: string) => ["inventory", "t1", null, part, STORE];
     expect(isFetchingStock(k("movements"))).toBe(true);
     expect(isFetchingStock(k("locations"))).toBe(true);
-    expect(isFetchingStock(k("on-hand"))).toBe(false);
-    expect(isFetchingStock(k("tracking"))).toBe(false);
+    expect(isFetchingStock(k("on-hand"))).toBe(true);
+    expect(isFetchingStock(k("tracking"))).toBe(true);
+    expect(isFetchingStock(k("other"))).toBe(false);
+  });
+});
+
+describe("one product at one store (S-B2)", () => {
+  const PATH = `/next/stock/onhand/${STORE}/${P1}`;
+  test("shows the figures as served, the insight and the stock quantities", async () => {
+    stores = { ...stores, rows: [{ id: STORE, name: "Maadi", timezone: "Africa/Cairo" }] };
+    mount(PATH, ["/inventory", "/tracking"]);
+    expect(await screen.findByText("Olive oil 1L")).toBeTruthy();
+    expect(inv.onHand).toHaveBeenCalledWith(STORE, P1);
+    expect(screen.getByTestId("onhand-fact-physical").textContent).toContain("15");
+    expect(screen.getByTestId("onhand-fact-sellable").textContent).toContain("12");
+    expect(screen.getByText(/Stock also sits in other statuses/)).toBeTruthy();
+    expect(screen.getByRole("rowheader", { name: "Damaged" })).toBeTruthy();
+    expect(screen.getByTestId("onhand-ats").textContent).toContain("9");
+    expect(screen.getByTestId("onhand-on-order").textContent).toBe("Not available yet");
+    // The as-of time is the store's own (Cairo is UTC+2): 09:30Z reads 11:30.
+    expect(screen.getByText(/As of .*11:30/)).toBeTruthy();
+    expect(screen.queryByText(/your time zone/)).toBeNull();
+    // Owner: ERP Book is labelled and linked, never numbered; tracking is read.
+    expect(screen.getByRole("link", { name: /ERPNext snapshot/ }).getAttribute("href")).toBe(
+      `/next/stock/diff/${STORE}`,
+    );
+    const lot = await screen.findByRole("link", { name: "LOT-7" });
+    expect(lot.getAttribute("href")).toBe(`/tracking/identities/tr1?store=${STORE}`);
+    expect(screen.getByRole("link", { name: /classic console/ }).getAttribute("href")).toBe(
+      `/inventory/stores/${STORE}/products/${P1}`,
+    );
+  });
+  test("a store without a time zone names the viewer's", async () => {
+    mount(PATH);
+    expect(await screen.findByText(/your time zone/)).toBeTruthy();
+  });
+  test("a negative balance and a negative available-to-sell are warned, as served", async () => {
+    inv.onHand.mockResolvedValue({
+      status: 200,
+      data: onHand({
+        quantity: "-2.0000",
+        negativeBalance: true,
+        availability: { ...onHand().availability, availableToSell: "-3.0000" },
+      }),
+    });
+    mount(PATH);
+    expect(await screen.findByText(/On-hand is below zero/)).toBeTruthy();
+    expect(screen.getByText(/Available to sell is below zero/)).toBeTruthy();
+    expect(screen.getByTestId("onhand-fact-physical").textContent).toContain("-2");
+    expect(screen.queryByText(/Stock also sits/)).toBeNull();
+  });
+  test("an answer without availability leaves available-to-sell unknown, never zero", async () => {
+    inv.onHand.mockResolvedValue({ status: 200, data: onHand({ availability: undefined }) });
+    mount(PATH);
+    expect(await screen.findByTestId("onhand-ats-unknown")).toBeTruthy();
+  });
+  test("a failed read is unknown with a retry, and no figure is drawn", async () => {
+    inv.onHand.mockResolvedValue({ status: 500 });
+    mount(PATH);
+    expect(await screen.findByText(/On-hand could not be loaded/)).toBeTruthy();
+    expect(screen.getByTestId("onhand-physical").textContent).toContain("Unknown");
+    expect(screen.queryByTestId("onhand-fact-physical")).toBeNull();
+  });
+  test("a store manager sees no ERP Book and reads no tracking", async () => {
+    role = "store_manager";
+    mount(PATH);
+    expect(await screen.findByText("Olive oil 1L")).toBeTruthy();
+    expect(screen.queryByText(/ERP Book/)).toBeNull();
+    expect(inv.tracking).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: /classic console/ })).toBeTruthy();
+  });
+  test("a refused tracking read leaves the section out", async () => {
+    inv.tracking.mockResolvedValue({ status: 403 });
+    mount(PATH);
+    expect(await screen.findByText("Olive oil 1L")).toBeTruthy();
+    await waitFor(() => expect(inv.tracking).toHaveBeenCalled());
+    expect(screen.queryByText("Batches and serials")).toBeNull();
+  });
+  test("without the classic tracking screen the lot code is not a link", async () => {
+    mount(PATH);
+    expect(await screen.findByText("LOT-7")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "LOT-7" })).toBeNull();
+  });
+  test("a malformed product id is never sent", async () => {
+    mount(`/next/stock/onhand/${STORE}/not-a-uuid`);
+    expect(await screen.findByText("This product is not available at this store.")).toBeTruthy();
+    expect(inv.onHand).not.toHaveBeenCalled();
+  });
+  test("another store than the active one says so", async () => {
+    role = "store_manager";
+    activeStore = { id: OTHER, name: "Zamalek" };
+    mount(PATH);
+    expect(await screen.findByText(/This is not your active store/)).toBeTruthy();
+  });
+  test("Arabic", async () => {
+    setLocale("ar");
+    mount(PATH);
+    expect(await screen.findByText("Olive oil 1L")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /الواجهة الكلاسيكية/ })).toBeTruthy();
+    expect(screen.getByText(/بتوقيتك/)).toBeTruthy();
   });
 });

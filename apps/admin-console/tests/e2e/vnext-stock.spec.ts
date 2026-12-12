@@ -183,6 +183,51 @@ async function mockStock(page: Page, role: string) {
       ),
     );
   });
+  // RT-1806 S-B2: one product's on-hand and its tracking identities.
+  await page.route(`**/api/inventory/v1/on-hand/${STORE}/${PRODUCT}`, (r) =>
+    r.fulfill(
+      json({
+        storeId: STORE,
+        productId: PRODUCT,
+        quantity: "15.0000",
+        stockingUnit: "bottle",
+        negativeBalance: false,
+        sellableQuantity: "12.0000",
+        statusQuantities: [
+          { inventoryStatus: "sellable", quantity: "12.0000" },
+          { inventoryStatus: "damaged", quantity: "3.0000" },
+        ],
+        availability: {
+          asOf: new Date().toISOString(),
+          primaryLocationId: LOC,
+          primarySellable: "12.0000",
+          expiredTrackedSellable: "0.0000",
+          activeReserved: "2.0000",
+          safetyProtection: "1.0000",
+          availableToSell: "9.0000",
+          inTransitInbound: "4.0000",
+          inTransitOutbound: "0.0000",
+          onOrder: null,
+        },
+      }),
+    ),
+  );
+  await page.route(`**/api/inventory/v1/products/${PRODUCT}/tracking-identities**`, (r) =>
+    r.fulfill(
+      json({
+        items: [
+          {
+            id: "tr1",
+            kind: "batch",
+            code: "LOT-7",
+            expiryDate: "2027-03-01",
+            manufacturedOn: null,
+          },
+        ],
+        nextCursor: null,
+      }),
+    ),
+  );
   return calls;
 }
 
@@ -238,14 +283,16 @@ test.describe("VNext Stock: owner", () => {
     const qty = page.getByTestId("onhand-qty");
     await expect(qty).toHaveCount(1);
     await expect(qty.first()).toContainText("12.5");
-    // The product cell links to its on-hand page (classic until S-B2).
-    await expect(
-      page.locator(`a[href="/inventory/stores/${STORE}/products/${PRODUCT}"]`),
-    ).toBeVisible();
+    // The product cell links to its on-hand page (S-B2).
+    await expect(page.locator(`a[href="/next/stock/onhand/${STORE}/${PRODUCT}"]`)).toBeVisible();
     await page.getByRole("button", { name: LOAD_OLDER[appLocale] }).click();
     await expect(qty).toHaveCount(2);
     await expect(qty.nth(1)).toContainText("7");
     await shot(page, "stock-onhand-store", appLocale);
+    await page.locator(`a[href="/next/stock/onhand/${STORE}/${PRODUCT}"]`).click();
+    await expect(page.getByTestId("onhand-ats")).toContainText("9");
+    await expect(page.getByTestId("onhand-fact-physical")).toContainText("15");
+    await shot(page, "stock-onhand-product", appLocale);
     expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
   });
 
@@ -257,7 +304,14 @@ test.describe("VNext Stock: owner", () => {
       [390, 844],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      for (const view of ["low", "diff", `diff/${STORE}`, "counts", `onhand/${STORE}`]) {
+      for (const view of [
+        "low",
+        "diff",
+        `diff/${STORE}`,
+        "counts",
+        `onhand/${STORE}`,
+        `onhand/${STORE}/${PRODUCT}`,
+      ]) {
         await page.goto(`/next/stock/${view}`);
         await page.waitForLoadState("networkidle");
         const over = await page.evaluate(
@@ -276,7 +330,13 @@ test.describe("VNext Stock: owner", () => {
         window.localStorage.setItem("rt.theme.v1:last", t);
         window.localStorage.setItem("rt.theme.v1:user:u1", t);
       }, theme);
-      for (const view of ["low", "diff", "counts", `onhand/${STORE}`]) {
+      for (const view of [
+        "low",
+        "diff",
+        "counts",
+        `onhand/${STORE}`,
+        `onhand/${STORE}/${PRODUCT}`,
+      ]) {
         await page.goto(`/next/stock/${view}`);
         await expect(page.locator("[data-ui=vnext] h1")).toBeVisible();
         await page.waitForLoadState("networkidle");
@@ -300,7 +360,14 @@ test("review screenshots: views at 1440, 1024 and 390", async ({ page, appLocale
     [390, 844],
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
-    for (const view of ["low", "diff", `diff/${STORE}`, "counts", `onhand/${STORE}`]) {
+    for (const view of [
+      "low",
+      "diff",
+      `diff/${STORE}`,
+      "counts",
+      `onhand/${STORE}`,
+      `onhand/${STORE}/${PRODUCT}`,
+    ]) {
       await page.goto(`/next/stock/${view}`);
       await page.waitForLoadState("networkidle");
       await page.screenshot({

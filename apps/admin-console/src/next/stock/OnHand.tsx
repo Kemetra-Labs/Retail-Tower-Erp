@@ -28,6 +28,7 @@ import { dateTimeYearLabel, fmtInt, shortRef } from "../today/format";
 import { Panel } from "../today/parts";
 import type { ScopeStores } from "../types";
 import { Pill, type PillKind } from "../ui";
+import { OnHandProduct } from "./OnHandProduct";
 import type { StockCopy } from "./copy";
 import { CountReadError, Mono } from "./countParts";
 import { LoadMore, Loading, Note, StoreLinks, Unavailable, storesWait } from "./parts";
@@ -197,9 +198,8 @@ function ProductCell({
   const productId = movementProductId(movement);
   if (!productId) return <span className="d-muted">{t("inventory.movements.adhoc")}</span>;
   const name = names.get(productId);
-  // The product's on-hand page is still the classic one (S-B2 brings it here).
   return (
-    <Link to={`/inventory/stores/${storeId}/products/${productId}`}>
+    <Link to={`${onHandPath(storeId)}/${productId}`}>
       {name === undefined ? (
         <>
           {c.unnamedProduct} <Mono value={shortRef(productId)} />
@@ -442,16 +442,22 @@ function OnHandStore({
 export function OnHandRoutes({
   c,
   storeId,
+  productId,
   stores,
   countsLink,
+  allowed,
   locale,
 }: Readonly<{
   c: StockCopy;
   storeId: string;
+  /** RT-1806 S-B2: one product's on-hand at the store. */
+  productId: string | undefined;
   stores: ScopeStores;
   countsLink: boolean;
+  allowed: ReadonlySet<string>;
   locale: Locale;
 }>): React.JSX.Element {
+  const t = useT();
   // A malformed id would be a contract 400: it is never sent.
   if (!isUuid(storeId))
     return <Unavailable title={c.storeNotFoundTitle} body={c.storeNotFoundBody} />;
@@ -460,12 +466,32 @@ export function OnHandRoutes({
   if (wait) return wait;
   const row = stores.rows.find((r) => r.id === storeId);
   if (!row) return <Unavailable title={c.storeNotFoundTitle} body={c.storeNotFoundBody} />;
+  const storeName = row.name ?? shortRef(storeId);
+  if (productId !== undefined) {
+    if (!isUuid(productId)) {
+      return (
+        <Unavailable title={t("inventory.product.title")} body={t("inventory.product.notFound")} />
+      );
+    }
+    return (
+      <OnHandProduct
+        key={`${storeId}/${productId}`}
+        c={c}
+        storeId={storeId}
+        productId={productId}
+        storeName={storeName}
+        timeZone={row.timezone}
+        allowed={allowed}
+        locale={locale}
+      />
+    );
+  }
   return (
     <OnHandStore
       key={storeId}
       c={c}
       storeId={storeId}
-      storeName={row.name ?? shortRef(storeId)}
+      storeName={storeName}
       countsLink={countsLink}
       locale={locale}
     />

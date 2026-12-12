@@ -32,6 +32,10 @@ export interface StockCopy {
   otherStoreNote: string;
   locationsFacts: (all: string, active: string) => string;
   erpBookNote: string;
+  moveClassic: string;
+  asOfAt: (time: string) => string;
+  yourTimeZone: string;
+  onHandFacts: string;
   linkTracking: string;
   refresh: string;
   refreshing: string;
@@ -178,6 +182,10 @@ const en: StockCopy = {
   locationsFacts: (all, active) => `${all} locations, ${active} active`,
   erpBookNote:
     "Balances here come from Retail Tower movements. ERPNext book stock is under Differences:",
+  moveClassic: "Move stock between statuses (classic console)",
+  asOfAt: (time) => `As of ${time}`,
+  yourTimeZone: "your time zone",
+  onHandFacts: "On-hand summary",
   linkTracking: "Recalls & holds",
   refresh: "Refresh",
   refreshing: "Refreshing…",
@@ -354,6 +362,10 @@ const ar: StockCopy = {
     "هذا ليس متجرك النشط. يظهر لك فقط إذا كانت صلاحياتك تشمله، وتغيير النطاق متروك لك.",
   locationsFacts: (all, active) => `المواقع: ${all}، النشطة: ${active}`,
   erpBookNote: "الأرصدة هنا محسوبة من حركات Retail Tower. رصيد دفاتر ERPNext موجود في الفروق:",
+  moveClassic: "نقل المخزون بين الحالات (الواجهة الكلاسيكية)",
+  asOfAt: (time) => `حتى ${time}`,
+  yourTimeZone: "بتوقيتك",
+  onHandFacts: "ملخص المخزون الحالي",
   linkTracking: "الاستدعاءات والحجوزات",
   refresh: "تحديث",
   refreshing: "جارٍ التحديث…",
