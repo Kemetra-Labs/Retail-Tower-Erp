@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { context, mockRealisticApi } from "../e2e/compact-shell-data";
 import { type Page, expect, test } from "../e2e/fixtures";
-import { FIXED_NOW, MEMBERS, json, member, rows } from "./screen-data";
+import { FIXED_NOW, json } from "./screen-data";
 
 /**
  * RT-1293 (from RT-1289 F5 and F7, RT-1291): navigation evidence captures, run in CI
@@ -13,8 +13,8 @@ import { FIXED_NOW, MEMBERS, json, member, rows } from "./screen-data";
  * 1. the sidebar with every group visible (1280 x 1400) and the compact drawer open
  *    at 390 wide, with a measurement of whether any heading is clipped;
  * 2. the header band of the pages RT-1291 moved into "Daily" and "Stock and items";
- * 3. `/audit` (RT-1750 retired the classic `/operators`) for owner, store_manager and cashier, with the API
- *    answering as Backend-Core does on `main` (audit 403, members 404 for a denied role).
+ * 3. the sidebar for owner, store_manager and cashier (RT-1750 retired the classic `/operators`
+ *    and `/audit` pages this group also captured; VNext Organization › Audit has its own specs).
  *
  * A capture records what it finds in `*__findings.json`; it does not fail on what a page
  * shows (a denied role landing on an error is a finding, not a failure). The files
@@ -156,62 +156,18 @@ function watchApi(page: Page, current: () => SeenApi): void {
   });
 }
 
-/**
- * The audit query only runs once a search is applied, so apply it to make the request. Returns
- * false when no Apply button shows. isVisible() answers at once, so wait a bounded time first: a
- * late render must not read as "not applied".
- */
-async function applyAuditSearch(page: Page, applyName: string): Promise<boolean> {
-  const apply = page.getByRole("button", { name: applyName, exact: true });
-  await apply.waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
-  const visible = await apply.isVisible();
-  if (visible) {
-    await apply.click();
-    await settle(page);
-  }
-  return visible;
-}
+const ROLES = [{ role: "owner" }, { role: "store_manager" }, { role: "cashier" }] as const;
 
-/** Waits for a refusal banner, so the screenshot is the final state and not the loading frame. */
-async function waitForRefusal(page: Page): Promise<void> {
-  await page
-    .locator("main .rtc-alert")
-    .first()
-    .waitFor({ state: "visible", timeout: 10_000 })
-    .catch(() => undefined);
-  await settle(page);
-}
-
-const ROLES = [
-  { role: "owner", denied: false },
-  { role: "store_manager", denied: true },
-  { role: "cashier", denied: true },
-] as const;
-
-test.describe(`${TICKET} Audit and Operators by role`, () => {
-  for (const { role, denied } of ROLES) {
-    test(`${role}: sidebar, /audit and /operators`, async ({ page, t, appLocale }) => {
+test.describe(`${TICKET} sidebar by role`, () => {
+  for (const { role } of ROLES) {
+    test(`${role}: sidebar`, async ({ page, appLocale }) => {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       let seen = emptySeen();
       watchApi(page, () => seen);
       await mockRealisticApi(page, roleContext(role));
-      // As Backend-Core answers on main: GET /audit/events denies with 403, GET /tenants/:id/members with 404.
-      await page.route("**/api/v1/audit/events**", (r) =>
-        r.fulfill(
-          denied
-            ? json({ code: "forbidden", message: "Forbidden" }, 403)
-            : json({ items: [], next_cursor: null }),
-        ),
-      );
-      await page.route(MEMBERS, (r) =>
-        r.fulfill(
-          denied ? json({ code: "not_found", message: "Not Found" }, 404) : json(rows(7, member)),
-        ),
-      );
       const result: Record<string, Awaited<ReturnType<typeof snapshot>>> = {};
       const observedApiStatus: Record<string, SeenApi> = {};
-      let appliedAuditSearch: boolean | null = null;
       seen = emptySeen();
       await open(page, "/", 1280, FULL_SIDEBAR_HEIGHT);
       await page.screenshot({
@@ -220,25 +176,10 @@ test.describe(`${TICKET} Audit and Operators by role`, () => {
       });
       result["/"] = await snapshot(page);
       observedApiStatus["/"] = seen;
-      for (const route of ["/audit"]) {
-        seen = emptySeen();
-        await open(page, route, 1280);
-        if (route === "/audit")
-          appliedAuditSearch = await applyAuditSearch(page, t("filter.apply"));
-        if (denied) await waitForRefusal(page);
-        await page.screenshot({
-          path: file(`role-${role}${route.replace("/", "-")}`, appLocale, "1280.png"),
-          fullPage: true,
-          animations: "disabled",
-        });
-        result[route] = await snapshot(page);
-        observedApiStatus[route] = seen;
-      }
       // Statuses are what the page received; an empty list means it made no such request.
       write(file(`role-${role}`, appLocale, "findings.json"), {
         role,
         observedApiStatus,
-        appliedAuditSearch,
         errors,
         result,
       });

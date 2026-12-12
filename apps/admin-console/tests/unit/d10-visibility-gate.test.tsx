@@ -82,7 +82,6 @@ vi.mock("@/sale-sync/SaleSyncSections", () => ({ SaleSyncSections: () => null })
 vi.mock("@/inventory/AvailabilitySection", () => ({ AvailabilitySection: () => null }));
 vi.mock("@/inventory/StatusMoveSection", () => ({ StatusMoveSection: () => null }));
 
-import { AuditSearch } from "@/audit/AuditSearch";
 import { CountStatusPanel } from "@/count-sessions/CountStatusPanel";
 import { ReleaseLedger } from "@/devices/DownloadPosPanels";
 import { setLocale } from "@/i18n/locale";
@@ -498,20 +497,8 @@ describe("D10 visibility gate — Inventory, Transfers, Count Sessions", () => {
   });
 });
 
-describe("D10 visibility gate — Direct route access (/audit)", () => {
-  test("store_manager gets identical shared no-access state naming who can open, with zero fetches", async () => {
-    activeContext.mockReturnValue(ctx("store_manager"));
-
-    wrap(<AuditSearch />, ["/audit"]);
-    const auditHeading = screen.getByRole("heading", { level: 1 }).textContent;
-    const auditBody = screen.getByText(/owner or an organization administrator/i).textContent;
-    expect(listAuditEvents).not.toHaveBeenCalled();
-    expect(auditHeading).toBeTruthy();
-    expect(auditBody).toBeTruthy();
-    // RT-1750: the stock discrepancy screens are VNext Stock › Differences now (vnext tests).
-  });
-});
-
+// RT-1750: /audit is VNext Organization › Audit now; its no-access state and zero-read checks
+// are in vnext-org-audit tests.
 describe("D10a visibility gate — Download POS", () => {
   test("ReleaseLedger hides app build/version identifier when showVersion=false", () => {
     const facts = {

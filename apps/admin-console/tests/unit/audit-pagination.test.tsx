@@ -9,8 +9,8 @@ vi.mock("@/lib/client", async (importOriginal) => {
   return { ...actual, listAuditEvents: (...a: unknown[]) => listAuditEvents(...a) };
 });
 
-import { useAuditSearch } from "@/audit/useAuditSearch";
 import { createQueryClient } from "@/lib/query";
+import { useAuditSearch } from "@/lib/useAuditSearch";
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = createQueryClient();

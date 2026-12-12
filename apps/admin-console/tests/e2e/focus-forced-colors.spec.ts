@@ -1,3 +1,4 @@
+import { mockRealisticApi } from "./compact-shell-data";
 import { type Page, expect, test } from "./fixtures";
 
 /**
@@ -267,31 +268,14 @@ for (const forcedColors of ["none", "active"] as const) {
       page,
       t,
     }) => {
-      await page.route("**/api/v1/audit/events**", (r) =>
-        r.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            items: [
-              {
-                id: "e1",
-                occurred_at: "2026-06-01T21:14:03Z",
-                action: "shift.forced_close",
-                actor_label: "Omar Khaled",
-                store_id: "s1",
-                target_type: "shift",
-                target_id: "sh-9",
-                request_id: "11111111-1111-1111-1111-111111111111",
-                metadata: {},
-              },
-            ],
-            next_cursor: null,
-          }),
-        }),
-      );
-      await page.goto("/audit");
-      await page.getByRole("button", { name: t("filter.apply") }).click();
-      await page.getByRole("button", { name: "shift.forced_close" }).focus();
+      // RT-1750: the classic audit drawer moved to VNext; the unknown-items inspect drawer is the
+      // classic drawer opened from the keyboard now.
+      await mockRealisticApi(page);
+      await page.goto("/unknown-items");
+      await page
+        .getByRole("button", { name: /5012345678900123/ })
+        .first()
+        .focus();
       await page.keyboard.press("Enter");
       const drawer = page.getByRole("dialog");
       await expect(drawer).toBeFocused();

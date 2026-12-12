@@ -84,7 +84,7 @@ test.describe("activated landing, every console role", () => {
     await mockRealisticApi(page, ctx("owner"));
     for (const path of [
       "/classic",
-      "/audit",
+      "/search",
       "/shift-closes",
       "/offers/new",
       "/devices/download-pos",
@@ -179,10 +179,10 @@ test.describe("sign-in return path and tenant switch with landing on", () => {
     t,
   }) => {
     await mockSession(page, [{ ...t1, role_code: "owner" }], true);
-    await page.goto("/audit?actor=u1#top");
+    await page.goto("/search?q=u1#top");
     await expect(page).toHaveURL(/\/signin$/);
     await signIn(page, t);
-    await expect(page).toHaveURL(/\/audit\?actor=u1#top$/);
+    await expect(page).toHaveURL(/\/search\?q=u1#top$/);
     await expect(vnext(page)).toHaveCount(0);
   });
 

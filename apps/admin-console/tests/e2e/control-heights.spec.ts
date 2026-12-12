@@ -9,7 +9,6 @@ import { expect, test } from "./fixtures";
 // RT-960: every list filters through the shared FilterBar; its grid holds the fields.
 const ROWS = [
   { route: `/sales?store=${STORE}&from=2026-10-07&to=2026-10-07`, row: ".filter-bar__grid" },
-  { route: "/audit", row: ".filter-bar__grid" },
   { route: "/unknown-items", row: ".filter-bar__grid" },
 ];
 
@@ -42,43 +41,5 @@ for (const { route, row } of ROWS) {
   });
 }
 
-// RT-959 (AC 4): the compact one-off controls reach the 36px target.
-test("the audit row action has a 36px hit area without a taller row", async ({ page, t }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await mockRealisticApi(page);
-  const event = (id: string, action: string) => ({
-    id,
-    occurred_at: "2026-06-01T21:14:03Z",
-    action,
-    actor_label: "Omar Khaled",
-    actor_user_id: "u2",
-    store_id: null,
-    request_id: "11111111-1111-1111-1111-111111111111",
-    metadata: {},
-  });
-  await page.route("**/api/v1/audit/events**", (r) =>
-    r.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        items: [event("e1", "shift.forced_close"), event("e2", "auth.signin")],
-        next_cursor: null,
-      }),
-    }),
-  );
-  await page.goto("/audit");
-  await page.getByRole("button", { name: t("filter.apply"), exact: true }).click();
-  const action = page.locator(".audit-table__action").first();
-  await expect(action).toBeVisible();
-  // 16px above and below the centre still lands on the action, not the next row.
-  const hits = await action.evaluate((el) => {
-    const box = el.getBoundingClientRect();
-    const x = box.left + box.width / 2;
-    const y = box.top + box.height / 2;
-    return [-16, 16].map((dy) => {
-      const at = document.elementFromPoint(x, y + dy);
-      return at !== null && (at === el || el.contains(at));
-    });
-  });
-  expect(hits).toEqual([true, true]);
-});
+// RT-1750: the audit row action (AC 4) left with the classic audit screen; VNext Organization ›
+// Audit rows are checked by the vnext-org specs.

@@ -46,7 +46,9 @@ vi.mock("@/context/ActiveContextProvider", () => ({
   }),
 }));
 vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
-vi.mock("@/lib/usePeopleNames", () => ({ usePeopleNames: () => new Map([[ACTOR, "Salma"]]) }));
+vi.mock("@/lib/usePeopleNames", () => ({
+  usePeopleNames: () => new Map([[ACTOR, "Omar Khaled"]]),
+}));
 
 const api = vi.hoisted(() => ({ listAuditEvents: vi.fn() }));
 vi.mock("@/lib/client", async (orig) => ({
@@ -299,6 +301,23 @@ describe("Organization page", () => {
     const tabs = screen.getByRole("navigation", { name: "Organization views" });
     expect(within(tabs).queryByText("Audit log")).toBeNull();
     expect(api.listAuditEvents).not.toHaveBeenCalled();
+  });
+
+  test("a store manager opening an audit link sees no access, and nothing is read (D10)", async () => {
+    role = "store_manager";
+    allowed = [];
+    mount("/next/org/audit?run=1");
+    expect(
+      await screen.findByText("The audit log is for people with access to all stores."),
+    ).toBeTruthy();
+    expect(api.listAuditEvents).not.toHaveBeenCalled();
+  });
+
+  test("a row with no actor label shows the person's name, not the id (RT-1070)", async () => {
+    api.listAuditEvents.mockResolvedValue(page([row(1)]));
+    mount("/next/org/audit?run=1");
+    expect(await screen.findByText("Omar Khaled")).toBeTruthy();
+    expect(screen.queryByText(ACTOR)).toBeNull();
   });
 
   test("no active tenant: a prompt, and no read", async () => {

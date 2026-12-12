@@ -58,6 +58,8 @@ describe("route-level code splitting (RT-962)", () => {
       "src/shell/payerRoutes.tsx",
       "src/shell/redistributionRoutes.tsx",
       "src/shell/rf5Routes.tsx",
+      "src/shell/rf6Routes.tsx",
+      "src/shell/settingsRoutes.tsx",
       "src/shell/stockDiscrepancyRoutes.tsx",
       "src/shell/voucherRoutes.tsx",
     ]);

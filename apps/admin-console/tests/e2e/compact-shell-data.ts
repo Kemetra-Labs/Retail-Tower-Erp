@@ -250,5 +250,4 @@ export const TIER1 = [
   "/shift-closes",
   `/shift-closes/${SHIFT}`,
   "/unknown-items",
-  "/audit",
 ];

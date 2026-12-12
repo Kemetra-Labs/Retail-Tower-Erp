@@ -66,9 +66,10 @@ test("a page error stays in the shell, keeps the scope, and another page opens w
   await expectNoAxeViolations(page, "in-shell route error fallback");
 
   // Another page opens from the sidebar, in the same document.
-  // RT-1750: Stores now opens VNext; another classic screen shows the same-document hand-off.
-  await nav.getByRole("link", { name: t("shell.nav.audit") }).click();
-  await expect(page.getByRole("heading", { name: t("audit.title"), exact: true })).toBeVisible();
+  // RT-1750: Stores and Audit now open VNext; another classic screen shows the same-document
+  // hand-off.
+  await nav.getByRole("link", { name: t("search.nav.label") }).click();
+  await expect(page.getByRole("heading", { name: t("search.title"), exact: true })).toBeVisible();
   await expect(page.getByText(t("app.routeError.title"))).toHaveCount(0);
   expect(await documentKept(page)).toBe(true);
   expect(await scope.innerText()).toBe(scopeBefore);

@@ -323,9 +323,9 @@ const TENANT_NAV: readonly GatedGroup[] = [
         canRead: canReadBooksCutover,
         navigatorOnly: true,
       },
-      // RF-7 (spec 016): the Settings destination gathers the tenant sections
-      // (branding, cash policy, AI plan, tracked selling). Owner /
-      // tenant_admin only. The building glyph is shared with Tenants until a
+      // RF-7 (spec 016): the Settings destination, owner / tenant_admin only. RT-1750: `/settings`
+      // and `/audit` open VNext Organization now; the entries stay because VNext gates its views
+      // on these paths (orgLogic). The building glyph is shared with Tenants until a
       // dedicated settings glyph is vendored (no Fluent `settings` path lives
       // in the repo yet); the sidebar already reuses glyphs this way.
       { label: "settings.nav.label", to: "/settings", icon: "tenant", canRead: canOpenSettings },
