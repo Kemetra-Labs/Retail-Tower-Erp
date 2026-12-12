@@ -115,7 +115,6 @@ export function OfferPauseSheet({
       formId={formId}
       submitLabel={t("offers.pause.confirm")}
       submitDisabled={sheet.waiting}
-      submitVariant="danger"
     >
       <NoticeLine messageKey="offers.pause.note" tone="info" />
       {notice ? <NoticeLine messageKey={notice.messageKey} requestId={notice.requestId} /> : null}

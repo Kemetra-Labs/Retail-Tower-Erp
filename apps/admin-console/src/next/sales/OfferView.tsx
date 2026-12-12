@@ -230,7 +230,7 @@ function Actions({
       {steps.map((s) => (
         <Button
           key={s}
-          variant={s === "resume" ? "secondary" : "danger"}
+          variant={s === "end" ? "danger" : "secondary"}
           disabled={disabled}
           onClick={() => onStep(s)}
         >
@@ -355,7 +355,7 @@ function Body({
           }
           confirmLabel={t(CONFIRM[confirming].ok)}
           cancelLabel={t("offers.lifecycle.keep")}
-          destructive={confirming !== "resume"}
+          destructive={confirming === "end"}
           busy={busy === confirming}
           confirmDisabled={waiting}
           onConfirm={() => void confirm()}

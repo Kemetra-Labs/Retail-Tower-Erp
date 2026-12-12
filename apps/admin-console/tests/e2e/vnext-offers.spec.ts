@@ -139,7 +139,7 @@ test.describe("VNext Sales: offers (owner)", () => {
     await page.locator("#d-offer-pause").click();
     await expect(page).toHaveURL(/panel=offer-pause/);
     await page.getByRole("dialog").locator("textarea").fill("Stock check");
-    await page.locator(".d-prod-drawer__f .d-btn--danger").click();
+    await page.locator(".d-prod-drawer__f .d-btn--primary").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByText("Stock check")).toBeVisible();
     expect(calls).toHaveLength(1);

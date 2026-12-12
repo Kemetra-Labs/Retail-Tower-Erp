@@ -21,7 +21,7 @@ import {
 } from "@/lib/transfersActivationLogic";
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { useTrackedSellingQuery } from "@/lib/useTrackedSelling";
-import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
+import { WAREHOUSE_MAPPINGS_LINK, subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
 import {
   REASON_MAX as COUNT_REASON_MAX,
   boundaryKey as countBoundaryKey,
@@ -243,6 +243,7 @@ function TrackedSelling({ s, access, host }: RowProps) {
           label={(on) => t(on ? "trackedSelling.turnOn" : "trackedSelling.turnOff")}
           body={(on) => t(on ? "trackedSelling.sub.manage" : "trackedSelling.confirm.body")}
           unmet={unmetList}
+          notReady={last.preconditionsMet === false || unmet.length > 0}
           sw={sw}
           opener={setting !== undefined}
         />
@@ -273,6 +274,12 @@ function Transfers({ s, access, host }: RowProps) {
         {unmet.map((u) => (
           <li key={u.code}>
             <Code text={t(transferBoundaryKey(u.code))} code={u.code} />
+            {/* RT-1804: the one transfer condition a merchant fixes in the Console. */}
+            {u.code === "transit_warehouse_unmapped" ? (
+              <Link className="d-org-inlinelink" to={WAREHOUSE_MAPPINGS_LINK.to}>
+                {t(WAREHOUSE_MAPPINGS_LINK.labelKey)}
+              </Link>
+            ) : null}
           </li>
         ))}
       </Unmet>
@@ -310,6 +317,7 @@ function Transfers({ s, access, host }: RowProps) {
             label={(on) => t(on ? "transfers.activation.turnOn" : "transfers.activation.turnOff")}
             body={(on) => (on ? t("transfers.activation.sub") : c.transfersOffBody)}
             unmet={unmetList}
+            notReady={setting.readinessMet === false || unmet.length > 0}
             sw={sw}
           />
         </>
@@ -398,6 +406,7 @@ function Counts({ s, access, host }: RowProps) {
             label={(on) => t(on ? "counts.activation.turnOn" : "counts.activation.turnOff")}
             body={(on) => (on ? t("counts.activation.sub") : c.countsOffBody)}
             unmet={unmetList}
+            notReady={setting.readinessMet === false || unmet.length > 0}
             sw={sw}
           />
         </>

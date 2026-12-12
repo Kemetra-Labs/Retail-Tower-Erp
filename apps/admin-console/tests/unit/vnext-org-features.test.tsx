@@ -197,16 +197,60 @@ async function openSwitch(name: string) {
   return screen.findByRole("dialog");
 }
 
+/**
+ * RT-1804: a switch whose conditions are unmet cannot be opened from its button, so the refusal
+ * paths (a read that is stale by the time of Send) are reached by the sheet's own link.
+ */
+async function openLinked(panel: string) {
+  mount(`/next/org/features?panel=feature:${panel}`);
+  return screen.findByRole("dialog");
+}
+
 function send(dialog: HTMLElement, name: string) {
   fireEvent.click(within(dialog).getByRole("button", { name }));
 }
 
 describe("Organization feature switches (O5)", () => {
+  test("a switch with unmet conditions is not offered as live; it says why and opens nothing (RT-1804)", async () => {
+    const { router } = mount("/next/org/features");
+    for (const name of [
+      "Switch on stock transfers",
+      "Switch on Count Sessions",
+      "Switch batch selling on",
+    ]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      const note = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+      expect(note?.textContent).toBe("It can be switched on once every condition above is met.");
+      fireEvent.click(button);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.state.location.search).toBe("");
+  });
+
+  test("a not-ready read with no listed condition still blocks the switch (RT-1804)", async () => {
+    api.getCountSessionsSetting.mockResolvedValue(
+      ok({ ...COUNTS, readinessMet: false, unmetReadiness: [] }),
+    );
+    mount("/next/org/features");
+    const button = await screen.findByRole("button", { name: "Switch on Count Sessions" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("once its conditions are met, the switch opens its sheet from the button", async () => {
+    api.getShipmentTransfersSetting.mockResolvedValue(
+      ok({ ...TRANSFERS, readinessMet: true, unmetReadiness: [] }),
+    );
+    const { router } = mount("/next/org/features");
+    const button = await screen.findByRole("button", { name: "Switch on stock transfers" });
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    await openSwitch("Switch on stock transfers");
+    expect(router.state.location.search).toBe("?panel=feature%3Atransfers");
+  });
+
   test("transfers: the sheet names the change and what is not met; Send sends once, then a toast", async () => {
     api.setShipmentTransfersSetting.mockResolvedValue(ok({ ...TRANSFERS, enabled: true }));
-    const { router } = mount("/next/org/features");
-    const dialog = await openSwitch("Switch on stock transfers");
-    expect(router.state.location.search).toBe("?panel=feature%3Atransfers");
+    const dialog = await openLinked("transfers");
     expect(within(dialog).getByText(/closes the old instant transfer/)).toBeTruthy();
     expect(within(dialog).getByText(/every store of Nile Demo Retail/)).toBeTruthy();
     expect(within(dialog).getByText("(transit_warehouse_unmapped)")).toBeTruthy();
@@ -225,8 +269,7 @@ describe("Organization feature switches (O5)", () => {
 
   test("counts: an unmet readiness 409 reads the setting again and keeps the conditions by code", async () => {
     api.setCountSessionsSetting.mockResolvedValue(answer(409, "count_sessions_readiness_unmet"));
-    mount("/next/org/features");
-    const dialog = await openSwitch("Switch on Count Sessions");
+    const dialog = await openLinked("counts");
     send(dialog, "Switch on Count Sessions");
     expect(
       await within(dialog).findByText(/something they depend on is not proven ready/),
@@ -253,8 +296,7 @@ describe("Organization feature switches (O5)", () => {
 
   test("no answer: the setting is read again first; once it shows the change, nothing more is sent", async () => {
     api.setShipmentTransfersSetting.mockRejectedValue(new TypeError("offline"));
-    mount("/next/org/features");
-    const dialog = await openSwitch("Switch on stock transfers");
+    const dialog = await openLinked("transfers");
     api.getShipmentTransfersSetting.mockResolvedValue(
       ok({ ...TRANSFERS, enabled: true, readinessMet: true, unmetReadiness: [] }),
     );
@@ -309,8 +351,8 @@ describe("Organization feature switches (O5)", () => {
   test("batch selling: a saved change replaces the read the shell's tracking signal uses", async () => {
     const on = { ...TRACKED, enabled: true, preconditionsMet: true, unmetPreconditions: [] };
     api.setTrackedSellingSetting.mockResolvedValue(ok(on));
-    const { client } = mount("/next/org/features");
-    const dialog = await openSwitch("Switch batch selling on");
+    const { client } = mount("/next/org/features?panel=feature:tracked-selling");
+    const dialog = await screen.findByRole("dialog");
     send(dialog, "Switch batch selling on");
     expect(await screen.findByText("Batch selling is switched on.")).toBeTruthy();
     expect(client.getQueryData(["tracked-selling", "t1", "owner"])).toEqual({
@@ -324,8 +366,7 @@ describe("Organization feature switches (O5)", () => {
     api.setTrackedSellingSetting.mockResolvedValue(
       answer(409, "tracked_selling_preconditions_unmet"),
     );
-    mount("/next/org/features");
-    const dialog = await openSwitch("Switch batch selling on");
+    const dialog = await openLinked("tracked-selling");
     send(dialog, "Switch batch selling on");
     expect(await within(dialog).findByText(/at least one condition is not met now/)).toBeTruthy();
     await waitFor(() => expect(api.getTrackedSellingSetting).toHaveBeenCalledTimes(2));
@@ -333,8 +374,7 @@ describe("Organization feature switches (O5)", () => {
 
   test("batch selling: a 404 answer whose re-read also fails keeps the sheet, its line, and blocks Send", async () => {
     api.setTrackedSellingSetting.mockResolvedValue(answer(404, "not_found"));
-    mount("/next/org/features");
-    const dialog = await openSwitch("Switch batch selling on");
+    const dialog = await openLinked("tracked-selling");
     api.getTrackedSellingSetting.mockResolvedValue(answer(404, "not_found"));
     send(dialog, "Switch batch selling on");
     expect(await within(dialog).findByText(/not available now/)).toBeTruthy();
@@ -346,8 +386,7 @@ describe("Organization feature switches (O5)", () => {
 
   test("batch selling: no answer reads again, and the line says the outcome is unknown", async () => {
     api.setTrackedSellingSetting.mockRejectedValue(new TypeError("offline"));
-    mount("/next/org/features");
-    const dialog = await openSwitch("Switch batch selling on");
+    const dialog = await openLinked("tracked-selling");
     send(dialog, "Switch batch selling on");
     expect(await within(dialog).findByText(/whether the setting changed is unknown/)).toBeTruthy();
     expect(api.getTrackedSellingSetting.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -357,8 +396,7 @@ describe("Organization feature switches (O5)", () => {
     api.setCountSessionsSetting
       .mockResolvedValueOnce(answer(503, "unavailable"))
       .mockResolvedValueOnce(answer(409, "count_sessions_active"));
-    mount("/next/org/features");
-    const dialog = await openSwitch("Switch on Count Sessions");
+    const dialog = await openLinked("counts");
     send(dialog, "Switch on Count Sessions");
     expect(await within(dialog).findByText(/No answer arrived/)).toBeTruthy();
     await waitFor(() => expect(api.getCountSessionsSetting).toHaveBeenCalledTimes(2));

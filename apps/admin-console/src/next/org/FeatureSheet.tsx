@@ -294,7 +294,6 @@ function FeatureSheet(
       formId={formId}
       submitLabel={submitLabel(values.target)}
       submitDisabled={sheet.waiting || blocked}
-      submitVariant={values.target ? "primary" : "danger"}
     >
       <Notices line={line} readFailed={p.readFailed} reread={p.reread} already={already} />
       <form id={formId} onSubmit={(e) => void onSubmit(e)} noValidate className="d-org-form">
@@ -372,6 +371,7 @@ export function SwitchControl({
   host,
   openerId,
   opener = true,
+  notReady = false,
   ...sheet
 }: Readonly<
   Omit<SheetProps, "tenantName" | "draft" | "onClose" | "onSaved"> & {
@@ -379,16 +379,35 @@ export function SwitchControl({
     openerId: string;
     /** False while the read is not ok: an open sheet stays, but nothing new is offered. */
     opener?: boolean;
+    /** RT-1804: the read says the server would refuse switching on (its own readiness flag). */
+    notReady?: boolean;
   }
 >) {
+  const c = useOrgWriteCopy();
   if (!host.allowed.has(sheet.panel)) return null;
+  // RT-1804: switching on with conditions still unmet is refused by the server, so the button says
+  // so instead of looking live: it stays focusable (aria-disabled) and points at its reason.
+  const blocked = !sheet.enabled && notReady;
+  const noteId = `${openerId}-blocked`;
   return (
     <>
       {opener ? (
         <div className="d-org-actions">
-          <Button id={openerId} onClick={() => host.open(sheet.panel)}>
+          <Button
+            id={openerId}
+            aria-disabled={blocked ? true : undefined}
+            aria-describedby={blocked ? noteId : undefined}
+            onClick={() => {
+              if (!blocked) host.open(sheet.panel);
+            }}
+          >
             {sheet.label(!sheet.enabled)}
           </Button>
+          {blocked ? (
+            <p id={noteId} className="d-muted">
+              {c.switchBlocked}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {host.current === sheet.panel ? (
