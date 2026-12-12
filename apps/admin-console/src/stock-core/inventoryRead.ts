@@ -167,7 +167,8 @@ function pagedState<T, P extends { items: T[] }>(result: InfiniteLike<P>): Paged
   const pages = result.data?.pages ?? [];
   const failure = errorOf(result.error);
   const loadMore = () => {
-    if (result.hasNextPage && !result.isFetchingNextPage) void result.fetchNextPage();
+    // Not while any read is in flight: a next page started during a Refresh cancels that refetch.
+    if (result.hasNextPage && !result.isFetching) void result.fetchNextPage();
   };
   return {
     rows: pages.flatMap((p) => p.items),

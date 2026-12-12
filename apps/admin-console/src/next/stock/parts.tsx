@@ -93,13 +93,19 @@ export function LoadMore({
   label,
 }: Readonly<{
   c: StockCopy;
-  list: { hasMore: boolean; isFetchingNextPage: boolean; loadMore: () => void };
+  list: {
+    hasMore: boolean;
+    isFetchingNextPage: boolean;
+    /** Any read in flight (a Refresh included): Load more waits for it. */
+    isFetching?: boolean;
+    loadMore: () => void;
+  };
   label: string;
 }>): React.JSX.Element | null {
   if (!list.hasMore) return null;
   return (
     <div className="d-stock-pad">
-      <Button onClick={list.loadMore} disabled={list.isFetchingNextPage}>
+      <Button onClick={list.loadMore} disabled={list.isFetching ?? list.isFetchingNextPage}>
         {list.isFetchingNextPage ? c.loadingLabel : label}
       </Button>
     </div>
