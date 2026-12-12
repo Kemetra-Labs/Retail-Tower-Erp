@@ -119,7 +119,7 @@ export function OfferEditor({
 
   return (
     <FormPage
-      back={{ to: "/offers", label: t("offers.page.back") }}
+      back={{ to: "/next/sales/offers", label: t("offers.page.back") }}
       title={title}
       subtitle={subtitle}
       notices={notices}
@@ -147,7 +147,11 @@ export function OfferEditor({
             <GatedButton type="submit" className="btn-primary" busy={editor.busy === "save"}>
               {t("offers.save.action")}
             </GatedButton>
-            <button type="button" className="btn-ghost" onClick={() => navigate("/offers")}>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => navigate("/next/sales/offers")}
+            >
               {t("common.cancel")}
             </button>
           </>

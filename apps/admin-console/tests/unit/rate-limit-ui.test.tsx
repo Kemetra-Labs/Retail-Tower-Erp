@@ -12,24 +12,22 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
  * openapi-fetch middleware does on a real 429 (the middleware itself is
  * covered in rate-limit.test.ts).
  */
-const consoleCreatePayerAccount = vi.fn();
 const getActiveContext = vi.fn();
 const refreshSession = vi.fn();
 vi.mock("@/lib/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/client")>();
   return {
     ...actual,
-    consoleCreatePayerAccount: (...a: unknown[]) => consoleCreatePayerAccount(...a),
     getActiveContext: (...a: unknown[]) => getActiveContext(...a),
     refreshSession: (...a: unknown[]) => refreshSession(...a),
   };
 });
 
+import { GatedButton } from "@/components/GatedButton";
 import { CLAIM_GRACE_MS, RateLimitBanner } from "@/components/RateLimitBanner";
 import { ActiveContextProvider } from "@/context/ActiveContextProvider";
 import { createQueryClient } from "@/lib/query";
 import { RateLimitError, reportRateLimited, resetRateLimit } from "@/lib/rate-limit";
-import { PayerCreate } from "@/payers/PayerCreate";
 import { ProtectedArea } from "@/shell/ProtectedArea";
 
 function tooMany(seconds: number) {
@@ -54,7 +52,6 @@ function withClient(qc = createQueryClient()) {
 
 beforeEach(() => {
   resetRateLimit();
-  consoleCreatePayerAccount.mockReset();
   getActiveContext.mockReset();
   refreshSession.mockReset();
 });
@@ -62,18 +59,33 @@ afterEach(() => {
   resetRateLimit();
 });
 
+/** RT-1750: the classic payer drawer is retired; a minimal form keeps the gate's contract under test. */
+function GatedForm({ send }: Readonly<{ send: () => Promise<void> }>) {
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <label>
+        Display name
+        <input name="name" />
+      </label>
+      <GatedButton type="submit">Create payer</GatedButton>
+    </form>
+  );
+}
+
 describe("mutation on 429", () => {
   test("is not retried, keeps the input, and gates the submit with a countdown", async () => {
-    consoleCreatePayerAccount.mockImplementation(async () => tooMany(1));
+    const send = vi.fn(async () => {
+      tooMany(1);
+    });
     const Tree = withClient();
     render(
       <Tree>
-        <PayerCreate
-          activeTenant={{ id: "t1", name: "Northstar Retail" }}
-          stores={[]}
-          onClose={vi.fn()}
-          onCreated={vi.fn()}
-        />
+        <GatedForm send={send} />
       </Tree>,
     );
 
@@ -93,7 +105,7 @@ describe("mutation on 429", () => {
         ).toBe(false),
       { timeout: 2500 },
     );
-    expect(consoleCreatePayerAccount).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
     expect(name.value).toBe("MedCover Insurance");
   });
 });

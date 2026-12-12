@@ -1,16 +1,10 @@
 /**
- * RT-1109 vouchers route registration. Mounts inside the protected layout route
- * (`/` → ProtectedArea → AppShell → <Outlet/>), behind RF-1's context gate. The
- * VoucherList surface owns its no-active-tenant prompt and its role gate.
+ * RT-1109 vouchers route registration. RT-1750: the classic vouchers list (with its issue and detail
+ * drawers) is retired for VNext Sales › Vouchers; the address redirects there.
  */
-import { PlOpsPage } from "@/shell/PlOpsPage";
-import { lazyPage } from "@/shell/lazyPage";
+import { ClassicMoved } from "@/shell/ClassicMoved";
 import { Route } from "react-router";
 
-const VoucherList = lazyPage(() => import("@/vouchers/VoucherList"), "VoucherList");
-
 export const voucherRoutes = (
-  <Route element={<PlOpsPage />}>
-    <Route path="vouchers" element={<VoucherList />} />
-  </Route>
+  <Route path="vouchers" element={<ClassicMoved to="/next/sales/vouchers" />} />
 );

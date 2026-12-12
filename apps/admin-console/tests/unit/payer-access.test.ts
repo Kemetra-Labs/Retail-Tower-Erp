@@ -1,4 +1,4 @@
-import { canReadPayers } from "@/payers/payerAccess";
+import { canReadPayers } from "@/lib/payerAccess";
 import { describe, expect, test } from "vitest";
 
 /**

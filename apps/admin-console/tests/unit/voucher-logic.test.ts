@@ -1,4 +1,4 @@
-import { buildIssueBody } from "@/vouchers/voucherIssueForm";
+import { buildIssueBody } from "@/lib/voucherIssueForm";
 import {
   buildCodesCsv,
   canCancelVoucher,
@@ -9,8 +9,8 @@ import {
   nextVoucherCursor,
   voucherEligibility,
   voucherStatusKey,
-} from "@/vouchers/voucherLogic";
-import { classifyCancelOutcome, classifyIssueOutcome } from "@/vouchers/voucherOutcomes";
+} from "@/lib/voucherLogic";
+import { classifyCancelOutcome, classifyIssueOutcome } from "@/lib/voucherOutcomes";
 import { describe, expect, test } from "vitest";
 
 /**

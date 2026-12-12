@@ -320,12 +320,6 @@ test("J1: offer with a brand and an exclusion → preview → publish → pause 
   await expect(page.getByText(t("offers.end.done"))).toBeVisible();
   expect(b.calls.some((c) => c.path.endsWith("/end"))).toBe(true);
   await expect(page.locator(".badge", { hasText: t("offers.state.ended") }).first()).toBeVisible();
-
-  // The list shows it ended.
-  await page.goto("/offers");
-  await expect(
-    page.getByRole("cell", { name: t("offers.state.ended"), exact: true }),
-  ).toBeVisible();
 });
 
 test("J2: a store_manager reads the offer and can only pause, in their own store", async ({
@@ -354,8 +348,6 @@ test("J2: a store_manager reads the offer and can only pause, in their own store
   };
   b.offer = offerOf(b, "active");
 
-  await page.goto("/offers");
-  await expect(page.getByRole("button", { name: t("offers.list.create") })).toHaveCount(0);
   await page.goto(`/offers/${OFFER_ID}`);
   await expect(page.getByRole("button", { name: t("offers.pause.open") })).toBeVisible();
   for (const key of ["offers.publish.action", "offers.end.open", "offers.save.action"] as const) {

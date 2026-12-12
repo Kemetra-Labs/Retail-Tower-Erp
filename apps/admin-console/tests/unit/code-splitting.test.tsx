@@ -53,8 +53,10 @@ describe("route-level code splitting (RT-962)", () => {
       if (!redirectOnly(src)) expect(src, file).toMatch(/import\("@\//);
     }
     expect(routeFiles.filter((f) => redirectOnly(readSource(f))).sort()).toEqual([
+      "src/shell/payerRoutes.tsx",
       "src/shell/redistributionRoutes.tsx",
       "src/shell/stockDiscrepancyRoutes.tsx",
+      "src/shell/voucherRoutes.tsx",
     ]);
   });
 

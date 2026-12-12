@@ -70,7 +70,6 @@ vi.mock("@/stores/useStoreQueries", () => ({
 }));
 
 import { createQueryClient } from "@/lib/query";
-import { OfferList } from "@/offers/OfferList";
 import { OfferPage } from "@/offers/OfferPage";
 import {
   CATEGORY_SHOES,
@@ -115,28 +114,11 @@ function renderAt(path: string): void {
   render(
     <Tree>
       <Routes>
-        <Route path="/offers" element={<OfferList />} />
         <Route path="/offers/new" element={<OfferPage />} />
         <Route path="/offers/:offerId" element={<OfferPage />} />
       </Routes>
     </Tree>,
   );
-}
-
-function summary(over: Record<string, unknown> = {}) {
-  return {
-    offerId: OFFER_ID,
-    state: "active",
-    nameAr: "اشترِ واحصل",
-    nameEn: "Buy and get",
-    currentVersion: 2,
-    hasDraft: false,
-    schedule: { timeBasis: "store_local", startsAt: "2026-11-20T09:00", endsAt: null },
-    storeScope: { allStores: true },
-    updatedAt: "2026-11-12T10:00:00Z",
-    rematerialisationConflictCount: 0,
-    ...over,
-  };
 }
 
 beforeEach(() => {
@@ -154,51 +136,6 @@ beforeEach(() => {
   consoleListOfferVersions.mockResolvedValue({
     status: 200,
     data: { items: [], nextCursor: null },
-  });
-});
-
-describe("offers list", () => {
-  test("shows state, schedule, scope and version; an owner can create", async () => {
-    consoleListOffers.mockResolvedValue({
-      status: 200,
-      data: { items: [summary({ hasDraft: true })], nextCursor: null },
-    });
-    renderAt("/offers");
-    expect(await screen.findByRole("cell", { name: /Buy and get/ })).toBeTruthy();
-    const row = screen.getByRole("row", { name: /Buy and get/ });
-    expect(within(row).getByText("Active")).toBeTruthy();
-    expect(screen.getByText("All stores")).toBeTruthy();
-    expect(screen.getByText("Draft in progress")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "New offer" }).length).toBeGreaterThan(0);
-  });
-
-  test("a store_manager reads their offers and sees no New offer", async () => {
-    activeContext.mockReturnValue(managerOfA());
-    consoleListOffers.mockResolvedValue({
-      status: 200,
-      data: { items: [summary()], nextCursor: null },
-    });
-    renderAt("/offers");
-    expect(await screen.findByRole("cell", { name: /Buy and get/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "New offer" })).toBeNull();
-    expect(screen.getByText(/Only offers that cover your stores/)).toBeTruthy();
-  });
-
-  test("a role that cannot read gets nothing requested", async () => {
-    activeContext.mockReturnValue(asRole("store_staff"));
-    renderAt("/offers");
-    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
-    expect(consoleListOffers).not.toHaveBeenCalled();
-  });
-
-  test("a failed read says so with catalog copy, never the server's words", async () => {
-    consoleListOffers.mockResolvedValue({
-      status: 500,
-      error: { error: { code: "boom", message: "stack trace" } },
-    });
-    renderAt("/offers");
-    expect(await screen.findByText("Couldn't load the offers.")).toBeTruthy();
-    expect(screen.queryByText(/stack trace/)).toBeNull();
   });
 });
 

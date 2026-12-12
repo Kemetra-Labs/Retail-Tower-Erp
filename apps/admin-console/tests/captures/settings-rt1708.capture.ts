@@ -13,8 +13,8 @@ import { FAILED, FIXED_NOW, json, mockMembers, mockOverview } from "./screen-dat
  * and for desktop (1280) and compact (390): Settings (owner, tenant_admin, store_manager), the device
  * list (owner with a till whose unsent-sales queue the Console cannot read, store_manager, a failed
  * read), a device, the pairing codes, audit (owner, and the store manager's no-access view), stores
- * (list, a store with its hero band, its edit form), users, tenants, offers, vouchers (owner, and the
- * store manager's no-access view), payer accounts, brands, unknown items, alerts, search and account,
+ * (list, a store with its hero band, its edit form), users, tenants, unknown items, alerts, search and
+ * account (RT-1750 retired the classic offers, vouchers, payer accounts and brands lists),
  * each as the role the state names (the context answers that exact role, so an owner state is the
  * owner). Each state saves a screenshot, the axe results (WCAG 2.1 A/AA) as JSON, and a findings file
  * with what the page rendered (the scope classes, the headings, the computed style of the plain links,
@@ -77,86 +77,6 @@ const deviceUnknownQueue: Mock = chain(base, async (page) => {
   );
 });
 
-const offerRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/offers**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            offerId: "0190f000-0000-7000-8000-00000000a001",
-            state: "active",
-            nameAr: "اشترِ واحصل",
-            nameEn: "Buy and get",
-            currentVersion: 2,
-            hasDraft: false,
-            schedule: { timeBasis: "store_local", startsAt: "2026-11-20T09:00", endsAt: null },
-            storeScope: { allStores: true },
-            updatedAt: "2026-11-12T10:00:00Z",
-            rematerialisationConflictCount: 0,
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-});
-
-const voucherRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/vouchers**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            voucher_id: "11111111-1111-4111-8111-111111111111",
-            batch_id: "22222222-2222-4222-8222-222222222222",
-            amount_minor: 5000,
-            currency_code: "EGP",
-            status: "active",
-            expires_at: null,
-            applies_to_all_stores: false,
-            eligible_store_ids: [STORE],
-            note: null,
-            created_at: "2026-11-11T10:00:00Z",
-            cancelled_at: null,
-            redemption: null,
-          },
-        ],
-        next_cursor: null,
-      }),
-    ),
-  );
-});
-
-const payerRows: Mock = chain(base, async (page) => {
-  await page.route("**/api/v1/settlement/payer-accounts**", (r) =>
-    r.fulfill(
-      json({
-        items: [
-          {
-            payerRef: "p1",
-            category: "insurer",
-            displayName: "MedCover Insurance",
-            externalRef: "INS-99",
-            status: "active",
-            storeId: null,
-            version: 0,
-          },
-          {
-            payerRef: "p2",
-            category: "patient_plan",
-            displayName: "Delta Co",
-            externalRef: null,
-            status: "suspended",
-            storeId: STORE,
-            version: 1,
-          },
-        ],
-        nextCursor: null,
-      }),
-    ),
-  );
-});
-
 const tenantRows: Mock = chain(base, async (page) => {
   await page.route("**/api/v1/tenants", (r) =>
     r.fulfill(json([{ id: "t1", slug: "northstar", name: "Northstar Retail" }])),
@@ -190,23 +110,6 @@ const STATES: State[] = [
   { slug: "store-edit-owner", route: `/stores/${STORE}/edit`, role: "owner", mock: base },
   { slug: "users-owner", route: "/operators", role: "owner", mock: mockMembers },
   { slug: "tenants-owner", route: "/tenants", role: "owner", mock: tenantRows },
-  { slug: "offers-owner", route: "/offers", role: "owner", mock: offerRows },
-  { slug: "offers-store-manager", route: "/offers", role: "store_manager", mock: offerRows },
-  { slug: "offers-store-staff-denied", route: "/offers", role: "store_staff", mock: offerRows },
-  { slug: "vouchers-owner", route: "/vouchers", role: "owner", mock: voucherRows },
-  {
-    slug: "vouchers-store-manager-denied",
-    route: "/vouchers",
-    role: "store_manager",
-    mock: voucherRows,
-  },
-  { slug: "payer-accounts-owner", route: "/payer-accounts", role: "owner", mock: payerRows },
-  {
-    slug: "payer-accounts-store-manager-denied",
-    route: "/payer-accounts",
-    role: "store_manager",
-    mock: payerRows,
-  },
   { slug: "unknown-items-owner", route: "/unknown-items", role: "owner", mock: base },
   { slug: "alerts-owner", route: "/alerts", role: "owner", mock: mockOverview },
   { slug: "search-owner", route: "/search", role: "owner", mock: base },

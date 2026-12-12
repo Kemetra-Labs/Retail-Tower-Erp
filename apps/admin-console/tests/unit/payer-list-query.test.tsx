@@ -13,7 +13,7 @@ vi.mock("@/lib/client", async (importOriginal) => {
 });
 
 import { createQueryClient } from "@/lib/query";
-import { usePayerAccounts } from "@/payers/usePayerAccounts";
+import { usePayerAccounts } from "@/lib/usePayerAccounts";
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = createQueryClient();
