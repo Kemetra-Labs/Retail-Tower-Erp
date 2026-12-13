@@ -182,6 +182,18 @@ terminal session, check once later or ask the owner to ping. A head pushed secon
   needs its own test on a migrated database (RT-1312 #724: `sale-quarantine-upload.ts` 62.5% and a store with two
   `?? ''` fallbacks 75%, red after a push whose local run had skipped `--coverage`). Run that
   `--coverage --coverage.include=<new files>` command with the new files before the first push.
+- **Four CircleCI statuses are red by design on a PR that changes `.circleci/` (RT-1463, #1141).**
+  `api-jest-scope`, `api-jest-shard`, `api-jest-gate` and `admin-vitest-gate` fail before any test runs:
+  `api-gate-guard` in `.circleci/config.yml` trusts only `main`'s CircleCI config and exits 1 when the PR's
+  `.circleci/` differs from `origin/main` (its message says so). They are not part of `required`; on such a PR
+  the GitHub `bc/*` jobs run the API Jest suites instead. Say so in one PR comment and merge on `required`, as
+  usual. Do not edit the guard to make them green. On a PR that does not change `.circleci/`, the same
+  statuses run real API Jest suites, and a red one is a real failure that also turns `bc/db-integration` red
+  (RT-1551, #1144: a stale path in the system-privilege fence allowlist). Read the job log before calling it by design.
+- **CodeRabbit skips a PR with more than 100 changed files, and its rate limit can skip any PR.** A large move
+  (a module rename) gets no automatic review. The review round then ends 15 minutes after CI finishes (root
+  `CLAUDE.md` §11 step 2): say so on the PR and review the move yourself (`reviewing-pull-requests`), checking
+  that the diff is renames plus import-path edits.
 - **The CircleCI MCP tools can read this project but cannot trigger it (verified 2026-11-16, RT-1425/RT-1423).**
   Retail-Tower-Erp is a CircleCI **GitHub App** project. Reads (`list_runs`, `get_run`, `list_job_tests` and the
   like) work with the slug `circleci/XUuruzngh1JYidtrRaWDLy/5VLFtkZC7SB3XYRpJiZZt4` or with the project UUID
