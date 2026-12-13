@@ -136,7 +136,7 @@ const EXPORT_TOKENS = [
   "ReservationSweepProcessor",
   "ProvisioningSweepWorker",
   "ProvisioningSweepProcessor",
-  "undefined",
+  "OUTBOX_DRAINER",
   "OutboxDrainerRunner",
   "WorkerDbPoolGaugeRegistrar",
   "QueueLagGaugeRegistrar",
@@ -180,7 +180,8 @@ describe("RT-1711 import retention provider cluster", () => {
 
 describe("RT-1711 WorkerModule composition root", () => {
   const tokenName = (p: unknown): string => {
-    const token = typeof p === "function" ? p : (p as { provide: unknown }).provide;
+    // A provider object carries its token in `provide`; a class or a raw string/symbol token is the token itself.
+    const token = typeof p === "object" && p !== null && "provide" in p ? (p as { provide: unknown }).provide : p;
     return typeof token === "function" ? token.name : String(token);
   };
 
