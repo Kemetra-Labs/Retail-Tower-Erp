@@ -73,6 +73,8 @@ import {
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
+import { trackingModesOfProducts } from "../product-lookups";
+import { tenantProductsRelationSql } from "../product-sql";
 import type { StockImportRowInput } from "./dto/stock-import.dto";
 import {
   cancelKey,
@@ -348,19 +350,23 @@ interface ProductFacts {
   readonly trackingMode: string;
 }
 
-/** The single confirmed, active product the Item maps to (the anchor's rule), or null. */
+/**
+ * The single confirmed, active product the Item maps to (the anchor's rule), or null. RT-1463: the item map is read
+ * here and the product's tracking mode through the catalog port, as the former join of the one mapped product to
+ * `tenant_products` (a product the caller cannot see reads null).
+ */
 async function resolveProduct(client: PoolClient, item: string): Promise<ProductFacts | null> {
-  const r = await client.query<{ id: string; tracking_mode: string }>(
-    `SELECT p.id, p.tracking_mode
-       FROM (SELECT min(m.tenant_product_id::text)::uuid AS product
-               FROM erpnext_item_map m
-              WHERE m.erpnext_item_ref = $1 AND m.state = 'confirmed' AND m.retired_at IS NULL
-             HAVING count(*) = 1) one
-       JOIN tenant_products p ON p.id = one.product`,
+  const r = await client.query<{ product: string }>(
+    `SELECT min(m.tenant_product_id::text) AS product
+       FROM erpnext_item_map m
+      WHERE m.erpnext_item_ref = $1 AND m.state = 'confirmed' AND m.retired_at IS NULL
+     HAVING count(*) = 1`,
     [item],
   );
-  const row = r.rows[0];
-  return row === undefined ? null : { id: row.id, trackingMode: row.tracking_mode };
+  const productId = r.rows[0]?.product;
+  if (productId === undefined) return null;
+  const trackingMode = (await trackingModesOfProducts(client, [productId])).get(productId);
+  return trackingMode === undefined ? null : { id: productId, trackingMode };
 }
 
 /**
@@ -633,7 +639,7 @@ async function resolveAwaitingRows(client: PoolClient, ctx: IngestContext): Prom
        JOIN tracking_identities i
          ON i.id = m.tracking_identity_id AND i.tenant_product_ref = row.tenant_product_ref
        -- Still batch-tracked now (a profile can change while a product has no effect).
-       JOIN tenant_products p ON p.id = row.tenant_product_ref AND p.tracking_mode = 'batch'
+       JOIN ${tenantProductsRelationSql("p")} ON p.id = row.tenant_product_ref AND p.tracking_mode = 'batch'
       WHERE row.outcome = 'awaiting_identity'
         -- Recorded with its event type (0103); 0096 was applied nowhere before it.
         AND row.event_type IS NOT NULL

@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { InvalidCursorError, decodeOpaque, encodeOpaque, isCalendarInstant } from "../../../common/cursor/opaque-cursor";
+import { calendarDayMs, isCalendarDate } from "../../../common/calendar-date";
 import { UUID_RE } from "../../../common/ids";
 
 export const PAGE_SIZE_DEFAULT = 50;
@@ -32,20 +33,9 @@ export const PAGE_SIZE_MAX = 100;
 export const MAX_SPAN_DAYS = 30;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Epoch ms of a `YYYY-MM-DD` that names a real calendar day (year >= 1), else NaN. */
-function calendarDayMs(value: string): number {
-  if (!DATE_RE.test(value) || value.startsWith("0000")) return Number.NaN;
-  const ms = Date.parse(`${value}T00:00:00Z`);
-  // Date.parse rolls an out-of-range day over ("02-30" -> "03-02").
-  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== value) return Number.NaN;
-  return ms;
-}
-
-export function isCalendarDate(value: string): boolean {
-  return !Number.isNaN(calendarDayMs(value));
-}
+// RT-1463: moved to `common/calendar-date.ts` (catalog's lost demand uses it too); re-exported for existing importers.
+export { isCalendarDate };
 
 const BusinessDateSchema = z.string().refine(isCalendarDate, "must be a calendar date (YYYY-MM-DD)");
 
