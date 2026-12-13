@@ -151,8 +151,12 @@ function explicitValueDiffers(folded: string, from: string, to: string, days: nu
   return false;
 }
 
-/** True when the text names a date, period word or day count that the controls do not reflect. */
-function parametersDiffer(question: string, from: string, to: string): boolean {
+/**
+ * True when the text names a date, period word or day count that the controls do not reflect.
+ * Exported for the model path (RT-1819, design v2 C4 rule 1): a lexicon miss with such a word is
+ * never rescued.
+ */
+export function parametersDiffer(question: string, from: string, to: string): boolean {
   const days = dayCountOf(from, to);
   return periodWordDiffers(normalizeText(question), days) || explicitValueDiffers(fold(question), from, to, days);
 }
@@ -181,6 +185,14 @@ function declinedOf(templateId: MsxTemplateId, text: string): readonly MsxDeclin
   if (templateId === "T-07") return ["causal_not_supported"];
   if (templateId === "T-10" && hits(text, COMPILED.conclusive) && !hits(text, COMPILED.negatedFinal)) return ["partial_data_not_conclusive"];
   return [];
+}
+
+/**
+ * RT-1819 (L-3): the declines the deterministic match attaches to `templateId` for this question,
+ * so a model-chosen template keeps the floor's declines. No template is matched here.
+ */
+export function declinesFor(templateId: MsxTemplateId, question: string | undefined): readonly MsxDecline[] {
+  return declinedOf(templateId, question === undefined ? "" : normalizeText(question));
 }
 
 /** The deterministic, model-free outcome of a request: a template, or a product refusal. */
