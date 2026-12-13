@@ -3,3 +3,5 @@
  * through here, never with their own SQL.
  */
 export { postingFailureCounts, postingFailurePresent, type StoreFailureCount } from "./posting-failure-observation";
+// RT-1551: the stock-run sweep job name the Sentry failed-job filter reads (moved with `erpnext-reconciliation`).
+export { STOCK_RUN_SWEEP_JOB_NAME } from "./erpnext-reconciliation";

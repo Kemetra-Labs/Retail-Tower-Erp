@@ -25,8 +25,8 @@ import {
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { ReconciliationRunProcessor } from "../../src/erpnext-reconciliation/reconciliation-run.processor";
-import { ReportBackedBinView } from "../../src/erpnext-reconciliation/report-backed-bin-view";
+import { ReconciliationRunProcessor } from "../../src/erp-sync/erpnext-reconciliation/reconciliation-run.processor";
+import { ReportBackedBinView } from "../../src/erp-sync/erpnext-reconciliation/report-backed-bin-view";
 
 const TENANT = "01900000-0000-7000-8000-0000000c1751";
 const STORE = "01900000-0000-7000-8000-0000000c1752";

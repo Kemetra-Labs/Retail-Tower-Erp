@@ -45,6 +45,7 @@ import {
   resolveSaleRedriveWindow,
 } from "../../../../worker/src/sales/sale-redrive.config";
 import { SALE_REDRIVE_JOB_NAME, SaleRedriveProcessor } from "../../../../worker/src/sales/sale-redrive.processor";
+import { PgPostingIntentRedriveRepository } from "../../../../worker/src/erp-sync/erpnext-posting/posting-intent-redrive.repository";
 import { PgSaleRedriveRepository } from "../../../../worker/src/sales/sale-redrive.repository";
 import { SaleSyncDeadletterProducer } from "../../../../worker/src/sales/sale-sync-deadletter.producer";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
@@ -173,7 +174,7 @@ function drain(): Promise<{ applied: boolean }> {
 /** One sweep tick, built as WorkerModule builds it, with the default window. */
 function sweep(): Promise<{ salesProcessed: number }> {
   return new SaleRedriveProcessor(
-    new PgSaleRedriveRepository(env!.app),
+    new PgSaleRedriveRepository(env!.app, new PgPostingIntentRedriveRepository(env!.app)),
     new SaleProcessingProcessor(env!.app, undefined, new SaleSyncDeadletterProducer(env!.app)),
     resolveSaleRedriveWindow({}),
     quiet,
@@ -268,7 +269,7 @@ describe("RT-1250 — repair after the 7-day window → re-driven by repair time
 
   it("a later tick is a no-op: the processed sale is no longer selected", async () => {
     if (skip()) return;
-    const found = await new PgSaleRedriveRepository(env!.app).findUnprocessedSales(
+    const found = await new PgSaleRedriveRepository(env!.app, new PgPostingIntentRedriveRepository(env!.app)).findUnprocessedSales(
       TENANT_A,
       resolveSaleRedriveWindow({}),
       100,

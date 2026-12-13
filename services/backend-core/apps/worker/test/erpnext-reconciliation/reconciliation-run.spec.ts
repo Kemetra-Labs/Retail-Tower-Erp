@@ -29,7 +29,7 @@ import {
   EMPTY_BIN_VIEW,
   ReconciliationRunProcessor,
   type ErpnextBinView,
-} from "../../src/erpnext-reconciliation/reconciliation-run.processor";
+} from "../../src/erp-sync/erpnext-reconciliation/reconciliation-run.processor";
 
 const TENANT = "01900000-0000-7000-8000-0000000ab111";
 const STORE_MAPPED = "01900000-0000-7000-8000-0000000ac111";

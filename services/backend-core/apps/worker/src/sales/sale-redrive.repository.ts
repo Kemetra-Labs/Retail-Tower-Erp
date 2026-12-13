@@ -31,14 +31,18 @@
  *     event is not evidence of a failure and is left alone; and one whose
  *     events have dead-lettered `SALE_REDRIVE_MAX_DEAD_LETTERS` times is not
  *     re-emitted again (the consumer will not accept it; repair is manual).
+ *     RT-1551: this half reads ERP sync and outbox tables, so its statements
+ *     live in `erp-sync/erpnext-posting/posting-intent-redrive.repository.ts`
+ *     (`PostingIntentReemitter`, below).
  * Re-emitting is idempotent downstream (the consumer's O-3 unique on
  * (tenant_id, source_ref_id)); a per-tenant try-lock keeps two overlapping
  * ticks from both emitting.
  */
-import { emit, OUTBOX_EVENT_TYPES, runWithTenantContext } from "@data-pulse-2/db";
-import type { Pool, PoolClient } from "pg";
+import { runWithTenantContext } from "@data-pulse-2/db";
+import type { Pool } from "pg";
 
-import { SALE_REDRIVE_MAX_DEAD_LETTERS, type SaleRedriveWindow } from "./sale-redrive.config";
+import { listLiveTenantIds } from "../tenants";
+import { inRedriveWindowSql, type SaleRedriveWindow } from "./sale-redrive.config";
 
 /** A sale the sweep re-processes. */
 export interface StrandedSale {
@@ -58,50 +62,24 @@ export interface SaleRedriveRepository {
   reemitMissingIntents(tenantId: string, window: SaleRedriveWindow, limit: number): Promise<ReemittedIntents>;
 }
 
-/** `col` falls in the age window ($2 = min age ms, $3 = max age ms). */
-function inWindow(col: string): string {
-  return `${col} < now() - ($2::bigint * interval '1 millisecond')
-          AND ${col} >= now() - ($3::bigint * interval '1 millisecond')`;
-}
-
 /**
- * The source's posting events: none live (the drainer would own it), at least
- * one dead-lettered (the live path gave up), fewer than the cap ($5).
+ * RT-1551: the posting-intent half of the sweep, (b/c) above. It reads the ERP posting rows and the outbox, which
+ * ERP sync and the outbox own, so it lives in ERP sync (`erp-sync/erpnext-posting/posting-intent-redrive.repository.ts`)
+ * and the composition root hands it to `PgSaleRedriveRepository`. ERP sync imports sales (the posting consumer reads
+ * the sale tables), so sales must not import ERP sync back (RT-1454).
  */
-const DEAD_LETTERED_ONLY = `NOT EXISTS (
-         SELECT 1 FROM outbox_events o
-          WHERE o.tenant_id = $1 AND o.event_type = $4
-            AND o.delivery_state IN ('pending', 'claimed', 'failed')
-            AND o.payload->>'source_ref_id' = src.id::text)
-     AND (SELECT count(*) FROM outbox_events o
-          WHERE o.tenant_id = $1 AND o.event_type = $4
-            AND o.delivery_state = 'dead_lettered'
-            AND o.payload->>'source_ref_id' = src.id::text) BETWEEN 1 AND $5::int - 1`;
-
-/** No posting row exists for the source yet. */
-const NO_POSTING_ROW = `NOT EXISTS (
-         SELECT 1 FROM erpnext_posting_status p
-          WHERE p.tenant_id = $1 AND p.source_ref_id = src.id)`;
-
-/** Terminal-event tables that emit a `reversal` posting intent. */
-const REVERSAL_SOURCES = ["sale_voids", "sale_refunds", "sale_returns"] as const;
-
-interface SourceRow {
-  id: string;
-  sale_id: string;
-  store_id: string;
-}
+export type PostingIntentReemitter = Pick<SaleRedriveRepository, "reemitMissingIntents">;
 
 export class PgSaleRedriveRepository implements SaleRedriveRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly intents: PostingIntentReemitter,
+  ) {}
 
   async listTenantIds(): Promise<string[]> {
-    return await runWithTenantContext(this.pool, { tenantId: null, isPlatformAdmin: true }, async (client) => {
-      const r = await client.query<{ id: string }>(
-        `SELECT id FROM tenants WHERE deleted_at IS NULL ORDER BY id`,
-      );
-      return r.rows.map((row) => row.id);
-    });
+    return await runWithTenantContext(this.pool, { tenantId: null, isPlatformAdmin: true }, (client) =>
+      listLiveTenantIds(client),
+    );
   }
 
   /**
@@ -122,14 +100,14 @@ export class PgSaleRedriveRepository implements SaleRedriveRepository {
            SELECT s.id, s.store_id, s.created_at AS window_at FROM sales s
             WHERE s.tenant_id = $1 AND s.processed_at IS NULL
               AND s.sync_status <> 'failed-needs-repair'
-              AND ${inWindow("s.created_at")}
+              AND ${inRedriveWindowSql("s.created_at")}
            UNION ALL
            SELECT s.id, s.store_id, d.resolved_at AS window_at FROM sale_sync_deadletters d
              JOIN sales s ON s.id = d.sale_id AND s.tenant_id = d.tenant_id
             WHERE d.tenant_id = $1
               AND d.classification = 'needs-repair'
               AND d.resolved_at IS NOT NULL
-              AND ${inWindow("d.resolved_at")}
+              AND ${inRedriveWindowSql("d.resolved_at")}
               AND s.processed_at IS NULL
               AND s.sync_status = 'failed-retryable'
          ) stranded
@@ -142,69 +120,9 @@ export class PgSaleRedriveRepository implements SaleRedriveRepository {
     });
   }
 
-  async reemitMissingIntents(tenantId: string, window: SaleRedriveWindow, limit: number): Promise<ReemittedIntents> {
-    return await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, async (client) => {
-      // Two overlapping ticks (a retry, or a tick slower than the interval)
-      // would otherwise both pass the checks below and both emit.
-      const locked = await client.query<{ locked: boolean }>(
-        `SELECT pg_try_advisory_xact_lock(hashtextextended('sale-redrive:' || $1::text, 0)) AS locked`,
-        [tenantId],
-      );
-      if (!locked.rows[0]?.locked) return { salePost: 0, reversal: 0 };
-
-      const params = [tenantId, window.minAgeMs, window.maxAgeMs, limit];
-      const salePosts = await this.missing(
-        client,
-        `SELECT src.id, src.id AS sale_id, src.store_id, src.created_at FROM sales src
-          WHERE src.tenant_id = $1 AND ${inWindow("src.processed_at")}`,
-        params,
-      );
-      // sequential: intents are emitted under the tenant's advisory lock on one PoolClient (pg runs its queries one at a time).
-      for (const row of salePosts) await this.emitIntent(client, tenantId, row, "sale_post");
-
-      let reversal = 0;
-      // sequential: intents are emitted under the tenant's advisory lock on one PoolClient (pg runs its queries one at a time).
-      for (const table of REVERSAL_SOURCES) {
-        const rows = await this.missing(
-          client,
-          `SELECT src.id, src.sale_id, src.store_id, src.created_at FROM ${table} src
-            WHERE src.tenant_id = $1 AND ${inWindow("src.created_at")}`,
-          params,
-        );
-        for (const row of rows) await this.emitIntent(client, tenantId, row, "reversal");
-        reversal += rows.length;
-      }
-      return { salePost: salePosts.length, reversal };
-    });
-  }
-
-  /** Sources selected by `base` with no posting row whose events only dead-lettered. */
-  private async missing(client: PoolClient, base: string, params: unknown[]): Promise<SourceRow[]> {
-    const r = await client.query<SourceRow>(
-      `SELECT id, sale_id, store_id FROM (${base}) src
-        WHERE ${NO_POSTING_ROW}
-          AND ${DEAD_LETTERED_ONLY}
-        ORDER BY src.created_at
-        LIMIT $6`,
-      [params[0], params[1], params[2], OUTBOX_EVENT_TYPES.ERPNEXT_POSTING_REQUESTED, SALE_REDRIVE_MAX_DEAD_LETTERS, params[3]],
-    );
-    return r.rows;
-  }
-
-  /** The same event the capture / void / refund / return path emits. */
-  private async emitIntent(
-    client: PoolClient,
-    tenantId: string,
-    row: SourceRow,
-    kind: "sale_post" | "reversal",
-  ): Promise<void> {
-    await emit(client, {
-      eventType: OUTBOX_EVENT_TYPES.ERPNEXT_POSTING_REQUESTED,
-      tenantId,
-      storeId: row.store_id,
-      payload: { sale_id: row.sale_id, store_id: row.store_id, kind, source_ref_id: row.id },
-      correlationId: null,
-    });
+  /** (b/c): delegated to the ERP sync half (see `PostingIntentReemitter`). */
+  reemitMissingIntents(tenantId: string, window: SaleRedriveWindow, limit: number): Promise<ReemittedIntents> {
+    return this.intents.reemitMissingIntents(tenantId, window, limit);
   }
 }
 

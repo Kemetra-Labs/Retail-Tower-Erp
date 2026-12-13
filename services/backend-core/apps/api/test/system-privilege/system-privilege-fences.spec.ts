@@ -74,7 +74,7 @@ const PLATFORM_ADMIN_ALLOWLIST = [
   "apps/api/src/tenant-access-entitlement/access-entitlement.service.ts",
   "apps/api/src/tenants/tenants.service.ts",
   "apps/worker/src/audit/drizzle-audit-retention.repository.ts",
-  "apps/worker/src/erpnext-reconciliation/stock-run-sweep.repository.ts",
+  "apps/worker/src/erp-sync/erpnext-reconciliation/stock-run-sweep.repository.ts",
   "apps/worker/src/observability/metrics/worker.metrics.ts",
   "apps/worker/src/outbox/drainer.processor.ts",
   "apps/worker/src/outbox/drizzle-outbox-retention.repository.ts",

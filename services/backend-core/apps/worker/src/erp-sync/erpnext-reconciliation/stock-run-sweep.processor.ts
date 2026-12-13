@@ -55,8 +55,8 @@ import {
   recordStockRunExpired,
   setStockRunStranded,
   type StockReconciliationSweepOutcome,
-} from "../observability/metrics/worker.metrics";
-import { errorFields } from "../common/error-class-name";
+} from "../../observability/metrics/worker.metrics";
+import { errorFields } from "../../common/error-class-name";
 import { sweepPeriod, type SweepPeriod } from "./stock-run-sweep.config";
 import type {
   ExpireStaleRunsResult,
@@ -381,4 +381,4 @@ export function scheduledAtFromJobId(jobId: string | undefined): Date | undefine
 
 // RT-1503: `errorFields` moved to common/error-class-name.ts (shared by the sweeps without an
 // import cycle through this module); re-exported for its existing importers.
-export { errorFields } from "../common/error-class-name";
+export { errorFields } from "../../common/error-class-name";

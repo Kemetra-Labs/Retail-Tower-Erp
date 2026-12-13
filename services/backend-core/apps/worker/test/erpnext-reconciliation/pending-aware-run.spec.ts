@@ -22,8 +22,8 @@ import {
   type PendingAwareTenant,
 } from "../../../../packages/db/__tests__/_helpers/pending-aware-fixture";
 import { stopPgEnv, type PgTestEnv } from "../../../../packages/db/__tests__/_helpers/postgres-container";
-import { ReconciliationRunProcessor } from "../../src/erpnext-reconciliation/reconciliation-run.processor";
-import { ReportBackedBinView } from "../../src/erpnext-reconciliation/report-backed-bin-view";
+import { ReconciliationRunProcessor } from "../../src/erp-sync/erpnext-reconciliation/reconciliation-run.processor";
+import { ReportBackedBinView } from "../../src/erp-sync/erpnext-reconciliation/report-backed-bin-view";
 
 const ACTOR = "01900000-0000-7000-8000-0000004280ad";
 

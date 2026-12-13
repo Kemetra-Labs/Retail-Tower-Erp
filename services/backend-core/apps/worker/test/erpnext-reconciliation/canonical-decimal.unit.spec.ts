@@ -2,7 +2,7 @@
  * RT-509 (S8786) — `canonicalDecimal` equivalence table plus a linear-time
  * guard on the trailing-zero strip. Docker-free.
  */
-import { canonicalDecimal } from "../../src/erpnext-reconciliation/reconciliation-run.processor";
+import { canonicalDecimal } from "../../src/erp-sync/erpnext-reconciliation/reconciliation-run.processor";
 
 describe("canonicalDecimal — one string per exact decimal value", () => {
   it.each([

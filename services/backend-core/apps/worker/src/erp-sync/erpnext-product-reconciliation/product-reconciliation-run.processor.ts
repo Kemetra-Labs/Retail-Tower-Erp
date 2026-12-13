@@ -23,6 +23,8 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
+import { tenantProductsRelationSql } from "../../catalog";
+
 import {
   EMPTY_ERPNEXT_ITEM_VIEW,
   type ErpnextItemView,
@@ -109,7 +111,7 @@ export class ProductReconciliationRunProcessor {
         const unmapped = await client.query<UnmappedProductRow>(
           `SELECT tp.id AS tenant_product_id,
                   (s.id IS NOT NULL) AS has_inert_mapping
-             FROM tenant_products tp
+             FROM ${tenantProductsRelationSql("tp")}
              LEFT JOIN erpnext_item_map cm
                ON cm.tenant_product_id = tp.id
               AND cm.state = 'confirmed'

@@ -12,13 +12,13 @@ jest.mock("bullmq", () => ({
 import { Queue } from "bullmq";
 import { DEFAULT_JOB_OPTIONS } from "@data-pulse-2/shared/queues/queue-config";
 
-import { STOCK_RUN_SWEEP_INTERVAL_ENV } from "../../src/erpnext-reconciliation/stock-run-sweep.config";
-import { STOCK_RUN_SWEEP_JOB_NAME } from "../../src/erpnext-reconciliation/stock-run-sweep.processor";
+import { STOCK_RUN_SWEEP_INTERVAL_ENV } from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.config";
+import { STOCK_RUN_SWEEP_JOB_NAME } from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.processor";
 import {
   firstTickAt,
   StockRunSweepScheduler,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.scheduler";
-import { STOCK_RUN_SWEEP_QUEUE_NAME } from "../../src/erpnext-reconciliation/stock-run-sweep.worker";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.scheduler";
+import { STOCK_RUN_SWEEP_QUEUE_NAME } from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.worker";
 
 const MockQueue = Queue as unknown as jest.Mock;
 const FAKE_REDIS_URL = "redis://localhost:6379";

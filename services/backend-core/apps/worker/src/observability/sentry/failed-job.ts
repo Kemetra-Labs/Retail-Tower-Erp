@@ -33,22 +33,12 @@
  * job-name-masked (no Unknown*JobError sets a cause).
  */
 import * as Sentry from "@sentry/node";
-import { QUEUE_NAMES } from "@data-pulse-2/shared";
 import {
   extractTraceContext,
   trace,
   type TraceCarrier,
 } from "@data-pulse-2/shared/observability/otel";
 
-// RT-1551: each job name comes from its module's port (index.ts), never from the processor file.
-import { RESERVATION_SWEEP_JOB_NAME } from "../../ai-usage";
-import { AUDIT_FANOUT_JOB_NAME, AUDIT_RETENTION_JOB_NAME } from "../../audit";
-import { REPLAY_PURGE_JOB_NAME } from "../../pos-cashier-admissions";
-import { EMAIL_JOB_NAMES } from "../../email";
-import { PROVISIONING_SWEEP_JOB_NAME } from "../../erp-provisioning";
-import { STOCK_RUN_SWEEP_JOB_NAME } from "../../erpnext-reconciliation";
-import { OUTBOX_RETENTION_JOB_NAME, OUTBOX_SALE_PROCESSING_JOB_NAME } from "../../outbox";
-import { SALE_REDRIVE_JOB_NAME } from "../../sales";
 import { sanitizeErrorClass } from "../metrics/worker.metrics";
 
 /** The parts of a BullMQ `Job` this listener reads. A real `Job` satisfies it. */
@@ -61,29 +51,6 @@ export interface FailedJobLike {
 
 /** Same name check BullMQ uses to skip retries (`Job.shouldRetryJob`). */
 const UNRECOVERABLE_ERROR = "UnrecoverableError";
-
-/**
- * The job names the worker's producers and schedulers use (the email queue
- * has three). These are BullMQ job names, so they differ from the metrics'
- * coarser `WORKER_JOB_NAMES` labels (`auth.password-reset` vs `email`). A
- * queue added without a name here fails safe: no `job_name` tag.
- */
-export const DECLARED_JOB_NAMES: ReadonlySet<string> = new Set([
-  ...Object.values(EMAIL_JOB_NAMES),
-  AUDIT_FANOUT_JOB_NAME,
-  AUDIT_RETENTION_JOB_NAME,
-  OUTBOX_SALE_PROCESSING_JOB_NAME,
-  OUTBOX_RETENTION_JOB_NAME,
-  STOCK_RUN_SWEEP_JOB_NAME,
-  REPLAY_PURGE_JOB_NAME,
-  SALE_REDRIVE_JOB_NAME,
-  RESERVATION_SWEEP_JOB_NAME,
-  PROVISIONING_SWEEP_JOB_NAME,
-  // RT-1503: the catalogue import retention job is named after its queue (no import: a module cycle).
-  QUEUE_NAMES.catalogImportRetention,
-  // RT-1034: the sync-failure alert sweep is named after its queue.
-  QUEUE_NAMES.syncFailureAlertSweep,
-]);
 
 const MASKED_JOB_NAME = "[job_name]";
 // Start of the first V8 stack frame line.
@@ -123,13 +90,14 @@ export function failedJobTags(
   queueName: string,
   job: FailedJobLike | undefined,
   error: Error | undefined,
+  declaredJobNames: ReadonlySet<string>,
 ): Record<string, string> {
   const tags: Record<string, string> = {
     queue: queueName,
     error_class: sanitizeErrorClass(constructorName(error)),
   };
   if (job === undefined) return tags;
-  if (DECLARED_JOB_NAMES.has(job.name)) tags["job_name"] = job.name;
+  if (declaredJobNames.has(job.name)) tags["job_name"] = job.name;
   tags["outcome"] = error?.name === UNRECOVERABLE_ERROR ? "unrecoverable" : "exhausted";
   return { ...tags, ...correlationTags(job.data) };
 }
@@ -163,9 +131,13 @@ class JobNameMask {
   }
 
   /** A mask when the job name is undeclared and the message repeats it. */
-  static forFailure(job: FailedJobLike | undefined, error: Error): JobNameMask | undefined {
+  static forFailure(
+    job: FailedJobLike | undefined,
+    error: Error,
+    declaredJobNames: ReadonlySet<string>,
+  ): JobNameMask | undefined {
     const name = job?.name;
-    if (!name || DECLARED_JOB_NAMES.has(name)) return undefined;
+    if (!name || declaredJobNames.has(name)) return undefined;
     // A thrown non-Error has no message to mask (the scrubber drops it anyway).
     const message = error instanceof Error ? error.message : "";
     return message.includes(name) ? new JobNameMask(name) : undefined;
@@ -191,23 +163,29 @@ class JobNameMask {
 }
 
 /** The error to report: a masked copy when it echoes an undeclared job name. */
-export function reportableError(job: FailedJobLike | undefined, error: Error): Error {
-  return JobNameMask.forFailure(job, error)?.applyTo(error) ?? error;
+export function reportableError(
+  job: FailedJobLike | undefined,
+  error: Error,
+  declaredJobNames: ReadonlySet<string>,
+): Error {
+  return JobNameMask.forFailure(job, error, declaredJobNames)?.applyTo(error) ?? error;
 }
 
 /**
  * Listener for one queue's Worker `failed` event. A no-op until the SDK is
  * initialised, and never throws: BullMQ emits synchronously from its failure
  * path, so a throw here would surface inside the worker loop.
+ * `declaredJobNames` is the composition root's `DECLARED_JOB_NAMES`.
  */
 export function captureFinalJobFailure(
   queueName: string,
+  declaredJobNames: ReadonlySet<string>,
 ): (job: FailedJobLike | undefined, error: Error) => void {
   return (job, error) => {
     try {
       if (job !== undefined && !isFinalFailure(job, error)) return;
-      Sentry.captureException(reportableError(job, error), {
-        tags: failedJobTags(queueName, job, error),
+      Sentry.captureException(reportableError(job, error, declaredJobNames), {
+        tags: failedJobTags(queueName, job, error, declaredJobNames),
       });
     } catch {
       // Telemetry must never break job processing.

@@ -15,7 +15,7 @@
  */
 import { OutboxConsumerRegistry } from "../../src/outbox/registry";
 import { drainerProcessorProviderFactory } from "../../src/worker.module";
-import { RECONCILIATION_REQUESTED_CONSUMER_ID } from "../../src/erpnext-reconciliation/reconciliation-requested.consumer";
+import { RECONCILIATION_REQUESTED_CONSUMER_ID } from "../../src/erp-sync/erpnext-reconciliation/reconciliation-requested.consumer";
 
 // The AuditDbPool wrapper shape the factory reads: `.pool` (Pool | null).
 function wrapper(pool: unknown): { pool: unknown } {

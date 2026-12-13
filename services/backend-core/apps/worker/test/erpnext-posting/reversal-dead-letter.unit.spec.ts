@@ -35,7 +35,7 @@ import {
 } from "@data-pulse-2/db";
 import type { OutboxConsumer } from "@data-pulse-2/shared";
 
-import { PostingRequestedConsumer } from "../../src/erpnext-posting/posting-requested.consumer";
+import { PostingRequestedConsumer } from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import { DrainerProcessor } from "../../src/outbox/drainer.processor";
 import { OutboxConsumerRegistry } from "../../src/outbox/registry";
 import * as workerMetrics from "../../src/observability/metrics/worker.metrics";

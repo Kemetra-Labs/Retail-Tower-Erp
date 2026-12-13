@@ -47,7 +47,10 @@ import {
 import { newId } from "@data-pulse-2/shared";
 import type { Pool } from "pg";
 
-import type { StockReconciliationSweepOutcome } from "../observability/metrics/worker.metrics";
+import { storesRelationSql } from "../../stores";
+import { listActiveTenantIds as readActiveTenantIds, tenantsRelationSql } from "../../tenants";
+
+import type { StockReconciliationSweepOutcome } from "../../observability/metrics/worker.metrics";
 import type { SweepPeriod } from "./stock-run-sweep.config";
 
 /** `audit_events.actor_label` on a scheduled run's audit row (no human actor). */
@@ -111,14 +114,7 @@ export class PgStockRunSweepRepository implements StockRunSweepRepository {
     return runWithTenantContext(
       this.pool,
       { tenantId: null, isPlatformAdmin: true },
-      async (client) => {
-        const r = await client.query<{ id: string }>(
-          `SELECT id FROM tenants
-            WHERE deleted_at IS NULL AND status = 'active'
-            ORDER BY id`,
-        );
-        return r.rows.map((row) => row.id);
-      },
+      (client) => readActiveTenantIds(client),
     );
   }
 
@@ -130,7 +126,7 @@ export class PgStockRunSweepRepository implements StockRunSweepRepository {
         const r = await client.query<{ store_id: string }>(
           `SELECT DISTINCT whm.store_id
              FROM erpnext_warehouse_map whm
-             JOIN stores s ON s.id = whm.store_id
+             JOIN ${storesRelationSql("s")} ON s.id = whm.store_id
             WHERE whm.tenant_id = $1
               AND whm.purpose = 'stock'
               AND whm.retired_at IS NULL
@@ -167,8 +163,8 @@ export class PgStockRunSweepRepository implements StockRunSweepRepository {
         // ineligible too and can never get a run stamped with this tenant.
         const eligible = await client.query<{ id: string }>(
           `SELECT s.id
-             FROM stores s
-             JOIN tenants t
+             FROM ${storesRelationSql("s")}
+             JOIN ${tenantsRelationSql("t")}
                ON t.id = s.tenant_id
              JOIN erpnext_warehouse_map whm
                ON whm.store_id = s.id

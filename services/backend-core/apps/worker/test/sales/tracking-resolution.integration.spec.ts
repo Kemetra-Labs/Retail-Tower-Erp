@@ -48,7 +48,7 @@ import {
 import {
   PostingRequestedConsumer,
   ReversalAwaitingSalePostError,
-} from "../../src/erpnext-posting/posting-requested.consumer";
+} from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import { SaleProcessingProcessor } from "../../src/sales/sale-processing.processor";
 
 const TENANT = "01900000-0000-7000-8000-000004515501";

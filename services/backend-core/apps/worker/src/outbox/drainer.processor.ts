@@ -51,10 +51,12 @@ import {
   markFailed,
   markDeadLettered,
   reclaimStaleClaims,
-  MAX_ATTEMPTS,
   type ClaimedOutboxEvent,
 } from "@data-pulse-2/db";
 import { recordLivenessSpan, withTracingSuppressed, type OutboxConsumer } from "@data-pulse-2/shared";
+// RT-1551: the dead-letter rule lives in common/ so the ERP posting consumer (RT-207) shares it without importing
+// this file.
+import { isFinalOutboxAttempt } from "../common/outbox-attempts";
 import type { OutboxConsumerRegistry } from "./registry";
 import {
   OUTBOX_DRAINER_QUEUE_LABEL,
@@ -91,15 +93,6 @@ export const DEFAULT_CLAIM_LEASE_MS = 60_000;
 export const LIVENESS_OPERATION = "worker.heartbeat";
 export const LIVENESS_INTERVAL_MS = 5 * 60_000;
 
-/**
- * The drainer's dead-letter rule: a consumer throw on the claim whose
- * (claim-incremented) `attempts` has reached `MAX_ATTEMPTS` dead-letters the
- * row instead of retrying it. Exported so a consumer that must signal its own
- * dead-letter (RT-207) uses the same rule as the drainer.
- */
-export function isFinalOutboxAttempt(attempts: number): boolean {
-  return attempts >= MAX_ATTEMPTS;
-}
 const CLAIM_HEARTBEAT_MS = 20_000;
 // Reconciliation consumers can hold one transaction client while their Bin view
 // opens a second. Keep one connection free for lease renewals and transitions.

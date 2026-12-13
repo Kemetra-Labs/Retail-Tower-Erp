@@ -29,7 +29,7 @@ import {
   ReconciliationRequestedConsumer,
   RECONCILIATION_REQUESTED_CONSUMER_ID,
   type ReconciliationRequestedPayload,
-} from "../../src/erpnext-reconciliation/reconciliation-requested.consumer";
+} from "../../src/erp-sync/erpnext-reconciliation/reconciliation-requested.consumer";
 
 const TENANT = "01900000-0000-7000-8000-0000000bf111";
 const OTHER_TENANT = "01900000-0000-7000-8000-0000000bf999";

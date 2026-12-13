@@ -17,7 +17,7 @@
  */
 import { Injectable } from "@nestjs/common";
 
-import { RepeatableScheduler } from "../common/repeatable-scheduler";
+import { RepeatableScheduler } from "../../common/repeatable-scheduler";
 import { resolveStockRunSweepIntervalMs, sweepPeriodStart } from "./stock-run-sweep.config";
 import { STOCK_RUN_SWEEP_JOB_NAME } from "./stock-run-sweep.processor";
 import { STOCK_RUN_SWEEP_QUEUE_NAME } from "./stock-run-sweep.worker";

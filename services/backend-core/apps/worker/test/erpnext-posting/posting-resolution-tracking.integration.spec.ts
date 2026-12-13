@@ -31,7 +31,7 @@ import {
   type PgTestEnv,
 } from "../../../../packages/db/__tests__/_helpers/postgres-container";
 import { runWithTenantContext, writeSaleLineEffects } from "@data-pulse-2/db";
-import { PostingRequestedConsumer } from "../../src/erpnext-posting/posting-requested.consumer";
+import { PostingRequestedConsumer } from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import type { OutboxEventEnvelope } from "@data-pulse-2/shared";
 
 const id = (n: string): string => `01960000-0000-7000-8000-0000000${n}`;

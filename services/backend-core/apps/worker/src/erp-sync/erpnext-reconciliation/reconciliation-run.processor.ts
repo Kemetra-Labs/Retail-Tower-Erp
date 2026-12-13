@@ -36,6 +36,8 @@ import {
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
+import { stockMovementsRelationSql } from "../../inventory";
+
 import type { PendingAwareClass } from "./pending-aware-classify";
 import { pendingAwareLines } from "./pending-aware-run";
 import { TRACKING_MISMATCH_CLASS, trackingGrainLines } from "./tracking-grain-run";
@@ -269,7 +271,7 @@ export class ReconciliationRunProcessor {
       `SELECT sm.tenant_product_ref,
               COALESCE(SUM(sm.quantity), 0)::text AS on_hand,
               (im.id IS NOT NULL) AS has_confirmed_map
-         FROM stock_movements sm
+         FROM ${stockMovementsRelationSql("sm")}
          LEFT JOIN erpnext_item_map im
            ON im.tenant_product_id = sm.tenant_product_ref
           AND im.state = 'confirmed'
