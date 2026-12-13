@@ -59,7 +59,8 @@ import {
   ImportRetentionWorker,
 } from "../../src/catalog/catalog-import/import-retention.worker";
 import type { JobLike, WorkerFactory, WorkerLike } from "../../src/email/email.worker";
-import { AuditDbPool, WorkerModule, importRetentionProcessorProviderFactory } from "../../src/worker.module";
+import { importRetentionProcessorProviderFactory } from "../../src/catalog/catalog-import/import-retention.providers";
+import { AuditDbPool, WorkerModule } from "../../src/worker.module";
 
 const HOUR = 60 * 60 * 1000;
 const TENANT_A = "01240000-0000-7000-8000-00000015030a";
