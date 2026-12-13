@@ -180,11 +180,7 @@ import {
 import { ReplayPurgeScheduler } from "./pos-cashier-admissions/replay-purge.scheduler";
 import { ReplayPurgeWorker } from "./pos-cashier-admissions/replay-purge.worker";
 import { ImportRetentionProcessor } from "./catalog/catalog-import/import-retention.processor";
-import {
-  NoOpImportRetentionRepository,
-  PgImportRetentionRepository,
-} from "./catalog/catalog-import/import-retention.repository";
-import { ImportRetentionScheduler } from "./catalog/catalog-import/import-retention.scheduler";
+import { IMPORT_RETENTION_PROVIDERS } from "./catalog/catalog-import/import-retention.providers";
 import { ImportRetentionWorker } from "./catalog/catalog-import/import-retention.worker";
 import {
   verifyAuditRetentionRole,
@@ -547,21 +543,6 @@ function syncFailureAlertProcessorProviderFactory(
     undefined,
     2 * resolveSyncFailureAlertIntervalMs(),
   );
-}
-
-/**
- * Factory for the `ImportRetentionProcessor` provider (RT-1503, spec 049 S2).
- *
- * Reuses the shared `AuditDbPool` wrapper (no second pool). On the no-DB path
- * the NoOp repository lists no tenants, so a run is an empty pass.
- */
-export function importRetentionProcessorProviderFactory(wrapper: AuditDbPool): ImportRetentionProcessor {
-  const repo = poolOrNoOp(
-    wrapper.pool,
-    () => new NoOpImportRetentionRepository(),
-    (pool) => new PgImportRetentionRepository(pool),
-  );
-  return new ImportRetentionProcessor(repo);
 }
 
 /**
@@ -930,14 +911,9 @@ export class SyncFailureAlertRoleVerifier implements OnModuleInit {
     // A repeatable job (default hourly): expires open draft / validated
     // import batches past expires_at (with their audit row) and purges the
     // rows of closed batches past their OD-6 window, keeping the header.
-    // Same quartet shape as the sweeps above.
-    {
-      provide: ImportRetentionProcessor,
-      useFactory: importRetentionProcessorProviderFactory,
-      inject: [AuditDbPool],
-    },
-    ImportRetentionWorker,
-    ImportRetentionScheduler,
+    // Same quartet shape as the sweeps above. RT-1711: its providers live
+    // next to it (catalog/catalog-import/import-retention.providers.ts).
+    ...IMPORT_RETENTION_PROVIDERS,
 
     // ── Sync-failure email alert sweep (RT-1034) ─────────────────────
     //
