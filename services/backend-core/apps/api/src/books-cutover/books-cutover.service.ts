@@ -16,7 +16,7 @@ import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db"
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
-import { preCutoverSalesCount } from "../catalog";
+import { preCutoverSalesCount } from "../sales";
 import {
   cutoverHeldSales,
   cutoverPartStates,

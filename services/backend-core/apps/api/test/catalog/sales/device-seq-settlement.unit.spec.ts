@@ -14,9 +14,9 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 
-import { isFinalRefusal, settleWithDeviceSeq } from "../../../src/catalog/sales/device-seq-settlement";
-import { SalesController } from "../../../src/catalog/sales/sales.controller";
-import { SaleTenderMismatchError } from "../../../src/catalog/sales/sales.service";
+import { isFinalRefusal, settleWithDeviceSeq } from "../../../src/sales/device-seq-settlement";
+import { SalesController } from "../../../src/sales/sales.controller";
+import { SaleTenderMismatchError } from "../../../src/sales/sales.service";
 
 const TENANT = "0d000000-0000-7000-8000-0000000000e1";
 const STORE = "0d000000-0000-7000-8000-0000000000e2";

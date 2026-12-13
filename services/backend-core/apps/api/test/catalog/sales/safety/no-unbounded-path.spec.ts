@@ -18,7 +18,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CaptureSaleRequestSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
 
 /**
  * The 500-event/request bulk-sync ceiling (gate D.2 / OQ-6). BINDING ONLY WHEN
@@ -78,7 +78,7 @@ describe("T091: capture body is single-sale — rejects an unbounded array (FR-0
 
 describe("T091: sales controller exposes ONLY single-resource routes (no bulk endpoint)", () => {
   const controllerSrc = readFileSync(
-    join(__dirname, "..", "..", "..", "..", "src", "catalog", "sales", "sales.controller.ts"),
+    join(__dirname, "..", "..", "..", "..", "src", "sales", "sales.controller.ts"),
     "utf8",
   );
 

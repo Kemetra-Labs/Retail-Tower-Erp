@@ -16,7 +16,7 @@ import {
   RETURN_DEADLINE_CLOCK,
   ReturnCommitDeadlineModule,
   type DeadlineClock,
-} from "../../../src/catalog/sales/return-commit-deadline";
+} from "../../../src/sales/return-commit-deadline";
 
 class FakeClock implements DeadlineClock {
   t = 50_000;

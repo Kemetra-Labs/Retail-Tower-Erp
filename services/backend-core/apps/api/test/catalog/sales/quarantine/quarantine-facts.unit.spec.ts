@@ -3,16 +3,16 @@
  * sale-facts digest (RT-1206) and the decision C5 summary. Both run on an
  * unvalidated body, so neither may throw on a field's shape.
  */
-import { CaptureSaleRequestWithTendersSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestWithTendersSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
-import { SalesController } from "../../../../src/catalog/sales/sales.controller";
+import { SalesController } from "../../../../src/sales/sales.controller";
 import {
   CAPTURE_HASH_EXCLUDED_FIELDS,
   containsNul,
   saleFactsDigest,
   saleFactsOf,
   summaryOf,
-} from "../../../../src/catalog/sales/quarantine/quarantine-facts";
+} from "../../../../src/sales/quarantine/quarantine-facts";
 
 const BODY = {
   sourceSystem: "pos-pulse",

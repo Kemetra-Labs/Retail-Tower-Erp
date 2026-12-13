@@ -36,19 +36,19 @@ import {
   SALE_SYNC_STATUS_VALUES,
   isAllowedSaleSyncTransition,
   classificationForStatus,
-} from "../../../src/catalog/sales/sale-sync-status";
+} from "../../../src/sales/sale-sync-status";
 import {
   SaleSyncOpsReadModelService,
   SaleSyncNotFoundError,
   RepairConflictError,
-} from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
-import { SaleSyncOpsController } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.controller";
+} from "../../../src/sales/sale-sync-ops/sale-sync-ops.read-model.service";
+import { SaleSyncOpsController } from "../../../src/sales/sale-sync-ops/sale-sync-ops.controller";
 // F-3 regression: the POS provenance-conflict 409 lives on the SalesController.
-import { SalesController } from "../../../src/catalog/sales/sales.controller";
+import { SalesController } from "../../../src/sales/sales.controller";
 import {
   SaleNotFoundError,
   TerminalEventProvenanceConflictError,
-} from "../../../src/catalog/sales/sales.service";
+} from "../../../src/sales/sales.service";
 
 const TENANT = "0a000000-0000-7000-8000-0000000000a1";
 const VALID_REF = "0d000000-0000-7000-8000-0000000000a1";

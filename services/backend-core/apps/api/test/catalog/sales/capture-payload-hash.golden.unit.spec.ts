@@ -7,7 +7,7 @@
  * against the stored `sales.payload_hash` column.
  */
 import { sha256CanonicalHex } from "../../../src/common/hashing/payload-hash";
-import { CaptureSaleRequestWithTendersSchema } from "../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestWithTendersSchema } from "../../../src/sales/dto/capture-sale-request.dto";
 import { CAPTURE_HASH_VECTORS } from "./__support__/capture-hash-golden";
 
 describe("RT-1224 — sale capture payload_hash golden vectors", () => {

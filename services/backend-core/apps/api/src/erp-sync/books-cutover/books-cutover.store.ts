@@ -10,7 +10,7 @@
 import type { PoolClient } from "pg";
 
 import { insertPostingIntentOnce } from "../erpnext-posting/posting-intent-insert";
-import { salesRelationSql } from "../../catalog";
+import { salesRelationSql } from "../../sales";
 
 type Queryable = Pick<PoolClient, "query">;
 

@@ -37,7 +37,7 @@ import {
   type OperatorTokenVerifier,
 } from "../../src/auth/operator-token-verifier";
 import { PosShiftsModule } from "../../src/pos-shifts/pos-shifts.module";
-import { ShiftRefundSettlementsModule } from "../../src/catalog/sales/shift-refund-settlements.module";
+import { ShiftRefundSettlementsModule } from "../../src/sales/shift-refund-settlements.module";
 import { PosShiftsService } from "../../src/pos-shifts/pos-shifts.service";
 import { PG_POOL } from "../../src/database";
 import { GlobalExceptionFilter } from "../../src/common/exception.filter";

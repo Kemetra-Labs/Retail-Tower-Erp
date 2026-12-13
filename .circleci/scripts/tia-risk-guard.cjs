@@ -58,7 +58,7 @@ const CRITICAL_API_GLOBS = [
   "apps/api/test/contract-conformance.spec.ts",
   "apps/api/test/openapi/**",
   "apps/api/src/settlement/**",
-  "apps/api/src/catalog/sales/**",
+  "apps/api/src/sales/**",
   "apps/api/src/{pos-shifts,shift-closes}/**",
   "apps/api/src/inventory/**",
   "apps/api/src/erp-sync/erpnext-{warehouse-map,bin-view}/**",
@@ -66,7 +66,8 @@ const CRITICAL_API_GLOBS = [
   "apps/api/test/{auth,authz}/**",
   "apps/api/src/{tenants,memberships,stores,context,devices,pos-operators,pos-cashier-admissions,pos-terminal-pairing}/**",
   "apps/api/src/{outbox,connector,connector-health}/**",
-  "apps/api/src/catalog/{read-down,sale-sync-ops}/**",
+  "apps/api/src/catalog/read-down/**",
+  "apps/api/src/sales/sale-sync-ops/**",
   "apps/api/src/erp-sync/erpnext-*/**",
 ];
 

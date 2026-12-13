@@ -34,12 +34,12 @@
 import type { PoolClient } from "pg";
 
 import { loadTransferLeg, transferDispatchBody, transferReceiveBody } from "../../../../../src/inventory";
-import { SaleTendersNotVisibleError } from "../../../../../src/catalog/sales/sale-errors";
+import { SaleTendersNotVisibleError } from "../../../../../src/sales/sale-errors";
 import { loadReturnPromotionShares } from "./return-promotion-shares";
-import { SaleResponsibilitiesNotVisibleError } from "../../../../../src/catalog/sales/sale-responsibilities";
+import { SaleResponsibilitiesNotVisibleError } from "../../../../../src/sales/sale-responsibilities";
 
 // RT-77: shared with the sale read path; re-exported for existing importers.
-export { SaleTendersNotVisibleError } from "../../../../../src/catalog/sales/sale-errors";
+export { SaleTendersNotVisibleError } from "../../../../../src/sales/sale-errors";
 
 /**
  * RT-330: a row names a frozen resolution version that does not cover every

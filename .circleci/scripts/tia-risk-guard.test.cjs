@@ -55,7 +55,7 @@ test("critical Backend-Core tiers under apps/api force FULL", () => {
     `${SRC}inventory/a/b.ts`,
     `${SRC}pos-shifts/x.ts`,
     `${SRC}tenants/x.ts`,
-    `${SRC}catalog/sales/x.ts`,
+    `${SRC}sales/x.ts`,
     `${SRC}erp-sync/erpnext-bin-view/x.ts`,
     `${SRC}erp-sync/erpnext-anything/x.ts`,
     `${SRC}connector-health/x.ts`,

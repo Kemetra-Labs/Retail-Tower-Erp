@@ -67,7 +67,7 @@ import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { LoggingInterceptor } from "../../../../src/common/logging.interceptor";
 import { RequestIdInterceptor } from "../../../../src/common/request-id.interceptor";
 import { ZodValidationPipe } from "../../../../src/common/zod-validation.pipe";
-import { SalesModule } from "../../../../src/catalog/sales/sales.module";
+import { SalesModule } from "../../../../src/sales/sales.module";
 import {
   OPERATOR_TOKEN_VERIFIER,
   type OperatorTokenVerifier,

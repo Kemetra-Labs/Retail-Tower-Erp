@@ -40,11 +40,11 @@ import type { Pool } from "pg";
 import request from "supertest";
 
 import type { AuditJobPayload } from "../../../src/audit/audit-job.types";
-import { saleFactsDigest } from "../../../src/catalog/sales/quarantine/quarantine-facts";
-import { SaleQuarantineOpsService } from "../../../src/catalog/sale-sync-ops/sale-quarantine-ops.service";
-import { SaleQuarantineRepairService } from "../../../src/catalog/sale-sync-ops/sale-quarantine-repair.service";
-import { SaleSyncOpsModule } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.module";
-import { RepairConflictError } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
+import { saleFactsDigest } from "../../../src/sales/quarantine/quarantine-facts";
+import { SaleQuarantineOpsService } from "../../../src/sales/sale-sync-ops/sale-quarantine-ops.service";
+import { SaleQuarantineRepairService } from "../../../src/sales/sale-sync-ops/sale-quarantine-repair.service";
+import { SaleSyncOpsModule } from "../../../src/sales/sale-sync-ops/sale-sync-ops.module";
+import { RepairConflictError } from "../../../src/sales/sale-sync-ops/sale-sync-ops.read-model.service";
 import { schemaChecker } from "../../_helpers/scoped-http-harness";
 import {
   applyAllUpAndCreateAppRole,

@@ -15,10 +15,10 @@ import { ZodError } from "zod";
 import {
   CaptureSaleRequestSchema,
   CaptureSaleRequestWithTendersSchema,
-} from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { CaptureSaleRequestPipe } from "../../../../src/catalog/sales/dto/capture-sale-request.pipe";
+} from "../../../../src/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestPipe } from "../../../../src/sales/dto/capture-sale-request.pipe";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
-import { isPosSaleTendersEnabled } from "../../../../src/catalog/sales/sale-tenders-gate";
+import { isPosSaleTendersEnabled } from "../../../../src/sales/sale-tenders-gate";
 
 const FLAG = "POS_SALE_TENDERS_ENABLED";
 

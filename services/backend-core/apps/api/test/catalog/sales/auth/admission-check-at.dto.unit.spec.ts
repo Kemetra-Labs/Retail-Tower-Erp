@@ -16,8 +16,8 @@ import { ZodError } from "zod";
 import {
   CaptureSaleRequestSchema,
   CaptureSaleRequestWithTendersSchema,
-} from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { CaptureSaleRequestPipe } from "../../../../src/catalog/sales/dto/capture-sale-request.pipe";
+} from "../../../../src/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestPipe } from "../../../../src/sales/dto/capture-sale-request.pipe";
 
 const FLAG = "POS_SALE_TENDERS_ENABLED";
 const OPERATOR = "0a225000-0000-4000-8000-0000000000c1";

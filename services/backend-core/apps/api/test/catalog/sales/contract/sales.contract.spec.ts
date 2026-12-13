@@ -41,7 +41,7 @@ import { z } from "zod";
 import {
   CreditReversalRefundTenderSchema,
   CreditSaleReversalRequestSchema,
-} from "../../../../src/catalog/sales/dto/credit-sale-reversal-request.dto";
+} from "../../../../src/sales/dto/credit-sale-reversal-request.dto";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 
@@ -52,8 +52,8 @@ import {
   CaptureSaleRequestWithTendersSchema,
   DISCOUNT_REASON_CODES,
   SaleTenderWithVoucherSchema,
-} from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { RefundTenderSchema } from "../../../../src/catalog/sales/dto/record-return-request.dto";
+} from "../../../../src/sales/dto/capture-sale-request.dto";
+import { RefundTenderSchema } from "../../../../src/sales/dto/record-return-request.dto";
 import { loadOpenApiContracts } from "../../../../src/openapi/loader";
 
 // ---------------------------------------------------------------------------

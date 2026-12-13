@@ -18,15 +18,15 @@ import {
   CaptureSaleRequestSchema,
   CaptureSaleRequestWithSameMethodVoucherTendersSchema,
   type CaptureSaleRequestDto,
-} from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+} from "../../../../src/sales/dto/capture-sale-request.dto";
 import {
   hasSaleAttribution,
   NO_ATTRIBUTION,
   resolveSaleAttribution,
   splitSaleAttribution,
-} from "../../../../src/catalog/sales/sale-attribution";
-import { SaleSellerRefusedError } from "../../../../src/catalog/sales/sale-errors";
-import { saleFactsDigest, saleFactsOf } from "../../../../src/catalog/sales/quarantine/quarantine-facts";
+} from "../../../../src/sales/sale-attribution";
+import { SaleSellerRefusedError } from "../../../../src/sales/sale-errors";
+import { saleFactsDigest, saleFactsOf } from "../../../../src/sales/quarantine/quarantine-facts";
 
 // The two module ports are mocked: this spec covers the orchestration, the db-integration spec the SQL.
 jest.mock("../../../../src/memberships", () => ({ attributableMembersAt: jest.fn() }));

@@ -24,7 +24,7 @@ import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
 
 import type { AuditJobPayload } from "../../../src/audit/audit-job.types";
-import { SaleSyncOpsModule } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.module";
+import { SaleSyncOpsModule } from "../../../src/sales/sale-sync-ops/sale-sync-ops.module";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

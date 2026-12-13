@@ -14,7 +14,7 @@ import { POS_WRITE_RATE_LIMIT_BUCKET_KEY } from "../../../../src/auth/pos-write-
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";
 import { POS_WRITE_RATE_LIMIT_BUCKETS } from "../../../../src/common/rate-limit/rate-limit";
 import { DEVICE_BEARER_KEY } from "../../../../src/auth/route-auth";
-import { SaleQuarantineController } from "../../../../src/catalog/sales/quarantine/sale-quarantine.controller";
+import { SaleQuarantineController } from "../../../../src/sales/quarantine/sale-quarantine.controller";
 
 const handler = Object.getOwnPropertyDescriptor(SaleQuarantineController.prototype, "upload")?.value as object;
 

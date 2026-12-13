@@ -12,14 +12,14 @@
  * 0161 (owner decision 2026-12-09, sales.yaml 1.32.0-draft): `readSale` echoes the stored approver check when
  * one was recorded (absent: "not recorded"); the history shape never carries it; the SELECT reads it.
  */
-import { CaptureSaleLineDiscountSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleLineDiscountSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
 import {
   DISCOUNT_SELECT_SQL,
   discountColumns,
   historyLineDiscountField,
   lineDiscountField,
   type DiscountRow,
-} from "../../../../src/catalog/sales/sale-line-discount";
+} from "../../../../src/sales/sale-line-discount";
 
 const APPROVER = "0a000000-0000-7000-8000-000000157131";
 

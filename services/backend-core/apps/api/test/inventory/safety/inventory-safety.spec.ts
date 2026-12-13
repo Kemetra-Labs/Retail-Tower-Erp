@@ -49,7 +49,7 @@ import {
   TENANT_B,
 } from '../../catalog/__support__/isolation-harness';
 import { TrackingProfileService } from '../../../src/catalog/tracking-profile/tracking-profile.service';
-import { productSaleLinesAdapter } from "../../../src/catalog/sales/product-sale-lines.adapter";
+import { productSaleLinesAdapter } from "../../../src/sales/product-sale-lines.adapter";
 import { IdentityExpiryService } from '../../../src/inventory/safety/identity-expiry.service';
 import { InventoryRecallsService } from '../../../src/inventory/safety/inventory-recalls.service';
 import { TrackingHoldsService } from '../../../src/inventory/safety/tracking-holds.service';

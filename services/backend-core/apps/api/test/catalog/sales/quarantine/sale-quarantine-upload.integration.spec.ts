@@ -33,9 +33,9 @@ import { AuthModule } from "../../../../src/auth/auth.module";
 import { AUTH_LOOKUP_POOL, PG_POOL } from "../../../../src/database";
 import { PosDeviceAuthGuard } from "../../../../src/auth/pos-device-auth.guard";
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";
-import { SaleQuarantineController } from "../../../../src/catalog/sales/quarantine/sale-quarantine.controller";
-import { SaleQuarantineService } from "../../../../src/catalog/sales/quarantine/sale-quarantine.service";
-import { saleFactsDigest } from "../../../../src/catalog/sales/quarantine/quarantine-facts";
+import { SaleQuarantineController } from "../../../../src/sales/quarantine/sale-quarantine.controller";
+import { SaleQuarantineService } from "../../../../src/sales/quarantine/sale-quarantine.service";
+import { saleFactsDigest } from "../../../../src/sales/quarantine/quarantine-facts";
 import { DeviceRepository } from "../../../../src/pos-operators/device.repository";
 import { scopedHttpHarness } from "../../../_helpers/scoped-http-harness";
 import {

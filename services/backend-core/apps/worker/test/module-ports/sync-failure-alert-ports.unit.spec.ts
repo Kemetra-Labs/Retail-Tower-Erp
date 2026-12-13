@@ -6,9 +6,9 @@
  */
 import { insertSystemAuditEvent } from "../../src/audit";
 import { liveUserEmails } from "../../src/auth";
-import { saleFailureCounts, saleFailurePresent } from "../../src/catalog";
 import { postingFailureCounts, postingFailurePresent } from "../../src/erp-sync";
 import { storeAlertRecipientUserIds } from "../../src/memberships";
+import { saleFailureCounts, saleFailurePresent } from "../../src/sales";
 import { liveStoreNames } from "../../src/stores";
 import { isTenantActive } from "../../src/tenants";
 
@@ -38,7 +38,7 @@ describe("worker tenants port", () => {
   });
 });
 
-describe("worker catalog port", () => {
+describe("worker sales port", () => {
   it("saleFailureCounts reads the failed sales SELECT-only, ordered by store, without stores", async () => {
     const c = client([{ store_id: STORE, failure_count: 2 }]);
     expect(await saleFailureCounts(c, TENANT)).toEqual([{ storeId: STORE, failureCount: 2 }]);

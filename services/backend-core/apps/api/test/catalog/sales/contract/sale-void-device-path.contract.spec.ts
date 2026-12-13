@@ -20,7 +20,7 @@ import "reflect-metadata";
 import {
   RecordCashierVoidRequestSchema,
   RecordVoidRequestSchema,
-} from "../../../../src/catalog/sales/dto/record-void-request.dto";
+} from "../../../../src/sales/dto/record-void-request.dto";
 import {
   allContracts,
   contractDocument,

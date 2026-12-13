@@ -26,7 +26,7 @@ import type { DeviceScope } from "../../../../src/pos-cashier-admissions/device-
 import {
   SALE_VOID_CASHIER_REFUSAL_EVENTS,
   SaleVoidAuthGuard,
-} from "../../../../src/catalog/sales/sale-capture-auth.guard";
+} from "../../../../src/sales/sale-capture-auth.guard";
 import {
   PgSaleVoidCashierVerifier,
   TRACKED_LINE_CASHIER_REFUSAL_EVENTS,

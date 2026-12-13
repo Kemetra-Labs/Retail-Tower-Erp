@@ -5,7 +5,7 @@
  * 16720; named in `pos-sales/sale-quarantine.yaml` `ValidationFailure`).
  */
 import { NO_NUL_MESSAGE } from "../../../../src/common/text-validation";
-import { QuarantineSaleUploadSchema } from "../../../../src/catalog/sales/quarantine/quarantine-upload.dto";
+import { QuarantineSaleUploadSchema } from "../../../../src/sales/quarantine/quarantine-upload.dto";
 
 const upload = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   sourceSystem: "pos-pulse",

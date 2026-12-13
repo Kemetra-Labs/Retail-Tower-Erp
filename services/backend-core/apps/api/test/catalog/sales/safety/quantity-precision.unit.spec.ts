@@ -2,7 +2,7 @@
  * #612 — sale_lines.quantity is numeric(19,6), so at most 13 integer digits.
  * 14 integer digits must fail the DTO (400) rather than reach PG 22003.
  */
-import { CaptureSaleRequestSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
 
 function bodyWithQuantity(quantity: string): Record<string, unknown> {
   return {

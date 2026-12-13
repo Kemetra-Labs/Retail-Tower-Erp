@@ -10,7 +10,7 @@
  *   - a body without `discount` hashes exactly as before; a body with it
  *     hashes differently, and so does any change to it.
  */
-import { DISCOUNT_REASON_CODES } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { DISCOUNT_REASON_CODES } from "../../../../src/sales/dto/capture-sale-request.dto";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
 import {
   CAPTURE_SCHEMA_VARIANTS,

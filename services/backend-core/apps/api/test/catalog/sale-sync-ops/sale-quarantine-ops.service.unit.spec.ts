@@ -21,8 +21,8 @@ import {
   QuarantineNotFoundError,
   SaleQuarantineOpsService,
   toQuarantinedSaleBody,
-} from "../../../src/catalog/sale-sync-ops/sale-quarantine-ops.service";
-import { RepairConflictError } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
+} from "../../../src/sales/sale-sync-ops/sale-quarantine-ops.service";
+import { RepairConflictError } from "../../../src/sales/sale-sync-ops/sale-sync-ops.read-model.service";
 
 const TENANT = "0a000000-0000-7000-8000-0000000000a1";
 const STORE = "0a000000-0000-7000-8000-0000000000b1";

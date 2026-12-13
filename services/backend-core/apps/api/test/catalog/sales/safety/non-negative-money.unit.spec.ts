@@ -13,7 +13,7 @@
  * the CHECK violation. The contract must reject negatives at the boundary (the
  * same posture `RecordRefundRequestSchema` already takes for `posRefundAmount`).
  */
-import { CaptureSaleRequestSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
 
 /** A minimal valid capture body; individual tests override one field. */
 function validBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {

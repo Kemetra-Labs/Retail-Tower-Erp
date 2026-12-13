@@ -62,7 +62,7 @@ import {
   type OperatorAttributionVerifier,
 } from "../../../../src/pos-cashier-admissions/operator-attribution";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
-import { SalesModule } from "../../../../src/catalog/sales/sales.module";
+import { SalesModule } from "../../../../src/sales/sales.module";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { RequestIdInterceptor } from "../../../../src/common/request-id.interceptor";
 import { ZodValidationPipe } from "../../../../src/common/zod-validation.pipe";

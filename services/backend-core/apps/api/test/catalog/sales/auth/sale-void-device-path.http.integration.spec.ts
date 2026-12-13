@@ -37,7 +37,7 @@ import type { AuditJobPayload } from "../../../../src/audit/audit-job.types";
 import { AuthModule } from "../../../../src/auth/auth.module";
 import { RateLimiter, type RateLimitDecision } from "../../../../src/common/rate-limit/rate-limit";
 import { FailClosedAuthGuard } from "../../../../src/auth/fail-closed-auth.guard";
-import { SalesModule } from "../../../../src/catalog/sales/sales.module";
+import { SalesModule } from "../../../../src/sales/sales.module";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { RequestIdInterceptor } from "../../../../src/common/request-id.interceptor";

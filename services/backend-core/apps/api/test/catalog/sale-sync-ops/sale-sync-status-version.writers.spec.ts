@@ -24,7 +24,7 @@ const WRITERS: Readonly<Record<string, number>> = {
   // the dead-letter producer: quarantine → failed-*, and (RT-1233) the
   // drain-failure status-only write → failed-retryable
   "apps/worker/src/sales/sale-sync-deadletter.producer.ts": 2,
-  "apps/api/src/catalog/sale-sync-ops/sale-sync-ops.read-model.service.ts": 1, // the console repair → failed-retryable
+  "apps/api/src/sales/sale-sync-ops/sale-sync-ops.read-model.service.ts": 1, // the console repair → failed-retryable
 };
 
 function sources(dir: string): string[] {

@@ -18,13 +18,13 @@
 import "reflect-metadata";
 import { Test } from "@nestjs/testing";
 
-import { SalesController } from "../../../../src/catalog/sales/sales.controller";
-import { SalesService } from "../../../../src/catalog/sales/sales.service";
-import { SaleReturnsService } from "../../../../src/catalog/sales/sale-returns.service";
+import { SalesController } from "../../../../src/sales/sales.controller";
+import { SalesService } from "../../../../src/sales/sales.service";
+import { SaleReturnsService } from "../../../../src/sales/sale-returns.service";
 import { PG_POOL } from "../../../../src/database";
 import { OPERATOR_CONTEXT_RESOLVER } from "../../../../src/auth/operator-context-resolver";
 import { PosOperatorEnvelopeSaleGuard } from "../../../../src/auth/pos-operator-envelope-sale.guard";
-import { SaleCaptureAuthGuard, SaleVoidAuthGuard } from "../../../../src/catalog/sales/sale-capture-auth.guard";
+import { SaleCaptureAuthGuard, SaleVoidAuthGuard } from "../../../../src/sales/sale-capture-auth.guard";
 import { PosOperatorAuthGuard } from "../../../../src/auth/pos-operator-auth.guard";
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";

@@ -35,7 +35,7 @@ import { AUTH_LOOKUP_POOL, PG_POOL } from '../../../src/database';
 import { PosDeviceAuthGuard } from '../../../src/auth/pos-device-auth.guard';
 import { TRACKED_SELLING_GATE } from '../../../src/inventory/tracked-selling/tracked-selling-gate';
 import { TrackingProfileService } from '../../../src/catalog/tracking-profile/tracking-profile.service';
-import { productSaleLinesAdapter } from "../../../src/catalog/sales/product-sale-lines.adapter";
+import { productSaleLinesAdapter } from "../../../src/sales/product-sale-lines.adapter";
 import { encodePageToken } from '../../../src/inventory/safety/inventory-safety-feed.cursor';
 import { InventorySafetyFeedController } from '../../../src/inventory/safety/inventory-safety-feed.controller';
 import {

@@ -23,7 +23,7 @@ import {
   type DetailTenderRow,
   type DetailVoidRow,
   type SaleHistoryDetailRow,
-} from "../../../../src/catalog/sales/history/sale-history.projections";
+} from "../../../../src/sales/history/sale-history.projections";
 
 const SALE = "0a539000-0000-4000-8000-0000000000c1";
 const DEVICE = "0a539000-0000-4000-8000-0000000000e1";

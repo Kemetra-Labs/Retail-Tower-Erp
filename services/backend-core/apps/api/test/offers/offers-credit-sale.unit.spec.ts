@@ -2,7 +2,7 @@
  * RT-1337: an offer promotion cannot ride on a credit sale. A credit sale returns through the credit reversal,
  * which does not settle the offer clawback, so the discount would be refunded twice. Refused at the schema.
  */
-import { CaptureSaleRequestSchema } from "../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestSchema } from "../../src/sales/dto/capture-sale-request.dto";
 import { captureBody } from "../catalog/sales/capture/__capture-harness";
 
 const PROMOTION = { offerId: "0a000000-0000-7000-8000-0000000000f1", offerVersion: 1, packRevision: 1, discountAmount: "0.00" };

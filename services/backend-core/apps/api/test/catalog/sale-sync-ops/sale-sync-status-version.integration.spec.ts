@@ -27,7 +27,7 @@ import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
 
-import { SaleSyncOpsModule } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.module";
+import { SaleSyncOpsModule } from "../../../src/sales/sale-sync-ops/sale-sync-ops.module";
 import { SaleProcessingProcessor } from "../../../../worker/src/sales/sale-processing.processor";
 import { SaleSyncDeadletterProducer } from "../../../../worker/src/sales/sale-sync-deadletter.producer";
 import { SYNC_FAILURE_CONDITION } from "../../../../worker/src/sales/sale-sync-failure-classifier";

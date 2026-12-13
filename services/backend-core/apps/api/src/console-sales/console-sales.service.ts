@@ -41,9 +41,9 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../database";
-import type { SaleHistoryDetailRow } from "../catalog/sales/history/sale-history.projections";
-import type { SaleHistoryKeyset } from "../catalog/sales/history/sale-history.query";
-import { SALE_ERP_PORT, type SaleErpPort } from "../catalog";
+import type { SaleHistoryDetailRow } from "../sales/history/sale-history.projections";
+import type { SaleHistoryKeyset } from "../sales/history/sale-history.query";
+import { SALE_ERP_PORT, type SaleErpPort } from "../sales";
 import {
   listQuery,
   loadDetail,
@@ -51,7 +51,7 @@ import {
   withSalePostingStates,
   type SaleQuery,
   type WithoutSalePosting,
-} from "../catalog/sales/history/sale-history.reads";
+} from "../sales/history/sale-history.reads";
 import { MembershipRepository } from "../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../context/operator-store-scope";
 import type { StoreScope } from "../context/store-scope";

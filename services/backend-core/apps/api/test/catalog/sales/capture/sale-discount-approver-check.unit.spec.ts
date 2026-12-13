@@ -10,9 +10,9 @@
  *     no id, and a throwing metric or log sink never throws out of the report;
  *   - the metric's label fragment is `reason` + `authority_source` only.
  */
-jest.mock("../../../../src/catalog/sales/sale-discount-approver.metrics", () => {
-  const actual = jest.requireActual<typeof import("../../../../src/catalog/sales/sale-discount-approver.metrics")>(
-    "../../../../src/catalog/sales/sale-discount-approver.metrics",
+jest.mock("../../../../src/sales/sale-discount-approver.metrics", () => {
+  const actual = jest.requireActual<typeof import("../../../../src/sales/sale-discount-approver.metrics")>(
+    "../../../../src/sales/sale-discount-approver.metrics",
   );
   return { ...actual, recordSaleDiscountApproverUnverified: jest.fn() };
 });
@@ -20,14 +20,14 @@ jest.mock("../../../../src/catalog/sales/sale-discount-approver.metrics", () => 
 import { ALLOWED_METRIC_LABELS } from "@data-pulse-2/shared";
 import type { PoolClient } from "pg";
 
-import type { CaptureSaleLineDiscountDto } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import type { CaptureSaleLineDiscountDto } from "../../../../src/sales/dto/capture-sale-request.dto";
 import {
   DISCOUNT_APPROVER_UNVERIFIED_EVENT,
   checkLineDiscountApprovers,
   reportDiscountApproverFindings,
   type ApproverStandingReader,
-} from "../../../../src/catalog/sales/sale-discount-approver-check";
-import { recordSaleDiscountApproverUnverified } from "../../../../src/catalog/sales/sale-discount-approver.metrics";
+} from "../../../../src/sales/sale-discount-approver-check";
+import { recordSaleDiscountApproverUnverified } from "../../../../src/sales/sale-discount-approver.metrics";
 import type { ApproverStanding } from "../../../../src/pos-shifts";
 
 const record = recordSaleDiscountApproverUnverified as jest.MockedFunction<typeof recordSaleDiscountApproverUnverified>;
@@ -225,8 +225,8 @@ describe("sale_discount_approver_unverified_total — registration", () => {
   });
 
   it("the real helper accepts every reason and authority source without a live SDK", () => {
-    const actual = jest.requireActual<typeof import("../../../../src/catalog/sales/sale-discount-approver.metrics")>(
-      "../../../../src/catalog/sales/sale-discount-approver.metrics",
+    const actual = jest.requireActual<typeof import("../../../../src/sales/sale-discount-approver.metrics")>(
+      "../../../../src/sales/sale-discount-approver.metrics",
     );
     for (const reason of ["inactive_membership", "not_manager", "no_store_access"] as const) {
       for (const authority_source of ["cashier_approval", "manager_session"] as const) {

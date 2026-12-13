@@ -15,9 +15,9 @@ import { PosOperatorEnvelopeSaleGuard } from "../../../../src/auth/pos-operator-
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";
 import { POS_WRITE_RATE_LIMIT_BUCKETS } from "../../../../src/common/rate-limit/rate-limit";
 import { DEVICE_BEARER_KEY } from "../../../../src/auth/route-auth";
-import { PosPayersController } from "../../../../src/catalog/sales/payers/pos-payers.controller";
-import type { PosPayersService } from "../../../../src/catalog/sales/payers/pos-payers.service";
-import { SaleResponsibilityRoleRefusedError } from "../../../../src/catalog/sales/sale-responsibilities";
+import { PosPayersController } from "../../../../src/sales/payers/pos-payers.controller";
+import type { PosPayersService } from "../../../../src/sales/payers/pos-payers.service";
+import { SaleResponsibilityRoleRefusedError } from "../../../../src/sales/sale-responsibilities";
 import type { TenantContextRequest } from "../../../../src/context/types";
 
 const TENANT = "0a802000-0000-4000-8000-000000000001";

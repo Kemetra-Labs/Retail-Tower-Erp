@@ -11,7 +11,7 @@ import {
   assertCreditReversalActor,
   CreditReturnApprovalRefusedError,
   CreditReversalRoleRefusedError,
-} from "../../../../src/catalog/sales/credit-sale-reversal.checks";
+} from "../../../../src/sales/credit-sale-reversal.checks";
 
 const SCOPE = { tenantId: "0a000000-0000-7000-8000-000000057901", storeId: "0a000000-0000-7000-8000-000000057902" };
 const SALE = "0a000000-0000-7000-8000-000000057903";

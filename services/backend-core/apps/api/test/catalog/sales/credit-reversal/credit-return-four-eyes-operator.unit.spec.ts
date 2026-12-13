@@ -13,7 +13,7 @@ import {
   assertCreditReturnApproval,
   CreditReturnApprovalRefusedError,
   readCreditSaleFacts,
-} from "../../../../src/catalog/sales/credit-sale-reversal.checks";
+} from "../../../../src/sales/credit-sale-reversal.checks";
 
 const SCOPE = { tenantId: "0a000000-0000-7000-8000-000000156501", storeId: "0a000000-0000-7000-8000-000000156502" };
 const SALE = "0a000000-0000-7000-8000-000000156503";

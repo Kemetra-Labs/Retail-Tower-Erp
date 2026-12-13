@@ -11,7 +11,7 @@ import {
   findLinePricingViolation,
   type PricedLineDiscountInput,
   type PricedLineInput,
-} from "../../../../src/catalog/sales/sale-line-pricing";
+} from "../../../../src/sales/sale-line-pricing";
 import { minorUnitExponent } from "../../../../src/common/money/iso4217-minor-units";
 
 function line(overrides: Partial<PricedLineInput> = {}): PricedLineInput {

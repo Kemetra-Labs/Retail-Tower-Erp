@@ -28,14 +28,14 @@ import {
   isLegacyRefundEnabled,
   isRefundSettleBeforePostEnabled,
   isReturnStatusReadEnabled,
-} from "../../src/catalog/sales/refund-gates";
-import { isPosReturnsEnabled } from "../../src/catalog/sales/returns-gate";
+} from "../../src/sales/refund-gates";
+import { isPosReturnsEnabled } from "../../src/sales/returns-gate";
 import { isShiftRefundCrossCheckEnabled } from "../../src/pos-shifts/shift-refund-refs";
 import {
   isPosSaleTendersEnabled,
   isPosSaleTendersSameMethodEnabled,
   isPosSaleVoucherTenderEnabled,
-} from "../../src/catalog/sales/sale-tenders-gate";
+} from "../../src/sales/sale-tenders-gate";
 import { isTrackedSellingEnabled } from "../../src/inventory/tracked-selling/tracked-selling-gate";
 import { checkTrustProxyConfig } from "../../src/common/trust-proxy";
 import { readConsoleRateLimitConfig } from "../../src/console-rate-limit/console-rate-limit.config";

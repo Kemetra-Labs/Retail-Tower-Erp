@@ -44,7 +44,7 @@ import {
   type CashierAdmissionVerdict,
   type SaleHistoryRefusal,
   type SaleHistoryRefusalAudit,
-} from "../../../../src/catalog/sales/history/sale-history-auth.guard";
+} from "../../../../src/sales/history/sale-history-auth.guard";
 
 const TENANT_ID = "0a539000-0000-4000-8000-000000000001";
 const STORE_ID = "0a539000-0000-4000-8000-0000000000a1";

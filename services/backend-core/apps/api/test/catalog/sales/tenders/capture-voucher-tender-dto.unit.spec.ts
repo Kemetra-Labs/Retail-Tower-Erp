@@ -17,10 +17,10 @@ import { ZodError } from "zod";
 import {
   CaptureSaleRequestWithTendersSchema,
   CaptureSaleRequestWithVoucherTendersSchema,
-} from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { CaptureSaleRequestPipe } from "../../../../src/catalog/sales/dto/capture-sale-request.pipe";
+} from "../../../../src/sales/dto/capture-sale-request.dto";
+import { CaptureSaleRequestPipe } from "../../../../src/sales/dto/capture-sale-request.pipe";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
-import { isPosSaleVoucherTenderEnabled } from "../../../../src/catalog/sales/sale-tenders-gate";
+import { isPosSaleVoucherTenderEnabled } from "../../../../src/sales/sale-tenders-gate";
 
 const TENDERS_FLAG = "POS_SALE_TENDERS_ENABLED";
 const SAME_METHOD_FLAG = "POS_SALE_TENDERS_SAME_METHOD_ENABLED";

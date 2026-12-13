@@ -57,8 +57,8 @@ import {
   SaleTenderReplayConflictError,
   SaleTendersNotVisibleError,
   TerminalEventProvenanceConflictError,
-} from "../../../src/catalog/sales/sales.service";
-import { SalesController } from "../../../src/catalog/sales/sales.controller";
+} from "../../../src/sales/sales.service";
+import { SalesController } from "../../../src/sales/sales.controller";
 import * as apiMetrics from "../../../src/observability/metrics/api.metrics";
 import {
   VoidApprovalInvalidError,
@@ -68,8 +68,8 @@ import {
   VoidRequesterMismatchError,
   VoidRequesterNotEligibleError,
   VoidSelfApprovalError,
-} from "../../../src/catalog/sales/void-approval";
-import type { SaleErpPort } from "../../../src/catalog/sales/sale-erp.port";
+} from "../../../src/sales/void-approval";
+import type { SaleErpPort } from "../../../src/sales/sale-erp.port";
 
 /** RT-1463: the ERP port with no posting row and no edge map (this spec's client is scripted). */
 const NO_ERP: SaleErpPort = {

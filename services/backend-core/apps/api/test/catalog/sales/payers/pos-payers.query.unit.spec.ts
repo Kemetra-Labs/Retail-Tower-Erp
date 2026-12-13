@@ -14,7 +14,7 @@ import {
   InvalidPosPayersCursorError,
   POS_PAYERS_PAGE_SIZE_DEFAULT,
   PosPayersQuerySchema,
-} from "../../../../src/catalog/sales/payers/pos-payers.query";
+} from "../../../../src/sales/payers/pos-payers.query";
 
 const TENANT = "0a802000-0000-4000-8000-000000000001";
 const TENANT_OTHER = "0a802000-0000-4000-8000-000000000002";

@@ -20,11 +20,11 @@ import {
 import type { PoolClient } from "pg";
 
 import type { TenantContextRequest } from "../../../../src/context/types";
-import { callerScope, REPRINT_REFUSALS } from "../../../../src/catalog/sales/history/sale-history.controller";
-import { loadDetail } from "../../../../src/catalog/sales/history/sale-history.reads";
-import type { RecordReprintInput } from "../../../../src/catalog/sales/history/sale-history.types";
-import { recordReprintInTransaction } from "../../../../src/catalog/sales/history/sale-reprint";
-import type { SaleErpPort } from "../../../../src/catalog/sales/sale-erp.port";
+import { callerScope, REPRINT_REFUSALS } from "../../../../src/sales/history/sale-history.controller";
+import { loadDetail } from "../../../../src/sales/history/sale-history.reads";
+import type { RecordReprintInput } from "../../../../src/sales/history/sale-history.types";
+import { recordReprintInTransaction } from "../../../../src/sales/history/sale-reprint";
+import type { SaleErpPort } from "../../../../src/sales/sale-erp.port";
 
 /** RT-1463: the ERP port with no posting row and no edge map (this spec's client is scripted). */
 const NO_ERP: SaleErpPort = {

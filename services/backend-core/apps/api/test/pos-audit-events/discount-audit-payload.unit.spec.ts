@@ -5,7 +5,7 @@
  * in the till's integer minor units, so RT-608 events written before POS I1
  * stay acceptable.
  */
-import { DISCOUNT_REASON_CODES } from "../../src/catalog/sales/dto/capture-sale-request.dto";
+import { DISCOUNT_REASON_CODES } from "../../src/sales/dto/capture-sale-request.dto";
 import { isDiscountAuthorizedPayload } from "../../src/pos-audit-events/discount-audit-payload";
 import { POS_AUDIT_ACTION_CATEGORIES } from "../../src/pos-audit-events/dto";
 import { loadOpenApiContracts } from "../../src/openapi/loader";

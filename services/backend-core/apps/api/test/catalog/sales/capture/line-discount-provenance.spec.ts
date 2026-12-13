@@ -35,9 +35,9 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
-import { CaptureSaleRequestWithTendersSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { loadDetail } from "../../../../src/catalog/sales/history/sale-history.reads";
-import { splitSaleAttribution } from "../../../../src/catalog/sales/sale-attribution";
+import { CaptureSaleRequestWithTendersSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
+import { loadDetail } from "../../../../src/sales/history/sale-history.reads";
+import { splitSaleAttribution } from "../../../../src/sales/sale-attribution";
 import { loadOpenApiContracts } from "../../../../src/openapi/loader";
 import { STORE_A_Y } from "../../__support__/isolation-harness";
 import { cleanReturnsFixtures, disableReturns, enableReturns, postReturn, returnBody } from "../terminal/__returns-support";
