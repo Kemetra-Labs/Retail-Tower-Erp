@@ -50,7 +50,7 @@ export interface AllocationLine {
 
 /**
  * The one builder of an `AllocationLine`, used by admission (`sale-return-promotions.ts`) and by the feed
- * projection (`erpnext-posting/return-promotion-shares.ts`) so both read the same inputs: only a promoted
+ * projection (`catalog/sales/return-promotion-shares.ts`) so both read the same inputs: only a promoted
  * line is read at the minor unit, and it must divide exactly (capture guard).
  */
 export function allocationLineOf(args: {

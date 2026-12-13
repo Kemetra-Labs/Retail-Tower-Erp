@@ -56,6 +56,12 @@ const LINE_ROW = {
   tenant_product_ref: "00000000-0000-7000-8000-0000000a7e01",
 };
 
+/**
+ * RT-1463: the live item-map read that follows the sales line read (the lines no longer join the map). A row without
+ * a frozen resolution takes the line's `erpnextItemRef` from it, keyed by `tenant_product_ref`.
+ */
+const MAP_ROWS = { rows: [{ tenant_product_id: LINE_ROW.tenant_product_ref, erpnext_item_ref: LINE_ROW.erpnext_item_ref }] };
+
 const STATUS_ROW = {
   id: "00000000-0000-7000-8000-0000000057a7",
   kind: "sale_post" as const,
@@ -69,7 +75,7 @@ const STATUS_ROW = {
 
 describe("buildWorkItem — issue #506 erpnextItemRef object shape", () => {
   it("projects erpnextItemRef as the 012 object {doctype:'Item', name}, not a bare string", async () => {
-    const client = fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }]);
+    const client = fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }, MAP_ROWS]);
 
     const item = await buildWorkItem(client, STATUS_ROW);
 
@@ -85,6 +91,7 @@ describe("buildWorkItem — issue #506 erpnextItemRef object shape", () => {
     const client = fakeClient([
       { rows: [SALE_ROW] },
       { rows: [{ ...LINE_ROW, erpnext_item_ref: null }] },
+      { rows: [] }, // RT-1463: no confirmed, non-retired item map for the line's product
     ]);
 
     const item = await buildWorkItem(client, STATUS_ROW);
@@ -99,7 +106,7 @@ describe("buildWorkItem — RT-73 lineRef, reversal time and return lines", () =
   const REVERSAL_ROW = { ...STATUS_ROW, kind: "reversal" as const, sourceRefId: "00000000-0000-7000-8000-0000000ae7e1" };
 
   it("emits each line's lineRef (= sale_lines.id)", async () => {
-    const client = fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }]);
+    const client = fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }, MAP_ROWS]);
     const item = await buildWorkItem(client, STATUS_ROW);
     expect(item!.sale.lines[0]!.lineRef).toBe(LINE_ROW.line_ref);
   });
@@ -107,7 +114,7 @@ describe("buildWorkItem — RT-73 lineRef, reversal time and return lines", () =
   it("a void carries its own recordedAt + businessDate and no returnLines", async () => {
     const client = fakeClient([
       { rows: [SALE_ROW] },
-      { rows: [LINE_ROW] },
+      { rows: [LINE_ROW] }, MAP_ROWS,
       {
         rows: [
           {
@@ -133,7 +140,7 @@ describe("buildWorkItem — RT-73 lineRef, reversal time and return lines", () =
   it("a legacy refund carries recordedAt but no businessDate (not persisted, RT-63 P2)", async () => {
     const client = fakeClient([
       { rows: [SALE_ROW] },
-      { rows: [LINE_ROW] },
+      { rows: [LINE_ROW] }, MAP_ROWS,
       { rows: [{ reversal_kind: "refund", recorded_at: new Date("2026-06-07T10:00:00.000Z"), business_date: null }] },
     ]);
     const item = await buildWorkItem(client, REVERSAL_ROW);
@@ -155,7 +162,7 @@ describe("buildWorkItem — RT-73 lineRef, reversal time and return lines", () =
   it("a return carries only its returned lines as magnitudes, and its stored refund tenders in order (RT-86)", async () => {
     const client = fakeClient([
       { rows: [SALE_ROW] },
-      { rows: [LINE_ROW] },
+      { rows: [LINE_ROW] }, MAP_ROWS,
       RETURN_KIND_ROW,
       RETURN_LINE_ROWS,
       // sale_return_tenders ORDER BY ordinal — two payouts, deliberately unequal so order shows.
@@ -183,7 +190,7 @@ describe("buildWorkItem — RT-73 lineRef, reversal time and return lines", () =
     // past a still-pending row so it is never re-offered (Codex P2, PR #652). Failing the pull
     // keeps the cursor where it is: the feed halts loudly (as a missing grant already does) and
     // the return is offered, with its tenders, once visibility is restored.
-    const client = fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }, RETURN_KIND_ROW, RETURN_LINE_ROWS, { rows: [] }]);
+    const client = fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }, MAP_ROWS, RETURN_KIND_ROW, RETURN_LINE_ROWS, { rows: [] }]);
     await expect(buildWorkItem(client, REVERSAL_ROW)).rejects.toThrow(ReturnTendersNotVisibleError);
   });
 });
@@ -208,7 +215,7 @@ describe("buildWorkItem — RT-77 sale tenders", () => {
     const client = {
       query: async (sql: string) => {
         queries.push(sql);
-        return queries.length === 1 ? { rows: [SALE_ROW] } : queries.length === 2 ? { rows: [LINE_ROW] } : { rows: [] };
+        return queries.length === 1 ? { rows: [SALE_ROW] } : queries.length === 2 ? { rows: [LINE_ROW] } : queries.length === 3 ? MAP_ROWS : { rows: [] };
       },
     } as unknown as PoolClient;
     const item = await buildWorkItem(client, STATUS_ROW);
@@ -217,7 +224,7 @@ describe("buildWorkItem — RT-77 sale tenders", () => {
   });
 
   it("a sale_post carries its recorded tenders, a reference only on card_external", async () => {
-    const client = fakeClient([{ rows: [TENDERED_SALE] }, { rows: [LINE_ROW] }, TENDER_ROWS]);
+    const client = fakeClient([{ rows: [TENDERED_SALE] }, { rows: [LINE_ROW] }, MAP_ROWS, TENDER_ROWS]);
     const item = await buildWorkItem(client, STATUS_ROW);
     expect(item!.sale.tenders).toEqual(EXPECTED_TENDERS);
   });
@@ -225,7 +232,7 @@ describe("buildWorkItem — RT-77 sale tenders", () => {
   it("a void carries the ORIGINAL sale's tenders on sale.tenders, for mirroring (RT-10 D6)", async () => {
     const client = fakeClient([
       { rows: [TENDERED_SALE] },
-      { rows: [LINE_ROW] },
+      { rows: [LINE_ROW] }, MAP_ROWS,
       { rows: [{ reversal_kind: "void", recorded_at: new Date("2026-06-07T21:30:00.000Z"), business_date: "2026-06-08" }] },
       TENDER_ROWS,
     ]);
@@ -239,14 +246,14 @@ describe("buildWorkItem — RT-77 sale tenders", () => {
     // tender_count is written in the capture transaction; a visible-row shortfall is an RLS or
     // grant fault. Offering the sale would post it unpaid (terminal); omitting it would let the
     // cursor skip it (the RT-86 lesson). Throwing keeps the cursor where it is.
-    const client = fakeClient([{ rows: [TENDERED_SALE] }, { rows: [LINE_ROW] }, { rows: [] }]);
+    const client = fakeClient([{ rows: [TENDERED_SALE] }, { rows: [LINE_ROW] }, MAP_ROWS, { rows: [] }]);
     await expect(buildWorkItem(client, STATUS_ROW)).rejects.toThrow(SaleTendersNotVisibleError);
   });
 
   it("refuses to build it on a partial tender set too (one of two visible)", async () => {
     const client = fakeClient([
       { rows: [TENDERED_SALE] },
-      { rows: [LINE_ROW] },
+      { rows: [LINE_ROW] }, MAP_ROWS,
       { rows: [TENDER_ROWS.rows[1]] },
     ]);
     await expect(buildWorkItem(client, STATUS_ROW)).rejects.toThrow(SaleTendersNotVisibleError);

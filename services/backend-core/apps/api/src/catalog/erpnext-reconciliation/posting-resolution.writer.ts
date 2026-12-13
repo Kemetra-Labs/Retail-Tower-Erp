@@ -19,6 +19,7 @@ import { newId } from "@data-pulse-2/shared";
 import type { MembershipRepository } from "../../context/membership.repository";
 import type { ResolvedContext } from "../../context/types";
 import { callerStoreScope, inStoreScope } from "../../context/operator-store-scope";
+import { firstResponsibilityPayerRefSql, saleLinesRelationSql } from "../sales";
 
 export interface FreezeResolutionInput {
   readonly tenantId: string;
@@ -90,13 +91,9 @@ export async function freezeOperatorResolution(
             payer_external_ref, ${RESOLUTION_TRACKING_COLUMNS})
          SELECT $1, $2, $3, sl.id, m.erpnext_item_ref, m.id,
                 w.erpnext_warehouse_ref, w.id, 'operator',
-                (SELECT p.external_ref
-                   FROM sale_responsibilities sr
-                   JOIN payer_account p ON p.id = sr.payer_id
-                  WHERE sr.sale_id = $4
-                  ORDER BY sr.sequence LIMIT 1),
+                ${firstResponsibilityPayerRefSql("$4")},
                 ${resolutionTrackingSelect}
-           FROM sale_lines sl
+           FROM ${saleLinesRelationSql("sl")}
            JOIN erpnext_warehouse_map w
              ON w.store_id = $5 AND w.purpose = 'stock' AND w.retired_at IS NULL
            JOIN erpnext_item_map m
@@ -105,7 +102,7 @@ export async function freezeOperatorResolution(
            ${resolutionTrackingJoin("sl")}
           WHERE sl.sale_id = $4
             AND NOT EXISTS (
-              SELECT 1 FROM sale_lines ul
+              SELECT 1 FROM ${saleLinesRelationSql("ul")}
                 LEFT JOIN erpnext_item_map um
                   ON um.tenant_product_id = ul.tenant_product_ref
                  AND um.state = 'confirmed' AND um.retired_at IS NULL

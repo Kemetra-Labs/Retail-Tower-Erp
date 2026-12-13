@@ -17,7 +17,7 @@
  *     discount back (golden sequence S3, step 2), and the refund tenders are the
  *     returned `lineAmount` less the clawback plus the give-back. The posting feed
  *     carries the per-line split (1.13.0-draft, derived by
- *     `erpnext-posting/return-promotion-shares.ts`), which the Connector posts
+ *     `catalog/sales/return-promotion-shares.ts`), which the Connector posts
  *     since RT-1340 phase 2 (#584, deployed to the lab in lab-2026.11.8). The
  *     interim 422 `promotion_return_requires_clawback` refusal is gone.
  *
