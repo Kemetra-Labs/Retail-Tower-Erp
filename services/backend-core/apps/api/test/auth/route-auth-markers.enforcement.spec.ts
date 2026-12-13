@@ -16,11 +16,11 @@ import request from "supertest";
 
 import { appControllers, bootDbLessApp, type DbLessApp } from "../_helpers/db-less-app";
 import { PosDeviceAuthGuard } from "../../src/auth/pos-device-auth.guard";
-import { SaleCaptureAuthGuard, SaleVoidAuthGuard } from "../../src/catalog/sales/sale-capture-auth.guard";
-import { SaleHistoryAuthGuard } from "../../src/catalog/sales/history/sale-history-auth.guard";
+import { SaleCaptureAuthGuard, SaleVoidAuthGuard } from "../../src/sales/sale-capture-auth.guard";
+import { SaleHistoryAuthGuard } from "../../src/sales/history/sale-history-auth.guard";
 import { ShiftCashUpAuthGuard } from "../../src/pos-shifts/shift-cash-up-auth.guard";
-import { TrackedLotsAuthGuard } from "../../src/catalog/sales/tracked-lines/tracked-lots-auth.guard";
-import { TrackedLineValidationAuthGuard } from "../../src/catalog/sales/tracked-lines/tracked-line-validation-auth.guard";
+import { TrackedLotsAuthGuard } from "../../src/sales/tracked-lines/tracked-lots-auth.guard";
+import { TrackedLineValidationAuthGuard } from "../../src/sales/tracked-lines/tracked-line-validation-auth.guard";
 import { DeviceRotationAuthGuard } from "../../src/pos-terminal-pairing/device-rotation-auth.guard";
 import { RedeemVoucherAuthGuard, ValidateVoucherAuthGuard } from "../../src/vouchers-pos/voucher-cashier-auth.guard";
 import { DEVICE_ATTESTED_KEY, DEVICE_BEARER_KEY, DeviceBearer } from "../../src/auth/route-auth";

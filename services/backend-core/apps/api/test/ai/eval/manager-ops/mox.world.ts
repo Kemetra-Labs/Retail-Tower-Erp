@@ -10,7 +10,7 @@
  * carry only as a fenced, untrusted identifier (Q1 `externalId`). `.ts` (not `.spec.ts`): Jest does
  * not collect it.
  */
-import { SaleSyncNotFoundError } from "../../../../src/catalog/sync-ops-reads.module";
+import { SaleSyncNotFoundError } from "../../../../src/sales/sale-sync-ops-reads.module";
 import { ConsoleSaleNotFoundError } from "../../../../src/console-sales";
 import type { ResolvedContext } from "../../../../src/context/types";
 import { STORE_A1, STORE_A2, TENANT_A } from "../manager-sales/msx.world";

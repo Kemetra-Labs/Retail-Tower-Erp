@@ -16,7 +16,7 @@ import { Module } from "@nestjs/common";
 
 import { AuditModule } from "../../audit/audit.module";
 import { AuthModule } from "../../auth/auth.module";
-import { SyncOpsReadsModule } from "../../catalog/sync-ops-reads.module";
+import { SyncOpsReadsModule } from "../../sales/sale-sync-ops-reads.module";
 import { ConsoleSalesModule } from "../../console-sales/console-sales.module";
 import { ContextModule } from "../../context/context.module";
 import { ErpnextSyncOpsReadsModule } from "../../erp-sync/erpnext-sync-ops-reads.module";

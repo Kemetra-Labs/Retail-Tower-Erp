@@ -19,7 +19,7 @@ import { newId } from "@data-pulse-2/shared";
 import type { MembershipRepository } from "../../context/membership.repository";
 import type { ResolvedContext } from "../../context/types";
 import { callerStoreScope, inStoreScope } from "../../context/operator-store-scope";
-import { firstResponsibilityPayerRefSql, saleLinesRelationSql } from "../../catalog";
+import { firstResponsibilityPayerRefSql, saleLinesRelationSql } from "../../sales";
 
 export interface FreezeResolutionInput {
   readonly tenantId: string;

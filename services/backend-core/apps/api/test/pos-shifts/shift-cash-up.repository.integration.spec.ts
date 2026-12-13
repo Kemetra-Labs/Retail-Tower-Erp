@@ -29,7 +29,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
-import { readShiftRefundSettlements } from "../../src/catalog/sales/shift-refund-settlements";
+import { readShiftRefundSettlements } from "../../src/sales/shift-refund-settlements";
 import type { DeviceScope } from "../../src/pos-cashier-admissions/device-scope";
 import {
   RefundRefAlreadyClaimedError,

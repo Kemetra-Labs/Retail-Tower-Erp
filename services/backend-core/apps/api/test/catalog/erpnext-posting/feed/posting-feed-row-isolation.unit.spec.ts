@@ -45,7 +45,7 @@ import {
   type PostingWorkItem,
 } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { PostingFeedReporter } from "../../../../src/erp-sync/erpnext-posting/posting-feed-reporter";
-import { SaleResponsibilitiesNotVisibleError } from "../../../../src/catalog/sales/sale-responsibilities";
+import { SaleResponsibilitiesNotVisibleError } from "../../../../src/sales/sale-responsibilities";
 import { applyPostingSignalToEffects } from "../../../../src/inventory/effect-integration/effect-integration.transitions";
 import * as metrics from "../../../../src/observability/metrics/api.metrics";
 

@@ -19,7 +19,7 @@ GRAPH = Graph(load_graph(support.trusted_text()))
 REPO = pathlib.Path(__file__).resolve().parents[3]
 WORKFLOW = REPO / ".github" / "workflows" / "project-graph.yml"
 
-SALE = "services/backend-core/apps/api/src/catalog/sales/capture.ts"
+SALE = "services/backend-core/apps/api/src/sales/capture.ts"
 POS_MONEY = "apps/pos/src/shared/money.ts"
 POS_TEST = "apps/pos/src/shared/money.test.ts"
 DOCS = "apps/pos/docs/cashier.md"

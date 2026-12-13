@@ -37,7 +37,7 @@ import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
 
-import { SaleSyncOpsModule } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.module";
+import { SaleSyncOpsModule } from "../../../src/sales/sale-sync-ops/sale-sync-ops.module";
 import { SaleProcessingQuarantinedError } from "../../../../worker/src/sales/sale-processing-failure";
 import { SaleProcessingProcessor } from "../../../../worker/src/sales/sale-processing.processor";
 import {

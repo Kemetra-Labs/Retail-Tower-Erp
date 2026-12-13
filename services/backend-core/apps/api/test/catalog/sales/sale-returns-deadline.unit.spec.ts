@@ -11,9 +11,9 @@ import {
   CommitDeadline,
   ReturnDeadlineExceededError,
   type DeadlineClock,
-} from "../../../src/catalog/sales/return-commit-deadline";
+} from "../../../src/sales/return-commit-deadline";
 import { sha256CanonicalHex } from "../../../src/common/hashing/payload-hash";
-import { SaleReturnsService } from "../../../src/catalog/sales/sale-returns.service";
+import { SaleReturnsService } from "../../../src/sales/sale-returns.service";
 
 const TENANT = "0a000000-0000-7000-8000-0000000548a1";
 const STORE = "0a000000-0000-7000-8000-0000000548a2";

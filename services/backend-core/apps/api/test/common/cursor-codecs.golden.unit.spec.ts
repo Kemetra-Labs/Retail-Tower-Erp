@@ -21,12 +21,12 @@ import {
   InvalidSaleHistoryCursorError,
   decodeSaleHistoryCursor,
   encodeSaleHistoryCursor,
-} from "../../src/catalog/sales/history/sale-history.query";
+} from "../../src/sales/history/sale-history.query";
 import {
   InvalidPosPayersCursorError,
   decodePosPayersCursor,
   encodePosPayersCursor,
-} from "../../src/catalog/sales/payers/pos-payers.query";
+} from "../../src/sales/payers/pos-payers.query";
 import {
   InvalidPolicyCursorError,
   decodePolicyCursor,

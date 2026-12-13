@@ -10,7 +10,7 @@
  * events written before POS I1 (RT-608) do not carry them; when present they
  * must be well formed. Money here is the till's integer minor units.
  */
-import { DISCOUNT_REASON_CODES } from "../catalog/sales/dto/capture-sale-request.dto";
+import { DISCOUNT_REASON_CODES } from "../sales/dto/capture-sale-request.dto";
 
 const REASON_CODES = new Set<string>(DISCOUNT_REASON_CODES);
 

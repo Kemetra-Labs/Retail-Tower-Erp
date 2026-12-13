@@ -2,8 +2,8 @@
  * void-approval.unit.spec.ts — RT-530: the pure claim checks of a manager-
  * approved void, in the contract's order, and the request schema.
  */
-import { RecordVoidRequestSchema } from "../../../src/catalog/sales/dto/record-void-request.dto";
-import type { RecordVoidRequestDto } from "../../../src/catalog/sales/dto/record-void-request.dto";
+import { RecordVoidRequestSchema } from "../../../src/sales/dto/record-void-request.dto";
+import type { RecordVoidRequestDto } from "../../../src/sales/dto/record-void-request.dto";
 import {
   checkVoidApprovalClaims,
   VOID_APPROVAL_SKEW_MS,
@@ -13,7 +13,7 @@ import {
   VoidRequesterMismatchError,
   VoidSelfApprovalError,
   type VoidSaleFacts,
-} from "../../../src/catalog/sales/void-approval";
+} from "../../../src/sales/void-approval";
 
 const SALE = "0a000000-0000-7000-8000-0000000530d1";
 const SELLER = "0a000000-0000-7000-8000-0000000530e1";

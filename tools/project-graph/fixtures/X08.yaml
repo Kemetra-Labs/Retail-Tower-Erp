@@ -49,7 +49,7 @@ cases:
     expect_plan: {select: all, graph_validation: needs_approval, reasons: [POLICY_CHANGE], policy_change: true}
   - name: bc-sales-selects-pos-contract-jobs
     workflows: {}
-    changes: [{status: M, path: services/backend-core/apps/api/src/catalog/sales/a.ts}]
+    changes: [{status: M, path: services/backend-core/apps/api/src/sales/a.ts}]
     expect_plan: {select: [backend-core, pos], graph_validation: pass, reasons: []}
   - name: connector-posting-selects-bc-fast
     workflows: {}

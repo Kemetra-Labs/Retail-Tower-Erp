@@ -17,8 +17,8 @@ import type { INestApplication } from "@nestjs/common";
 
 import { PosDeviceAuthGuard } from "../../src/auth/pos-device-auth.guard";
 import { REPORTS_BUILD_IDENTITY_KEY } from "../../src/auth/route-auth";
-import { SaleCaptureAuthGuard } from "../../src/catalog/sales/sale-capture-auth.guard";
-import { SaleHistoryAuthGuard } from "../../src/catalog/sales/history/sale-history-auth.guard";
+import { SaleCaptureAuthGuard } from "../../src/sales/sale-capture-auth.guard";
+import { SaleHistoryAuthGuard } from "../../src/sales/history/sale-history-auth.guard";
 import { ShiftCashUpAuthGuard } from "../../src/pos-shifts/shift-cash-up-auth.guard";
 import { appControllers, bootDbLessApp, type DbLessApp } from "../_helpers/db-less-app";
 import { contractRouteKey, contractRoutes, controllerRoutes } from "../_helpers/openapi-routes";

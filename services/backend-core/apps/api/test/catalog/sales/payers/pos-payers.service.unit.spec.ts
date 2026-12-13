@@ -15,15 +15,15 @@
 import type { Pool, PoolClient } from "pg";
 import { ZodError } from "zod";
 
-import { PosPayersService } from "../../../../src/catalog/sales/payers/pos-payers.service";
-import { InvalidPosPayersCursorError } from "../../../../src/catalog/sales/payers/pos-payers.query";
+import { PosPayersService } from "../../../../src/sales/payers/pos-payers.service";
+import { InvalidPosPayersCursorError } from "../../../../src/sales/payers/pos-payers.query";
 import {
   assertResponsibilityPayersEligible,
   chargeablePayerSql,
   PAYER_LINKED_SQL,
   payerInScopeSql,
   SaleResponsibilityRoleRefusedError,
-} from "../../../../src/catalog/sales/sale-responsibilities";
+} from "../../../../src/sales/sale-responsibilities";
 
 const TENANT = "0a802000-0000-4000-8000-000000000001";
 const STORE = "0a802000-0000-4000-8000-0000000000a1";

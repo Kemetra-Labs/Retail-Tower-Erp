@@ -40,9 +40,9 @@ import request from "supertest";
 import { PG_POOL } from "../../../../src/database";
 import { PosOperatorEnvelopeSaleGuard } from "../../../../src/auth/pos-operator-envelope-sale.guard";
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";
-import { PosPayersController } from "../../../../src/catalog/sales/payers/pos-payers.controller";
-import { PosPayersService } from "../../../../src/catalog/sales/payers/pos-payers.service";
-import { assertResponsibilityPayersEligible } from "../../../../src/catalog/sales/sale-responsibilities";
+import { PosPayersController } from "../../../../src/sales/payers/pos-payers.controller";
+import { PosPayersService } from "../../../../src/sales/payers/pos-payers.service";
+import { assertResponsibilityPayersEligible } from "../../../../src/sales/sale-responsibilities";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import type { TenantContextRequest } from "../../../../src/context/types";
 import {

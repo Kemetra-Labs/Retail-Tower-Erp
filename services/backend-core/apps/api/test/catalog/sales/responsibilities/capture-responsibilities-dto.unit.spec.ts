@@ -12,7 +12,7 @@
  */
 import { ZodError } from "zod";
 
-import { CaptureSaleRequestPipe } from "../../../../src/catalog/sales/dto/capture-sale-request.pipe";
+import { CaptureSaleRequestPipe } from "../../../../src/sales/dto/capture-sale-request.pipe";
 import { sha256CanonicalHex } from "../../../../src/common/hashing/payload-hash";
 
 const TENDERS_FLAG = "POS_SALE_TENDERS_ENABLED";

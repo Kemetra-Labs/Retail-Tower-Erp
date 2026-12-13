@@ -37,7 +37,7 @@ import addFormats from "ajv-formats";
 
 import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import { buildWorkItem, type PostingWorkItem } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
-import { SaleResponsibilitiesNotVisibleError } from "../../../../src/catalog/sales/sale-responsibilities";
+import { SaleResponsibilitiesNotVisibleError } from "../../../../src/sales/sale-responsibilities";
 import { loadOpenApiContracts } from "../../../../src/openapi/loader";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../../_helpers/postgres-container";

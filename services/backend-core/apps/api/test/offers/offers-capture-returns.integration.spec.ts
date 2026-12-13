@@ -31,7 +31,7 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 
 import { buildWorkItem, type PostingWorkItem } from "../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { OfferDefinitionSchema, normaliseDefinition, type OfferDefinition } from "../../src/offers/offers.dto";
-import { SALE_OFFER_REVIEW_ACTION } from "../../src/catalog/sales/sale-promotions";
+import { SALE_OFFER_REVIEW_ACTION } from "../../src/sales/sale-promotions";
 import { rebuildOfferPack } from "../../src/offers/offer-pack.rebuild";
 import { clearDraft, insertOffer, insertVersion, markEnded } from "../../src/offers/offers.repository";
 import {

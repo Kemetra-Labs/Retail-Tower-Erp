@@ -6,7 +6,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { loadReturnPromotionShares, ReturnPromotionInvariantError } from "../../../src/catalog/sales/return-promotion-shares";
+import { loadReturnPromotionShares, ReturnPromotionInvariantError } from "../../../src/sales/return-promotion-shares";
 
 const RETURN_ID = "00000000-0000-7000-8000-0000000ae7e1";
 const OFFER = "0a000000-0000-7000-8000-0000000000f1";

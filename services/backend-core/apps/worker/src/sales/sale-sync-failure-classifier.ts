@@ -22,7 +22,7 @@
  * The four `sync_status` values + the two `classification` strings are owned by
  * spec §7/§8 and enforced by the `0026_sale_sync_status.sql` CHECK constraints
  * (`sales_sync_status_valid` / `sale_sync_deadletters_classification_valid`).
- * The API side's `apps/api/src/catalog/sales/sale-sync-status.ts` is the source
+ * The API side's `apps/api/src/sales/sale-sync-status.ts` is the source
  * of truth, but the worker MUST NOT import from `apps/api` (apps must not
  * depend on each other — the established `AUDIT_QUEUE_NAME` precedent in
  * `audit.worker.ts`). So this module keeps a worker-LOCAL copy of the literals

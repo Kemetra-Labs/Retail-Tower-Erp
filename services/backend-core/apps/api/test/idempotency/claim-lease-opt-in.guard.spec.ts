@@ -11,7 +11,7 @@ import { join, relative, resolve } from "node:path";
 import { Reflector } from "@nestjs/core";
 
 import { ErpnextPostingController } from "../../src/erp-sync/erpnext-posting/erpnext-posting.controller";
-import { SalesController } from "../../src/catalog/sales/sales.controller";
+import { SalesController } from "../../src/sales/sales.controller";
 import {
   GUARDED_ROUTE_CLAIM_LEASE_SEC,
   IDEMPOTENT_OPTIONS_KEY,

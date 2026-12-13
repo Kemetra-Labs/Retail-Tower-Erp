@@ -10,11 +10,11 @@ import "reflect-metadata";
 
 import { ForbiddenException, InternalServerErrorException } from "@nestjs/common";
 
-import { SaleQuarantineRepairService } from "../../../src/catalog/sale-sync-ops/sale-quarantine-repair.service";
-import { RepairConflictError } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
-import { captureSaleInTransaction } from "../../../src/catalog/sales/sales.service";
+import { SaleQuarantineRepairService } from "../../../src/sales/sale-sync-ops/sale-quarantine-repair.service";
+import { RepairConflictError } from "../../../src/sales/sale-sync-ops/sale-sync-ops.read-model.service";
+import { captureSaleInTransaction } from "../../../src/sales/sales.service";
 import { claimedTimeAfterAuthorizationBoundary } from "../../../src/pos-cashier-admissions";
-import type { SaleErpPort } from "../../../src/catalog/sales/sale-erp.port";
+import type { SaleErpPort } from "../../../src/sales/sale-erp.port";
 
 /** RT-1463: the ERP port with no posting row and no edge map (this spec's client is scripted). */
 const NO_ERP: SaleErpPort = {
@@ -23,8 +23,8 @@ const NO_ERP: SaleErpPort = {
 };
 
 // Only the capture step is replaced; the error classes the controller's mapper tests with `instanceof` stay real.
-jest.mock("../../../src/catalog/sales/sales.service", () => ({
-  ...jest.requireActual("../../../src/catalog/sales/sales.service"),
+jest.mock("../../../src/sales/sales.service", () => ({
+  ...jest.requireActual("../../../src/sales/sales.service"),
   captureSaleInTransaction: jest.fn(),
 }));
 jest.mock("../../../src/memberships", () => ({ wasTenantMemberAt: jest.fn().mockResolvedValue(true) }));

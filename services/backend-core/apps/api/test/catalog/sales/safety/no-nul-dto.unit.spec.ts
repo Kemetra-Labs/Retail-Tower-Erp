@@ -2,10 +2,10 @@
  * RT-612: a NUL byte in a stored text field is a 400 at the DTO, never a
  * Postgres 22021 (which the global filter now also maps to 400 as a backstop).
  */
-import { CaptureSaleRequestSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { RecordRefundRequestSchema } from "../../../../src/catalog/sales/dto/record-refund-request.dto";
-import { RecordReturnRequestSchema } from "../../../../src/catalog/sales/dto/record-return-request.dto";
-import { RecordVoidRequestSchema } from "../../../../src/catalog/sales/dto/record-void-request.dto";
+import { CaptureSaleRequestSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
+import { RecordRefundRequestSchema } from "../../../../src/sales/dto/record-refund-request.dto";
+import { RecordReturnRequestSchema } from "../../../../src/sales/dto/record-return-request.dto";
+import { RecordVoidRequestSchema } from "../../../../src/sales/dto/record-void-request.dto";
 
 const NUL = "a\u0000b";
 const UUID = "11111111-1111-4111-8111-111111111111";

@@ -31,7 +31,7 @@ import type { ValidateFunction } from "ajv";
 import type request from "supertest";
 
 import type { AuditJobPayload } from "../../src/audit/audit-job.types";
-import { encodeSaleHistoryCursor } from "../../src/catalog/sales/history/sale-history.query";
+import { encodeSaleHistoryCursor } from "../../src/sales/history/sale-history.query";
 import { encodeConsoleSaleCursor, SCAN_LIMIT_DEFAULT } from "../../src/console-sales/console-sales.query";
 import type { PgTestEnv } from "../_helpers/postgres-container";
 import { STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";

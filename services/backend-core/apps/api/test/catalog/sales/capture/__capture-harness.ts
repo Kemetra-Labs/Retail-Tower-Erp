@@ -68,19 +68,19 @@ import {
 // signal for T035 (they resolve once the GREEN slice authors them). Kept here
 // (not at each spec's top) so the harness is the single point that references
 // the unbuilt module.
-import { SalesController } from "../../../../src/catalog/sales/sales.controller";
-import { SaleCaptureAuthGuard, SaleVoidAuthGuard } from "../../../../src/catalog/sales/sale-capture-auth.guard";
-import { SalesService } from "../../../../src/catalog/sales/sales.service";
-import { SaleReturnsService } from "../../../../src/catalog/sales/sale-returns.service";
+import { SalesController } from "../../../../src/sales/sales.controller";
+import { SaleCaptureAuthGuard, SaleVoidAuthGuard } from "../../../../src/sales/sale-capture-auth.guard";
+import { SalesService } from "../../../../src/sales/sales.service";
+import { SaleReturnsService } from "../../../../src/sales/sale-returns.service";
 import {
   RETURN_DEADLINE_CLOCK,
   ReturnCommitDeadlineModule,
   type DeadlineClock,
-} from "../../../../src/catalog/sales/return-commit-deadline";
-import { CreditSaleReversalService } from "../../../../src/catalog/sales/credit-sale-reversal.service";
-import { CreditSaleReversalsController } from "../../../../src/catalog/sales/credit-sale-reversals.controller";
-import { RefundExecutionsController } from "../../../../src/catalog/sales/refund-executions.controller";
-import { RefundExecutionsService } from "../../../../src/catalog/sales/refund-executions.service";
+} from "../../../../src/sales/return-commit-deadline";
+import { CreditSaleReversalService } from "../../../../src/sales/credit-sale-reversal.service";
+import { CreditSaleReversalsController } from "../../../../src/sales/credit-sale-reversals.controller";
+import { RefundExecutionsController } from "../../../../src/sales/refund-executions.controller";
+import { RefundExecutionsService } from "../../../../src/sales/refund-executions.service";
 import {
   approvedVoidBody,
   seedVoidApprovers,

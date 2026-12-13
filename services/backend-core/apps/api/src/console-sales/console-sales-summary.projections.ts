@@ -12,7 +12,7 @@
  * converted between currencies or added across currencies.
  */
 import { compareCodeUnits } from "../common/compare-code-units";
-import { erpPostingStateOf } from "../catalog/sales/history/sale-history.projections";
+import { erpPostingStateOf } from "../sales/history/sale-history.projections";
 
 // ---------------------------------------------------------------------------
 // Rows read by the service

@@ -19,7 +19,7 @@ import "reflect-metadata";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 
-import { CaptureSaleLinePricingProvenanceSchema } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { CaptureSaleLinePricingProvenanceSchema } from "../../../../src/sales/dto/capture-sale-request.dto";
 import { allContracts, contractDocument, contractReader, type ContractReader, type OpenApiDocument } from "../../../_helpers/openapi-contract";
 
 let sales: OpenApiDocument;

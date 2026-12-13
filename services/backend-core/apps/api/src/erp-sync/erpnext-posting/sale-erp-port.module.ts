@@ -6,7 +6,7 @@
  */
 import { Global, Module } from "@nestjs/common";
 
-import { SALE_ERP_PORT } from "../../catalog";
+import { SALE_ERP_PORT } from "../../sales";
 import { saleErpAdapter } from "./sale-erp.adapter";
 
 @Global()

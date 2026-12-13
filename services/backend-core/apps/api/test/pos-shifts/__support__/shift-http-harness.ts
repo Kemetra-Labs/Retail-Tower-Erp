@@ -50,7 +50,7 @@ import { loadOpenApiContracts } from "../../../src/openapi/loader";
 import { OPERATOR_TOKEN_VERIFIER, type OperatorTokenVerifier } from "../../../src/auth/operator-token-verifier";
 import { PosOperatorsModule } from "../../../src/pos-operators/pos-operators.module";
 import { POS_SHIFTS_LOGGER, PosShiftsModule } from "../../../src/pos-shifts/pos-shifts.module";
-import { ShiftRefundSettlementsModule } from "../../../src/catalog/sales/shift-refund-settlements.module";
+import { ShiftRefundSettlementsModule } from "../../../src/sales/shift-refund-settlements.module";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

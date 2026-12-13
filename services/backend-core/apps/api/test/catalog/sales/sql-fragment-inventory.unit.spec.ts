@@ -24,14 +24,14 @@ const TREES = ["apps/api/src", "apps/worker/src"];
  * package (every use is listed). The tables each one names are in the comment.
  */
 const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly names: string }>> = {
-  // RT-1463, sales (`catalog/sales/posting-sql.ts`)
-  salesRelationSql: { owner: "catalog/sales", names: "sales" },
-  saleLinesRelationSql: { owner: "catalog/sales", names: "sale_lines" },
+  // RT-1463, sales (`sales/posting-sql.ts`)
+  salesRelationSql: { owner: "sales", names: "sales" },
+  saleLinesRelationSql: { owner: "sales", names: "sale_lines" },
   saleResponsibilityHoldSql: {
-    owner: "catalog/sales",
+    owner: "sales",
     names: "sales, sale_responsibilities, sale_voids, sale_refunds, sale_returns; payer_account (settlement)",
   },
-  firstResponsibilityPayerRefSql: { owner: "catalog/sales", names: "sale_responsibilities; payer_account (settlement)" },
+  firstResponsibilityPayerRefSql: { owner: "sales", names: "sale_responsibilities; payer_account (settlement)" },
   // RT-1463, catalog (`catalog/product-sql.ts`; owner decision 18345). The owner is the whole `catalog` module since
   // the ERP sync code left it (PR 3b), so `catalog/index.ts` re-exporting it is not a cross-module use.
   tenantProductsRelationSql: { owner: "catalog", names: "tenant_products" },
@@ -44,12 +44,6 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
 
 /** The frozen inventory: `<file> :: <fragment>`, sorted. */
 const INVENTORY = [
-  // Re-exports only, no SQL of their own: `catalog/index.ts` is the public surface erp-sync imports the sales
-  // fragments through until `catalog/sales` becomes the `sales` module (PR 3a), when these four lines go.
-  "apps/api/src/catalog/index.ts :: firstResponsibilityPayerRefSql",
-  "apps/api/src/catalog/index.ts :: saleLinesRelationSql",
-  "apps/api/src/catalog/index.ts :: saleResponsibilityHoldSql",
-  "apps/api/src/catalog/index.ts :: salesRelationSql",
   "apps/api/src/erp-sync/books-cutover/books-cutover.store.ts :: salesRelationSql",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleLinesRelationSql",
   "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleResponsibilityHoldSql",

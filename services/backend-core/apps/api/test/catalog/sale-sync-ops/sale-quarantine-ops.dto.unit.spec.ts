@@ -7,7 +7,7 @@ import {
   QuarantineListQuerySchema,
   QuarantineRefSchema,
   QuarantineWriteOffBodySchema,
-} from "../../../src/catalog/sale-sync-ops/dto/sale-quarantine-ops.dto";
+} from "../../../src/sales/sale-sync-ops/dto/sale-quarantine-ops.dto";
 
 const V7 = "0190f0f0-0000-7000-8000-00000000c001";
 

@@ -18,7 +18,7 @@ import "reflect-metadata";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 
-import { DISCOUNT_REASON_CODES } from "../../../../src/catalog/sales/dto/capture-sale-request.dto";
+import { DISCOUNT_REASON_CODES } from "../../../../src/sales/dto/capture-sale-request.dto";
 import {
   allContracts,
   contractDocument,

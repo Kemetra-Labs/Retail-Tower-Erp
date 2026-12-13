@@ -6,7 +6,7 @@
  */
 import { ZodError } from "zod";
 
-import { CaptureSaleRequestPipe } from "../../../../src/catalog/sales/dto/capture-sale-request.pipe";
+import { CaptureSaleRequestPipe } from "../../../../src/sales/dto/capture-sale-request.pipe";
 
 export const TENDERS_FLAG = "POS_SALE_TENDERS_ENABLED";
 export const SAME_METHOD_FLAG = "POS_SALE_TENDERS_SAME_METHOD_ENABLED";

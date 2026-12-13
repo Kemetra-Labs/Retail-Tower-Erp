@@ -17,7 +17,7 @@ import {
   ReturnCommitDeadlineMiddleware,
   ReturnDeadlineExceededError,
   type DeadlineClock,
-} from "../../../src/catalog/sales/return-commit-deadline";
+} from "../../../src/sales/return-commit-deadline";
 
 class FakeClock implements DeadlineClock {
   constructor(private t = 1_000_000) {}

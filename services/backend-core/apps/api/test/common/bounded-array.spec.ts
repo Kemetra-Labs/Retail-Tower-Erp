@@ -21,13 +21,13 @@ import {
   CaptureSaleRequestWithSameMethodTendersSchema,
   MAX_CAPTURE_LINES,
   MAX_CAPTURE_TENDERS,
-} from "../../src/catalog/sales/dto/capture-sale-request.dto";
-import { CreditSaleReversalRequestSchema } from "../../src/catalog/sales/dto/credit-sale-reversal-request.dto";
+} from "../../src/sales/dto/capture-sale-request.dto";
+import { CreditSaleReversalRequestSchema } from "../../src/sales/dto/credit-sale-reversal-request.dto";
 import {
   MAX_REFUND_TENDERS,
   MAX_RETURN_LINES,
   RecordReturnRequestSchema,
-} from "../../src/catalog/sales/dto/record-return-request.dto";
+} from "../../src/sales/dto/record-return-request.dto";
 import { boundedArray } from "../../src/common/bounded-array";
 import { MAX_STORE_IDS, MembershipUpdateSchema } from "../../src/memberships/dto";
 import { InvitationCreateSchema } from "../../src/memberships/invitation.dto";

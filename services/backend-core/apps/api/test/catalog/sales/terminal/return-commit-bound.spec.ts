@@ -25,8 +25,8 @@ import {
   type DeadlineClock,
   RETURN_COMMIT_BUDGET_MS,
   ReturnDeadlineExceededError,
-} from "../../../../src/catalog/sales/return-commit-deadline";
-import { SaleReturnsService } from "../../../../src/catalog/sales/sale-returns.service";
+} from "../../../../src/sales/return-commit-deadline";
+import { SaleReturnsService } from "../../../../src/sales/sale-returns.service";
 import { DEVICE_USER_ID, STORE_A_X, TENANT_A } from "../capture/__capture-harness";
 import {
   captureOneLine,

@@ -31,7 +31,7 @@ import type { INestApplication } from "@nestjs/common";
 import type { Pool } from "pg";
 import request from "supertest";
 
-import { SaleSyncOpsModule } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.module";
+import { SaleSyncOpsModule } from "../../../src/sales/sale-sync-ops/sale-sync-ops.module";
 import { SaleProcessingQuarantinedError } from "../../../../worker/src/sales/sale-processing-failure";
 import { SaleProcessingProcessor } from "../../../../worker/src/sales/sale-processing.processor";
 import { SaleSyncDeadletterProducer } from "../../../../worker/src/sales/sale-sync-deadletter.producer";

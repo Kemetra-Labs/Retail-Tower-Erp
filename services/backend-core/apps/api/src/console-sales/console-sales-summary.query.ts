@@ -19,7 +19,7 @@
 import { z } from "zod";
 
 import { InvalidCursorError, decodeOpaque, encodeOpaque } from "../common/cursor/opaque-cursor";
-import { isCalendarDate } from "../catalog/sales/history/sale-history.query";
+import { isCalendarDate } from "../sales/history/sale-history.query";
 import {
   BusinessDateSchema,
   CursorTokenSchema,

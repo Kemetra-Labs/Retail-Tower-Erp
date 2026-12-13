@@ -32,7 +32,7 @@ import { DashboardAuthGuard } from '../../../src/auth/dashboard-auth.guard';
 import { RolesGuard } from '../../../src/auth/roles.guard';
 import { TrackingProfileController } from '../../../src/catalog/tracking-profile/tracking-profile.controller';
 import { TrackingProfileService } from '../../../src/catalog/tracking-profile/tracking-profile.service';
-import { ProductSaleLinesPortModule } from '../../../src/catalog/sales/product-sale-lines-port.module';
+import { ProductSaleLinesPortModule } from '../../../src/sales/product-sale-lines-port.module';
 import { GlobalExceptionFilter } from '../../../src/common/exception.filter';
 import { MembershipRepository } from '../../../src/context/membership.repository';
 import { TenantContextGuard } from '../../../src/context/tenant-context.guard';

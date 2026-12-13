@@ -22,9 +22,9 @@ import {
   type SaleHistoryDetail,
   type SaleHistoryItem,
   type SaleHistoryRow,
-} from "../catalog/sales/history/sale-history.projections";
-import type { SaleHistoryKeyset } from "../catalog/sales/history/sale-history.query";
-import { syncStatusVersionOf } from "../catalog/sales/sale-sync-status";
+} from "../sales/history/sale-history.projections";
+import type { SaleHistoryKeyset } from "../sales/history/sale-history.query";
+import { syncStatusVersionOf } from "../sales/sale-sync-status";
 import type { ConsoleErpPostingFailure } from "./console-sales.posting-failure";
 import type { ConsoleSaleFilters } from "./console-sales.query";
 

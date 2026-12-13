@@ -7,7 +7,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { reverseVoucherTendersOfVoidedSale } from "../../src/catalog/sales/sale-void-vouchers";
+import { reverseVoucherTendersOfVoidedSale } from "../../src/sales/sale-void-vouchers";
 import { reverseRedemptionInTx, type RedemptionRow } from "../../src/vouchers-pos/voucher-redemption-reversal";
 import { VoucherRefusal } from "../../src/vouchers-pos/vouchers-pos.errors";
 import {

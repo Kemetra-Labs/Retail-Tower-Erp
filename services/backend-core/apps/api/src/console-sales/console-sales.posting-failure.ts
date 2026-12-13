@@ -34,7 +34,7 @@
  */
 import type { PoolClient } from "pg";
 
-import type { SaleHistoryDetail } from "../catalog/sales/history/sale-history.projections";
+import type { SaleHistoryDetail } from "../sales/history/sale-history.projections";
 
 type ErpPostingView = SaleHistoryDetail["erpPosting"];
 import { RECONCILIATION_REQUIRED_CATEGORY } from "../erp-sync/erpnext-posting/erpnext-posting.service";

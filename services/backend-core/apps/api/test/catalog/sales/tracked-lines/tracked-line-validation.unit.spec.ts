@@ -14,16 +14,16 @@ import {
   type TrackedLineCashierVerdict,
   type TrackedLineCashierVerifier,
 } from "../../../../src/pos-cashier-admissions/tracked-line-cashier";
-import { TrackedLineValidationAuthGuard } from "../../../../src/catalog/sales/tracked-lines/tracked-line-validation-auth.guard";
+import { TrackedLineValidationAuthGuard } from "../../../../src/sales/tracked-lines/tracked-line-validation-auth.guard";
 import {
   isRealDay,
   ValidateTrackedLineRequestSchema,
-} from "../../../../src/catalog/sales/tracked-lines/tracked-line-validation.dto";
+} from "../../../../src/sales/tracked-lines/tracked-line-validation.dto";
 import {
   identityRefusal,
   productRefusal,
   type TrackedLineIdentityFacts,
-} from "../../../../src/catalog/sales/tracked-lines/tracked-line-validation.rules";
+} from "../../../../src/sales/tracked-lines/tracked-line-validation.rules";
 
 const PRODUCT = "0a451200-0000-4000-8000-00000000f001";
 const OTHER_PRODUCT = "0a451200-0000-4000-8000-00000000f002";

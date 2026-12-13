@@ -20,12 +20,12 @@ import { RolesGuard } from "../../../src/auth/roles.guard";
 import { CONSOLE_RATE_LIMIT_CLASS_KEY } from "../../../src/console-rate-limit/console-rate-limit.decorator";
 import { TenantContextGuard } from "../../../src/context/tenant-context.guard";
 import { IDEMPOTENT_POLICY_KEY } from "../../../src/idempotency/idempotent.decorator";
-import { SaleQuarantineOpsController } from "../../../src/catalog/sale-sync-ops/sale-quarantine-ops.controller";
-import { QuarantineNotFoundError } from "../../../src/catalog/sale-sync-ops/sale-quarantine-ops.service";
+import { SaleQuarantineOpsController } from "../../../src/sales/sale-sync-ops/sale-quarantine-ops.controller";
+import { QuarantineNotFoundError } from "../../../src/sales/sale-sync-ops/sale-quarantine-ops.service";
 import {
   RepairConflictError,
   StoreNotInScopeError,
-} from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
+} from "../../../src/sales/sale-sync-ops/sale-sync-ops.read-model.service";
 
 const TENANT = "0a000000-0000-7000-8000-0000000000a1";
 const STORE = "0a000000-0000-7000-8000-0000000000b1";

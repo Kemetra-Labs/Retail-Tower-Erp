@@ -12,7 +12,7 @@
  *
  * Module boundaries (RT-1525): this file's SQL names only its own two tables. Everything else goes
  * through the owning module's worker port, on this transaction's client: the tenant check and the
- * tenant listing (`../tenants`), the failure counts (`../catalog`), the live store names
+ * tenant listing (`../tenants`), the failure counts (`../sales`, `../erp-sync`), the live store names
  * (`../stores`), the recipient rule (`../memberships`), the addresses (`../auth`) and the audit rows
  * (`../audit`).
  *
@@ -34,7 +34,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { insertSystemAuditEvent } from "../audit";
 import { liveUserEmails } from "../auth";
-import { saleFailureCounts, saleFailurePresent } from "../catalog";
+import { saleFailureCounts, saleFailurePresent } from "../sales";
 import { postingFailureCounts, postingFailurePresent } from "../erp-sync";
 import { storeAlertRecipientUserIds } from "../memberships";
 import { liveStoreNames } from "../stores";

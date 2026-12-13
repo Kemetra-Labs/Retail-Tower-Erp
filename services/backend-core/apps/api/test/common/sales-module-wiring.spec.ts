@@ -15,7 +15,7 @@ import { Test } from "@nestjs/testing";
 
 import { SaleErpPortModule } from "../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 import { PG_POOL } from "../../src/database";
-import { SalesModule } from "../../src/catalog/sales/sales.module";
+import { SalesModule } from "../../src/sales/sales.module";
 
 const fakePool = { query: jest.fn(), connect: jest.fn(), end: jest.fn() };
 

@@ -17,7 +17,7 @@ import {
   SaleHistoryListQuerySchema,
   SaleReprintRequestSchema,
   type SaleHistoryFilters,
-} from "../../../../src/catalog/sales/history/sale-history.query";
+} from "../../../../src/sales/history/sale-history.query";
 
 const TENANT = "0a539000-0000-4000-8000-000000000001";
 const TENANT_OTHER = "0a539000-0000-4000-8000-000000000002";

@@ -7,8 +7,8 @@
  * till's body and a new till's body for one sale are one payload (owner choice, RT-1565 comment 18562).
  */
 import { sha256CanonicalHex } from "../../../src/common/hashing/payload-hash";
-import { CaptureSaleRequestWithTendersSchema } from "../../../src/catalog/sales/dto/capture-sale-request.dto";
-import { splitSaleAttribution } from "../../../src/catalog/sales/sale-attribution";
+import { CaptureSaleRequestWithTendersSchema } from "../../../src/sales/dto/capture-sale-request.dto";
+import { splitSaleAttribution } from "../../../src/sales/sale-attribution";
 import { CAPTURE_HASH_VECTORS } from "./__support__/capture-hash-golden";
 
 const SELLER = "0a000000-0000-7000-8000-000000156541";

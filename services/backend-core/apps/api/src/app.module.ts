@@ -23,8 +23,8 @@ import { ErpnextReconciliationModule } from "./erp-sync/erpnext-reconciliation/e
 import { ErpnextSyncOpsModule } from "./erp-sync/erpnext-sync-ops/erpnext-sync-ops.module";
 import { ErpnextWarehouseMapModule } from "./erp-sync/erpnext-warehouse-map/erpnext-warehouse-map.module";
 import { TrackingProfileModule } from "./catalog/tracking-profile/tracking-profile.module";
-import { ProductSaleLinesPortModule } from "./catalog/sales/product-sale-lines-port.module";
-import { ShiftRefundSettlementsModule } from "./catalog/sales/shift-refund-settlements.module";
+import { ProductSaleLinesPortModule } from "./sales/product-sale-lines-port.module";
+import { ShiftRefundSettlementsModule } from "./sales/shift-refund-settlements.module";
 import { ReadDownModule } from "./catalog/read-down/read-down.module";
 import { ConnectorModule } from "./connector/connector.module";
 import { ErpProvisioningModule } from "./erp-provisioning/erp-provisioning.module";
@@ -32,8 +32,8 @@ import { ConnectorHealthModule } from "./connector-health/connector-health.modul
 import { PairingModule } from "./pos-terminal-pairing/pairing.module";
 import { DeviceRotationModule } from "./pos-terminal-pairing/device-rotation.module";
 import { ReconciliationModule } from "./catalog/reconciliation/reconciliation.module";
-import { SalesModule } from "./catalog/sales/sales.module";
-import { SaleSyncOpsModule } from "./catalog/sale-sync-ops/sale-sync-ops.module";
+import { SalesModule } from "./sales/sales.module";
+import { SaleSyncOpsModule } from "./sales/sale-sync-ops/sale-sync-ops.module";
 import { UnknownItemsModule } from "./catalog/unknown-items/unknown-items.module";
 import { LostDemandModule } from "./catalog/lost-demand/lost-demand.module";
 import { ContextModule } from "./context/context.module";

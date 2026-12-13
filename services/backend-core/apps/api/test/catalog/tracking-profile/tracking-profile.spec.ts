@@ -42,7 +42,7 @@ import { ROLES_METADATA_KEY, type RolesMetadata } from "../../../src/auth/roles.
 import { RolesGuard } from "../../../src/auth/roles.guard";
 import { TrackingProfileController } from "../../../src/catalog/tracking-profile/tracking-profile.controller";
 import { TrackingProfileService } from "../../../src/catalog/tracking-profile/tracking-profile.service";
-import { ProductSaleLinesPortModule } from "../../../src/catalog/sales/product-sale-lines-port.module";
+import { ProductSaleLinesPortModule } from "../../../src/sales/product-sale-lines-port.module";
 import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
 import { TenantContextGuard } from "../../../src/context/tenant-context.guard";
 import type { ResolvedContext } from "../../../src/context/types";

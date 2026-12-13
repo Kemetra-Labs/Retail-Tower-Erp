@@ -59,7 +59,7 @@ import {
 } from "../../src/audit/audit-job.enqueuer";
 import { AUTH_LOOKUP_POOL, PG_POOL } from "../../src/database";
 import { ReadDownModule } from "../../src/catalog/read-down/read-down.module";
-import { SalesModule } from "../../src/catalog/sales/sales.module";
+import { SalesModule } from "../../src/sales/sales.module";
 import { GlobalExceptionFilter } from "../../src/common/exception.filter";
 import { RequestIdInterceptor } from "../../src/common/request-id.interceptor";
 import { ZodValidationPipe } from "../../src/common/zod-validation.pipe";

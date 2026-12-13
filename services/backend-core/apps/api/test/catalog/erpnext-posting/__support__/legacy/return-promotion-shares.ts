@@ -42,7 +42,7 @@ import {
   type AllocationLine,
 } from "../../../../../src/offers/evaluator/offer-return-allocation";
 import { minorUnitExponent } from "../../../../../src/common/money/iso4217-minor-units";
-import { replaySaleReturns } from "../../../../../src/catalog/sales/sale-return-history";
+import { replaySaleReturns } from "../../../../../src/sales/sale-return-history";
 
 /** The `NonNegativeDecimalAmount` scale of the feed (4 fractional digits). */
 const FEED_SCALE = 4;

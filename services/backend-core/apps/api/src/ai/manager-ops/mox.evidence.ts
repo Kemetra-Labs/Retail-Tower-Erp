@@ -30,7 +30,7 @@ import {
   type QuarantinedSaleBody,
   type SaleAuditTimelineBody,
   type SaleSyncStatusBody,
-} from "../../catalog/sync-ops-reads.module";
+} from "../../sales/sale-sync-ops-reads.module";
 import {
   ErpnextSyncOpsReadModelService,
   type PostingBacklogItem,

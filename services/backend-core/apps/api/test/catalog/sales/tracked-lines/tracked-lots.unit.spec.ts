@@ -12,13 +12,13 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 
-import { TrackedLotsAuthGuard } from "../../../../src/catalog/sales/tracked-lines/tracked-lots-auth.guard";
+import { TrackedLotsAuthGuard } from "../../../../src/sales/tracked-lines/tracked-lots-auth.guard";
 import {
   effectiveFefoPolicy,
   MAX_TRACKED_LOTS,
   toTrackedLotRows,
   type OrderedLotRow,
-} from "../../../../src/catalog/sales/tracked-lines/tracked-lots.ranking";
+} from "../../../../src/sales/tracked-lines/tracked-lots.ranking";
 import {
   isTrackedSellingEnabled,
   TRACKED_SELLING_GATE,

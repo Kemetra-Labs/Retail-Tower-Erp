@@ -8,11 +8,11 @@
 import { NotFoundException, UnauthorizedException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 
-import { RefundExecutionsController } from "../../../../src/catalog/sales/refund-executions.controller";
-import { RefundExecutionsService } from "../../../../src/catalog/sales/refund-executions.service";
-import { isReturnStatusReadEnabled } from "../../../../src/catalog/sales/refund-gates";
-import { SaleNotFoundError } from "../../../../src/catalog/sales/sale-errors";
-import type { ReturnProvenanceStatusProjection } from "../../../../src/catalog/sales/return-reads";
+import { RefundExecutionsController } from "../../../../src/sales/refund-executions.controller";
+import { RefundExecutionsService } from "../../../../src/sales/refund-executions.service";
+import { isReturnStatusReadEnabled } from "../../../../src/sales/refund-gates";
+import { SaleNotFoundError } from "../../../../src/sales/sale-errors";
+import type { ReturnProvenanceStatusProjection } from "../../../../src/sales/return-reads";
 
 const TENANT = "0a000000-0000-7000-8000-0000000548b1";
 const STORE = "0a000000-0000-7000-8000-0000000548b2";

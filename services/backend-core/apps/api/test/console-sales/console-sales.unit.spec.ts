@@ -6,9 +6,9 @@
  * projections (the sale-history facts minus the POS-only parts, plus the
  * store). No DB.
  */
-import { encodeSaleHistoryCursor } from "../../src/catalog/sales/history/sale-history.query";
-import { toSaleHistoryItem, type SaleHistoryDetail } from "../../src/catalog/sales/history/sale-history.projections";
-import { SALE_SYNC_STATUS_VALUES } from "../../src/catalog/sales/sale-sync-status";
+import { encodeSaleHistoryCursor } from "../../src/sales/history/sale-history.query";
+import { toSaleHistoryItem, type SaleHistoryDetail } from "../../src/sales/history/sale-history.projections";
+import { SALE_SYNC_STATUS_VALUES } from "../../src/sales/sale-sync-status";
 import { listAuditOf } from "../../src/console-sales/console-sales.controller";
 import {
   assemblePage,
