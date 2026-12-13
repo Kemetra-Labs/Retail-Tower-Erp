@@ -13,6 +13,7 @@
  */
 import type { PoolClient } from "pg";
 
+import type { SaleErpPort } from "../sale-erp.port";
 import { DISCOUNT_SELECT_SQL } from "../sale-line-discount";
 import {
   toSaleHistoryDetail,
@@ -26,7 +27,10 @@ import {
 import { OCCURRED_AT_KEY_SQL, type SaleHistoryKeyset } from "./sale-history.query";
 import type { ListSaleHistoryInput, SaleHistoryScope } from "./sale-history.types";
 
-/** The sale columns of a list row; `s` is `sales`. Joins add the current names and the posting. */
+/**
+ * The sale columns of a list row; `s` is `sales`. Joins add the current names. The posting state is not here: the
+ * ERP side owns `erpnext_posting_status`, so {@link withSalePostingStates} adds it after the read (RT-1463).
+ */
 export const SALE_SELECT_SQL = `
   SELECT s.id AS sale_id, s.tender_count, s.business_date::text AS business_date, s.occurred_at,
          ${OCCURRED_AT_KEY_SQL} AS occurred_at_key,
@@ -54,13 +58,32 @@ export const SALE_SELECT_SQL = `
                                          FROM sale_return_lines rl WHERE rl.sale_line_id = sl.id)
                   LIMIT 1) IS NOT NULL THEN 'partial'
            ELSE 'full'
-         END AS return_state,
-         p.status AS erp_status, p.document_ref AS erp_document_ref
+         END AS return_state
     FROM sales s
     LEFT JOIN devices d ON d.id = s.device_id
-    LEFT JOIN users u ON u.id = s.created_by
-    LEFT JOIN erpnext_posting_status p
-           ON p.tenant_id = s.tenant_id AND p.kind = 'sale_post' AND p.source_ref_id = s.id`;
+    LEFT JOIN users u ON u.id = s.created_by`;
+
+/** A `SALE_SELECT_SQL` row before {@link withSalePostingStates} adds its posting state. */
+export type WithoutSalePosting<R> = Omit<R, "erp_status" | "erp_document_ref">;
+
+/**
+ * RT-1463: each sale row with the status and document reference of its `sale_post` posting, read through the ERP
+ * side's port on the same client. This is the former `LEFT JOIN erpnext_posting_status p ON p.tenant_id =
+ * s.tenant_id AND p.kind = 'sale_post' AND p.source_ref_id = s.id`: a sale with no posting row reads null, and a
+ * source has at most one row (`UQ_idx_erpnext_posting_status_source_ref`). Row order is kept.
+ */
+export async function withSalePostingStates<R extends { readonly sale_id: string }>(
+  client: PoolClient,
+  erp: SaleErpPort,
+  tenantId: string,
+  rows: ReadonlyArray<R>,
+): Promise<Array<R & { erp_status: string | null; erp_document_ref: string | null }>> {
+  const states = await erp.postingStatesBySource(client, tenantId, "sale_post", rows.map((r) => r.sale_id));
+  return rows.map((r) => {
+    const state = states.get(r.sale_id);
+    return { ...r, erp_status: state?.status ?? null, erp_document_ref: state?.documentRef ?? null };
+  });
+}
 
 const LINES_SQL = `
   SELECT sl.id::text AS line_ref, sl.line_seq, sl.line_name, sl.unit_price::text AS unit_price,
@@ -82,23 +105,20 @@ const TENDERS_SQL = `
    ORDER BY sequence NULLS LAST, method, tender_ref, id`;
 
 /**
- * The void, its approver's role and the reversal posting of the void
- * (`source_ref_id` = the void row). The role is not stored on the void, so it
+ * The void and its approver's role; the reversal posting of the void
+ * (`source_ref_id` = the void row) is read through the ERP port (RT-1463). The role is not stored on the void, so it
  * is the approver's CURRENT approver-role membership, and only when exactly
  * one exists; otherwise null, never a guess.
  */
 const VOID_SQL = `
-  SELECT v.voided_at, v.void_business_date::text AS void_business_date,
+  SELECT v.id::text AS void_id, v.voided_at, v.void_business_date::text AS void_business_date,
          v.approval_id IS NOT NULL AS approved,
          (SELECT CASE WHEN count(*) = 1 THEN min(r.code) END
             FROM memberships m JOIN roles r ON r.id = m.role_id
            WHERE m.tenant_id = v.tenant_id AND m.user_id = v.approved_by_user_id
              AND m.revoked_at IS NULL AND m.deleted_at IS NULL
-             AND r.code IN ('owner', 'tenant_admin', 'store_manager')) AS approver_role,
-         p.status AS reversal_status, p.document_ref AS reversal_document_ref
+             AND r.code IN ('owner', 'tenant_admin', 'store_manager')) AS approver_role
     FROM sale_voids v
-    LEFT JOIN erpnext_posting_status p
-           ON p.tenant_id = v.tenant_id AND p.kind = 'reversal' AND p.source_ref_id = v.id
    WHERE v.sale_id = $1 AND v.tenant_id = $2 AND v.store_id = $3`;
 
 const RETURNS_SQL = `
@@ -169,15 +189,19 @@ export async function loadDetail<R extends SaleHistoryDetailRow = SaleHistoryDet
   client: PoolClient,
   scope: SaleHistoryScope,
   saleRef: string,
+  erp: SaleErpPort,
 ): Promise<LoadedDetail<R> | null> {
   const q = scopedQuery(scope);
   addPredicate(q, "s.id = $?", saleRef);
-  const sale = await client.query<R & { tender_count: number }>(
+  const sale = await client.query<WithoutSalePosting<R> & { sale_id: string; tender_count: number }>(
     `${SALE_SELECT_SQL} WHERE ${q.where.join(" AND ")}`,
     q.params,
   );
-  const row = sale.rows[0];
-  if (row === undefined) return null;
+  const found = sale.rows[0];
+  if (found === undefined) return null;
+  const [row] = (await withSalePostingStates(client, erp, scope.tenantId, [found])) as unknown as [
+    R & { tender_count: number },
+  ];
 
   const child = [saleRef, scope.tenantId, scope.storeId];
   const lines = await client.query<DetailLineRow>(LINES_SQL, child);
@@ -187,10 +211,29 @@ export async function loadDetail<R extends SaleHistoryDetailRow = SaleHistoryDet
     // Never present a partial tender list as the sale's tenders.
     throw new Error("sale history: the sale's tenders are not all visible");
   }
-  const voidRow = row.voided ? ((await client.query<DetailVoidRow>(VOID_SQL, child)).rows[0] ?? null) : null;
+  const voidRow = row.voided ? await loadVoid(client, erp, scope.tenantId, child) : null;
   const returns = row.return_state === "none" ? [] : (await client.query<DetailReturnRow>(RETURNS_SQL, child)).rows;
   return {
     row,
     projection: toSaleHistoryDetail({ sale: row, lines: lines.rows, tenders, voidRow, returns }),
   };
+}
+
+/**
+ * The void with the status and document reference of its `reversal` posting, read through the ERP port. This is the
+ * former `LEFT JOIN erpnext_posting_status p ON p.tenant_id = v.tenant_id AND p.kind = 'reversal' AND
+ * p.source_ref_id = v.id` (RT-1463); the void's own id is read for the lookup and not returned.
+ */
+async function loadVoid(
+  client: PoolClient,
+  erp: SaleErpPort,
+  tenantId: string,
+  child: ReadonlyArray<string>,
+): Promise<DetailVoidRow | null> {
+  type VoidRead = Omit<DetailVoidRow, "reversal_status" | "reversal_document_ref"> & { void_id: string };
+  const found = (await client.query<VoidRead>(VOID_SQL, [...child])).rows[0];
+  if (found === undefined) return null;
+  const { void_id: voidId, ...voidRow } = found;
+  const state = (await erp.postingStatesBySource(client, tenantId, "reversal", [voidId])).get(voidId);
+  return { ...voidRow, reversal_status: state?.status ?? null, reversal_document_ref: state?.documentRef ?? null };
 }

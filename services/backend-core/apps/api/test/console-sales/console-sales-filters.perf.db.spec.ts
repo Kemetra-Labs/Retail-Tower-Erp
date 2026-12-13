@@ -30,6 +30,7 @@ import { MembershipRepository } from "../../src/context/membership.repository";
 import { startPgEnvOrSkip } from "../_helpers/device-module-app";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { ACTOR_A, STORE_A_X, TENANT_A, seedCatalogIsolationFixture } from "../catalog/__support__/isolation-harness";
+import { saleErpAdapter } from "../../src/catalog/erpnext-posting/sale-erp.adapter";
 
 const SALES = 10_000;
 const RANGE = { from: "2026-08-01", to: "2026-08-31" } as const;
@@ -143,7 +144,7 @@ beforeAll(async () => {
   await admin.query(`INSERT INTO users (id, email, password_hash) VALUES ($1, 'perf-a@fixture.invalid', NULL) ON CONFLICT DO NOTHING`, [ACTOR_A]);
   await seed(admin);
   const app = env.app as unknown as Pool;
-  service = new ConsoleSalesReadService(explainingPool(app), new MembershipRepository(app), SCAN_LIMIT_DEFAULT);
+  service = new ConsoleSalesReadService(explainingPool(app), new MembershipRepository(app), saleErpAdapter, SCAN_LIMIT_DEFAULT);
 }, 600_000);
 
 afterAll(async () => {

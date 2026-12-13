@@ -50,6 +50,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../_helpers/postgres-container";
+import { SaleErpPortModule } from "../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 // No real Redis/BullMQ in this suite: AuthModule falls back to AlwaysAllowRedis
 // (rate limit + idempotency stubs) and the audit enqueuer is spied below.
@@ -227,7 +228,7 @@ beforeAll(async () => {
   // Real production modules; only external seams (pools, Clerk JWKS, audit
   // fan-out) are substituted. PosOperatorAuthGuard is NOT overridden.
   const moduleRef = await Test.createTestingModule({
-    imports: [PosOperatorsModule, SalesModule, UnknownItemsModule],
+    imports: [PosOperatorsModule, SalesModule, SaleErpPortModule, UnknownItemsModule],
   })
     .overrideProvider(PG_POOL)
     .useValue(env.app)

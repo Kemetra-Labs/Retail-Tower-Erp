@@ -29,6 +29,7 @@ import { PosOperatorAuthGuard } from "../../../../src/auth/pos-operator-auth.gua
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";
 import { RateLimiter } from "../../../../src/common/rate-limit/rate-limit";
+import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 /** Minimal always-allow RateLimiter fake (mirrors the guard unit spec). */
 const fakeRateLimiter = {
@@ -57,7 +58,7 @@ function compileSalesModule(overrideRateLimitGuard: boolean): Promise<unknown> {
       useValue: { resolve: async () => ({ kind: "refused", reason: "device_invalid" }) },
     },
   ];
-  let builder = Test.createTestingModule({ controllers: [SalesController], providers })
+  let builder = Test.createTestingModule({ imports: [SaleErpPortModule], controllers: [SalesController], providers })
     .overrideGuard(PosOperatorEnvelopeSaleGuard)
     .useValue({ canActivate: () => true })
     // RT-224: captureSale's route guard, overridden like the envelope guard.

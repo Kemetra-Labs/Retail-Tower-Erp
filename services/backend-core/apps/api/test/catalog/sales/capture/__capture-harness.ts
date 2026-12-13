@@ -86,6 +86,7 @@ import {
   seedVoidApprovers,
   type ApprovedVoidOverrides,
 } from "../__support__/void-approval-fixture";
+import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 export {
   TENANT_A,
@@ -295,7 +296,7 @@ export async function startCaptureHarness(
     // own specs.
     let builder = Test.createTestingModule({
       // RT-1548 (BR-7): stamps the receipt of `recordReturn`, as SalesModule does.
-      imports: [ReturnCommitDeadlineModule],
+      imports: [ReturnCommitDeadlineModule, SaleErpPortModule],
       controllers: [SalesController, CreditSaleReversalsController, RefundExecutionsController],
       providers,
     });

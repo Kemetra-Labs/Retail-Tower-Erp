@@ -39,6 +39,7 @@ import {
 import { SALE_A_X, SALE_A_Y, SALE_B_X, SALES_SOURCE_SYSTEM } from "../../sales/__support__/seed-sales";
 import { PRODUCT_A_ACTIVE, STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../../__support__/isolation-harness";
 import { RUN_A, seedReconciliationFixture } from "./seed-reconciliation";
+import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 // ---------------------------------------------------------------------------
 // IDs
@@ -270,7 +271,8 @@ export async function bootScopedApp(
   const lookupPool = options.authLookupPool ?? appPool;
   const sessions = new SessionRepository(lookupPool);
   const authTokens = new AuthTokenRepository(lookupPool);
-  const moduleRef = await Test.createTestingModule({ imports: [module], providers: options.providers ?? [] })
+  // RT-1463: the @Global sales ERP port the composition root (`app.module.ts`) provides beside every module.
+  const moduleRef = await Test.createTestingModule({ imports: [module, SaleErpPortModule], providers: options.providers ?? [] })
     .overrideProvider(PG_POOL)
     .useValue(appPool)
     .overrideProvider(AUTH_LOOKUP_POOL)

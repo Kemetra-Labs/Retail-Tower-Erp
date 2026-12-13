@@ -29,6 +29,7 @@ import type { PoolClient } from "pg";
 import type { CaptureSaleLineDto, CaptureSaleRequestDto } from "../dto/capture-sale-request.dto";
 import { readTrackedSellingOn, writeSaleLineFindings } from "../../../inventory";
 import { lockProductProfiles, productTrackingProfiles } from "../..";
+import type { SaleErpPort } from "../sale-erp.port";
 import {
   classifyCapturedLine,
   saleTrackingStatus,
@@ -57,7 +58,6 @@ interface IdentityRow {
   readonly id: string;
   readonly product_id: string;
   readonly expiry_date: string | null;
-  readonly has_edge_map: boolean;
 }
 
 interface HoldRow {
@@ -70,6 +70,7 @@ interface HoldRow {
 async function classifyCaptureLines(
   client: PoolClient,
   sale: ClassifiedSale,
+  erp: SaleErpPort,
 ): Promise<LineClassification[]> {
   // The wire accepts any UUID case; Postgres answers lowercase, so every key
   // is compared lowercase (the stored snapshot keeps the value as sent).
@@ -82,13 +83,14 @@ async function classifyCaptureLines(
   // is never a lot (Q11), so it reads as unknown.
   const identities = await byId<IdentityRow>(
     client,
-    `SELECT i.id::text AS id, i.tenant_product_ref::text AS product_id, i.expiry_date::text AS expiry_date,
-            EXISTS (SELECT 1 FROM erpnext_tracking_map m
-                     WHERE m.tenant_id = i.tenant_id AND m.tracking_identity_id = i.id) AS has_edge_map
+    `SELECT i.id::text AS id, i.tenant_product_ref::text AS product_id, i.expiry_date::text AS expiry_date
        FROM tracking_identities i
       WHERE i.tenant_id = $1 AND i.id = ANY($2::uuid[]) AND i.kind = 'batch'`,
     [sale.tenantId, identityIds],
   );
+  // RT-1463: whether each found identity has an ERPNext edge map is read through the ERP side's port (it owns
+  // `erpnext_tracking_map`); it is the former `EXISTS` on the same tenant and identity.
+  const withEdgeMap = await erp.identitiesWithEdgeMap(client, sale.tenantId, [...identities.keys()]);
   // An accepted TLV record of this tenant and store; its identity is matched per line.
   const validations = await byId<{ id: string; identity_id: string }>(
     client,
@@ -109,7 +111,7 @@ async function classifyCaptureLines(
     const identity: CapturedIdentityFacts | null =
       identityRow === undefined
         ? null
-        : { productId: identityRow.product_id, expiryDate: identityRow.expiry_date, hasEdgeMap: identityRow.has_edge_map };
+        : { productId: identityRow.product_id, expiryDate: identityRow.expiry_date, hasEdgeMap: withEdgeMap.has(identityRow.id) };
     const validation = validationId === undefined ? undefined : validations.get(validationId);
     const lineHolds = identityId === undefined ? undefined : holds.get(identityId);
     return classifyCapturedLine({
@@ -206,6 +208,7 @@ export async function prepareCaptureTracking(
     readonly storeTimezone: string;
     readonly body: CaptureSaleRequestDto;
   },
+  erp: SaleErpPort,
 ): Promise<CaptureTracking> {
   const { tenantId, storeId, body } = capture;
   await lockProductProfiles(
@@ -231,6 +234,6 @@ export async function prepareCaptureTracking(
     businessDate,
     occurredAt: body.occurredAt,
     lines: body.lines,
-  });
+  }, erp);
   return { on, businessDate, classes, status: saleTrackingStatus(classes) };
 }

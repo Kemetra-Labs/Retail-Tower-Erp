@@ -26,7 +26,7 @@
  * item (it stays `open`) and answered 200. An unexpected error (5xx) rolls
  * everything back: no sale, item unchanged, and the Console retries.
  */
-import { HttpException, Injectable } from "@nestjs/common";
+import { HttpException, Inject, Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 
 import { isPostgresInputError } from "../../common/postgres-input-error";
@@ -41,6 +41,7 @@ import {
   type DiscountApproverChecks,
 } from "../sales/sale-discount-approver-check";
 import { captureSaleInTransaction } from "../sales/sales.service";
+import { SALE_ERP_PORT, type SaleErpPort } from "../sales/sale-erp.port";
 import type { QuarantineStateValue } from "./dto/sale-quarantine-ops.dto";
 import {
   ITEM_COLUMNS,
@@ -72,14 +73,17 @@ const REFUSE_VALIDATION: Refused = { kind: "refused", httpStatus: 400, errorCode
 
 @Injectable()
 export class SaleQuarantineRepairService {
-  constructor(private readonly items: SaleQuarantineOpsService) {}
+  constructor(
+    private readonly items: SaleQuarantineOpsService,
+    @Inject(SALE_ERP_PORT) private readonly saleErp: SaleErpPort,
+  ) {}
 
   /** `consoleRepairQuarantinedSale`: out of scope or absent → 404; not `open` → `RepairConflictError` (409). */
   async repair(input: RepairInput, quarantineRef: string): Promise<QuarantinedSaleBody> {
     let findings: DiscountApproverChecks["findings"] = [];
     const body = await this.items.withLockedItem(input, quarantineRef, async (client, item) => {
       if (item.state !== "open") throw new RepairConflictError();
-      const attempt = await attemptCapture(client, input, item);
+      const attempt = await attemptCapture(client, input, item, this.saleErp);
       if (attempt.kind === "captured") findings = attempt.discountFindings ?? [];
       return toQuarantinedSaleBody(await recordAttempt(client, input, item, attempt));
     });
@@ -89,7 +93,7 @@ export class SaleQuarantineRepairService {
   }
 }
 
-async function attemptCapture(client: PoolClient, input: RepairInput, item: ItemRow): Promise<Attempt> {
+async function attemptCapture(client: PoolClient, input: RepairInput, item: ItemRow, erp: SaleErpPort): Promise<Attempt> {
   const stored = await client.query<{ sale_body: unknown }>(
     `SELECT sale_body FROM sale_quarantine_items WHERE tenant_id = $1::uuid AND id = $2::uuid`,
     [input.tenantId, item.id],
@@ -137,7 +141,7 @@ async function attemptCapture(client: PoolClient, input: RepairInput, item: Item
       attribution,
       // 0161: without a named cashier the recorded operator is the repairer, not who applied the discount.
       tillOperatorUnknown: operatorUserId === undefined,
-    });
+    }, erp);
     await client.query(`RELEASE SAVEPOINT ${SAVEPOINT}`);
     return resolvedOf(captured);
   } catch (err) {

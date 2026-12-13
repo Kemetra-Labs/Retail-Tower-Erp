@@ -74,6 +74,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../_helpers/postgres-container";
+import { SaleErpPortModule } from "../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 // No Redis: AuthModule falls back to its in-process stubs.
 delete process.env["REDIS_URL"];
@@ -492,6 +493,7 @@ beforeAll(async () => {
       ReadDownModule,
       PosOperatorsModule,
       SalesModule,
+      SaleErpPortModule,
       PosAuditEventsModule,
     ],
   })

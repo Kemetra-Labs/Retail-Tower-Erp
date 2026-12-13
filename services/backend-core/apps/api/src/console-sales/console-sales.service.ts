@@ -43,7 +43,15 @@ import type { Pool, PoolClient } from "pg";
 import { PG_POOL } from "../database";
 import type { SaleHistoryDetailRow } from "../catalog/sales/history/sale-history.projections";
 import type { SaleHistoryKeyset } from "../catalog/sales/history/sale-history.query";
-import { listQuery, loadDetail, SALE_SELECT_SQL, type SaleQuery } from "../catalog/sales/history/sale-history.reads";
+import { SALE_ERP_PORT, type SaleErpPort } from "../catalog";
+import {
+  listQuery,
+  loadDetail,
+  SALE_SELECT_SQL,
+  withSalePostingStates,
+  type SaleQuery,
+  type WithoutSalePosting,
+} from "../catalog/sales/history/sale-history.reads";
 import { MembershipRepository } from "../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../context/operator-store-scope";
 import type { StoreScope } from "../context/store-scope";
@@ -121,6 +129,7 @@ export class ConsoleSalesReadService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Inject(SALE_ERP_PORT) private readonly saleErp: SaleErpPort,
     @Inject(CONSOLE_SALES_SCAN_LIMIT) scanLimit: number = SCAN_LIMIT_DEFAULT,
   ) {
     if (!Number.isInteger(scanLimit) || scanLimit < 1) throw new Error("console sales: the scan limit must be >= 1");
@@ -168,7 +177,7 @@ export class ConsoleSalesReadService {
   async get(input: ScopedReadInput, saleRef: string): Promise<ConsoleSaleDetail> {
     return await this.inTenant(input, async (client) => {
       const storeId = await this.scopedSaleStore(client, input, saleRef);
-      const detail = await loadDetail<ConsoleSaleRow & SaleHistoryDetailRow>(client, { tenantId: input.tenantId, storeId, visibility: { kind: "store" } }, saleRef);
+      const detail = await loadDetail<ConsoleSaleRow & SaleHistoryDetailRow>(client, { tenantId: input.tenantId, storeId, visibility: { kind: "store" } }, saleRef, this.saleErp);
       if (detail === null) throw new ConsoleSaleNotFoundError();
       const storeTimezone = await this.storeTimezone(client, input.tenantId, storeId);
       // RT-1061 (RT-977): console-only, only for a sale that matched and shows a failed posting.
@@ -248,14 +257,14 @@ export class ConsoleSalesReadService {
       ),
       syncStatus,
     );
-    const r = await client.query<ConsoleSaleRow>(
+    const r = await client.query<WithoutSalePosting<ConsoleSaleRow>>(
       `${SALE_SELECT_SQL}
         WHERE ${q.where.join(" AND ")}
         ORDER BY s.business_date DESC, s.occurred_at DESC, s.id DESC
         LIMIT $${q.params.length + 1}`,
       [...q.params, limit],
     );
-    return r.rows;
+    return withSalePostingStates(client, this.saleErp, input.tenantId, r.rows);
   }
 
   private inTenant<T>(input: ScopedReadInput, work: (client: PoolClient) => Promise<T>): Promise<T> {

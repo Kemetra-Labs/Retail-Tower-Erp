@@ -30,6 +30,7 @@ import type { PoolClient } from "pg";
 
 import { insertReprintAudit } from "./sale-history.audit";
 import type { ReprintMark } from "./sale-history.projections";
+import type { SaleErpPort } from "../sale-erp.port";
 import { loadDetail } from "./sale-history.reads";
 import type { RecordReprintInput, ReprintOutcome, SaleReprintProjection } from "./sale-history.types";
 
@@ -49,8 +50,9 @@ interface StoredReprintRow {
 export async function recordReprintInTransaction(
   client: PoolClient,
   input: RecordReprintInput,
+  erp: SaleErpPort,
 ): Promise<ReprintOutcome> {
-  const outcome = await decideReprint(client, input);
+  const outcome = await decideReprint(client, input, erp);
   // A replay was audited when it was first recorded: never counted twice.
   const replayed = outcome.ok && outcome.replayed;
   if (!replayed) await auditOutcome(client, input, outcome);
@@ -82,8 +84,8 @@ async function auditOutcome(client: PoolClient, input: RecordReprintInput, outco
   });
 }
 
-async function decideReprint(client: PoolClient, input: RecordReprintInput): Promise<ReprintOutcome> {
-  const detail = await loadDetail(client, input, input.saleRef);
+async function decideReprint(client: PoolClient, input: RecordReprintInput, erp: SaleErpPort): Promise<ReprintOutcome> {
+  const detail = await loadDetail(client, input, input.saleRef, erp);
   if (detail === null) return { ok: false, reason: "not_visible" };
   const { body } = input;
   if (body.mode === "record" && detail.row.device_id !== input.deviceId) {

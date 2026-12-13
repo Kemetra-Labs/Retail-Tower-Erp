@@ -55,3 +55,5 @@ export {
   settleReplacedBatch,
   type CutoverPartState,
 } from "./books-cutover/books-cutover.store";
+// RT-1463: the sales inverted port the ERP posting side provides (the sale posting state, the tracking edge map).
+export { SALE_ERP_PORT, type SaleErpPort } from "./sales";

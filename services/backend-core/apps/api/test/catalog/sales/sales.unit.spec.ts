@@ -69,6 +69,13 @@ import {
   VoidRequesterNotEligibleError,
   VoidSelfApprovalError,
 } from "../../../src/catalog/sales/void-approval";
+import type { SaleErpPort } from "../../../src/catalog/sales/sale-erp.port";
+
+/** RT-1463: the ERP port with no posting row and no edge map (this spec's client is scripted). */
+const NO_ERP: SaleErpPort = {
+  postingStatesBySource: async () => new Map(),
+  identitiesWithEdgeMap: async () => new Set(),
+};
 
 const VALID_REF = "0d000000-0000-7000-8000-0000000000a1";
 
@@ -191,7 +198,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("fresh capture inserts and emits the sale.captured outbox row IN-TRANSACTION, created=true", async () => {
     clientQuery = scriptClient({ insertedRows: [{ id: VALID_REF }] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
 
     const res = await svc.captureSale({ ...CAPTURE, body: body() });
 
@@ -218,7 +225,7 @@ describe("SalesService — capture branches (unit)", () => {
     // the surrounding transaction rolls back — the sale and its event commit
     // together or not at all. The old "swallowed failure" semantics are gone.
     clientQuery = scriptClient({ outboxError: new Error("outbox insert failed") });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(svc.captureSale({ ...CAPTURE, body: body() })).rejects.toThrow(
       /outbox insert failed/,
     );
@@ -226,7 +233,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("ON CONFLICT (zero rows) resolves to the existing row, created=false, does NOT emit", async () => {
     clientQuery = scriptClient({ insertedRows: [], winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 0 }] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
 
     const res = await svc.captureSale({ ...CAPTURE, body: body() });
 
@@ -238,7 +245,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("ON CONFLICT but the winner row cannot be re-read → throws (defensive)", async () => {
     clientQuery = scriptClient({ insertedRows: [], winnerRows: [] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(svc.captureSale({ ...CAPTURE, body: body() })).rejects.toThrow(
       /dedup conflict/,
     );
@@ -246,7 +253,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("an empty comparison result defaults mismatch_flag to false", async () => {
     clientQuery = scriptClient({ mismatchRows: [] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const res = await svc.captureSale({ ...CAPTURE, body: body() });
     expect(res.created).toBe(true);
   });
@@ -259,7 +266,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("RT-77: stores the guard's device and a zero tender_count on a legacy (tender-unknown) capture", async () => {
     clientQuery = scriptClient({});
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await svc.captureSale({ ...CAPTURE, body: body() });
     const sql = String(clientQuery.mock.calls.find((c) => /INSERT INTO sales/.test(String(c[0])))![0]);
     expect(sql).toMatch(/device_id, tender_count/);
@@ -274,7 +281,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("RT-539: stores the receipt snapshot ($17-$25) and each line's 1-based position as line_seq", async () => {
     clientQuery = scriptClient({});
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const receipt = {
       saleNumber: "till-1-2026-10-16-000001",
       terminalLabel: "till-1",
@@ -303,7 +310,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("RT-77: a tendered capture checks Σ, records tender_count and writes one row per tender", async () => {
     clientQuery = scriptClient({});
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const tenders = [
       { method: "cash", amount: "2.5" },
       { method: "card_external", amount: "10", reference: "A1B2C3" },
@@ -335,7 +342,7 @@ describe("SalesService — capture branches (unit)", () => {
     // checked after the provenance insert, so a replay answers first; the
     // throw rolls the transaction (and the sales row) back.
     clientQuery = scriptClient({ tendersMatch: false });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(
       svc.captureSale({ ...CAPTURE, body: body({ tenders: [{ method: "cash", amount: "1" }] }) }),
     ).rejects.toBeInstanceOf(SaleTenderMismatchError);
@@ -352,14 +359,14 @@ describe("SalesService — capture branches (unit)", () => {
       insertedRows: [],
       winnerRows: [{ id: VALID_REF, store_id: "0d000000-0000-7000-8000-0000000000b2", tender_count: 2 }],
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(svc.captureSale({ ...CAPTURE, body: body() })).rejects.toBeInstanceOf(SaleNotFoundError);
     expect(clientQuery.mock.calls.some((c) => /sale_tenders/.test(String(c[0])))).toBe(false);
   });
 
   it("RT-1206: the replay re-read selects the stored payload_hash with the winner", async () => {
     clientQuery = scriptClient({ insertedRows: [], winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 0 }] });
-    await new SalesService({} as never).captureSale({ ...CAPTURE, body: body() });
+    await new SalesService({} as never, NO_ERP).captureSale({ ...CAPTURE, body: body() });
     const winnerSql = clientQuery.mock.calls.map((c) => String(c[0])).find((s) => /FROM sales\s+WHERE tenant_id/.test(s))!;
     expect(winnerSql).toMatch(/payload_hash/);
   });
@@ -369,7 +376,7 @@ describe("SalesService — capture branches (unit)", () => {
       insertedRows: [],
       winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 1, payload_hash: "f".repeat(64) }],
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const err = await svc
       .captureSale({ ...CAPTURE, body: body({ tenders: [{ method: "cash", amount: "12.5" }] }) })
       .catch((e: unknown) => e);
@@ -385,13 +392,13 @@ describe("SalesService — capture branches (unit)", () => {
       insertedRows: [],
       winnerRows: [{ id: VALID_REF, store_id: "0d000000-0000-7000-8000-0000000000b2", payload_hash: "f".repeat(64) }],
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(svc.captureSale({ ...CAPTURE, body: body() })).rejects.toBeInstanceOf(SaleNotFoundError);
   });
 
   it("RT-77: a provenance replay whose tender count differs → conflict, without reading sale_tenders", async () => {
     clientQuery = scriptClient({ insertedRows: [], winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 2 }] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(svc.captureSale({ ...CAPTURE, body: body() })).rejects.toBeInstanceOf(
       SaleTenderReplayConflictError,
     );
@@ -400,7 +407,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("RT-77: a legacy replay (no tenders stored or sent) never reads sale_tenders", async () => {
     clientQuery = scriptClient({ insertedRows: [], winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 0 }] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const res = await svc.captureSale({ ...CAPTURE, body: body() });
     expect(res.created).toBe(false);
     expect(clientQuery.mock.calls.some((c) => /sale_tenders/.test(String(c[0])))).toBe(false);
@@ -412,7 +419,7 @@ describe("SalesService — capture branches (unit)", () => {
       winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 1 }],
       sameTenders: false,
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(
       svc.captureSale({ ...CAPTURE, body: body({ tenders: [{ method: "cash", amount: "12.5" }] }) }),
     ).rejects.toBeInstanceOf(SaleTenderReplayConflictError);
@@ -420,7 +427,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("RT-77: a provenance replay compares the request's tenders with the winner's", async () => {
     clientQuery = scriptClient({ insertedRows: [], winnerRows: [{ id: VALID_REF, store_id: CAPTURE.storeId, tender_count: 1 }] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const res = await svc.captureSale({
       ...CAPTURE,
       body: body({ tenders: [{ method: "cash", amount: "12.5" }] }),
@@ -435,7 +442,7 @@ describe("SalesService — capture branches (unit)", () => {
 
   it("an unresolvable store timezone → throws (defensive; store always resolves in prod)", async () => {
     clientQuery = scriptClient({ storeRows: [] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(svc.captureSale({ ...CAPTURE, body: body() })).rejects.toThrow(
       /store timezone not resolvable/,
     );
@@ -445,7 +452,7 @@ describe("SalesService — capture branches (unit)", () => {
 describe("SalesService — readSaleProjection branches (unit)", () => {
   it("an absent row is a SaleNotFoundError (non-disclosing)", async () => {
     clientQuery = scriptClient({ saleRows: [] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(
       svc.readSaleProjection(CAPTURE.tenantId, CAPTURE.storeId, VALID_REF),
     ).rejects.toBeInstanceOf(SaleNotFoundError);
@@ -474,7 +481,7 @@ describe("SalesService — readSaleProjection branches (unit)", () => {
         },
       ],
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const p = await svc.readSaleProjection(CAPTURE.tenantId, CAPTURE.storeId, VALID_REF);
     expect(p.businessDate).toBe("2026-05-01");
     expect(p.processedAt).not.toBeNull();
@@ -488,7 +495,7 @@ describe("SalesService — readSaleProjection branches (unit)", () => {
       saleRows: [saleRow({ tender_count: 2 })],
       tenderRows: [{ method: "cash", amount: "2.5000", reference: null }],
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     await expect(
       svc.readSaleProjection(CAPTURE.tenantId, CAPTURE.storeId, VALID_REF),
     ).rejects.toBeInstanceOf(SaleTendersNotVisibleError);
@@ -502,7 +509,7 @@ describe("SalesService — readSaleProjection branches (unit)", () => {
         { method: "cash", amount: "2.5000", reference: null },
       ],
     });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const p = await svc.readSaleProjection(CAPTURE.tenantId, CAPTURE.storeId, VALID_REF);
     expect(p.tenders).toEqual([
       { method: "card_external", amount: "10.0000", reference: "A1B2C3" },
@@ -518,7 +525,7 @@ describe("SalesService — readSaleProjection branches (unit)", () => {
 
   it("maps a minimal row (string business_date, null timestamps, null mismatch)", async () => {
     clientQuery = scriptClient({ saleRows: [saleRow()] });
-    const svc = new SalesService({} as never);
+    const svc = new SalesService({} as never, NO_ERP);
     const p = await svc.readSaleProjection(CAPTURE.tenantId, CAPTURE.storeId, VALID_REF);
     expect(p.businessDate).toBe("2026-05-01");
     expect(p.processedAt).toBeNull();
