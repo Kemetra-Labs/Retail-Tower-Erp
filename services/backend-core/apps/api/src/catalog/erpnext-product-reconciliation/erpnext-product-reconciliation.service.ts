@@ -31,6 +31,7 @@ import { newId } from "@data-pulse-2/shared";
 import { PG_POOL } from "../../database";
 import { recordErpnextProductReconciliation } from "../../observability/metrics/api.metrics";
 import { ErpnextItemMapService } from "../erpnext-item-map/erpnext-item-map.service";
+import { tenantProductsRelationSql } from "../product-sql";
 import {
   RUN_COLS,
   RESULT_COLS,
@@ -149,7 +150,7 @@ export class ErpnextProductReconciliationService {
                   s.suggested_by,
                   s.suggested_at,
                   s.erpnext_item_ref
-             FROM tenant_products tp
+             FROM ${tenantProductsRelationSql("tp")}
              LEFT JOIN erpnext_item_map cm
                ON cm.tenant_product_id = tp.id
               AND cm.state = 'confirmed'

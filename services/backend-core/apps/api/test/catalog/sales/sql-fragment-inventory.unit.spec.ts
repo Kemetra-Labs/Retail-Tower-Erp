@@ -20,8 +20,8 @@ const PACKAGE_ROOT = join(__dirname, "..", "..", "..", "..", "..");
 const TREES = ["apps/api/src", "apps/worker/src"];
 
 /**
- * Each fragment and its owner: a directory under a source tree (uses inside it are not cross-module) or a package
- * (every use is listed). The tables each one names are in the comment.
+ * Each fragment and its owner: a directory or file under a source tree (uses inside it are not cross-module) or a
+ * package (every use is listed). The tables each one names are in the comment.
  */
 const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly names: string }>> = {
   // RT-1463, sales (`catalog/sales/posting-sql.ts`)
@@ -32,6 +32,8 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
     names: "sales, sale_responsibilities, sale_voids, sale_refunds, sale_returns; payer_account (settlement)",
   },
   firstResponsibilityPayerRefSql: { owner: "catalog/sales", names: "sale_responsibilities; payer_account (settlement)" },
+  // RT-1463, catalog (`catalog/product-sql.ts`; owner decision 18345)
+  tenantProductsRelationSql: { owner: "catalog/product-sql.ts", names: "tenant_products" },
   // Pre-existing (RT-451 S6), shared by the api and the worker through `@data-pulse-2/db`: listed so the posting
   // side's hidden reads are visible. Names tenant_products (catalog), tracking_identities, tracking_resolution_lines,
   // sale_line_findings (inventory) and erpnext_tracking_map.
@@ -41,13 +43,16 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
 
 /** The frozen inventory: `<file> :: <fragment>`, sorted. */
 const INVENTORY = [
+  "apps/api/src/catalog/books-cutover/books-cutover.store.ts :: salesRelationSql",
   "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts :: saleLinesRelationSql",
   "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts :: saleResponsibilityHoldSql",
   "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts :: salesRelationSql",
+  "apps/api/src/catalog/erpnext-product-reconciliation/erpnext-product-reconciliation.service.ts :: tenantProductsRelationSql",
   "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: firstResponsibilityPayerRefSql",
   "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingJoin",
   "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingSelect",
   "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: saleLinesRelationSql",
+  "apps/api/src/catalog/erpnext-stock-import/stock-import.ingest.ts :: tenantProductsRelationSql",
   "apps/worker/src/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingJoin",
   "apps/worker/src/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingSelect",
 ];
@@ -69,7 +74,7 @@ function currentUses(): string[] {
       // An import or re-export counts as a use too, so an aliased import is still listed.
       const code = readFileSync(abs, "utf8");
       for (const [name, { owner }] of Object.entries(FRAGMENTS)) {
-        if (inTree.startsWith(`${owner}/`)) continue;
+        if (inTree === owner || inTree.startsWith(`${owner}/`)) continue;
         if (new RegExp(`\\b${name}\\b`).test(code)) uses.push(`${rel} :: ${name}`);
       }
     }

@@ -91,3 +91,25 @@ export async function productTrackingProfiles(
   );
   return new Map(r.rows.map((row) => [row.id, row]));
 }
+
+/** What a purchase line needs to know about a product: its name, whether it is live, its tracking mode. */
+export interface PurchaseProductFacts {
+  readonly name: string;
+  readonly live: boolean;
+  readonly trackingMode: string;
+}
+
+/** productId (lower case) -> facts, for the products of `tenantId` among `ids`. A product of no tenant is absent. */
+export async function purchaseProductFacts(
+  client: Pick<PoolClient, "query">,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<Map<string, PurchaseProductFacts>> {
+  if (ids.length === 0) return new Map();
+  const r = await client.query<{ id: string; name: string; live: boolean; tracking_mode: string }>(
+    `SELECT id::text AS id, name, retired_at IS NULL AS live, tracking_mode
+       FROM tenant_products WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[])`,
+    [tenantId, ids],
+  );
+  return new Map(r.rows.map((x) => [x.id, { name: x.name, live: x.live, trackingMode: x.tracking_mode }] as const));
+}

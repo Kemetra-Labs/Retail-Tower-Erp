@@ -33,14 +33,14 @@ export {
   insertPurchasePosting,
   purchaseItemRefs,
   purchasePostingStates,
-  purchaseProductFacts,
   purchaseStoreWarehouseRef,
   type PurchaseFeedPort,
   type PurchasePostingKind,
   type PurchasePostingRow,
   type PurchasePostingSource,
-  type PurchaseProductFacts,
 } from "./erpnext-posting/purchase-posting.port";
+// RT-1463: the product facts of a purchase line are catalog reads, kept apart from the ERP posting port above.
+export { purchaseProductFacts, type PurchaseProductFacts } from "./product-lookups";
 /**
  * RT-1702 (W10 RT-1684 slice II): the books cutover tables and their opening posting rows, for the Console module
  * (`books-cutover`), on the caller's client. The feed's holds and the release after a part posts stay in the catalog.
@@ -51,9 +51,10 @@ export {
   insertCutoverBatch,
   insertOpeningPart,
   latestCutoverBatch,
-  preCutoverSalesCount,
   settleReplacedBatch,
   type CutoverPartState,
 } from "./books-cutover/books-cutover.store";
 // RT-1463: the sales inverted port the ERP posting side provides (the sale posting state, the tracking edge map).
 export { SALE_ERP_PORT, type SaleErpPort } from "./sales";
+// RT-1463: the pre-cutover sales count is a sales read (moved from the books cutover store).
+export { preCutoverSalesCount } from "./sales";

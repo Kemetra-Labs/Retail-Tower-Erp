@@ -12,7 +12,7 @@
  */
 import { z } from "zod";
 
-import { isCalendarDate } from "../sales/history/sale-history.query";
+import { isCalendarDate } from "../../common/calendar-date";
 import { charCount } from "./pii-screen";
 
 const LOST_DEMAND_REASONS = ["out_of_stock", "not_carried"] as const;

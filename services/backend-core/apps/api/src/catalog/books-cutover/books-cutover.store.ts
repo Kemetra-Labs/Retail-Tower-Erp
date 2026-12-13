@@ -10,6 +10,7 @@
 import type { PoolClient } from "pg";
 
 import { insertPostingIntentOnce } from "../erpnext-posting/posting-intent-insert";
+import { salesRelationSql } from "../sales";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -86,20 +87,12 @@ export async function cutoverHeldSales(client: Queryable, cutoverDate: string): 
   const r = await client.query<{ store_id: string; n: string }>(
     `SELECT s.store_id::text AS store_id, count(*)::text AS n
        FROM erpnext_posting_status s
-       JOIN sales sa ON sa.id = s.sale_id
+       JOIN ${salesRelationSql("sa")} ON sa.id = s.sale_id
       WHERE s.status = 'pending' AND s.kind IN ('sale_post', 'reversal') AND sa.business_date >= $1::date
       GROUP BY s.store_id`,
     [cutoverDate],
   );
   return new Map(r.rows.map((x) => [x.store_id, Number(x.n)] as const));
-}
-
-/** The tenant's sales captured before the cutover date (never posted to ERPNext once a batch names that date). */
-export async function preCutoverSalesCount(client: Queryable, cutoverDate: string): Promise<number> {
-  const r = await client.query<{ n: string }>(`SELECT count(*)::text AS n FROM sales WHERE business_date < $1::date`, [
-    cutoverDate,
-  ]);
-  return Number(r.rows[0]?.n ?? "0");
 }
 
 /** The batch row as the submit writes it. */
