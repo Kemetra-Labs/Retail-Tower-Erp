@@ -19,9 +19,10 @@ import {
   UnderstandOutputSchema,
   applySalesUnderstanding,
   extractedMatchesControls,
-  impliedCompare,
+  fitsPack,
   isRescuable,
   mergeInterpretation,
+  templateCompare,
   salesPreflightDecline,
   salesUnderstandPack,
   sanitizeQuestion,
@@ -113,12 +114,30 @@ describe("RT-1819 Understand: the pack is an explicit typed projection", () => {
   const RLO = String.fromCodePoint(0x202e);
   const ISOLATE = String.fromCodePoint(0x2066);
 
-  it("sanitizes the question: NFKC, bidi and zero-width removed, at most 500 code points", () => {
+  it("sanitizes the question: NFKC, bidi and zero-width removed, never truncated", () => {
     expect(sanitizeQuestion(`pro${ZWSP}fit ${RLO}margin${ISOLATE}`)).toBe("profit margin");
     expect(sanitizeQuestion("ＴＯＴＡＬ ｓａｌｅｓ")).toBe("TOTAL sales");
     expect(sanitizeQuestion("بعنا كام النهارده؟")).toBe("بعنا كام النهارده؟");
     const long = "😀".repeat(QUESTION_PACK_MAX + 20);
-    expect(Array.from(sanitizeQuestion(long))).toHaveLength(QUESTION_PACK_MAX);
+    expect(Array.from(sanitizeQuestion(long))).toHaveLength(QUESTION_PACK_MAX + 20);
+    expect(fitsPack(long)).toBe(false);
+    expect(fitsPack("😀".repeat(QUESTION_PACK_MAX))).toBe(true);
+  });
+
+  it("a valid question that NFKC expands past the pack limit is never classified (fail closed, CodeRabbit 4904786954)", () => {
+    // 191 UTF-16 units (a valid request), 513 code points after NFKC: a cut would drop "for Maadi".
+    const expanding = `give me the numbers ${"\uFB03".repeat(161)} for Maadi`;
+    const req = request({ question: expanding, storeIds: [STORE_A1, STORE_A2] });
+    expect(req.question).toHaveLength(191);
+    expect(Array.from(sanitizeQuestion(expanding))).toHaveLength(513);
+    expect(isRescuable(req)).toBe(false);
+    expect(salesPreflightDecline({ request: req, intent: MISS })).toEqual({ code: MSX_UNSUPPORTED_NOT_RESCUED });
+    expect(mergeInterpretation(MISS, template("T-01"), req)).toEqual({ decline: "unsupported_question" });
+    expect(() => understandPack(req)).toThrow("longer than the pack holds");
+    // At the limit exactly it still fits whole and is rescuable.
+    const atLimit = `give me the numbers ${"\uFB03".repeat(160)}`;
+    expect(Array.from(sanitizeQuestion(atLimit))).toHaveLength(QUESTION_PACK_MAX);
+    expect(isRescuable(request({ question: atLimit }))).toBe(true);
   });
 
   it("holds exactly q.text {text, untrusted} and ctx.controls {dayCount, storeCount, compare}", () => {
@@ -281,13 +300,28 @@ describe("RT-1819 Understand: the monotonic merge (the floor wins)", () => {
   });
 });
 
-describe("RT-1819 Understand: a baseline template implies the previous-period comparison (review N1)", () => {
-  it("T-06 and T-07 always compare; every other template keeps the extracted comparison", () => {
-    for (const id of MSX_TEMPLATE_IDS) {
-      const baseline = id === "T-06" || id === "T-07";
-      expect(impliedCompare(id, "none")).toBe(baseline ? "previous_period" : "none");
-      expect(impliedCompare(id, "previous_period")).toBe("previous_period");
+describe("RT-1819 Understand: the comparison a template makes must be the controls' (review N1, CodeRabbit 4904786961)", () => {
+  it("T-06 and T-07 always compare; every other template never does", () => {
+    for (const id of MSX_TEMPLATE_IDS) expect([id, templateCompare(id)]).toEqual([id, id === "T-06" || id === "T-07" ? "previous_period" : "none"]);
+  });
+
+  it("a non-baseline template is refused when the controls ask for the comparison, whatever compare it extracted", () => {
+    const compared = request({ storeIds: [STORE_A1, STORE_A2], compare: "previous_period" });
+    for (const id of MSX_TEMPLATE_IDS.filter((t) => t !== "T-06" && t !== "T-07")) {
+      for (const extracted of [NONE, { ...NONE, compare: "previous_period" } as const]) {
+        const merged = mergeInterpretation(MISS, template(id, extracted), compared);
+        expect([id, extracted.compare, merged]).toEqual([id, extracted.compare, { decline: CLARIFICATION_REQUIRED }]);
+      }
     }
+  });
+
+  it("T-01 answers without a comparison, and is refused when its question asks for one the template cannot make", () => {
+    expect(mergeInterpretation(MISS, template("T-01"), request())).toMatchObject({ intent: { templateId: "T-01" } });
+    expect(mergeInterpretation(MISS, template("T-01"), request({ compare: "none" }))).toMatchObject({ intent: { templateId: "T-01" } });
+    expect(mergeInterpretation(MISS, template("T-01", { ...NONE, compare: "previous_period" }), request())).toEqual({ decline: CLARIFICATION_REQUIRED });
+    expect(mergeInterpretation(MISS, template("T-01", { ...NONE, compare: "previous_period" }), request({ compare: "previous_period" }))).toEqual({
+      decline: CLARIFICATION_REQUIRED,
+    });
   });
 
   it.each(["T-06", "T-07"] as const)("a model %s under controls without the comparison clarifies, whatever compare it extracted", (id) => {

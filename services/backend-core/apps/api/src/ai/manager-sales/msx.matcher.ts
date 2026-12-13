@@ -120,7 +120,8 @@ const COMPILED = {
 
 const DAY_MS = 86_400_000;
 
-function dayCountOf(from: string, to: string): number {
+/** The inclusive day count of a validated range. RT-1819: the Understand pack's `dayCount` uses the same count. */
+export function dayCountOf(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
 }
 

@@ -23,7 +23,7 @@
 import { z } from "zod";
 
 import { MSX_DECLINES, MSX_MATCH_VERSION, MSX_TEMPLATE_IDS, type MsxDecline, type MsxTemplateId } from "../manager-sales/msx.constants";
-import { declinesFor, parametersDiffer } from "../manager-sales/msx.matcher";
+import { dayCountOf, declinesFor, parametersDiffer } from "../manager-sales/msx.matcher";
 import { readSalesRunParams, type MsxIntent } from "../manager-sales/msx.params";
 import { ManagerSalesExplainRequestSchema, type ManagerSalesExplainRequest } from "../manager-sales/msx.request";
 import type { EvidencePack } from "../ports/model-provider.port";
@@ -43,7 +43,7 @@ export const UNDERSTAND_ROUTE_KEY = "language.manager@v1";
 
 export const Q_TEXT_REF = "q.text";
 export const CTX_CONTROLS_REF = "ctx.controls";
-/** The longest sanitized question the pack carries (code points). */
+/** The longest sanitized question the pack carries (code points); a longer one is never classified. */
 export const QUESTION_PACK_MAX = 500;
 
 export const UNDERSTAND_PERIODS = ["none", "today", "yesterday", "this_week", "last_week", "this_month", "last_month", "other"] as const;
@@ -109,16 +109,18 @@ const hex = (code: number): string => `\\u{${code.toString(16)}}`;
 /** Zero-width space, non-joiner and joiner, word joiner, BOM (built from code points: none sits in the source). */
 const ZERO_WIDTH = new RegExp(`[${hex(0x200b)}-${hex(0x200d)}${hex(0x2060)}${hex(0xfeff)}]`, "gu");
 
-/** The question as the model sees it: NFKC, bidi and zero-width characters removed, at most 500 code points. */
+/** The question as the model sees it: NFKC, bidi and zero-width characters removed. Never truncated. */
 export function sanitizeQuestion(question: string): string {
-  const cleaned = stripBidi(question.normalize("NFKC")).replace(ZERO_WIDTH, "");
-  return Array.from(cleaned).slice(0, QUESTION_PACK_MAX).join("");
+  return stripBidi(question.normalize("NFKC")).replace(ZERO_WIDTH, "");
 }
 
-const DAY_MS = 86_400_000;
-
-function dayCountOf(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+/**
+ * Does the sanitized question fit the pack? NFKC can expand a valid question (one "ﬃ" is three code
+ * points), and a cut prefix could drop the words that name a store. A question that does not fit is
+ * never classified: C4 rule 1 keeps the floor's decline (fail closed).
+ */
+export function fitsPack(question: string): boolean {
+  return Array.from(sanitizeQuestion(question)).length <= QUESTION_PACK_MAX;
 }
 
 /**
@@ -127,6 +129,7 @@ function dayCountOf(from: string, to: string): number {
  */
 export function understandPack(request: ManagerSalesExplainRequest): EvidencePack {
   if (request.question === undefined) throw new Error("the Understand step needs a question");
+  if (!fitsPack(request.question)) throw new Error("the Understand step got a question longer than the pack holds");
   return {
     items: [
       { ref: Q_TEXT_REF, fields: { text: sanitizeQuestion(request.question), untrusted: true } },
@@ -148,10 +151,11 @@ export function understandPack(request: ManagerSalesExplainRequest): EvidencePac
 
 /**
  * C4 rule 1: may a lexicon miss be rescued at all? Only a question whose text names no period, date
- * or day count the controls do not hold. Anything else keeps the pre-reserve `unsupported_question`.
+ * or day count the controls do not hold, and that fits the pack whole after sanitizing. Anything else
+ * keeps the pre-reserve `unsupported_question`.
  */
 export function isRescuable(request: ManagerSalesExplainRequest): boolean {
-  return request.question !== undefined && !parametersDiffer(request.question, request.from, request.to);
+  return request.question !== undefined && fitsPack(request.question) && !parametersDiffer(request.question, request.from, request.to);
 }
 
 function storeMentionMatches(mention: UnderstandExtracted["storeMention"], storeCount: number): boolean {
@@ -188,15 +192,18 @@ export function extractedMatchesControls(
 
 /**
  * The templates whose evidence always reads the previous-period baseline (`msx.evidence.ts`
- * `readPlanOf`: `compared` is true for T-06 and T-07 whatever `request.compare` holds). A model
- * reading of one of them therefore implies `compare: "previous_period"`, so C4 holds only when the
- * controls ask for that comparison (review N1, fail closed).
+ * `readPlanOf`: `compared` is true for T-06 and T-07 whatever `request.compare` holds); every other
+ * template reads and renders the selected range only.
  */
 export const BASELINE_TEMPLATES: readonly MsxTemplateId[] = ["T-06", "T-07"];
 
-/** The comparison a template's answer actually makes: the baseline templates always compare. */
-export function impliedCompare(templateId: MsxTemplateId, extracted: UnderstandExtracted["compare"]): UnderstandExtracted["compare"] {
-  return BASELINE_TEMPLATES.includes(templateId) ? "previous_period" : extracted;
+/**
+ * The comparison a template's answer actually makes. C4 needs it to equal the controls' comparison:
+ * a baseline template needs controls that ask for the previous period (review N1), and a template
+ * that cannot compare is refused when the controls ask for one (it would silently drop it).
+ */
+export function templateCompare(templateId: MsxTemplateId): UnderstandExtracted["compare"] {
+  return BASELINE_TEMPLATES.includes(templateId) ? "previous_period" : "none";
 }
 
 // ---------------------------------------------------------------------------
@@ -242,10 +249,12 @@ function mergeTemplate(outcome: Extract<UnderstandOutput["outcome"], { kind: "te
   if (!ManagerSalesExplainRequestSchema.safeParse({ ...request, templateId: outcome.templateId }).success) return CLARIFY;
   // 2. The existing T-05→T-04 rule: comparing fewer than two selected stores is the ranking of the scope.
   const templateId: MsxTemplateId = outcome.templateId === "T-05" && request.storeIds.length < 2 ? "T-04" : outcome.templateId;
-  // 3. C4: never a different period, store or comparison than the controls hold. A baseline
-  //    template compares whatever the model extracted, so it needs controls that ask for it (N1).
-  const extracted = { ...outcome.extracted, compare: impliedCompare(templateId, outcome.extracted.compare) };
-  if (!extractedMatchesControls(extracted, request)) return CLARIFY;
+  // 3. C4: never a different period, store or comparison than the controls hold. The comparison
+  //    checked is the one the template makes: a question asking to compare needs a template that
+  //    compares, and the template's comparison must be the controls' (a baseline template implies it).
+  const compare = templateCompare(templateId);
+  if (outcome.extracted.compare === "previous_period" && compare !== "previous_period") return CLARIFY;
+  if (!extractedMatchesControls({ ...outcome.extracted, compare }, request)) return CLARIFY;
   return {
     intent: {
       kind: "template",

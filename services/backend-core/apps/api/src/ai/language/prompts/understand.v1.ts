@@ -19,7 +19,7 @@ import {
   UNDERSTAND_REFUSALS,
   UNDERSTAND_SKILL_ID,
   UNDERSTAND_STORE_MENTIONS,
-  impliedCompare,
+  templateCompare,
   type UnderstandExtracted,
 } from "../understand";
 
@@ -34,7 +34,7 @@ type Example = (typeof MSX_DESCRIPTOR.examples)[number];
  * What each template example itself names (review S1): the period, the store mention and the
  * comparison a correct reading extracts. Every template example must be listed — an example missing
  * here fails the render instead of teaching a silent `"none"`. The comparison of a baseline template
- * (T-06, T-07) is the one its answer makes (`impliedCompare`), so the example never contradicts the merge.
+ * (T-06, T-07) is the one its answer makes (`templateCompare`), so the example never contradicts the merge.
  */
 const EXAMPLE_EXTRACTED: Readonly<Record<string, Omit<UnderstandExtracted, "compare">>> = {
   "total sales": { period: "none", storeMention: "none" },
@@ -65,7 +65,7 @@ function exampleOutcome(example: Example): Record<string, unknown> {
     kind: "template",
     templateId,
     declines: [...declinesFor(templateId, example.text)],
-    extracted: { period: named.period, storeMention: named.storeMention, compare: impliedCompare(templateId, "none") },
+    extracted: { period: named.period, storeMention: named.storeMention, compare: templateCompare(templateId) },
   };
 }
 

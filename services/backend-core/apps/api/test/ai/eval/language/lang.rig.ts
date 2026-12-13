@@ -37,6 +37,7 @@ import type {
   AiEntitlementDecision,
   AiEvidenceBuildInput,
   AiGatewayResult,
+  AiReserveInput,
   AiRunScope,
 } from "../../../../src/ai/gateway/ai-gateway.types";
 import { ManagerSalesController } from "../../../../src/ai/manager-sales/manager-sales.controller";
@@ -55,6 +56,8 @@ import { AS_OF, BASELINE_WEEK, STORE_A1, STORE_A2, STORE_A3 } from "../manager-s
 export const LANG_PATH = "/api/v1/ai/manager-sales/explain";
 const RESERVATION_PREFIX = "0191e540-0000-7000-8000-0000000001c";
 const liveStores = [STORE_A1, STORE_A2, STORE_A3];
+/** A synthetic header the rig's tenant-context guard copies to `requestId` (the run's correlation id). */
+const REQUEST_ID_HEADER = "x-lang-request-id";
 
 export interface LangRigOptions {
   readonly caller: MsxCaller;
@@ -85,13 +88,18 @@ export interface LangRecorded extends Recorded {
   readonly scopes: AiRunScope[];
   readonly evidenceParams: Readonly<Record<string, unknown>>[];
   readonly requests: ModelRequest[];
+  /** Each Gateway result by the run's correlation id (the request id), so concurrent posts pair exactly. */
+  readonly resultsByCorrelation: Map<string, AiGatewayResult>;
+  /** Each granted reservation with the reserve input that won it. */
+  readonly grants: { readonly reservationId: string; readonly input: AiReserveInput }[];
 }
 
 export interface LangRig {
   readonly reads: FakeReads;
   readonly recorded: LangRecorded;
   readonly gateway: AiGateway;
-  post(body: Record<string, unknown>, key: string | null): Promise<{ status: number; body: unknown }>;
+  /** `requestId` (optional) becomes the run's correlation id; `result` is that run's Gateway result. */
+  post(body: Record<string, unknown>, key: string | null, requestId?: string): Promise<{ status: number; body: unknown; result?: AiGatewayResult }>;
   close(): Promise<void>;
 }
 
@@ -138,6 +146,8 @@ export async function buildLangRig(options: LangRigOptions): Promise<LangRig> {
     scopes: [],
     evidenceParams: [],
     requests: [],
+    resultsByCorrelation: new Map(),
+    grants: [],
   };
   const ledger = new Map<string, string>();
   const callerCtx = contextOf(caller, options);
@@ -186,6 +196,7 @@ export async function buildLangRig(options: LangRigOptions): Promise<LangRig> {
         const reservationId = `${RESERVATION_PREFIX}${String(ledger.size + 1)}`;
         ledger.set(key, reservationId);
         recorded.granted.add(reservationId);
+        recorded.grants.push({ reservationId, input });
         return { allowed: true, reservationId, entitlementVersion: 1, runnable: true };
       },
       async settle(settlement) {
@@ -219,6 +230,7 @@ export async function buildLangRig(options: LangRigOptions): Promise<LangRig> {
       recorded.scopes.push(runScope);
       const result = await gateway.run(featureId, runScope);
       recorded.results.push(result);
+      recorded.resultsByCorrelation.set(runScope.correlationId, result);
       return result;
     },
   };
@@ -247,7 +259,9 @@ export async function buildLangRig(options: LangRigOptions): Promise<LangRig> {
     canActivate(context: ExecutionContext) {
       const req = context.switchToHttp().getRequest<TenantContextRequest>();
       req.context = callerCtx;
-      if (options.requestId !== undefined) (req as unknown as { requestId: string }).requestId = options.requestId;
+      const header = req.headers[REQUEST_ID_HEADER];
+      const requestId = options.requestId ?? (typeof header === "string" ? header : undefined);
+      if (requestId !== undefined) (req as unknown as { requestId: string }).requestId = requestId;
       (req as unknown as { principal: unknown }).principal = { kind: "session", userId: USER_ID };
       return true;
     },
@@ -282,11 +296,13 @@ export async function buildLangRig(options: LangRigOptions): Promise<LangRig> {
     reads,
     recorded,
     gateway,
-    async post(body, key) {
+    async post(body, key, requestId) {
       let req = supertest(app.getHttpServer()).post(LANG_PATH).set(SAME_ORIGIN);
       if (key !== null) req = req.set("Idempotency-Key", key);
+      if (requestId !== undefined) req = req.set(REQUEST_ID_HEADER, requestId);
       const res = await req.send(body);
-      return { status: res.status, body: res.body as unknown };
+      const result = requestId === undefined ? undefined : recorded.resultsByCorrelation.get(requestId);
+      return { status: res.status, body: res.body as unknown, ...(result === undefined ? {} : { result }) };
     },
     close: async () => {
       await app.close();

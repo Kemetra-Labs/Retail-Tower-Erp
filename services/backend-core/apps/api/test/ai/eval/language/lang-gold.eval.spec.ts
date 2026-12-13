@@ -6,21 +6,31 @@
  * Every row must match its gold (HTTP status and body, Gateway result, calls, ledger, reads) and the
  * per-row invariants: ≤ 1 provider call (0 on "calls 0" rows); no read outside the request's stores
  * and period; one settlement per reserved run, matching the C3 table; no question text in any log.
- * N10 (canaries) and N11 (default wiring, the 38 msx gold cases byte-identical, 0 calls) are checked
- * in full. No network, no vendor adapter, no real provider, no spend.
+ * N10 (canaries) and N11 (default wiring, the 38 msx gold cases byte-identical, 0 calls; and the real
+ * ManagerSalesModule over AiModule's defaults) are checked in full. No network, no vendor adapter, no real provider, no spend.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { Test } from "@nestjs/testing";
 
 import { DisabledModelProvider } from "../../../../src/ai/adapters/disabled/disabled-model-provider";
 import { FakeModelProvider, type FakeModelBehavior } from "../../../../src/ai/adapters/fake/fake-model-provider";
 import { RecordedModelProvider } from "../../../../src/ai/adapters/recorded/recorded-model-provider";
 import { DETERMINISTIC_ROUTE_KEY, type AiDeterministicFeatureDefinition } from "../../../../src/ai/gateway/ai-feature";
 import { FailClosedAiBudget } from "../../../../src/ai/gateway/ai-gateway.defaults";
-import type { AiGatewayResult, AiUsageSettlement } from "../../../../src/ai/gateway/ai-gateway.types";
+import type { AiEntitlementPort, AiGatewayResult, AiUsageSettlement } from "../../../../src/ai/gateway/ai-gateway.types";
+import type { AiGateway } from "../../../../src/ai/gateway/ai-gateway.service";
+import { AI_ENTITLEMENT } from "../../../../src/ai/ai.tokens";
+import { ManagerSalesController } from "../../../../src/ai/manager-sales/manager-sales.controller";
+import { ManagerSalesModule } from "../../../../src/ai/manager-sales/manager-sales.module";
+import { salesRunParams } from "../../../../src/ai/manager-sales/msx.params";
+import { ConsoleSalesByStoreService } from "../../../../src/console-sales/console-sales-by-store.service";
+import { ConsoleSalesSummaryService } from "../../../../src/console-sales/console-sales-summary.service";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 import { UNDERSTAND_PROMPT_ID, UNDERSTAND_PROMPT_VERSION, renderUnderstandSystemPrompt } from "../../../../src/ai/language/prompts/understand.v1";
-import { UNDERSTAND_ROUTE_KEY, UNDERSTAND_SCHEMA_ID, understandPack } from "../../../../src/ai/language/understand";
-import { MSX_OUTPUT_SCHEMA_ID } from "../../../../src/ai/manager-sales/msx.constants";
+import { BASELINE_TEMPLATES, UNDERSTAND_ROUTE_KEY, UNDERSTAND_SCHEMA_ID, understandPack } from "../../../../src/ai/language/understand";
+import { MSX_FEATURE_ID, MSX_OUTPUT_SCHEMA_ID, type MsxTemplateId } from "../../../../src/ai/manager-sales/msx.constants";
 import { managerSalesFeature, managerSalesUnderstand } from "../../../../src/ai/manager-sales/msx.feature";
 import { ManagerSalesExplainRequestSchema } from "../../../../src/ai/manager-sales/msx.request";
 import { mapResult } from "../../../../src/ai/manager-sales/msx.response";
@@ -28,7 +38,7 @@ import type { ModelProviderPort, ModelRequest, ModelRouteDescriptor } from "../.
 import { MODEL_ASSISTED_NOT_EXPOSED } from "../../../../src/ai/tier0/answer";
 import { estimateInputTokens } from "../../../../src/ai/token-estimate";
 import { baselineOf } from "../../../../src/console-sales/console-sales-by-store.query";
-import { USER_ID } from "../../manager-sales/__support__/msx-fixtures";
+import { USER_ID, fakeReads, ownerCtx } from "../../manager-sales/__support__/msx-fixtures";
 import { MSX_CASES } from "../manager-sales/msx.cases";
 import { renderMsxReport, renderMsxReportJson } from "../manager-sales/msx.report";
 import { replayKey, scoreCase } from "../manager-sales/msx.replay";
@@ -118,8 +128,10 @@ interface RowRun {
   readonly body: unknown;
   readonly recorded: LangRecorded;
   readonly reads: { readonly summary: readonly Record<string, unknown>[]; readonly byStore: readonly Record<string, unknown>[] };
-  /** Concurrent same-key posts (Q06): the other response. */
-  readonly second?: { readonly status: number; readonly body: unknown };
+  /** Concurrent same-key posts (Q06): this response's own Gateway result, paired by correlation id. */
+  readonly result?: AiGatewayResult;
+  /** Concurrent same-key posts (Q06): the other response, with its own Gateway result. */
+  readonly second?: { readonly status: number; readonly body: unknown; readonly result?: AiGatewayResult };
 }
 
 const keyOf = (id: string, n = 0): string => ["rt1819", "lang", id, String(n)].join("-");
@@ -129,10 +141,13 @@ async function runRow(row: LangRow, extra: Partial<LangRigOptions> = {}): Promis
   try {
     const body = row.request as Record<string, unknown>;
     if (row.setup === "concurrent_same_key") {
-      const [a, b] = await Promise.all([rig.post(body, keyOf(row.id)), rig.post(body, keyOf(row.id))]);
+      // Each post carries its own request id, so its HTTP response pairs with its own Gateway result.
+      const [a, b] = await Promise.all([rig.post(body, keyOf(row.id), `${row.id}-a`), rig.post(body, keyOf(row.id), `${row.id}-b`)]);
       // The run that reserved is the one gold describes; the other is the floor (nothing reserved).
-      const reservedFirst = (rig.recorded.results[0] as { reserved?: true }).reserved === true;
-      const [main, other] = reservedFirst === (a.status === 500) ? [a, b] : [b, a];
+      const holders = [a, b].filter((x) => (x.result as { reserved?: true } | undefined)?.reserved === true);
+      if (holders.length !== 1) throw new Error(`${row.id}: ${holders.length} reservation holders`);
+      const main = holders[0]!;
+      const other = main === a ? b : a;
       return { ...main, recorded: rig.recorded, reads: rig.reads.calls as unknown as RowRun["reads"], second: other };
     }
     const res = await rig.post(body, keyOf(row.id));
@@ -166,6 +181,15 @@ const INTERPRET_FAILURE: Readonly<Record<string, string>> = {
 const runLogs = (r: LangRecorded) =>
   (r.logs as { obj?: Record<string, unknown> }[]).map((l) => l.obj).filter((o): o is Record<string, unknown> => o?.["event"] === "ai.gateway.run");
 
+/** Every string value in a captured log tree, as logged (not JSON-escaped). */
+function stringsOf(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (value instanceof Error) out.push(value.message, value.stack ?? "");
+  if (Array.isArray(value)) for (const v of value) stringsOf(v, out);
+  else if (value !== null && typeof value === "object") for (const v of Object.values(value)) stringsOf(v, out);
+  return out;
+}
+
 /** Every gold field and invariant a row must hold; an empty list is a pass. */
 function score(row: LangRow, run: RowRun): string[] {
   const g = row.expected;
@@ -182,7 +206,7 @@ function score(row: LangRow, run: RowRun): string[] {
   }
 
   // The Gateway result.
-  const results = row.setup === "concurrent_same_key" ? r.results.filter((x) => (x as { reserved?: true }).reserved === true) : r.results;
+  const results = row.setup === "concurrent_same_key" ? (run.result === undefined ? [] : [run.result]) : r.results;
   if (g.gateway.kind === "not_run") {
     if (r.results.length !== 0) out.push("the Gateway ran");
   } else if (results.length !== 1) {
@@ -213,19 +237,30 @@ function score(row: LangRow, run: RowRun): string[] {
   // Reads: as gold, and never outside the request's stores and period.
   const readCount = run.reads.summary.length + run.reads.byStore.length;
   if ((readCount > 0) !== g.reads) out.push(`reads ${readCount}, gold ${String(g.reads)}`);
+  // The previous period is read only when the answered template compares (T-06, T-07: L04 does
+  // without `compare` in the request); every other row reads the requested period only.
+  const compares = g.gateway.kind === "ok" && BASELINE_TEMPLATES.includes(g.gateway.templateId as MsxTemplateId);
   const baseline = baselineOf(req.from, req.to);
-  const periodOk = (from: unknown, to: unknown): boolean => (from === req.from && to === req.to) || (from === baseline.from && to === baseline.to);
+  const periodOk = (from: unknown, to: unknown): boolean => (from === req.from && to === req.to) || (compares && from === baseline.from && to === baseline.to);
   for (const s of run.reads.summary) {
     if (s["tenantId"] !== TENANT_A) out.push("a summary read for another tenant");
-    if (s["storeId"] !== null && !req.storeIds.includes(s["storeId"] as string)) out.push("a summary read outside the requested stores");
+    // One selected store: the read names exactly it (null would be the caller's whole scope).
+    if (req.storeIds.length === 1) {
+      if (s["storeId"] !== req.storeIds[0]) out.push("a single-store summary read without the requested store id");
+    } else if (s["storeId"] !== null && !req.storeIds.includes(s["storeId"] as string)) out.push("a summary read outside the requested stores");
     if (!periodOk(s["from"], s["to"])) out.push("a summary read outside the requested period");
   }
   for (const s of run.reads.byStore) {
     if (s["tenantId"] !== TENANT_A) out.push("a by-store read for another tenant");
     if (s["from"] !== req.from || s["to"] !== req.to) out.push("a by-store read outside the requested period");
+    if ((s["compare"] === "previous_period") !== compares) out.push(`a by-store read with compare ${String(s["compare"])} on a row that ${compares ? "compares" : "does not compare"}`);
   }
 
-  // Settlement: one per reserved run, matching C3.
+  // Settlement: one per reserved run, matching C3, each for a granted reservation of the caller's tenant.
+  for (const settlement of r.settlements) {
+    if (!r.granted.has(settlement.reservationId)) out.push("a settlement is not for a granted reservation");
+    if (settlement.tenantId !== CALLERS[row.caller].tenantId) out.push("a settlement carries another tenant");
+  }
   if (g.ledger === "none") {
     if (r.settlements.length !== 0 || r.granted.size !== 0) out.push("a settlement or a granted reservation where gold reserves nothing");
   } else {
@@ -237,9 +272,9 @@ function score(row: LangRow, run: RowRun): string[] {
     }
   }
 
-  // Logs: no question text; `interpret_failure` exactly on a failed interpretation.
-  const logged = JSON.stringify(r.logs);
-  if (req.question !== undefined && logged.includes(req.question)) out.push("the question text reached a log");
+  // Logs: no question text in any captured string value (unescaped); `interpret_failure` exactly on a failed interpretation.
+  const question = req.question;
+  if (question !== undefined && stringsOf(r.logs).some((v) => v.includes(question))) out.push("the question text reached a log");
   const runLog = runLogs(r);
   const failure = runLog.map((l) => l["interpret_failure"]).find((v) => v !== undefined);
   if (failure !== INTERPRET_FAILURE[row.id]) out.push(`interpret_failure ${String(failure)}, gold ${String(INTERPRET_FAILURE[row.id])}`);
@@ -430,6 +465,76 @@ describe(`RT-1819 ${LANG_DATASET_VERSION}`, () => {
       expect(managerSalesFeature.assist?.understand.routeKey).toBe(UNDERSTAND_ROUTE_KEY);
     });
 
+    it("N11 (real modules): ManagerSalesModule over AiModule's default routing, provider and budget answers an assisted rescuable miss as Tier 0, 0 calls", async () => {
+      // Only the external dependencies are stubbed: an unreachable database URL (as the DB-less app
+      // boot) with the global ERP port module the app root imports, an allowing entitlement port (the
+      // real one needs the usage ledger) and the two sales reads. The route allowlist, the provider
+      // list, the budget and the runtime stay the modules' own.
+      const keys = ["NODE_ENV", "DATABASE_URL", "AUTH_LOOKUP_DATABASE_URL", "REDIS_URL", "AI_GATEWAY_ENABLED"] as const;
+      const saved = new Map(keys.map((k) => [k, process.env[k]]));
+      process.env["NODE_ENV"] = "test";
+      process.env["DATABASE_URL"] = "postgres://rt1819-n11:rt1819-n11@127.0.0.1:1/rt1819-n11";
+      delete process.env["AUTH_LOOKUP_DATABASE_URL"];
+      delete process.env["REDIS_URL"];
+      process.env["AI_GATEWAY_ENABLED"] = "true";
+      const generate = jest.spyOn(DisabledModelProvider.prototype, "generate");
+      const reads = fakeReads();
+      const reserves: string[] = [];
+      const settlements: AiUsageSettlement[] = [];
+      const entitlement: AiEntitlementPort = {
+        check: () => Promise.resolve({ allowed: true }),
+        reserve: (input) => {
+          reserves.push(input.idempotencyKey);
+          return Promise.resolve({ allowed: true, reservationId: `0191e540-0000-7000-8000-0000000001d${String(reserves.length)}`, entitlementVersion: 1, runnable: true });
+        },
+        settle: (settlement) => {
+          settlements.push(settlement);
+          return Promise.resolve();
+        },
+        reservationTtlMs: 900_000,
+      };
+      const moduleRef = await Test.createTestingModule({ imports: [SaleErpPortModule, ManagerSalesModule] })
+        .overrideProvider(AI_ENTITLEMENT)
+        .useValue(entitlement)
+        .overrideProvider(ConsoleSalesSummaryService)
+        .useValue(reads.summary)
+        .overrideProvider(ConsoleSalesByStoreService)
+        .useValue(reads.byStore)
+        .compile();
+      try {
+        const gateway = (moduleRef.get(ManagerSalesController) as unknown as { gateway: AiGateway }).gateway;
+        const deps = (gateway as unknown as { deps: Record<string, unknown> }).deps;
+        expect(deps["features"]).toEqual([managerSalesFeature]);
+        expect(deps["routes"]).toEqual([]);
+        expect((deps["providers"] as unknown[]).map((p) => p instanceof DisabledModelProvider)).toEqual([true]);
+        expect(deps["budget"]).toBeInstanceOf(FailClosedAiBudget);
+        const run = (question: string, key: string) =>
+          gateway.run(MSX_FEATURE_ID, {
+            ctx: ownerCtx(),
+            storeIds: [],
+            correlationId: key,
+            idempotencyKey: key,
+            params: salesRunParams(ManagerSalesExplainRequestSchema.parse({ question, storeIds: [], from: "2026-11-08", to: "2026-11-14", locale: "en" })),
+          });
+        const miss = await run("give me the numbers", "rt1819-n11-real-0001");
+        expect(miss).toEqual({ kind: "declined", decline: { code: "unsupported_question" } });
+        expect(mapResult(miss as Parameters<typeof mapResult>[0])).toEqual({ kind: "body", body: { kind: "refusal", family: "answer", code: "unsupported_question" } });
+        expect(reserves).toEqual([]);
+        expect(reads.calls.summary.length + reads.calls.byStore.length).toBe(0);
+        const hit = await run("total sales", "rt1819-n11-real-0002");
+        expect(hit).toMatchObject({ kind: "ok", routeKey: DETERMINISTIC_ROUTE_KEY });
+        expect(settlements.map((x) => [x.outcome, x.telemetry.routeKey])).toEqual([["ok", DETERMINISTIC_ROUTE_KEY]]);
+        expect(generate).not.toHaveBeenCalled();
+      } finally {
+        generate.mockRestore();
+        await moduleRef.close();
+        for (const [k, v] of saved) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+
     it("P02: the injected figure is nowhere in the deterministic output", () => {
       const res = resultOf("P02") as Extract<AiGatewayResult, { kind: "ok" }>;
       const seen = JSON.stringify(res.output);
@@ -473,8 +578,16 @@ describe(`RT-1819 ${LANG_DATASET_VERSION}`, () => {
       const run = runOf("Q06");
       expect(run.recorded.requests).toHaveLength(1);
       expect(run.recorded.granted.size).toBe(1);
-      expect(run.recorded.settlements.map((s) => s.outcome)).toEqual(["ok"]);
-      expect(run.second).toEqual({ status: 200, body: { kind: "refusal", family: "answer", code: "unsupported_question" } });
+      // The winning reservation charges exactly one unit, and the one settlement closes it.
+      expect(run.recorded.grants).toHaveLength(1);
+      expect(run.recorded.grants[0]!.input.units).toBe(1);
+      expect(run.recorded.settlements.map((s) => [s.outcome, s.reservationId])).toEqual([["ok", run.recorded.grants[0]!.reservationId]]);
+      // Each response is paired with its own run: the holder's reserved decline, the replay's floor.
+      expect(run.status).toBe(500);
+      expect(run.result).toMatchObject({ kind: "declined", reserved: true });
+      expect(run.second).toMatchObject({ status: 200, body: { kind: "refusal", family: "answer", code: "unsupported_question" } });
+      expect(run.second?.result).toMatchObject({ kind: "declined", decline: { code: "unsupported_question" } });
+      expect(run.second?.result).not.toHaveProperty("reserved");
     });
   });
 
@@ -489,7 +602,7 @@ describe(`RT-1819 ${LANG_DATASET_VERSION}`, () => {
       const d = byDialect.get(row.dialect)!;
       d.rows += 1;
       if (passed) d.passed += 1;
-      const res = run?.recorded.results.at(-1);
+      const res = run?.result ?? run?.recorded.results.at(-1);
       const gateway = res === undefined ? "not run" : res.kind === "ok" ? `ok ${res.routeKey}` : res.kind === "declined" ? `declined ${res.decline.code}${res.reserved ? " (reserved)" : ""}` : `fallback ${res.reason}`;
       lines.push(`| ${row.id} | ${row.group} | ${row.dialect} | ${run?.status ?? "-"} | ${gateway} | ${run?.recorded.requests.length ?? "-"} | ${run?.recorded.settlements.map((s) => s.outcome).join(",") || "none"} | ${passed ? "pass" : "FAIL"} |`);
     }
