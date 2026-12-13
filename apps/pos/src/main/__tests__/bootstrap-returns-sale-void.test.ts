@@ -95,8 +95,9 @@ describe('boot order of the extracted wiring', () => {
       'const managerApprovals = createManagerApprovalService(',
       // RT-1219: the audit forwarder is built by `registerCart` (bootstrap/payments-cart.ts).
       'const paymentsCore = registerCart(',
-      'const printPipeline = trackPrintPipeline(',
-      'const drawerKickTransport: DrawerKickTransport =',
+      // RT-1219: the print pipeline and drawer port are built by `registerReceiptPrinter`
+      // (bootstrap/receipt-printer.ts).
+      'const { printPipeline, chosenPrinterName, drawerKickTransport } = registerReceiptPrinter({',
     ]) {
       const decl = indexSource.indexOf(needle);
       expect(decl, needle).toBeGreaterThan(-1);
