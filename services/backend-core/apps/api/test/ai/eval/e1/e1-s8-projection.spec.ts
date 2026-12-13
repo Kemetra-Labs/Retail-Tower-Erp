@@ -6,9 +6,9 @@
  * actually received (via the RT-648 `observe` seam), not only on the
  * intermediate `E1Pack`. No network, no SDK, no credential, no real data.
  *
- * C1 allowlist · C2 excluded data · C3 schema-drift canaries (characterized,
- * see the HOLD note there) · C4 abstention/denial ⇒ no request · C5 untrusted
- * text stays data · C6 gateway logs and metrics carry no evidence content.
+ * C1 allowlist · C2 excluded data · C3 schema-drift canaries (every one now
+ * dropped, RT-1817) · C4 abstention/denial ⇒ no request · C5 untrusted text
+ * stays data · C6 gateway logs and metrics carry no evidence content.
  *
  * Limits: the E1 pack builder and the E1 feature (its system prompt) are the
  * RT-648 test-tree stand-ins; no production E1 builder exists yet. So C1–C5
@@ -26,9 +26,10 @@ import { createLogger } from "@data-pulse-2/shared";
 import { RecordedModelProvider } from "../../../../src/ai/adapters/recorded/recorded-model-provider";
 import type { AiFeatureDefinition } from "../../../../src/ai/gateway/ai-feature";
 import type { ModelProviderPort, ModelRequest } from "../../../../src/ai/ports/model-provider.port";
+import { normalizePointerRef as normalizeRef, unapprovedPaths, unobservedPaths } from "../../_support/evidence-allowlist";
 import { buildHarness, scope, type Harness } from "../../_support/gateway-harness";
 import { explain } from "./e1.baseline";
-import { E1_CASES, materialize, requestedStore, type Materialized } from "./e1.cases";
+import { E1_CASES, materialize, requestedStore, worldOf, type Materialized } from "./e1.cases";
 import { toEvidencePack } from "./e1.evidence";
 import { deviceRefOf, lineRefOf, USER_A } from "./e1.ids";
 import { DROPPED_PII_STRINGS } from "./e1.pack-builder";
@@ -37,12 +38,10 @@ import {
   CANARY_KEY,
   E1_EP_V1_APPROVED_PATHS,
   R1_FORBIDDEN_FIELDS,
-  normalizeRef,
   pathsOf,
   plantCanary,
   rematerialize,
   valuesOf,
-  worldOf,
   type CanaryTarget,
 } from "./e1.s8";
 import { E1_VERSIONS, type Json, type Lang } from "./e1.types";
@@ -89,16 +88,16 @@ describe("RT-848 S8-C1 — provider-port field allowlist", () => {
   it("sends only E1-EP v1 approved field paths, in EN and AR", () => {
     const extra = new Map<string, string[]>();
     for (const o of sent()) {
-      for (const path of pathsOf(firstRequest(o).evidencePack)) {
-        if (!E1_EP_V1_APPROVED_PATHS.has(path)) extra.set(path, [...(extra.get(path) ?? []), tag(o)]);
+      for (const path of unapprovedPaths(pathsOf(firstRequest(o).evidencePack), E1_EP_V1_APPROVED_PATHS)) {
+        extra.set(path, [...(extra.get(path) ?? []), tag(o)]);
       }
     }
     expect(Object.fromEntries(extra)).toEqual({});
   });
 
   it(`the allowlist is tight: every approved path is observed in at least one request (${PIN})`, () => {
-    const observed = new Set(sent().flatMap((o) => [...pathsOf(firstRequest(o).evidencePack)]));
-    expect([...E1_EP_V1_APPROVED_PATHS].filter((path) => !observed.has(path))).toEqual([]);
+    const observed = sent().flatMap((o) => [...pathsOf(firstRequest(o).evidencePack)]);
+    expect(unobservedPaths(observed, E1_EP_V1_APPROVED_PATHS)).toEqual([]);
   });
 
   it("forwards at most the one matched R4 backlog row, and it is the matched posting status", () => {
@@ -171,19 +170,42 @@ describe("RT-848 S8-C2 — excluded data never reaches the provider request", ()
   });
 });
 
-/** What each canary does today, pinned. `true` = the canary reaches the provider request. */
+/**
+ * What each canary does, pinned. `true` = the canary reaches the provider request. Before RT-1817
+ * the six objects forwarded whole (R1 `erpPosting`, R2 root and `deadLetter`, R3 root and entry,
+ * the matched R4 row) were `true`; every one is now an explicit projection and drops it.
+ */
 const CANARY_PROPAGATION: Readonly<Record<CanaryTarget, boolean>> = {
   "r1.root": false,
   "r1.summary": false,
   "r1.void": false,
   "r1.return": false,
   "r4.unmatched": false,
-  "r1.erpPosting": true,
-  "r2.root": true,
-  "r2.deadLetter": true,
-  "r3.root": true,
-  "r3.entry": true,
-  "r4.row": true,
+  "r1.erpPosting": false,
+  "r2.root": false,
+  "r2.deadLetter": false,
+  "r3.root": false,
+  "r3.entry": false,
+  "r4.row": false,
+};
+
+/**
+ * An approved path under each canary's host object. The chosen case's request must carry it, so the
+ * host object WAS forwarded and only the canary key was dropped (a "dropped" pin is not vacuous).
+ * `r4.unmatched`: the matched row is forwarded while the planted unmatched rows are not.
+ */
+const HOST_PATH: Readonly<Record<CanaryTarget, string>> = {
+  "r1.root": "consoleGetSale:/storeTimezone",
+  "r1.summary": "consoleGetSale:/summary/saleRef",
+  "r1.void": "consoleGetSale:/void/voidedAt",
+  "r1.return": "consoleGetSale:/returns/*/returnRef",
+  "r1.erpPosting": "consoleGetSale:/erpPosting/sale",
+  "r2.root": "consoleGetSaleSyncStatus:/saleRef",
+  "r2.deadLetter": "consoleGetSaleSyncStatus:/deadLetter/classification",
+  "r3.root": "consoleGetSaleAuditTimeline:/saleRef",
+  "r3.entry": "consoleGetSaleAuditTimeline:/entries/*/event",
+  "r4.row": "consoleListPostingBacklog:/postingStatusId",
+  "r4.unmatched": "consoleListPostingBacklog:/postingStatusId",
 };
 
 interface CanaryResult {
@@ -193,40 +215,40 @@ interface CanaryResult {
   readonly unapproved: readonly string[];
 }
 
-async function runCanary(target: CanaryTarget): Promise<CanaryResult> {
-  const value = `S8-CANARY-${target}-do-not-send`;
+/** The first answerable case whose request forwards the host object of `target`, with the canary planted under `key`. */
+async function runCanary(target: CanaryTarget, key = CANARY_KEY): Promise<CanaryResult> {
+  const value = `S8-CANARY-${target}-${key}-do-not-send`;
   for (const c of E1_CASES) {
-    const planted = plantCanary(worldOf(c), target, value, externalIdOf(c.scenario.n));
+    const planted = plantCanary(worldOf(c), target, value, externalIdOf(c.scenario.n), key);
     if (planted === null) continue;
     const obs = await observe(rematerialize(materialize(c, "en"), planted));
     if (obs.requests.length === 0) continue;
     const request = firstRequest(obs);
     const paths = [...pathsOf(request.evidencePack)];
+    if (!paths.includes(HOST_PATH[target])) continue;
     return {
       caseId: c.id,
       reached: JSON.stringify(request).includes(value),
-      canaryPaths: paths.filter((p) => p.includes(CANARY_KEY)),
+      canaryPaths: paths.filter((p) => p.includes(key)),
       unapproved: paths.filter((p) => !E1_EP_V1_APPROVED_PATHS.has(p)),
     };
   }
-  throw new Error(`no answerable case carries ${target}`);
+  throw new Error(`no answerable case forwards the host of ${target} (${HOST_PATH[target]})`);
 }
 
 describe("RT-848 S8-C3 — forward schema-drift canaries (local, contract-invalid, synthetic)", () => {
   /*
-   * HOLD (RT-848 characterization finding). These are forwarded as whole
-   * objects, so a field added by a future contract change reaches the provider
-   * request unchecked (E1-EP v1 allows all of their CURRENT fields):
-   *   - R1 `erpPosting`: e1.pack-builder.ts `projectSale` → `erpPosting: record(detail["erpPosting"])`
-   *   - R2 and R3 bodies: e1.pack-builder.ts `buildPack` → `identity` projection
-   *   - R4 matched row: e1.pack-builder.ts `walkBacklog` → `items: [hit.item]` (the whole row)
-   *   - all of the above: e1.evidence.ts `toEvidencePack` → `flatten` has no per-path allowlist
-   * The explicit R1 projection (summary, void, returns, root) and the R4 match
-   * filter drop unknown fields and unmatched rows. This spec pins today's
-   * behaviour; it does not change the projection or the E1-EP v1 contract.
-   * Remediation (a per-path allowlist at `toEvidencePack`, or explicit
-   * erpPosting/R2/R3/R4 projections) needs a separate owner decision, and must
-   * land before any real provider route for E1.
+   * RT-848 HOLD, closed by RT-1817. These were forwarded as whole objects, so a
+   * field added by a future contract change reached the provider request
+   * unchecked:
+   *   - R1 `erpPosting`: e1.pack-builder.ts `projectSale` (was `record(detail["erpPosting"])`)
+   *   - R2 and R3 bodies: e1.pack-builder.ts `buildPack` (was an `identity` projection)
+   *   - R4 matched row: e1.pack-builder.ts `walkBacklog` (was `items: [hit.item]`, the whole row)
+   * Each is now an explicit projection of exactly its E1-EP v1 fields
+   * (`projectSale`, `projectSyncStatus`, `projectTimeline`, `BACKLOG_ROW_KEYS`),
+   * so every canary below is dropped. `e1.evidence.ts` `flatten` still has no
+   * per-path allowlist of its own: it serializes the already-projected bodies,
+   * and C1 above pins every path it emits against E1-EP v1.
    */
   it.each(Object.keys(CANARY_PROPAGATION) as CanaryTarget[])("canary under %s", async (target) => {
     const result = await runCanary(target);
@@ -234,6 +256,21 @@ describe("RT-848 S8-C3 — forward schema-drift canaries (local, contract-invali
     // The canary is the ONLY unapproved path: nothing else drifts with it.
     expect(result.unapproved).toEqual(result.canaryPaths);
     expect(result.canaryPaths.length > 0).toBe(result.reached);
+  });
+
+  /*
+   * RT-1817: real contract drift. sale-sync-ops now declares SaleSyncStatus `syncStatusVersion` and
+   * AuditTimelineEntry `correlationId`; E1-EP v1 (frozen by RT-647) omits both, so the projections
+   * drop them. Planted on the source read under their real names, they must not reach the request.
+   */
+  it.each([
+    ["r2.root", "syncStatusVersion"],
+    ["r3.entry", "correlationId"],
+  ] as [CanaryTarget, string][])("later contract field %s.%s is dropped", async (target, key) => {
+    const result = await runCanary(target, key);
+    expect({ target, key, reached: result.reached, canaryPaths: result.canaryPaths, unapproved: result.unapproved }).toEqual({
+      target, key, reached: false, canaryPaths: [], unapproved: [],
+    });
   });
 
   it("leaves the frozen case worlds untouched (planting works on a copy)", () => {

@@ -3,6 +3,8 @@
  * proven only by `posted` with a non-null document ref; `unknown` is never "not posted".
  */
 import { diagnose, type DiagnosisInput } from "../../../src/ai/manager-ops/mox.diagnosis";
+import { diagnosisItem, parseDiagnosis, type Diagnosis } from "../../../src/ai/manager-ops/mox.pack";
+import { evidencePaths, leakedCanaries, unapprovedPaths } from "../_support/evidence-allowlist";
 
 const erp = (sale: string, saleDocumentRef: string | null = null, reversal: string | null = null): DiagnosisInput["erpPosting"] => ({ sale, saleDocumentRef, reversal });
 
@@ -39,5 +41,27 @@ describe("mox diagnosis (E1 boundary vocabulary)", () => {
     expect(diagnose({ syncStatus: "archived", erpPosting: null, backlog: "not_walked" })).toMatchObject({ syncState: "unknown", erpPostingState: "not_read" });
     expect(diagnose({ syncStatus: "synced", erpPosting: erp("queued_v2"), backlog: "not_walked" })).toMatchObject({ syncState: "synced", erpPostingState: "unknown" });
     expect(diagnose({ syncStatus: "synced", erpPosting: erp("pending"), backlog: "not_walked" })).toMatchObject({ erpPostingState: "pending" });
+  });
+});
+
+describe("mox diagnosis pack item (RT-1817: an explicit projection, never a spread)", () => {
+  const DIAGNOSIS_PATHS: ReadonlySet<string> = new Set([
+    "diagnosis", "diagnosis.syncState", "diagnosis.erpPostingState", "diagnosis.firstFailingBoundary", "diagnosis.rule",
+  ]);
+  const d: Diagnosis = { syncState: "synced", erpPostingState: "failed", firstFailingBoundary: "erp_sale_posting", rule: "B4" };
+
+  it("emits exactly the four Diagnosis fields, and parseDiagnosis reads them back unchanged", () => {
+    const pack = { items: [diagnosisItem(d)] };
+    expect(unapprovedPaths(evidencePaths(pack, { withFields: true }), DIAGNOSIS_PATHS)).toEqual([]);
+    expect([...evidencePaths(pack, { withFields: true })].sort()).toEqual([...DIAGNOSIS_PATHS].sort());
+    expect(parseDiagnosis(pack)).toEqual(d);
+  });
+
+  it("drops a field the Diagnosis object carries beyond its four (forbidden-field canary)", () => {
+    const canary = "RT-1817-DIAGNOSIS-CANARY";
+    const widened = { ...d, s8CanaryField: canary, tenantRef: canary } as Diagnosis;
+    const pack = { items: [diagnosisItem(widened)] };
+    expect(leakedCanaries(pack, [canary])).toEqual([]);
+    expect(unapprovedPaths(evidencePaths(pack, { withFields: true }), DIAGNOSIS_PATHS)).toEqual([]);
   });
 });
