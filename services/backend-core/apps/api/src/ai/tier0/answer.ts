@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 
+import { DETERMINISTIC_ROUTE_KEY } from "../gateway/ai-feature";
 import type { AiGatewayResult } from "../gateway/ai-gateway.types";
 
 export const AnswerRef = z.string().min(1).max(256);
@@ -113,6 +114,16 @@ export type Tier0Mapped<A, R extends string, U extends string> =
   | { readonly kind: "fault"; readonly reason: string };
 
 /**
+ * RT-1819 (RT-1640 design v2 §2 C3): the fault reason of a model-assisted result. The contracts'
+ * ledger is a const `deterministic_no_model` tier-0 ledger and their refusal says nothing is
+ * charged, so an assisted answer or a committed assisted decline cannot be stated truthfully yet:
+ * it is never a 200 until a gated OpenAPI decision (G-1) exposes it.
+ */
+export const MODEL_ASSISTED_NOT_EXPOSED = "model_assisted_not_exposed";
+
+/**
+ *   ok from a model-assisted run (route ≠ deterministic_no_model) -> a server fault (C3 guard)
+ *   declined after a reservation (`reserved`)                     -> a server fault (C3 guard)
  *   ok                                   -> the validated answer
  *   declined (a known preflight refusal) -> `refusal`, family `answer`
  *   evidence_unavailable + a refusal the evidence build recorded -> that `refusal`
@@ -127,8 +138,10 @@ export function mapTier0Result<A, R extends string, U extends string>(
 ): Tier0Mapped<A, R, U> {
   switch (result.kind) {
     case "ok":
+      if (result.routeKey !== DETERMINISTIC_ROUTE_KEY) return { kind: "fault", reason: MODEL_ASSISTED_NOT_EXPOSED };
       return { kind: "body", body: result.output };
     case "declined":
+      if (result.reserved === true) return { kind: "fault", reason: MODEL_ASSISTED_NOT_EXPOSED };
       return (codes.refusals as readonly string[]).includes(result.decline.code)
         ? { kind: "body", body: { kind: "refusal", family: "answer", code: result.decline.code as R } }
         : { kind: "fault", reason: "unknown_decline" };
