@@ -13,6 +13,7 @@ import "reflect-metadata";
 
 import { Test } from "@nestjs/testing";
 
+import { SaleErpPortModule } from "../../src/catalog/erpnext-posting/sale-erp-port.module";
 import { PG_POOL } from "../../src/database";
 import { SalesModule } from "../../src/catalog/sales/sales.module";
 
@@ -21,7 +22,8 @@ const fakePool = { query: jest.fn(), connect: jest.fn(), end: jest.fn() };
 describe("SalesModule DI graph", () => {
   it("compiles without unresolved dependencies (covers PosOperatorEnvelopeSaleGuard)", async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [SalesModule],
+      // RT-1463: SALE_ERP_PORT comes from the global SaleErpPortModule, which AppModule imports.
+      imports: [SalesModule, SaleErpPortModule],
     })
       .overrideProvider(PG_POOL)
       .useValue(fakePool)

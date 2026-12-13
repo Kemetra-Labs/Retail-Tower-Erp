@@ -79,6 +79,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
+import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 // No real Redis/BullMQ in this suite: AuthModule falls back to AlwaysAllowRedis
 // (rate limit + idempotency stubs) and the audit enqueuer is spied below.
@@ -341,7 +342,7 @@ beforeAll(async () => {
   // Real production modules; only external seams (pools, Clerk JWKS, audit
   // fan-out) are substituted. The auth path is fully real.
   const moduleRef = await Test.createTestingModule({
-    imports: [PosOperatorsModule, SalesModule],
+    imports: [PosOperatorsModule, SalesModule, SaleErpPortModule],
   })
     .overrideProvider(PG_POOL)
     .useValue(env.app)

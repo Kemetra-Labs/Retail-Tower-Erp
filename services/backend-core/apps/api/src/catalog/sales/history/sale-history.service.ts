@@ -20,9 +20,10 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 import type { Pool } from "pg";
 
 import { PG_POOL } from "../../../database";
+import { SALE_ERP_PORT, type SaleErpPort } from "../sale-erp.port";
 import { toSaleHistoryItem, type SaleHistoryDetail, type SaleHistoryRow } from "./sale-history.projections";
 import { decodeSaleHistoryCursor, encodeSaleHistoryCursor } from "./sale-history.query";
-import { listQuery, loadDetail, SALE_SELECT_SQL } from "./sale-history.reads";
+import { listQuery, loadDetail, SALE_SELECT_SQL, withSalePostingStates, type WithoutSalePosting } from "./sale-history.reads";
 import type {
   ListSaleHistoryInput,
   RecordReprintInput,
@@ -53,7 +54,10 @@ export class SaleHistoryNotFoundError extends Error {
 
 @Injectable()
 export class SaleHistoryService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(SALE_ERP_PORT) private readonly saleErp: SaleErpPort,
+  ) {}
 
   /** One page of the caller's visible sales (400 on a foreign cursor, before any read). */
   listSales(input: ListSaleHistoryInput): Promise<SaleHistoryPage> {
@@ -68,16 +72,22 @@ export class SaleHistoryService {
       if (storeRow === undefined) throw new Error("sale history: the principal's store is not resolvable");
 
       const q = listQuery(input, keyset);
-      const rows = await client.query<SaleHistoryRow>(
+      const read = await client.query<WithoutSalePosting<SaleHistoryRow>>(
         `${SALE_SELECT_SQL}
           WHERE ${q.where.join(" AND ")}
           ORDER BY s.business_date DESC, s.occurred_at DESC, s.id DESC
           LIMIT $${q.params.length + 1}`,
         [...q.params, input.pageSize + 1],
       );
-      const page = rows.rows.slice(0, input.pageSize);
+      // The extra row only says whether a next page exists, so only the visible page reads its posting state.
+      const page: SaleHistoryRow[] = await withSalePostingStates(
+        client,
+        this.saleErp,
+        input.tenantId,
+        read.rows.slice(0, input.pageSize),
+      );
       const last = page.at(-1);
-      const more = rows.rows.length > input.pageSize && last !== undefined;
+      const more = read.rows.length > input.pageSize && last !== undefined;
       return {
         items: page.map(toSaleHistoryItem),
         nextCursor: more
@@ -98,7 +108,7 @@ export class SaleHistoryService {
   /** The full recorded detail of one visible sale; SaleHistoryNotFoundError otherwise. */
   readDetail(scope: SaleHistoryScope, saleRef: string): Promise<SaleHistoryDetail> {
     return runWithTenantContext(this.pool, { tenantId: scope.tenantId, isPlatformAdmin: false }, async (client) => {
-      const detail = await loadDetail(client, scope, saleRef);
+      const detail = await loadDetail(client, scope, saleRef, this.saleErp);
       if (detail === null) throw new SaleHistoryNotFoundError();
       return detail.projection;
     });
@@ -107,7 +117,7 @@ export class SaleHistoryService {
   /** Authorize or record one reprint (`sale-reprint.ts`); a refusal is an outcome, audited. */
   recordReprint(input: RecordReprintInput): Promise<ReprintOutcome> {
     return runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, (client) =>
-      recordReprintInTransaction(client, input),
+      recordReprintInTransaction(client, input, this.saleErp),
     );
   }
 }

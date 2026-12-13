@@ -14,6 +14,13 @@ import { SaleQuarantineRepairService } from "../../../src/catalog/sale-sync-ops/
 import { RepairConflictError } from "../../../src/catalog/sale-sync-ops/sale-sync-ops.read-model.service";
 import { captureSaleInTransaction } from "../../../src/catalog/sales/sales.service";
 import { claimedTimeAfterAuthorizationBoundary } from "../../../src/pos-cashier-admissions";
+import type { SaleErpPort } from "../../../src/catalog/sales/sale-erp.port";
+
+/** RT-1463: the ERP port with no posting row and no edge map (this spec's client is scripted). */
+const NO_ERP: SaleErpPort = {
+  postingStatesBySource: async () => new Map(),
+  identitiesWithEdgeMap: async () => new Set(),
+};
 
 // Only the capture step is replaced; the error classes the controller's mapper tests with `instanceof` stay real.
 jest.mock("../../../src/catalog/sales/sales.service", () => ({
@@ -87,7 +94,7 @@ function scripted(body: unknown) {
 
 function serviceOver(rowItem: Record<string, unknown>, client: unknown): SaleQuarantineRepairService {
   const items = { withLockedItem: async (_i: unknown, _r: string, fn: (c: unknown, row: unknown) => unknown) => fn(client, rowItem) };
-  return new SaleQuarantineRepairService(items as never);
+  return new SaleQuarantineRepairService(items as never, NO_ERP);
 }
 
 const input = { tenantId: TENANT, repairerUserId: REPAIRER, context: {} } as never;
@@ -109,6 +116,7 @@ describe("SaleQuarantineRepairService", () => {
     expect(capture).toHaveBeenCalledWith(
       client,
       expect.objectContaining({ tenantId: TENANT, storeId: STORE, actorUserId: REPAIRER, deviceId: "dev-1", authPath: "envelope" }),
+      NO_ERP,
     );
     expect(calls).toEqual(expect.arrayContaining(["SAVEPOINT quarantine_repair_capture", "RELEASE SAVEPOINT quarantine_repair_capture", "UPDATE sale_quarantine_items SET"]));
   });

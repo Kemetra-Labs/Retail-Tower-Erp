@@ -75,6 +75,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
+import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 // No real Redis: AuthModule falls back to its no-op client (rate limit allows;
 // the idempotency store reads through to its Postgres mirror).
@@ -365,7 +366,7 @@ beforeAll(async () => {
   );
 
   const moduleRef = await Test.createTestingModule({
-    imports: [AuthModule, PosOperatorsModule, CashierAdmissionsModule, SalesModule],
+    imports: [AuthModule, PosOperatorsModule, CashierAdmissionsModule, SalesModule, SaleErpPortModule],
     // The production global guard: a route with no marker must present an
     // opaque bearer/cookie; captureSale's @DeviceBearer defers to its route guard.
     providers: [{ provide: APP_GUARD, useClass: FailClosedAuthGuard }],

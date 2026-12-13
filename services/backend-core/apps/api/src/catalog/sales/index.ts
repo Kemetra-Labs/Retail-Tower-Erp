@@ -22,3 +22,5 @@ export { loadReturnPromotionShares } from "./return-promotion-shares";
 // RT-1463: sale-table SQL for the ERP posting statements that must stay one statement (listed in
 // test/catalog/sales/sql-fragment-inventory.unit.spec.ts).
 export { firstResponsibilityPayerRefSql, saleLinesRelationSql, saleResponsibilityHoldSql, salesRelationSql } from "./posting-sql";
+// RT-1463: the inverted port the ERP posting side provides to sales (`erpnext-posting/sale-erp-port.module.ts`).
+export { SALE_ERP_PORT, type SaleErpPort, type SalePostingState } from "./sale-erp.port";

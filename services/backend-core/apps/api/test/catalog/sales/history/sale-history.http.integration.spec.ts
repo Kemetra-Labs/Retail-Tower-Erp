@@ -62,6 +62,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
+import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 delete process.env["REDIS_URL"];
 
@@ -452,7 +453,7 @@ beforeAll(async () => {
   );
 
   const moduleRef = await Test.createTestingModule({
-    imports: [AuthModule, PosOperatorsModule, CashierAdmissionsModule, SalesModule],
+    imports: [AuthModule, PosOperatorsModule, CashierAdmissionsModule, SalesModule, SaleErpPortModule],
     providers: [{ provide: APP_GUARD, useClass: FailClosedAuthGuard }],
   })
     .overrideProvider(PG_POOL)

@@ -20,11 +20,12 @@ import type { Pool } from "pg";
 import { PG_POOL } from "../../../src/database";
 import { SalesModule } from "../../../src/catalog/sales/sales.module";
 import { PosWriteRateLimitGuard } from "../../../src/auth/pos-write-rate-limit.guard";
+import { SaleErpPortModule } from "../../../src/catalog/erpnext-posting/sale-erp-port.module";
 
 describe("SalesModule — PosWriteRateLimitGuard DI resolution (ADR 0009 W2)", () => {
   it("resolves PosWriteRateLimitGuard from the compiled module graph", async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [SalesModule],
+      imports: [SalesModule, SaleErpPortModule],
     })
       .overrideProvider(PG_POOL)
       .useValue({} as Pool)

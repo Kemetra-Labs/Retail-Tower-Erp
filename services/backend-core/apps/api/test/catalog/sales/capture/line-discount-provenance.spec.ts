@@ -53,6 +53,7 @@ import {
   TENANT_B,
   type HarnessHandle,
 } from "./__capture-harness";
+import { saleErpAdapter } from "../../../../src/catalog/erpnext-posting/sale-erp.adapter";
 
 const h: HarnessHandle = { harness: null, dockerSkipped: false };
 const skip = (): boolean => h.dockerSkipped || !h.harness;
@@ -187,7 +188,7 @@ const AMOUNT_ROW: StoredDiscount = {
 
 async function historyLines(saleRef: string, tenantId = TENANT_A) {
   const loaded = await runWithTenantContext(h.harness!.env.app, { tenantId, isPlatformAdmin: false }, (c) =>
-    loadDetail(c, { tenantId, storeId: STORE_A_X, visibility: { kind: "store" } }, saleRef),
+    loadDetail(c, { tenantId, storeId: STORE_A_X, visibility: { kind: "store" } }, saleRef, saleErpAdapter),
   );
   return loaded?.projection.lines ?? null;
 }

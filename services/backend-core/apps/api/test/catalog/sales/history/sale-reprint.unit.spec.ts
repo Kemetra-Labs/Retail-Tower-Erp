@@ -24,6 +24,13 @@ import { callerScope, REPRINT_REFUSALS } from "../../../../src/catalog/sales/his
 import { loadDetail } from "../../../../src/catalog/sales/history/sale-history.reads";
 import type { RecordReprintInput } from "../../../../src/catalog/sales/history/sale-history.types";
 import { recordReprintInTransaction } from "../../../../src/catalog/sales/history/sale-reprint";
+import type { SaleErpPort } from "../../../../src/catalog/sales/sale-erp.port";
+
+/** RT-1463: the ERP port with no posting row and no edge map (this spec's client is scripted). */
+const NO_ERP: SaleErpPort = {
+  postingStatesBySource: async () => new Map(),
+  identitiesWithEdgeMap: async () => new Set(),
+};
 
 const TENANT = "0a539000-0000-4000-8000-000000000001";
 const STORE = "0a539000-0000-4000-8000-0000000000a1";
@@ -115,7 +122,7 @@ describe("recordReprintInTransaction — an idempotency-cache miss", () => {
 
   it("replays the stored reprint, without a second audit row, even when a duplicate is no longer allowed", async () => {
     const client = scriptedClient({ stored: { ...STORED, same: true } });
-    const outcome = await recordReprintInTransaction(client, input(authorizeDuplicate));
+    const outcome = await recordReprintInTransaction(client, input(authorizeDuplicate), NO_ERP);
     expect(outcome).toEqual({
       ok: true,
       replayed: true,
@@ -135,7 +142,7 @@ describe("recordReprintInTransaction — an idempotency-cache miss", () => {
 
   it("refuses the same key with another request (key_reused), audited", async () => {
     const client = scriptedClient({ stored: { ...STORED, marked_voided: true, marked_returned: true, same: false } });
-    const outcome = await recordReprintInTransaction(client, input(authorizeDuplicate));
+    const outcome = await recordReprintInTransaction(client, input(authorizeDuplicate), NO_ERP);
     expect(outcome).toEqual({ ok: false, reason: "key_reused" });
     expect(auditInserts(client)).toBe(1);
     const audit = client.query.mock.calls.find(([sql]) => /INSERT INTO audit_events/.test(String(sql)));
@@ -147,6 +154,7 @@ describe("recordReprintInTransaction — an idempotency-cache miss", () => {
     const outcome = await recordReprintInTransaction(
       client,
       input({ ...authorizeDuplicate, mode: "record", localCopyNumber: 4 }),
+      NO_ERP,
     );
     // A record is never refused for eligibility, and keeps the terminal's number.
     expect(outcome).toMatchObject({ ok: true, replayed: false, projection: { mode: "record", copyNumber: 4 } });
@@ -158,7 +166,7 @@ describe("recordReprintInTransaction — an idempotency-cache miss", () => {
 
   it("a fresh authorize of an unavailable duplicate is refused after the key check", async () => {
     const client = scriptedClient({ stored: null });
-    const outcome = await recordReprintInTransaction(client, input(authorizeDuplicate));
+    const outcome = await recordReprintInTransaction(client, input(authorizeDuplicate), NO_ERP);
     expect(outcome).toEqual({ ok: false, reason: "duplicate_unavailable" });
     const order = client.query.mock.calls.map(([sql]) => String(sql));
     expect(order.findIndex((s) => /AS same/.test(s))).toBeLessThan(order.findIndex((s) => /audit_events/.test(s)));
@@ -169,13 +177,13 @@ describe("loadDetail", () => {
   it("refuses to present a partial tender list (the sale's tender_count is authoritative)", async () => {
     const client = scriptedClient({ sale: saleRow({ tender_count: 2 }), tenders: [{ method: "cash" }] });
     await expect(
-      loadDetail(client, { tenantId: TENANT, storeId: STORE, visibility: { kind: "store" } }, SALE),
+      loadDetail(client, { tenantId: TENANT, storeId: STORE, visibility: { kind: "store" } }, SALE, NO_ERP),
     ).rejects.toThrow("tenders are not all visible");
   });
 
   it("scopes every child read by sale, tenant and store", async () => {
     const client = scriptedClient({ sale: saleRow({ tender_count: 1 }), tenders: [{ method: "cash", amount: "1", reference: null, sequence: null }] });
-    await loadDetail(client, { tenantId: TENANT, storeId: STORE, visibility: { kind: "store" } }, SALE);
+    await loadDetail(client, { tenantId: TENANT, storeId: STORE, visibility: { kind: "store" } }, SALE, NO_ERP);
     for (const [sql, params] of client.query.mock.calls.slice(1)) {
       expect({ sql: String(sql).slice(0, 40), params }).toEqual({ sql: String(sql).slice(0, 40), params: [SALE, TENANT, STORE] });
     }

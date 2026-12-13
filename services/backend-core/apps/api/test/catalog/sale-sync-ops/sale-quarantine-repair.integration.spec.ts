@@ -61,6 +61,7 @@ import {
   SPECIFIC_SESSIONS,
 } from "../erpnext-reconciliation/__support__/read-store-scope";
 import { SES_ADMIN_EMPTY, seedSaleSyncStoreScope } from "./__support__/sale-sync-store-scope";
+import { saleErpAdapter } from "../../../src/catalog/erpnext-posting/sale-erp.adapter";
 
 const BASE = "/api/v1/catalog/sale-sync-ops/quarantined-sales";
 const repairPath = (ref: string): string => `${BASE}/${ref}/repair`;
@@ -396,7 +397,7 @@ describe("RT-1312 consoleRepairQuarantinedSale: a repair captures the sale", () 
   it("two repairs of one item at once: exactly one wins, the other is a conflict, one sale (the locking read)", async () => {
     if (skip()) return;
     const items = new SaleQuarantineOpsService(env!.app, { findRoleCodeForUserInTenant: async () => "owner" } as never);
-    const service = new SaleQuarantineRepairService(items);
+    const service = new SaleQuarantineRepairService(items, saleErpAdapter);
     const caller = {
       tenantId: TENANT_A,
       repairerUserId: USER_OWNER_SPEC,

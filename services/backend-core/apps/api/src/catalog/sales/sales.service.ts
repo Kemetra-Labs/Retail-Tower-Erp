@@ -36,10 +36,11 @@ import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
+import { SALE_ERP_PORT, type SaleErpPort } from "./sale-erp.port";
+import type { CaptureSaleInput } from "./sale-capture-input";
 import { recordDeviceEventSeq, type DeviceEventKind } from "../../device-health";
 import { SaleEffectsReport } from "../../inventory/sale-effects/sale-effects-report";
 import type {
-  CaptureSaleReceiptDto,
   CaptureSaleRequestDto,
   SaleResponsibilityDto,
   SaleTenderDto,
@@ -71,7 +72,6 @@ import {
   NO_ATTRIBUTION,
   resolveSaleAttribution,
   type ResolvedSaleAttribution,
-  type SaleAttribution,
 } from "./sale-attribution";
 import { sha256CanonicalHex } from "../../common/hashing/payload-hash";
 import { reverseVoucherTendersOfVoidedSale } from "./sale-void-vouchers";
@@ -130,50 +130,7 @@ export {
   TerminalEventProvenanceConflictError,
 } from "./sale-errors";
 
-/**
- * RT-451 S3 (RT-50 G7-7): the till's safety provenance, as sent. Not hashed;
- * stored with a FIRST capture only (a provenance replay never rewrites it).
- */
-interface CaptureSafetyProvenance {
-  readonly safetyRevision?: number;
-  readonly safetySyncedAt?: string;
-}
-
-export interface CaptureSaleInput {
-  readonly tenantId: string;
-  readonly storeId: string;
-  readonly actorUserId: string;
-  /**
-   * RT-77 (RT-10 D7(i)): the envelope guard's bound device
-   * (`request.posDeviceId`), stored on `sales.device_id`. Never a body field.
-   */
-  readonly deviceId: string;
-  /**
-   * RT-418: which captureSale credential the request used (sales.yaml 1.5.0:
-   * `operatorUserId` in the body selects the RT-224 device path). Credit
-   * (`responsibilities`) is accepted on the envelope path only.
-   */
-  readonly authPath: "envelope" | "device";
-  /** The hashed sale facts: the controller has dropped the claim, the window instant and `receipt`. */
-  readonly body: CaptureSaleRequestDto;
-  /**
-   * RT-539 (sales.yaml 1.9.0-draft): the receipt snapshot, stored with a FIRST
-   * capture only (a provenance replay never rewrites it) and never hashed.
-   */
-  readonly receipt?: CaptureSaleReceiptDto;
-  /** RT-451 S3: `safetyRevision` / `safetySyncedAt`, dropped from the hashed body by the controller. */
-  readonly safety?: CaptureSafetyProvenance;
-  /**
-   * RT-1565: the sellers and payment receivers the body named, split out of the hashed body
-   * (`splitSaleAttribution`). Checked and stored with a FIRST capture only; a replay ignores them.
-   */
-  readonly attribution?: SaleAttribution;
-  /**
-   * 0161: true when `actorUserId` is not the till's operator (a Console repair of an envelope-path sale records
-   * the repairer), so a `manager_session` discount's approver is unknown and reads `approver_not_sent`.
-   */
-  readonly tillOperatorUnknown?: boolean;
-}
+export type { CaptureSaleInput } from "./sale-capture-input";
 
 /** The `toBody` wire projection of a captured sale (snake-free, no secrets). */
 export interface SaleProjection {
@@ -358,7 +315,10 @@ interface SaleLineRow extends DiscountRow {
 
 @Injectable()
 export class SalesService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(SALE_ERP_PORT) private readonly saleErp: SaleErpPort,
+  ) {}
 
   /**
    * RT-1224 (RT-148 H-7): the capture path as named steps. The whole capture
@@ -388,7 +348,7 @@ export class SalesService {
   async captureSale(input: CaptureSaleInput): Promise<CaptureSaleResult> {
     const { tenantId, storeId } = input;
     const result = await runWithTenantContext(this.pool, { tenantId, isPlatformAdmin: false }, (client) =>
-      captureSaleInTransaction(client, input),
+      captureSaleInTransaction(client, input, this.saleErp),
     );
     // 0161: after commit, only for a first capture (a replay carries no findings); a signal, never thrown.
     reportDiscountApproverFindings(result.discountFindings ?? []);
@@ -861,6 +821,7 @@ function lineTrackingField(l: SaleLineRow): { tracking?: SaleLineTrackingProject
 export async function captureSaleInTransaction(
   client: PoolClient,
   input: CaptureSaleInput,
+  erp: SaleErpPort,
 ): Promise<{ saleId: string; created: boolean; discountFindings?: DiscountApproverChecks["findings"] }> {
   const { tenantId, storeId, actorUserId, body } = input;
   const payloadHash = sha256CanonicalHex(body);
@@ -875,7 +836,7 @@ export async function captureSaleInTransaction(
   // RT-451 S3: tracked selling (gate AND tenant switch), the per-product
   // capture/profile lock, and the G7-9 classification, all before the
   // header so the sale's tracking status is written with it.
-  const tracking = await prepareCaptureTracking(client, { tenantId, storeId, storeTimezone, body });
+  const tracking = await prepareCaptureTracking(client, { tenantId, storeId, storeTimezone, body }, erp);
   const header = { saleId, payloadHash, mismatchFlag, storeTimezone, trackingStatus: tracking.status };
   const inserted = await insertSaleHeader(client, input, header);
 
