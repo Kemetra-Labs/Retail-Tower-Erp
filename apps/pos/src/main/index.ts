@@ -14,9 +14,6 @@ import { fileURLToPath } from 'node:url';
 import { createSenderGuardedIpcMain } from './ipc/sender-guard.js';
 import { createSessionLockGuardedIpcMain } from './ipc/session-lock-guard.js';
 import { createRecoveryModeGuardedIpcMain } from './ipc/recovery-mode-guard.js';
-import { registerPrinterHandlers } from './ipc/printer.js';
-import { bindPrinterSettingRepository } from './printer/printer-setting-repository.js';
-import { createPrinterService } from './printer/printer-service.js';
 import { saleVoidApprovalResolvers, type ComposedSaleVoid } from './sale-void/compose-sale-void.js';
 import { recoveryApprovalResolvers, type ManagerRecovery } from './recovery/manager-recovery.js';
 import { createSaleBoundaryIpcMain } from './ipc/sale-boundary-guard.js';
@@ -66,12 +63,6 @@ import { createManagerApprovalService } from './operator/manager-approval-servic
 import { registerManagerApprovalHandlers } from './ipc/manager-approval.js';
 import { postHandoffCancelApprovalResolver } from './cart/post-handoff-approval.js';
 import { manualDiscountApprovalResolver } from './cart/discount-approval.js';
-import { createPrintPipeline } from './receipts/print-pipeline.js';
-import { createEscposAdapter } from './receipts/escpos-adapter.js';
-import { createOsPrintAdapter } from './receipts/os-print-adapter.js';
-import { createOsPrintTransport, createDefaultPrintWindow } from './receipts/os-print-transport.js';
-import { withPrintRefocus } from './receipts/print-refocus.js';
-import type { DrawerKickTransport } from './drawer/drawer-kick-transport.js';
 import { randomUUID } from 'node:crypto';
 import { createWorkerRegistry } from './app/bootstrap-workers.js';
 import { createWindowFactory } from './app/bootstrap-window.js';
@@ -90,6 +81,7 @@ import { recordCaptureCutoverAtBoot } from './bootstrap/capture-cutover.js';
 import { startSaleSyncEngine } from './bootstrap/sale-sync.js';
 import { registerSalesBridges } from './bootstrap/sales-bridges.js';
 import { registerShift } from './bootstrap/shift.js';
+import { registerReceiptPrinter } from './bootstrap/receipt-printer.js';
 import { registerCashierAdmissionKeeper } from './bootstrap/cashier-admission-keeper.js';
 import { registerUpdater, startUpdater } from './bootstrap/updater.js';
 import {
@@ -109,7 +101,6 @@ import { bindMigrationsDb, readMigrationsFromDisk } from './db/migrate.js';
 import { bindVacuumInto } from './db/pre-migration-snapshot.js';
 import { runStartupMigrations } from './app/startup-migrations.js';
 import { refuseFatalStartup, runStartupStage, showRefusalAndExit } from './app/startup-failure.js';
-import { trackPrintPipeline } from './update/print-activity.js';
 import type { UpdateService } from './update/update-service.js';
 import { createSecretStore } from './secrets/index.js';
 import { createLogger, waitForLogDrain } from './logging/logger.js';
@@ -1296,118 +1287,18 @@ singleInstanceReady
     // resolver, after the catalogue/branding IPC as before (see `bootstrap/payments-cart.ts`).
     registerPayments(paymentsCartDeps, paymentsCore);
 
-    // ── Shared receipt printer + drawer ports (RT-15 S4: hoisted out of the
-    // 008 branch below so the return payout reuses the same instances) ──────
-    // 008 §A3 print transports.
-    // OS-print path (T200): the REAL `webContents.print` transport is wired —
-    // an actual 008 receipt prints through the Windows OS print path on a
-    // physically attached printer (e.g. the BIXOLON SRP-330 II from the §A5
-    // bench). The slip is rendered to 80 mm continuous-roll width to match the
-    // recorded browser/HTML render-quality smoke. `getPrintersAsync` enumerates
-    // the system printers; an unconfigured `deviceName` targets the system
-    // default. (Mapping a SPECIFIC queue to the paired terminal is a follow-up:
-    // pairing/T094a carries USB vendor/product/com-port ids, NOT the Windows
-    // print-queue name.) Verified on the bench by T301; the pure parts are
-    // unit-tested in os-print-transport.test.ts.
-    //
-    // ESC/POS-direct path: still an honest STUB reporting `offline` — that path
-    // (node-thermal-printer ↔ printer status byte) remains unverified (a5
-    // findings) and is NOT selected. We route to OS-print via
-    // `probeEscposSupport: false`, the proven path.
-    // RT-886 (RT-839 S1): the operator's receipt printer choice (migration 0057).
-    // The OS-print transport reads it on EVERY print, so a change applies without
-    // a restart and covers the sale receipt, the return slip and every reprint
-    // (they share this one pipeline). No choice, or «Windows default», leaves the
-    // device name unset (the Windows default printer). A chosen printer that is
-    // not installed fails the print loudly; it never prints elsewhere.
-    const printerSettingRepo = bindPrinterSettingRepository(db);
-    const chosenPrinterName = (): string | undefined => {
-      const choice = printerSettingRepo.get();
-      return choice?.source === 'chosen' ? choice.printer_name : undefined;
-    };
-    // RT-772: every print (receipt, cash return slip, sale-history reprint) is counted here, so an
-    // update never installs mid-print.
-    const printPipeline = trackPrintPipeline(
-      createPrintPipeline({
-        escposAdapter: createEscposAdapter({
-          transport: {
-            write: () => Promise.resolve(),
-            pollStatus: () => Promise.resolve('offline' as const),
-          },
-          statusTimeoutMs: 3000,
-        }),
-        osPrintAdapter: createOsPrintAdapter({
-          // RT-847: a printer driver that opens its own window takes the
-          // foreground; give the cashier window its activation back once the
-          // print is over (never while a print is still in flight).
-          // RT-886: the transport resolves the chosen printer per print, inside
-          // the wrapper, so the test page and every receipt get the same refocus.
-          print: withPrintRefocus(
-            createOsPrintTransport({
-              createPrintWindow: createDefaultPrintWindow,
-              listPrinters: () => getCurrentPrinters(),
-              resolveDeviceName: chosenPrinterName,
-              logger: mainLogger,
-            }),
-            { getWindow: () => mainWindow, logger: mainLogger },
-          ),
-        }),
-        // Route to the OS-print path: it is the proven transport (the ESC/POS
-        // direct path is unverified). The cashier never sees which path ran
-        // unless the print fails (path is for audit only — T212).
-        probeEscposSupport: () => Promise.resolve(false),
-      }),
+    // ── Shared receipt printer + drawer ports (RT-15 S4: hoisted so the return payout reuses the
+    // same instances) and the RT-886 `printer.*` IPC (RT-1219, see `bootstrap/receipt-printer.ts`).
+    const { printPipeline, chosenPrinterName, drawerKickTransport } = registerReceiptPrinter({
+      guardedIpcMain,
+      db,
+      mainLogger,
       printActivity,
-    );
-    // 008 Slice 4 drawer port, hoisted (RT-15 S4) so the sale drawer-kick
-    // dispatcher and the return payout share ONE drawer transport. The real
-    // DK1/DK2 transport is the §A3 hardware bring-up (T200), deferred: until
-    // then this honest STUB reports `no_drawer_configured`. RT-531 (owner
-    // decision 2026-10-15): the cash drawer is optional, and that answer means
-    // "this terminal has no drawer" — a cash sale records a `suppressed` drawer
-    // row (no notice) and a return payout completes as `no_drawer` (no manual
-    // attestation). Never a faked "opened" (PRODUCT.md Principle 3). A real
-    // transport that answers `printer_dk_failure` / `os_error` / `timeout` is a
-    // configured drawer that failed: it still warns and keeps the attestation.
-    const drawerKickTransport: DrawerKickTransport = {
-      kick: () => Promise.resolve({ ok: false, failure_reason: 'no_drawer_configured' }),
-    };
-
-    // RT-886 — `printer.*`: list the installed printers, read / save the choice,
-    // send a test page. Any signed-in role (owner decision, RT-839 comment
-    // 13968); the service checks for a live, unlocked session on every call and
-    // audits each change and test page. Registered whatever the feature flags,
-    // like the print pipeline itself.
-    registerPrinterHandlers(guardedIpcMain, {
-      service: createPrinterService({
-        getSession: () => {
-          const scope = resolveSessionScope(
-            operatorSessionManager.getCurrent(),
-            pairingStore.getCurrentTerminalId(),
-          );
-          return scope === null
-            ? null
-            : {
-                operator_id: scope.operator_id,
-                operator_session_id: scope.operator_session_id,
-                tenant_id: scope.tenant_id,
-                branch_id: scope.branch_id,
-                terminal_id: scope.terminal_id,
-              };
-        },
-        isSessionLocked: () => operatorSessionManager.getCurrent()?.lock_state === 'locked',
-        repo: printerSettingRepo,
-        listPrinters: () => getCurrentPrinters(),
-        printer: printPipeline,
-        audit: auditEmitter,
-        transaction: (fn) => {
-          db.transaction(fn)();
-        },
-        now: () => new Date().toISOString(),
-        newEventId: () => randomUUID(),
-        logger: mainLogger,
-      }),
-      logger: mainLogger,
+      getMainWindow: () => mainWindow,
+      listPrinters: () => getCurrentPrinters(),
+      operatorSessionManager,
+      pairingStore,
+      auditEmitter,
     });
 
     // ── 008-sale-finalization-and-receipts Slice 1c.3 (T094c) ──────────────
