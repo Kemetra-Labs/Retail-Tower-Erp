@@ -26,7 +26,27 @@ function Lead({
   label,
   value,
   urgent,
-}: Readonly<{ label: string; value: number; urgent?: boolean }>): React.JSX.Element {
+  unknown,
+}: Readonly<{
+  label: string;
+  value: number;
+  urgent?: boolean;
+  /** RT-1810 R1: the judgement cannot be made; say "unknown", never show the server's 0. */
+  unknown?: string;
+}>): React.JSX.Element {
+  if (unknown !== undefined) {
+    return (
+      <div>
+        <dt>{label}</dt>
+        <dd>
+          <span className="d-num d-muted" aria-hidden="true">
+            —
+          </span>
+          <span className="d-sr">{unknown}</span>
+        </dd>
+      </div>
+    );
+  }
   return (
     <div className={urgent && value > 0 ? "d-stock-lead-crit" : undefined}>
       <dt>{label}</dt>
@@ -52,13 +72,23 @@ function Support({ label, value }: Readonly<{ label: string; value: number }>): 
  * What needs action leads (Critical, then Below reorder level, large); what only qualifies the
  * judgement follows (items with a level, no stock record, negative stock, small). All six are the
  * server's totals.
+ *
+ * RT-1810 R1 (DESIGN.md §13.7.4): every total counts evaluated pairs only (`low-stock.yaml`), so
+ * with no reorder level configured there are no figures at all (the panel below says what to set
+ * up), and when no evaluated pair can be judged the two judgements are unknown, never 0.
  */
-function Band({ c, list }: Readonly<{ c: StockCopy; list: LowStockList }>): React.JSX.Element {
+export function LowStockBand({
+  c,
+  list,
+}: Readonly<{ c: StockCopy; list: LowStockList }>): React.JSX.Element | null {
+  const view = viewOf(list);
+  if (view.kind === "unconfigured") return null;
+  const unknown = view.kind === "unchecked" ? c.unknown : undefined;
   return (
     <section className="d-panel d-stock-sum" aria-label={c.tLow}>
       <dl className="d-stock-lead">
-        <Lead label={c.critical} value={list.criticalCount} urgent />
-        <Lead label={c.belowLevel} value={list.belowReorderCount} />
+        <Lead label={c.critical} value={list.criticalCount} urgent unknown={unknown} />
+        <Lead label={c.belowLevel} value={list.belowReorderCount} unknown={unknown} />
       </dl>
       <dl className="d-leaders d-stock-support">
         <Support label={c.checked} value={list.evaluatedCount} />
@@ -198,7 +228,7 @@ export function LowStock({
   const list = state.data;
   return (
     <>
-      <Band c={c} list={list} />
+      <LowStockBand c={c} list={list} />
       <Panel
         id="d-stock-low-h"
         title={c.tLow}

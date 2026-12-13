@@ -390,3 +390,57 @@ test.describe("VNext Stock: preview gate", () => {
     await expect(page.getByRole("heading", { level: 1, name: c.title })).toHaveCount(0);
   });
 });
+
+/**
+ * RT-1810 Residue R1 (UX/UI council 2026-12-13): the Low stock figures follow what the read can
+ * say. Not configured shows no figure, nothing judgeable shows the judgements as unknown, never 0;
+ * on a desktop and on a phone. `TRUTH_SHOTS_DIR` writes the review captures.
+ */
+test.describe("VNext Stock: Low stock figures only when known (RT-1810 R1)", () => {
+  const TRUTH_SHOTS = process.env.TRUTH_SHOTS_DIR;
+  const empty = { items: [], truncated: false, belowReorderCount: 0, criticalCount: 0 };
+  const cases = [
+    [
+      "unconfigured",
+      { ...empty, evaluatedCount: 0, unknownOnHandCount: 0, negativeOnHandCount: 0 },
+    ],
+    ["unchecked", { ...empty, evaluatedCount: 5, unknownOnHandCount: 3, negativeOnHandCount: 2 }],
+  ] as const;
+  for (const [name, body] of cases) {
+    for (const [w, h] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      test(`${name} at ${w}px`, async ({ page, appLocale }) => {
+        const c = stockCopyFor(appLocale);
+        await mockStock(page, "owner");
+        await page.route("**/api/v1/inventory/low-stock**", (r) =>
+          r.fulfill(json({ ...lowStock, ...body })),
+        );
+        await page.setViewportSize({ width: w, height: h });
+        await page.goto("/next/stock/low");
+        const band = page.locator("section.d-stock-sum");
+        if (name === "unconfigured") {
+          await expect(page.getByText(c.lowUnconfiguredTitle)).toBeVisible();
+          await expect(band).toHaveCount(0);
+        } else {
+          await expect(page.getByText(c.lowUncheckedTitle)).toBeVisible();
+          const lead = band.locator(".d-stock-lead");
+          await expect(lead.getByText(c.critical)).toBeVisible();
+          await expect(lead.getByText(c.unknown)).toHaveCount(2);
+          await expect(lead).not.toContainText("0");
+        }
+        const over = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(over).toBeLessThanOrEqual(0);
+        if (TRUTH_SHOTS) {
+          await page.screenshot({
+            path: `${TRUTH_SHOTS}/stock-low-${name}-${w}-${appLocale}.png`,
+            fullPage: true,
+          });
+        }
+      });
+    }
+  }
+});

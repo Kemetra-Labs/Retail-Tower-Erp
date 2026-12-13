@@ -120,9 +120,14 @@ export function useUnknownFound(session: OverviewSession): PanelState<Found> {
 export interface LowStockFound extends Found {
   /** Critical items on the page (the band the server assigned). */
   critical: number;
+  /**
+   * RT-1810 R1: false when no pair has a resolved reorder level (`viewOf` "unconfigured"). Nothing
+   * is assessed then, so the count is neither 0 nor unknown: the reader is not set up.
+   */
+  configured: boolean;
 }
 
-function lowStockFoundOf(data: unknown): LowStockFound | undefined {
+export function lowStockFoundOf(data: unknown): LowStockFound | undefined {
   const list = asLowStock(data);
   if (!list) return undefined;
   const items: LowStockItem[] = list.items;
@@ -140,6 +145,7 @@ function lowStockFoundOf(data: unknown): LowStockFound | undefined {
     storeIds: [...new Set(items.map((i) => i.storeId))],
     sample: sampleOf(items),
     critical: list.criticalCount,
+    configured: view.kind !== "unconfigured",
     partial: list.belowReorderCount > items.length,
   };
 }

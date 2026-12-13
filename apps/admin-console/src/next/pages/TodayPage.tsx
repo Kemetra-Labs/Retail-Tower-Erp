@@ -367,6 +367,7 @@ export default function TodayPage(): React.JSX.Element {
       loading={reads.summary.status === "loading"}
       failure={reads.summary.status === "error" ? reads.summary : undefined}
       name={name}
+      listed={(id) => names.has(id) || adapter.scope.storeId === id}
       openShifts={reads.openShifts}
       showShift={showShift}
       tills={(id) => tillsOf(id)}

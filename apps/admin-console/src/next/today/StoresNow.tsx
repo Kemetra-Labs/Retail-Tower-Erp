@@ -4,7 +4,14 @@ import type { TodayCopy } from "./copy";
 import type { StoreFigures } from "./figures";
 import { fmtAmount, fmtInt } from "./format";
 import { Panel, PanelSkeleton, ReadError } from "./parts";
-import { type Ctx, type Readings, type StoreTypes, typesForStore } from "./queue";
+import {
+  type Ctx,
+  type DotTone,
+  type Readings,
+  type StoreTypes,
+  dotTone,
+  typesForStore,
+} from "./queue";
 import type { TillStats } from "./tills";
 
 /**
@@ -23,6 +30,8 @@ interface StoresProps {
   /** The summary read failed: say so in place of an empty table. */
   failure?: { requestId?: string; retry: () => void };
   name: (id: string) => string;
+  /** RT-1810 R1: the store list names this store (a removed or unknown store is never green). */
+  listed: (id: string) => boolean;
   openShifts: PanelState<OpenShiftsToday>;
   showShift: boolean;
   tills: (storeId: string) => TillStats | null;
@@ -41,6 +50,10 @@ function TypesPill({ c, types }: Readonly<{ c: TodayCopy; types: StoreTypes }>):
   ) : (
     <span className="d-muted">{c.none}</span>
   );
+}
+
+function dotClass(tone: DotTone): string {
+  return tone === "ok" ? "d-dot" : `d-dot d-dot--${tone}`;
 }
 
 function shiftText(c: TodayCopy, state: PanelState<OpenShiftsToday>, id: string): string {
@@ -110,8 +123,6 @@ export function StoresNow(p: Readonly<StoresProps>): React.JSX.Element {
   const notReady = notReadyNode(p);
   const { c, ctx, readings, stores, name, openShifts, showShift, tills, onPick } = p;
   const typesOf = (id: string): StoreTypes => typesForStore(id, ctx, readings);
-  const tone = (t: StoreTypes): string =>
-    t.top === "crit" ? "crit" : t.top === "warn" ? "warn" : "ok";
   return (
     <Panel id="d-today-stores" title={c.storesNow} aside={c.selectStore}>
       {notReady ? (
@@ -152,9 +163,7 @@ export function StoresNow(p: Readonly<StoresProps>): React.JSX.Element {
                     <tr key={s.storeRef} className="d-today-trow">
                       <td>
                         <span className="d-today-sname">
-                          <span
-                            className={`d-dot ${tone(types) === "ok" ? "" : `d-dot--${tone(types)}`}`}
-                          />
+                          <span className={dotClass(dotTone(types, p.listed(s.storeRef)))} />
                           <button
                             type="button"
                             className="d-today-storebtn em"
@@ -204,9 +213,7 @@ export function StoresNow(p: Readonly<StoresProps>): React.JSX.Element {
                     className="d-today-store"
                     onClick={() => onPick(s.storeRef)}
                   >
-                    <span
-                      className={`d-dot ${tone(types) === "ok" ? "" : `d-dot--${tone(types)}`}`}
-                    />
+                    <span className={dotClass(dotTone(types, p.listed(s.storeRef)))} />
                     <span>
                       <span className="nm">{name(s.storeRef)}</span>
                       <span className="sub">
