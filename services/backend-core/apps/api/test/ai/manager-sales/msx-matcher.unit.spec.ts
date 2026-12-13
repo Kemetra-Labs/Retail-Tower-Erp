@@ -4,7 +4,8 @@
  * every question that reaches the match step; extra cases pin each refusal code and the edge rules.
  */
 import { MSX_CASES } from "../eval/manager-sales/msx.cases";
-import { matchRequest, normalizeText, type MatchInput } from "../../../src/ai/manager-sales/msx.matcher";
+import { normalizeText } from "../../../src/ai/language/lexicon";
+import { matchRequest, type MatchInput } from "../../../src/ai/manager-sales/msx.matcher";
 import { MSX_MATCH_VERSION } from "../../../src/ai/manager-sales/msx.constants";
 
 function inputOf(request: Readonly<Record<string, unknown>>): MatchInput {

@@ -13,21 +13,11 @@
  *       T-03 > T-02 > T-01.
  *
  * A lexicon entry is a whole-word phrase, or, when it starts with `~`, a substring (Arabic stems
- * carry clitics). Entries are normalized with the same function as the text.
+ * carry clitics). Entries are normalized with the same function as the text. The normalizer and the
+ * lexicon primitives live in the shared `../language/lexicon.ts` (RT-1816, moved verbatim).
  */
+import { compile, fold, hits, normalizeText } from "../language/lexicon";
 import type { MsxDecline, MsxRefusalCode, MsxTemplateId } from "./msx.constants";
-import {
-  ALEF,
-  ALEF_MAQSURA,
-  ALEF_VARIANTS,
-  APOSTROPHES,
-  ARABIC_INDIC_DIGITS,
-  HA,
-  MATCH_IGNORABLES,
-  PERSIAN_DIGITS,
-  TA_MARBUTA,
-  YA,
-} from "./msx.text";
 
 export interface MatchInput {
   readonly templateId?: MsxTemplateId;
@@ -46,31 +36,6 @@ export type MatchOutcome =
       readonly declined: readonly MsxDecline[];
     }
   | { readonly kind: "refusal"; readonly code: MsxRefusalCode };
-
-// ---------------------------------------------------------------------------
-// Normalization
-// ---------------------------------------------------------------------------
-
-/** NFKC, bidi controls, tashkeel and tatweel removed, digits folded to ASCII, lower case. */
-function fold(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(MATCH_IGNORABLES, "")
-    .replace(ARABIC_INDIC_DIGITS, (d) => String(d.codePointAt(0)! - 0x0660))
-    .replace(PERSIAN_DIGITS, (d) => String(d.codePointAt(0)! - 0x06f0))
-    .toLowerCase();
-}
-
-/** The form the lexicon matches on: folded, alef/ya/ta marbuta unified, punctuation as one space. */
-export function normalizeText(text: string): string {
-  return fold(text)
-    .replace(APOSTROPHES, "")
-    .replace(ALEF_VARIANTS, ALEF)
-    .replace(ALEF_MAQSURA, YA)
-    .replace(TA_MARBUTA, HA)
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
 
 // ---------------------------------------------------------------------------
 // Lexicon
@@ -140,23 +105,6 @@ const LEXICON: Readonly<Record<MsxTemplateId, readonly string[]>> = {
 /** M-8, highest priority first. */
 const PRIORITY: readonly MsxTemplateId[] = ["T-10", "T-07", "T-06", "T-05", "T-12", "T-04", "T-08", "T-09", "T-03", "T-02", "T-01"];
 
-/** A compiled lexicon: whole-word phrases (space-padded) and `~` stems, both normalized. */
-interface Compiled {
-  readonly words: readonly string[];
-  readonly stems: readonly string[];
-}
-
-/** Also used by `mox-match/1` (RT-1667): an entry is a whole-word phrase, or a `~` substring stem. */
-export function compile(entries: readonly string[]): Compiled {
-  const words: string[] = [];
-  const stems: string[] = [];
-  for (const entry of entries) {
-    if (entry.startsWith("~")) stems.push(normalizeText(entry.slice(1)));
-    else words.push(` ${normalizeText(entry)} `);
-  }
-  return { words, stems };
-}
-
 const COMPILED = {
   finance: compile(FINANCE),
   forecast: compile(FORECAST),
@@ -165,11 +113,6 @@ const COMPILED = {
   negatedFinal: compile(NEGATED_FINAL),
   templates: new Map(PRIORITY.map((id) => [id, compile(LEXICON[id])] as const)),
 };
-
-export function hits(text: string, lexicon: Compiled): boolean {
-  const padded = ` ${text} `;
-  return lexicon.words.some((w) => padded.includes(w)) || lexicon.stems.some((s) => text.includes(s));
-}
 
 // ---------------------------------------------------------------------------
 // Parameters from the controls (M-6)

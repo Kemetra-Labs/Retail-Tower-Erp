@@ -6,6 +6,7 @@
  */
 import { MSX_FEATURE_ID, MSX_REFUSAL_CODES, type MsxTemplateId } from "../../../src/ai/manager-sales/msx.constants";
 import { ManagerSalesEvidenceBuilder } from "../../../src/ai/manager-sales/msx.evidence";
+import { salesRunParams } from "../../../src/ai/manager-sales/msx.params";
 import { managerSalesFeature } from "../../../src/ai/manager-sales/msx.feature";
 import { ManagerSalesAnswerSchema, citedRefsOf, type ManagerSalesAnswer } from "../../../src/ai/manager-sales/msx.output";
 import { stripBidi } from "../../../src/ai/manager-sales/msx.render";
@@ -43,7 +44,7 @@ async function run(
   const reads = fakeReads(options.world);
   const builder = new ManagerSalesEvidenceBuilder(reads.summary as never, reads.byStore as never);
   const params = ManagerSalesExplainRequestSchema.parse({ storeIds: [], locale: "en", ...WEEK, ...request });
-  const pack = await builder.build({ ctx: options.ctx ?? ownerCtx(), featureId: MSX_FEATURE_ID, storeIds: params.storeIds, correlationId: "corr", params });
+  const pack = await builder.build({ ctx: options.ctx ?? ownerCtx(), featureId: MSX_FEATURE_ID, storeIds: params.storeIds, correlationId: "corr", params: salesRunParams(params) });
   // The feature's own executor and strict schema, exactly as the Gateway applies them.
   const answer = ManagerSalesAnswerSchema.parse(managerSalesFeature.execute(structuredClone(pack), {}));
   const known = new Set(pack.items.map((i) => i.ref));
@@ -184,7 +185,7 @@ describe("Manager Sales evidence + renderer", () => {
       };
       const builder = new ManagerSalesEvidenceBuilder(paged as never, reads.byStore as never);
       const params = ManagerSalesExplainRequestSchema.parse({ templateId: "T-01", storeIds: [], locale: "en", ...WEEK });
-      const pack = await builder.build({ ctx: ownerCtx(), featureId: MSX_FEATURE_ID, storeIds: [], correlationId: "c", params });
+      const pack = await builder.build({ ctx: ownerCtx(), featureId: MSX_FEATURE_ID, storeIds: [], correlationId: "c", params: salesRunParams(params) });
       const answer = ManagerSalesAnswerSchema.parse(managerSalesFeature.execute(pack, {}));
       expect(page).toBe(3);
       expect(answer.scope.storeRefs).toEqual([STORE_A1, STORE_A2, STORE_A3]);

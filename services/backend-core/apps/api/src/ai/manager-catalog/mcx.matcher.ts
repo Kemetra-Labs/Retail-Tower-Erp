@@ -21,7 +21,7 @@
  * clitics). Entries are normalized with the same function as the text. The medication rule is lexical
  * only (the catalog has no medication flag, R-6), so it applies to every product.
  */
-import { compile, hits, normalizeText } from "../manager-sales/msx.matcher";
+import { compile, hits, normalizeText } from "../language/lexicon";
 import type { McxDecline, McxRefusalCode, McxRole, McxTemplateId, McxWriteSubject } from "./mcx.constants";
 import { canRead, contextSources, TEMPLATE_SOURCE } from "./mcx.access";
 

@@ -26,7 +26,7 @@
  * ERPNext" forms (cases 7, 8); OPS-04 «حصل لها إيه» and the stem «وش صار» (cases 19, 21); OPS-05
  * «اتقفلت» (case 13); the names lexicon is «مين اللي», never a bare «مين» (case 28 is causal).
  */
-import { compile, hits, normalizeText } from "../manager-sales/msx.matcher";
+import { compile, hits, normalizeText } from "../language/lexicon";
 import type { MoxDecline, MoxRefusalCode, MoxTemplateId } from "./mox.constants";
 import { MOX_SALE_TEMPLATES } from "./mox.constants";
 
