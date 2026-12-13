@@ -258,3 +258,17 @@ export function typesForStore(storeId: string, ctx: Ctx, readings: Readings): St
   }
   return { n, unsure, top, none: n === 0 && !unsure };
 }
+
+export type DotTone = "ok" | "warn" | "crit" | "off";
+
+/**
+ * RT-1810 R1 (DESIGN.md §13.7.5, UX-05.16): a store's dot is green only when healthy is
+ * established: every contributing read succeeded, none names the store, and the store list names
+ * it. A confirmed warning or critical issue keeps its colour even when another read is unsure.
+ * Anything else (a failed, loading or partial read, only a Worth-a-look issue, a store the list no
+ * longer names) is the neutral ring, never green.
+ */
+export function dotTone(types: StoreTypes, listed: boolean): DotTone {
+  if (types.top === "crit" || types.top === "warn") return types.top;
+  return types.none && listed ? "ok" : "off";
+}

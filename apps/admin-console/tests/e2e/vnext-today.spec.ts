@@ -624,3 +624,114 @@ test.describe("VNext Today: screenshots", () => {
     }
   });
 });
+
+/**
+ * RT-1810 Residue R1 (UX/UI council 2026-12-13): no reorder row while no level is configured, and a
+ * store's dot is green only when healthy is established; on a desktop and on a phone.
+ */
+test.describe("VNext Today: truth residue (RT-1810 R1)", () => {
+  const TRUTH_SHOTS = process.env.TRUTH_SHOTS_DIR;
+  const lowBody = (over: Record<string, unknown>) => ({
+    asOf: new Date().toISOString(),
+    completeness: "received_only",
+    storeId: null,
+    limit: 10,
+    belowReorderCount: 0,
+    criticalCount: 0,
+    unknownOnHandCount: 0,
+    negativeOnHandCount: 0,
+    truncated: false,
+    items: [],
+    ...over,
+  });
+  const queue = (page: Page) => page.locator("[data-ui=vnext] main");
+  const stores = (page: Page) =>
+    page.locator("section[aria-labelledby=d-today-stores] :is(tbody tr, li):visible");
+  const dots = (page: Page) =>
+    page.locator("section[aria-labelledby=d-today-stores] .d-dot:visible");
+
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`not configured leaves the reorder row out; nothing judgeable keeps it unknown, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await page.setViewportSize({ width: w, height: h });
+      await page.route("**/api/v1/inventory/low-stock**", (r) =>
+        r.fulfill(json(lowBody({ evaluatedCount: 0 }))),
+      );
+      await page.goto("/next");
+      await page.waitForLoadState("networkidle");
+      await expect(queue(page).getByText(c.storesNow).first()).toBeVisible();
+      await expect(queue(page).getByText(c.source.low.title)).toHaveCount(0);
+      if (TRUTH_SHOTS) {
+        await page.screenshot({
+          path: `${TRUTH_SHOTS}/today-low-unconfigured-${w}-${appLocale}.png`,
+          fullPage: true,
+        });
+      }
+      await page.route("**/api/v1/inventory/low-stock**", (r) =>
+        r.fulfill(json(lowBody({ evaluatedCount: 5, unknownOnHandCount: 5 }))),
+      );
+      await page.getByRole("button", { name: c.refresh }).first().click();
+      const row = queue(page).locator(".d-today-row").filter({ hasText: c.source.low.title });
+      await expect(row.first()).toContainText(c.noFigure);
+      await expect(row.first().locator(".n")).not.toContainText("0");
+    });
+
+    test(`a store the list no longer names is never green, ${w}px`, async ({ page, appLocale }) => {
+      const c = todayCopy(appLocale);
+      await mockToday(page, ctx("owner"));
+      await page.setViewportSize({ width: w, height: h });
+      // Maadi is no longer in the store list; every read succeeds.
+      await page.route("**/api/v1/stores", (r) =>
+        r.fulfill(
+          json([
+            {
+              id: S1,
+              code: "CFC",
+              name: "Cairo Festival City",
+              is_active: true,
+              timezone: "Africa/Cairo",
+            },
+          ]),
+        ),
+      );
+      await page.goto("/next");
+      await page.waitForLoadState("networkidle");
+      const gone = stores(page).filter({ hasText: c.unlistedStore });
+      await expect(gone).toHaveCount(1);
+      await expect(gone.locator(".d-dot")).toHaveClass("d-dot d-dot--off");
+      if (TRUTH_SHOTS) {
+        await page.screenshot({
+          path: `${TRUTH_SHOTS}/today-stores-unlisted-${w}-${appLocale}.png`,
+          fullPage: true,
+        });
+      }
+    });
+
+    test(`one failed read leaves no store green, ${w}px`, async ({ page, appLocale }) => {
+      await mockToday(page, ctx("owner"));
+      await page.setViewportSize({ width: w, height: h });
+      await page.route("**/api/v1/catalog/unknown-items**", (r) =>
+        r.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
+      );
+      await page.goto("/next");
+      await page.waitForLoadState("networkidle");
+      await expect(dots(page)).toHaveCount(2);
+      for (const cls of await dots(page).evaluateAll((els) => els.map((e) => e.className))) {
+        expect(cls, "a green dot without proof").toContain("d-dot--");
+      }
+      if (TRUTH_SHOTS) {
+        await page.screenshot({
+          path: `${TRUTH_SHOTS}/today-stores-failed-read-${w}-${appLocale}.png`,
+          fullPage: true,
+        });
+      }
+    });
+  }
+});

@@ -5,6 +5,7 @@ import {
   type DevicesToday,
   type ErpChip,
   type Found,
+  type LowStockFound,
   type OpenShiftsToday,
   useDeviceHealth,
   useErpChip,
@@ -64,6 +65,16 @@ function readingOf<T>(
 }
 
 const foundMap = (f: Found) => ({ count: f.count, storeIds: f.storeIds, partial: f.partial });
+
+/**
+ * RT-1810 R1 (DESIGN.md §13.7.3): the reorder row exists only when reorder levels are configured.
+ * Not configured leaves the row out (Stock › Low stock says what to set up); nothing judgeable
+ * stays an unknown dash; loading, hidden and a failed read keep their own states.
+ */
+export function lowReadingOf(state: PanelState<LowStockFound>): Reading {
+  if (state.status === "ready" && !state.data.configured) return { status: "hidden" };
+  return readingOf(state, foundMap);
+}
 
 function postingFound(summary: SalesSummary): {
   count: ReturnType<typeof pageCount>;
@@ -171,7 +182,7 @@ export function useTodayReads(): TodayReads {
       return { ...f, count: pageCount(n, "more") };
     }),
     forced: readingOf(forced, foundMap),
-    low: readingOf(low, foundMap),
+    low: lowReadingOf(low),
     // The panel is `hidden` while the switch is on, readiness is met or the read is refused.
     counts: readingOf(counts, (n) => ({ count: n, storeIds: [] })),
   };
