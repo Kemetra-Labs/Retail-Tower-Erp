@@ -11,6 +11,12 @@
  * output commits ONE request unit with the existing ledger shape (`ok`, no
  * provider, model, tokens or cost); everything else releases.
  *
+ * RT-1640 L-2 (C3): a Tier-0 run with an Understand step makes at most ONE provider attempt, so its
+ * one terminal row describes that attempt exactly (route, provider, model, real tokens and
+ * `providerRequestId`; nothing is summed). A validated interpretation commits, including when it
+ * leads to a product decline (`declined` with `reserved`); every failure releases with the
+ * existing outcome of its condition.
+ *
  * The run metadata recorded on the ledger is business-class only (AI-09,
  * E-8): route, template and schema ids, provider and model, the evidence
  * refs the validated output cited, and token counts. Never prompt or
@@ -30,9 +36,21 @@ const OUTCOME_BY_REASON: Partial<Record<AiFallbackReason, AiUsageOutcome>> = {
   output_unknown_evidence_ref: "output_invalid",
 };
 
+/**
+ * A decline after a validated Understand interpretation (RT-1640 L-2, design v2 §2 C3): the run
+ * reserved, made its one provider attempt and validated the output, so it commits.
+ */
+export type AiReservedDecline = Extract<AiGatewayResult, { kind: "declined" }> & { readonly reserved: true };
+
+/** What a run that reserved settles with: its result, or a decline that committed. */
+export type AiSettledResult = Exclude<AiGatewayResult, { kind: "declined" }> | AiReservedDecline;
+
 /** The ledger outcome of a finished run. */
-export function usageOutcome(result: Exclude<AiGatewayResult, { kind: "declined" }>): AiUsageOutcome {
+export function usageOutcome(result: AiSettledResult): AiUsageOutcome {
   if (result.kind === "ok") return "ok";
+  // RT-1640 L-2 C3: the only new case. A decline settles only when it carries `reserved`;
+  // anything else is not a settleable decline and is never charged.
+  if (result.kind === "declined") return result.reserved === true ? "ok" : "not_attempted";
   // RT-1542: a Tier-0 output that failed validation never requested a provider,
   // but it is still a validation failure, not an unattempted run. (A model run
   // that fails validation has always requested a provider.)

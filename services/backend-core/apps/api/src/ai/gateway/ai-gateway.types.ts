@@ -99,6 +99,13 @@ export type AiGatewayResult<T = unknown> =
        */
       readonly kind: "declined";
       readonly decline: AiDeterministicDecline;
+      /**
+       * RT-1640 L-2 (design v2 §2 C3): present only when the decline came from a VALIDATED
+       * Understand interpretation after the quota reservation. That run made one provider attempt
+       * and COMMITTED one unit (ledger `ok`: a validated provider output is a success, D-1R). Absent
+       * on every other decline, which reserved nothing or released what it reserved.
+       */
+      readonly reserved?: true;
     };
 
 /** What the caller asks for. The caller never picks a route, model or provider. */
