@@ -17,17 +17,7 @@ import { createRecoveryModeGuardedIpcMain } from './ipc/recovery-mode-guard.js';
 import { saleVoidApprovalResolvers, type ComposedSaleVoid } from './sale-void/compose-sale-void.js';
 import { recoveryApprovalResolvers, type ManagerRecovery } from './recovery/manager-recovery.js';
 import { createSaleBoundaryIpcMain } from './ipc/sale-boundary-guard.js';
-import { registerSessionLockHandlers } from './ipc/session-lock.js';
 import { registerResumeStateHandler } from './ipc/resume-state.js';
-import { SessionUnlockHandler } from './operator/session-unlock-handler.js';
-import { OnlineCredentialVerifier } from './operator/online-credential-verifier.js';
-import { ReauthHandler } from './operator/reauth-handler.js';
-import { registerReauthHandler } from './ipc/reauth.js';
-import { registerCashierPinStatusHandler } from './ipc/cashier-pin-status.js';
-import { createLockStateReader } from './operator/lock-state-reader.js';
-import { wireSessionStatePush } from './operator/session-state-push.js';
-import { wireSessionLockAudit } from './operator/session-lock-audit.js';
-import { SESSION_LOCK_IPC_CHANNELS } from '../shared/operator/channels.js';
 import { registerPingHandler } from './ipc/ping.js';
 import { registerAppVersionHandler } from './ipc/app-version.js';
 import { registerLogHandler } from './ipc/log.js';
@@ -82,6 +72,7 @@ import { startSaleSyncEngine } from './bootstrap/sale-sync.js';
 import { registerSalesBridges } from './bootstrap/sales-bridges.js';
 import { registerShift } from './bootstrap/shift.js';
 import { registerReceiptPrinter } from './bootstrap/receipt-printer.js';
+import { registerSessionLock } from './bootstrap/session-lock.js';
 import { registerCashierAdmissionKeeper } from './bootstrap/cashier-admission-keeper.js';
 import { registerUpdater, startUpdater } from './bootstrap/updater.js';
 import {
@@ -134,7 +125,6 @@ import {
   withOfflineGrantPairing,
 } from './operator/offline-grant-wiring.js';
 import { RosterHandler } from './operator/roster-handler.js';
-import { CashierPinStatusHandler } from './operator/cashier-pin-status.js';
 import { InactivityMonitor } from './operator/inactivity-monitor.js';
 // RT-215 — device-revoked state + pairing recovery.
 import {
@@ -937,70 +927,20 @@ singleInstanceReady
       logger: mainLogger,
     });
 
-    // RT-117 (RT-116 S1) — inactivity LOCK of the existing session: the state push (state
-    // only), the lock audit, and the same-operator unlock + lock-state read (lock allowlist).
-    wireSessionStatePush({
-      sessionManager: operatorSessionManager,
-      send: (event) => {
-        for (const win of BrowserWindow.getAllWindows()) {
-          win.webContents.send(SESSION_LOCK_IPC_CHANNELS.SESSION_STATE, event);
-        }
-      },
-      logError: (err) => {
-        mainLogger.error({ err }, 'operator.session_state_push:failed');
-      },
-    });
-    wireSessionLockAudit({
-      sessionManager: operatorSessionManager,
-      auditEmitter,
-      resolveTerminalId: () => pairingStore.getCurrentTerminalId(),
-      uuid: () => randomUUID(),
-      logError: (err) => {
-        mainLogger.error({ err }, 'operator.session_lock_audit:failed');
-      },
-    });
-    const getOperatorLockState = createLockStateReader({
+    // RT-117 (RT-116 S1) — inactivity LOCK of the existing session (state push, lock audit,
+    // unlock + lock-state read), RT-424 cashier PIN status, RT-358 re-auth (`bootstrap/session-lock.ts`).
+    registerSessionLock({
+      guardedIpcMain,
       db,
-      sessionManager: operatorSessionManager,
-      resolveTerminalId: () => pairingStore.getCurrentTerminalId(),
-    });
-    // RT-358 (RT-247 D-A1) — ONE online credential check for the manager
-    // online unlock and the in-place re-auth: one lockout, one in-flight gate.
-    const onlineCredentialVerifier = new OnlineCredentialVerifier({ clerk: identityExchanger });
-    registerSessionLockHandlers(guardedIpcMain, {
-      unlockHandler: new SessionUnlockHandler({
-        sessionManager: operatorSessionManager,
-        verifyCashierPin: (operator_id, pin) =>
-          operatorCashierSignInHandler.verifyPin(operator_id, pin),
-        clerk: identityExchanger,
-        onlineVerifier: onlineCredentialVerifier,
-        // Q2 = yes: the online unlock keeps its fresh JWT (with the one-shot mark).
-        jwtHolder: operatorJwtHolder,
-        isDeviceRevoked: () => pairingStore.isDeviceRevoked(),
-        logger: mainLogger,
-      }),
-      getLockState: getOperatorLockState,
-    });
-    // RT-424 (RT-251 doc 19 §2) — manager-only cashier PIN status for
-    // Manager → Cashiers. Device roster + this terminal's PIN rows; read-only.
-    registerCashierPinStatusHandler(guardedIpcMain, {
-      cashierPinStatusHandler: new CashierPinStatusHandler({
-        db,
-        sessionManager: operatorSessionManager,
-        pairingStore,
-        cashierAdmissions: cashierAdmissionClient,
-        logger: mainLogger,
-      }),
-      logger: mainLogger,
-    });
-    registerReauthHandler(guardedIpcMain, {
-      reauthHandler: new ReauthHandler({
-        sessionManager: operatorSessionManager,
-        verifier: onlineCredentialVerifier,
-        jwtHolder: operatorJwtHolder,
-        isDeviceRevoked: () => pairingStore.isDeviceRevoked(),
-        logger: mainLogger,
-      }),
+      operatorSessionManager,
+      pairingStore,
+      auditEmitter,
+      identityExchanger,
+      verifyCashierPin: (operatorId, pin) =>
+        operatorCashierSignInHandler.verifyPin(operatorId, pin),
+      operatorJwtHolder,
+      cashierAdmissionClient,
+      mainLogger,
     });
 
     // RT-352 (RT-116 S4a, RT-115 D3.2) — a draft cart outlives its session: it
