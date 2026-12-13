@@ -70,6 +70,12 @@ const LINE_ROW = {
   erpnext_item_ref: "ERP-ITEM-AX",
   tenant_product_ref: "00000000-0000-7000-8000-0000000a7e01",
 };
+
+/**
+ * RT-1463: the live item-map read that follows the sales line read (the lines no longer join the map). A row without
+ * a frozen resolution takes the line's `erpnextItemRef` from it, keyed by `tenant_product_ref`.
+ */
+const MAP_ROWS = { rows: [{ tenant_product_id: LINE_ROW.tenant_product_ref, erpnext_item_ref: LINE_ROW.erpnext_item_ref }] };
 const STATUS_ROW = {
   id: "00000000-0000-7000-8000-0000000057a7",
   kind: "sale_post" as const,
@@ -88,7 +94,7 @@ async function project(
   results: Array<{ rows: unknown[] }>,
   row: typeof STATUS_ROW | typeof REVERSAL_ROW = REVERSAL_ROW,
 ) {
-  return buildWorkItem(fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }, ...results]), row);
+  return buildWorkItem(fakeClient([{ rows: [SALE_ROW] }, { rows: [LINE_ROW] }, MAP_ROWS, ...results]), row);
 }
 
 describe("posting-feed.yaml — projected work items validate against PostingWorkItem (RT-86)", () => {
@@ -157,7 +163,7 @@ describe("posting-feed.yaml — RT-77 sale tenders validate against PostingWorkI
 
   it("a tendered sale_post, and a void that mirrors the original tenders", async () => {
     const sale = await buildWorkItem(
-      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, TENDERS]),
+      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, MAP_ROWS, TENDERS]),
       STATUS_ROW,
     );
     expect(sale!.sale.tenders).toHaveLength(2);
@@ -166,7 +172,7 @@ describe("posting-feed.yaml — RT-77 sale tenders validate against PostingWorkI
     const voided = await buildWorkItem(
       fakeClient([
         { rows: [TENDERED] },
-        { rows: [LINE_ROW] },
+        { rows: [LINE_ROW] }, MAP_ROWS,
         { rows: [{ reversal_kind: "void", recorded_at: AT, business_date: "2026-06-07" }] },
         TENDERS,
       ]),
@@ -184,7 +190,7 @@ describe("posting-feed.yaml — RT-77 sale tenders validate against PostingWorkI
 
   it("negative control: a reference on a cash tender is rejected", async () => {
     const sale = await buildWorkItem(
-      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, TENDERS]),
+      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, MAP_ROWS, TENDERS]),
       STATUS_ROW,
     );
     const bad = {
@@ -196,7 +202,7 @@ describe("posting-feed.yaml — RT-77 sale tenders validate against PostingWorkI
 
   it("RT-359: two same-method tenders carrying tenderRef + sequence validate", async () => {
     const sale = await buildWorkItem(
-      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, TENDERS]),
+      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, MAP_ROWS, TENDERS]),
       STATUS_ROW,
     );
     expectValid({
@@ -213,7 +219,7 @@ describe("posting-feed.yaml — RT-77 sale tenders validate against PostingWorkI
 
   it("RT-359 negative controls: a non-uuid tenderRef and a sequence below 1 are rejected", async () => {
     const sale = await buildWorkItem(
-      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, TENDERS]),
+      fakeClient([{ rows: [TENDERED] }, { rows: [LINE_ROW] }, MAP_ROWS, TENDERS]),
       STATUS_ROW,
     );
     const withTender = (t: Record<string, unknown>): unknown => ({

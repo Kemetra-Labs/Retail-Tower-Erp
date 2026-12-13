@@ -17,7 +17,7 @@
  *   outstanding_k = outstanding_(k−1) + clawback_k − giveBack_k
  *
  * Admission (`sale-return-promotions.ts`) replays the sale's recorded returns to get `outstanding` before the
- * return it settles; the feed projection (`erpnext-posting/return-promotion-shares.ts`) replays up to and
+ * return it settles; the feed projection (`catalog/sales/return-promotion-shares.ts`) replays up to and
  * including the stored return to get that return's give-back. One rule, so the two cannot drift.
  */
 

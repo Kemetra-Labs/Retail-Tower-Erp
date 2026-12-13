@@ -34,7 +34,7 @@ import { applyPostingSignalToEffects } from "../../inventory/effect-integration/
 import { isTrackedSellingEnabled, releaseTransferReceiptLegs } from "../../inventory";
 import { transferErpAdapter } from "./transfer-erp.adapter";
 import { recordErpnextPostingReconciliation } from "../../observability/metrics/api.metrics";
-import { SaleResponsibilitiesNotVisibleError } from "../sales";
+import { SaleResponsibilitiesNotVisibleError, saleLinesRelationSql, saleResponsibilityHoldSql, salesRelationSql } from "../sales";
 import {
   PostingResolutionIncompleteError,
   ReturnTendersNotVisibleError,
@@ -79,6 +79,16 @@ export const POSTING_FEED_MAX_PAGE = 500;
 export const POSTING_RETRY_BUDGET = 5;
 
 /**
+ * RT-418: every frozen line of the intent's current resolution version carries its payer's ERPNext Customer link (the
+ * frozen branch of the credit-sale hold, `saleResponsibilityHoldSql`).
+ */
+const FROZEN_PAYERS_LINKED_SQL = `EXISTS (
+                            SELECT 1 FROM erpnext_posting_resolution fr
+                             WHERE fr.intent_id = erpnext_posting_status.id
+                               AND fr.resolution_version = erpnext_posting_status.current_resolution_version
+                               AND fr.payer_external_ref ~ '[^[:space:]]')`;
+
+/**
  * The feed page query (`pullPostings`): one statement, so one snapshot decides both the holds and the
  * Connector cursor (RT-418). RT-1463 pins its text (`posting-sql-frozen.unit.spec.ts`): the catalog split
  * may compose it from a sales SQL fragment (owner decision, RT-1463 comment 18321) but must not change it.
@@ -103,30 +113,13 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                 SELECT 1 FROM tenant_access_entitlements tae
                  WHERE tae.tenant_id = $5::uuid AND tae.state = 'restricted')
               AND NOT EXISTS (
-                SELECT 1 FROM sales s
-                 WHERE s.id = erpnext_posting_status.sale_id
-                   AND s.responsibility_count > 0
-                   AND (erpnext_posting_status.kind = 'reversal'
-                        OR NOT $3::boolean
-                        OR (SELECT count(*) FROM sale_responsibilities sr
-                             WHERE sr.sale_id = s.id) <> s.responsibility_count
-                        OR NOT (CASE
-                          WHEN erpnext_posting_status.current_resolution_version IS NOT NULL THEN EXISTS (
-                            SELECT 1 FROM erpnext_posting_resolution fr
-                             WHERE fr.intent_id = erpnext_posting_status.id
-                               AND fr.resolution_version = erpnext_posting_status.current_resolution_version
-                               AND fr.payer_external_ref ~ '[^[:space:]]')
-                          ELSE NOT EXISTS (
-                            SELECT 1 FROM sale_responsibilities sr
-                              JOIN payer_account p ON p.id = sr.payer_id
-                             WHERE sr.sale_id = s.id
-                               AND (p.external_ref IS NULL OR p.external_ref !~ '[^[:space:]]'))
-                        END)
-                        OR EXISTS (SELECT 1 FROM sale_voids v WHERE v.sale_id = s.id)
-                        OR EXISTS (SELECT 1 FROM sale_refunds f WHERE f.sale_id = s.id)
-                        OR EXISTS (SELECT 1 FROM sale_returns r WHERE r.sale_id = s.id)))
+                ${saleResponsibilityHoldSql({
+                  intent: "erpnext_posting_status",
+                  creditOn: "$3::boolean",
+                  frozenPayersLinked: FROZEN_PAYERS_LINKED_SQL,
+                })})
               AND NOT EXISTS (
-                SELECT 1 FROM sale_lines tsl
+                SELECT 1 FROM ${saleLinesRelationSql("tsl")}
                   LEFT JOIN erpnext_posting_resolution tr
                     ON tr.intent_id = erpnext_posting_status.id
                    AND tr.resolution_version = erpnext_posting_status.current_resolution_version
@@ -137,7 +130,7 @@ export const POSTING_FEED_PAGE_SQL = `WITH ts AS (
                         OR (erpnext_posting_status.kind = 'sale_post'
                             AND tr.tracking_mode IS NULL AND tsl.tracking_class IS NOT NULL)))
               AND NOT EXISTS (
-                SELECT 1 FROM cb JOIN sales cs ON cs.id = erpnext_posting_status.sale_id
+                SELECT 1 FROM cb JOIN ${salesRelationSql("cs")} ON cs.id = erpnext_posting_status.sale_id
                  WHERE cs.business_date < cb.cutover_date)
               AND NOT (erpnext_posting_status.kind NOT IN ('opening_stock', 'opening_ledger') AND EXISTS (
                 SELECT 1 FROM cb

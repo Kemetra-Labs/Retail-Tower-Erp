@@ -26,14 +26,25 @@
 import type { PoolClient } from "pg";
 
 import { loadTransferLeg, transferDispatchBody, transferReceiveBody } from "../../inventory";
-import { SaleTendersNotVisibleError } from "../sales";
+import {
+  loadRefundTenders,
+  loadReturnPromotionShares,
+  loadSaleTenders,
+  readPostingResponsibilities,
+  readPostingReturnLines,
+  readPostingReversalSource,
+  readPostingSaleHead,
+  readPostingSaleLines,
+  SaleResponsibilitiesNotVisibleError,
+  type PostingSaleLine,
+} from "../sales";
 import type { OpeningWorkItem } from "../books-cutover/opening-work-item";
 import type { PurchaseFeedPort, PurchasePostingKind } from "./purchase-posting.port";
-import { loadReturnPromotionShares } from "./return-promotion-shares";
-import { SaleResponsibilitiesNotVisibleError } from "../sales";
 
 // RT-77: shared with the sale read path; re-exported for existing importers.
 export { SaleTendersNotVisibleError } from "../sales";
+// RT-1463: the return tender read moved to the sales read port; re-exported for existing importers.
+export { ReturnTendersNotVisibleError } from "../sales";
 
 /**
  * RT-330: a row names a frozen resolution version that does not cover every
@@ -118,20 +129,6 @@ export interface ReturnWorkLine {
    * gives back, posted as a non-stock give-back row. Omitted when 0.
    */
   readonly promotionGiveBackAmount?: string;
-}
-
-/**
- * RT-86: a `return` whose recorded refund tenders are not visible to the feed. Capture always
- * stores >= 1 (RT-73), so this is a visibility fault (e.g. an RLS policy mismatch), not data.
- * Thrown rather than omitting the item, so the return is neither offered without its tenders nor
- * skipped past (Codex P1/P2, PR #652). Since RT-1325 the feed re-offers that one row under the
- * retry budget instead of failing the whole pull.
- */
-export class ReturnTendersNotVisibleError extends Error {
-  constructor(returnId: string) {
-    super(`return ${returnId} has no visible refund tenders; refusing to offer it without them (RT-86)`);
-    this.name = "ReturnTendersNotVisibleError";
-  }
 }
 
 /**
@@ -239,8 +236,9 @@ export interface PostingWorkItem {
 
 /**
  * Build the 012 wire work-item for one ALREADY-`pending` status row (pull-time,
- * read-only). Re-joins the sale + frozen lines + confirmed item-map to populate
- * each line's `erpnextItemRef`. Money is emitted as the exact-decimal strings the
+ * read-only). Reads the sale and its lines through the sales read port, then the
+ * frozen resolution or the confirmed item map, to populate each line's
+ * `erpnextItemRef`. Money is emitted as the exact-decimal strings the
  * DB holds (no float, §III). Returns null if the row's sale/lines are not found
  * under the current tenant (defensive; the feed filters those out).
  */
@@ -255,7 +253,7 @@ export async function buildWorkItem(
     readonly externalId: string;
     readonly payloadHash: string;
     readonly sequence: string;
-    /** RT-330: the frozen resolution version to read; null/absent = live map join. */
+    /** RT-330: the frozen resolution version to read; null/absent = live item-map lookup. */
     readonly currentResolutionVersion?: number | null;
   },
   /**
@@ -266,77 +264,20 @@ export async function buildWorkItem(
    */
   emitTracking = false,
 ): Promise<PostingWorkItem | null> {
-  const sale = await client.query<{
-    id: string;
-    store_id: string;
-    currency_code: string;
-    pos_total: string;
-    occurred_at: Date;
-    business_date: string;
-    source_system: string;
-    external_id: string;
-    tender_count: number;
-    responsibility_count: number;
-  }>(
-    `SELECT id, store_id, currency_code, pos_total::text AS pos_total,
-            occurred_at, business_date::text AS business_date,
-            source_system, external_id, tender_count, responsibility_count
-       FROM sales WHERE id = $1`,
-    [row.saleId],
-  );
-  const s = sale.rows[0];
+  const s = await readPostingSaleHead(client, row.saleId);
   if (!s) return null;
 
   // RT-330: a row with a frozen resolution reads ONLY that version, so a later
   // retire / re-point of the item map can neither omit nor retarget it.
   const frozenVersion = row.currentResolutionVersion ?? null;
-  const lines = await client.query<{
-    line_ref: string;
-    line_name: string;
-    unit_price: string;
-    currency_code: string;
-    quantity: string;
-    line_amount: string;
-    tax_amount: string | null;
-    unit: string;
-    erpnext_item_ref: string | null;
-    tenant_product_ref: string | null;
-    warehouse_ref: string | null;
-    tracking_mode: string | null;
-    tracking_identity_id: string | null;
-    erpnext_batch_ref: string | null;
-    erp_hold_cause: string | null;
-  }>(
-    `SELECT sl.id::text AS line_ref, sl.line_name,
-            sl.unit_price::text AS unit_price, sl.currency_code,
-            sl.quantity::text AS quantity, sl.line_amount::text AS line_amount,
-            sl.tax_amount::text AS tax_amount, sl.unit,
-            COALESCE(r.erpnext_item_ref, m.erpnext_item_ref) AS erpnext_item_ref,
-            sl.tenant_product_ref::text AS tenant_product_ref,
-            r.warehouse_ref,
-            r.tracking_mode, r.tracking_identity_id::text AS tracking_identity_id,
-            r.erpnext_batch_ref, r.erp_hold_cause
-       FROM sale_lines sl
-       LEFT JOIN erpnext_posting_resolution r
-         ON $2::int IS NOT NULL
-        AND r.intent_id = $3::uuid
-        AND r.resolution_version = $2::int
-        AND r.sale_line_id = sl.id
-       LEFT JOIN erpnext_item_map m
-         ON $2::int IS NULL
-        AND m.tenant_product_id = sl.tenant_product_ref
-        AND m.state = 'confirmed'
-        AND m.retired_at IS NULL
-      WHERE sl.sale_id = $1
-      ORDER BY sl.id`,
-    [row.saleId, frozenVersion, row.id],
-  );
+  const saleLines = await readPostingSaleLines(client, row.saleId);
+  const lines = { rows: await resolvePostingLines(client, { intentId: row.id, frozenVersion }, saleLines) };
 
   // A FROZEN row (RT-330) always resolves every line; a gap is an invariant
   // breach and fails this build loudly rather than stranding the row (the feed
   // then re-offers it under the retry budget, RT-1325).
   //
-  // A pre-0037 row WITHOUT a frozen resolution keeps the live join. If its item
+  // A pre-0037 row WITHOUT a frozen resolution keeps the live item-map lookup. If its item
   // map was retired since creation, a line's `erpnext_item_ref` is NULL; we MUST
   // NOT ship an empty `erpnextItemRef` (012 O-1), so the work-item is omitted
   // (the service's `if (item)` filter). Such a row is the RT-316 strand; the
@@ -414,6 +355,94 @@ export async function buildWorkItem(
   };
 }
 
+/** A sale line with the ERP identity the work item carries: frozen (RT-330) or, for a pre-0037 row, the live map. */
+interface ResolvedPostingLine extends PostingSaleLine {
+  readonly erpnext_item_ref: string | null;
+  readonly warehouse_ref: string | null;
+  readonly tracking_mode: string | null;
+  readonly tracking_identity_id: string | null;
+  readonly erpnext_batch_ref: string | null;
+  readonly erp_hold_cause: string | null;
+}
+
+type FrozenLineRow = Omit<ResolvedPostingLine, keyof PostingSaleLine> & { readonly sale_line_id: string };
+
+const UNRESOLVED = {
+  erpnext_item_ref: null,
+  warehouse_ref: null,
+  tracking_mode: null,
+  tracking_identity_id: null,
+  erpnext_batch_ref: null,
+  erp_hold_cause: null,
+} as const;
+
+/** Group rows by a key, keeping their order: the right side of a LEFT JOIN. */
+function groupBy<T>(rows: readonly T[], key: (r: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = key(r);
+    const list = out.get(k);
+    if (list === undefined) out.set(k, [r]);
+    else list.push(r);
+  }
+  return out;
+}
+
+/**
+ * RT-1463: the former single statement `sale_lines LEFT JOIN erpnext_posting_resolution LEFT JOIN erpnext_item_map`,
+ * split into the sales read (the lines, in `id` order) and the two ERP reads, merged here with LEFT JOIN semantics:
+ * the sale-line order is kept, a miss is null, and a key with several matches would yield one line each, exactly as
+ * the join did. Both right sides are unique in practice: the resolution by its primary key
+ * `(intent_id, resolution_version, sale_line_id)`, the active item map by `UQ_idx_erpnext_item_map_active`.
+ * A frozen row reads only its version (the live map is never joined); a row without one reads only the live,
+ * confirmed, non-retired map, and takes nothing frozen.
+ */
+async function resolvePostingLines(
+  client: PoolClient,
+  intent: { readonly intentId: string; readonly frozenVersion: number | null },
+  saleLines: readonly PostingSaleLine[],
+): Promise<ResolvedPostingLine[]> {
+  if (saleLines.length === 0) return [];
+  if (intent.frozenVersion !== null) {
+    const frozen = await client.query<FrozenLineRow>(
+      `SELECT r.sale_line_id::text AS sale_line_id, r.erpnext_item_ref, r.warehouse_ref,
+              r.tracking_mode, r.tracking_identity_id::text AS tracking_identity_id,
+              r.erpnext_batch_ref, r.erp_hold_cause
+         FROM erpnext_posting_resolution r
+        WHERE r.intent_id = $1::uuid
+          AND r.resolution_version = $2::int
+          AND r.sale_line_id = ANY($3::uuid[])`,
+      [intent.intentId, intent.frozenVersion, saleLines.map((l) => l.line_ref)],
+    );
+    const byLine = groupBy(frozen.rows, (r) => r.sale_line_id);
+    return saleLines.flatMap((l): ResolvedPostingLine[] => {
+      const matches = byLine.get(l.line_ref);
+      if (matches === undefined) return [{ ...l, ...UNRESOLVED }];
+      return matches.map(({ sale_line_id: _line, ...r }) => ({ ...l, ...r }));
+    });
+  }
+  const products = [...new Set(saleLines.flatMap((l) => (l.tenant_product_ref === null ? [] : [l.tenant_product_ref])))];
+  const mapped =
+    products.length === 0
+      ? []
+      : (
+          await client.query<{ tenant_product_id: string; erpnext_item_ref: string }>(
+            `SELECT m.tenant_product_id::text AS tenant_product_id, m.erpnext_item_ref
+               FROM erpnext_item_map m
+              WHERE m.tenant_product_id = ANY($1::uuid[])
+                AND m.state = 'confirmed'
+                AND m.retired_at IS NULL`,
+            [products],
+          )
+        ).rows;
+  const byProduct = groupBy(mapped, (m) => m.tenant_product_id);
+  return saleLines.flatMap((l): ResolvedPostingLine[] => {
+    const matches = l.tenant_product_ref === null ? undefined : byProduct.get(l.tenant_product_ref);
+    if (matches === undefined) return [{ ...l, ...UNRESOLVED }];
+    return matches.map((m) => ({ ...l, ...UNRESOLVED, erpnext_item_ref: m.erpnext_item_ref }));
+  });
+}
+
 /**
  * RT-451 S6: a line's `trackingMode` / `erpnextBatchRef` (posting-feed.yaml
  * 1.10.0-draft). Nothing unless `emit` (tracked selling in effect for the
@@ -472,43 +501,14 @@ async function buildReversalRef(
   sourceRefId: string,
   sale: { source_system: string; external_id: string },
 ): Promise<ReversalRef | null> {
-  const kindRow = await client.query<{
-    reversal_kind: "void" | "refund" | "return";
-    recorded_at: Date;
-    business_date: string | null;
-    /** RT-787 (R-7): a return deferred to its settlement at acceptance. */
-    posting_deferred?: boolean;
-  }>(
-    `SELECT 'void'::text AS reversal_kind, voided_at AS recorded_at,
-            business_date::text AS business_date, false AS posting_deferred
-       FROM sale_voids WHERE id = $1
-     UNION ALL
-     SELECT 'refund'::text, refunded_at, NULL::text, false
-       FROM sale_refunds WHERE id = $1
-     UNION ALL
-     SELECT 'return'::text, returned_at, business_date::text, posting_deferred
-       FROM sale_returns WHERE id = $1
-     LIMIT 1`,
-    [sourceRefId],
-  );
-  const rk = kindRow.rows[0];
+  const rk = await readPostingReversalSource(client, sourceRefId);
   if (!rk) return null;
 
   let returnLines: ReturnWorkLine[] | undefined;
   let refundTenders: RefundWorkTender[] | undefined;
   if (rk.reversal_kind === "return") {
     // Fixed order so every re-pull of the feed is byte-identical.
-    const rl = await client.query<{
-      line_ref: string;
-      quantity: string;
-      line_amount: string;
-      tax_amount: string | null;
-    }>(
-      `SELECT sale_line_id::text AS line_ref, quantity::text AS quantity,
-              line_amount::text AS line_amount, tax_amount::text AS tax_amount
-         FROM sale_return_lines WHERE return_id = $1 ORDER BY sale_line_id`,
-      [sourceRefId],
-    );
+    const rl = { rows: await readPostingReturnLines(client, sourceRefId) };
     refundTenders = await loadRefundTenders(client, sourceRefId, rk.posting_deferred === true);
     // OD-11 (posting-feed 1.13.0-draft): the per-line clawback and give-back, derived from stored rows; none for a
     // return without an offer clawback, whose lines stay byte-identical.
@@ -534,47 +534,6 @@ async function buildReversalRef(
 }
 
 /**
- * RT-77: the sale's recorded tenders in a fixed order so every re-pull is byte-identical:
- * RT-360 `sequence` first (the Connector builds payment rows in that order), then `method`
- * (unique per sale for legacy tenders, which carry no sequence), then `tender_ref`. The visible row count must equal `sales.tender_count`, else
- * {@link SaleTendersNotVisibleError}: zero visible rows is otherwise indistinguishable from a
- * tender-unknown sale, and offering a tender-bearing sale without its tenders posts it unpaid.
- */
-async function loadSaleTenders(
-  client: PoolClient,
-  saleId: string,
-  expected: number,
-): Promise<SaleWorkTender[]> {
-  // A tender-unknown sale never touches sale_tenders (capture writes the rows and the count in
-  // one transaction), so the pre-RT-77 feed does not depend on the new table's grant.
-  if (expected === 0) return [];
-  const st = await client.query<{
-    method: "cash" | "card_external" | "voucher";
-    amount: string;
-    reference: string | null;
-    tender_ref: string | null;
-    sequence: number | null;
-    redemption_id: string | null;
-  }>(
-    `SELECT method, amount::text AS amount, reference, tender_ref, sequence, redemption_id
-       FROM sale_tenders WHERE sale_id = $1
-      ORDER BY sequence NULLS LAST, method, tender_ref`,
-    [saleId],
-  );
-  if (st.rows.length !== expected) {
-    throw new SaleTendersNotVisibleError(saleId, expected, st.rows.length);
-  }
-  return st.rows.map((t) => ({
-    method: t.method,
-    amount: t.amount,
-    ...(t.reference === null ? {} : { reference: t.reference }),
-    ...(t.tender_ref === null ? {} : { tenderRef: t.tender_ref }),
-    ...(t.sequence === null ? {} : { sequence: t.sequence }),
-    ...(t.redemption_id === null ? {} : { redemptionId: t.redemption_id }),
-  }));
-}
-
-/**
  * RT-418: the sale's responsibility lines in `sequence` order (byte-identical
  * re-pulls). `payerExternalRef` comes from the frozen resolution version when
  * the row has one (RT-332: a later edit of the payer cannot retarget the work
@@ -595,51 +554,42 @@ async function loadSaleResponsibilities(
   // A sale without responsibilities never touches the table (every legacy sale).
   const expected = input.expected ?? 0;
   if (expected === 0) return [];
-  const r = await client.query<{ payer_external_ref: string | null; amount: string; sequence: number }>(
-    `SELECT CASE WHEN $2::int IS NULL THEN p.external_ref
-                 ELSE (SELECT fr.payer_external_ref FROM erpnext_posting_resolution fr
-                        WHERE fr.intent_id = $3::uuid AND fr.resolution_version = $2::int
-                        LIMIT 1)
-            END AS payer_external_ref,
-            sr.amount::text AS amount, sr.sequence
-       FROM sale_responsibilities sr
-       JOIN payer_account p ON p.id = sr.payer_id
-      WHERE sr.sale_id = $1
-      ORDER BY sr.sequence`,
-    [input.saleId, input.frozenVersion, input.intentId],
-  );
-  if (r.rows.length !== expected) {
-    throw new SaleResponsibilitiesNotVisibleError(input.saleId, expected, r.rows.length);
+  // RT-1463: the responsibility lines come from the sales read port; the payer link stays here. A line counts only
+  // when its payer is visible (the former inner join), and the frozen link, when the row has one, is the same for
+  // every line (the former scalar subquery).
+  const responsibilities = await readPostingResponsibilities(client, input.saleId);
+  const payerIds = [...new Set(responsibilities.map((x) => x.payer_id))];
+  const payers =
+    payerIds.length === 0
+      ? new Map<string, string | null>()
+      : new Map(
+          (
+            await client.query<{ id: string; external_ref: string | null }>(
+              `SELECT id::text AS id, external_ref FROM payer_account WHERE id = ANY($1::uuid[])`,
+              [payerIds],
+            )
+          ).rows.map((p) => [p.id, p.external_ref] as const),
+        );
+  const visible = responsibilities.filter((x) => payers.has(x.payer_id));
+  if (visible.length !== expected) {
+    throw new SaleResponsibilitiesNotVisibleError(input.saleId, expected, visible.length);
   }
-  return r.rows.map((x) => ({ payerExternalRef: x.payer_external_ref, amount: x.amount, sequence: x.sequence }));
-}
-
-/**
- * RT-86: the return's recorded refund payouts (`sale_return_tenders`), in request order
- * (`ordinal`, unique per return) so every re-pull is byte-identical. Capture guarantees at
- * least one row summing to the return total (RT-73), so zero VISIBLE rows throws
- * {@link ReturnTendersNotVisibleError}: the contract INVARIANT forbids offering a return
- * without its tenders (the field is optional on the wire, and a credit note posted without its
- * cash is terminal), and omitting the item would let the page cursor skip a still-pending row.
- *
- * RT-787 (RT-271 R-7): a return deferred to its settlement at acceptance is emitted only once
- * its settled cash executions sum to its total, so its tenders are those executions, one
- * `{method: cash, amount}` entry each, in execution order (`recordedAt`, then `executionRef`).
- */
-const SETTLED_EXECUTIONS_SQL = `SELECT 'cash'::text AS method, amount::text AS amount
-   FROM refund_executions WHERE return_id = $1 ORDER BY recorded_at, execution_ref`;
-const RECORDED_ALLOCATIONS_SQL = `SELECT method, amount::text AS amount
-   FROM sale_return_tenders WHERE return_id = $1 ORDER BY ordinal`;
-
-async function loadRefundTenders(
-  client: PoolClient,
-  returnId: string,
-  settledOnly: boolean,
-): Promise<RefundWorkTender[]> {
-  const source = settledOnly ? SETTLED_EXECUTIONS_SQL : RECORDED_ALLOCATIONS_SQL;
-  const rt = await client.query<{ method: "cash"; amount: string }>(source, [returnId]);
-  if (rt.rows.length === 0) throw new ReturnTendersNotVisibleError(returnId);
-  return rt.rows.map((t) => ({ method: t.method, amount: t.amount }));
+  const frozenPayerRef =
+    input.frozenVersion === null
+      ? null
+      : ((
+          await client.query<{ payer_external_ref: string | null }>(
+            `SELECT fr.payer_external_ref FROM erpnext_posting_resolution fr
+              WHERE fr.intent_id = $1::uuid AND fr.resolution_version = $2::int
+              LIMIT 1`,
+            [input.intentId, input.frozenVersion],
+          )
+        ).rows[0]?.payer_external_ref ?? null);
+  return visible.map((x) => ({
+    payerExternalRef: input.frozenVersion === null ? (payers.get(x.payer_id) ?? null) : frozenPayerRef,
+    amount: x.amount,
+    sequence: x.sequence,
+  }));
 }
 
 /**
