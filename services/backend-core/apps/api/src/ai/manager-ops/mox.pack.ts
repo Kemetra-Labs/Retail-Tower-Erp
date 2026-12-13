@@ -235,8 +235,17 @@ export interface Diagnosis {
   readonly rule: MoxDiagnosisRule;
 }
 
+/** RT-1817: an explicit projection, never a spread, so a field added to `Diagnosis` cannot reach a pack unreviewed. */
 export function diagnosisItem(d: Diagnosis): EvidenceItem {
-  return { ref: DIAGNOSIS_REF, fields: { ...d } };
+  return {
+    ref: DIAGNOSIS_REF,
+    fields: {
+      syncState: d.syncState,
+      erpPostingState: d.erpPostingState,
+      firstFailingBoundary: d.firstFailingBoundary,
+      rule: d.rule,
+    },
+  };
 }
 
 export function parseDiagnosis(pack: EvidencePack): Diagnosis | null {

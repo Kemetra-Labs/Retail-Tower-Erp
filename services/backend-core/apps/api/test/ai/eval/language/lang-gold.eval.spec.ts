@@ -38,6 +38,7 @@ import type { ModelProviderPort, ModelRequest, ModelRouteDescriptor } from "../.
 import { MODEL_ASSISTED_NOT_EXPOSED } from "../../../../src/ai/tier0/answer";
 import { estimateInputTokens } from "../../../../src/ai/token-estimate";
 import { baselineOf } from "../../../../src/console-sales/console-sales-by-store.query";
+import { MODEL_REQUEST_KEYS, evidencePaths, leakedCanaries, requestOutside, unapprovedPaths, unobservedPaths } from "../../_support/evidence-allowlist";
 import { USER_ID, fakeReads, ownerCtx } from "../../manager-sales/__support__/msx-fixtures";
 import { MSX_CASES } from "../manager-sales/msx.cases";
 import { renderMsxReport, renderMsxReportJson } from "../manager-sales/msx.report";
@@ -64,6 +65,12 @@ const U_ROUTE: ModelRouteDescriptor = {
   syntheticOnly: true,
 };
 const RECORDED_KEY = `${UNDERSTAND_PROMPT_ID}@${UNDERSTAND_PROMPT_VERSION}`;
+
+/** RT-1817: every field path the Understand step may put in a provider request (`understandPack`, §4.3). */
+const UNDERSTAND_REQUEST_PATHS: ReadonlySet<string> = new Set([
+  "q.text", "q.text.text", "q.text.untrusted",
+  "ctx.controls", "ctx.controls.dayCount", "ctx.controls.storeCount", "ctx.controls.compare",
+]);
 const DEFAULT_SCRIPT: FakeModelBehavior = {
   kind: "result",
   result: { kind: "ok", rawOutput: { skillId: "manager_sales", outcome: { kind: "template", templateId: "T-01", declines: [], extracted: { period: "none", storeMention: "none", compare: "none" } }, evidenceRefs: ["q.text"] }, usage: USAGE },
@@ -420,16 +427,30 @@ describe(`RT-1819 ${LANG_DATASET_VERSION}`, () => {
       // `correlationId` is the port's own opaque trace field (RT-655 `buildRequest`), never prompt
       // content; it is pinned here and excluded, so the canary must appear nowhere else.
       expect(request.correlationId).toBe(correlation);
-      const { correlationId: _trace, ...rest } = request;
-      const outside = JSON.stringify({ ...rest, route: { ...rest.route, capabilities: [...rest.route.capabilities] }, evidencePack: { items: request.evidencePack.items.filter((i) => i.ref !== "q.text") } });
       const canaries = [
         TENANT_A, USER_ID, STORE_A1, STORE_A2, STORE_A3, NAME_A1, NAME_A2, NAME_A3, HOSTILE_STORE_NAME, "EGP", "SAR",
         A1_WEEK.total, A2_WEEK.total, A3_WEEK.total, SCOPE_WEEK.EGP.total, correlation, "2026-11-08", "2026-11-14",
       ];
-      const found = canaries.filter((c) => outside.includes(c));
+      const found = leakedCanaries(requestOutside(request, ["q.text"]), canaries);
       process.stdout.write(`N10 canaries checked: ${canaries.length}; found outside q.text: ${JSON.stringify(found)}; pack refs: ${JSON.stringify(request.evidencePack.items.map((i) => i.ref))}; ctx.controls: ${JSON.stringify(request.evidencePack.items[1]?.fields)}\n`);
       expect(found).toEqual([]);
       expect(request.evidencePack.items.map((i) => i.ref)).toEqual(["q.text", "ctx.controls"]);
+      // RT-1817: the explicit path allowlist (the shared guard), on top of the canaries.
+      expect(Object.keys(request).sort()).toEqual(MODEL_REQUEST_KEYS);
+      expect(unapprovedPaths(evidencePaths(request.evidencePack, { withFields: true }), UNDERSTAND_REQUEST_PATHS)).toEqual([]);
+    });
+
+    it("RT-1817: every captured Understand ModelRequest carries only the request keys and pack paths allowlisted, and the allowlist is tight", () => {
+      const requests = LANG_ROWS.flatMap((row) => runOf(row.id).recorded.requests);
+      expect(requests.length).toBeGreaterThan(0);
+      const observed: string[] = [];
+      for (const request of requests) {
+        expect(Object.keys(request).sort()).toEqual(MODEL_REQUEST_KEYS);
+        const paths = evidencePaths(request.evidencePack, { withFields: true });
+        expect(unapprovedPaths(paths, UNDERSTAND_REQUEST_PATHS)).toEqual([]);
+        observed.push(...paths);
+      }
+      expect(unobservedPaths(observed, UNDERSTAND_REQUEST_PATHS)).toEqual([]);
     });
 
     it("N11: under the default ManagerSalesModule wiring the 38 msx gold cases are byte-identical with 0 calls", async () => {

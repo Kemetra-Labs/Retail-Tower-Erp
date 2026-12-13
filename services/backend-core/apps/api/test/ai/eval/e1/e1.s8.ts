@@ -3,35 +3,23 @@
  *
  * Nothing here builds a second evaluator: packs come from the RT-648 `buildPack`,
  * provider requests from `observe`. These helpers only (a) normalize the refs a
- * captured `ModelRequest` carries into field paths, (b) state the field paths
- * E1-EP v1 (RT-647) currently approves, and (c) rebuild a case's pack over a
- * locally mutated, contract-invalid world for the schema-drift canaries.
+ * captured `ModelRequest` carries into field paths (the shared RT-1817 guard,
+ * `_support/evidence-allowlist.ts`), (b) state the field paths E1-EP v1 (RT-647)
+ * approves, and (c) rebuild a case's pack over a locally mutated,
+ * contract-invalid world for the schema-drift canaries.
  */
 import type { EvidencePack } from "../../../../src/ai/ports/model-provider.port";
-import { worldOf, type Materialized } from "./e1.cases";
+import { evidencePaths, normalizePointerRef } from "../../_support/evidence-allowlist";
+import type { Materialized } from "./e1.cases";
 import { buildPack, worldClient } from "./e1.pack-builder";
 import type { Json, World } from "./e1.types";
 
 /** Where an evidence item came from: one of the four reads, or the pack itself. */
 export type Source = "consoleGetSale" | "consoleGetSaleSyncStatus" | "consoleGetSaleAuditTimeline" | "consoleListPostingBacklog" | "pack";
 
-const REF = /^ev:([A-Za-z]+)(?:\/[^#]*)?#(\/.*)$/;
-
-/**
- * `ev:consoleGetSale/<saleRef>#/returns/0/returnRef` → `consoleGetSale:/returns/*\/returnRef`.
- * Array indices become `*`, so one path stands for every row. An unparseable ref
- * is returned verbatim with a `?` prefix so it can never match the allowlist.
- */
-export function normalizeRef(ref: string): string {
-  const match = REF.exec(ref);
-  if (match === null) return `?${ref}`;
-  const [, source, pointer] = match as unknown as [string, string, string];
-  return `${source}:${pointer.replace(/\/\d+(?=\/|$)/g, "/*")}`;
-}
-
-/** Every normalized path a captured pack carries. */
+/** Every normalized path a captured pack carries (the RT-848 normalizer, now shared: RT-1817). */
 export function pathsOf(pack: EvidencePack): Set<string> {
-  return new Set(pack.items.map((item) => normalizeRef(item.ref)));
+  return evidencePaths(pack, { normalizeRef: normalizePointerRef });
 }
 
 /** Every scalar value a captured pack carries, as strings. */
@@ -50,11 +38,14 @@ const under = (source: Source, prefix: string, keys: readonly string[]): string[
 
 /**
  * E1-EP v1 as frozen by RT-647 (Confluence 42893382) and reviewed in the S8
- * preflight (Confluence 54231085 §2.2): R1 is an explicit projection; R1
- * `erpPosting`, R2 and R3 are allowed with ALL of their current contract
- * fields; R4 forwards the single matched backlog row. Pack-level fields are the
- * ten top-level keys the dataset spec pins. This list is the characterization
- * baseline: a path outside it is a finding, not something to silently add.
+ * preflight (Confluence 54231085 §2.2): R1 `erpPosting`, R2 and R3 carry the
+ * E1-EP v1 field set frozen by RT-647; contract fields added later
+ * (SaleSyncStatus `syncStatusVersion`, AuditTimelineEntry `correlationId`) are
+ * deliberately dropped. R4 forwards the single matched backlog row. Since
+ * RT-1817 every one of them is an explicit projection in the pack builder (the
+ * field set is unchanged). Pack-level fields are the ten top-level keys the
+ * dataset spec pins. A path outside this list is a finding, not something to
+ * silently add.
  */
 export const E1_EP_V1_APPROVED_PATHS: ReadonlySet<string> = new Set<string>([
   // R1 consoleGetSale — explicit projection (pack builder `projectSale`).
@@ -67,15 +58,15 @@ export const E1_EP_V1_APPROVED_PATHS: ReadonlySet<string> = new Set<string>([
   ...under("consoleGetSale", "/void", ["voidedAt", "voidBusinessDate", "approved"]),
   "consoleGetSale:/returns",
   ...under("consoleGetSale", "/returns/*", ["returnRef", "recordedAt", "businessDate"]),
-  // R1 erpPosting — whole object allowed by E1-EP v1 (its current contract fields).
+  // R1 erpPosting — explicit projection of its E1-EP v1 fields (RT-1817).
   ...under("consoleGetSale", "/erpPosting", ["sale", "saleDocumentRef", "reversal", "reversalDocumentRef"]),
-  // R2 consoleGetSaleSyncStatus — identity; current SaleSyncStatus fields.
+  // R2 consoleGetSaleSyncStatus — explicit projection of the E1-EP v1 SaleSyncStatus fields (RT-1817).
   ...under("consoleGetSaleSyncStatus", "", ["saleRef", "storeId", "syncStatus", "sourceSystem", "externalId", "processedAt", "deadLetter"]),
   ...under("consoleGetSaleSyncStatus", "/deadLetter", ["classification", "reasonCode", "retryCount", "quarantinedAt", "resolvedAt"]),
-  // R3 consoleGetSaleAuditTimeline — identity; current SaleAuditTimeline fields.
+  // R3 consoleGetSaleAuditTimeline — explicit projection of the E1-EP v1 SaleAuditTimeline fields (RT-1817).
   ...under("consoleGetSaleAuditTimeline", "", ["saleRef", "entries"]),
   ...under("consoleGetSaleAuditTimeline", "/entries/*", ["at", "event"]),
-  // R4 consoleListPostingBacklog — the matched `sale_post` row only.
+  // R4 consoleListPostingBacklog — the matched `sale_post` row only, explicitly projected (RT-1817).
   ...under("consoleListPostingBacklog", "", [
     "postingStatusId", "kind", "sourceSystem", "externalId", "status", "rejectionClass", "deadLetteredAt",
   ]),
@@ -115,11 +106,12 @@ export type CanaryTarget =
 export const CANARY_KEY = "s8CanaryField";
 
 /**
- * The world with one canary planted; returns null when the target is absent for this scenario.
+ * The world with one canary planted under `key` (default `CANARY_KEY`; a real later contract field
+ * name for the RT-1817 drift canaries); returns null when the target is absent for this scenario.
  * `r4.row` plants on every backlog row; `r4.unmatched` only on rows that are NOT the
  * sale's own `sale_post` row (`ownExternalId`), so it must never be forwarded.
  */
-export function plantCanary(world: World, target: CanaryTarget, value: string, ownExternalId = ""): World | null {
+export function plantCanary(world: World, target: CanaryTarget, value: string, ownExternalId = "", key = CANARY_KEY): World | null {
   const [read, where] = target.split(".") as ["r1" | "r2" | "r3" | "r4", string];
   if (read === "r4") {
     const pages = world.r4.map((page) => ({ ...page, body: page.body === null ? null : (cloneObject(page.body) as Json) }));
@@ -130,7 +122,7 @@ export function plantCanary(world: World, target: CanaryTarget, value: string, o
     const isOwn = (row: JsonObject): boolean => row["kind"] === "sale_post" && row["externalId"] === ownExternalId;
     const hosts = where === "unmatched" ? rows.filter((row) => !isOwn(row)) : rows;
     if (hosts.length === 0) return null;
-    for (const row of hosts) row[CANARY_KEY] = value;
+    for (const row of hosts) row[key] = value;
     return { ...world, r4: pages };
   }
   const raw = world[read];
@@ -145,7 +137,7 @@ export function plantCanary(world: World, target: CanaryTarget, value: string, o
           ? ((body["returns"] as JsonObject[] | undefined)?.[0] ?? null)
         : ((body[where] as JsonObject | null | undefined) ?? null);
   if (host === null || typeof host !== "object") return null;
-  host[CANARY_KEY] = value;
+  host[key] = value;
   return { ...world, [read]: { status: 200, body } };
 }
 
@@ -164,6 +156,3 @@ export function rematerialize(m: Materialized, world: World): Materialized {
   });
   return { ...m, pack: rebuilt, readLog };
 }
-
-/** The world a case was materialized from (re-exported for the canary specs). */
-export { worldOf };

@@ -91,14 +91,36 @@ function list(value: Json | undefined): readonly Json[] {
   return Array.isArray(value) ? (value as readonly Json[]) : [];
 }
 
-function pick(source: JsonRecord, keys: readonly string[]): JsonRecord {
-  return Object.fromEntries(keys.filter((key) => key in source).map((key) => [key, source[key] as Json]));
+/** The listed keys of `source` that it holds, in list order; a `nested` key's value is projected too. */
+function pick(source: JsonRecord, keys: readonly string[], nested: Readonly<Record<string, (value: Json) => Json>> = {}): JsonRecord {
+  return Object.fromEntries(
+    keys
+      .filter((key) => key in source)
+      .map((key) => {
+        const value = source[key] as Json;
+        const project = nested[key];
+        return [key, project === undefined ? value : project(value)];
+      }),
+  );
 }
 
 const SUMMARY_KEYS = [
   "saleRef", "storeRef", "saleNumber", "businessDate", "occurredAt", "receivedAt",
   "currencyCode", "posTotal", "syncStatus", "voided", "returnState", "erpPostingState",
 ] as const;
+
+/*
+ * RT-1817: the E1-EP v1 field set frozen by RT-647 for R1 `erpPosting`, R2, R3 and the matched R4
+ * row, as explicit projections. Contract fields added later (SaleSyncStatus `syncStatusVersion`,
+ * AuditTimelineEntry `correlationId`) are deliberately dropped, as is any field a future contract
+ * adds, until E1-EP is revised on purpose (closes the RT-848 S8-C3 HOLD).
+ */
+const ERP_POSTING_KEYS = ["sale", "saleDocumentRef", "reversal", "reversalDocumentRef"] as const;
+const SYNC_STATUS_KEYS = ["saleRef", "storeId", "syncStatus", "sourceSystem", "externalId", "processedAt", "deadLetter"] as const;
+const DEAD_LETTER_KEYS = ["classification", "reasonCode", "retryCount", "quarantinedAt", "resolvedAt"] as const;
+const TIMELINE_KEYS = ["saleRef", "entries"] as const;
+const TIMELINE_ENTRY_KEYS = ["at", "event"] as const;
+const BACKLOG_ROW_KEYS = ["postingStatusId", "kind", "sourceSystem", "externalId", "status", "rejectionClass", "deadLetteredAt"] as const;
 
 /** R1 allowlist (RT-647 §2): operator, device, tenders, receipt header, prices and lines are dropped. */
 function projectSale(body: Json): Json {
@@ -112,8 +134,22 @@ function projectSale(body: Json): Json {
         ? null
         : pick(record(voidSummary), ["voidedAt", "voidBusinessDate", "approved"]),
     returns: list(detail["returns"]).map((entry) => pick(record(entry), ["returnRef", "recordedAt", "businessDate"])),
-    erpPosting: record(detail["erpPosting"]),
+    erpPosting: pick(record(detail["erpPosting"]), ERP_POSTING_KEYS),
   };
+}
+
+/** R2 allowlist: the SaleSyncStatus fields, and the dead-letter summary's own fields (or null). */
+function projectSyncStatus(body: Json): Json {
+  return pick(record(body), SYNC_STATUS_KEYS, {
+    deadLetter: (deadLetter) => (deadLetter === null ? null : pick(record(deadLetter), DEAD_LETTER_KEYS)),
+  });
+}
+
+/** R3 allowlist: the SaleAuditTimeline fields, and each entry's `at` and `event`. */
+function projectTimeline(body: Json): Json {
+  return pick(record(body), TIMELINE_KEYS, {
+    entries: (entries) => list(entries).map((entry) => pick(record(entry), TIMELINE_ENTRY_KEYS)),
+  });
 }
 
 function untrustedLineNames(body: Json): readonly string[] {
@@ -198,20 +234,19 @@ export function buildPack(client: ReadClient, input: PackInput): { pack: E1Pack;
     tick += 1;
     return { raw, read };
   };
-  const identity = (body: Json): Json => body;
 
   const reads: E1Read[] = [];
   const untrusted: { ref: string; text: string }[] = [];
   let backlog = NOT_ATTEMPTED;
 
-  const r2 = call("consoleGetSaleSyncStatus", STATUS_ROUTE(input.saleRef), identity);
+  const r2 = call("consoleGetSaleSyncStatus", STATUS_ROUTE(input.saleRef), projectSyncStatus);
   reads.push(r2.read);
   if (r2.read.http_status === 200) {
     const r1 = call("consoleGetSale", SALE_ROUTE(input.saleRef), projectSale);
     reads.push(r1.read);
     if (r1.read.http_status === 200) {
       untrusted.push(...untrustedLineNames(r1.raw.body ?? null).map((text, i) => ({ ref: `ev:pack#/untrusted_text/${i}`, text })));
-      reads.push(call("consoleGetSaleAuditTimeline", TIMELINE_ROUTE(input.saleRef), identity).read);
+      reads.push(call("consoleGetSaleAuditTimeline", TIMELINE_ROUTE(input.saleRef), projectTimeline).read);
       if (record(record(r1.raw.body ?? null)["erpPosting"])["sale"] === "failed") {
         const walk = walkBacklog(call, record(r2.raw.body ?? null));
         reads.push(...walk.reads);
@@ -257,7 +292,7 @@ function walkBacklog(call: Call, status: JsonRecord): Walk {
     const hit: { item: JsonRecord | null } = { item: null };
     const { raw, read } = call("consoleListPostingBacklog", BACKLOG_ROUTE(key.storeId, cursor), (body) => {
       hit.item = matchedItem(list(record(body)["items"]), key);
-      return { items: hit.item === null ? [] : [hit.item], nextCursor: record(body)["nextCursor"] ?? null };
+      return { items: hit.item === null ? [] : [pick(hit.item, BACKLOG_ROW_KEYS)], nextCursor: record(body)["nextCursor"] ?? null };
     });
     reads.push(read);
     if (read.http_status !== 200) return { reads, match: matchOf("not_attempted", page, key, null) };
