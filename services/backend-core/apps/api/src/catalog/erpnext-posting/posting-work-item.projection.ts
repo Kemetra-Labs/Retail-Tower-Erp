@@ -236,8 +236,9 @@ export interface PostingWorkItem {
 
 /**
  * Build the 012 wire work-item for one ALREADY-`pending` status row (pull-time,
- * read-only). Re-joins the sale + frozen lines + confirmed item-map to populate
- * each line's `erpnextItemRef`. Money is emitted as the exact-decimal strings the
+ * read-only). Reads the sale and its lines through the sales read port, then the
+ * frozen resolution or the confirmed item map, to populate each line's
+ * `erpnextItemRef`. Money is emitted as the exact-decimal strings the
  * DB holds (no float, §III). Returns null if the row's sale/lines are not found
  * under the current tenant (defensive; the feed filters those out).
  */
@@ -252,7 +253,7 @@ export async function buildWorkItem(
     readonly externalId: string;
     readonly payloadHash: string;
     readonly sequence: string;
-    /** RT-330: the frozen resolution version to read; null/absent = live map join. */
+    /** RT-330: the frozen resolution version to read; null/absent = live item-map lookup. */
     readonly currentResolutionVersion?: number | null;
   },
   /**
@@ -276,7 +277,7 @@ export async function buildWorkItem(
   // breach and fails this build loudly rather than stranding the row (the feed
   // then re-offers it under the retry budget, RT-1325).
   //
-  // A pre-0037 row WITHOUT a frozen resolution keeps the live join. If its item
+  // A pre-0037 row WITHOUT a frozen resolution keeps the live item-map lookup. If its item
   // map was retired since creation, a line's `erpnext_item_ref` is NULL; we MUST
   // NOT ship an empty `erpnextItemRef` (012 O-1), so the work-item is omitted
   // (the service's `if (item)` filter). Such a row is the RT-316 strand; the

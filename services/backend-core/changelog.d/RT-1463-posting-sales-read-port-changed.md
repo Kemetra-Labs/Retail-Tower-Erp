@@ -12,4 +12,6 @@
     `resolutionTrackingJoin` of `@data-pulse-2/db`, and fails on a change.
   - The posting equivalence guard compared every rebuilt work item and eligibility result with its frozen copy on a
     real database. The two `payer_account` mentions of the feed and the freeze moved with their SQL into
-    `catalog/sales/posting-sql.ts` (baseline keys renamed by hand: 2 lines become 1, no count added overall).
+    `catalog/sales/posting-sql.ts`. This is a hand edit of the baseline: two `payer_account: 1` lines in the posting
+    files become one `payer_account: 2` line in `posting-sql.ts`. The total stays 2, and the new line needs the
+    owner's acknowledgement in the PR.

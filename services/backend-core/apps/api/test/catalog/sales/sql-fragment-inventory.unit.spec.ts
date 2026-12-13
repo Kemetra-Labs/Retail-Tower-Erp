@@ -60,17 +60,14 @@ function tsFiles(dir: string): string[] {
   });
 }
 
-/** The source without its import and re-export statements: a reference there is not a use. */
-const withoutImports = (source: string): string =>
-  source.replace(/^\s*(import|export)\s[^;]*?\sfrom\s+["'][^"']+["'];?/gms, "");
-
 function currentUses(): string[] {
   const uses: string[] = [];
   for (const tree of TREES) {
     for (const abs of tsFiles(join(PACKAGE_ROOT, tree))) {
       const rel = relative(PACKAGE_ROOT, abs).split("\\").join("/");
       const inTree = rel.slice(tree.length + 1);
-      const code = withoutImports(readFileSync(abs, "utf8"));
+      // An import or re-export counts as a use too, so an aliased import is still listed.
+      const code = readFileSync(abs, "utf8");
       for (const [name, { owner }] of Object.entries(FRAGMENTS)) {
         if (inTree.startsWith(`${owner}/`)) continue;
         if (new RegExp(`\\b${name}\\b`).test(code)) uses.push(`${rel} :: ${name}`);
