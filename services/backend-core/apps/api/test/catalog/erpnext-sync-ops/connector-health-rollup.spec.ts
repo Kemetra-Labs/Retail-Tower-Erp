@@ -2,7 +2,7 @@
  * RT-563 — unit tests for the connector_health domain rollup (pure function).
  * RT-1404 — the structured `instances` counts ({ total, stale, neverSeen }).
  */
-import { rollupConnectorHealth } from "../../../src/catalog/erpnext-sync-ops/connector-health-rollup";
+import { rollupConnectorHealth } from "../../../src/erp-sync/erpnext-sync-ops/connector-health-rollup";
 import {
   DEFAULT_STALENESS_THRESHOLD_MS,
   deriveLiveness,

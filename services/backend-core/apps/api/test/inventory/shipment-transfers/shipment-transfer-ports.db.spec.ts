@@ -28,7 +28,7 @@ import {
   type TransferCaller,
 } from '../../../src/inventory';
 import { ShipmentTransfersService, type TransferContext } from '../../../src/inventory/shipment-transfers/shipment-transfers.service';
-import { transferErpAdapter } from '../../../src/catalog/erpnext-posting/transfer-erp.adapter';
+import { transferErpAdapter } from '../../../src/erp-sync/erpnext-posting/transfer-erp.adapter';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {

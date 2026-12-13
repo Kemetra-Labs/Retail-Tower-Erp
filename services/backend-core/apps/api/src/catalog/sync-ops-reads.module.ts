@@ -7,18 +7,13 @@
  * these Nest modules from the index would close import cycles through `inventory` (RT-1454). Only the
  * GET-equivalent read services and their wire types are exported here; the AI caller never uses the
  * repair or write-off services (`SaleQuarantineRepairService`, the write-off method) and this port
- * does not name them.
+ * does not name them. RT-1463: the ERPNext sync-ops reads moved to `erp-sync`
+ * (`erp-sync/erpnext-sync-ops-reads.module.ts`).
  */
 import { Module } from "@nestjs/common";
 
-import { ErpnextSyncOpsModule } from "./erpnext-sync-ops/erpnext-sync-ops.module";
 import { SaleSyncOpsModule } from "./sale-sync-ops/sale-sync-ops.module";
 
-export {
-  ErpnextSyncOpsReadModelService,
-  type PostingBacklogItem,
-  type SyncOpsSummaryBody,
-} from "./erpnext-sync-ops/erpnext-sync-ops.read-model.service";
 export {
   SaleSyncNotFoundError,
   SaleSyncOpsReadModelService,
@@ -28,7 +23,7 @@ export {
 export { SaleQuarantineOpsService, type QuarantinedSaleBody } from "./sale-sync-ops/sale-quarantine-ops.service";
 
 @Module({
-  imports: [ErpnextSyncOpsModule, SaleSyncOpsModule],
-  exports: [ErpnextSyncOpsModule, SaleSyncOpsModule],
+  imports: [SaleSyncOpsModule],
+  exports: [SaleSyncOpsModule],
 })
 export class SyncOpsReadsModule {}

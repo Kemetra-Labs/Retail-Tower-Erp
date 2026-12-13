@@ -52,7 +52,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 
 // No real Redis: AuthModule falls back to its no-op client.
 delete process.env["REDIS_URL"];

@@ -6,7 +6,7 @@
 import { Module } from "@nestjs/common";
 import type { Pool } from "pg";
 
-import { ErpnextPostingModule } from "../../../src/catalog/erpnext-posting/erpnext-posting.module";
+import { ErpnextPostingModule } from "../../../src/erp-sync/erpnext-posting/erpnext-posting.module";
 import { ConnectorModule } from "../../../src/connector/connector.module";
 import { ErpProvisioningModule } from "../../../src/erp-provisioning/erp-provisioning.module";
 import { TenantAccessEntitlementModule } from "../../../src/tenant-access-entitlement/tenant-access-entitlement.module";

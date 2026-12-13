@@ -1,0 +1,5 @@
+/**
+ * The worker's `erp-sync` port (RT-1463; RT-1453 port convention). Other worker modules read the ERP sync tables
+ * through here, never with their own SQL.
+ */
+export { postingFailureCounts, postingFailurePresent, type StoreFailureCount } from "./posting-failure-observation";

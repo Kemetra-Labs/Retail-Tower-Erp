@@ -23,7 +23,7 @@ import {
 import {
   AckConflictError,
   ErpnextPostingService,
-} from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+} from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   POSTING_STATUS_FIXTURE_IDS,
   POST_A_PENDING,

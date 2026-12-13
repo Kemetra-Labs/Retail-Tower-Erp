@@ -35,7 +35,7 @@ import type { ValidateFunction } from "ajv";
 import request from "supertest";
 
 import type { AuditJobPayload } from "../../src/audit/audit-job.types";
-import { ErpnextReconciliationModule } from "../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.module";
+import { ErpnextReconciliationModule } from "../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.module";
 import { STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../catalog/__support__/isolation-harness";
 import {
   bootScopedApp,

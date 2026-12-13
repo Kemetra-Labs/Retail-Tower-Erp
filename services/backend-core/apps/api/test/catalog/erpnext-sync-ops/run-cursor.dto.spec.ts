@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 
 import { load } from "js-yaml";
 
-import { SyncOpsRunListQuerySchema } from "../../../src/catalog/erpnext-sync-ops/dto/sync-ops-query.dto";
+import { SyncOpsRunListQuerySchema } from "../../../src/erp-sync/erpnext-sync-ops/dto/sync-ops-query.dto";
 
 const RUN_ID = "0a000000-0000-7000-8000-00000e0517f1";
 

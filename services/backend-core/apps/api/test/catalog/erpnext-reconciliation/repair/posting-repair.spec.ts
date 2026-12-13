@@ -26,7 +26,7 @@ import {
 import {
   ErpnextReconciliationService,
   RepairNotFoundError,
-} from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import { MembershipRepository } from "../../../../src/context/membership.repository";
 import type { ResolvedContext } from "../../../../src/context/types";
 import { SALES_SOURCE_SYSTEM, SALE_A_X, SALE_VOIDED_A_X } from "../../sales/__support__/seed-sales";

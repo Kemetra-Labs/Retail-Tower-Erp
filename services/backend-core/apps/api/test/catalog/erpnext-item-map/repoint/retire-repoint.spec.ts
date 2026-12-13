@@ -45,8 +45,8 @@ import { RolesGuard } from "../../../../src/auth/roles.guard";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import type { ResolvedContext } from "../../../../src/context/types";
-import { ErpnextItemMapController } from "../../../../src/catalog/erpnext-item-map/erpnext-item-map.controller";
-import { ErpnextItemMapService } from "../../../../src/catalog/erpnext-item-map/erpnext-item-map.service";
+import { ErpnextItemMapController } from "../../../../src/erp-sync/erpnext-item-map/erpnext-item-map.controller";
+import { ErpnextItemMapService } from "../../../../src/erp-sync/erpnext-item-map/erpnext-item-map.service";
 
 import {
   applyAllUpAndCreateAppRole,

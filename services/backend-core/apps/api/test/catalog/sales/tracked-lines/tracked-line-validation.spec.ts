@@ -68,7 +68,7 @@ import { CashierAdmissionsModule } from "../../../../src/pos-cashier-admissions/
 import { PosOperatorsModule } from "../../../../src/pos-operators/pos-operators.module";
 import { allContracts, contractDocument } from "../../../_helpers/openapi-contract";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../../_helpers/postgres-container";
-import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 
 delete process.env["REDIS_URL"];
 

@@ -52,8 +52,8 @@ import { RolesGuard } from "../../../../src/auth/roles.guard";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import type { ResolvedContext } from "../../../../src/context/types";
-import { ErpnextWarehouseMapController } from "../../../../src/catalog/erpnext-warehouse-map/erpnext-warehouse-map.controller";
-import { ErpnextWarehouseMapService } from "../../../../src/catalog/erpnext-warehouse-map/erpnext-warehouse-map.service";
+import { ErpnextWarehouseMapController } from "../../../../src/erp-sync/erpnext-warehouse-map/erpnext-warehouse-map.controller";
+import { ErpnextWarehouseMapService } from "../../../../src/erp-sync/erpnext-warehouse-map/erpnext-warehouse-map.service";
 
 import {
   applyAllUpAndCreateAppRole,

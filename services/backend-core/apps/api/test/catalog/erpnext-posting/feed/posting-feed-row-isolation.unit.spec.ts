@@ -23,9 +23,9 @@
  */
 import type { Pool } from "pg";
 
-jest.mock("../../../../src/catalog/erpnext-posting/posting-work-item.projection", () => {
+jest.mock("../../../../src/erp-sync/erpnext-posting/posting-work-item.projection", () => {
   const actual = jest.requireActual(
-    "../../../../src/catalog/erpnext-posting/posting-work-item.projection",
+    "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection",
   );
   return { ...actual, buildWorkItem: jest.fn() };
 });
@@ -36,15 +36,15 @@ jest.mock("../../../../src/inventory/effect-integration/effect-integration.trans
 import {
   ErpnextPostingService,
   POSTING_RETRY_BUDGET,
-} from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+} from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   PostingResolutionIncompleteError,
   ReturnTendersNotVisibleError,
   SaleTendersNotVisibleError,
   buildWorkItem,
   type PostingWorkItem,
-} from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
-import { PostingFeedReporter } from "../../../../src/catalog/erpnext-posting/posting-feed-reporter";
+} from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
+import { PostingFeedReporter } from "../../../../src/erp-sync/erpnext-posting/posting-feed-reporter";
 import { SaleResponsibilitiesNotVisibleError } from "../../../../src/catalog/sales/sale-responsibilities";
 import { applyPostingSignalToEffects } from "../../../../src/inventory/effect-integration/effect-integration.transitions";
 import * as metrics from "../../../../src/observability/metrics/api.metrics";

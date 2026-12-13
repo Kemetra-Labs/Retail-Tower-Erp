@@ -1,0 +1,37 @@
+/**
+ * The public surface of `erp-sync` (RT-1463): the ERPNext sync side split out of `catalog` (owner decision, RT-1463
+ * comment 18302) with the tables it owns (`erpnext_*`, `erp_stock_import_*`, `inventory_anchor(s|_lines)`,
+ * `books_cutover_*`). The only file other api modules import, besides its root `*.module.ts` files. A port that
+ * touches the database takes the caller's `PoolClient`. `tools/module-boundaries` enforces this.
+ */
+export { listActiveWarehouseRefsOfStore } from "./erpnext-warehouse-map/store-warehouse-refs";
+/**
+ * RT-1691 (W10 I-10b): what the purchasing module needs from the catalog and the ERP posting side, on the caller's
+ * client: product facts, the confirmed ERPNext Item and store warehouse references frozen at intent creation, the
+ * purchase posting intent write and the posting state read.
+ */
+export {
+  PURCHASE_FEED_PORT,
+  countOpenPurchasePostings,
+  insertPurchasePosting,
+  purchaseItemRefs,
+  purchasePostingStates,
+  purchaseStoreWarehouseRef,
+  type PurchaseFeedPort,
+  type PurchasePostingKind,
+  type PurchasePostingRow,
+  type PurchasePostingSource,
+} from "./erpnext-posting/purchase-posting.port";
+/**
+ * RT-1702 (W10 RT-1684 slice II): the books cutover tables and their opening posting rows, for the Console module
+ * (`books-cutover`), on the caller's client. The feed's holds and the release after a part posts stay in the catalog.
+ */
+export {
+  cutoverHeldSales,
+  cutoverPartStates,
+  insertCutoverBatch,
+  insertOpeningPart,
+  latestCutoverBatch,
+  settleReplacedBatch,
+  type CutoverPartState,
+} from "./books-cutover/books-cutover.store";

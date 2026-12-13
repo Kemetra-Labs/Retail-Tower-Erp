@@ -6,7 +6,8 @@
  */
 import { insertSystemAuditEvent } from "../../src/audit";
 import { liveUserEmails } from "../../src/auth";
-import { syncFailureCounts, syncFailurePresent } from "../../src/catalog";
+import { saleFailureCounts, saleFailurePresent } from "../../src/catalog";
+import { postingFailureCounts, postingFailurePresent } from "../../src/erp-sync";
 import { storeAlertRecipientUserIds } from "../../src/memberships";
 import { liveStoreNames } from "../../src/stores";
 import { isTenantActive } from "../../src/tenants";
@@ -38,21 +39,38 @@ describe("worker tenants port", () => {
 });
 
 describe("worker catalog port", () => {
-  it("syncFailureCounts reads both conditions SELECT-only, ordered by store then condition, without stores", async () => {
-    const c = client([{ store_id: STORE, condition_key: "sale_failed_needs_repair", failure_count: 2 }]);
-    expect(await syncFailureCounts(c, TENANT)).toEqual([{ storeId: STORE, condition: "sale_failed_needs_repair", failureCount: 2 }]);
+  it("saleFailureCounts reads the failed sales SELECT-only, ordered by store, without stores", async () => {
+    const c = client([{ store_id: STORE, failure_count: 2 }]);
+    expect(await saleFailureCounts(c, TENANT)).toEqual([{ storeId: STORE, failureCount: 2 }]);
     const sql = c.sql()[0]!;
-    expect(sql).toContain("FROM erpnext_posting_status s WHERE s.tenant_id = $1 AND s.status = 'permanently_rejected'");
     expect(sql).toContain("FROM sales sa WHERE sa.tenant_id = $1 AND sa.sync_status = 'failed-needs-repair'");
-    expect(sql).toMatch(/ORDER BY store_id, condition_key$/);
+    expect(sql).toMatch(/ORDER BY sa\.store_id$/);
     expect(sql).not.toMatch(/\bstores\b|\b(INSERT|UPDATE|DELETE)\b/);
   });
 
-  it("syncFailurePresent re-reads one store's condition", async () => {
+  it("saleFailurePresent re-reads one store's failed sales", async () => {
     const c = client([{ "?column?": 1 }]);
-    expect(await syncFailurePresent(c, TENANT, STORE, "posting_permanently_rejected")).toBe(true);
+    expect(await saleFailurePresent(c, TENANT, STORE)).toBe(true);
     expect(c.params()[0]).toEqual([TENANT, STORE]);
-    expect(await syncFailurePresent(client([], 0), TENANT, STORE, "sale_failed_needs_repair")).toBe(false);
+    expect(await saleFailurePresent(client([], 0), TENANT, STORE)).toBe(false);
+  });
+});
+
+describe("worker erp-sync port", () => {
+  it("postingFailureCounts reads the rejected postings SELECT-only, ordered by store, without stores", async () => {
+    const c = client([{ store_id: STORE, failure_count: 3 }]);
+    expect(await postingFailureCounts(c, TENANT)).toEqual([{ storeId: STORE, failureCount: 3 }]);
+    const sql = c.sql()[0]!;
+    expect(sql).toContain("FROM erpnext_posting_status s WHERE s.tenant_id = $1 AND s.status = 'permanently_rejected'");
+    expect(sql).toMatch(/ORDER BY s\.store_id$/);
+    expect(sql).not.toMatch(/\bstores\b|\b(INSERT|UPDATE|DELETE)\b/);
+  });
+
+  it("postingFailurePresent re-reads one store's rejected postings", async () => {
+    const c = client([{ "?column?": 1 }]);
+    expect(await postingFailurePresent(c, TENANT, STORE)).toBe(true);
+    expect(c.params()[0]).toEqual([TENANT, STORE]);
+    expect(await postingFailurePresent(client([], 0), TENANT, STORE)).toBe(false);
   });
 });
 

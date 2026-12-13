@@ -17,8 +17,8 @@ import 'reflect-metadata';
 
 import { Pool } from 'pg';
 
-import { ErpnextPostingService } from '../../../src/catalog/erpnext-posting/erpnext-posting.service';
-import { transferErpAdapter } from '../../../src/catalog/erpnext-posting/transfer-erp.adapter';
+import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
+import { transferErpAdapter } from '../../../src/erp-sync/erpnext-posting/transfer-erp.adapter';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import {

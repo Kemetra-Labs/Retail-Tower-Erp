@@ -61,12 +61,13 @@ const CRITICAL_API_GLOBS = [
   "apps/api/src/catalog/sales/**",
   "apps/api/src/{pos-shifts,shift-closes}/**",
   "apps/api/src/inventory/**",
-  "apps/api/src/catalog/erpnext-{warehouse-map,bin-view}/**",
+  "apps/api/src/erp-sync/erpnext-{warehouse-map,bin-view}/**",
   "apps/api/src/auth/**",
   "apps/api/test/{auth,authz}/**",
   "apps/api/src/{tenants,memberships,stores,context,devices,pos-operators,pos-cashier-admissions,pos-terminal-pairing}/**",
   "apps/api/src/{outbox,connector,connector-health}/**",
-  "apps/api/src/catalog/{erpnext-*,read-down,sale-sync-ops}/**",
+  "apps/api/src/catalog/{read-down,sale-sync-ops}/**",
+  "apps/api/src/erp-sync/erpnext-*/**",
 ];
 
 // Neutral paths (relative to services/backend-core/) and the specs that must run when one changes

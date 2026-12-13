@@ -39,7 +39,7 @@ import { RequestIdInterceptor } from "../../../src/common/request-id.interceptor
 import { ZodValidationPipe } from "../../../src/common/zod-validation.pipe";
 import { ContextModule } from "../../../src/context/context.module";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
-import { TransferErpPortModule } from "../../../src/catalog/erpnext-posting/transfer-erp-port.module";
+import { TransferErpPortModule } from "../../../src/erp-sync/erpnext-posting/transfer-erp-port.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import {
   APP_ROLE_NAME,

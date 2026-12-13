@@ -6,7 +6,7 @@
 import {
   toBacklogItem,
   type PostingDeadletterRow,
-} from "../../../../src/catalog/erpnext-reconciliation/reconciliation-report.projection";
+} from "../../../../src/erp-sync/erpnext-reconciliation/reconciliation-report.projection";
 
 const ROW: PostingDeadletterRow = {
   id: "0a000000-0000-7000-8000-000004100001",

@@ -2,7 +2,7 @@
  * RT-1691 (W10 I-10b): the wire bodies of the Console purchasing contract (console-purchasing.openapi.yaml), built from
  * the module's rows. Pure.
  */
-import type { PurchasePostingRow } from '../catalog';
+import type { PurchasePostingRow } from '../erp-sync';
 import type { ReceiptLineRow, ReceiptRow, SupplierRow } from './purchasing.store';
 import type { AllocationRow, InvoiceLineRow, InvoiceRow, PaymentRow } from './supplier-invoices.store';
 import type { ReturnLineRow, ReturnRow } from './supplier-returns.store';

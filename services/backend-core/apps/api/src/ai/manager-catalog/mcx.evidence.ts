@@ -24,7 +24,8 @@
  */
 import { Inject, Injectable, Optional } from "@nestjs/common";
 
-import { CatalogImportService, ErpnextProductReconciliationService, UnknownItemsService } from "../../catalog/catalog-quality-reads.module";
+import { CatalogImportService, UnknownItemsService } from "../../catalog/catalog-quality-reads.module";
+import { ErpnextProductReconciliationService } from "../../erp-sync/product-reconciliation-reads.module";
 import type { AiEvidenceBuildInput, AiEvidencePackBuilder } from "../gateway/ai-gateway.types";
 import type { EvidencePack } from "../ports/model-provider.port";
 import { tier0ReadCtx } from "../tier0/evidence";

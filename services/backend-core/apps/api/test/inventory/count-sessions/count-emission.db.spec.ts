@@ -19,8 +19,8 @@ import 'reflect-metadata';
 
 import { Pool } from 'pg';
 
-import { ErpnextPostingService } from '../../../src/catalog/erpnext-posting/erpnext-posting.service';
-import type { FeedWorkItem } from '../../../src/catalog/erpnext-posting/posting-work-item.projection';
+import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
+import type { FeedWorkItem } from '../../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { liveAndNamedStores, stockHoldingStoreIds } from '../../../src/stores';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';

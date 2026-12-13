@@ -15,15 +15,14 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 
 import { insertAuditRowInTransaction } from '../audit';
+import { purchaseProductFacts, type PurchaseProductFacts } from '../catalog';
 import {
   insertPurchasePosting,
   purchaseItemRefs,
   purchasePostingStates,
-  purchaseProductFacts,
   purchaseStoreWarehouseRef,
   type PurchasePostingKind,
-  type PurchaseProductFacts,
-} from '../catalog';
+} from '../erp-sync';
 import { decodeOpaque, encodeOpaque } from '../common/cursor/opaque-cursor';
 import { UUID_RE_I } from '../common/ids';
 import {

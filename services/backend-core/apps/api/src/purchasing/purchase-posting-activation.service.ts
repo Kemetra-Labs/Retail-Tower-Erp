@@ -24,7 +24,7 @@
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 
-import { countOpenPurchasePostings } from '../catalog';
+import { countOpenPurchasePostings } from '../erp-sync';
 import { latestConnectorEvidence } from '../connector-health';
 import { PurchasingBase, type PurchasingCaller } from './purchasing.base';
 import { lockPurchasingSettings } from './purchasing.store';

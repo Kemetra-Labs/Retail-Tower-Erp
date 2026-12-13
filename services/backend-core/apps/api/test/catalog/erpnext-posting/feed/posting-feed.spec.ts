@@ -23,7 +23,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import { ACTOR_A, STORE_A_X } from "../../__support__/isolation-harness";
 import { SALE_A_X } from "../../sales/__support__/seed-sales";
 import {

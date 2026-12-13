@@ -14,7 +14,7 @@
 import {
   BIN_VIEW_MAX_BATCHES_PER_ENTRY,
   SnapshotReportBodySchema,
-} from "../../../../src/catalog/erpnext-bin-view/dto/snapshot-report.dto";
+} from "../../../../src/erp-sync/erpnext-bin-view/dto/snapshot-report.dto";
 
 const READ_AT = "2026-11-06T08:00:00.000Z";
 const ATTEMPT = "0a000000-0000-4000-8000-0000000a9190";

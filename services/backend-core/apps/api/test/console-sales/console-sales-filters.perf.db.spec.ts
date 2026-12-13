@@ -30,7 +30,7 @@ import { MembershipRepository } from "../../src/context/membership.repository";
 import { startPgEnvOrSkip } from "../_helpers/device-module-app";
 import { stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { ACTOR_A, STORE_A_X, TENANT_A, seedCatalogIsolationFixture } from "../catalog/__support__/isolation-harness";
-import { saleErpAdapter } from "../../src/catalog/erpnext-posting/sale-erp.adapter";
+import { saleErpAdapter } from "../../src/erp-sync/erpnext-posting/sale-erp.adapter";
 
 const SALES = 10_000;
 const RANGE = { from: "2026-08-01", to: "2026-08-31" } as const;

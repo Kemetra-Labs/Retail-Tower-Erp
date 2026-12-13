@@ -53,7 +53,7 @@ import {
   TENANT_B,
   type HarnessHandle,
 } from "./__capture-harness";
-import { saleErpAdapter } from "../../../../src/catalog/erpnext-posting/sale-erp.adapter";
+import { saleErpAdapter } from "../../../../src/erp-sync/erpnext-posting/sale-erp.adapter";
 
 const h: HarnessHandle = { harness: null, dockerSkipped: false };
 const skip = (): boolean => h.dockerSkipped || !h.harness;

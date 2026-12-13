@@ -79,7 +79,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 
 // No real Redis/BullMQ in this suite: AuthModule falls back to AlwaysAllowRedis
 // (rate limit + idempotency stubs) and the audit enqueuer is spied below.

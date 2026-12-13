@@ -14,12 +14,12 @@ import { Test } from "@nestjs/testing";
 import { PG_POOL } from "../../../../src/database";
 import { AUDIT_JOB_ENQUEUER } from "../../../../src/audit/audit-job.enqueuer";
 import { RolesGuard } from "../../../../src/auth/roles.guard";
-import { ErpnextReconciliationModule } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.module";
-import { ErpnextReconciliationController } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.controller";
-import { ErpnextPostingReResolutionService } from "../../../../src/catalog/erpnext-reconciliation/posting-re-resolution.service";
-import { ErpnextReconciliationService } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
-import { NegativeOnHandController } from "../../../../src/catalog/erpnext-reconciliation/negative-on-hand.controller";
-import { NegativeOnHandService } from "../../../../src/catalog/erpnext-reconciliation/negative-on-hand.service";
+import { ErpnextReconciliationModule } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.module";
+import { ErpnextReconciliationController } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.controller";
+import { ErpnextPostingReResolutionService } from "../../../../src/erp-sync/erpnext-reconciliation/posting-re-resolution.service";
+import { ErpnextReconciliationService } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
+import { NegativeOnHandController } from "../../../../src/erp-sync/erpnext-reconciliation/negative-on-hand.controller";
+import { NegativeOnHandService } from "../../../../src/erp-sync/erpnext-reconciliation/negative-on-hand.service";
 
 describe("ErpnextReconciliationModule — DI wiring", () => {
   it("instantiates the module and resolves the controller + service", async () => {

@@ -20,11 +20,11 @@ import {
 } from "../../../_helpers/postgres-container";
 import { MembershipRepository } from "../../../../src/context/membership.repository";
 import type { ResolvedContext } from "../../../../src/context/types";
-import { RepairNotFoundError } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+import { RepairNotFoundError } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import {
   ErpnextPostingReResolutionService,
   ReResolveConflictError,
-} from "../../../../src/catalog/erpnext-reconciliation/posting-re-resolution.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/posting-re-resolution.service";
 import {
   SALES_SOURCE_SYSTEM,
   SALE_A_X,

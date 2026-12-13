@@ -44,11 +44,11 @@ import { AuthGuard } from "../../../../src/auth/auth.guard";
 import { AuthTokenRepository } from "../../../../src/auth/auth-token.repository";
 import { ConnectorAuthGuard } from "../../../../src/auth/connector-auth.guard";
 import { SessionRepository } from "../../../../src/auth/session.repository";
-import { ErpnextBinViewController } from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.controller";
+import { ErpnextBinViewController } from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.controller";
 import {
   binViewRequestRef,
   ErpnextBinViewService,
-} from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
+} from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
 import {
   IDEMPOTENCY_KEY_STORE,
   IdempotencyInterceptor,

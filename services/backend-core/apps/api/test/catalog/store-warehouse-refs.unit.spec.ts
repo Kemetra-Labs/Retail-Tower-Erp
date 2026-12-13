@@ -6,7 +6,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { listActiveWarehouseRefsOfStore } from "../../src/catalog";
+import { listActiveWarehouseRefsOfStore } from "../../src/erp-sync";
 
 const STORE = "0e170000-0000-4000-8000-0000000a5001";
 

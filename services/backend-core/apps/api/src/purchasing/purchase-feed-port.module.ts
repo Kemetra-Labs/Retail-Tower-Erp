@@ -5,7 +5,7 @@
  */
 import { Global, Module } from '@nestjs/common';
 
-import { PURCHASE_FEED_PORT } from '../catalog';
+import { PURCHASE_FEED_PORT } from '../erp-sync';
 import { purchaseFeedAdapter } from './purchase-posting.bodies';
 
 @Global()

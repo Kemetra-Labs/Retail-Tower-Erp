@@ -27,7 +27,7 @@ import {
   readPostingFreshness,
   STORES_FRESHNESS_SQL,
   TENANT_FRESHNESS_SQL,
-} from "../../../src/catalog/erpnext-sync-ops/posting-freshness.read";
+} from "../../../src/erp-sync/erpnext-sync-ops/posting-freshness.read";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

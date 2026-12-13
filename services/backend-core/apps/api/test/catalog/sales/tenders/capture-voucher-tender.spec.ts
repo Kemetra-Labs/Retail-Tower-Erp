@@ -23,7 +23,7 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 
-import { buildWorkItem } from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
+import { buildWorkItem } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { loadOpenApiContracts } from "../../../../src/openapi/loader";
 import {
   startCaptureHarness,

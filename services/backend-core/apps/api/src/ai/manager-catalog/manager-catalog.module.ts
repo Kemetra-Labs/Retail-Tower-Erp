@@ -19,6 +19,7 @@ import { AuditModule } from "../../audit/audit.module";
 import { AuthModule } from "../../auth/auth.module";
 import { CatalogQualityReadsModule } from "../../catalog/catalog-quality-reads.module";
 import { ContextModule } from "../../context/context.module";
+import { ProductReconciliationReadsModule } from "../../erp-sync/product-reconciliation-reads.module";
 import { AiModule } from "../ai.module";
 import { AI_EVIDENCE_BUILDER, AI_FEATURES } from "../ai.tokens";
 import { ManagerSalesScope, NoPlatformAdminGuard } from "../manager-sales/msx.scope";
@@ -39,7 +40,7 @@ const outcomes = new ManagerCatalogOutcomes();
     AuditModule,
     ContextModule,
     AiModule.withOverrides({
-      imports: [CatalogQualityReadsModule],
+      imports: [CatalogQualityReadsModule, ProductReconciliationReadsModule],
       providers: [
         { provide: AI_FEATURES, useValue: [managerCatalogFeature] },
         { provide: ManagerCatalogOutcomes, useValue: outcomes },

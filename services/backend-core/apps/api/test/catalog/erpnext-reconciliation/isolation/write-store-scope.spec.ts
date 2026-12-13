@@ -33,7 +33,7 @@ import { AUTH_LOOKUP_POOL, PG_POOL } from "../../../../src/database";
 import { AuthTokenRepository } from "../../../../src/auth/auth-token.repository";
 import { DashboardAuthGuard } from "../../../../src/auth/dashboard-auth.guard";
 import { SessionRepository } from "../../../../src/auth/session.repository";
-import { ErpnextReconciliationModule } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.module";
+import { ErpnextReconciliationModule } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.module";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import {
   applyAllUpAndCreateAppRole,

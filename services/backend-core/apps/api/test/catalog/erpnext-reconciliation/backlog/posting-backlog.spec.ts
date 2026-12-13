@@ -36,9 +36,9 @@ import { RolesGuard } from "../../../../src/auth/roles.guard";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import type { ResolvedContext } from "../../../../src/context/types";
-import { ErpnextReconciliationController } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.controller";
-import { ErpnextReconciliationService } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
-import { ErpnextPostingReResolutionService } from "../../../../src/catalog/erpnext-reconciliation/posting-re-resolution.service";
+import { ErpnextReconciliationController } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.controller";
+import { ErpnextReconciliationService } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
+import { ErpnextPostingReResolutionService } from "../../../../src/erp-sync/erpnext-reconciliation/posting-re-resolution.service";
 import { MembershipRepository } from "../../../../src/context/membership.repository";
 import {
   applyAllUpAndCreateAppRole,

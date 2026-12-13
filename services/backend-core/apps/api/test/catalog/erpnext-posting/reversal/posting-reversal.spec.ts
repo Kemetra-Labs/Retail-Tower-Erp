@@ -23,8 +23,8 @@ import {
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
 import { runWithTenantContext } from "@data-pulse-2/db";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
-import { buildWorkItem } from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
+import { buildWorkItem } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { ACTOR_A, STORE_A_X } from "../../__support__/isolation-harness";
 import { SALE_VOIDED_A_X } from "../../sales/__support__/seed-sales";
 import {

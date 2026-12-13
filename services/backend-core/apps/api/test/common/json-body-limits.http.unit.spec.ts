@@ -37,11 +37,11 @@ import type { AuthTokenRepository } from "../../src/auth/auth-token.repository";
 import { connectorSnapshotCallerAuthorizer } from "../../src/auth/connector-snapshot-preauth";
 import { posDeviceCallerAuthorizer } from "../../src/auth/device-body-preauth";
 import type { SessionRepository } from "../../src/auth/session.repository";
-import { SnapshotReportBodySchema, type SnapshotReportBody } from "../../src/catalog/erpnext-bin-view/dto/snapshot-report.dto";
+import { SnapshotReportBodySchema, type SnapshotReportBody } from "../../src/erp-sync/erpnext-bin-view/dto/snapshot-report.dto";
 import {
   StockImportReportSchema,
   type StockImportReport,
-} from "../../src/catalog/erpnext-stock-import/dto/stock-import.dto";
+} from "../../src/erp-sync/erpnext-stock-import/dto/stock-import.dto";
 import { GlobalExceptionFilter } from "../../src/common/exception.filter";
 import {
   BIN_VIEW_SNAPSHOT_JSON_LIMIT_BYTES,

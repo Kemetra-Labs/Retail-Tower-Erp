@@ -32,8 +32,9 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
     names: "sales, sale_responsibilities, sale_voids, sale_refunds, sale_returns; payer_account (settlement)",
   },
   firstResponsibilityPayerRefSql: { owner: "catalog/sales", names: "sale_responsibilities; payer_account (settlement)" },
-  // RT-1463, catalog (`catalog/product-sql.ts`; owner decision 18345)
-  tenantProductsRelationSql: { owner: "catalog/product-sql.ts", names: "tenant_products" },
+  // RT-1463, catalog (`catalog/product-sql.ts`; owner decision 18345). The owner is the whole `catalog` module since
+  // the ERP sync code left it (PR 3b), so `catalog/index.ts` re-exporting it is not a cross-module use.
+  tenantProductsRelationSql: { owner: "catalog", names: "tenant_products" },
   // Pre-existing (RT-451 S6), shared by the api and the worker through `@data-pulse-2/db`: listed so the posting
   // side's hidden reads are visible. Names tenant_products (catalog), tracking_identities, tracking_resolution_lines,
   // sale_line_findings (inventory) and erpnext_tracking_map.
@@ -43,16 +44,22 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
 
 /** The frozen inventory: `<file> :: <fragment>`, sorted. */
 const INVENTORY = [
-  "apps/api/src/catalog/books-cutover/books-cutover.store.ts :: salesRelationSql",
-  "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts :: saleLinesRelationSql",
-  "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts :: saleResponsibilityHoldSql",
-  "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts :: salesRelationSql",
-  "apps/api/src/catalog/erpnext-product-reconciliation/erpnext-product-reconciliation.service.ts :: tenantProductsRelationSql",
-  "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: firstResponsibilityPayerRefSql",
-  "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingJoin",
-  "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingSelect",
-  "apps/api/src/catalog/erpnext-reconciliation/posting-resolution.writer.ts :: saleLinesRelationSql",
-  "apps/api/src/catalog/erpnext-stock-import/stock-import.ingest.ts :: tenantProductsRelationSql",
+  // Re-exports only, no SQL of their own: `catalog/index.ts` is the public surface erp-sync imports the sales
+  // fragments through until `catalog/sales` becomes the `sales` module (PR 3a), when these four lines go.
+  "apps/api/src/catalog/index.ts :: firstResponsibilityPayerRefSql",
+  "apps/api/src/catalog/index.ts :: saleLinesRelationSql",
+  "apps/api/src/catalog/index.ts :: saleResponsibilityHoldSql",
+  "apps/api/src/catalog/index.ts :: salesRelationSql",
+  "apps/api/src/erp-sync/books-cutover/books-cutover.store.ts :: salesRelationSql",
+  "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleLinesRelationSql",
+  "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: saleResponsibilityHoldSql",
+  "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts :: salesRelationSql",
+  "apps/api/src/erp-sync/erpnext-product-reconciliation/erpnext-product-reconciliation.service.ts :: tenantProductsRelationSql",
+  "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: firstResponsibilityPayerRefSql",
+  "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingJoin",
+  "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingSelect",
+  "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: saleLinesRelationSql",
+  "apps/api/src/erp-sync/erpnext-stock-import/stock-import.ingest.ts :: tenantProductsRelationSql",
   "apps/worker/src/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingJoin",
   "apps/worker/src/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingSelect",
 ];

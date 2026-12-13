@@ -8,8 +8,8 @@
  */
 import type { PoolClient } from "pg";
 
-import { POSTING_FEED_PAGE_SQL } from "../../../src/catalog/erpnext-posting/erpnext-posting.service";
-import { freezeOperatorResolution } from "../../../src/catalog/erpnext-reconciliation/posting-resolution.writer";
+import { POSTING_FEED_PAGE_SQL } from "../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
+import { freezeOperatorResolution } from "../../../src/erp-sync/erpnext-reconciliation/posting-resolution.writer";
 import {
   FROZEN_FREEZE_REVERSAL_SQL,
   FROZEN_FREEZE_SALE_SQL,

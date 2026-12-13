@@ -9,7 +9,7 @@ import {
   decodeItemMapCursor,
   encodeItemMapCursor,
   InvalidItemMapCursorError,
-} from "../../../../src/catalog/erpnext-item-map/erpnext-item-map.cursor";
+} from "../../../../src/erp-sync/erpnext-item-map/erpnext-item-map.cursor";
 
 const KEY = "2026-11-18T10:15:30.123456Z";
 const ID = "0a000000-0000-7000-8000-00000d013c11";

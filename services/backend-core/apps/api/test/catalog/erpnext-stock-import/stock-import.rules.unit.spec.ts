@@ -6,8 +6,8 @@ import {
   bodyHash,
   STOCK_IMPORT_OVERLAP_SECONDS,
   STOCK_IMPORT_SETTLE_SECONDS,
-} from "../../../src/catalog/erpnext-stock-import/erpnext-stock-import.service";
-import { StockImportReportSchema } from "../../../src/catalog/erpnext-stock-import/dto/stock-import.dto";
+} from "../../../src/erp-sync/erpnext-stock-import/erpnext-stock-import.service";
+import { StockImportReportSchema } from "../../../src/erp-sync/erpnext-stock-import/dto/stock-import.dto";
 import {
   cancelKey,
   effectKey,
@@ -17,7 +17,7 @@ import {
   isZeroQuantity,
   journalQuantity,
   originalKeyOf,
-} from "../../../src/catalog/erpnext-stock-import/stock-import.rules";
+} from "../../../src/erp-sync/erpnext-stock-import/stock-import.rules";
 
 describe("erpOwnedEventType (DC-4 families)", () => {
   const f = (voucherType: string, purpose: string | null = null, correctionRef: string | null = null) =>

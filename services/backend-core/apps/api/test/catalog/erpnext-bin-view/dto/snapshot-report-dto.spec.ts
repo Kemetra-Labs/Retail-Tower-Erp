@@ -12,7 +12,7 @@ import {
   BIN_VIEW_MAX_WINDOWS,
   BIN_VIEW_WINDOW_MAX_ITEMS,
   SnapshotReportBodySchema,
-} from "../../../../src/catalog/erpnext-bin-view/dto/snapshot-report.dto";
+} from "../../../../src/erp-sync/erpnext-bin-view/dto/snapshot-report.dto";
 
 const ATTEMPT = "0a000000-0000-4000-8000-0000000a1752";
 const READ_AT = "2026-10-04T08:00:00.000Z";

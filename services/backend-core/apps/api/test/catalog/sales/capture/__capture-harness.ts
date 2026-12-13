@@ -86,7 +86,7 @@ import {
   seedVoidApprovers,
   type ApprovedVoidOverrides,
 } from "../__support__/void-approval-fixture";
-import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 
 export {
   TENANT_A,

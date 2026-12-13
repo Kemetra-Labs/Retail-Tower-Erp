@@ -45,9 +45,9 @@ import {
   INFLIGHT_REDIS,
   InProgressMarker,
 } from "../../../../src/idempotency/in-progress-marker";
-import { ErpnextItemMapService } from "../../../../src/catalog/erpnext-item-map/erpnext-item-map.service";
-import { ErpnextProductReconciliationController } from "../../../../src/catalog/erpnext-product-reconciliation/erpnext-product-reconciliation.controller";
-import { ErpnextProductReconciliationService } from "../../../../src/catalog/erpnext-product-reconciliation/erpnext-product-reconciliation.service";
+import { ErpnextItemMapService } from "../../../../src/erp-sync/erpnext-item-map/erpnext-item-map.service";
+import { ErpnextProductReconciliationController } from "../../../../src/erp-sync/erpnext-product-reconciliation/erpnext-product-reconciliation.controller";
+import { ErpnextProductReconciliationService } from "../../../../src/erp-sync/erpnext-product-reconciliation/erpnext-product-reconciliation.service";
 
 class FakeRedis {
   private readonly s = new Map<string, { value: string; expiresAt: number }>();

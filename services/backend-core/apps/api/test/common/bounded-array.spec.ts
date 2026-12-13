@@ -15,7 +15,7 @@ import { AiEntitlementCheckInputSchema, MAX_TARGET_STORES } from "../../src/ai-e
 import {
   BIN_VIEW_WINDOW_MAX_ITEMS,
   SnapshotReportBodySchema,
-} from "../../src/catalog/erpnext-bin-view/dto/snapshot-report.dto";
+} from "../../src/erp-sync/erpnext-bin-view/dto/snapshot-report.dto";
 import {
   CaptureSaleRequestWithTendersSchema,
   CaptureSaleRequestWithSameMethodTendersSchema,

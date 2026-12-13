@@ -21,7 +21,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 
-import { NegativeOnHandController } from "../../../../src/catalog/erpnext-reconciliation/negative-on-hand.controller";
+import { NegativeOnHandController } from "../../../../src/erp-sync/erpnext-reconciliation/negative-on-hand.controller";
 import {
   InvalidCursorError,
   STALE_AFTER_SECONDS,
@@ -39,11 +39,11 @@ import {
   toScaledQuantity,
   type NegativeEntry,
   type PositionedEntry,
-} from "../../../../src/catalog/erpnext-reconciliation/negative-on-hand.projection";
+} from "../../../../src/erp-sync/erpnext-reconciliation/negative-on-hand.projection";
 import {
   NegativeOnHandStoreNotFoundError,
   type NegativeOnHandService,
-} from "../../../../src/catalog/erpnext-reconciliation/negative-on-hand.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/negative-on-hand.service";
 import { readScope } from "../../../../src/context/operator-store-scope";
 import type { TenantContextRequest } from "../../../../src/context/types";
 

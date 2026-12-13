@@ -16,7 +16,7 @@ import {
   ReturnTendersNotVisibleError,
   SaleTendersNotVisibleError,
   buildWorkItem,
-} from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
+} from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 
 /** A PoolClient stub that returns canned rows per query call, in order. */
 function fakeClient(resultsInOrder: Array<{ rows: unknown[] }>): PoolClient {

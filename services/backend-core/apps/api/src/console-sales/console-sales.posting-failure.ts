@@ -37,13 +37,13 @@ import type { PoolClient } from "pg";
 import type { SaleHistoryDetail } from "../catalog/sales/history/sale-history.projections";
 
 type ErpPostingView = SaleHistoryDetail["erpPosting"];
-import { RECONCILIATION_REQUIRED_CATEGORY } from "../catalog/erpnext-posting/erpnext-posting.service";
-import { POSTING_BACKLOG_ROLES } from "../catalog/erpnext-reconciliation/posting-backlog-access";
-import { isStoreWritable } from "../catalog/erpnext-reconciliation/posting-resolution.writer";
+import { RECONCILIATION_REQUIRED_CATEGORY } from "../erp-sync/erpnext-posting/erpnext-posting.service";
+import { POSTING_BACKLOG_ROLES } from "../erp-sync/erpnext-reconciliation/posting-backlog-access";
+import { isStoreWritable } from "../erp-sync/erpnext-reconciliation/posting-resolution.writer";
 import {
   toBacklogItem,
   type PostingDeadletterRow,
-} from "../catalog/erpnext-reconciliation/reconciliation-report.projection";
+} from "../erp-sync/erpnext-reconciliation/reconciliation-report.projection";
 import { decideTenantRoleGate } from "../auth/tenant-role-gate";
 import type { MembershipRepository } from "../context/membership.repository";
 import type { ResolvedContext } from "../context/types";

@@ -23,7 +23,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { ErpnextReconciliationService } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+import { ErpnextReconciliationService } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import { MembershipRepository } from "../../../../src/context/membership.repository";
 import type { ResolvedContext } from "../../../../src/context/types";
 import { SALE_A_X } from "../../sales/__support__/seed-sales";

@@ -21,8 +21,8 @@ import { createHash } from 'node:crypto';
 import { runWithTenantContext } from '@data-pulse-2/db';
 import { Pool } from 'pg';
 
-import { ErpnextPostingService } from '../../../src/catalog/erpnext-posting/erpnext-posting.service';
-import type { FeedWorkItem } from '../../../src/catalog/erpnext-posting/posting-work-item.projection';
+import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
+import type { FeedWorkItem } from '../../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import { canonicalJson } from '../../../src/common/hashing/canonical-json';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { listLegacyTransferDrift, readShipmentTransferHealth } from '../../../src/inventory';
@@ -36,7 +36,7 @@ import {
   type TransferContext,
 } from '../../../src/inventory/shipment-transfers/shipment-transfers.service';
 import type { TransferBody } from '../../../src/inventory/shipment-transfers/shipment-transfer.store';
-import { transferErpAdapter } from '../../../src/catalog/erpnext-posting/transfer-erp.adapter';
+import { transferErpAdapter } from '../../../src/erp-sync/erpnext-posting/transfer-erp.adapter';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {

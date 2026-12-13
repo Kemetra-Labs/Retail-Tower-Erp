@@ -23,7 +23,7 @@ import {
   ErpnextPostingService,
   POSTING_RETRY_BUDGET,
   type AckOutcomeInput,
-} from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+} from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import { usePostingStatusEnv } from "../__support__/posting-status-env";
 import { POSTING_STATUS_FIXTURE_IDS, POST_A_PENDING } from "../__support__/seed-posting-status";
 

@@ -26,10 +26,10 @@ import request from "supertest";
 
 import { ConnectorAuthGuard } from "../../../src/auth/connector-auth.guard";
 import type { AuthedRequest } from "../../../src/auth/auth.guard";
-import { ErpnextBinViewController } from "../../../src/catalog/erpnext-bin-view/erpnext-bin-view.controller";
-import { ErpnextBinViewService } from "../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
-import { ErpnextPostingController } from "../../../src/catalog/erpnext-posting/erpnext-posting.controller";
-import { ErpnextPostingService } from "../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextBinViewController } from "../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.controller";
+import { ErpnextBinViewService } from "../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
+import { ErpnextPostingController } from "../../../src/erp-sync/erpnext-posting/erpnext-posting.controller";
+import { ErpnextPostingService } from "../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
 import { ConnectorHealthHeartbeatController } from "../../../src/connector-health/connector-health.controller";
 import { ConnectorHealthService } from "../../../src/connector-health/connector-health.service";

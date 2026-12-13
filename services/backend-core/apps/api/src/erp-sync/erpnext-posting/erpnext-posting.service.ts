@@ -34,7 +34,7 @@ import { applyPostingSignalToEffects } from "../../inventory/effect-integration/
 import { isTrackedSellingEnabled, releaseTransferReceiptLegs } from "../../inventory";
 import { transferErpAdapter } from "./transfer-erp.adapter";
 import { recordErpnextPostingReconciliation } from "../../observability/metrics/api.metrics";
-import { SaleResponsibilitiesNotVisibleError, saleLinesRelationSql, saleResponsibilityHoldSql, salesRelationSql } from "../sales";
+import { SaleResponsibilitiesNotVisibleError, saleLinesRelationSql, saleResponsibilityHoldSql, salesRelationSql } from "../../catalog";
 import {
   PostingResolutionIncompleteError,
   ReturnTendersNotVisibleError,

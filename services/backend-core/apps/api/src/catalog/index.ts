@@ -4,7 +4,6 @@
  * another module needs it; a port that touches the database takes the caller's `PoolClient`.
  * `tools/module-boundaries` enforces this.
  */
-export { listActiveWarehouseRefsOfStore } from "./erpnext-warehouse-map/store-warehouse-refs";
 export {
   isTenantProduct,
   liveProductsOfCategories,
@@ -22,39 +21,34 @@ export { PRODUCT_SALE_LINES_PORT, type ProductSaleLinesPort } from "./tracking-p
  * RT-1600: `readStoreSellableProducts` applies the same rule to a few named products (the W9 accept re-check).
  */
 export { readStoreSellablePage, readStoreSellableProducts } from "./store-resolution/store-sellable-page";
-/**
- * RT-1691 (W10 I-10b): what the purchasing module needs from the catalog and the ERP posting side, on the caller's
- * client: product facts, the confirmed ERPNext Item and store warehouse references frozen at intent creation, the
- * purchase posting intent write and the posting state read.
- */
-export {
-  PURCHASE_FEED_PORT,
-  countOpenPurchasePostings,
-  insertPurchasePosting,
-  purchaseItemRefs,
-  purchasePostingStates,
-  purchaseStoreWarehouseRef,
-  type PurchaseFeedPort,
-  type PurchasePostingKind,
-  type PurchasePostingRow,
-  type PurchasePostingSource,
-} from "./erpnext-posting/purchase-posting.port";
 // RT-1463: the product facts of a purchase line are catalog reads, kept apart from the ERP posting port above.
 export { purchaseProductFacts, type PurchaseProductFacts } from "./product-lookups";
-/**
- * RT-1702 (W10 RT-1684 slice II): the books cutover tables and their opening posting rows, for the Console module
- * (`books-cutover`), on the caller's client. The feed's holds and the release after a part posts stay in the catalog.
- */
-export {
-  cutoverHeldSales,
-  cutoverPartStates,
-  insertCutoverBatch,
-  insertOpeningPart,
-  latestCutoverBatch,
-  settleReplacedBatch,
-  type CutoverPartState,
-} from "./books-cutover/books-cutover.store";
 // RT-1463: the sales inverted port the ERP posting side provides (the sale posting state, the tracking edge map).
 export { SALE_ERP_PORT, type SaleErpPort } from "./sales";
 // RT-1463: the pre-cutover sales count is a sales read (moved from the books cutover store).
 export { preCutoverSalesCount } from "./sales";
+/**
+ * RT-1463: what the ERP sync module (`erp-sync`) reads from sales and the catalogue: the sales read port of the
+ * posting work item and its SQL fragments (owner decisions 18302, 18321), and the catalogue relation fragment
+ * (18345). The sales names move to `sales/index.ts` with the sales module (RT-1463 PR 3a).
+ */
+export {
+  firstResponsibilityPayerRefSql,
+  loadRefundTenders,
+  loadReturnPromotionShares,
+  loadSaleTenders,
+  readPostingResponsibilities,
+  readPostingReturnLines,
+  readPostingReversalSource,
+  readPostingSaleHead,
+  readPostingSaleLines,
+  ReturnTendersNotVisibleError,
+  SaleResponsibilitiesNotVisibleError,
+  saleLinesRelationSql,
+  saleResponsibilityHoldSql,
+  salesRelationSql,
+  SaleTendersNotVisibleError,
+  type PostingSaleLine,
+  type SalePostingState,
+} from "./sales";
+export { tenantProductsRelationSql } from "./product-sql";

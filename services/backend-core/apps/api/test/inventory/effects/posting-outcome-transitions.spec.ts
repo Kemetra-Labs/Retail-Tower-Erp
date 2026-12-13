@@ -35,8 +35,8 @@ import {
   AckNotFoundError,
   ErpnextPostingService,
   POSTING_RETRY_BUDGET,
-} from "../../../src/catalog/erpnext-posting/erpnext-posting.service";
-import { ErpnextReconciliationService } from "../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+} from "../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
+import { ErpnextReconciliationService } from "../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import { MembershipRepository } from "../../../src/context/membership.repository";
 import type { ResolvedContext } from "../../../src/context/types";
 import { IllegalIntegrationTransitionError } from "../../../src/inventory/effect-integration/integration-state-machine";

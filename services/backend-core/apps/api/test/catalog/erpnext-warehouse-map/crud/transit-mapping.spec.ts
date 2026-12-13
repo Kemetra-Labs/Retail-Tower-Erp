@@ -28,9 +28,9 @@ import { AUDIT_JOB_ENQUEUER, type AuditJobEnqueuer } from "../../../../src/audit
 import type { AuditJobPayload } from "../../../../src/audit/audit-job.types";
 import { DashboardAuthGuard } from "../../../../src/auth/dashboard-auth.guard";
 import { RolesGuard } from "../../../../src/auth/roles.guard";
-import { hasActiveTransitWarehouse } from "../../../../src/catalog/erpnext-posting/transfer-posting.port";
-import { ErpnextWarehouseMapController } from "../../../../src/catalog/erpnext-warehouse-map/erpnext-warehouse-map.controller";
-import { ErpnextWarehouseMapService } from "../../../../src/catalog/erpnext-warehouse-map/erpnext-warehouse-map.service";
+import { hasActiveTransitWarehouse } from "../../../../src/erp-sync/erpnext-posting/transfer-posting.port";
+import { ErpnextWarehouseMapController } from "../../../../src/erp-sync/erpnext-warehouse-map/erpnext-warehouse-map.controller";
+import { ErpnextWarehouseMapService } from "../../../../src/erp-sync/erpnext-warehouse-map/erpnext-warehouse-map.service";
 import { GlobalExceptionFilter } from "../../../../src/common/exception.filter";
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import type { ResolvedContext } from "../../../../src/context/types";

@@ -18,8 +18,8 @@ import 'reflect-metadata';
 import { HttpException } from '@nestjs/common';
 import { Pool } from 'pg';
 
-import { ErpnextPostingService } from '../../src/catalog/erpnext-posting/erpnext-posting.service';
-import type { FeedWorkItem } from '../../src/catalog/erpnext-posting/posting-work-item.projection';
+import { ErpnextPostingService } from '../../src/erp-sync/erpnext-posting/erpnext-posting.service';
+import type { FeedWorkItem } from '../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import type { MembershipRepository, ResolvedContext } from '../../src/context';
 import { purchaseFeedAdapter } from '../../src/purchasing/purchase-posting.bodies';
 import { PurchasePostingActivationService } from '../../src/purchasing/purchase-posting-activation.service';
