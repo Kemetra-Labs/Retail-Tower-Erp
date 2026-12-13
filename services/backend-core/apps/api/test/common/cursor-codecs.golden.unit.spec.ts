@@ -16,7 +16,7 @@ import {
   decodeStoreCursor,
   encodeItemCursor,
   encodeStoreCursor,
-} from "../../src/catalog/erpnext-reconciliation/negative-on-hand.projection";
+} from "../../src/erp-sync/erpnext-reconciliation/negative-on-hand.projection";
 import {
   InvalidSaleHistoryCursorError,
   decodeSaleHistoryCursor,

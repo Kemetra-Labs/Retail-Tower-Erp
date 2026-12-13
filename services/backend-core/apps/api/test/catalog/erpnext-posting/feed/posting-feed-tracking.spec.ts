@@ -43,17 +43,17 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   TrackedLineNotPostableError,
   buildWorkItem,
   type PostingWorkItem,
   type WorkItemLine,
-} from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
+} from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import {
   ErpnextPostingReResolutionService,
   ReResolveConflictError,
-} from "../../../../src/catalog/erpnext-reconciliation/posting-re-resolution.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/posting-re-resolution.service";
 import { MembershipRepository } from "../../../../src/context/membership.repository";
 import { TrackedSellingPreconditions } from "../../../../src/inventory/tracked-selling/tracked-selling-preconditions";
 import { TrackedSellingSettingService } from "../../../../src/inventory/tracked-selling/tracked-selling-setting.service";

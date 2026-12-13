@@ -41,8 +41,8 @@ import { AuthGuard } from "../../../../src/auth/auth.guard";
 import { AuthTokenRepository } from "../../../../src/auth/auth-token.repository";
 import { ConnectorAuthGuard } from "../../../../src/auth/connector-auth.guard";
 import { SessionRepository } from "../../../../src/auth/session.repository";
-import { ErpnextPostingController } from "../../../../src/catalog/erpnext-posting/erpnext-posting.controller";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextPostingController } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.controller";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

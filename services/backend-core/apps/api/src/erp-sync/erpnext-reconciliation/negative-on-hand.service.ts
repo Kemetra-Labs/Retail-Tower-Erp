@@ -22,7 +22,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { runWithTenantContext } from "@data-pulse-2/db";
 
-import { productNamesByIds } from "..";
+import { productNamesByIds } from "../../catalog";
 import { PG_POOL } from "../../database";
 import { MembershipRepository } from "../../context/membership.repository";
 import type { StoreScope } from "../../context/store-scope";

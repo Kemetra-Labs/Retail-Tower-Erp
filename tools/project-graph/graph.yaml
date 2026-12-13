@@ -149,7 +149,7 @@ products:
         globs: [apps/api/src/catalog/sales/**, "apps/api/src/{pos-shifts,shift-closes}/**", apps/worker/src/sales/**, packages/db/src/schema/sales/**, "packages/db/src/schema/shift*.ts"]
         jobs: ["@bc-full", e2e/smoke, pos/static, pos/test]
       stock:
-        globs: [apps/api/src/inventory/**, apps/worker/src/inventory/**, packages/db/src/schema/inventory/**, "apps/api/src/catalog/erpnext-{warehouse-map,bin-view}/**", packages/db/src/helpers/stock-reconciliation-run.ts]
+        globs: [apps/api/src/inventory/**, apps/worker/src/inventory/**, packages/db/src/schema/inventory/**, "apps/api/src/erp-sync/erpnext-{warehouse-map,bin-view}/**", packages/db/src/helpers/stock-reconciliation-run.ts]
         jobs: ["@bc-full", e2e/smoke]
       tenant-auth:
         globs: [packages/auth/**, apps/api/src/auth/**, "apps/api/test/{auth,authz}/**", "apps/api/src/{tenants,memberships,stores,context,devices,pos-operators,pos-cashier-admissions,pos-terminal-pairing}/**", packages/db/src/middleware/tenant-context.ts, packages/db/src/helpers/with-tenant.ts, "packages/db/src/schema/{tenants,stores,memberships,roles,permissions,store_access,sessions,auth_tokens,users,devices}.ts", packages/db/__tests__/rls.bypass.spec.ts, docs/operations/sql/**, tools/eslint-rules/**]
@@ -158,7 +158,7 @@ products:
         globs: [packages/db/drizzle/**, packages/db/__tests__/migration/**, packages/db/src/cli/migrate.ts]
         jobs: ["@bc-full"]
       posting-sync:
-        globs: [packages/shared/src/outbox/**, packages/db/src/outbox/**, "packages/db/src/schema/{outbox_events,connector*}.ts", "packages/db/src/schema/catalog/erpnext-*.ts", packages/db/src/helpers/posting-feed-lock.ts, "apps/api/src/{outbox,connector,connector-health}/**", "apps/api/src/catalog/{erpnext-*,read-down,sale-sync-ops}/**", "apps/worker/src/{outbox,erpnext-posting,erpnext-reconciliation,erpnext-product-reconciliation}/**"]
+        globs: [packages/shared/src/outbox/**, packages/db/src/outbox/**, "packages/db/src/schema/{outbox_events,connector*}.ts", "packages/db/src/schema/catalog/erpnext-*.ts", packages/db/src/helpers/posting-feed-lock.ts, "apps/api/src/{outbox,connector,connector-health}/**", "apps/api/src/catalog/{read-down,sale-sync-ops}/**", "apps/api/src/erp-sync/erpnext-*/**", "apps/worker/src/{outbox,erpnext-posting,erpnext-reconciliation,erpnext-product-reconciliation}/**"]
         jobs: ["@bc-full", connector/unit-tests-and-lint, e2e/smoke, pos/static, pos/test]
       deploy-security:
         globs: ["Dockerfile*", .dockerignore, Caddyfile, "docker-compose.*.yml", deploy/**]

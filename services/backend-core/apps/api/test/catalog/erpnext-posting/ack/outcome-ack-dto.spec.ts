@@ -2,7 +2,7 @@
  * RT-332 — OutcomeAckBodySchema: the `reconciliation_required` outcome and the
  * optional `resolutionVersion` echo (012 posting-feed 1.6.0-draft). Docker-free.
  */
-import { OutcomeAckBodySchema } from "../../../../src/catalog/erpnext-posting/dto/outcome-ack.dto";
+import { OutcomeAckBodySchema } from "../../../../src/erp-sync/erpnext-posting/dto/outcome-ack.dto";
 
 const DOC = { doctype: "Sales Invoice", name: "ACC-SINV-1" };
 const REASON = { category: "validation", message: "existing invoice item differs" };

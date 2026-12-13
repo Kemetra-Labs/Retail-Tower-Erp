@@ -2,7 +2,7 @@
  * VersionedMutationRequest — version is a Postgres int4 bound into SQL
  * (`WHERE version = $2`). 2147483648 must fail validation, not 22003.
  */
-import { VersionedMutationRequestSchema } from "../../../src/catalog/erpnext-item-map/dto/versioned-mutation-request.dto";
+import { VersionedMutationRequestSchema } from "../../../src/erp-sync/erpnext-item-map/dto/versioned-mutation-request.dto";
 
 const INT4_MAX = 2147483647;
 

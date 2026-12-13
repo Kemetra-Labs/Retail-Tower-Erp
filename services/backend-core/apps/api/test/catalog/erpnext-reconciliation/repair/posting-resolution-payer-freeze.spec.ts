@@ -10,7 +10,7 @@
  */
 import { runWithTenantContext } from "@data-pulse-2/db";
 
-import { freezeOperatorResolution } from "../../../../src/catalog/erpnext-reconciliation/posting-resolution.writer";
+import { freezeOperatorResolution } from "../../../../src/erp-sync/erpnext-reconciliation/posting-resolution.writer";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../../_helpers/postgres-container";
 import {
   ACTOR_A,

@@ -14,15 +14,15 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 
-import { ErpnextReconciliationController } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.controller";
+import { ErpnextReconciliationController } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.controller";
 import {
   RepairNotFoundError,
   type ErpnextReconciliationService,
-} from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import {
   ReResolveConflictError,
   type ErpnextPostingReResolutionService,
-} from "../../../../src/catalog/erpnext-reconciliation/posting-re-resolution.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/posting-re-resolution.service";
 import type { TenantContextRequest } from "../../../../src/context/types";
 
 const TENANT = "01900000-0000-7000-8000-0000000000a1";

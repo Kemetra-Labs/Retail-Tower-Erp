@@ -20,9 +20,9 @@ import {
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
 import { describePostingGuardCompared, postingGuardComparisons } from "../../../_helpers/posting-equivalence.assert";
-import { buildWorkItem } from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
-import { freezeOperatorResolution } from "../../../../src/catalog/erpnext-reconciliation/posting-resolution.writer";
-import { allSaleLinesMapped } from "../../../../src/catalog/erpnext-reconciliation/sale-lines-mapped";
+import { buildWorkItem } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
+import { freezeOperatorResolution } from "../../../../src/erp-sync/erpnext-reconciliation/posting-resolution.writer";
+import { allSaleLinesMapped } from "../../../../src/erp-sync/erpnext-reconciliation/sale-lines-mapped";
 import { ACTOR_A, STORE_A_X } from "../../__support__/isolation-harness";
 import {
   REFUND_A_X,

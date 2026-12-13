@@ -34,7 +34,8 @@ import type { Pool, PoolClient } from "pg";
 
 import { insertSystemAuditEvent } from "../audit";
 import { liveUserEmails } from "../auth";
-import { syncFailureCounts, syncFailurePresent } from "../catalog";
+import { saleFailureCounts, saleFailurePresent } from "../catalog";
+import { postingFailureCounts, postingFailurePresent } from "../erp-sync";
 import { storeAlertRecipientUserIds } from "../memberships";
 import { liveStoreNames } from "../stores";
 import { isTenantActive, listAllTenantIds } from "../tenants";
@@ -156,8 +157,8 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
   observeConditions(tenantId: string): Promise<ObservedCondition[] | null> {
     return this.inTenant(tenantId, async (client) => {
       if (!(await isTenantActive(client, tenantId))) return null;
-      // RT-1525: the failure counts are catalog's and the store names are stores'; a deleted store's
-      // failures are dropped here (the counts keep catalog's store-then-condition order).
+      // RT-1525: the failure counts are erp-sync's and catalog's and the store names are stores'; a deleted
+      // store's failures are dropped here (the counts keep the store-then-condition order).
       const counts = await syncFailureCounts(client, tenantId);
       const names = await liveStoreNames(client, tenantId, [...new Set(counts.map((c) => c.storeId))]);
       return counts.flatMap((c) => {
@@ -256,7 +257,7 @@ export class PgSyncFailureAlertRepository implements SyncFailureAlertRepository 
     return closed;
   }
 
-  /** The condition still holds for a live store (catalog's failure rows, stores' liveness). */
+  /** The condition still holds for a live store (erp-sync's or catalog's failure rows, stores' liveness). */
   private async conditionPresent(
     client: PoolClient,
     tenantId: string,
@@ -465,4 +466,39 @@ export class NoOpSyncFailureAlertRepository implements SyncFailureAlertRepositor
   private unavailable<T>(method: string): Promise<T> {
     return Promise.reject(new Error(`NoOpSyncFailureAlertRepository.${method}: no database configured`));
   }
+}
+
+/** One (store, condition) failure count, before the store names are joined. */
+interface SyncFailureCount {
+  readonly storeId: string;
+  readonly condition: SyncFailureCondition;
+  readonly failureCount: number;
+}
+
+/**
+ * RT-1463: both failure counts, read through the module that owns each table (erp-sync's postings, catalog's
+ * sales), in the order the former single `UNION ALL ... ORDER BY store_id, condition_key` statement returned: by
+ * store id (lower-case UUID text sorts as Postgres sorts the UUID), then by condition key.
+ */
+async function syncFailureCounts(client: PoolClient, tenantId: string): Promise<SyncFailureCount[]> {
+  const postings = await postingFailureCounts(client, tenantId);
+  const sales = await saleFailureCounts(client, tenantId);
+  const counts: SyncFailureCount[] = [
+    ...postings.map((c) => ({ ...c, condition: "posting_permanently_rejected" as const })),
+    ...sales.map((c) => ({ ...c, condition: "sale_failed_needs_repair" as const })),
+  ];
+  const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  return counts.sort((a, b) => order(a.storeId, b.storeId) || order(a.condition, b.condition));
+}
+
+/** Whether one store still has at least one row in the condition's failure state. */
+function syncFailurePresent(
+  client: PoolClient,
+  tenantId: string,
+  storeId: string,
+  condition: SyncFailureCondition,
+): Promise<boolean> {
+  return condition === "posting_permanently_rejected"
+    ? postingFailurePresent(client, tenantId, storeId)
+    : saleFailurePresent(client, tenantId, storeId);
 }

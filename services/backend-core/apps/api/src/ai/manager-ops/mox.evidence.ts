@@ -24,16 +24,18 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 
 import {
-  ErpnextSyncOpsReadModelService,
   SaleQuarantineOpsService,
   SaleSyncNotFoundError,
   SaleSyncOpsReadModelService,
-  type PostingBacklogItem,
   type QuarantinedSaleBody,
   type SaleAuditTimelineBody,
   type SaleSyncStatusBody,
-  type SyncOpsSummaryBody,
 } from "../../catalog/sync-ops-reads.module";
+import {
+  ErpnextSyncOpsReadModelService,
+  type PostingBacklogItem,
+  type SyncOpsSummaryBody,
+} from "../../erp-sync/erpnext-sync-ops-reads.module";
 import { ConsoleSaleNotFoundError, ConsoleSalesReadService, type ConsoleSaleDetail } from "../../console-sales";
 import type { ResolvedContext } from "../../context";
 import type { AiEvidenceBuildInput, AiEvidencePackBuilder } from "../gateway/ai-gateway.types";

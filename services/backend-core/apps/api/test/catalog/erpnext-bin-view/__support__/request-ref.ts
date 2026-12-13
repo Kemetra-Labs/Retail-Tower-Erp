@@ -9,7 +9,7 @@
  */
 import type { Pool } from "pg";
 
-import { binViewRequestRef } from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
+import { binViewRequestRef } from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
 
 const NO_ACTIVE_MAP = "00000000-0000-7000-8000-000000000000";
 

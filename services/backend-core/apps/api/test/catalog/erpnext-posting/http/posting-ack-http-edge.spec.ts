@@ -45,8 +45,8 @@ import {
   INFLIGHT_REDIS,
   InProgressMarker,
 } from "../../../../src/idempotency/in-progress-marker";
-import { ErpnextPostingController } from "../../../../src/catalog/erpnext-posting/erpnext-posting.controller";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextPostingController } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.controller";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

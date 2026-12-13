@@ -1,5 +1,5 @@
 /**
- * RT-1525 — how PgSyncFailureAlertRepository composes the worker ports (tenants, catalog, stores,
+ * RT-1525 — how PgSyncFailureAlertRepository composes the worker ports (tenants, catalog, erp-sync, stores,
  * memberships, auth), on a fake pool, without a database. It pins what the old single statements did:
  * a deleted store's failures are dropped and the catalog order (store, then condition) is kept; a
  * condition is present only for a live store; the recipient rule runs first, and the address read only
@@ -46,10 +46,17 @@ describe("PgSyncFailureAlertRepository composes the worker ports (RT-1525)", () 
         match: /FROM erpnext_posting_status s WHERE s\.tenant_id = \$1 AND s\.status = 'permanently_rejected' GROUP BY/,
         answer: () => ({
           rows: [
-            { store_id: STORE_A, condition_key: "posting_permanently_rejected", failure_count: 2 },
-            { store_id: STORE_A, condition_key: "sale_failed_needs_repair", failure_count: 1 },
-            { store_id: STORE_B, condition_key: "sale_failed_needs_repair", failure_count: 4 },
-            { store_id: STORE_C, condition_key: "posting_permanently_rejected", failure_count: 3 },
+            { store_id: STORE_A, failure_count: 2 },
+            { store_id: STORE_C, failure_count: 3 },
+          ],
+        }),
+      },
+      {
+        match: /FROM sales sa WHERE sa\.tenant_id = \$1 AND sa\.sync_status = 'failed-needs-repair' GROUP BY/,
+        answer: () => ({
+          rows: [
+            { store_id: STORE_A, failure_count: 1 },
+            { store_id: STORE_B, failure_count: 4 },
           ],
         }),
       },

@@ -61,7 +61,7 @@ import {
   SPECIFIC_SESSIONS,
 } from "../erpnext-reconciliation/__support__/read-store-scope";
 import { SES_ADMIN_EMPTY, seedSaleSyncStoreScope } from "./__support__/sale-sync-store-scope";
-import { saleErpAdapter } from "../../../src/catalog/erpnext-posting/sale-erp.adapter";
+import { saleErpAdapter } from "../../../src/erp-sync/erpnext-posting/sale-erp.adapter";
 
 const BASE = "/api/v1/catalog/sale-sync-ops/quarantined-sales";
 const repairPath = (ref: string): string => `${BASE}/${ref}/repair`;

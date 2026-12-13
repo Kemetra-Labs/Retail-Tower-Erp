@@ -42,8 +42,8 @@ import { AuthGuard } from "../../../src/auth/auth.guard";
 import { AuthTokenRepository } from "../../../src/auth/auth-token.repository";
 import { ConnectorAuthGuard } from "../../../src/auth/connector-auth.guard";
 import { SessionRepository } from "../../../src/auth/session.repository";
-import { ErpnextStockImportController } from "../../../src/catalog/erpnext-stock-import/erpnext-stock-import.controller";
-import { ErpnextStockImportService } from "../../../src/catalog/erpnext-stock-import/erpnext-stock-import.service";
+import { ErpnextStockImportController } from "../../../src/erp-sync/erpnext-stock-import/erpnext-stock-import.controller";
+import { ErpnextStockImportService } from "../../../src/erp-sync/erpnext-stock-import/erpnext-stock-import.service";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
 import {
   ACTOR_A,

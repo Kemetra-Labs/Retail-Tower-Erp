@@ -10,7 +10,8 @@
  * Every fake also carries the write methods of its service; each one logs `write.<name>` and throws,
  * so G-S7 sees any call. `.ts` (not `.spec.ts`): Jest does not collect it.
  */
-import { ImportBatchNotFoundError, ImportBatchRefusedError, RunNotFoundError, type CatalogImportBatchBody, type CatalogImportRowBody, type UnknownItemRow } from "../../../../src/catalog/catalog-quality-reads.module";
+import { ImportBatchNotFoundError, ImportBatchRefusedError, type CatalogImportBatchBody, type CatalogImportRowBody, type UnknownItemRow } from "../../../../src/catalog/catalog-quality-reads.module";
+import { RunNotFoundError } from "../../../../src/erp-sync/product-reconciliation-reads.module";
 import type { StoreScope } from "../../../../src/context";
 import { NAME_B1, STORE_A1, STORE_A2, STORE_B1, TENANT_A, TENANT_B } from "../manager-sales/msx.world";
 

@@ -4,7 +4,7 @@
  * has an ERPNext edge map, read on the caller's client. Each read is the right side of a former sales LEFT JOIN or
  * `EXISTS`, with the same predicates.
  */
-import type { SaleErpPort, SalePostingState } from "../sales";
+import type { SaleErpPort, SalePostingState } from "../../catalog";
 
 export const saleErpAdapter: SaleErpPort = {
   async postingStatesBySource(client, tenantId, kind, sourceRefIds) {

@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import {
   ErpnextPostingService,
   POSTING_RETRY_BUDGET,
-} from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+} from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../../_helpers/postgres-container";
 import { ACTOR_A, seedCatalogIsolationFixture, STORE_A_X, TENANT_A } from "../../__support__/isolation-harness";
 

@@ -19,6 +19,7 @@ import { AuthModule } from "../../auth/auth.module";
 import { SyncOpsReadsModule } from "../../catalog/sync-ops-reads.module";
 import { ConsoleSalesModule } from "../../console-sales/console-sales.module";
 import { ContextModule } from "../../context/context.module";
+import { ErpnextSyncOpsReadsModule } from "../../erp-sync/erpnext-sync-ops-reads.module";
 import { AiModule } from "../ai.module";
 import { AI_EVIDENCE_BUILDER, AI_FEATURES } from "../ai.tokens";
 import { ManagerSalesScope, NoPlatformAdminGuard } from "../manager-sales/msx.scope";
@@ -38,7 +39,7 @@ const outcomes = new ManagerOpsOutcomes();
     AuditModule,
     ContextModule,
     AiModule.withOverrides({
-      imports: [SyncOpsReadsModule, ConsoleSalesModule],
+      imports: [SyncOpsReadsModule, ErpnextSyncOpsReadsModule, ConsoleSalesModule],
       providers: [
         { provide: AI_FEATURES, useValue: [managerOpsFeature] },
         { provide: ManagerOpsOutcomes, useValue: outcomes },

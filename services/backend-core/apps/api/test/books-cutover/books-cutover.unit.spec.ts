@@ -2,7 +2,7 @@
  * RT-1702 — the pure rules of the books cutover: the balance, the 400 rules the schema cannot express, the store part
  * split, the deployment gate and the status derived from the posting rows. No database.
  */
-import type { CutoverPartState } from "../../src/catalog";
+import type { CutoverPartState } from "../../src/erp-sync";
 import { admittedTenants } from "../../src/books-cutover/books-cutover.gate";
 import { SubmitBooksCutoverSchema, type SubmitBooksCutoverBody } from "../../src/books-cutover/books-cutover.query";
 import {

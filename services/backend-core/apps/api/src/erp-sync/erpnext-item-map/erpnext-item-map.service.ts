@@ -40,7 +40,7 @@ import {
   AUDIT_JOB_ENQUEUER,
   type AuditJobEnqueuer,
 } from "../../audit/audit-job.enqueuer";
-import { tenantProductVisible } from "..";
+import { tenantProductVisible } from "../../catalog";
 import { PG_POOL } from "../../database";
 import { ROOT_LOGGER } from "../../common/logging.interceptor";
 import type { ErpnextItemMapRow } from "./dto/erpnext-item-mapping.dto";

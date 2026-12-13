@@ -25,7 +25,7 @@ import 'reflect-metadata';
 
 import { Pool } from 'pg';
 
-import { transferErpAdapter } from '../../../src/catalog/erpnext-posting/transfer-erp.adapter';
+import { transferErpAdapter } from '../../../src/erp-sync/erpnext-posting/transfer-erp.adapter';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { resolveRedistributionAllowlist } from '../../../src/inventory/redistribution-proposals/redistribution-allowlist.config';
 import {

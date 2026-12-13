@@ -19,9 +19,9 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { ErpnextItemMapService } from "../../../../src/catalog/erpnext-item-map/erpnext-item-map.service";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
-import type { PostingWorkItem } from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
+import { ErpnextItemMapService } from "../../../../src/erp-sync/erpnext-item-map/erpnext-item-map.service";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
+import type { PostingWorkItem } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { ACTOR_A, STORE_A_X } from "../../__support__/isolation-harness";
 import { SALE_A_X } from "../../sales/__support__/seed-sales";
 import {

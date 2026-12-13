@@ -26,7 +26,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { ErpnextBinViewService } from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
+import { ErpnextBinViewService } from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
 import { ACTOR_A, STORE_A_X, TENANT_A, TENANT_B, STORE_B_X, ACTOR_B } from "../../__support__/isolation-harness";
 import { seedReconciliationFixture } from "../../erpnext-reconciliation/__support__/seed-reconciliation";
 

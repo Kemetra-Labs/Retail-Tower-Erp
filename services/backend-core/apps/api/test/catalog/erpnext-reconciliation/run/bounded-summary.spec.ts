@@ -3,8 +3,8 @@
  * `bin_view_report` is reduced to its metadata; `entries` never leaves; the
  * pre-RT-175 report shape reads with the `normalizeStored` defaults.
  */
-import { boundedSummary } from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
-import { binViewReportDefaults } from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
+import { boundedSummary } from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
+import { binViewReportDefaults } from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
 
 const entries = (n: number): unknown[] =>
   Array.from({ length: n }, (_, i) => ({

@@ -12,7 +12,7 @@
  * Docker policy mirrors the feed specs: HARD failure unless
  * MIGRATION_TEST_ALLOW_SKIP=1.
  */
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

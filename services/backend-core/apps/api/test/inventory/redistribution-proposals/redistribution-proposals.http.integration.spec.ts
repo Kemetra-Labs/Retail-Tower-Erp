@@ -29,7 +29,7 @@ import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import request from 'supertest';
 
-import { TransferErpPortModule } from '../../../src/catalog/erpnext-posting/transfer-erp-port.module';
+import { TransferErpPortModule } from '../../../src/erp-sync/erpnext-posting/transfer-erp-port.module';
 import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from '../../../src/idempotency/idempotency.interceptor';
 import { INFLIGHT_REDIS, InProgressMarker } from '../../../src/idempotency/in-progress-marker';
 import { InventoryModule } from '../../../src/inventory/inventory.module';

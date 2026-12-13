@@ -20,7 +20,7 @@ import 'reflect-metadata';
 import { readPendingAwarePositions, runWithTenantContext } from '@data-pulse-2/db';
 import { Pool } from 'pg';
 
-import { ErpnextPostingService } from '../../../src/catalog/erpnext-posting/erpnext-posting.service';
+import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import { decideTransition } from '../../../src/inventory/effect-integration/integration-state-machine';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';

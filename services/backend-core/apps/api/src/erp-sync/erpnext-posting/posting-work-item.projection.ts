@@ -37,14 +37,14 @@ import {
   readPostingSaleLines,
   SaleResponsibilitiesNotVisibleError,
   type PostingSaleLine,
-} from "../sales";
+} from "../../catalog";
 import type { OpeningWorkItem } from "../books-cutover/opening-work-item";
 import type { PurchaseFeedPort, PurchasePostingKind } from "./purchase-posting.port";
 
 // RT-77: shared with the sale read path; re-exported for existing importers.
-export { SaleTendersNotVisibleError } from "../sales";
+export { SaleTendersNotVisibleError } from "../../catalog";
 // RT-1463: the return tender read moved to the sales read port; re-exported for existing importers.
-export { ReturnTendersNotVisibleError } from "../sales";
+export { ReturnTendersNotVisibleError } from "../../catalog";
 
 /**
  * RT-330: a row names a frozen resolution version that does not cover every

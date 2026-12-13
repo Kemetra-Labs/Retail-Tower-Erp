@@ -39,7 +39,7 @@ import {
 import { SALE_A_X, SALE_A_Y, SALE_B_X, SALES_SOURCE_SYSTEM } from "../../sales/__support__/seed-sales";
 import { PRODUCT_A_ACTIVE, STORE_A_X, STORE_A_Y, STORE_B_X, TENANT_A, TENANT_B } from "../../__support__/isolation-harness";
 import { RUN_A, seedReconciliationFixture } from "./seed-reconciliation";
-import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 
 // ---------------------------------------------------------------------------
 // IDs

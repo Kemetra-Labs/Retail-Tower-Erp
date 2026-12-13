@@ -29,7 +29,7 @@ import { PosOperatorAuthGuard } from "../../../../src/auth/pos-operator-auth.gua
 import { TenantContextGuard } from "../../../../src/context/tenant-context.guard";
 import { PosWriteRateLimitGuard } from "../../../../src/auth/pos-write-rate-limit.guard";
 import { RateLimiter } from "../../../../src/common/rate-limit/rate-limit";
-import { SaleErpPortModule } from "../../../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 
 /** Minimal always-allow RateLimiter fake (mirrors the guard unit spec). */
 const fakeRateLimiter = {

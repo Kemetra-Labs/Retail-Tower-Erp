@@ -7,7 +7,7 @@
  *           part, and the Connector posts it only when Temporary Opening ends at zero); anything posted -> posting;
  *           else submitted.
  */
-import type { CutoverPartState } from "../catalog";
+import type { CutoverPartState } from "../erp-sync";
 
 export type BooksCutoverStatus = "not_started" | "submitted" | "posting" | "posted" | "failed";
 export type StoreOpeningStatus = "waiting" | "posting" | "posted" | "failed";

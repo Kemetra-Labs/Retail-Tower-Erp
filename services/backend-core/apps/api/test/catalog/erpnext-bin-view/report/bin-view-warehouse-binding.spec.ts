@@ -29,8 +29,8 @@ import {
   BinViewWindowSequenceConflictError,
   binViewRequestRef,
   ErpnextBinViewService,
-} from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
-import { ErpnextWarehouseMapService } from "../../../../src/catalog/erpnext-warehouse-map/erpnext-warehouse-map.service";
+} from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
+import { ErpnextWarehouseMapService } from "../../../../src/erp-sync/erpnext-warehouse-map/erpnext-warehouse-map.service";
 import { ACTOR_A, TENANT_A, TENANT_B } from "../../__support__/isolation-harness";
 import { seedReconciliationFixture } from "../../erpnext-reconciliation/__support__/seed-reconciliation";
 

@@ -21,7 +21,7 @@ import {
 import type { Pool } from "pg";
 import { servedAcrossConcurrentCommit } from "../../../../../../packages/db/__tests__/_helpers/posting-feed";
 import { expectWaitsForPostingFeedLock } from "../../../_helpers/posting-feed-lock";
-import { ErpnextPostingService } from "../../../../src/catalog/erpnext-posting/erpnext-posting.service";
+import { ErpnextPostingService } from "../../../../src/erp-sync/erpnext-posting/erpnext-posting.service";
 import {
   POSTING_STATUS_FIXTURE_IDS,
   POST_A_PENDING,

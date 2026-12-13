@@ -19,7 +19,7 @@ import "reflect-metadata";
 
 import request from "supertest";
 
-import { ErpnextSyncOpsModule } from "../../../src/catalog/erpnext-sync-ops/erpnext-sync-ops.module";
+import { ErpnextSyncOpsModule } from "../../../src/erp-sync/erpnext-sync-ops/erpnext-sync-ops.module";
 import { STORE_A_X, STORE_A_Y, STORE_B_X } from "../__support__/isolation-harness";
 import {
   countDeadletters,

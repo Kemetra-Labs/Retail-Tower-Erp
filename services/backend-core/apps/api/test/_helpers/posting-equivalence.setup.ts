@@ -101,17 +101,17 @@ function mockCompared<A extends unknown[], R>(
 }
 (globalThis as { __rt1463MockCompared?: typeof mockCompared }).__rt1463MockCompared = mockCompared;
 
-jest.mock("../../src/catalog/erpnext-posting/posting-work-item.projection", () => {
-  type P = typeof import("../../src/catalog/erpnext-posting/posting-work-item.projection");
-  const mockLive: P = jest.requireActual("../../src/catalog/erpnext-posting/posting-work-item.projection");
+jest.mock("../../src/erp-sync/erpnext-posting/posting-work-item.projection", () => {
+  type P = typeof import("../../src/erp-sync/erpnext-posting/posting-work-item.projection");
+  const mockLive: P = jest.requireActual("../../src/erp-sync/erpnext-posting/posting-work-item.projection");
   const mockLegacy: P = jest.requireActual("../catalog/erpnext-posting/__support__/legacy/posting-work-item.projection");
   const mockWrap = (globalThis as { __rt1463MockCompared?: typeof mockCompared }).__rt1463MockCompared!;
   return { ...mockLive, buildWorkItem: mockWrap("buildWorkItem", mockLive.buildWorkItem, mockLegacy.buildWorkItem) };
 });
 
-jest.mock("../../src/catalog/erpnext-reconciliation/sale-lines-mapped", () => {
-  type M = typeof import("../../src/catalog/erpnext-reconciliation/sale-lines-mapped");
-  const mockLive: M = jest.requireActual("../../src/catalog/erpnext-reconciliation/sale-lines-mapped");
+jest.mock("../../src/erp-sync/erpnext-reconciliation/sale-lines-mapped", () => {
+  type M = typeof import("../../src/erp-sync/erpnext-reconciliation/sale-lines-mapped");
+  const mockLive: M = jest.requireActual("../../src/erp-sync/erpnext-reconciliation/sale-lines-mapped");
   const mockLegacy: M = jest.requireActual("../catalog/erpnext-posting/__support__/legacy/sale-lines-mapped");
   const mockWrap = (globalThis as { __rt1463MockCompared?: typeof mockCompared }).__rt1463MockCompared!;
   return { ...mockLive, allSaleLinesMapped: mockWrap("allSaleLinesMapped", mockLive.allSaleLinesMapped, mockLegacy.allSaleLinesMapped) };

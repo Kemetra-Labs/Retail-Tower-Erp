@@ -15,7 +15,7 @@ import {
   ErpnextReconciliationService,
   RunNotFoundError,
   StoreNotFoundError,
-} from "../../../../src/catalog/erpnext-reconciliation/erpnext-reconciliation.service";
+} from "../../../../src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service";
 import { MembershipRepository } from "../../../../src/context/membership.repository";
 import type { ResolvedContext } from "../../../../src/context/types";
 import { ACTOR_A, PRODUCT_A_ACTIVE, STORE_A_X } from "../../__support__/isolation-harness";

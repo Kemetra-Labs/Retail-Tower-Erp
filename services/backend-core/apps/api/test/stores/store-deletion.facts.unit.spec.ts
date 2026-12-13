@@ -31,7 +31,7 @@ jest.mock("../../src/inventory", () => ({
   countOpenCountSessionsOfStore: (...a: unknown[]) => mockCountOpenCountSessions(...a),
   listOpenCountSessionsOfStore: (...a: unknown[]) => mockListOpenCountSessions(...a),
 }));
-jest.mock("../../src/catalog", () => ({ listActiveWarehouseRefsOfStore: (...a: unknown[]) => mockWarehouseRefs(...a) }));
+jest.mock("../../src/erp-sync", () => ({ listActiveWarehouseRefsOfStore: (...a: unknown[]) => mockWarehouseRefs(...a) }));
 jest.mock("../../src/memberships", () => ({ listSpecificAccessMembersOfStore: (...a: unknown[]) => mockMembers(...a) }));
 jest.mock("../../src/offers", () => ({ countOffersInPackOfStore: (...a: unknown[]) => mockOffersCount(...a) }));
 

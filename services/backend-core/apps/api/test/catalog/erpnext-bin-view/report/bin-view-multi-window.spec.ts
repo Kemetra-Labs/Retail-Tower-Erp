@@ -37,7 +37,7 @@ import {
   BinViewWindowSequenceConflictError,
   binViewRequestRef,
   ErpnextBinViewService,
-} from "../../../../src/catalog/erpnext-bin-view/erpnext-bin-view.service";
+} from "../../../../src/erp-sync/erpnext-bin-view/erpnext-bin-view.service";
 import {
   ACTOR_A,
   PRODUCT_A_ACTIVE,

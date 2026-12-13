@@ -19,7 +19,7 @@ import {
   type BacklogItem,
   type ProductReconciliationResultBody,
   type ProductReconciliationRunBody,
-} from "../../catalog/catalog-quality-reads.module";
+} from "../../erp-sync/product-reconciliation-reads.module";
 import { linkFor } from "./mcx.access";
 import { countBy, markPartial, putDerivedCount, putFact, putLink, type ReadCtx } from "./mcx.built";
 import { MCX_RECON_PAGE_SIZE, MCX_RECON_WALK_CAP } from "./mcx.constants";

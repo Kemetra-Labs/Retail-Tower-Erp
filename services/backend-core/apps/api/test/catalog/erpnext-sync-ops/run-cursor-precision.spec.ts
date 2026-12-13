@@ -36,8 +36,8 @@ import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
 import { MembershipRepository } from "../../../src/context/membership.repository";
 import { TenantContextGuard } from "../../../src/context/tenant-context.guard";
 import type { ResolvedContext } from "../../../src/context/types";
-import { ErpnextSyncOpsController } from "../../../src/catalog/erpnext-sync-ops/erpnext-sync-ops.controller";
-import { ErpnextSyncOpsReadModelService } from "../../../src/catalog/erpnext-sync-ops/erpnext-sync-ops.read-model.service";
+import { ErpnextSyncOpsController } from "../../../src/erp-sync/erpnext-sync-ops/erpnext-sync-ops.controller";
+import { ErpnextSyncOpsReadModelService } from "../../../src/erp-sync/erpnext-sync-ops/erpnext-sync-ops.read-model.service";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,

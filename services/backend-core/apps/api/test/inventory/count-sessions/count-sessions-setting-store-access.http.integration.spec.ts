@@ -43,7 +43,7 @@ import request from "supertest";
 
 import { AUDIT_JOB_ENQUEUER, NoOpAuditJobEnqueuer } from "../../../src/audit/audit-job.enqueuer";
 import { AuthModule } from "../../../src/auth/auth.module";
-import { TransferErpPortModule } from "../../../src/catalog/erpnext-posting/transfer-erp-port.module";
+import { TransferErpPortModule } from "../../../src/erp-sync/erpnext-posting/transfer-erp-port.module";
 import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
 import { LoggingInterceptor } from "../../../src/common/logging.interceptor";
 import type { RedisLike } from "../../../src/common/rate-limit/rate-limit";

@@ -13,7 +13,7 @@
  */
 import { runWithTenantContext } from "@data-pulse-2/db";
 
-import { buildWorkItem } from "../../../../src/catalog/erpnext-posting/posting-work-item.projection";
+import { buildWorkItem } from "../../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import {
   startCaptureHarness,
   stopCaptureHarness,

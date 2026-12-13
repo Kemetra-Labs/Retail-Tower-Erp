@@ -4,7 +4,7 @@
  * `PURCHASE_FEED_PORT`), so the offered item always matches the stored hash. Read only once the document's ERP
  * references are frozen; null when the document or a frozen reference is missing (not visible, or not frozen).
  */
-import type { PurchaseFeedPort, PurchasePostingKind, PurchasePostingSource } from '../catalog';
+import type { PurchaseFeedPort, PurchasePostingKind, PurchasePostingSource } from '../erp-sync';
 import {
   goodsReceiptExternalId,
   purchaseInvoiceBody,

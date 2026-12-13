@@ -9,7 +9,7 @@
  */
 import type { PoolClient } from "pg";
 
-import { readPostingSaleLines } from "../sales";
+import { readPostingSaleLines } from "../../catalog";
 
 export async function allSaleLinesMapped(client: PoolClient, saleId: string): Promise<boolean> {
   const lines = await readPostingSaleLines(client, saleId);

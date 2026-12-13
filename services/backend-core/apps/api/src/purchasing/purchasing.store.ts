@@ -4,7 +4,7 @@
  */
 import type { PoolClient } from 'pg';
 
-import type { PurchasePostingKind } from '../catalog';
+import type { PurchasePostingKind } from '../erp-sync';
 
 type Q = Pick<PoolClient, 'query'>;
 

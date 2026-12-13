@@ -73,8 +73,10 @@ import {
 } from "@data-pulse-2/db";
 import { newId } from "@data-pulse-2/shared";
 
-import { trackingModesOfProducts } from "../product-lookups";
-import { tenantProductsRelationSql } from "../product-sql";
+import {
+  trackingModesOfProducts,
+  tenantProductsRelationSql,
+} from "../../catalog";
 import type { StockImportRowInput } from "./dto/stock-import.dto";
 import {
   cancelKey,

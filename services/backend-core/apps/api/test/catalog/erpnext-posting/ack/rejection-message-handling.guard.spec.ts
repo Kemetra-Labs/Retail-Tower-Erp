@@ -20,10 +20,10 @@ const MESSAGE_READ = /reason\??\.message|rejection_message|rejectionMessage/;
 
 /** Every file that reads the message, reviewed for RT-410. */
 const REVIEWED_READERS = [
-  "apps/api/src/catalog/erpnext-posting/erpnext-posting.service.ts",
-  "apps/api/src/catalog/erpnext-posting/rejection-message.ts",
-  "apps/api/src/catalog/erpnext-reconciliation/erpnext-reconciliation.service.ts",
-  "apps/api/src/catalog/erpnext-reconciliation/reconciliation-report.projection.ts",
+  "apps/api/src/erp-sync/erpnext-posting/erpnext-posting.service.ts",
+  "apps/api/src/erp-sync/erpnext-posting/rejection-message.ts",
+  "apps/api/src/erp-sync/erpnext-reconciliation/erpnext-reconciliation.service.ts",
+  "apps/api/src/erp-sync/erpnext-reconciliation/reconciliation-report.projection.ts",
   // RT-1061 (RT-977 D3): the consoleGetSale.erpPostingFailure probe; same
   // readers as the 017 backlog (owner, tenant_admin, a platform-admin session),
   // returned as stored, never logged or audited.
@@ -33,7 +33,7 @@ const REVIEWED_READERS = [
   // owner's consoleGetBooksCutover; the text itself is never returned, logged
   // or audited.
   "apps/api/src/books-cutover/books-cutover.status.ts",
-  "apps/api/src/catalog/books-cutover/books-cutover.store.ts",
+  "apps/api/src/erp-sync/books-cutover/books-cutover.store.ts",
 ].sort();
 
 /** A write to a log, the console, Sentry, audit metadata or a labelled metric. */

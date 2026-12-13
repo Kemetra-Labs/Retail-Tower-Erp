@@ -25,8 +25,8 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../_helpers/postgres-container";
-import { ErpnextItemMapService } from "../../../../src/catalog/erpnext-item-map/erpnext-item-map.service";
-import { ErpnextProductReconciliationService } from "../../../../src/catalog/erpnext-product-reconciliation/erpnext-product-reconciliation.service";
+import { ErpnextItemMapService } from "../../../../src/erp-sync/erpnext-item-map/erpnext-item-map.service";
+import { ErpnextProductReconciliationService } from "../../../../src/erp-sync/erpnext-product-reconciliation/erpnext-product-reconciliation.service";
 import {
   ITEM_MAP_FIXTURE_IDS,
   seedItemMapFixture,

@@ -21,7 +21,7 @@ import type { PoolClient } from "pg";
 import {
   ReturnTendersNotVisibleError,
   buildWorkItem,
-} from "../../../src/catalog/erpnext-posting/posting-work-item.projection";
+} from "../../../src/erp-sync/erpnext-posting/posting-work-item.projection";
 import { loadOpenApiContracts } from "../../../src/openapi/loader";
 
 const CONNECTOR_DIR = resolve(__dirname, "..", "..", "..", "..", "..", "packages", "contracts", "openapi", "erpnext-connector");

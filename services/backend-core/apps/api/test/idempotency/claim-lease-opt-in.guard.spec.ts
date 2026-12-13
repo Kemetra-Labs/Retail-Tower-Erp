@@ -10,7 +10,7 @@ import { join, relative, resolve } from "node:path";
 
 import { Reflector } from "@nestjs/core";
 
-import { ErpnextPostingController } from "../../src/catalog/erpnext-posting/erpnext-posting.controller";
+import { ErpnextPostingController } from "../../src/erp-sync/erpnext-posting/erpnext-posting.controller";
 import { SalesController } from "../../src/catalog/sales/sales.controller";
 import {
   GUARDED_ROUTE_CLAIM_LEASE_SEC,
@@ -22,7 +22,7 @@ const SRC = resolve(__dirname, "..", "..", "src");
 
 /** Every reviewed opt-in: file → the number of routes in it that opt in. */
 const REVIEWED_OPT_INS: Record<string, number> = {
-  "catalog/erpnext-posting/erpnext-posting.controller.ts": 1,
+  "erp-sync/erpnext-posting/erpnext-posting.controller.ts": 1,
 };
 
 function sourceFiles(dir: string): string[] {

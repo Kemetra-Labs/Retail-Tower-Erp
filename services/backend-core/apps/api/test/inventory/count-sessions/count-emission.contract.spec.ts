@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 
-import { OutcomeAckBodySchema } from '../../../src/catalog/erpnext-posting/dto/outcome-ack.dto';
+import { OutcomeAckBodySchema } from '../../../src/erp-sync/erpnext-posting/dto/outcome-ack.dto';
 import {
   COUNT_SOURCE_SYSTEM,
   countBody,

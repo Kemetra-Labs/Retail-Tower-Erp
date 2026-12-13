@@ -31,7 +31,7 @@ import { newId } from "@data-pulse-2/shared";
 import { PG_POOL } from "../../database";
 import { recordErpnextProductReconciliation } from "../../observability/metrics/api.metrics";
 import { ErpnextItemMapService } from "../erpnext-item-map/erpnext-item-map.service";
-import { tenantProductsRelationSql } from "../product-sql";
+import { tenantProductsRelationSql } from "../../catalog";
 import {
   RUN_COLS,
   RESULT_COLS,

@@ -16,17 +16,17 @@ import { lockPostingFeedSequence, runWithTenantContext } from "@data-pulse-2/db"
 import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
+import { preCutoverSalesCount } from "../catalog";
 import {
   cutoverHeldSales,
   cutoverPartStates,
   insertCutoverBatch,
   insertOpeningPart,
   latestCutoverBatch,
-  preCutoverSalesCount,
   purchaseItemRefs,
   purchaseStoreWarehouseRef,
   settleReplacedBatch,
-} from "../catalog";
+} from "../erp-sync";
 import { canonicalJson } from "../common/hashing/canonical-json";
 import { latestConnectorEvidence } from "../connector-health";
 import { PG_POOL } from "../database";

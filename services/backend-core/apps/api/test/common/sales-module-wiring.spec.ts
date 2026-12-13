@@ -13,7 +13,7 @@ import "reflect-metadata";
 
 import { Test } from "@nestjs/testing";
 
-import { SaleErpPortModule } from "../../src/catalog/erpnext-posting/sale-erp-port.module";
+import { SaleErpPortModule } from "../../src/erp-sync/erpnext-posting/sale-erp-port.module";
 import { PG_POOL } from "../../src/database";
 import { SalesModule } from "../../src/catalog/sales/sales.module";
 

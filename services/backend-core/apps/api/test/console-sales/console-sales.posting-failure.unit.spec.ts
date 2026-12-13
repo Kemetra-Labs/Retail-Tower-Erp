@@ -9,7 +9,7 @@
 import type { PoolClient } from "pg";
 
 import { decideTenantRoleGate, isSessionPlatformAdmin, type TenantRoleGateLookups } from "../../src/auth/tenant-role-gate";
-import { POSTING_BACKLOG_ROLES } from "../../src/catalog/erpnext-reconciliation/posting-backlog-access";
+import { POSTING_BACKLOG_ROLES } from "../../src/erp-sync/erpnext-reconciliation/posting-backlog-access";
 import type { MembershipRepository } from "../../src/context/membership.repository";
 import type { ResolvedContext } from "../../src/context/types";
 import {
