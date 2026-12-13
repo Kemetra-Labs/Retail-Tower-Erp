@@ -79,10 +79,15 @@ export class SaleHistoryService {
           LIMIT $${q.params.length + 1}`,
         [...q.params, input.pageSize + 1],
       );
-      const rows: SaleHistoryRow[] = await withSalePostingStates(client, this.saleErp, input.tenantId, read.rows);
-      const page = rows.slice(0, input.pageSize);
+      // The extra row only says whether a next page exists, so only the visible page reads its posting state.
+      const page: SaleHistoryRow[] = await withSalePostingStates(
+        client,
+        this.saleErp,
+        input.tenantId,
+        read.rows.slice(0, input.pageSize),
+      );
       const last = page.at(-1);
-      const more = rows.length > input.pageSize && last !== undefined;
+      const more = read.rows.length > input.pageSize && last !== undefined;
       return {
         items: page.map(toSaleHistoryItem),
         nextCursor: more
