@@ -725,6 +725,29 @@ describe("AiGateway — Understand step (RT-1640 L-2)", () => {
       expect(JSON.stringify(h.provider.calls[0]!.evidencePack)).not.toContain(QUESTION_CANARY);
     });
 
+    it("a lexicon hit reads and executes the copy its preflight approved, not the caller's live params", async () => {
+      const { feature, executed } = assistedFeature();
+      const callerParams = params({ kind: "template", templateId: "T-01", source: "lexicon" }, "original question");
+      const expected = structuredClone(callerParams);
+      const h = harness({
+        feature,
+        // A caller-side mutation while the run awaits the reservation, after the preflight passed.
+        reservation: () => {
+          callerParams["storeIds"] = ["store-widened"];
+          callerParams["intent"] = { kind: "template", templateId: "T-09", source: "lexicon" };
+          return { allowed: true, reservationId: RESERVATION, entitlementVersion: 1, runnable: true };
+        },
+      });
+      const out = await h.gateway.run(ASSIST_FEATURE_ID, runScope({ params: callerParams }));
+      expect(out).toMatchObject({ kind: "ok" });
+      expect(h.provider.calls).toHaveLength(0);
+      expect(h.reads).toHaveLength(1);
+      expect(h.reads[0]!.params).toEqual(expected);
+      expect(h.reads[0]!.params).not.toBe(callerParams);
+      expect(Object.isFrozen(h.reads[0]!.params)).toBe(true);
+      expect(executed).toEqual([expected]);
+    });
+
     it("params that cannot be copied keep the deny order: the kill switch still wins, otherwise internal_error with nothing reserved", async () => {
       const uncloneable = { ...params(), fn: () => undefined };
       const off = harness({ enabled: false });
@@ -994,6 +1017,22 @@ describe("AiGateway — Understand step (RT-1640 L-2)", () => {
       expect(out).not.toContain(QUESTION_CANARY);
       expect(out).not.toContain(PROMPT_CANARY);
       expect(JSON.stringify(h.settlements)).not.toContain(QUESTION_CANARY);
+    });
+
+    it.each<[string, Options, string | undefined]>([
+      ["ok", {}, undefined],
+      ["validated decline", { behavior: result(U_CLARIFY) }, undefined],
+      ["pre-reserve decline (no route)", { routes: [] }, undefined],
+      ["schema reject", { behavior: result({ kind: "ok", rawOutput: { echo: QUESTION_CANARY }, usage: { reported: false } }) }, "output_schema_invalid"],
+      ["refusal", { behavior: result({ kind: "refused", reason: "provider_refusal" }) }, "provider_refused"],
+      ["context too large", { routes: [{ ...U_ROUTE, maxInputTokens: 5 }] }, "context_too_large"],
+    ])("the run log of %s names a failed interpretation's ledger reason, and only then", async (_name, options, reason) => {
+      const h = harness(options);
+      await h.gateway.run(ASSIST_FEATURE_ID, runScope({ params: params(undefined, `how was it ${QUESTION_CANARY}`) }));
+      const run = h.logs.find((l) => l.obj["event"] === "ai.gateway.run")!.obj;
+      if (reason === undefined) expect(run).not.toHaveProperty("interpret_failure");
+      else expect(run).toMatchObject({ outcome: "declined", interpret_failure: reason });
+      expect(JSON.stringify(h.logs)).not.toContain(QUESTION_CANARY);
     });
 
     it("non-vacuity: the canaries really reach the provider request", async () => {

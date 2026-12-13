@@ -108,6 +108,12 @@ interface RunTrace {
   providerRequested: boolean;
   /** C1 (RT-1640 L-2): provider attempts this run made. A second is refused before it is sent. */
   providerAttempts: number;
+  /**
+   * RT-1640 L-2: on an assisted run whose interpretation failed, the truthful fallback reason the
+   * ledger settles while the caller gets the floor decline (a closed enum value, never free text).
+   * The run log carries it so a failed interpretation is not indistinguishable from a clean decline.
+   */
+  interpretFailure: string | null;
 }
 
 const FALLBACK_REASON_SET: ReadonlySet<string> = new Set(AI_FALLBACK_REASONS);
@@ -138,6 +144,11 @@ interface Gated {
   readonly policy: AiPolicyInput;
   /** RT-1640 L-2: present only when the run continues through an Understand step. */
   readonly rescue?: Rescue;
+  /**
+   * RT-1640 L-2: the gateway-owned frozen params copy the preflight approved, on an assisted
+   * feature whose preflight passed. Evidence and execute read it, never the caller's live object.
+   */
+  readonly params?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -207,6 +218,7 @@ export class AiGateway {
       faultClass: null,
       providerRequested: false,
       providerAttempts: 0,
+      interpretFailure: null,
     };
     let result: AiGatewayResult;
     try {
@@ -247,7 +259,7 @@ export class AiGateway {
     let end: RunEnd;
     try {
       if (rescue === undefined) {
-        const result = await this.generate(gated.feature, scope, trace, telemetry);
+        const result = await this.generate(gated.feature, scope, trace, telemetry, gated.params);
         end = { ledger: result, result };
       } else {
         end = await this.assisted(rescue, scope, trace, telemetry);
@@ -294,7 +306,8 @@ export class AiGateway {
       return rescue === null ? { kind: "declined", decline } : { kind: "gated", feature, policy, rescue };
     }
     const overBudget = await this.denyOnBudget(policy, feature);
-    return overBudget === null ? { kind: "gated", feature, policy } : fallback(overBudget);
+    if (overBudget !== null) return fallback(overBudget);
+    return preflightParams === undefined ? { kind: "gated", feature, policy } : { kind: "gated", feature, policy, params: preflightParams };
   }
 
   /**
@@ -394,8 +407,10 @@ export class AiGateway {
     scope: AiRunScope,
     trace: RunTrace,
     telemetry: MutableTelemetry,
+    owned?: Readonly<Record<string, unknown>>,
   ): Promise<Settled> {
-    const params = scope.params ?? {};
+    // RT-1640 L-2: an assisted feature uses the copy its preflight saw; any other feature is as before.
+    const params = owned ?? scope.params ?? {};
     const pack = await this.buildEvidence(feature, scope, params);
     if (pack === null) return fallback("evidence_unavailable");
     if (isDeterministicFeature(feature)) return this.executeDeterministic(feature, params, pack, trace, telemetry);
@@ -447,6 +462,7 @@ export class AiGateway {
     // step reads.
     const interpreted = await this.interpret(rescue, rescue.params, scope, trace, telemetry);
     if (interpreted.kind === "failed") {
+      trace.interpretFailure = interpreted.ledger.reason;
       return { ledger: interpreted.ledger, result: { kind: "declined", decline: rescue.decline } };
     }
     if (interpreted.kind === "declined") {
@@ -771,6 +787,7 @@ export class AiGateway {
         route: trace.routeKey,
         outcome,
         provider_requested: trace.providerRequested,
+        ...(trace.interpretFailure === null ? {} : { interpret_failure: trace.interpretFailure }),
         correlation_id: scope.correlationId,
       },
       "ai gateway run",
