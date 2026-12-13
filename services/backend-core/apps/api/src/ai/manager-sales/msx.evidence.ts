@@ -41,9 +41,9 @@ import {
   type MsxTemplateId,
 } from "./msx.constants";
 import { KPI_METRIC, RANGE, SCOPE, refOf, type FigureSource, type FigureValue, type SrcKey } from "./msx.figures";
-import { matchRequest } from "./msx.matcher";
 import { figureItem, metaItem, sourceItem, type PackMeta, type SourceFacts } from "./msx.pack";
-import { ManagerSalesExplainRequestSchema, type ManagerSalesExplainRequest } from "./msx.request";
+import { readSalesRunParams, type MsxIntent } from "./msx.params";
+import type { ManagerSalesExplainRequest } from "./msx.request";
 import { renderBlocks, type TemplateCtx } from "./msx.templates";
 
 const SUMMARY_VERSION = "1.0.0-draft";
@@ -222,17 +222,11 @@ export class ManagerSalesEvidenceBuilder implements AiEvidencePackBuilder {
   async build(input: AiEvidenceBuildInput): Promise<EvidencePack> {
     // The builder branches on the feature; any other feature gets the empty pack, which ends the run.
     if (input.featureId !== MSX_FEATURE_ID) return { items: [] };
-    const parsed = ManagerSalesExplainRequestSchema.safeParse(input.params);
+    // The intent the route resolved once (RT-1816): the question is not matched again.
+    const run = readSalesRunParams(input.params);
     const tenantId = input.ctx.tenantId;
-    if (!parsed.success || tenantId === null) throw new Error("the Manager Sales evidence needs the validated request of a tenant session");
-    const request = parsed.data;
-    const outcome = matchRequest({
-      ...(request.templateId === undefined ? {} : { templateId: request.templateId }),
-      ...(request.question === undefined ? {} : { question: request.question }),
-      storeCount: request.storeIds.length,
-      from: request.from,
-      to: request.to,
-    });
+    if (run === null || tenantId === null) throw new Error("the Manager Sales evidence needs the validated request of a tenant session");
+    const { request, intent: outcome } = run;
     if (outcome.kind !== "template") throw new Error("a refusal never reaches the evidence build");
 
     const reads = await this.readAll(input, tenantId, request, outcome.templateId);
@@ -292,7 +286,7 @@ export class ManagerSalesEvidenceBuilder implements AiEvidencePackBuilder {
 // ---------------------------------------------------------------------------
 
 type Reads = { ss: SummaryRead | undefined; ssb: SummaryRead | undefined; sbs: ConsoleSalesByStore | undefined };
-type Matched = Extract<ReturnType<typeof matchRequest>, { kind: "template" }>;
+type Matched = Extract<MsxIntent, { kind: "template" }>;
 
 /** The covered stores, in display order (by-store templates keep the read's own rank order). */
 function coveredStores(mode: TemplateCtx["mode"], selected: readonly string[], templateId: MsxTemplateId, reads: Reads): string[] {

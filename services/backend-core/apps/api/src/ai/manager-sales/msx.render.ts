@@ -6,6 +6,7 @@
  * route, not here (this function has no clock), so it leaves the field at zero.
  */
 import type { EvidencePack } from "../ports/model-provider.port";
+import { stripBidi } from "../language/lexicon";
 import { refsOfBlocks } from "../tier0/answer";
 import {
   MSX_OUTPUT_SCHEMA_ID,
@@ -17,7 +18,6 @@ import { fieldPathOf, parseRef, SRC_OPERATION, SRC_ITEM_REF } from "./msx.figure
 import type { ManagerSalesAnswer } from "./msx.output";
 import { ctxOfMeta, packSource, parseMeta } from "./msx.pack";
 import { renderBlocks, type Block } from "./msx.templates";
-import { stripBidi } from "./msx.text";
 
 export { stripBidi };
 

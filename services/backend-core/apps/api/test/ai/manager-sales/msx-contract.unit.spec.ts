@@ -6,6 +6,7 @@
  */
 import { MSX_DECLINES, MSX_GAPS, MSX_NOTICES, MSX_REFUSAL_CODES, MSX_TEMPLATE_IDS, MSX_UNAVAILABLE_CODES, MSX_FEATURE_ID, MSX_OPERATIONS } from "../../../src/ai/manager-sales/msx.constants";
 import { ManagerSalesEvidenceBuilder } from "../../../src/ai/manager-sales/msx.evidence";
+import { salesRunParams } from "../../../src/ai/manager-sales/msx.params";
 import { managerSalesFeature } from "../../../src/ai/manager-sales/msx.feature";
 import { ManagerSalesExplainRequestSchema } from "../../../src/ai/manager-sales/msx.request";
 import { mapResult } from "../../../src/ai/manager-sales/msx.response";
@@ -28,7 +29,7 @@ async function answer(extra: Record<string, unknown>): Promise<ManagerSalesAnswe
   const reads = fakeReads();
   const builder = new ManagerSalesEvidenceBuilder(reads.summary as never, reads.byStore as never);
   const params = ManagerSalesExplainRequestSchema.parse({ storeIds: [], locale: "en", ...WEEK, ...extra });
-  const pack = await builder.build({ ctx: ownerCtx(), featureId: MSX_FEATURE_ID, storeIds: params.storeIds, correlationId: "c", params });
+  const pack = await builder.build({ ctx: ownerCtx(), featureId: MSX_FEATURE_ID, storeIds: params.storeIds, correlationId: "c", params: salesRunParams(params) });
   const parsed = managerSalesFeature.outputSchema.parse(managerSalesFeature.execute(pack, {})) as ManagerSalesAnswer;
   // Cells are positional: every row holds exactly as many cells as its table has columns.
   for (const block of parsed.blocks) {

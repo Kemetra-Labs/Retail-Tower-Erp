@@ -34,6 +34,8 @@ import { MSX_FEATURE_ID } from "../../../src/ai/manager-sales/msx.constants";
 import { ManagerSalesEvidenceBuilder } from "../../../src/ai/manager-sales/msx.evidence";
 import { managerSalesFeature } from "../../../src/ai/manager-sales/msx.feature";
 import type { ManagerSalesAnswer } from "../../../src/ai/manager-sales/msx.output";
+import { salesRunParams } from "../../../src/ai/manager-sales/msx.params";
+import { ManagerSalesExplainRequestSchema } from "../../../src/ai/manager-sales/msx.request";
 import { ConsoleSalesByStoreService } from "../../../src/console-sales/console-sales-by-store.service";
 import { ConsoleSalesSummaryService } from "../../../src/console-sales/console-sales-summary.service";
 import { MembershipRepository } from "../../../src/context/membership.repository";
@@ -133,7 +135,8 @@ const run = (gw: AiGateway, t: AiTenant, params: Record<string, unknown>, option
     storeIds: options.storeIds ?? [],
     correlationId: "corr-rt1539",
     idempotencyKey: options.idempotencyKey ?? key(),
-    params: { storeIds: options.storeIds ?? [], locale: "en", ...RANGE, ...params },
+    // RT-1816: the run params the route builds, with the intent resolved once.
+    params: salesRunParams(ManagerSalesExplainRequestSchema.parse({ storeIds: options.storeIds ?? [], locale: "en", ...RANGE, ...params })),
   });
 
 const used = (t: AiTenant) => counter(env!.admin, t.tenantId, METER);

@@ -17,7 +17,7 @@
  */
 import { resolveStoreScope, type StoreScope } from "../../context";
 import { UnknownItemsService, type UnknownItemRow } from "../../catalog/catalog-quality-reads.module";
-import { stripBidi } from "../manager-sales/msx.text";
+import { stripBidi } from "../language/lexicon";
 import { linkFor } from "./mcx.access";
 import { countBy, markPartial, putDerivedCount, putFact, putLink, type Built, type ReadCtx } from "./mcx.built";
 import { MCX_LIST_ROWS, MCX_UNKNOWN_PAGE_SIZE } from "./mcx.constants";

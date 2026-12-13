@@ -14,7 +14,7 @@
  * issue message, a file name, column headers or samples.
  */
 import { CatalogImportService, ImportBatchNotFoundError, ImportBatchRefusedError, type CatalogImportBatchBody, type CatalogImportRowBody } from "../../catalog/catalog-quality-reads.module";
-import { stripBidi } from "../manager-sales/msx.text";
+import { stripBidi } from "../language/lexicon";
 import { linkFor } from "./mcx.access";
 import { countBy, markPartial, putDerivedCount, putFact, putLink, type Built, type ReadCtx } from "./mcx.built";
 import { MCX_IMPORT_ROWS_PAGE_SIZE, MCX_IMPORT_ROWS_WALK_CAP, MCX_LIST_ROWS } from "./mcx.constants";

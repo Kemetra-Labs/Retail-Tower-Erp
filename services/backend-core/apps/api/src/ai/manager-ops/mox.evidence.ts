@@ -40,7 +40,7 @@ import { ConsoleSaleNotFoundError, ConsoleSalesReadService, type ConsoleSaleDeta
 import type { ResolvedContext } from "../../context";
 import type { AiEvidenceBuildInput, AiEvidencePackBuilder } from "../gateway/ai-gateway.types";
 import type { EvidenceItem, EvidencePack } from "../ports/model-provider.port";
-import { stripBidi } from "../manager-sales/msx.text";
+import { stripBidi } from "../language/lexicon";
 import {
   MOX_BACKLOG_PAGE_SIZE,
   MOX_BACKLOG_WALK_CAP,

@@ -13,7 +13,8 @@
  * Order (the contract's denial order): validate -> kill switch (200 `feature_disabled_system`, before
  * any scope check, so AI off reveals nothing about stores) -> role-aware store scope (404,
  * `scope_too_large` 400; owner and tenant_admin are not narrowed by the active store) -> the Gateway:
- * kill switch again, entitlement, the deterministic match (a refusal ends there, nothing reserved),
+ * kill switch again, entitlement, the deterministic match (resolved once by this route before the
+ * Gateway and carried in the run params, RT-1816; a refusal ends there, nothing reserved),
  * quota reservation, evidence build, render, settle. The Gateway never rejects; its result is mapped
  * to `answer | refusal | unavailable`, or the 404 for `not_authorized` / `store_out_of_scope`.
  *
@@ -38,6 +39,7 @@ import { AiGateway } from "../gateway/ai-gateway.service";
 import { Tier0ExplainController, Tier0ExplainRoute, Tier0RouteKit } from "../tier0/route";
 import { MSX_FEATURE_ID } from "./msx.constants";
 import type { ManagerSalesAnswer } from "./msx.output";
+import { salesRunParams } from "./msx.params";
 import { ManagerSalesExplainRequestSchema, type ManagerSalesExplainRequest } from "./msx.request";
 import { mapResult, type ExplainBody } from "./msx.response";
 import { ManagerSalesScope } from "./msx.scope";
@@ -83,7 +85,8 @@ export class ManagerSalesController {
       ctx: effective,
       storeIds: body.storeIds,
       correlationId: this.kit.correlationIdOf(request),
-      params: { ...body },
+      // RT-1816: the intent is resolved once, here, and carried to the preflight and the evidence build.
+      params: salesRunParams(body),
       ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     });
 

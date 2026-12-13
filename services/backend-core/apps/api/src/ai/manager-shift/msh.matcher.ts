@@ -24,7 +24,7 @@
  * request; the past and relative forms (`اتقفلت`, `اللي سكّر`, "who closed") are not. A relative
  * form excuses only its own words: "who closed this shift? close the shift" is still a write.
  */
-import { compile, hits, normalizeText } from "../manager-sales/msx.matcher";
+import { compile, hits, normalizeText } from "../language/lexicon";
 import type { MshDecline, MshRefusalCode, MshRole, MshTemplateId } from "./msh.constants";
 import type { DateRef } from "./msh.request";
 
