@@ -187,7 +187,9 @@ terminal session, check once later or ask the owner to ping. A head pushed secon
   `api-gate-guard` in `.circleci/config.yml` trusts only `main`'s CircleCI config and exits 1 when the PR's
   `.circleci/` differs from `origin/main` (its message says so). They are not part of `required`; on such a PR
   the GitHub `bc/*` jobs run the API Jest suites instead. Say so in one PR comment and merge on `required`, as
-  usual. Do not edit the guard to make them green.
+  usual. Do not edit the guard to make them green. On a PR that does not change `.circleci/`, the same
+  statuses run real API Jest suites, and a red one is a real failure that also turns `bc/db-integration` red
+  (RT-1551, #1144: a stale path in the system-privilege fence allowlist). Read the job log before calling it by design.
 - **CodeRabbit skips a PR with more than 100 changed files, and its rate limit can skip any PR.** A large move
   (a module rename) gets no automatic review. The review round then ends 15 minutes after CI finishes (root
   `CLAUDE.md` §11 step 2): say so on the PR and review the move yourself (`reviewing-pull-requests`), checking
