@@ -3,4 +3,6 @@
  * through here, never with their own SQL on `tenants`.
  */
 export { listAllTenantIds } from "./all-tenant-ids";
+export { listActiveTenantIds, listLiveTenantIds } from "./live-tenant-ids";
 export { isTenantActive } from "./tenant-status";
+export { tenantsRelationSql } from "./tenants-sql";

@@ -158,7 +158,7 @@ products:
         globs: [packages/db/drizzle/**, packages/db/__tests__/migration/**, packages/db/src/cli/migrate.ts]
         jobs: ["@bc-full"]
       posting-sync:
-        globs: [packages/shared/src/outbox/**, packages/db/src/outbox/**, "packages/db/src/schema/{outbox_events,connector*}.ts", "packages/db/src/schema/catalog/erpnext-*.ts", packages/db/src/helpers/posting-feed-lock.ts, "apps/api/src/{outbox,connector,connector-health}/**", "apps/api/src/catalog/read-down/**", "apps/api/src/sales/sale-sync-ops/**", "apps/api/src/erp-sync/erpnext-*/**", "apps/worker/src/{outbox,erpnext-posting,erpnext-reconciliation,erpnext-product-reconciliation}/**"]
+        globs: [packages/shared/src/outbox/**, packages/db/src/outbox/**, "packages/db/src/schema/{outbox_events,connector*}.ts", "packages/db/src/schema/catalog/erpnext-*.ts", packages/db/src/helpers/posting-feed-lock.ts, "apps/api/src/{outbox,connector,connector-health}/**", "apps/api/src/catalog/read-down/**", "apps/api/src/sales/sale-sync-ops/**", "apps/api/src/erp-sync/erpnext-*/**", apps/worker/src/outbox/**, "apps/worker/src/erp-sync/{erpnext-posting,erpnext-reconciliation,erpnext-product-reconciliation}/**"]
         jobs: ["@bc-full", connector/unit-tests-and-lint, e2e/smoke, pos/static, pos/test]
       deploy-security:
         globs: ["Dockerfile*", .dockerignore, Caddyfile, "docker-compose.*.yml", deploy/**]

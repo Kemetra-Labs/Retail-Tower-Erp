@@ -6,7 +6,7 @@
 import {
   CLOSED_ROWS_RETENTION_DAYS,
   PUBLISHED_ROWS_RETENTION_MONTHS,
-} from "../../src/catalog-import/import-retention.policy";
+} from "../../src/catalog/catalog-import/import-retention.policy";
 
 describe("RT-1503 import retention windows (OD-6, spec 049 §8.7 / §10)", () => {
   it("keeps rows of a cancelled or expired batch 30 days and of a published batch 13 months", () => {

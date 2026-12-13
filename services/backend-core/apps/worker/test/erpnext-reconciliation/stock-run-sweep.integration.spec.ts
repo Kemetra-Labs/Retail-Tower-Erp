@@ -33,21 +33,21 @@ import {
 import {
   EMPTY_BIN_VIEW,
   ReconciliationRunProcessor,
-} from "../../src/erpnext-reconciliation/reconciliation-run.processor";
+} from "../../src/erp-sync/erpnext-reconciliation/reconciliation-run.processor";
 import {
   STOCK_RUN_SWEEP_JOB_NAME,
   StockRunSweepIncompleteError,
   StockRunSweepProcessor,
   type StockRunSweepResult,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.processor";
-import { sweepPeriod } from "../../src/erpnext-reconciliation/stock-run-sweep.config";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.processor";
+import { sweepPeriod } from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.config";
 import {
   PgStockRunSweepRepository,
   STOCK_RUN_EXPIRY_ACTOR_LABEL,
   STOCK_RUN_SWEEP_ACTOR_LABEL,
   STOCK_RUN_TTL_MS,
   type StockRunSweepRepository,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.repository";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.repository";
 
 const TENANT_A = "0a000000-0000-7000-8000-000000179a01";
 const TENANT_B = "0b000000-0000-7000-8000-000000179b01";

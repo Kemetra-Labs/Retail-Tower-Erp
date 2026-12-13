@@ -56,7 +56,7 @@ import { EMAIL_QUEUE_NAME } from "../../src/email/email.worker";
 import { AUDIT_QUEUE_NAME } from "../../src/audit/audit.worker";
 import { AUDIT_RETENTION_QUEUE_NAME } from "../../src/audit/audit-retention.worker";
 import { SALE_PROCESSING_QUEUE_NAME } from "../../src/sales/sale.worker";
-import { STOCK_RUN_SWEEP_QUEUE_NAME } from "../../src/erpnext-reconciliation/stock-run-sweep.worker";
+import { STOCK_RUN_SWEEP_QUEUE_NAME } from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.worker";
 import { SALE_REDRIVE_QUEUE_NAME } from "../../src/sales/sale-redrive.worker";
 import { OUTBOX_RETENTION_QUEUE_NAME } from "../../src/outbox/retention.worker";
 import { OUTBOX_AUDIT_QUEUE_NAME } from "../../src/outbox/consumers/audit-event-created.consumer";

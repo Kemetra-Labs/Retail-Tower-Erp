@@ -22,7 +22,7 @@ import {
 import {
   PostingRequestedConsumer,
   TenantAccessRestrictedError,
-} from "../../src/erpnext-posting/posting-requested.consumer";
+} from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import type { OutboxEventEnvelope } from "@data-pulse-2/shared";
 
 const TENANT = "01900000-0000-7000-8000-0000001353a1";

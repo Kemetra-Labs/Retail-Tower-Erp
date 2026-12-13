@@ -28,7 +28,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../../packages/db/__tests__/_helpers/postgres-container";
-import { PostingRequestedConsumer } from "../../src/erpnext-posting/posting-requested.consumer";
+import { PostingRequestedConsumer } from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import { SaleProcessingProcessor } from "../../src/sales/sale-processing.processor";
 
 const TENANT = "01900000-0000-7000-8000-000000427e01";

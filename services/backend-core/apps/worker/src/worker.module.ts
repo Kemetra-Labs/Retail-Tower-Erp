@@ -108,6 +108,7 @@ import { SaleProcessingProcessor } from "./sales/sale-processing.processor";
 import { SaleSyncDeadletterProducer } from "./sales/sale-sync-deadletter.producer";
 import { resolveSaleRedriveWindow } from "./sales/sale-redrive.config";
 import { SaleRedriveProcessor } from "./sales/sale-redrive.processor";
+import { PgPostingIntentRedriveRepository } from "./erp-sync/erpnext-posting/posting-intent-redrive.repository";
 import { NoOpSaleRedriveRepository, PgSaleRedriveRepository } from "./sales/sale-redrive.repository";
 import { SaleRedriveScheduler } from "./sales/sale-redrive.scheduler";
 import { SaleRedriveWorker } from "./sales/sale-redrive.worker";
@@ -135,18 +136,18 @@ import { OutboxModule, OutboxDrainerRunner } from "./outbox/outbox.module";
 import { pendingOutboxByEventType } from "./outbox";
 import { OutboxConsumerRegistry } from "./outbox/registry";
 import { DrainerProcessor } from "./outbox/drainer.processor";
-import { PostingRequestedConsumer } from "./erpnext-posting/posting-requested.consumer";
-import { ReconciliationRequestedConsumer } from "./erpnext-reconciliation/reconciliation-requested.consumer";
-import { ProductReconciliationRequestedConsumer } from "./erpnext-product-reconciliation/product-reconciliation-requested.consumer";
-import { ReportBackedBinView } from "./erpnext-reconciliation/report-backed-bin-view";
-import { resolveStockRunSweepIntervalMs } from "./erpnext-reconciliation/stock-run-sweep.config";
-import { StockRunSweepProcessor } from "./erpnext-reconciliation/stock-run-sweep.processor";
+import { PostingRequestedConsumer } from "./erp-sync/erpnext-posting/posting-requested.consumer";
+import { ReconciliationRequestedConsumer } from "./erp-sync/erpnext-reconciliation/reconciliation-requested.consumer";
+import { ProductReconciliationRequestedConsumer } from "./erp-sync/erpnext-product-reconciliation/product-reconciliation-requested.consumer";
+import { ReportBackedBinView } from "./erp-sync/erpnext-reconciliation/report-backed-bin-view";
+import { resolveStockRunSweepIntervalMs } from "./erp-sync/erpnext-reconciliation/stock-run-sweep.config";
+import { StockRunSweepProcessor } from "./erp-sync/erpnext-reconciliation/stock-run-sweep.processor";
 import {
   NoOpStockRunSweepRepository,
   PgStockRunSweepRepository,
-} from "./erpnext-reconciliation/stock-run-sweep.repository";
-import { StockRunSweepScheduler } from "./erpnext-reconciliation/stock-run-sweep.scheduler";
-import { StockRunSweepWorker } from "./erpnext-reconciliation/stock-run-sweep.worker";
+} from "./erp-sync/erpnext-reconciliation/stock-run-sweep.repository";
+import { StockRunSweepScheduler } from "./erp-sync/erpnext-reconciliation/stock-run-sweep.scheduler";
+import { StockRunSweepWorker } from "./erp-sync/erpnext-reconciliation/stock-run-sweep.worker";
 import {
   OutboxRetentionProcessor,
   OUTBOX_RETENTION_REPO,
@@ -178,18 +179,19 @@ import {
 } from "./pos-cashier-admissions/replay-purge.repository";
 import { ReplayPurgeScheduler } from "./pos-cashier-admissions/replay-purge.scheduler";
 import { ReplayPurgeWorker } from "./pos-cashier-admissions/replay-purge.worker";
-import { ImportRetentionProcessor } from "./catalog-import/import-retention.processor";
+import { ImportRetentionProcessor } from "./catalog/catalog-import/import-retention.processor";
 import {
   NoOpImportRetentionRepository,
   PgImportRetentionRepository,
-} from "./catalog-import/import-retention.repository";
-import { ImportRetentionScheduler } from "./catalog-import/import-retention.scheduler";
-import { ImportRetentionWorker } from "./catalog-import/import-retention.worker";
+} from "./catalog/catalog-import/import-retention.repository";
+import { ImportRetentionScheduler } from "./catalog/catalog-import/import-retention.scheduler";
+import { ImportRetentionWorker } from "./catalog/catalog-import/import-retention.worker";
 import {
   verifyAuditRetentionRole,
   verifySyncFailureAlertRole,
   verifyWorkerDatabaseRole,
 } from "./database-role-verifier";
+import { DECLARED_JOB_NAMES } from "./declared-job-names";
 import { captureFinalJobFailure } from "./observability/sentry/failed-job";
 import { recordSyncFailureAlert } from "./observability/metrics/worker.metrics";
 import {
@@ -235,7 +237,7 @@ export class BullMqWorkerFactory implements WorkerFactory {
       { connection: client, ...options },
     );
     // RT-698: a job's last failure goes to Sentry (retried attempts do not).
-    worker.on("failed", captureFinalJobFailure(queueName));
+    worker.on("failed", captureFinalJobFailure(queueName, DECLARED_JOB_NAMES));
     return {
       on(event: "error", listener: (err: Error) => void): unknown {
         return worker.on(event, listener);
@@ -478,7 +480,8 @@ export function saleRedriveProcessorProviderFactory(
   const repo = poolOrNoOp(
     wrapper.pool,
     () => new NoOpSaleRedriveRepository(),
-    (pool) => new PgSaleRedriveRepository(pool),
+    // RT-1551: the posting-intent half of the sweep reads ERP sync tables, so it lives in erp-sync.
+    (pool) => new PgSaleRedriveRepository(pool, new PgPostingIntentRedriveRepository(pool)),
   );
   return new SaleRedriveProcessor(repo, saleProcessing, resolveSaleRedriveWindow());
 }

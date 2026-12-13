@@ -6,7 +6,7 @@
 import {
   classifyPendingAware,
   type PendingAwareLine,
-} from "../../src/erpnext-reconciliation/pending-aware-classify";
+} from "../../src/erp-sync/erpnext-reconciliation/pending-aware-classify";
 
 /** A line whose expected ERP book equals the Bin, with nothing pending. */
 function line(overrides: Partial<PendingAwareLine> = {}): PendingAwareLine {

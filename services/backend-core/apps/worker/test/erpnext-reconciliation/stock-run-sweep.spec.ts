@@ -23,7 +23,7 @@ import {
   STOCK_RUN_SWEEP_INTERVAL_ENV,
   resolveStockRunSweepIntervalMs,
   sweepPeriodStart,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.config";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.config";
 import {
   MalformedStockRunSweepJobError,
   STOCK_RUN_SWEEP_JOB_NAME,
@@ -33,7 +33,7 @@ import {
   errorFields,
   scheduledAtFromJobId,
   type StockRunSweepLogLine,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.processor";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.processor";
 import {
   NoOpStockRunSweepRepository,
   PgStockRunSweepRepository,
@@ -42,11 +42,11 @@ import {
   type StockRunSweepRepository,
   type SweepStoreInput,
   type SweepStoreResult,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.repository";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.repository";
 import {
   STOCK_RUN_SWEEP_QUEUE_NAME,
   StockRunSweepWorker,
-} from "../../src/erpnext-reconciliation/stock-run-sweep.worker";
+} from "../../src/erp-sync/erpnext-reconciliation/stock-run-sweep.worker";
 import type { JobLike, WorkerFactory, WorkerLike } from "../../src/email/email.worker";
 import * as workerMetrics from "../../src/observability/metrics/worker.metrics";
 import {

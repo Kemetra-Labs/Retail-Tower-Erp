@@ -16,7 +16,7 @@
  */
 import { Injectable } from "@nestjs/common";
 
-import { RepeatableScheduler } from "../common/repeatable-scheduler";
+import { RepeatableScheduler } from "../../common/repeatable-scheduler";
 import { resolveImportRetentionIntervalMs } from "./import-retention.config";
 import { IMPORT_RETENTION_JOB_NAME } from "./import-retention.processor";
 import { IMPORT_RETENTION_QUEUE_NAME } from "./import-retention.worker";

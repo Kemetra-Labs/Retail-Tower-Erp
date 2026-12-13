@@ -42,6 +42,15 @@ export interface SaleRedriveWindow {
   readonly maxAgeMs: number;
 }
 
+/**
+ * `col` falls in the age window ($2 = min age ms, $3 = max age ms). Shared by the sweep's sale reads and its ERP sync
+ * posting-intent half (RT-1551), which bind the window to the same placeholders.
+ */
+export function inRedriveWindowSql(col: string): string {
+  return `${col} < now() - ($2::bigint * interval '1 millisecond')
+          AND ${col} >= now() - ($3::bigint * interval '1 millisecond')`;
+}
+
 function resolveMs(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = (env[name] ?? "").trim();
   if (raw === "") return fallback;

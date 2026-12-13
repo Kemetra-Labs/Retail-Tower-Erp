@@ -3,3 +3,4 @@
  * through here, never with their own SQL on `stores`.
  */
 export { liveStoreNames } from "./live-store-names";
+export { storesRelationSql } from "./stores-sql";

@@ -45,6 +45,7 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../../packages/db/__tests__/_helpers/postgres-container";
+import { PgPostingIntentRedriveRepository } from "../../src/erp-sync/erpnext-posting/posting-intent-redrive.repository";
 import { PgSaleRedriveRepository } from "../../src/sales/sale-redrive.repository";
 
 const TENANT = "4e570000-0000-7000-8000-000017680a01";
@@ -236,7 +237,7 @@ beforeAll(async () => {
   await seed(env.admin);
   evidence.push(`seed_ms=${(performance.now() - t0).toFixed(0)} node=${process.version}`);
   capture = explainCapture(env.app, label);
-  repo = new PgSaleRedriveRepository(capture.pool);
+  repo = new PgSaleRedriveRepository(capture.pool, new PgPostingIntentRedriveRepository(capture.pool));
 }, 600_000);
 
 afterAll(async () => {

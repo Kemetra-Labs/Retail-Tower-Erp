@@ -32,10 +32,11 @@ import {
   stopPgEnv,
   type PgTestEnv,
 } from "../../../../packages/db/__tests__/_helpers/postgres-container";
-import { PostingRequestedConsumer } from "../../src/erpnext-posting/posting-requested.consumer";
+import { PostingRequestedConsumer } from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import { SaleProcessingProcessor } from "../../src/sales/sale-processing.processor";
 import { SALE_REDRIVE_MAX_DEAD_LETTERS } from "../../src/sales/sale-redrive.config";
 import { SALE_REDRIVE_JOB_NAME, SaleRedriveProcessor } from "../../src/sales/sale-redrive.processor";
+import { PgPostingIntentRedriveRepository } from "../../src/erp-sync/erpnext-posting/posting-intent-redrive.repository";
 import { PgSaleRedriveRepository } from "../../src/sales/sale-redrive.repository";
 import { seedUnprocessedSale } from "./__support__/seed";
 
@@ -81,7 +82,7 @@ function e(): PgTestEnv {
 
 function sweep(): SaleRedriveProcessor {
   return new SaleRedriveProcessor(
-    new PgSaleRedriveRepository(e().app),
+    new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app)),
     new SaleProcessingProcessor(e().app),
     WINDOW,
     quiet,
@@ -337,7 +338,7 @@ describe("RT-1250 (a') — a sale repaired through the Console is re-driven by r
     const saleId = await seedSale({ ageMinutes: 60, syncStatus: "failed-retryable" });
     await seedNeedsRepairRow(saleId, 20);
 
-    const found = await new PgSaleRedriveRepository(e().app).findUnprocessedSales(TENANT_A, WINDOW, BATCH);
+    const found = await new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app)).findUnprocessedSales(TENANT_A, WINDOW, BATCH);
 
     expect(found.filter((s) => s.saleId === saleId)).toEqual([{ saleId, storeId: STORE_A }]);
   });
@@ -348,7 +349,7 @@ describe("RT-1250 (a') — a sale repaired through the Console is re-driven by r
     const repaired = await seedSale({ ageMinutes: EIGHT_DAYS + 60, syncStatus: "failed-retryable" });
     await seedNeedsRepairRow(repaired, 30);
 
-    const ids = (await new PgSaleRedriveRepository(e().app).findUnprocessedSales(TENANT_A, WINDOW, BATCH)).map(
+    const ids = (await new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app)).findUnprocessedSales(TENANT_A, WINDOW, BATCH)).map(
       (s) => s.saleId,
     );
 
@@ -366,7 +367,7 @@ describe("RT-1250 (a') — a sale repaired through the Console is re-driven by r
     await seedNeedsRepairRow(saleId, 120);
     await seedNeedsRepairRow(saleId, 20);
 
-    const found = await new PgSaleRedriveRepository(e().app).findUnprocessedSales(TENANT_A, WINDOW, BATCH);
+    const found = await new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app)).findUnprocessedSales(TENANT_A, WINDOW, BATCH);
 
     expect(found.filter((s) => s.saleId === saleId)).toEqual([{ saleId, storeId: STORE_A }]);
   });
@@ -376,7 +377,7 @@ describe("RT-1250 (a') — a sale repaired through the Console is re-driven by r
     const saleB = await seedSale({ tenant: "B", ageMinutes: EIGHT_DAYS, syncStatus: "failed-retryable" });
     await seedNeedsRepairRow(saleB, 20);
 
-    const found = await new PgSaleRedriveRepository(e().app).findUnprocessedSales(TENANT_A, WINDOW, BATCH);
+    const found = await new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app)).findUnprocessedSales(TENANT_A, WINDOW, BATCH);
 
     expect(found.map((s) => s.saleId)).not.toContain(saleB);
   });
@@ -448,7 +449,7 @@ describe("RT-457 (b) — a processed sale with no sale_post row is re-driven", (
       { tenantId: TENANT_A, storeId: STORE_A, saleId, sourceRefId: saleId, kind: "sale_post" },
       "dead_lettered",
     );
-    const repo = new PgSaleRedriveRepository(e().app);
+    const repo = new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app));
 
     await Promise.all([
       repo.reemitMissingIntents(TENANT_A, WINDOW, BATCH),
@@ -532,7 +533,7 @@ describe("RT-457 — tenant scope and repeat runs", () => {
       { tenantId: TENANT_B, storeId: STORE_B, saleId: postedB, sourceRefId: postedB, kind: "sale_post" },
       "dead_lettered",
     );
-    const repo = new PgSaleRedriveRepository(e().app);
+    const repo = new PgSaleRedriveRepository(e().app, new PgPostingIntentRedriveRepository(e().app));
 
     // Tenant A's sweep never sees, nor re-emits for, tenant B's rows.
     const strandedA = (await repo.findUnprocessedSales(TENANT_A, WINDOW, BATCH)).map((s) => s.saleId);

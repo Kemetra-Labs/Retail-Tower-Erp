@@ -40,6 +40,18 @@ const FRAGMENTS: Readonly<Record<string, { readonly owner: string; readonly name
   // sale_line_findings (inventory) and erpnext_tracking_map.
   resolutionTrackingJoin: { owner: "packages/db", names: "see above" },
   resolutionTrackingSelect: { owner: "packages/db", names: "the select list of resolutionTrackingJoin" },
+  // RT-1551, the worker's relation fragments (`apps/worker/src/<owner>/`; the worker cannot import `apps/api`, so
+  // `salesRelationSql`, `saleLinesRelationSql` and `tenantProductsRelationSql` above also name its own copies).
+  saleResponsibilitiesRelationSql: { owner: "sales", names: "sale_responsibilities" },
+  saleVoidsRelationSql: { owner: "sales", names: "sale_voids" },
+  saleRefundsRelationSql: { owner: "sales", names: "sale_refunds" },
+  saleReturnsRelationSql: { owner: "sales", names: "sale_returns" },
+  payerAccountRelationSql: { owner: "settlement", names: "payer_account" },
+  stockMovementsRelationSql: { owner: "inventory", names: "stock_movements" },
+  trackingIdentitiesRelationSql: { owner: "inventory", names: "tracking_identities" },
+  tenantsRelationSql: { owner: "tenants", names: "tenants" },
+  storesRelationSql: { owner: "stores", names: "stores" },
+  outboxEventsRelationSql: { owner: "outbox", names: "outbox_events" },
 };
 
 /** The frozen inventory: `<file> :: <fragment>`, sorted. */
@@ -54,8 +66,23 @@ const INVENTORY = [
   "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: resolutionTrackingSelect",
   "apps/api/src/erp-sync/erpnext-reconciliation/posting-resolution.writer.ts :: saleLinesRelationSql",
   "apps/api/src/erp-sync/erpnext-stock-import/stock-import.ingest.ts :: tenantProductsRelationSql",
-  "apps/worker/src/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingJoin",
-  "apps/worker/src/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingSelect",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-intent-redrive.repository.ts :: outboxEventsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-intent-redrive.repository.ts :: saleRefundsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-intent-redrive.repository.ts :: saleReturnsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-intent-redrive.repository.ts :: saleVoidsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-intent-redrive.repository.ts :: salesRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-requested.consumer.ts :: payerAccountRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingJoin",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-requested.consumer.ts :: resolutionTrackingSelect",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-requested.consumer.ts :: saleLinesRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-requested.consumer.ts :: saleResponsibilitiesRelationSql",
+  "apps/worker/src/erp-sync/erpnext-posting/posting-requested.consumer.ts :: salesRelationSql",
+  "apps/worker/src/erp-sync/erpnext-product-reconciliation/product-reconciliation-run.processor.ts :: tenantProductsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-reconciliation/reconciliation-run.processor.ts :: stockMovementsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-reconciliation/stock-run-sweep.repository.ts :: storesRelationSql",
+  "apps/worker/src/erp-sync/erpnext-reconciliation/stock-run-sweep.repository.ts :: tenantsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-reconciliation/tracking-grain-run.ts :: tenantProductsRelationSql",
+  "apps/worker/src/erp-sync/erpnext-reconciliation/tracking-grain-run.ts :: trackingIdentitiesRelationSql",
 ];
 
 function tsFiles(dir: string): string[] {

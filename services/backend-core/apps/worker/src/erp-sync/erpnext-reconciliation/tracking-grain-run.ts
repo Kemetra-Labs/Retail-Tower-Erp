@@ -34,6 +34,9 @@
 import { readIdentityPositions, readUntrackedTrackedEffects, type IdentityPosition } from "@data-pulse-2/db";
 import type { PoolClient } from "pg";
 
+import { tenantProductsRelationSql } from "../../catalog";
+import { trackingIdentitiesRelationSql } from "../../inventory";
+
 import { classifyPendingAware, type PendingAwareClass } from "./pending-aware-classify";
 
 /** The tracking-mismatch class (0103 CHECK; `reconciliation.yaml` 1.7.0-draft). */
@@ -122,7 +125,7 @@ async function readRunEvidence(client: PoolClient, runId: string): Promise<RunEv
            FROM jsonb_array_elements(
                   CASE WHEN jsonb_typeof(en.entry->'tracking'->'batches') = 'array'
                        THEN en.entry->'tracking'->'batches' ELSE '[]'::jsonb END) AS x) b
-       JOIN tenant_products p ON p.id = en.product AND p.tracking_mode = 'batch'`,
+       JOIN ${tenantProductsRelationSql("p")} ON p.id = en.product AND p.tracking_mode = 'batch'`,
     [runId],
   );
   const entries = new Map<string, EntryEvidence>();
@@ -156,7 +159,7 @@ async function readRunEvidence(client: PoolClient, runId: string): Promise<RunEv
     const m = await client.query<{ name: string; identity: string; product: string }>(
       `SELECT m.erpnext_ref AS name, i.id::text AS identity, i.tenant_product_ref::text AS product
          FROM erpnext_tracking_map m
-         JOIN tracking_identities i ON i.id = m.tracking_identity_id AND i.tenant_id = m.tenant_id
+         JOIN ${trackingIdentitiesRelationSql("i")} ON i.id = m.tracking_identity_id AND i.tenant_id = m.tenant_id
         WHERE m.kind = 'batch' AND m.erpnext_ref = ANY($1::text[])`,
       [[...names]],
     );

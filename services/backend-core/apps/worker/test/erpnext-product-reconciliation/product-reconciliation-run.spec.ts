@@ -28,8 +28,8 @@ import {
   ITEM_MAP_FIXTURE_IDS,
   seedItemMapFixture,
 } from "../../../api/test/catalog/erpnext-item-map/__support__/seed-item-map";
-import { ProductReconciliationRunProcessor } from "../../src/erpnext-product-reconciliation/product-reconciliation-run.processor";
-import { recordedItemView } from "../../src/erpnext-product-reconciliation/erpnext-item-view.port";
+import { ProductReconciliationRunProcessor } from "../../src/erp-sync/erpnext-product-reconciliation/product-reconciliation-run.processor";
+import { recordedItemView } from "../../src/erp-sync/erpnext-product-reconciliation/erpnext-item-view.port";
 
 const TENANT_A = ITEM_MAP_FIXTURE_IDS.tenantA;
 const ACTOR_A = ITEM_MAP_FIXTURE_IDS.actorA;

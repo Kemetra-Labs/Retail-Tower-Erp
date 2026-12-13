@@ -22,7 +22,7 @@ import {
   PostingResolutionNotFrozenError,
   ReversalAwaitingSalePostError,
   type PostingRequestedPayload,
-} from "../../src/erpnext-posting/posting-requested.consumer";
+} from "../../src/erp-sync/erpnext-posting/posting-requested.consumer";
 import * as workerMetrics from "../../src/observability/metrics/worker.metrics";
 
 const TENANT = "01900000-0000-7000-8000-0000000f1111";

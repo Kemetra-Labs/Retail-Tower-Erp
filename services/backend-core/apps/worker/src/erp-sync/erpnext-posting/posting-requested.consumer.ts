@@ -88,8 +88,10 @@ import type { Pool, PoolClient } from "pg";
 import {
   recordErpnextPostingReconciliation,
   recordErpnextPostingReversalDeferredDeadLetter,
-} from "../observability/metrics/worker.metrics";
-import { isFinalOutboxAttempt } from "../outbox/drainer.processor";
+} from "../../observability/metrics/worker.metrics";
+import { isFinalOutboxAttempt } from "../../common/outbox-attempts";
+import { saleLinesRelationSql, saleResponsibilitiesRelationSql, salesRelationSql } from "../../sales";
+import { payerAccountRelationSql } from "../../settlement";
 
 // ---------------------------------------------------------------------------
 // Payload schema — IDs + provenance only (no PII / money)
@@ -152,8 +154,8 @@ export class PostingResolutionNotFrozenError extends Error {
  * RT-418: the payer ERPNext Customer link a fresh resolution freezes (one
  * payer per sale; NULL without responsibilities). `$3` is the sale id.
  */
-const FROZEN_PAYER_LINK_SQL = `(SELECT p.external_ref FROM sale_responsibilities sr
-    JOIN payer_account p ON p.id = sr.payer_id
+const FROZEN_PAYER_LINK_SQL = `(SELECT p.external_ref FROM ${saleResponsibilitiesRelationSql("sr")}
+    JOIN ${payerAccountRelationSql("p")} ON p.id = sr.payer_id
    WHERE sr.sale_id = $3 ORDER BY sr.sequence LIMIT 1)`;
 
 /** Log seam (tests inject one); production uses the shared pino logger. */
@@ -230,7 +232,7 @@ export class PostingRequestedConsumer
               rejection_category, correlation_id)
            SELECT $1, $2, $3, $4, $5, $6,
                   s.source_system, s.external_id, s.payload_hash, $7, $8, $9
-             FROM sales s
+             FROM ${salesRelationSql("s")}
             WHERE s.id = $4 AND s.store_id = $3
            ON CONFLICT (tenant_id, source_ref_id) DO NOTHING
            RETURNING id`,
@@ -445,7 +447,7 @@ export class PostingRequestedConsumer
          SELECT $1, $2, 1, sl.id, m.erpnext_item_ref, m.id,
                 w.erpnext_warehouse_ref, w.id, 'system',
                 ${FROZEN_PAYER_LINK_SQL}, ${resolutionTrackingSelect}
-           FROM sale_lines sl
+           FROM ${saleLinesRelationSql("sl")}
            JOIN erpnext_warehouse_map w
              ON w.store_id = $4 AND w.purpose = 'stock' AND w.retired_at IS NULL
            JOIN erpnext_item_map m
@@ -454,7 +456,7 @@ export class PostingRequestedConsumer
            ${resolutionTrackingJoin("sl")}
           WHERE sl.sale_id = $3
             AND NOT EXISTS (
-              SELECT 1 FROM sale_lines ul
+              SELECT 1 FROM ${saleLinesRelationSql("ul")}
                 LEFT JOIN erpnext_item_map um
                   ON um.tenant_product_id = ul.tenant_product_ref
                  AND um.state = 'confirmed' AND um.retired_at IS NULL
@@ -490,7 +492,7 @@ export class PostingRequestedConsumer
     input: { tenantId: string; intentId: string; kind: "sale_post" | "reversal"; saleId: string },
   ): Promise<void> {
     const r = await client.query<{ unlinked: boolean }>(
-      `SELECT (SELECT responsibility_count FROM sales WHERE id = $1) > 0
+      `SELECT (SELECT responsibility_count FROM ${salesRelationSql()} WHERE id = $1) > 0
           AND NOT EXISTS (
             SELECT 1 FROM erpnext_posting_resolution
              WHERE intent_id = $2 AND resolution_version = 1
@@ -540,7 +542,7 @@ export class PostingRequestedConsumer
     // (ad-hoc, FR-004) or only a `suggested` map counts as unmapped (R3).
     const unmapped = await client.query<{ count: string }>(
       `SELECT count(*)::text AS count
-         FROM sale_lines sl
+         FROM ${saleLinesRelationSql("sl")}
          LEFT JOIN erpnext_item_map m
            ON m.tenant_product_id = sl.tenant_product_ref
           AND m.state = 'confirmed'

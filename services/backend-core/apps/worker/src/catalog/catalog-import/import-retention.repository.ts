@@ -40,7 +40,8 @@ import { runWithTenantContext } from "@data-pulse-2/db";
 import { deterministicId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
-import { listAllTenantIds } from "../tenants";
+import { insertTenantSystemAuditEvent } from "../../audit";
+import { listAllTenantIds } from "../../tenants";
 import {
   CLOSED_ROWS_RETENTION_DAYS,
   PUBLISHED_ROWS_RETENTION_MONTHS,
@@ -122,12 +123,6 @@ UPDATE catalog_import_batches
 RETURNING id, version, counts, file_sha256
 `;
 
-const INSERT_EXPIRE_AUDIT_SQL = `
-INSERT INTO audit_events
-  (id, actor_user_id, actor_label, tenant_id, store_id, action, target_type, target_id, request_id, metadata)
-VALUES ($1, NULL, 'system', $2, NULL, $3, $4, $5, NULL, $6::jsonb)
-`;
-
 /**
  * The 30-day cutoff of `instant` (a timestamptz SQL expression), `days` a SQL
  * integer expression: `instant` minus whole days in UTC, whatever the session
@@ -202,20 +197,21 @@ export async function expireBatchIfUnchanged(
     counts: row.counts,
     fileSha256: row.file_sha256,
   };
-  await client.query(INSERT_EXPIRE_AUDIT_SQL, [
-    deterministicId(IMPORT_EXPIRE_AUDIT_NAMESPACE, expired.id),
+  // RT-1551: the audit row goes through the `audit` port (the same statement, on this transaction's client).
+  await insertTenantSystemAuditEvent(client, {
+    id: deterministicId(IMPORT_EXPIRE_AUDIT_NAMESPACE, expired.id),
     tenantId,
-    IMPORT_EXPIRE_AUDIT_ACTION,
-    IMPORT_BATCH_AUDIT_TARGET,
-    expired.id,
-    JSON.stringify({
+    action: IMPORT_EXPIRE_AUDIT_ACTION,
+    targetType: IMPORT_BATCH_AUDIT_TARGET,
+    targetId: expired.id,
+    metadataJson: JSON.stringify({
       import_batch_id: expired.id,
       version: expired.version,
       previous_state: expired.previousState,
       counts: expired.counts ?? null,
       file_sha256: expired.fileSha256,
     }),
-  ]);
+  });
   return expired;
 }
 

@@ -18,8 +18,8 @@ import {
   logWorkerErrorClass,
   RepeatableWorker,
   type WorkerErrorLogger,
-} from "../common/repeatable-worker";
-import { type JobLike, type WorkerFactory, WORKER_FACTORY } from "../email/email.worker";
+} from "../../common/repeatable-worker";
+import { type JobLike, type WorkerFactory, WORKER_FACTORY } from "../../email";
 import { scheduledAtFromJobId, StockRunSweepProcessor } from "./stock-run-sweep.processor";
 
 export const STOCK_RUN_SWEEP_QUEUE_NAME = QUEUE_NAMES.erpnextStockReconciliationSweep;

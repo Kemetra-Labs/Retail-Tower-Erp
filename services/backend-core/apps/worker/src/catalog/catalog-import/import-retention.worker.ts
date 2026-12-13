@@ -18,9 +18,9 @@ import {
   logWorkerErrorClass,
   RepeatableWorker,
   type WorkerErrorLogger,
-} from "../common/repeatable-worker";
+} from "../../common/repeatable-worker";
 // Type-only: a runtime import of email/ would put this module on the worker's import cycle (RT-1454).
-import type { JobLike, WORKER_FACTORY, WorkerFactory } from "../email/email.worker";
+import type { JobLike, WORKER_FACTORY, WorkerFactory } from "../../email";
 import { ImportRetentionProcessor } from "./import-retention.processor";
 
 export const IMPORT_RETENTION_QUEUE_NAME = QUEUE_NAMES.catalogImportRetention;

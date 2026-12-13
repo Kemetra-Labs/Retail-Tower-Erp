@@ -27,7 +27,7 @@
 import { QUEUE_NAMES } from "@data-pulse-2/shared";
 import { z } from "zod";
 
-import { errorFields } from "../common/error-class-name";
+import { errorFields } from "../../common/error-class-name";
 import { DEFAULT_IMPORT_RETENTION_LIMITS, type ImportRetentionLimits } from "./import-retention.config";
 import type { ImportRetentionRepository } from "./import-retention.repository";
 

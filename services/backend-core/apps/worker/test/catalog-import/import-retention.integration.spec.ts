@@ -44,18 +44,18 @@ import { startPgEnvOrSkip } from "../../../../packages/db/__tests__/_helpers/mig
 import {
   IMPORT_RETENTION_JOB_NAME,
   ImportRetentionProcessor,
-} from "../../src/catalog-import/import-retention.processor";
+} from "../../src/catalog/catalog-import/import-retention.processor";
 import {
   IMPORT_EXPIRE_AUDIT_ACTION,
   PgImportRetentionRepository,
   closedRowsCutoffSql,
   expireBatchIfUnchanged,
   publishedRowsCutoffSql,
-} from "../../src/catalog-import/import-retention.repository";
+} from "../../src/catalog/catalog-import/import-retention.repository";
 import {
   CLOSED_ROWS_RETENTION_DAYS,
   PUBLISHED_ROWS_RETENTION_MONTHS,
-} from "../../src/catalog-import/import-retention.policy";
+} from "../../src/catalog/catalog-import/import-retention.policy";
 
 const id = (n: string): string => `01240000-0000-7000-8000-0000${n}`;
 const TENANT_A = id("15030a01");

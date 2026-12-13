@@ -76,7 +76,7 @@ import {
   type JobLike,
   type WorkerFactory,
   type WorkerLike,
-} from "../email/email.worker";
+} from "../email";
 import { QUEUE_NAMES } from "@data-pulse-2/shared";
 
 /**
@@ -92,8 +92,8 @@ export const SALE_PROCESSING_QUEUE_NAME = QUEUE_NAMES.saleProcessing;
  * sale worker does not define a parallel set — same `{ name, data }` `JobLike`
  * both other workers consume.
  */
-export type { JobLike, WorkerFactory, WorkerLike } from "../email/email.worker";
-export { WORKER_FACTORY } from "../email/email.worker";
+export type { JobLike, WorkerFactory, WorkerLike } from "../email";
+export { WORKER_FACTORY } from "../email";
 
 @Injectable()
 export class SaleWorker implements OnModuleDestroy {

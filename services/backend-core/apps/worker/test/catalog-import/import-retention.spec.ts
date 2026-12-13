@@ -36,7 +36,7 @@ import {
   IMPORT_RETENTION_INTERVAL_ENV,
   MIN_IMPORT_RETENTION_INTERVAL_MS,
   resolveImportRetentionIntervalMs,
-} from "../../src/catalog-import/import-retention.config";
+} from "../../src/catalog/catalog-import/import-retention.config";
 import {
   IMPORT_RETENTION_JOB_NAME,
   ImportRetentionIncompleteError,
@@ -44,7 +44,7 @@ import {
   MalformedImportRetentionJobError,
   UnknownImportRetentionJobError,
   type ImportRetentionLogLine,
-} from "../../src/catalog-import/import-retention.processor";
+} from "../../src/catalog/catalog-import/import-retention.processor";
 import {
   ImportPurgeCountMismatchError,
   NoOpImportRetentionRepository,
@@ -52,12 +52,12 @@ import {
   type ExpiryPass,
   type ImportRetentionRepository,
   type PurgePass,
-} from "../../src/catalog-import/import-retention.repository";
-import { ImportRetentionScheduler } from "../../src/catalog-import/import-retention.scheduler";
+} from "../../src/catalog/catalog-import/import-retention.repository";
+import { ImportRetentionScheduler } from "../../src/catalog/catalog-import/import-retention.scheduler";
 import {
   IMPORT_RETENTION_QUEUE_NAME,
   ImportRetentionWorker,
-} from "../../src/catalog-import/import-retention.worker";
+} from "../../src/catalog/catalog-import/import-retention.worker";
 import type { JobLike, WorkerFactory, WorkerLike } from "../../src/email/email.worker";
 import { AuditDbPool, WorkerModule, importRetentionProcessorProviderFactory } from "../../src/worker.module";
 
