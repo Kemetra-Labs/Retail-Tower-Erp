@@ -7,18 +7,19 @@
 schema: retail-tower/pos-compat@1
 fleet_baseline:
   source: lab devices table, active (not revoked, not retired) devices and the build each till reported (RT-719); no pilot or production terminals
-  # 2026-12-03 re-observation (RT-713 comment 19525): read-only queries on lab-02 as postgres in a
-  # READ ONLY transaction (SSM commands 5515f27e-97ad-4df7-b94e-3e5f6396ad84 and
-  # c1e4f13b-eba4-4c71-9f68-9a295f944d8a), under the owner's lab authorization of 2026-12-03.
-  # One device is active (not revoked, not retired): Pilot-office (e80ae79e) on the synthetic lab
-  # tenant, and it has never reported a build (reported_build_commit, app version and contract pin
-  # all NULL; RT-719). An unreported build cannot be matched to a snapshot, so nothing is recorded as
+  # 2026-12-13 re-observation (RT-713 comment 20389): read-only query on lab-02 as postgres in a
+  # READ ONLY transaction (SSM command b7a7b8c8-e091-4357-b30b-c5ad07443511, profile rt-readonly),
+  # for the RT-1815 Backend-Core release, under the owner's delegation of 2026-12-13.
+  # Same fleet as the 2026-12-03 observation (comment 19525): one device is active (not revoked,
+  # not retired), Pilot-office (e80ae79e) on the synthetic lab tenant, last seen 2026-12-02, and it
+  # has never reported a build (reported_build_commit, app version and contract pin all NULL;
+  # RT-719). An unreported build cannot be matched to a snapshot, so nothing is recorded as
   # installed and the owner-approved bootstrap_exception below still applies (state NOT_PROVEN,
   # never green); its expiry condition (a till reporting a build) has not been met. The inactive
   # tills of the earlier observations (comments 17418, 18819) are unchanged; their `supported`
   # entries stay (dropping one is its own reviewed change).
-  captured_at: 2026-12-03T07:49:48Z
-  evidence: https://rahmaqanater.atlassian.net/browse/RT-713?focusedCommentId=19525
+  captured_at: 2026-12-13T11:46:54Z
+  evidence: https://rahmaqanater.atlassian.net/browse/RT-713?focusedCommentId=20389
   installed: []
 bootstrap_exception:
   approved_by: owner (Ahmed Shaaban), answer in the Claude Code chat on 2026-11-17, recorded on RT-713 comment 17418
