@@ -18,7 +18,13 @@ export interface ResolvedRoute {
 
 type RoutingDeps = Pick<AiGatewayDeps, "routes" | "providers" | "runtime">;
 
-function findAllowlisted(feature: AiFeatureDefinition, deps: RoutingDeps): ResolvedRoute | null {
+/**
+ * What routing reads: a model feature, or (RT-1640 L-2) a Tier-0 feature's Understand step. The
+ * same rules apply to both.
+ */
+type Routable = Pick<AiFeatureDefinition, "routeKey" | "requiredCapabilities">;
+
+function findAllowlisted(feature: Routable, deps: RoutingDeps): ResolvedRoute | null {
   const route = deps.routes.find((candidate) => candidate.routeKey === feature.routeKey);
   if (route === undefined) return null;
   const provider = deps.providers.find((candidate) => candidate.providerKey === route.providerKey);
@@ -26,7 +32,7 @@ function findAllowlisted(feature: AiFeatureDefinition, deps: RoutingDeps): Resol
 }
 
 export function resolveRoute(
-  feature: AiFeatureDefinition,
+  feature: Routable,
   deps: RoutingDeps,
 ): ResolvedRoute | { readonly reason: AiFallbackReason } {
   // RT-1542: a model feature can never resolve to the deterministic route.

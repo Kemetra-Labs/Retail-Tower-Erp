@@ -89,6 +89,62 @@ export interface AiDeterministicFeatureDefinition<T = unknown> {
    * nothing reserved. Model features have no preflight.
    */
   readonly preflight?: (input: Readonly<Record<string, unknown>>) => AiDeterministicDecline | null;
+  /**
+   * RT-1640 L-2 (RT-1818), optional. One model-assisted Understand step, run by the Gateway inside
+   * the same run when the `preflight` declines with a code in `understand.rescues`. There is no
+   * second member (no Phrase), so the type cannot express a second model step, and the Gateway
+   * refuses any other key at boot: one run never makes more than one provider attempt (C1).
+   */
+  readonly assist?: { readonly understand: AiUnderstandStep };
+}
+
+/**
+ * The only `params` key an Understand step's `apply` may set or change (C5). Every other key of
+ * the gateway-owned params copy must be deep-equal after `apply`, so the model can never widen
+ * stores, period, tenant or any other input the caller's controls fixed.
+ */
+export const UNDERSTAND_PARAMS_KEY = "intent";
+
+/**
+ * A model-assisted Understand step (RT-1640 design v2 §3). It classifies a question the
+ * deterministic floor declined into the feature's own typed intent. It never answers: the answer
+ * is still the feature's deterministic `execute` over evidence read with the controls' params.
+ *
+ * It runs only after authorize, the kill switch, the entitlement check, the preflight, a budget
+ * pre-check for `routeKey` (metered: no zero-cost marker) and the quota reservation.
+ */
+export interface AiUnderstandStep {
+  /** An allowlisted MODEL route key; never `deterministic_no_model`. */
+  readonly routeKey: string;
+  readonly promptTemplateId: string;
+  readonly promptTemplateVersion: string;
+  /** Repo-owned text only; never tenant or question text. */
+  readonly renderSystemPrompt: () => string;
+  readonly outputSchemaId: string;
+  /** MUST be a strict object schema (boot-checked), exactly as for a feature's output. */
+  readonly outputSchema: z.ZodType<unknown>;
+  /**
+   * The evidence refs the validated output cites; each must be in the Understand pack. Not in the
+   * design §3 sketch: the shared `validateOutput` needs it, as for every feature output.
+   */
+  readonly extractEvidenceRefs: (output: unknown) => readonly string[];
+  readonly requiredCapabilities: readonly ModelCapability[];
+  /** The preflight decline codes this step may rescue. Non-empty (boot-checked). */
+  readonly rescues: readonly string[];
+  /**
+   * Pure and synchronous: an explicit typed projection of the params into the Understand pack.
+   * Never forward a whole object. Gets a frozen copy of the gateway-owned params.
+   */
+  readonly pack: (params: Readonly<Record<string, unknown>>) => EvidencePack;
+  /**
+   * Pure and synchronous: merges the validated output into the params (only
+   * `UNDERSTAND_PARAMS_KEY` may change), or declines. Gets frozen copies. A throw, a promise, a
+   * malformed result or any other params change is a programmer error (`internal_error`).
+   */
+  readonly apply: (
+    params: Readonly<Record<string, unknown>>,
+    output: unknown,
+  ) => { readonly params: Readonly<Record<string, unknown>> } | { readonly decline: AiDeterministicDecline };
 }
 
 /** Any feature the gateway can register. */
@@ -115,4 +171,52 @@ export function assertStrictOutputSchema(
         `(z.object({...}).strict()) so unknown fields are rejected.`,
     );
   }
+}
+
+/**
+ * Boot-time guard for `assist` (RT-1640 L-2): only a Tier-0 feature may carry one, it has only
+ * `understand`, whose output schema is strict, whose route is a model route, whose `rescues` is a
+ * non-empty list of codes, and whose feature has a `preflight` (nothing else can decline to rescue).
+ * A programmer error, so it throws at construction.
+ */
+export function assertFeatureAssist(feature: AiRegisteredFeature): void {
+  const assist = (feature as { readonly assist?: unknown }).assist;
+  if (assist === undefined) return;
+  const fail: (why: string) => never = (why) => {
+    throw new Error(`AI feature "${feature.featureId}": assist ${why}`);
+  };
+  if (!isDeterministicFeature(feature)) fail("is allowed only on a deterministic_no_model feature");
+  if (feature.preflight === undefined) fail("requires a preflight");
+  if (!isObject(assist) || Object.keys(assist).join(",") !== "understand") fail("must have exactly one member, understand");
+  const step = (assist as { readonly understand?: unknown }).understand;
+  if (!isObject(step)) fail("understand must be an object");
+  assertUnderstandShape(step as Partial<AiUnderstandStep>, fail);
+  assertStrictOutputSchema({
+    featureId: `${feature.featureId} (assist.understand)`,
+    outputSchema: (step as AiUnderstandStep).outputSchema,
+  });
+}
+
+function isObject(value: unknown): value is object {
+  return value !== null && typeof value === "object";
+}
+
+function assertUnderstandShape(step: Partial<AiUnderstandStep>, fail: (why: string) => never): void {
+  if (!isNonEmptyString(step.routeKey)) fail("understand.routeKey must be a non-empty string");
+  if (step.routeKey === DETERMINISTIC_ROUTE_KEY) fail(`understand.routeKey cannot be "${DETERMINISTIC_ROUTE_KEY}"`);
+  for (const name of ["promptTemplateId", "promptTemplateVersion", "outputSchemaId"] as const) {
+    if (!isNonEmptyString(step[name])) fail(`understand.${name} must be a non-empty string`);
+  }
+  for (const name of ["renderSystemPrompt", "extractEvidenceRefs", "pack", "apply"] as const) {
+    if (typeof step[name] !== "function") fail(`understand.${name} must be a function`);
+  }
+  if (!Array.isArray(step.requiredCapabilities)) fail("understand.requiredCapabilities must be an array");
+  const rescues: unknown = step.rescues;
+  if (!Array.isArray(rescues) || rescues.length === 0 || !rescues.every(isNonEmptyString)) {
+    fail("understand.rescues must be a non-empty list of decline codes");
+  }
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
 }
