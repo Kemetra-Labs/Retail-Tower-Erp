@@ -63,6 +63,10 @@ export function conformanceRoute(overrides: Partial<ModelRouteDescriptor> = {}):
 }
 
 export function conformanceRequest(overrides: Partial<ModelRequest> = {}): ModelRequest {
+  return baseConformanceRequest(overrides);
+}
+
+function baseConformanceRequest(overrides: Partial<ModelRequest>): ModelRequest {
   return {
     route: conformanceRoute(),
     promptTemplateId: "conformance.explain",
@@ -84,10 +88,21 @@ function assertPlainProviderNeutral(result: ModelResult): void {
   }
 }
 
+export interface ConformanceOptions {
+  /**
+   * Applied to every request of the suite: a vendor adapter's route (its providerKey and the
+   * capabilities it requires) and an output schema it holds. The suite's own overrides still win.
+   */
+  readonly request?: Partial<ModelRequest>;
+}
+
 export function runModelProviderConformance(
   name: string,
   makeAdapter: ConformanceAdapterFactory,
+  options: ConformanceOptions = {},
 ): void {
+  const suiteRequest = (overrides: Partial<ModelRequest> = {}): ModelRequest =>
+    baseConformanceRequest({ ...options.request, ...overrides });
   describe(`ModelProviderPort conformance — ${name}`, () => {
     it("exposes a non-empty providerKey", () => {
       const { adapter } = makeAdapter("ok");
@@ -97,7 +112,7 @@ export function runModelProviderConformance(
 
     it("ok -> kind 'ok' with raw output and reported usage", async () => {
       const { adapter } = makeAdapter("ok");
-      const result = await adapter.generate(conformanceRequest(), new AbortController().signal);
+      const result = await adapter.generate(suiteRequest(), new AbortController().signal);
       expect(result.kind).toBe("ok");
       if (result.kind !== "ok") return;
       expect(result.rawOutput).toBeDefined();
@@ -107,7 +122,7 @@ export function runModelProviderConformance(
 
     it("ok without usage -> usage.reported is false", async () => {
       const { adapter } = makeAdapter("ok_without_usage");
-      const result = await adapter.generate(conformanceRequest(), new AbortController().signal);
+      const result = await adapter.generate(suiteRequest(), new AbortController().signal);
       expect(result.kind).toBe("ok");
       if (result.kind !== "ok") return;
       expect(result.usage.reported).toBe(false);
@@ -115,14 +130,14 @@ export function runModelProviderConformance(
 
     it("refusal -> kind 'refused'", async () => {
       const { adapter } = makeAdapter("refused");
-      const result = await adapter.generate(conformanceRequest(), new AbortController().signal);
+      const result = await adapter.generate(suiteRequest(), new AbortController().signal);
       expect(result.kind).toBe("refused");
       assertPlainProviderNeutral(result);
     });
 
     it("max tokens -> kind 'truncated' with usage", async () => {
       const { adapter } = makeAdapter("truncated");
-      const result = await adapter.generate(conformanceRequest(), new AbortController().signal);
+      const result = await adapter.generate(suiteRequest(), new AbortController().signal);
       expect(result.kind).toBe("truncated");
       if (result.kind !== "truncated") return;
       expect(result.usage).toBeDefined();
@@ -138,7 +153,7 @@ export function runModelProviderConformance(
       "%s -> unavailable/%s as a value, with no adapter retry",
       async (scenario, cause) => {
         const { adapter, providerConsultations } = makeAdapter(scenario);
-        const result = await adapter.generate(conformanceRequest(), new AbortController().signal);
+        const result = await adapter.generate(suiteRequest(), new AbortController().signal);
         expect(result).toEqual({ kind: "unavailable", cause });
         expect(providerConsultations()).toBe(1);
         assertPlainProviderNeutral(result);
@@ -149,7 +164,7 @@ export function runModelProviderConformance(
       const { adapter, providerConsultations } = makeAdapter("ok");
       const controller = new AbortController();
       controller.abort();
-      const result = await adapter.generate(conformanceRequest(), controller.signal);
+      const result = await adapter.generate(suiteRequest(), controller.signal);
       expect(result).toEqual({ kind: "unavailable", cause: "timeout" });
       expect(providerConsultations()).toBe(0);
     });
@@ -158,7 +173,7 @@ export function runModelProviderConformance(
       const { adapter, providerConsultations } = makeAdapter("ok");
       const huge = "x".repeat(200_000);
       const result = await adapter.generate(
-        conformanceRequest({ evidencePack: { items: [{ ref: "sale:1", fields: { blob: huge } }] } }),
+        suiteRequest({ evidencePack: { items: [{ ref: "sale:1", fields: { blob: huge } }] } }),
         new AbortController().signal,
       );
       expect(result).toEqual({ kind: "rejected_input", cause: "context_too_large" });
@@ -177,7 +192,7 @@ export function runModelProviderConformance(
         "auth",
       ];
       const settled = scenarios.map((scenario) =>
-        makeAdapter(scenario).adapter.generate(conformanceRequest(), new AbortController().signal),
+        makeAdapter(scenario).adapter.generate(suiteRequest(), new AbortController().signal),
       );
       await expect(Promise.all(settled)).resolves.toHaveLength(scenarios.length);
     });
