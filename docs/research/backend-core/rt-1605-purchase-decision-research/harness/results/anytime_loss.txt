@@ -1,0 +1,23 @@
+# Anytime light path (decide(deadline_s=T, exact_stage=True, portfolio=False), objective loss): bench.py ENGDL --tl T
+# 'before' = pairwise rounds still run in anytime mode (engine at e87dfa968); 'after' = this change
+== C deadline 60 s, before
+plans failing evaluator or validator: 0
+ENGDL n=30 loss vs M1pL median +0.031% max +0.549% at-or-below 1  wall median 59.2s max 59.4s  peak RSS max 470.7 MB
+plan source {'LS': 15, 'B3': 4, 'M1p': 6, 'B2p': 5} | MILP ran on 21 of 30
+== C deadline 60 s, after
+plans failing evaluator or validator: 0
+ENGDL n=30 loss vs M1pL median +0.027% max +0.343% at-or-below 1  wall median 59.3s max 59.6s  peak RSS max 471.8 MB
+plan source {'LS': 13, 'M1p': 12, 'B3': 1, 'B2p': 4} | MILP ran on 30 of 30
+== C deadline 60 s, after vs before per instance: better 8 equal 21 worse 1 | largest loss +0.0278%, largest gain -0.2737%
+== C deadline 120 s, before
+plans failing evaluator or validator: 0
+ENGDL n=30 loss vs M1pL median +0.007% max +0.545% at-or-below 7  wall median 118.3s max 120.3s  peak RSS max 490.5 MB
+plan source {'LS': 4, 'M1p': 22, 'B3': 1, 'B2p': 3} | MILP ran on 27 of 30
+== C deadline 120 s, after
+plans failing evaluator or validator: 0
+ENGDL n=30 loss vs M1pL median +0.004% max +0.341% at-or-below 9  wall median 117.5s max 119.9s  peak RSS max 508.4 MB
+plan source {'M1p': 25, 'B3': 1, 'LS': 1, 'B2p': 3} | MILP ran on 30 of 30
+== C deadline 120 s, after vs before per instance: better 9 equal 19 worse 2 | largest loss +0.0245%, largest gain -0.3627%
+== M deadline 10 s, after
+plans failing evaluator or validator: 0
+ENGDL n=30 loss vs M1pL median +0.000% max +0.000% at-or-below 30  wall median 3.3s max 6.7s  peak RSS max 112.9 MB

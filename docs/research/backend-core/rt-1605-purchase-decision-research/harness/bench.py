@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 
 
-LOSS = {"B2pL", "B3L", "HSL", "ENGL", "ENGXL", "ENGFL", "M1pL"}  # same method under objective "loss"
+LOSS = {"B2pL", "B3L", "HSL", "ENGL", "ENGXL", "ENGFL", "ENGDL", "M1pL"}  # same method under objective "loss"
 
 
 def one(fx, out, method, inst, tl):
@@ -35,11 +35,13 @@ def _one(fx, out, method, inst, tl):
         json.dump(res, open(f"{out}/{inst}__{method}.json", "w"))
         return
     info = {}
-    if base in ("ENG", "ENGX", "ENGF"):
+    if base in ("ENG", "ENGX", "ENGF", "ENGD"):
         import engine
         # ENGF: light path, no HS portfolio, exact stage in its place
-        r = engine.decide(I, exact_stage=(base in ("ENGX", "ENGF")), mip_time=tl, objective=obj,
-                          portfolio=(base != "ENGF"))
+        # ENGD: the light path in anytime mode, with --tl as the whole deadline
+        r = engine.decide(I, deadline_s=(tl if base == "ENGD" else None),
+                          exact_stage=(base in ("ENGX", "ENGF", "ENGD")), mip_time=tl, objective=obj,
+                          portfolio=(base not in ("ENGF", "ENGD")))
         if r["status"] != "PLAN":
             res.update(status=r["status"], info=r.get("info"), wall_s=round(time.time() - t0, 2))
             json.dump(res, open(f"{out}/{inst}__{method}.json", "w"), default=str)
@@ -101,8 +103,8 @@ if __name__ == "__main__":
     jobs = int(sys.argv[sys.argv.index("--jobs") + 1]) if "--jobs" in sys.argv else 3
     tl = float(sys.argv[sys.argv.index("--tl") + 1]) if "--tl" in sys.argv else 300.0
     os.makedirs(out, exist_ok=True)
-    heur = [m for m in methods if not (m.startswith(("M1", "ENGX", "ENGF")))]
-    mip = [m for m in methods if m.startswith(("M1", "ENGX", "ENGF"))]
+    heur = [m for m in methods if not (m.startswith(("M1", "ENGX", "ENGF", "ENGD")))]
+    mip = [m for m in methods if m.startswith(("M1", "ENGX", "ENGF", "ENGD"))]
     with ThreadPoolExecutor(jobs) as ex:
         list(ex.map(lambda a: launch(fx, out, a[0], a[1], tl), [(m, i) for i in insts for m in heur]))
     with ThreadPoolExecutor(jobs) as ex:
