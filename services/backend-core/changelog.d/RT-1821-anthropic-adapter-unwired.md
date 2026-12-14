@@ -14,3 +14,7 @@
   `lang-understand/1`, held to the Zod schema by a parity test. The adapter passes the shared port
   conformance suite (which gains an optional per-suite request override) with a fake transport. No
   OpenAPI, migration, dependency or CI change, and no network call in any test.
+- RT-1821 (owner direction 2026-12-14, one engine many skills, P1 and P5): a test discovers every AI
+  skill module that registers features with the Gateway and pins who may call it: feature ids are
+  unique across all Gateway instances, and each skill's explain route keeps the session, tenant and
+  role guards, exactly the pinned roles, never `store_staff`, and the 404 denial. Test-only.
