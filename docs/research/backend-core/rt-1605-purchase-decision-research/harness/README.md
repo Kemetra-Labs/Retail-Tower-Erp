@@ -52,6 +52,7 @@ Expectations are taken over 2 delivery scenarios × 3 demand scenarios, with wei
 | `suites.py` | Hand answers (S), brute-force optimality (T), refusal parity, adversarial plans. |
 | `tests_engine.py` | Fuzzing, a brute-force sweep of the engine, validator mutants, determinism. |
 | `bench.py`, `analyze.py`, `detail.py`, `oos.py`, `oos_levels.py`, `an_loss.py` | Benchmark runner (one process per run, with peak RSS), protocol statistics (order-statistic LCB, Wilcoxon), pairwise economics, out-of-sample re-scoring. |
+| `shadow.py` | Shadow validation on a synthetic store: a rolling weekly purchasing simulation with its own day-by-day simulator (see "Shadow validation"). |
 | `results/` | One row per run (`runs_M.csv`, `runs_C.csv`), protocol statistics (`analysis_*.json`), suites, engine tests, out-of-sample output, fixture hashes. Every method runs on identical inputs. Each row reports hard violations, cost per expected sold unit (`cpsu`), expected waste value, expected lost-sales value, peak cash as a fraction of the cash limit, expected stockout days, runtime and peak memory. An empty `cpsu` means the ratio is undefined (no expected sales, or no spend, as for B0); such cases are never counted as savings. |
 
 **Dependencies (research only, not added to any product):** Python 3.13.18, `highspy` 1.16.0
@@ -82,6 +83,10 @@ python bench.py run fx res_D60 ENGDL "$C" --jobs 3 --tl 60    # fixed deadline: 
 python bench.py run fx res_D120 ENGDL "$C" --jobs 3 --tl 120
 python bench.py run fx res_D10M ENGDL "$M" --jobs 3 --tl 10
 python tests_engine.py brute 400 loss          # add "exact" to run the MILP stage
+for r in loose tight; do for s in $(seq 101 120); do      # shadow validation, synthetic store
+  python shadow.py run sh_res $s $r H1,B3L,ENGFL,B3L@2,ENGFL@2,H1#28,B3L#28,ENGFL#28   # @g: lost sales x g, #H: horizon
+done; done
+python shadow.py report sh_res
 for d in res_M res_C; do
   python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,ENGFL,M1pL M1pL
   python oos_levels.py $d H1,ENG,ENGL,ENGFL,M1pL,HSL,B3L
@@ -287,6 +292,68 @@ deadline) gives the same counts: 382/382 under `lex`, 381/382 under `loss`.
     brute-force miss, seed 50094. Such runs are flagged `model_relaxed` and never counted as proven.
     No M or C fixture has such a product.
 
+## Shadow validation on a synthetic store (2026-12-14)
+
+**All data here is synthetic.** `shadow.py` builds a store and its true demand, then replays 12
+weekly purchasing reviews after 182 days of history. It answers a question the fixtures above
+cannot: what happens when the engine plans from a forecast and its orders then meet demand it did
+not know.
+
+- **Store.** 40 products in four categories with typical values: dairy (shelf life 10–21 days,
+  margin 10–18%, no salvage), dry grocery (180–540 days, 8–15%, 30% recovered on expiry), personal
+  care (1–2 years, 25–40%, 30%), and OTC (1–3 years, 15–25%, 50%). Four suppliers: two fresh (lead
+  1–2 days) and two dry (lead 3–5 days, payment terms, minimum order values). Offers have pack
+  sizes, MOQs, price tiers and bonus units.
+- **True demand.** Weekday pattern, a yearly trend of up to ±20%, and 1–2 unannounced promotion
+  weeks at 1.6–2.5×. Demand is over-dispersed (negative binomial), and intermittent for personal care
+  and OTC. One delivery in five is 3 days late. Every method sees the same demand and the same late
+  deliveries.
+- **Each review.** A simple forecaster (weekday profile × 4-week level, with low/base/high spread
+  taken from the last 12 weekly totals) builds the planning instance from the past only. Stock in
+  transit is shown as stock on hand. The method plans one order, and the evaluator and the
+  independent validator check it. The week is then simulated day by day by `shadow.py`'s own code,
+  not the engine's model: arrivals, FEFO selling, expiry with salvage, lost sales, and a holding
+  cost of 25% a year on stock at cost.
+- **Profit** = revenue + salvage − purchases − holding cost + change in stock value at cost. Fill
+  targets for the report: A items (top 20% by revenue) 97%, B 95%, C 90%.
+
+Results over 20 stores, objective `loss`, compared with H1 (the manager rule) planning 14 days
+(`results/shadow.txt`):
+
+| Loose budget | Profit vs H1 (median) | Stores better | Waste at cost | Lost margin | Fill rate | Products below fill target |
+|---|---|---|---|---|---|---|
+| H1, 14-day plan | 0 | – | 650 k | 159 k | 0.955 | 354 |
+| ENGFL, 14-day plan | +5.2% | 18/20 | 224 k | 322 k | 0.914 | 598 |
+| ENGFL, 14 days, lost sales × 2 | +4.0% | 20/20 | 605 k | 119 k | 0.971 | 263 |
+| **ENGFL, 28-day plan** | **+14.0%** | **19/20** | **274 k** | **93 k** | **0.978** | **168** |
+| B3L, 28-day plan | +13.7% | 19/20 | 274 k | 94 k | 0.977 | 173 |
+| H1, 28-day plan | −14.0% | 3/20 | 1,218 k | 48 k | 0.985 | 104 |
+
+Money is in EGP, summed over 20 stores and 12 weeks. With a tight budget (1.0× instead of 1.5× the
+forecast weekly cost), ENGFL with a 28-day plan is +14.0% against H1 (19/20 stores), with fill 0.964
+against 0.937. No plan in any run broke a hard limit, and none was refused. Planning takes 3 s
+median per review (at most 9 s).
+
+What this shows:
+
+1. **The planning horizon matters more than the method.** With a 14-day plan and weekly reviews,
+   the engine cut waste by two thirds but under-bought slow, long-life items. In a 5-store check of
+   the greedy B3L, the OTC fill rate was 0.61, against 0.83 for H1. The model values stock left at the end of the plan at half its cost, for at
+   most 30 days of demand, so a short plan makes stock carried into next week look almost
+   worthless. A 28-day plan fixes most of this: profit +14%, waste −58%, and a higher fill rate than
+   H1. 21 days gives +13.1% (fill 0.968) and 42 days +12.7% (more holding cost).
+2. **The service knob is not needed at 28 days.** Valuing lost sales at 2× retail helps the 14-day
+   plan, but at 28 days it over-buys (−7.6%).
+3. **The engine adds little over greedy here.** ENGFL beats B3L by 0.3–0.7 points of profit; both
+   are far ahead of H1.
+4. **H1 does not improve with a longer plan.** At 28 days it buys 28 days of everything and doubles
+   waste.
+
+Limits: the store, its demand and the forecaster are invented. Customers who leave after a stockout
+are not modelled. Showing stock in transit as stock on hand is an approximation. Only 40-product
+stores were run. A pilot on real history is still needed before this says anything about a real
+store.
+
 ## Verdict (AC6)
 
 **Proposed verdict: GO for direct calculation. The MILP adds no material improvement; this is a
@@ -324,6 +391,10 @@ portfolio and brings that to +0.03%. The light path ENGFL (no HS, exact stage in
 where HiGHS is available.
 Out of sample, all three cut total loss by 6.5–7.1% against the manager rule on M and C.
 
+**For weekly ordering, plan 28 days ahead.** In the synthetic shadow run, a 14-day plan under-buys
+slow, long-life items. A 28-day plan gives +14% profit against the manager rule, two thirds less
+waste than it, and a higher fill rate.
+
 ## Limitations
 
 - **Synthetic data only.** Nothing here has seen real demand, real supplier terms or a till.
@@ -335,4 +406,8 @@ Out of sample, all three cut total loss by 6.5–7.1% against the manager rule o
   is now `loss` (see above). Its weights are the retail price for lost sales and the unit cost for
   waste, on synthetic data. Real margins, salvage values and any minimum service level are owner
   inputs before pilot use. A service floor (for example a cap on stockout days) is not modelled.
+- **End-of-plan valuation.** Stock left at the end of the plan is credited at half its cost, for at
+  most 30 days of demand. That is conservative for long-life goods, and it is why a 14-day plan
+  under-buys them when it is used for weekly ordering. The shadow run works around this with a
+  28-day plan; changing the valuation itself is a formulation decision.
 - **Scope of brute-force proof.** Brute-force optimality covers only tiny (2×2) instances.
