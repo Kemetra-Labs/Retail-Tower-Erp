@@ -104,10 +104,10 @@ export const changeSets = pgTable(
     ),
     check("change_sets_rollback_from_whole", sql`(${t.rollbackFrom} IS NULL) = (${t.rollbackFromDefaulted} IS NULL)`),
     index("ix_change_sets_tenant_state").on(t.tenantId, t.domain, t.state),
-    // 0123: one live legacy import per tenant.
-    uniqueIndex("ux_change_sets_one_legacy_import")
+    // 0162 (amends 0123): one unpublished legacy import per tenant; every published one stays.
+    uniqueIndex("ux_change_sets_one_open_legacy_import")
       .on(t.tenantId)
-      .where(sql`${t.kind} = 'legacy_import' AND ${t.state} <> 'cancelled'`),
+      .where(sql`${t.kind} = 'legacy_import' AND ${t.state} = 'draft'`),
   ],
 );
 

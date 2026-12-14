@@ -51,7 +51,17 @@ const imported: LegacyImportResult = {
   bookCreated: true,
   runId: "0a000000-0000-7000-8000-0000000014c0",
   changeLogSequence: 42,
-  counts: { bookEvents: 2, storeEvents: 1, zeroPrice: 1, notRepresentable: 0 },
+  counts: {
+    bookEvents: 2,
+    storeEvents: 1,
+    zeroPrice: 1,
+    notRepresentable: 0,
+    keys: { unchanged: 0, new: 3, changed: 0, gone: 0, not_representable: 0, mixed_basis: 0 },
+    superseded: 0,
+    cancelled: 0,
+    carriedForward: 0,
+    written: 3,
+  },
   exceptions: [{ cls: "zero_price", scope: "store", storeId: "0a000000-0000-7000-8000-0000000014d0", productId: "0a000000-0000-7000-8000-0000000014e0" }],
   bookZone: "Africa/Cairo",
   referenceZone: null,
@@ -83,7 +93,10 @@ describe("runImportCli", () => {
     expect(r.lines[0]).toContain("(created)");
     expect(r.lines.join("\n")).toContain("exception zero_price store product 0a000000-0000-7000-8000-0000000014e0 store 0a000000-0000-7000-8000-0000000014d0");
     expect(r.lines.at(-1)).toContain("blocks this tenant's cutover");
-    expect(r.lines.at(-1)).toContain("PR-16a-2b");
+    expect(r.lines.at(-1)).toContain("picks the fix up as a delta");
+    expect(r.lines[3]).toBe(
+      "  keys: 0 unchanged, 3 new, 0 changed, 0 gone, 0 not_representable, 0 mixed_basis; events: 3 written, 0 superseded, 0 cancelled, 0 carried forward",
+    );
     expect(r.lines[1]).toBe("  book-event zone: Africa/Cairo");
   });
 
@@ -93,9 +106,9 @@ describe("runImportCli", () => {
   });
 
   it("exits 3 on a refusal and prints its reason", async () => {
-    const r = await cli(BASE, { outcome: "refused", reason: "delta_import_pending_decision", detail: { head: 1 } });
+    const r = await cli(BASE, { outcome: "refused", reason: "tenant_has_pricing_revisions", detail: { head: 1 } });
     expect(r.code).toBe(EXIT.refused);
-    expect(r.lines).toEqual([`tenant ${TENANT}: import refused (delta_import_pending_decision) {"head":1}`]);
+    expect(r.lines).toEqual([`tenant ${TENANT}: import refused (tenant_has_pricing_revisions) {"head":1}`]);
   });
 
   it("prints one JSON document with --json", async () => {

@@ -6,8 +6,9 @@
  * |--------------------------------------|---------|
  * | `PRICING_AUTHORING_TENANT_ALLOWLIST` | Comma-separated tenant ids that may write Price Change Sets. Unset or blank: nobody. |
  *
- * Until a tenant's legacy cutover (RT-1485, spec 044 §6.1), a Change Set published by Pricing
- * would take the tenant's revision 1, which migration 0123 reserves for the `legacy_import` set.
+ * Until a tenant's legacy cutover (RT-1485, spec 044 §6.1), legacy is the tenant's price authority
+ * and its revisions belong to the `legacy_import` sets (0123, amended by 0162); a Change Set
+ * published by Pricing would also make the next import refuse the tenant.
  * So every Change Set write of a tenant not on this list is refused with `409
  * pricing_authority_legacy` (the spec 044 §6.1 code); reads stay open. Fail closed: an entry
  * that is not a UUID is ignored (logged by the module), never widened. RT-1485 replaces this

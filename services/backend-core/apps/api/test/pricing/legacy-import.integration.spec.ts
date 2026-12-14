@@ -1,16 +1,19 @@
 /**
- * RT-1485 PR-16a-2a — the initial legacy price import against real Postgres (Testcontainers, every
+ * RT-1485 PR-16a-2a/2b — the initial and the delta legacy price import against real Postgres (Testcontainers, every
  * migration including 0121, 0123 and 0132). It runs as the NOBYPASSRLS `app_test` role through the
  * CLI wiring (`runFromEnv`: the tenant pin and `app.system_privilege = 'pricing_legacy_import'`),
  * with that role's grants on the authority and run tables cut to the production fragment
  * (`pricing-authority.grants.ts`).
  *
  * What this proves (spec 044 §4.1–§4.4, MC-1, MC-2, MC-10): the Book and default Zone from the
- * declared inputs; one `legacy_import` set published as revision 1 with one event per accepted
+ * declared inputs; the first `legacy_import` set published as revision 1 with one event per accepted
  * legacy row (book and store scope, `store_local`, open-ended, the MC-1 starts); exceptions
  * reported and not imported; retired and price-less rows ignored; the fan-out; the watermark row
- * and the audit rows; a re-run with no legacy change writes no revision; a changed legacy price
- * is refused as a pending delta; refusals for a multi-currency tenant, a non-legacy authority, a
+ * and the audit rows; a re-run with no legacy change writes no revision. PR-16a-2b (spec 044 §4.3,
+ * migration 0162): a delta (changed, added, retired, fixed exception) publishes ONE legacy_import
+ * revision with superseded rows, carried-forward heads and new events; a later re-run is a no-op;
+ * two concurrent runs serialize; a fully ended import set becomes superseded; a hand-built
+ * absolute, Zone and future-dated timeline is reconciled (ended, cancelled). Refusals for a multi-currency tenant, a non-legacy authority, a
  * non-empty price_history, a Book mismatch and a missing reference zone; a tenant with no price
  * gets its Book and no revision; a dry run writes nothing; without the system privilege 0123
  * refuses the `legacy_import` set.
@@ -41,6 +44,12 @@ const T3 = id("1485a3");
 const T4 = id("1485a4");
 const T5 = id("1485a5");
 const T6 = id("1485a6");
+const T7 = id("1485a7");
+const S_T7 = id("1485c7");
+const BOOK_T7 = id("1485b7");
+const ZONE_T7_DEFAULT = id("1485b8");
+const ZONE_T7_NORTH = id("1485b9");
+const P_T7 = { abs: id("1485f1"), zone: id("1485f2"), future: id("1485f3") } as const;
 const S_CAIRO = id("1485c1");
 const S_LONDON_INACTIVE = id("1485c2");
 const S_T2 = id("1485c3");
@@ -135,9 +144,26 @@ function args(tenant: string, over: Partial<ParsedArgs["inputs"]> = {}, dryRun =
   return { tenantId: tenant, actorUserId: ACTOR, inputs: { currencyCode: "EGP", taxPriceBasis: "inclusive", referenceZone: null, ...over }, dryRun, json: false };
 }
 
-async function runImport(a: ParsedArgs): Promise<LegacyImportResult> {
-  const run = runFromEnv({ DATABASE_URL: env!.uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD) }, () => AT);
+async function runImport(a: ParsedArgs, at: Date = AT): Promise<LegacyImportResult> {
+  const run = runFromEnv({ DATABASE_URL: env!.uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD) }, () => at);
   return await run(a);
+}
+
+const HOUR = 3_600_000;
+const later = (hours: number): Date => new Date(AT.getTime() + hours * HOUR);
+
+/** The tenant's events, compact and ordered, for timeline assertions. */
+async function timeline(tenant: string) {
+  const r = await admin().query(
+    `SELECT scope, store_id::text AS store, product_id::text AS product, price::text, time_basis AS basis, state, source,
+            published_in_revision::int AS rev, ended_in_revision::int AS ended, carried_forward AS cf,
+            supersedes_event_id IS NOT NULL AS supersedes,
+            COALESCE(effective_from_local::text, effective_from::text) AS "from", COALESCE(effective_to_local::text, effective_to::text) AS "to"
+       FROM price_events WHERE tenant_id = $1
+      ORDER BY product_id, scope, store_id NULLS FIRST, published_in_revision, effective_from_local NULLS FIRST, effective_from NULLS FIRST`,
+    [tenant],
+  );
+  return r.rows;
 }
 
 async function count(sql: string, params: unknown[]): Promise<number> {
@@ -173,7 +199,7 @@ afterAll(async () => {
 
 const maybe = (name: string, fn: () => Promise<void>) => it(name, async () => (dockerSkipped ? undefined : fn()), 120_000);
 
-describe("legacy price import (RT-1485 PR-16a-2a)", () => {
+describe("legacy price import (RT-1485 PR-16a-2a, PR-16a-2b)", () => {
   maybe("without the system privilege, 0123 refuses the legacy_import set", async () => {
     await expect(
       runWithTenantContext(env!.app, { tenantId: T1, isPlatformAdmin: false }, (client) =>
@@ -232,7 +258,25 @@ describe("legacy price import (RT-1485 PR-16a-2a)", () => {
       {
         revision_no: 1,
         import_instant: AT,
-        counts: { bookEvents: 1, storeEvents: 2, zeroPrice: 1, notRepresentable: 1, outcome: "imported", bookZone: "Europe/London", referenceZone: "" },
+        counts: {
+          bookEvents: 1,
+          storeEvents: 2,
+          zeroPrice: 1,
+          notRepresentable: 1,
+          keys_unchanged: 0,
+          keys_new: 3,
+          keys_changed: 0,
+          keys_gone: 0,
+          keys_not_representable: 0,
+          keys_mixed_basis: 0,
+          superseded: 0,
+          cancelled: 0,
+          carriedForward: 0,
+          written: 3,
+          outcome: "imported",
+          bookZone: "Europe/London",
+          referenceZone: "",
+        },
       },
     ]);
     expect(r.bookZone).toBe("Europe/London");
@@ -251,11 +295,183 @@ describe("legacy price import (RT-1485 PR-16a-2a)", () => {
     expect(await pricingRows(T1)).toEqual({ books: 1, revisions: 1, events: 3, runs: 2 });
   });
 
-  maybe("a changed legacy price is a delta, refused until the owner decides how deltas publish", async () => {
+  maybe("a delta: a changed, an added, a retired override and a fixed exception publish ONE legacy_import revision 2", async () => {
+    // Legacy changes after the first import (spec 044 §5.4 rehearsal shape): the Book price changes,
+    // an override is added (a price on the price-less Cairo row), one is retired (London) and a
+    // §4.4 exception is fixed on the legacy side (12.345 -> 12.35).
     await admin().query(`UPDATE tenant_products SET default_price = 11.00 WHERE id = $1`, [P.priced]);
-    const r = await runImport(args(T1));
-    expect(r).toEqual({ outcome: "refused", reason: "delta_import_pending_decision", detail: { head: 1 } });
-    expect(await pricingRows(T1)).toEqual({ books: 1, revisions: 1, events: 3, runs: 2 });
+    await admin().query(`UPDATE tenant_products SET default_price = 12.35 WHERE id = $1`, [P.subMinor]);
+    await admin().query(`UPDATE store_product_overrides SET price = 4.25, currency_code = 'EGP' WHERE store_id = $1 AND product_id = $2`, [S_CAIRO, P.unpriced]);
+    await admin().query(`UPDATE store_product_overrides SET retired_at = now() WHERE store_id = $1 AND product_id = $2`, [S_LONDON_INACTIVE, P.priced]);
+    const r = await runImport(args(T1), later(1));
+    expect(r).toMatchObject({
+      outcome: "imported",
+      revisionNo: 2,
+      bookCreated: false,
+      counts: {
+        bookEvents: 2,
+        storeEvents: 2,
+        zeroPrice: 1,
+        notRepresentable: 0,
+        keys: { unchanged: 1, new: 2, changed: 1, gone: 1, not_representable: 0, mixed_basis: 0 },
+        superseded: 2,
+        cancelled: 0,
+        carriedForward: 2,
+        written: 3,
+      },
+    });
+
+    const sets = await admin().query(`SELECT kind, state, revision_no::int FROM change_sets WHERE tenant_id = $1 ORDER BY revision_no`, [T1]);
+    expect(sets.rows).toEqual([
+      { kind: "legacy_import", state: "published", revision_no: 1 },
+      { kind: "legacy_import", state: "published", revision_no: 2 },
+    ]);
+    const revs = await admin().query(`SELECT revision_no::int, kind, earliest_effective_at FROM pricing_revisions WHERE tenant_id = $1 ORDER BY 1`, [T1]);
+    // The earliest change is the London bound (11:00 local) read at UTC+14: 2026-11-22T21:00Z (Cairo's 13:00 gives 23:00Z).
+    expect(revs.rows.map((x) => [x.revision_no, x.kind])).toEqual([
+      [1, "legacy_import"],
+      [2, "legacy_import"],
+    ]);
+    expect(revs.rows[1].earliest_effective_at).toEqual(new Date("2026-11-22T21:00:00.000Z"));
+
+    const common = { basis: "store_local", source: "legacy_import" };
+    expect(await timeline(T1)).toEqual(
+      expect.arrayContaining([
+        // Book P.priced: rev-1 row superseded in 2, its head [10:00, 11:00) London, the new 11.00 from 11:00.
+        { ...common, scope: "book", store: null, product: P.priced, price: "10.5000", state: "superseded", rev: 1, ended: 2, cf: false, supersedes: false, from: "2026-11-23 10:00:00", to: null },
+        { ...common, scope: "book", store: null, product: P.priced, price: "10.5000", state: "active", rev: 2, ended: null, cf: true, supersedes: true, from: "2026-11-23 10:00:00", to: "2026-11-23 11:00:00" },
+        { ...common, scope: "book", store: null, product: P.priced, price: "11.0000", state: "active", rev: 2, ended: null, cf: false, supersedes: true, from: "2026-11-23 11:00:00", to: null },
+        // Cairo override of P.priced: unchanged, still revision 1.
+        { ...common, scope: "store", store: S_CAIRO, product: P.priced, price: "9.7500", state: "active", rev: 1, ended: null, cf: false, supersedes: false, from: "2026-11-23 12:00:00", to: null },
+        // London override retired: ended at 11:00 London with its head.
+        { ...common, scope: "store", store: S_LONDON_INACTIVE, product: P.priced, price: "8.0000", state: "superseded", rev: 1, ended: 2, cf: false, supersedes: false, from: "2026-11-23 10:00:00", to: null },
+        { ...common, scope: "store", store: S_LONDON_INACTIVE, product: P.priced, price: "8.0000", state: "active", rev: 2, ended: null, cf: true, supersedes: true, from: "2026-11-23 10:00:00", to: "2026-11-23 11:00:00" },
+        // New: the Cairo override from 13:00 Cairo, the fixed exception from 11:00 London.
+        { ...common, scope: "store", store: S_CAIRO, product: P.unpriced, price: "4.2500", state: "active", rev: 2, ended: null, cf: false, supersedes: false, from: "2026-11-23 13:00:00", to: null },
+        { ...common, scope: "book", store: null, product: P.subMinor, price: "12.3500", state: "active", rev: 2, ended: null, cf: false, supersedes: false, from: "2026-11-23 11:00:00", to: null },
+      ]),
+    );
+    expect(await pricingRows(T1)).toEqual({ books: 1, revisions: 2, events: 8, runs: 3 });
+
+    const fanOut = await admin().query(`SELECT store_id::text AS s FROM pricing_revision_stores WHERE tenant_id = $1 AND revision_no = 2 ORDER BY 1`, [T1]);
+    expect(fanOut.rows.map((x) => x.s)).toEqual([S_CAIRO, S_LONDON_INACTIVE].sort());
+
+    const run = await admin().query(`SELECT counts FROM pricing_import_runs WHERE tenant_id = $1 AND revision_no = 2`, [T1]);
+    expect(run.rows[0].counts).toMatchObject({ outcome: "imported", keys_changed: 1, keys_new: 2, keys_gone: 1, keys_unchanged: 1, superseded: 2, carriedForward: 2 });
+  });
+
+  maybe("a later re-run with the same legacy state is a no-op again", async () => {
+    expect(await runImport(args(T1), later(2))).toMatchObject({ outcome: "no_change", revisionNo: null, counts: { keys: { unchanged: 4 } } });
+    expect(await pricingRows(T1)).toEqual({ books: 1, revisions: 2, events: 8, runs: 4 });
+  });
+
+  maybe("two concurrent runs of one tenant serialize on the publish lock: one revision, the other a no-op", async () => {
+    await admin().query(`UPDATE tenant_products SET default_price = 11.50 WHERE id = $1`, [P.priced]);
+    const at = later(3);
+    const [a, b] = await Promise.all([runImport(args(T1), at), runImport(args(T1), at)]);
+    expect([a.outcome, b.outcome].sort()).toEqual(["imported", "no_change"]);
+    expect(await pricingRows(T1)).toEqual({ books: 1, revisions: 3, events: 10, runs: 6 });
+  });
+
+  maybe("when every row of a published import is ended, that set becomes superseded (with its audit row)", async () => {
+    // Retiring P.priced ends the last revision-1 row (the Cairo override): set 1 is then fully superseded.
+    await admin().query(`UPDATE tenant_products SET retired_at = now() WHERE id = $1`, [P.priced]);
+    const r = await runImport(args(T1), later(4));
+    expect(r).toMatchObject({ outcome: "imported", revisionNo: 4, counts: { keys: { gone: 2 } } });
+    const sets = await admin().query(`SELECT state, revision_no::int FROM change_sets WHERE tenant_id = $1 ORDER BY revision_no`, [T1]);
+    expect(sets.rows).toEqual([
+      { state: "superseded", revision_no: 1 },
+      { state: "published", revision_no: 2 },
+      { state: "published", revision_no: 3 },
+      { state: "published", revision_no: 4 },
+    ]);
+    const audits = await admin().query(`SELECT action, count(*)::int AS n FROM audit_events WHERE tenant_id = $1 GROUP BY action ORDER BY action`, [T1]);
+    expect(audits.rows).toEqual([
+      { action: "pricing.change_set.published", n: 4 },
+      { action: "pricing.change_set.superseded", n: 1 },
+      { action: "pricing.price_book.created", n: 1 },
+    ]);
+    // Nothing of P.priced is active from the import bound on.
+    const active = await admin().query(
+      `SELECT count(*)::int AS n FROM price_events WHERE tenant_id = $1 AND product_id = $2 AND state = 'active' AND effective_to_local IS NULL`,
+      [T1, P.priced],
+    );
+    expect(active.rows[0].n).toBe(0);
+  });
+
+  maybe("reconciles rows legacy cannot express: an absolute key keeps its basis, a Zone row ends, a future row is cancelled", async () => {
+    // A hand-built legacy_import revision 1 (as an earlier import or an R1 rollback could leave it):
+    // an absolute Book row, a Zone row and a future-dated Book row. Legacy: all three at Book scope.
+    await seedTenant(T7, "rt1485-t7");
+    await seedStore(T7, S_T7, "T7S", "Africa/Cairo");
+    await seedProduct(T7, P_T7.abs, "6.00");
+    await seedProduct(T7, P_T7.zone, "3.00");
+    await seedProduct(T7, P_T7.future, "4.00");
+    const c = await admin().connect();
+    const cs = id("1485f9");
+    try {
+      await c.query("BEGIN");
+      await c.query(`SELECT set_config('app.current_tenant', $1, true), set_config('app.system_privilege', 'pricing_legacy_import', true)`, [T7]);
+      await c.query(
+        `INSERT INTO price_books (id, tenant_id, code, name, currency_code, tax_price_basis, pricing_context, is_default, created_by_user_id, correlation_id)
+         VALUES ($1, $2, 'RETAIL', 'Retail', 'EGP', 'inclusive', 'retail', true, $3, $3)`,
+        [BOOK_T7, T7, ACTOR],
+      );
+      for (const [zone, code, isDefault] of [[ZONE_T7_DEFAULT, "DEFAULT", true], [ZONE_T7_NORTH, "NORTH", false]] as const) {
+        await c.query(
+          `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id) VALUES ($1, $2, $3, $4, $4, $5, $6, $6)`,
+          [zone, T7, BOOK_T7, code, isDefault, ACTOR],
+        );
+      }
+      await c.query(
+        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, created_by_user_id, correlation_id) VALUES ($1, $2, 'pricing', 'legacy_import', 'seed', 'draft', $3, $3)`,
+        [cs, T7, ACTOR],
+      );
+      await c.query(
+        `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, correlation_id) VALUES (gen_random_uuid(), $1, 1, $2, 'legacy_import', $3, $3)`,
+        [T7, cs, ACTOR],
+      );
+      await c.query(`UPDATE change_sets SET state = 'published', revision_no = 1, published_by_user_id = $2, published_at = now() WHERE id = $1`, [cs, ACTOR]);
+      const insert = `INSERT INTO price_events (id, tenant_id, price_book_id, scope, price_zone_id, product_id, price, currency_code, time_basis,
+                                                effective_from, effective_from_local, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+                      VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, 'EGP', $7, $8, $9, 1, $10, 'legacy_import', $11, $11)`;
+      await c.query(insert, [T7, BOOK_T7, "book", null, P_T7.abs, "5.00", "absolute", "2026-11-01T00:00:00Z", null, cs, ACTOR]);
+      await c.query(insert, [T7, BOOK_T7, "zone", ZONE_T7_NORTH, P_T7.zone, "3.00", "store_local", null, "2026-11-01 00:00:00", cs, ACTOR]);
+      await c.query(insert, [T7, BOOK_T7, "book", null, P_T7.future, "4.00", "store_local", null, "2026-12-20 00:00:00", cs, ACTOR]);
+      await c.query("COMMIT");
+    } catch (err) {
+      await c.query("ROLLBACK");
+      throw err;
+    } finally {
+      c.release();
+    }
+
+    const r = await runImport(args(T7), later(5));
+    expect(r).toMatchObject({
+      outcome: "imported",
+      revisionNo: 2,
+      counts: { keys: { unchanged: 0, new: 1, changed: 2, gone: 0, not_representable: 1, mixed_basis: 0 }, superseded: 2, cancelled: 1, carriedForward: 2, written: 3 },
+    });
+    const cairoT = "2026-11-23 17:00:00"; // later(5) = 15:00Z, Cairo UTC+2
+    const rows = await timeline(T7);
+    const common = { source: "legacy_import", store: null };
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        // Absolute key: head [Nov 1, T) and the 6.00 replacement from the instant T, both absolute.
+        { ...common, scope: "book", product: P_T7.abs, price: "5.0000", basis: "absolute", state: "superseded", rev: 1, ended: 2, cf: false, supersedes: false, from: "2026-11-01 00:00:00+00", to: null },
+        { ...common, scope: "book", product: P_T7.abs, price: "5.0000", basis: "absolute", state: "active", rev: 2, ended: null, cf: true, supersedes: true, from: "2026-11-01 00:00:00+00", to: "2026-11-23 15:00:00+00" },
+        { ...common, scope: "book", product: P_T7.abs, price: "6.0000", basis: "absolute", state: "active", rev: 2, ended: null, cf: false, supersedes: true, from: "2026-11-23 15:00:00+00", to: null },
+        // Zone row: ended at T with a head; legacy's Book value starts at T.
+        { ...common, scope: "zone", product: P_T7.zone, price: "3.0000", basis: "store_local", state: "superseded", rev: 1, ended: 2, cf: false, supersedes: false, from: "2026-11-01 00:00:00", to: null },
+        { ...common, scope: "zone", product: P_T7.zone, price: "3.0000", basis: "store_local", state: "active", rev: 2, ended: null, cf: true, supersedes: true, from: "2026-11-01 00:00:00", to: cairoT },
+        { ...common, scope: "book", product: P_T7.zone, price: "3.0000", basis: "store_local", state: "active", rev: 2, ended: null, cf: false, supersedes: false, from: cairoT, to: null },
+        // Future row cancelled; the same value now starts at T.
+        { ...common, scope: "book", product: P_T7.future, price: "4.0000", basis: "store_local", state: "cancelled", rev: 1, ended: 2, cf: false, supersedes: false, from: "2026-12-20 00:00:00", to: null },
+        { ...common, scope: "book", product: P_T7.future, price: "4.0000", basis: "store_local", state: "active", rev: 2, ended: null, cf: false, supersedes: false, from: cairoT, to: null },
+      ]),
+    );
+    // A re-run is a no-op.
+    expect(await runImport(args(T7), later(6))).toMatchObject({ outcome: "no_change" });
   });
 
   maybe("refuses a tenant with two legacy currencies and writes nothing", async () => {

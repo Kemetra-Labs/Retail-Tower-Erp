@@ -1,6 +1,7 @@
 /**
- * pricing-legacy-import — Jira RT-1485 (spec 044 PR-16a-2a). The provider-free part of the operator
- * CLI that runs the initial legacy price import for ONE tenant: argument parsing and the report.
+ * pricing-legacy-import — Jira RT-1485 (spec 044 PR-16a-2a, PR-16a-2b). The provider-free part of the
+ * operator CLI that runs the repeatable legacy price import for ONE tenant (the initial import, then
+ * each delta): argument parsing and the report.
  * `../pricing-legacy-import.ts` wires the database.
  *
  * The MC-10 inputs are required and never defaulted: the Book currency and tax-price basis, and a
@@ -91,12 +92,17 @@ function printText(out: ImportCliIo["out"], tenantId: string, result: LegacyImpo
   const ignored =
     result.referenceZone !== null && result.referenceZone !== result.bookZone ? " (the tenant has Stores: --reference-zone ignored)" : "";
   out(`  book-event zone: ${result.bookZone}${ignored}`);
-  out(`  events: ${c.bookEvents} book, ${c.storeEvents} store; exceptions: ${c.zeroPrice} zero_price, ${c.notRepresentable} not_representable`);
+  out(`  legacy: ${c.bookEvents} book, ${c.storeEvents} store; exceptions: ${c.zeroPrice} zero_price, ${c.notRepresentable} not_representable`);
+  const k = c.keys;
+  out(
+    `  keys: ${k.unchanged} unchanged, ${k.new} new, ${k.changed} changed, ${k.gone} gone, ${k.not_representable} not_representable, ` +
+      `${k.mixed_basis} mixed_basis; events: ${c.written} written, ${c.superseded} superseded, ${c.cancelled} cancelled, ${c.carriedForward} carried forward`,
+  );
   for (const x of result.exceptions) out(`  exception ${x.cls} ${x.scope} product ${x.productId}${x.storeId === null ? "" : ` store ${x.storeId}`}`);
   if (result.exceptions.length > 0) {
     out(
-      "Each exception blocks this tenant's cutover (spec 044 §4.4): fix it on the legacy side. After revision 1 a fix is a " +
-        "delta, which this CLI refuses until the delta import (RT-1485 PR-16a-2b) lands; a dry run lists the exceptions first.",
+      "Each exception blocks this tenant's cutover (spec 044 §4.4): fix it on the legacy side; the next import run picks " +
+        "the fix up as a delta. A dry run lists the exceptions first.",
     );
   }
 }

@@ -61,7 +61,7 @@ export interface PlannedEvent {
   readonly fromLocal: Date;
 }
 
-type ExceptionClass = "zero_price" | "not_representable";
+export type ExceptionClass = "zero_price" | "not_representable";
 
 export interface ImportException {
   readonly cls: ExceptionClass;
@@ -86,7 +86,7 @@ export type ImportPlan =
 const ZERO = /^0*(?:\.0*)?$/;
 
 /** The zone with the smallest UTC offset at `at` (ties: the first in `zones`). */
-function westernmost(zones: readonly string[], at: Date): string | null {
+export function westernmost(zones: readonly string[], at: Date): string | null {
   let best: string | null = null;
   let bestOffset = Number.POSITIVE_INFINITY;
   for (const zone of zones) {
@@ -99,7 +99,8 @@ function westernmost(zones: readonly string[], at: Date): string | null {
   return best;
 }
 
-function classify(price: string, currencyCode: string): { price: string } | { cls: ExceptionClass } {
+/** §4.4 (MC-2): the exact `numeric(19,4)` price Pricing accepts, or the exception class of the value. */
+export function classify(price: string, currencyCode: string): { price: string } | { cls: ExceptionClass } {
   if (ZERO.test(price)) return { cls: "zero_price" };
   const exact = representablePrice(price, currencyCode);
   return exact === null ? { cls: "not_representable" } : { price: exact };
@@ -132,16 +133,4 @@ export function planLegacyImport(legacy: LegacyPrices, inputs: ImportInputs, sto
     events.push({ scope, storeId, productId: row.productId, price: c.price, fromLocal: instantToWallClock(at, zone) });
   }
   return { kind: "ok", events, exceptions, currencyCode: inputs.currencyCode, bookZone };
-}
-
-/**
- * The revision's `earliest_effective_at` (data-model §2.5): the earliest `store_local` start read at
- * UTC+14:00, so it holds for every Store. A loop, not `Math.min(...)`: a large tenant has more
- * events than a call can take as arguments.
- */
-export function earliestEffectiveAt(events: readonly PlannedEvent[]): Date {
-  let earliest = Number.POSITIVE_INFINITY;
-  for (const e of events) earliest = Math.min(earliest, e.fromLocal.getTime());
-  if (earliest === Number.POSITIVE_INFINITY) throw new Error("legacy import: no event to publish");
-  return new Date(earliest - 14 * 3_600_000);
 }

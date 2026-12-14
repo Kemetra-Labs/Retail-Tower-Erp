@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * pricing-legacy-import — Jira RT-1485 (spec 044 PR-16a-2a). Operator CLI: the initial legacy price
- * import of ONE tenant into Pricing (its Book, default Zone and `legacy_import` revision 1). It adds
- * no HTTP route and no scheduled job.
+ * pricing-legacy-import — Jira RT-1485 (spec 044 PR-16a-2a, PR-16a-2b). Operator CLI: the repeatable
+ * legacy price import of ONE tenant into Pricing (its Book and default Zone once, then one
+ * `legacy_import` revision per run that changes something, spec 044 §4.3). It adds no HTTP route
+ * and no scheduled job.
  *
  *   node dist/cli/pricing-legacy-import.js run --tenant <uuid> --actor <user uuid> --currency EGP \
  *     --tax-basis inclusive [--reference-zone Africa/Cairo] [--dry-run] [--json]

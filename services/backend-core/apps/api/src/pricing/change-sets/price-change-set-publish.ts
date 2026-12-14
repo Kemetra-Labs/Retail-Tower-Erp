@@ -223,8 +223,11 @@ async function liveStoreIds(client: Queryable, tenantId: string): Promise<Set<st
   return new Set(all.filter((s) => s.live).map((s) => s.id));
 }
 
-/** Step 6: the Stores revision `revisionNo` can change. */
-async function fanOut(client: Queryable, w: PublishWrite, revisionNo: number): Promise<number> {
+/** What the fan-out reads of a publish (the legacy import, RT-1485 PR-16a-2b, passes no target Stores). */
+export type FanOutWrite = Pick<PublishWrite, "tenantId" | "targetStoreIds" | "defaultZoneId" | "actorUserId" | "correlationId">;
+
+/** Step 6: the Stores revision `revisionNo` can change. Shared with the legacy import (spec 044 §4.3 step 4). */
+export async function fanOut(client: Queryable, w: FanOutWrite, revisionNo: number): Promise<number> {
   const touched = await client.query<{ scope: string | null; zone: string | null; store: string | null }>(
     `SELECT DISTINCT e.scope, e.price_zone_id::text AS zone, e.store_id::text AS store FROM price_events e
       WHERE e.tenant_id = $1::uuid AND (e.published_in_revision = $2 OR e.ended_in_revision = $2)
@@ -262,7 +265,7 @@ async function fanOut(client: Queryable, w: PublishWrite, revisionNo: number): P
 }
 
 /** A published set this revision completed superseding, as its audit row names it. */
-interface SupersededSet {
+export interface SupersededSet {
   readonly id: string;
   readonly kind: string;
   readonly version: number;
@@ -282,8 +285,8 @@ async function markRolledBack(client: Queryable, w: PublishWrite): Promise<void>
   if (r.rowCount !== 1) throw new Error("rollback target is no longer published");
 }
 
-/** Step 8: the published sets this revision completed superseding. */
-async function supersedeCompleted(client: Queryable, w: PublishWrite, revisionNo: number): Promise<SupersededSet[]> {
+/** Step 8: the published sets this revision completed superseding. Shared with the legacy import. */
+export async function supersedeCompleted(client: Queryable, w: Pick<PublishWrite, "tenantId" | "changeSetId">, revisionNo: number): Promise<SupersededSet[]> {
   const r = await client.query<SupersededSet>(
     `UPDATE change_sets c SET state = 'superseded'
       WHERE c.tenant_id = $1::uuid AND c.id <> $2::uuid AND c.state = 'published'
