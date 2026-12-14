@@ -65,3 +65,32 @@ export async function legacyPriceHistoryCount(client: Queryable, tenantId: strin
   const r = await client.query<{ n: string }>(`SELECT count(*)::text AS n FROM price_history WHERE tenant_id = $1::uuid`, [tenantId]);
   return Number(r.rows[0]?.n ?? "0");
 }
+
+/**
+ * RT-1485 PR-11 core (spec 044 §5.1): the tenant's live products (`retired_at IS NULL`), priced or not,
+ * ordered: the product side of the equivalence sweep set.
+ */
+export async function liveProductIds(client: Queryable, tenantId: string): Promise<string[]> {
+  const r = await client.query<{ id: string }>(
+    `SELECT id::text AS id FROM tenant_products WHERE tenant_id = $1::uuid AND retired_at IS NULL ORDER BY id`,
+    [tenantId],
+  );
+  return r.rows.map((x) => x.id);
+}
+
+/**
+ * RT-1485 PR-11 core (spec 044 §5.3 `import_lag`): the `(product, Store or null)` pairs a change-log row
+ * above `sequence` names. A null Store is a tenant-wide row (it touches the product at every Store).
+ */
+export async function changeLogPairsSince(
+  client: Queryable,
+  tenantId: string,
+  sequence: number,
+): Promise<Array<{ readonly productId: string; readonly storeId: string | null }>> {
+  const r = await client.query<{ productId: string; storeId: string | null }>(
+    `SELECT DISTINCT product_id::text AS "productId", store_id::text AS "storeId"
+       FROM catalog_change_log WHERE tenant_id = $1::uuid AND sequence > $2::bigint`,
+    [tenantId, sequence],
+  );
+  return r.rows;
+}

@@ -4,16 +4,19 @@
  * inside the import's one transaction under `app.system_privilege = 'pricing_legacy_import'` and
  * the tenant pin, after the caller took the publish lock.
  *
- * Shape of the `legacy_import` publication (0123 `change_sets_assert_legacy_import`,
- * `pricing_revisions_published`; RT-1151 comment 17827): one `legacy_import` set, created and
- * published only by this path, as the tenant's revision 1. It has no items, lines or validation;
- * its events carry `source = legacy_import`.
+ * Shape of a `legacy_import` publication (0123 `change_sets_assert_legacy_import`; 0162, RT-1485
+ * PR-16a-2b): one `legacy_import` set per import run that changes something, created and published
+ * only by this path, as the tenant's next revision (revision 1 on the first import). It has no
+ * items, lines or validation; the rows it writes (new events and carried-forward heads) carry
+ * `source = legacy_import`.
  */
 import { newId } from "@data-pulse-2/shared";
 import type { PoolClient } from "pg";
 
-import { liveAndNamedStores } from "../../stores";
-import { earliestEffectiveAt, type ImportInputs, type PlannedEvent } from "./legacy-import-plan";
+import { fanOut, supersedeCompleted, type SupersededSet } from "../change-sets/price-change-set-publish";
+import { LOCAL_TEXT } from "../inquiry/price-inquiry.repository";
+import { earliestChangeAt, type BookEvent, type DeltaPlan } from "./legacy-import-delta";
+import type { ImportInputs } from "./legacy-import-plan";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -50,6 +53,12 @@ export async function headRevision(client: Queryable, tenantId: string): Promise
   return head === null ? null : Number(head);
 }
 
+/** The latest import instant of the tenant's runs, or null before the first. */
+export async function lastImportInstant(client: Queryable, tenantId: string): Promise<Date | null> {
+  const r = await client.query<{ at: Date | null }>(`SELECT max(import_instant) AS at FROM pricing_import_runs WHERE tenant_id = $1::uuid`, [tenantId]);
+  return r.rows[0]?.at ?? null;
+}
+
 /** The tenant's non-retired retail Book and its default Zone, or null. */
 export async function retailBook(client: Queryable, tenantId: string): Promise<RetailBook | null> {
   const r = await client.query<RetailBook>(
@@ -62,36 +71,59 @@ export async function retailBook(client: Queryable, tenantId: string): Promise<R
   return r.rows[0] ?? null;
 }
 
-/** The revision of the tenant's live (published) `legacy_import` set, or null when there is none. */
-export async function legacyImportRevision(client: Queryable, tenantId: string): Promise<number | null> {
-  const r = await client.query<{ revision_no: string | null }>(
-    `SELECT revision_no::text AS revision_no FROM change_sets
-      WHERE tenant_id = $1::uuid AND kind = 'legacy_import' AND state <> 'cancelled'`,
+/** How many of the tenant's revisions are not legacy imports (authored, emergency or rollback publishes). */
+export async function nonImportRevisions(client: Queryable, tenantId: string): Promise<number> {
+  const r = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM pricing_revisions WHERE tenant_id = $1::uuid AND kind <> 'legacy_import'`,
     [tenantId],
   );
-  const rev = r.rows[0]?.revision_no ?? null;
-  return rev === null ? null : Number(rev);
+  return Number(r.rows[0]?.n ?? "0");
 }
 
-/** An active event of the Book, reduced to what a legacy value can express (§4.3 matching). */
-export interface ActiveEvent {
-  readonly scope: string;
-  readonly storeId: string | null;
-  readonly productId: string;
-  readonly price: string;
-  readonly currencyCode: string;
-  readonly openEnded: boolean;
-}
+/** A `timestamp without time zone` read as text, as a wall clock (UTC fields). */
+const wallClock = (text: string): Date => new Date(`${text.replace(" ", "T")}Z`);
 
-export async function activeEvents(client: Queryable, tenantId: string, bookId: string): Promise<ActiveEvent[]> {
-  const r = await client.query<ActiveEvent>(
-    `SELECT scope, store_id::text AS "storeId", product_id::text AS "productId", price::text AS price,
-            currency_code AS "currencyCode", (effective_to IS NULL AND effective_to_local IS NULL) AS "openEnded"
+/**
+ * Every ACTIVE event of the Book, whatever its source, scope or basis (§4.3 step 3), with its bounds.
+ * Local bounds are read as text so the server's time zone never shifts them.
+ */
+export async function activeBookEvents(client: Queryable, tenantId: string, bookId: string): Promise<BookEvent[]> {
+  const r = await client.query<{
+    id: string;
+    scope: BookEvent["scope"];
+    zone_id: string | null;
+    store_id: string | null;
+    product_id: string;
+    price: string;
+    currency_code: string;
+    time_basis: BookEvent["timeBasis"];
+    f: Date | null;
+    t: Date | null;
+    fl: string | null;
+    tl: string | null;
+  }>(
+    `SELECT id::text, scope, price_zone_id::text AS zone_id, store_id::text, product_id::text, price::text, currency_code, time_basis,
+            effective_from AS f, effective_to AS t, ${LOCAL_TEXT("effective_from_local")} AS fl, ${LOCAL_TEXT("effective_to_local")} AS tl
        FROM price_events
-      WHERE tenant_id = $1::uuid AND price_book_id = $2::uuid AND state = 'active'`,
+      WHERE tenant_id = $1::uuid AND price_book_id = $2::uuid AND state = 'active'
+      ORDER BY id`,
     [tenantId, bookId],
   );
-  return r.rows;
+  return r.rows.map((e) => {
+    const local = e.time_basis === "store_local";
+    return {
+      id: e.id,
+      scope: e.scope,
+      zoneId: e.zone_id,
+      storeId: e.store_id,
+      productId: e.product_id,
+      price: e.price,
+      currencyCode: e.currency_code,
+      timeBasis: e.time_basis,
+      from: local ? wallClock(e.fl!) : e.f!,
+      to: local ? (e.tl === null ? null : wallClock(e.tl)) : e.t,
+    };
+  });
 }
 
 /** §4.1: the retail Book (the MC-10 currency and tax basis) and its immutable default Zone. */
@@ -117,16 +149,29 @@ export interface Publication {
   readonly changeSetId: string;
   readonly revisionNo: number;
   readonly fanOutStores: number;
+  /** Published sets whose every row this revision ended (spec 042 step 8). */
+  readonly supersededSets: readonly SupersededSet[];
 }
 
+/** The local or absolute bound as the SQL literal of its column type. */
+const sqlBound = (d: Date, basis: "absolute" | "store_local"): string => (basis === "store_local" ? d.toISOString().replace("Z", "") : d.toISOString());
+
 /**
- * The `legacy_import` set, revision 1, its events and its fan-out. The set is inserted as a draft,
- * the revision is issued, then the set moves to `published` at it (the RT-1484 publish order;
- * 0123's COMMIT-time check then finds the set published at that revision).
+ * One `legacy_import` set and revision (`head + 1`; 0162 lets any revision be an import), in the
+ * RT-1484 publish order: the set as a draft, the revision, the set published at it; then the rows
+ * it ends (`superseded`, `cancelled`), their carried-forward heads, the new events, the fan-out and
+ * the published sets this revision completed superseding (both shared with the RT-1484 publish).
  */
-export async function publishLegacyImport(client: Queryable, w: Writer, book: RetailBook, events: readonly PlannedEvent[]): Promise<Publication> {
+export async function publishLegacyImport(
+  client: Queryable,
+  w: Writer,
+  book: RetailBook,
+  head: number | null,
+  delta: DeltaPlan,
+  active: readonly BookEvent[],
+): Promise<Publication> {
   const changeSetId = newId();
-  const revisionNo = 1;
+  const revisionNo = (head ?? 0) + 1;
   await client.query(
     `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, created_by_user_id, correlation_id)
      VALUES ($1, $2, 'pricing', 'legacy_import', $3, 'draft', $4, $5)`,
@@ -135,48 +180,70 @@ export async function publishLegacyImport(client: Queryable, w: Writer, book: Re
   await client.query(
     `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, earliest_effective_at, correlation_id)
      VALUES ($1, $2, $3, $4, 'legacy_import', $5, $6, $7)`,
-    [newId(), w.tenantId, revisionNo, changeSetId, w.actorUserId, earliestEffectiveAt(events), w.correlationId],
+    [newId(), w.tenantId, revisionNo, changeSetId, w.actorUserId, earliestChangeAt(delta, active), w.correlationId],
   );
   await client.query(
     `UPDATE change_sets SET state = 'published', revision_no = $3, published_by_user_id = $4, published_at = now()
       WHERE tenant_id = $1::uuid AND id = $2::uuid`,
     [w.tenantId, changeSetId, revisionNo, w.actorUserId],
   );
-  const rows = events.map((e) => ({
+  for (const [state, ids] of [["superseded", delta.supersede], ["cancelled", delta.cancel]] as const) {
+    if (ids.length === 0) continue;
+    const r = await client.query(
+      `UPDATE price_events SET state = $3, ended_in_revision = $4 WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) AND state = 'active'`,
+      [w.tenantId, ids, state, revisionNo],
+    );
+    // The caller read these rows under the publish lock; anything else is a defect (rolled back).
+    if (r.rowCount !== ids.length) throw new Error(`legacy import: ${ids.length - (r.rowCount ?? 0)} event(s) to end are no longer active`);
+  }
+  const basisOf = new Map(active.map((e) => [e.id, e.timeBasis]));
+  const heads = delta.heads.map((h) => ({ id: newId(), replaced: h.replaced, until: sqlBound(h.until, basisOf.get(h.replaced) ?? "store_local") }));
+  if (heads.length > 0) {
+    // The head keeps every column of the old row but its end: `[from, Tk)` in the old row's basis.
+    await client.query(
+      `INSERT INTO price_events (id, tenant_id, price_book_id, scope, price_zone_id, store_id, product_id, sell_unit, price_kind, price,
+                                 currency_code, time_basis, effective_from, effective_to, effective_from_local, effective_to_local,
+                                 published_in_revision, supersedes_event_id, change_set_id, source, carried_forward, created_by_user_id, correlation_id)
+       SELECT x.id, e.tenant_id, e.price_book_id, e.scope, e.price_zone_id, e.store_id, e.product_id, e.sell_unit, e.price_kind, e.price,
+              e.currency_code, e.time_basis,
+              e.effective_from, CASE WHEN e.time_basis = 'absolute' THEN x.until::timestamptz END,
+              e.effective_from_local, CASE WHEN e.time_basis = 'store_local' THEN x.until::timestamp END,
+              $2, e.id, $3::uuid, 'legacy_import', true, $4::uuid, $5::uuid
+         FROM jsonb_to_recordset($6::jsonb) AS x(id uuid, replaced uuid, until text)
+         JOIN price_events e ON e.tenant_id = $1::uuid AND e.id = x.replaced`,
+      [w.tenantId, revisionNo, changeSetId, w.actorUserId, w.correlationId, JSON.stringify(heads)],
+    );
+  }
+  const rows = delta.events.map((e) => ({
     id: newId(),
     scope: e.scope,
     store_id: e.storeId,
     product_id: e.productId,
     price: e.price,
-    from_local: e.fromLocal.toISOString().replace("Z", ""),
+    basis: e.timeBasis,
+    f: e.timeBasis === "absolute" ? sqlBound(e.from, "absolute") : null,
+    fl: e.timeBasis === "store_local" ? sqlBound(e.from, "store_local") : null,
+    supersedes: e.supersedes,
   }));
-  await client.query(
-    `INSERT INTO price_events (id, tenant_id, price_book_id, scope, store_id, product_id, sell_unit, price_kind, price, currency_code,
-                               time_basis, effective_from_local, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
-     SELECT x.id, $1::uuid, $2::uuid, x.scope, x.store_id, x.product_id, 'each', 'regular', x.price, $3,
-            'store_local', x.from_local, $4, $5::uuid, 'legacy_import', $6::uuid, $7::uuid
-       FROM jsonb_to_recordset($8::jsonb) AS x(id uuid, scope text, store_id uuid, product_id uuid, price numeric, from_local timestamp)`,
-    [w.tenantId, book.id, book.currencyCode, revisionNo, changeSetId, w.actorUserId, w.correlationId, JSON.stringify(rows)],
+  if (rows.length > 0) {
+    await client.query(
+      `INSERT INTO price_events (id, tenant_id, price_book_id, scope, store_id, product_id, sell_unit, price_kind, price, currency_code,
+                                 time_basis, effective_from, effective_from_local, published_in_revision, supersedes_event_id, change_set_id,
+                                 source, created_by_user_id, correlation_id)
+       SELECT x.id, $1::uuid, $2::uuid, x.scope, x.store_id, x.product_id, 'each', 'regular', x.price, $3,
+              x.basis, x.f, x.fl, $4, x.supersedes, $5::uuid, 'legacy_import', $6::uuid, $7::uuid
+         FROM jsonb_to_recordset($8::jsonb)
+           AS x(id uuid, scope text, store_id uuid, product_id uuid, price numeric, basis text, f timestamptz, fl timestamp, supersedes uuid)`,
+      [w.tenantId, book.id, book.currencyCode, revisionNo, changeSetId, w.actorUserId, w.correlationId, JSON.stringify(rows)],
+    );
+  }
+  const fanOutStores = await fanOut(
+    client,
+    { tenantId: w.tenantId, targetStoreIds: [], defaultZoneId: book.defaultZoneId ?? "", actorUserId: w.actorUserId, correlationId: w.correlationId },
+    revisionNo,
   );
-  const fanOutStores = await fanOut(client, w, revisionNo, events);
-  return { changeSetId, revisionNo, fanOutStores };
-}
-
-/**
- * Data-model §2.6: every live Store for a book event, and every Store a store event names (live or
- * not). A superset is safe (POS applies whole revisions); a missed Store is not.
- */
-async function fanOut(client: Queryable, w: Writer, revisionNo: number, events: readonly PlannedEvent[]): Promise<number> {
-  const named = [...new Set(events.flatMap((e) => (e.storeId === null ? [] : [e.storeId])))];
-  const hasBook = events.some((e) => e.scope === "book");
-  const stores = (await liveAndNamedStores(client, w.tenantId, named)).filter((s) => hasBook || named.includes(s.id)).map((s) => s.id);
-  if (stores.length === 0) return 0;
-  await client.query(
-    `INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id)
-     SELECT $1::uuid, s, $2, $3::uuid, $4::uuid FROM unnest($5::uuid[]) AS s`,
-    [w.tenantId, revisionNo, w.actorUserId, w.correlationId, stores],
-  );
-  return stores.length;
+  const supersededSets = await supersedeCompleted(client, { tenantId: w.tenantId, changeSetId }, revisionNo);
+  return { changeSetId, revisionNo, fanOutStores, supersededSets };
 }
 
 /** §4.3 step 5: the run's watermark row. */
