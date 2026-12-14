@@ -137,8 +137,10 @@ def decide(inst, deadline_s=None, max_vectors=4000, validate=True, exact_stage=F
     deadline_s=<seconds>: anytime mode; cooperative deadline checked between products and rounds.
     objective: "loss" (minimum expected total economic loss = lost-sales value + waste value + net
     cost) or "lex" (lost sales strictly first, then waste, then net cost). None: DEFAULT_OBJECTIVE.
-    portfolio=False: skip HS in deterministic mode (its full candidate grids dominate memory on large
-    instances); use it with exact_stage so the MILP takes HS's place."""
+    portfolio=False: light path. With exact_stage and HiGHS available, deterministic mode skips HS
+    (its full candidate grids dominate memory on large instances) and the pairwise local-search
+    rounds (up to 254 s on C2012), and the MILP does that improvement instead. Without the exact
+    stage, portfolio=False changes nothing."""
     objective = DEFAULT_OBJECTIVE if objective is None else objective
     if objective not in M.OBJECTIVES:
         return {"status": "REFUSED", "reason": "BAD_OBJECTIVE"}
@@ -197,18 +199,20 @@ def _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time,
         # local search from the best feasible start, bounded by the deadline
         start = min((p for n, p in pool if _feasible(m, p)), key=lambda p: M.tot_lex(m, p))
         cur = dict(start)
+        # light path: the exact stage replaces HS and the pairwise rounds
+        light = deadline_s == float("inf") and not portfolio and exact_stage and _milp_available()
         for _ in range(200):
             if left() < 2:
                 break
             prev = M.tot_lex(m, cur)
             cur, so, po = M.improve(m, cur, cands_by, rounds=20)
-            cur = _pair_round(m, cur, cands_by, left)
+            if not light:
+                cur = _pair_round(m, cur, cands_by, left)
             if not M.tot_lex(m, cur) < prev:
                 break
         if _feasible(m, cur):
             pool.append(("LS", cur))
-        # the light path skips HS only when the exact stage can take its place
-        if deadline_s == float("inf") and (portfolio or not (exact_stage and _milp_available())):
+        if deadline_s == float("inf") and not light:
             # deterministic mode: also run the full portfolio heuristic HS (full reduced-grid
             # candidates). The fast path above misses per-product waste/cost minima on large
             # loose instances (C2016-C2030: +0.9 to +4.0 M EGP net cost vs HS).
