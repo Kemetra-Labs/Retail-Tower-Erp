@@ -114,7 +114,11 @@ async function eventsByProduct(client: Queryable, tenantId: string, input: Sweep
   const byProduct = new Map<string, ResolutionPriceEvent[]>();
   if (input.book === null) return byProduct;
   const { events } = await loadEvents(client, { tenantId, bookId: input.book.id, storeId: null, productIds: batch, sellUnit: "each", revision });
-  for (const e of events) byProduct.set(e.productId, [...(byProduct.get(e.productId) ?? []), e]);
+  for (const e of events) {
+    const list = byProduct.get(e.productId);
+    if (list === undefined) byProduct.set(e.productId, [e]);
+    else list.push(e);
+  }
   return byProduct;
 }
 
