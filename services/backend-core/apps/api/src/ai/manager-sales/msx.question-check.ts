@@ -51,7 +51,7 @@ export interface QuestionCheckInput {
   readonly scope: { readonly storeCount: number; readonly stores: readonly { readonly ref: string; readonly name: string }[] } | undefined;
 }
 
-const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "لليوم", "واليوم", "~النهارده", "~هذا اليوم"]);
+const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "لليوم", "واليوم", "~النهارده", "~انهارده", "~هذا اليوم"]);
 const YESTERDAY = compile(["yesterday", "yesterdays", "امس", "بالامس", "والامس", "~مبارح", "~البارحه"]);
 /** Matched first and removed from the text, so that it never also counts as "yesterday". */
 const DAY_BEFORE_YESTERDAY_PHRASES = [
@@ -75,7 +75,7 @@ const LAST_MONTH = compile([
   "~الشهر الماضي", "~الشهر اللي فات", "~الشهر الي فات", "~الشهر السابق", "~الشهر اللي راح", "~الشهر الفائت", "~الشهر المنصرم",
 ]);
 const YEAR = compile([
-  "this year", "last year", "past year", "year to date",
+  "this year", "this years", "last year", "last years", "past year", "year to date",
   "هالسنه", "~هذه السنه", "~السنه دي", "~السنه اللي فاتت", "~السنه الماضيه", "~هذا العام", "~العام الماضي", "~العام اللي فات",
 ]);
 const ALL_STORES = compile([

@@ -68,6 +68,16 @@ describe("RT-1820 questionDiffersFromControls", () => {
       ["مبيعات الأسبوع الفائت", "2026-11-01", "2026-11-07", true],
       ["مبيعات الشهر اللي راح", "2026-10-01", "2026-10-31", false],
       ["مبيعات الشهر المنصرم", "2026-09-01", "2026-09-30", true],
+      // Review round 1 (CodeRabbit): the Egyptian spelling "انهارده".
+      ["مجموع المبيعات انهارده", TODAY, TODAY, false],
+      ["مجموع المبيعات انهارده", "2026-11-17", "2026-11-17", true],
+      // Gulf and MSA forms of the week and month families.
+      ["كم بعنا هالشهر", "2026-11-01", TODAY, false],
+      ["كم بعنا هالشهر", "2026-10-01", "2026-10-31", true],
+      ["ما مبيعات الأسبوع الماضي", "2026-11-08", "2026-11-14", false],
+      ["ما مبيعات الأسبوع الماضي", "2026-11-12", TODAY, true],
+      ["ما مبيعات الشهر الحالي", "2026-11-01", TODAY, false],
+      ["ما مبيعات الشهر السابق", "2026-10-01", "2026-10-31", false],
     ])("%s on %s..%s → flagged %s", (question, from, to, flagged) => {
       expect(questionDiffersFromControls(input(question, range(from, to)))).toBe(flagged);
     });
@@ -75,6 +85,22 @@ describe("RT-1820 questionDiffersFromControls", () => {
     it("a year word is never verified (the range is at most 31 days)", () => {
       expect(questionDiffersFromControls(input("sales this year", range("2026-11-01", TODAY)))).toBe(true);
       expect(questionDiffersFromControls(input("مبيعات السنة اللي فاتت"))).toBe(true);
+      expect(questionDiffersFromControls(input("This year's total sales", range("2026-11-01", TODAY)))).toBe(true);
+      expect(questionDiffersFromControls(input("last year's sales", range("2026-11-01", TODAY)))).toBe(true);
+    });
+
+    it.each([
+      ["How much today?", TODAY, TODAY],
+      ["How much yesterday?", "2026-11-17", "2026-11-17"],
+      ["sales the day before yesterday", "2026-11-16", "2026-11-16"],
+      ["sales this week", "2026-11-12", TODAY],
+      ["sales last week", "2026-11-08", "2026-11-14"],
+      ["sales this month", "2026-11-01", TODAY],
+      ["sales last month", "2026-10-01", "2026-10-31"],
+    ])("every family: %s on %s..%s is verified on one anchor and flagged with none or several", (question, from, to) => {
+      expect(questionDiffersFromControls(input(question, range(from, to)))).toBe(false);
+      expect(questionDiffersFromControls(input(question, { ...range(from, to), currentDates: [] }))).toBe(true);
+      expect(questionDiffersFromControls(input(question, { ...range(from, to), currentDates: [TODAY, "2026-11-17"] }))).toBe(true);
     });
 
     it("an unverifiable anchor (no store date, or stores on different business dates) flags a position word", () => {
