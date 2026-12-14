@@ -114,6 +114,14 @@ def l1_lower_bound(m, cands_by, full_by):
     return max(best, 0)
 
 
+def _milp_available():
+    try:
+        import milp  # noqa: F401  (needs highspy)
+        return True
+    except ImportError:
+        return False
+
+
 def _feasible(m, plan_by):
     return m.shared_ok(M.sup_out_of(m, plan_by))
 
@@ -124,22 +132,24 @@ DEFAULT_OBJECTIVE = "loss"
 
 
 def decide(inst, deadline_s=None, max_vectors=4000, validate=True, exact_stage=False, mip_time=60.0,
-           objective=None):
+           objective=None, portfolio=True):
     """deadline_s=None: deterministic mode (fixed work, same plan on every run and machine).
     deadline_s=<seconds>: anytime mode; cooperative deadline checked between products and rounds.
     objective: "loss" (minimum expected total economic loss = lost-sales value + waste value + net
-    cost) or "lex" (lost sales strictly first, then waste, then net cost). None: DEFAULT_OBJECTIVE."""
+    cost) or "lex" (lost sales strictly first, then waste, then net cost). None: DEFAULT_OBJECTIVE.
+    portfolio=False: skip HS in deterministic mode (its full candidate grids dominate memory on large
+    instances); use it with exact_stage so the MILP takes HS's place."""
     objective = DEFAULT_OBJECTIVE if objective is None else objective
     if objective not in M.OBJECTIVES:
         return {"status": "REFUSED", "reason": "BAD_OBJECTIVE"}
     with M.objective(objective):
-        r = _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time)
+        r = _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time, portfolio)
     if r["status"] == "PLAN":
         r["objective"] = objective
     return r
 
 
-def _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time):
+def _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time, portfolio=True):
     t0 = time.time()
     if deadline_s is None:
         left = lambda: float("inf")
@@ -153,13 +163,13 @@ def _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time):
     pool = [("B0", {pid: {} for pid in m.pids})]
     info = {}
     try:
-        _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time)
+        _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time, portfolio)
     except Exception as e:  # fail closed: keep what was built, the final guard still decides
         info["stage_error"] = f"{type(e).__name__}: {e}"[:300]
     return _final(inst, m, pool, info, validate, t0)
 
 
-def _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time):
+def _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time, portfolio=True):
     g, _ = M.b3(m)
     pool.append(("B3", M.by_prod(m, g)))
     cands_by, full_by = {}, {}
@@ -197,7 +207,8 @@ def _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time)
                 break
         if _feasible(m, cur):
             pool.append(("LS", cur))
-        if deadline_s == float("inf"):
+        # the light path skips HS only when the exact stage can take its place
+        if deadline_s == float("inf") and (portfolio or not (exact_stage and _milp_available())):
             # deterministic mode: also run the full portfolio heuristic HS (full reduced-grid
             # candidates). The fast path above misses per-product waste/cost minima on large
             # loose instances (C2016-C2030: +0.9 to +4.0 M EGP net cost vs HS).

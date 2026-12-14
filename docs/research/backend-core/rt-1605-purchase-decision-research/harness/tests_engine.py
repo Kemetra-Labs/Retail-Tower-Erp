@@ -1,5 +1,6 @@
 """RT-1605 hardening tests for the decision engine (fuzz, properties, brute force, mutants, determinism).
-usage: python tests_engine.py [fuzz N] [brute N [exact] [loss]] [mutants] [determinism]
+usage: python tests_engine.py [fuzz N] [brute N [exact] [loss] [light]] [mutants] [determinism]
+  light: the engine skips the HS portfolio (portfolio=False); use with exact
   loss: the brute-force sweep runs the engine and the exhaustive search under objective "loss"
 """
 import copy, itertools, json, os, random, subprocess, sys, time
@@ -115,7 +116,8 @@ def fuzz(n, seed0=1):
             st["mismatch"].append((sd, cr, vr.get("reason")))
         mode = {0: {"objective": "lex", "exact_stage": True, "mip_time": 5.0},
                 1: {"objective": "lex", "deadline_s": 1.0}, 2: {"objective": "lex"},
-                3: {"exact_stage": True, "mip_time": 5.0}, 4: {"deadline_s": 1.0}}.get(sd % 10, {})
+                3: {"exact_stage": True, "mip_time": 5.0}, 4: {"deadline_s": 1.0},
+                5: {"exact_stage": True, "mip_time": 5.0, "portfolio": False}}.get(sd % 10, {})
         st.setdefault("modes", {}).setdefault(str(sorted(mode)), 0)
         st["modes"][str(sorted(mode))] += 1
         try:
@@ -174,7 +176,7 @@ def brute_sweep(n, seed0=50000):
         b = brute(m)
         if b is None:
             st["skipped"] += 1; continue
-        r = engine.decide(I, exact_stage=EXACT, objective=OBJ)
+        r = engine.decide(I, exact_stage=EXACT, objective=OBJ, portfolio=not LIGHT)
         st["tested"] += 1
         st["nonempty_opt"] = st.get("nonempty_opt", 0) + (1 if b[1] else 0)
         st["binding"] = st.get("binding", 0) + (0 if m.shared_ok(m.plan_outlays(
@@ -283,6 +285,7 @@ def determinism():
 
 
 EXACT = bool(os.environ.get("EXACT")) or "exact" in sys.argv[1:]
+LIGHT = "light" in sys.argv[1:]
 OBJ = "loss" if (os.environ.get("OBJECTIVE") == "loss" or "loss" in sys.argv[1:]) else "lex"
 
 

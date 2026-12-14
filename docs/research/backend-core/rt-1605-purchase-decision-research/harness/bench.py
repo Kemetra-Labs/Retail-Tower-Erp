@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 
 
-LOSS = {"B2pL", "B3L", "HSL", "ENGL", "ENGXL", "M1pL"}  # same method under objective "loss"
+LOSS = {"B2pL", "B3L", "HSL", "ENGL", "ENGXL", "ENGFL", "M1pL"}  # same method under objective "loss"
 
 
 def one(fx, out, method, inst, tl):
@@ -35,9 +35,11 @@ def _one(fx, out, method, inst, tl):
         json.dump(res, open(f"{out}/{inst}__{method}.json", "w"))
         return
     info = {}
-    if base in ("ENG", "ENGX"):
+    if base in ("ENG", "ENGX", "ENGF"):
         import engine
-        r = engine.decide(I, exact_stage=(base == "ENGX"), mip_time=tl, objective=obj)
+        # ENGF: light path, no HS portfolio, exact stage in its place
+        r = engine.decide(I, exact_stage=(base in ("ENGX", "ENGF")), mip_time=tl, objective=obj,
+                          portfolio=(base != "ENGF"))
         if r["status"] != "PLAN":
             res.update(status=r["status"], info=r.get("info"), wall_s=round(time.time() - t0, 2))
             json.dump(res, open(f"{out}/{inst}__{method}.json", "w"), default=str)
@@ -99,8 +101,8 @@ if __name__ == "__main__":
     jobs = int(sys.argv[sys.argv.index("--jobs") + 1]) if "--jobs" in sys.argv else 3
     tl = float(sys.argv[sys.argv.index("--tl") + 1]) if "--tl" in sys.argv else 300.0
     os.makedirs(out, exist_ok=True)
-    heur = [m for m in methods if not (m.startswith("M1") or m.startswith("ENGX"))]
-    mip = [m for m in methods if m.startswith("M1") or m.startswith("ENGX")]
+    heur = [m for m in methods if not (m.startswith(("M1", "ENGX", "ENGF")))]
+    mip = [m for m in methods if m.startswith(("M1", "ENGX", "ENGF"))]
     with ThreadPoolExecutor(jobs) as ex:
         list(ex.map(lambda a: launch(fx, out, a[0], a[1], tl), [(m, i) for i in insts for m in heur]))
     with ThreadPoolExecutor(jobs) as ex:
