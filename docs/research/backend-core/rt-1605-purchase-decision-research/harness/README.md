@@ -80,6 +80,7 @@ python tests_engine.py brute 400 loss          # add "exact" to run the MILP sta
 for d in res_M res_C; do
   python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,M1pL M1pL
   python oos_levels.py $d H1,ENG,ENGL,M1pL,HSL,B3L
+  python oos.py $d H1,ENG,M1p,B3L,HSL,ENGL,M1pL
   python analyze.py $d
   python oos.py $d B3,B2p,H1,HS,ENG,M1p
   python oos_levels.py $d H1,B3,HS,ENG,M1p
@@ -206,13 +207,16 @@ expires. That trade is the decision.
 |---|---|---|---|---|---|
 | B3L (greedy) | +0.05% / +1.2% | 0.1 s / 0.2 s | +0.10% / +1.3% | 1.7 s / 4.7 s | 104 MB |
 | HSL | +0.002% / +0.15% | 3.3 s / 8.7 s | +0.03% / +0.52% | 134 s / 482 s | 2.2 GB |
-| ENGL | +0.002% / +0.15% | 4.4 s / 9.2 s | +0.02% / +0.52% | 175 s / 621 s | 2.2 GB |
-| M1pL | reference | 1.7 s / 3.0 s | reference | 106 s / 300 s | 0.9 GB |
+| ENGL | +0.002% / +0.15% | 4.4 s / 9.2 s | +0.03% / +0.52% | 175 s / 621 s | 2.2 GB |
+| M1pL | reference | 1.8 s / 3.0 s | reference | 90 s / 301 s | 0.5 GB |
 
-- M1pL is proven optimal (gap ≤ 0.01%) on 30/30 M instances. On C it is proven on 23/30; the other
-  7 hit the 300 s limit with a gap ≤ 0.25%. With one level instead of three it runs 7× (C) to 10×
-  (M) faster than M1p, by median runtime.
-- Greedy B3L alone is within 0.1% median of the optimum out of sample and in sample, in seconds.
+- M1pL is proven optimal (gap ≤ 0.01% of total loss) on 30/30 M instances. On C it is proven on
+  26/30; the other 4 hit the 300 s limit with a gap ≤ 0.12% of total loss. With one level instead
+  of three it runs 8× (C) to 10× (M) faster than M1p, by median runtime. The level constant is the
+  HiGHS objective offset, so the gap is measured on the whole objective (review of #1158).
+- Greedy B3L alone, in seconds: in sample, its median total loss is +0.05% (M) and +0.10% (C) above
+  M1pL. Out of sample, its median excess over the best tested plan (`oos.py`, the lowest re-scored
+  loss among the frozen plans, not an optimum) is 0.040% (M) and 0.119% (C).
 
 **Correctness under `loss`:** fuzz modes now include `loss` (see `results/engine_tests.json`).
 Brute force on 382 tiny instances: 369 optimal without the exact stage and 381 with it. All 236
@@ -265,10 +269,10 @@ lowers total loss by a further 0.85% median on C, at about 3 minutes and 2 GB pe
 The daily MILP M1 is not viable at C scale. M1p is the right offline benchmark, and the optional
 exact stage of the engine.
 
-**Under the `loss` objective (now the default):** greedy B3L is the simplest competitive method. It
-is within 0.1% median of the optimum in about 2 s on C. ENGL adds the guard and the portfolio for a
-further 0.1% median. Out of sample, both cut total loss by 6.5–7.1% against the manager rule on M
-and C. M1pL is fast enough on M (2 s) to be the exact stage there.
+**Under the `loss` objective (now the default):** greedy B3L is the simplest competitive method. In
+about 2 s on C, its median total loss is +0.10% above M1pL in sample. ENGL adds the guard and the
+portfolio and brings that to +0.03%. Out of sample, both cut total loss by 6.5–7.1% against the
+manager rule on M and C. M1pL is fast enough on M (2 s) to be the exact stage there.
 
 ## Limitations
 

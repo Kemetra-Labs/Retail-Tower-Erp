@@ -320,6 +320,9 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
         for c, v in obj.items():
             cost[c] = v
         h.changeColsCost(nc, np.arange(nc, dtype=np.int32), cost)
+        # the level constant is the model's objective offset, so HiGHS measures its relative gap
+        # (loss_gap, l3_gap) on the whole objective, and its objective and bound include it
+        h.changeObjectiveOffset(float(const))
         tl = float(time_limit)
         if deadline is not None:
             tl = min(tl, deadline - time.time())
@@ -351,17 +354,22 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
             # is then the warm start (brute force, seed 50147). Never trust the report alone: if
             # the returned vector is worse than the reported objective, solve this level again
             # without the warm start on a fresh model carrying the same level cuts.
-            got = float(np.dot(cost, np.array(h.getSolution().col_value)))
+            got = float(np.dot(cost, np.array(h.getSolution().col_value))) + const
             if got > inf.objective_function_value + 1e-6 * max(1.0, abs(got)) + 0.5:
                 info.setdefault("warm_start_mismatch", []).append(lvl + 1)
                 h = to_highs(b)
                 for cut in cuts:
                     h.addRow(*cut)
                 h.changeColsCost(nc, np.arange(nc, dtype=np.int32), cost)
+                h.changeObjectiveOffset(float(const))
                 for k_, v_ in opts.items():
                     h.setOptionValue(k_, v_)
+                # a fresh solver has no time limit: always give it what is left of this level's
+                # budget, capped by the absolute deadline when there is one
+                rest = tl - (time.time() - t0)
                 if deadline is not None:
-                    h.setOptionValue("time_limit", max(0.0, min(float(time_limit), deadline - time.time())))
+                    rest = min(rest, deadline - time.time())
+                h.setOptionValue("time_limit", max(0.0, rest))
                 h.run()
                 st = h.getModelStatus()
                 inf = h.getInfo()
@@ -369,11 +377,11 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
         dt = time.time() - t0
         lv = {"level": lvl + 1, "status": h.modelStatusToString(st), "time_s": round(dt, 2),
               "gap": inf.mip_gap, "nodes": int(inf.mip_node_count),
-              "obj": (inf.objective_function_value + const) if has else None,
+              "obj": inf.objective_function_value if has else None,
               # with no integer columns HiGHS solves an LP and mip_dual_bound is not its bound:
               # report the LP optimum only when proven optimal, otherwise no bound
-              "bound": None if not has else (inf.mip_dual_bound + const) if nint else (
-                  (inf.objective_function_value + const) if h.modelStatusToString(st) == "Optimal" else None)}
+              "bound": None if not has else inf.mip_dual_bound if nint else (
+                  inf.objective_function_value if h.modelStatusToString(st) == "Optimal" else None)}
         info["levels"].append(lv)
         if not has:
             info["no_plan"] = True

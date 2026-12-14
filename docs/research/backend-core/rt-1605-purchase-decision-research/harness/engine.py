@@ -263,7 +263,10 @@ def _final(inst, m, pool, info, validate, t0):
                 tot20 = ev["u20"] + ev["w20"] + 20 * Fraction(ev["cost"])
                 lb = Fraction(info["loss_lower_bound_20"])
                 cert["loss_lower_bound"] = float(lb / 20)
-                cert["loss_gap_rel"] = float((tot20 - lb) / abs(tot20)) if tot20 else 0.0
+                cert["loss_gap_abs"] = float((tot20 - lb) / 20)
+                # relative gap is undefined when the plan's total loss is 0 and the bound is below it
+                cert["loss_gap_rel"] = (float((tot20 - lb) / abs(tot20)) if tot20 else
+                                        (0.0 if lb >= 0 else None))
         elif "l1_lower_bound_20" in info:
             lb = info["l1_lower_bound_20"]
             cert = {"objective": M.OBJECTIVE, "EUv": ev["EUv"], "EUv_lower_bound": str(Fraction(lb) / 20),
