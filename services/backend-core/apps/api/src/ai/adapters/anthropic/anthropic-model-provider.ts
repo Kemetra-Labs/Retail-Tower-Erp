@@ -42,6 +42,10 @@ export const ANTHROPIC_API_VERSION = "2026-10-21";
 /** A classification needs little reasoning; `disabled` thinking is accepted at this effort. */
 const ANTHROPIC_EFFORT = "low";
 const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
+/** Visible ASCII only: anything else cannot be sent as a header value. */
+const HEADER_SAFE_KEY = /^[\x21-\x7e]{1,512}$/;
+/** A provider-supplied token is echoed in a programmer error only when it has this shape. */
+const SAFE_TOKEN = /^[a-z_]{1,64}$/;
 
 /** A JSON Schema document as plain data. */
 export type JsonSchemaDocument = { readonly [key: string]: unknown };
@@ -78,6 +82,10 @@ export class AnthropicModelProvider implements ModelProviderPort {
   constructor(private readonly options: AnthropicModelProviderOptions) {
     this.fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));
     this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    // A NaN, zero or negative cap would silently disable the cap or refuse every answer.
+    if (!Number.isSafeInteger(this.maxResponseBytes) || this.maxResponseBytes <= 0) {
+      throw new AnthropicAdapterError("maxResponseBytes must be a positive integer", undefined);
+    }
   }
 
   async generate(request: ModelRequest, signal: AbortSignal): Promise<ModelResult> {
@@ -91,11 +99,14 @@ export class AnthropicModelProvider implements ModelProviderPort {
       return { kind: "rejected_input", cause: "unsupported_capability" };
     }
     const key = this.options.apiKey();
-    if (key === undefined || key.length === 0) return { kind: "unavailable", cause: "auth" };
+    // A key that is not a header-safe token can never authenticate: auth, not a network fault.
+    if (key === undefined || !HEADER_SAFE_KEY.test(key)) return { kind: "unavailable", cause: "auth" };
     return this.call(request, schema, key, signal);
   }
 
   private async call(request: ModelRequest, schema: JsonSchemaDocument, key: string, signal: AbortSignal): Promise<ModelResult> {
+    // Built before the call: a body that cannot be serialized is a programmer error, never `network`.
+    const body = JSON.stringify(requestBody(request, schema));
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(request.route.timeoutMs)]);
     let response: Response;
     let text: string;
@@ -105,7 +116,7 @@ export class AnthropicModelProvider implements ModelProviderPort {
         redirect: "error",
         signal: deadline,
         headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": ANTHROPIC_API_VERSION },
-        body: JSON.stringify(requestBody(request, schema)),
+        body,
       });
       text = await readCapped(response, this.maxResponseBytes);
     } catch (error) {
@@ -166,10 +177,14 @@ const isRecord = (value: unknown): value is ApiBody => typeof value === "object"
 function errorType(text: string): string {
   const body = parseJson(text);
   const error = isRecord(body) && isRecord(body["error"]) ? body["error"]["type"] : undefined;
-  return typeof error === "string" && /^[a-z_]{1,64}$/.test(error) ? error : "unknown_error";
+  return typeof error === "string" && SAFE_TOKEN.test(error) ? error : "unknown_error";
 }
 
-/** HTTP status → port result. Statuses that mean a wrong request are programmer errors. */
+/**
+ * HTTP status → port result. Statuses that mean a wrong request are programmer errors. A 504
+ * (`timeout_error`) is the provider's own fault, so it is `provider_5xx`; `timeout` is kept for our
+ * deadline and the Gateway's signal (and a 408 from an intermediary).
+ */
 function errorResult(status: number, text: string, requestId: string | undefined): ModelResult {
   if (status === 401 || status === 402 || status === 403) return { kind: "unavailable", cause: "auth" };
   if (status === 408) return { kind: "unavailable", cause: "timeout" };
@@ -211,9 +226,11 @@ function messageResult(body: unknown, requestId: string | undefined): ModelResul
   const usage = usageOf(body);
   const stop = body["stop_reason"];
   if (stop === "refusal") return { kind: "refused", reason: "provider_refusal", usage };
-  if (stop === "max_tokens") return { kind: "truncated", usage };
+  // Both end the output early: never a partial answer.
+  if (stop === "max_tokens" || stop === "model_context_window_exceeded") return { kind: "truncated", usage };
   if (stop !== "end_turn" && stop !== "stop_sequence") {
-    throw new AnthropicAdapterError(`unexpected stop_reason ${typeof stop === "string" ? stop.slice(0, 32) : typeof stop}`, requestId);
+    const shown = typeof stop === "string" && SAFE_TOKEN.test(stop) ? stop : typeof stop;
+    throw new AnthropicAdapterError(`unexpected stop_reason ${shown}`, requestId);
   }
   const text = textOf(body);
   const parsed = parseJson(text);

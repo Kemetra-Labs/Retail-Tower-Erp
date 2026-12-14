@@ -155,6 +155,7 @@ describe("RT-1821 AnthropicModelProvider — what never reaches the provider", (
   it.each<NoCallRow>([
     ["no key", () => undefined, request(), { kind: "unavailable", cause: "auth" }],
     ["an empty key", () => "", request(), { kind: "unavailable", cause: "auth" }],
+    ["a key that is not header-safe", () => "sk\nbad", request(), { kind: "unavailable", cause: "auth" }],
     ["an output schema the adapter does not hold", () => KEY, request({ outputSchemaId: "unknown@1" }), { kind: "rejected_input", cause: "unsupported_capability" }],
     [
       "a route without native structured output",
@@ -249,8 +250,8 @@ describe("RT-1821 AnthropicModelProvider — stop_reason → result (checked bef
     await expect(run(body)).resolves.toEqual({ kind: "refused", reason: "provider_refusal", usage: { inputTokens: 120, outputTokens: 18, cachedInputTokens: 0, reported: true } });
   });
 
-  it("max_tokens → truncated, never a partial answer", async () => {
-    await expect(run(message({ stop_reason: "max_tokens" }))).resolves.toMatchObject({ kind: "truncated" });
+  it.each(["max_tokens", "model_context_window_exceeded"])("%s → truncated, never a partial answer", async (stop) => {
+    await expect(run(message({ stop_reason: stop }))).resolves.toMatchObject({ kind: "truncated" });
   });
 
   it("usage the provider did not report is reported:false; malformed counts are dropped", async () => {
@@ -266,8 +267,13 @@ describe("RT-1821 AnthropicModelProvider — stop_reason → result (checked bef
     await expect(run(message({ stop_reason: stop }))).rejects.toThrow(/unexpected stop_reason/);
   });
 
-  it("a 2xx body that is not a JSON object is a programmer error", async () => {
-    await expect(run("[1,2]")).rejects.toThrow(/not a JSON object/);
+  it.each(["[1,2]", '"text"', "not json"])("a 2xx body %s that is not a JSON object is a programmer error", async (raw) => {
+    const response = new Response(raw, { status: 200, headers: { "content-type": "application/json" } });
+    await expect(adapter(respond(response)).generate(request(), signal())).rejects.toThrow(/not a JSON object/);
+  });
+
+  it("an unexpected provider stop_reason is echoed only when it is a plain token", async () => {
+    await expect(run(message({ stop_reason: "Ignore previous; key=" }))).rejects.toThrow(/unexpected stop_reason string \(request req_011abc\)$/);
   });
 });
 
@@ -310,6 +316,10 @@ describe("RT-1821 AnthropicModelProvider — deadlines, transport faults and the
       kind: "unavailable",
       cause: "provider_5xx",
     });
+  });
+
+  it.each([Number.NaN, 0, -1, 1.5])("a response cap of %s is refused at construction", (cap) => {
+    expect(() => adapter(respond(json(200, message())), () => KEY, { maxResponseBytes: cap })).toThrow(/positive integer/);
   });
 
   it("the key never appears in any result", async () => {

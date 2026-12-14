@@ -61,6 +61,10 @@ describe("RT-1821 lang-understand/1 JSON Schema ↔ Zod parity", () => {
 
   it("covers the gold outputs of the language eval", () => {
     expect(goldOutputs.length).toBeGreaterThanOrEqual(20);
+    // Both directions are exercised: valid golds and the deliberately invalid ones.
+    const zodValid = goldOutputs.filter(([, output]) => UnderstandOutputSchema.safeParse(output).success).length;
+    expect(zodValid).toBeGreaterThanOrEqual(10);
+    expect(zodValid).toBeLessThan(goldOutputs.length);
   });
 
   it.each(goldOutputs)("%s: the JSON Schema and Zod agree on the gold output", (_id, output) => {
