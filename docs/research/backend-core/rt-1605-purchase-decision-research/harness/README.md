@@ -83,10 +83,11 @@ python bench.py run fx res_D60 ENGDL "$C" --jobs 3 --tl 60    # fixed deadline: 
 python bench.py run fx res_D120 ENGDL "$C" --jobs 3 --tl 120
 python bench.py run fx res_D10M ENGDL "$M" --jobs 3 --tl 10
 python tests_engine.py brute 400 loss          # add "exact" to run the MILP stage
-for r in loose tight; do for s in $(seq 101 120); do      # shadow validation, synthetic store
-  python shadow.py run sh_res $s $r H1,B3L,ENGFL,B3L@2,ENGFL@2,H1#28,B3L#28,ENGFL#28   # @g: lost sales x g, #H: horizon
-done; done
-python shadow.py report sh_res
+for s in $(seq 101 120); do      # shadow validation, synthetic store; @g: lost sales x g, #H: horizon in days
+  python shadow.py run sh_res $s loose H1,B3L,ENGFL,B3L@1.5,ENGFL@1.5,B3L@2,ENGFL@2,ENGFL@3,H1#28,B3L#28,ENGFL#21,ENGFL#28,ENGFL#42,ENGFL@2#28
+  python shadow.py run sh_res $s tight H1,B3L,ENGFL,H1#28,B3L#28,ENGFL#28
+done
+python shadow.py report sh_res > results/shadow.txt
 for d in res_M res_C; do
   python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,ENGFL,M1pL M1pL
   python oos_levels.py $d H1,ENG,ENGL,ENGFL,M1pL,HSL,B3L
@@ -320,7 +321,7 @@ not know.
 Results over 20 stores, objective `loss`, compared with H1 (the manager rule) planning 14 days
 (`results/shadow.txt`):
 
-| Loose budget | Profit vs H1 (median) | Stores better | Waste at cost | Lost margin | Fill rate | Products below fill target |
+| Loose budget | Profit vs H1 (median) | Stores better | Net waste (cost − salvage) | Lost margin | Fill rate | Products below fill target |
 |---|---|---|---|---|---|---|
 | H1, 14-day plan | 0 | – | 650 k | 159 k | 0.955 | 354 |
 | ENGFL, 14-day plan | +5.2% | 18/20 | 224 k | 322 k | 0.914 | 598 |
@@ -332,16 +333,17 @@ Results over 20 stores, objective `loss`, compared with H1 (the manager rule) pl
 Money is in EGP, summed over 20 stores and 12 weeks. With a tight budget (1.0× instead of 1.5× the
 forecast weekly cost), ENGFL with a 28-day plan is +14.0% against H1 (19/20 stores), with fill 0.964
 against 0.937. No plan in any run broke a hard limit, and none was refused. Planning takes 3 s
-median per review (at most 9 s).
+median per review (at most 7.3 s).
 
 What this shows:
 
 1. **The planning horizon matters more than the method.** With a 14-day plan and weekly reviews,
-   the engine cut waste by two thirds but under-bought slow, long-life items. In a 5-store check of
-   the greedy B3L, the OTC fill rate was 0.61, against 0.83 for H1. The model values stock left at the end of the plan at half its cost, for at
+   the engine cut waste by two thirds but under-bought slow, long-life items: over the 20 stores the
+   OTC fill rate was 0.67 for ENGFL against 0.84 for H1, and personal care 0.83 against 0.91 (the
+   report's fill by category). The model values stock left at the end of the plan at half its cost, for at
    most 30 days of demand, so a short plan makes stock carried into next week look almost
    worthless. A 28-day plan fixes most of this: profit +14%, waste −58%, and a higher fill rate than
-   H1. 21 days gives +13.1% (fill 0.968) and 42 days +12.7% (more holding cost).
+   H1 (OTC 0.90, personal care 0.98). 21 days gives +13.1% (fill 0.968) and 42 days +12.7% (more holding cost).
 2. **The service knob is not needed at 28 days.** Valuing lost sales at 2× retail helps the 14-day
    plan, but at 28 days it over-buys (−7.6%).
 3. **The engine adds little over greedy here.** ENGFL beats B3L by 0.3–0.7 points of profit; both
@@ -392,7 +394,7 @@ where HiGHS is available.
 Out of sample, all three cut total loss by 6.5–7.1% against the manager rule on M and C.
 
 **For weekly ordering, plan 28 days ahead.** In the synthetic shadow run, a 14-day plan under-buys
-slow, long-life items. A 28-day plan gives +14% profit against the manager rule, two thirds less
+slow, long-life items. A 28-day plan gives +14% profit against the manager rule, 58% less net
 waste than it, and a higher fill rate.
 
 ## Limitations

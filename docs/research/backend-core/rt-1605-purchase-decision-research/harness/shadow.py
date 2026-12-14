@@ -266,10 +266,17 @@ def run(W, method, regime):
         fill[c] = s_ / d if d else 1.0
         fill[c + "_products_below_target"] = sum(1 for pid in ids if per[pid]["dem"] and
                                                  per[pid]["sold"] / per[pid]["dem"] < FILL_TARGET[c])
+    cat = {}
+    for pid in prod:
+        c = cat.setdefault(prod[pid]["cat"], [0, 0])
+        c[0] += per[pid]["dem"]
+        c[1] += per[pid]["sold"]
+    fill_cat = {c: v[1] / v[0] for c, v in cat.items() if v[0]}
     profit = acc["revenue"] + acc["salvage"] - acc["purchases"] - acc["holding"] + end_inv - start_inv
     return {"seed": W["seed"], "regime": regime, "method": method, "weeks": WEEKS,
             "profit": profit, "end_inv": end_inv, "start_inv": start_inv, **acc,
             "fill_rate": acc["sold_units"] / max(1, acc["demand_units"]), "fill": fill,
+            "fill_cat": fill_cat, "demand_cat": {c: v[0] for c, v in cat.items()},
             "plans_with_violation": viol, "refused": refused, "wall_median_s": float(np.median(wall)),
             "wall_max_s": float(max(wall))}
 
@@ -295,14 +302,18 @@ def report(out):
             ref = [by[(s, "H1")] for s in seeds if (s, "H1") in by and (s, mth) in by]
             dp = [(by[(s, mth)]["profit"] - by[(s, "H1")]["profit"]) / abs(by[(s, "H1")]["profit"])
                   for s in seeds if (s, "H1") in by and (s, mth) in by]
-            print(f"{mth:10s} profit {f('profit')/100:12,.0f}  vs H1 median {100*np.median(dp):+6.2f}% "
-                  f"(better in {sum(1 for x in dp if x > 0)}/{len(dp)})  revenue {f('revenue')/100:12,.0f}  "
-                  f"waste at cost {f('waste_cost')/100:9,.0f}  lost margin {f('lost_margin')/100:10,.0f}  "
+            # per category: sold / demand summed over the stores
+            fc = {c: sum(r["fill_cat"].get(c, 0) * r["demand_cat"].get(c, 0) for r in got) /
+                  max(1, sum(r["demand_cat"].get(c, 0) for r in got)) for c in CATS}
+            print(f"{mth:10s} stores {len(got):2d}  profit {f('profit')/100:12,.0f}  vs H1 median {100*np.median(dp):+6.2f}% "
+                  f"(better in {sum(1 for x in dp if x > 0)}/{len(dp)} paired)  revenue {f('revenue')/100:12,.0f}  "
+                  f"net waste (cost - salvage) {f('waste_cost')/100:9,.0f}  lost margin {f('lost_margin')/100:10,.0f}  "
                   f"holding {f('holding')/100:7,.0f}  fill {f('sold_units')/f('demand_units'):.3f}  "
                   f"fill A/B/C {np.mean([r['fill']['A'] for r in got]):.3f}/{np.mean([r['fill']['B'] for r in got]):.3f}/"
                   f"{np.mean([r['fill']['C'] for r in got]):.3f}  products below fill target "
                   f"{sum(r['fill']['A_products_below_target'] + r['fill']['B_products_below_target'] + r['fill']['C_products_below_target'] for r in got)}"
                   f"  plans with a violation {f('plans_with_violation'):.0f}  refused {f('refused'):.0f}"
+                  f"  fill by category " + "/".join(f"{c} {fc[c]:.3f}" for c in CATS) +
                   f"  plan time median {np.median([r['wall_median_s'] for r in got]):.1f}s max {max(r['wall_max_s'] for r in got):.1f}s")
 
 
