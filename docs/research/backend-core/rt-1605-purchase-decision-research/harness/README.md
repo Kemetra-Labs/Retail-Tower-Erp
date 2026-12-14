@@ -61,9 +61,18 @@ python suites.py fx all                          # refusal, adversarial, S, T ->
 python tests_engine.py fuzz 1000
 python tests_engine.py brute 400                 # add the word "exact" to run the MILP stage
 python tests_engine.py mutants determinism
-python bench.py run fx res_M B0,B1,B2,B2p,B3,H1,HS,ENG,M1,M1p,ENGX M1001,M1002,...,M1030 --jobs 4 --tl 300
-python bench.py run fx res_C B0,B1,B2p,B3,H1,HS,ENG,M1p C2001,...,C2030 --jobs 4 --tl 300
-python analyze.py res_M; python oos.py res_M B3,B2p,H1,HS,ENG,M1p; python detail.py res_M ENG HS
+M=$(python -c "print(','.join(f'M{s}' for s in range(1001, 1031)))")
+C=$(python -c "print(','.join(f'C{s}' for s in range(2001, 2031)))")
+python bench.py run fx res_M B0,B1,B2,B2p,B3,H1,HS,ENG,M1,M1p,ENGX "$M" --jobs 4 --tl 300
+python bench.py run fx res_C B0,B1,B2p,B3,H1,HS,ENG,M1p "$C" --jobs 4 --tl 300
+python bench.py run fx res_C M1 C2001,C2002,C2003,C2016,C2017,C2018 --jobs 4 --tl 300
+python bench.py run fx res_C ENGX C2001,C2004,C2006,C2012,C2016 --jobs 4 --tl 300
+for d in res_M res_C; do
+  python analyze.py $d
+  python oos.py $d B3,B2p,H1,HS,ENG,M1p
+  python oos_levels.py $d H1,B3,HS,ENG,M1p
+  python detail.py $d ENG HS
+done
 ```
 
 `--tl` is the HiGHS time limit per lexicographic level. The machine had 4 cores, 15 GB of memory, and
@@ -79,7 +88,7 @@ ran 4 jobs in parallel, so wall times include contention.
 | Adversarial plans rejected | 12 / 12 (the control plan passes) |
 | S1–S5 hand answers (B2, B2p, B3, HS, M1, M1p) | 5 / 5; the validator passes every hand plan |
 | T suite vs brute force (20 seeds) | v2 B2 13/20; B2p 19/20 (misses 3014); B3 16/20; HS, M1, M1p, ENG, ENGX all 20/20 |
-| Fuzz, 1000 random or corrupted inputs (deterministic, deadline and exact modes) | 545 accepted, 455 refused; 0 core/validator mismatches, 0 crashes, 0 unsafe plans, 0 `NO_SAFE_PLAN` |
+| Fuzz, 1000 random or corrupted inputs (deterministic, deadline and exact modes) | 537 accepted, 463 refused; 0 core/validator mismatches, 0 crashes, 0 unsafe plans, 0 `NO_SAFE_PLAN` |
 | Engine vs brute force, 382 tiny instances | 373 / 382 optimal (with the exact stage: 382 / 382); L1 bound valid 382/382; every `exact_*` claim held |
 | Validator mutants | 9 / 9 killed |
 | Determinism (different `PYTHONHASHSEED`) | identical plans |
@@ -145,6 +154,15 @@ the optimum" class is met trivially there.
    A rejected level cut in the MILP stops the lexicographic solve instead of continuing silently.
    The solver bound is used only when it is valid (a model with no integer columns reports its LP
    optimum). Re-running the benchmark methods on four M instances gave identical plans (28/28).
+9. **Minor review fixes:**
+   - The validator now matches core refusals for an empty bonus object and a boolean horizon.
+   - The validator checks price and bonus claims against the actual plan lines.
+   - Non-integer plan quantities are flagged before any arithmetic.
+   - H1 ignores lots that have already expired, and never reads a disabled bonus's shelf life.
+   - A MILP with no columns returns the empty plan.
+   - The LCB coverage is now exact for very small groups (C's n=3 daily-MILP subsets: 0.875).
+   - The benchmark runner deletes a stale result before each run.
+   All 581 stored plans re-validate unchanged.
 7. **Scale:** C runs crashed out of memory at 3.3–5.6 GB. The fixes were integer credit
    arithmetic, a bounded outcome cache and a heap-based greedy, which is 23× faster on C.
 

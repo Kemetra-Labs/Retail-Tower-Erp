@@ -288,6 +288,9 @@ def warm_vector(m, b, V, plan):
 def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e-3, deadline=None):
     t_build = time.time()
     b, V = build(m, daily=daily)
+    if not b.lb:  # nothing to decide (no demand, no stock, no orderable quantity)
+        return {}, {"cols": 0, "rows": len(b.rows), "ints": 0, "levels": [], "empty_model": True,
+                    "build_s": round(time.time() - t_build, 2), "breach": False}
     h = to_highs(b)
     nint = sum(b.integ)
     info = {"cols": len(b.lb), "rows": len(b.rows), "ints": nint, "levels": [],

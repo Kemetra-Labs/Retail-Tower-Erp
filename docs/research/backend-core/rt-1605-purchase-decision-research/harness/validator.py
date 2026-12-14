@@ -23,7 +23,7 @@ def refusal(I):
 
 def _refusal(I):
     T = I.get("T")
-    if not isinstance(T, int) or T < 1:
+    if not _int(T) or T < 1:
         return "horizon"
     if I.get("currency") != "EGP":
         return "currency"
@@ -102,7 +102,9 @@ def _refusal(I):
         if o["mult"] < 1 or o["moq"] < 0 or o["life"] < 1:
             return "offer_terms"
         bn = o.get("bonus")
-        if bn:
+        if bn is not None:
+            if not isinstance(bn, dict) or "beta" not in bn or "phi" not in bn:
+                return "bonus"
             be, ph = bn.get("beta", 0), bn.get("phi", 0)
             if not _int(be) or not _int(ph) or be < 0 or ph < 0 or ((be > 0) ^ (ph > 0)):
                 return "bonus"
@@ -281,6 +283,13 @@ def validate(I, plan_lines, claims=None):
         if bool(cv) != hard_fail:
             findings.append(f"violation-claim mismatch: evaluator {len(cv)} vs validator hard_fail={hard_fail}")
             checks["V12_outcomes"] = False
+        lines = {(l["product"], l["supplier"]): l["x"] for l in plan_lines if _int(l.get("x")) and l["x"] > 0 and (l["product"], l["supplier"]) in off}
+        pc = claims.get("price_claims")
+        if pc is not None and {(pl["product"], pl["supplier"]): pl["x"] for pl in pc} != lines:
+            fail("V5_price", "price claims do not match the plan lines")
+        fc = claims.get("free_claims")
+        if fc is not None and any(lines.get((bc["product"], bc["supplier"])) != bc["x"] for bc in fc):
+            fail("V6_bonus", "free claims do not match the plan lines")
         for pl in claims.get("price_claims", []):
             k = (pl["product"], pl["supplier"])
             if k in off and unit_price(off[k], pl["x"]) * pl["x"] != pl["outlay"]:

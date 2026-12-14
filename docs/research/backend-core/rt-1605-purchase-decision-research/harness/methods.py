@@ -506,6 +506,8 @@ def h1(m):
             # on-hand usable: units that base demand can absorb before each lot expires
             oh = 0
             for l in sorted(p["lots"], key=lambda l: l["exp"]):
+                if l["exp"] < 0:  # already expired: covers nothing
+                    continue
                 cap = pre[min(l["exp"] + 1, T)] - oh
                 oh += max(0, min(l["qty"], cap))
             target = max(0, pre[end] - oh)
@@ -525,8 +527,12 @@ def h1(m):
                 if qq > xb:
                     continue
                 g = m.free(pid, sid, qq)
-                gl = g if bo and bo.get("beta") and bo["life_free"] >= end - a else min(
-                    g, max(0, pre[min(a + (bo or {}).get("life_free", 0), T)] - pre[a]))
+                if g == 0:
+                    gl = 0
+                elif bo["life_free"] >= end - a:
+                    gl = g
+                else:
+                    gl = min(g, max(0, pre[min(a + bo["life_free"], T)] - pre[a]))
                 sell = min(qq + gl, max(1, pre[T] - pre[a]))
                 eff = Fraction(m.price(pid, sid, qq), max(1, sell))
                 if best is None or (eff, qq) < (best[0], best[2]):

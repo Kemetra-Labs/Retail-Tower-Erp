@@ -222,7 +222,7 @@ class Model:
         for pid in self.pids:
             p = self.prod[pid]
             u = self.poffers[pid][0] if self.poffers[pid] else None
-            self.kappa[pid] = self.offers[(pid, u)]["tiers"][0]["price"] if u else 0
+            self.kappa[pid] = self.offers[(pid, u)]["tiers"][0]["price"] if u is not None else 0
             self.dbar30[pid] = Fraction(30 * sum(p["demand"]["base"]), T)
             for d in DEM:
                 pre = [0]
@@ -459,13 +459,16 @@ def evaluate(m, plan):
             viol.append(("H7", pid, sid))
             continue
         o = m.offers[(pid, sid)]
-        if not isinstance(x, int) or x < 0 or x > m.xbar[(pid, sid)]:
+        if not _is_int(x):
+            viol.append(("H1", pid, sid))
+            continue
+        if x < 0 or x > m.xbar[(pid, sid)]:
             viol.append(("H1", pid, sid))
         if x % o["mult"]:
             viol.append(("H2", pid, sid))
         if 0 < x < o["moq"]:
             viol.append(("H3", pid, sid))
-    plan = {k: v for k, v in plan.items() if k in m.offers and v > 0}
+    plan = {k: v for k, v in plan.items() if k in m.offers and _is_int(v) and v > 0}
     sup_out = m.plan_outlays(plan)
     for s, v in sup_out.items():
         if 0 < v < m.sup[s]["V"]:

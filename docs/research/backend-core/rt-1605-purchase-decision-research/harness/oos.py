@@ -26,9 +26,14 @@ for inst in sorted(R):
             e = evaluate(m, plan)
             loss = F(e["u20"], 20) + F(e["w20"], 20) + F(e["cost"])
             vals[meth] = loss
+        if not vals:  # none of the requested methods has a plan for this instance
+            continue
         best = min(vals.values())
         for meth, v in vals.items():
             out[meth].append(float((v - best) / best))
 for meth, xs in out.items():
+    if not xs:
+        print(meth, "n=0 (no plans)")
+        continue
     print(meth, "n=%d median excess loss vs best %.3f%%  p90 %.3f%%  wins %d" % (
         len(xs), 100 * median(xs), 100 * sorted(xs)[int(0.9 * len(xs))], sum(1 for x in xs if x == 0)))

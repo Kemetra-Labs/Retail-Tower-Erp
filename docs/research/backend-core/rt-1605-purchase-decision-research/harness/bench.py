@@ -61,6 +61,9 @@ def one(fx, out, method, inst, tl):
 
 def launch(fx, out, method, inst, tl):
     t0 = time.time()
+    f = f"{out}/{inst}__{method}.json"
+    if os.path.exists(f):
+        os.remove(f)
     p = subprocess.Popen([PY, os.path.join(HERE, "bench.py"), "one", fx, out, method, inst, str(tl)],
                          stdout=subprocess.DEVNULL, stderr=open(f"{out}/{inst}__{method}.err", "w"))
     _, status, ru = os.wait4(p.pid, 0)

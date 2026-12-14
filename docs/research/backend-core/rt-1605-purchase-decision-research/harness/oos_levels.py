@@ -9,6 +9,8 @@ d, methods = sys.argv[1], sys.argv[2].split(",")
 R = load(d)
 acc = {m: {"lost": [], "waste": [], "cost": [], "total": []} for m in methods}
 for inst in sorted(R):
+    if any((R[inst].get(meth) or {}).get("status") != "PLAN" for meth in methods):
+        continue  # compare only instances where every requested method has a plan (paired)
     I = json.load(open(f"fx/{inst}.json"))
     for k in range(3):
         J = copy.deepcopy(I)

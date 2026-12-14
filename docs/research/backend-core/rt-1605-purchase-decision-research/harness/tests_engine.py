@@ -1,5 +1,5 @@
 """RT-1605 hardening tests for the decision engine (fuzz, properties, brute force, mutants, determinism).
-usage: python tests_engine.py [fuzz N] [brute N] [mutants] [determinism] [oos]
+usage: python tests_engine.py [fuzz N] [brute N [exact]] [mutants] [determinism]
 """
 import copy, itertools, json, os, random, subprocess, sys, time
 from fractions import Fraction as Q
@@ -54,6 +54,8 @@ def rand_instance(rng, small=False):
 
 
 MUTATIONS = [
+    lambda I, r: I["offers"][0].__setitem__("bonus", {}),
+    lambda I, r: I.__setitem__("T", True),
     lambda I, r: I["products"].append(dict(I["products"][0], id=None)),
     lambda I, r: I["suppliers"][0].__setitem__("id", 7),
     lambda I, r: I["offers"][0]["tiers"][0].__setitem__("price", 10.5),

@@ -41,7 +41,8 @@ def binom_lcb_index(n, alpha=0.05):
             break
         acc += p
         k = j + 1
-    return max(k, 1), 1 - acc
+    k = max(k, 1)  # too few cases for the target level: report the minimum and its true coverage
+    return k, 1 - sum(math.comb(n, j) / 2 ** n for j in range(k))
 
 
 def wilcoxon(d):
