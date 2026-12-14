@@ -88,6 +88,8 @@ def _check(inst):
         raise Refused("EMPTY_ENTITIES")
     pids, sids = set(), set()
     for p in products:
+        if not isinstance(p.get("id"), str) or not p["id"]:
+            raise Refused("BAD_ID")
         if p.get("id") in pids:
             raise Refused("DUP_PRODUCT")
         pids.add(p.get("id"))
@@ -117,6 +119,8 @@ def _check(inst):
             if l["qty"] < 0:
                 raise Refused("NEGATIVE_STOCK")
     for s in suppliers:
+        if not isinstance(s.get("id"), str) or not s["id"]:
+            raise Refused("BAD_ID")
         if s.get("id") in sids:
             raise Refused("DUP_SUPPLIER")
         sids.add(s.get("id"))
@@ -267,6 +271,12 @@ class Model:
 
     def K(self, t):
         return self.K0 + self.r * t
+
+    def domain_size(self, pid, sid):
+        o = self.offers[(pid, sid)]
+        n, xb = o["mult"], self.xbar[(pid, sid)]
+        start = n * (-(-max(o["moq"], n) // n))
+        return 1 + (0 if start > xb else (xb - start) // n + 1)
 
     def domain(self, pid, sid):
         o = self.offers[(pid, sid)]

@@ -51,12 +51,11 @@ def _coarse_points(m, pid, sid):
 
 def candidates_fast(m, pid, max_vectors=4000):
     sids = m.poffers[pid]
-    doms = [m.domain(pid, s) for s in sids]
     size = 1
-    for d in doms:
-        size *= len(d)
+    for s in sids:
+        size *= m.domain_size(pid, s)
     if size <= FULL_LIMIT:
-        vecs = itertools.product(*doms)
+        vecs = itertools.product(*[m.domain(pid, s) for s in sids])
         full = True
     else:
         full = False
@@ -184,20 +183,22 @@ def _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time)
             p, _ = M.hs(m)
             pool.append(("HS", M.by_prod(m, p)))
         info["l1_lower_bound_20"] = l1_lower_bound(m, cands_by, full_by)
-    if exact_stage and complete:
+    if exact_stage and complete and left() > 2:
         try:
             import milp
             warm = M.flatten(min((p for n, p in pool if _feasible(m, p)), key=lambda p: M.tot_lex(m, p)))
-            mplan, minfo = milp.solve(m, daily=False, warm_plan=warm, time_limit=mip_time)
+            mplan, minfo = milp.solve(m, daily=False, warm_plan=warm, time_limit=mip_time,
+                                      deadline=None if deadline_s == float("inf") else time.time() + left() - 1)
             info["milp"] = {k: v for k, v in minfo.items() if k != "levels"}
             info["milp_levels"] = minfo["levels"]
             if mplan is not None:
                 pool.append(("M1p", M.by_prod(m, mplan)))
-                b1 = minfo["levels"][0].get("bound")
+                b1 = minfo["levels"][0].get("bound") if minfo["levels"] else None
                 if b1 is not None:
                     lb = int(b1 - 1e-6 * max(1.0, abs(b1)))  # floor with a safety margin
                     info["l1_lower_bound_20"] = max(info.get("l1_lower_bound_20", 0), lb)
-                info["milp_l1_l2_proven"] = all(l["status"] == "Optimal" for l in minfo["levels"][:2])
+                info["milp_l1_l2_proven"] = (len(minfo["levels"]) >= 2 and not minfo.get("lex_incomplete")
+                                             and all(l["status"] == "Optimal" for l in minfo["levels"][:2]))
         except ImportError:
             info["milp"] = "unavailable"
 

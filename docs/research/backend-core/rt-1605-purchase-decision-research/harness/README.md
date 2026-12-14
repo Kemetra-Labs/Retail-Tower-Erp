@@ -75,11 +75,11 @@ ran 4 jobs in parallel, so wall times include contention.
 
 | Check | Result |
 |---|---|
-| Refusal parity, core vs validator | 34 / 34 |
+| Refusal parity, core vs validator | 36 / 36 |
 | Adversarial plans rejected | 12 / 12 (the control plan passes) |
 | S1–S5 hand answers (B2, B2p, B3, HS, M1, M1p) | 5 / 5; the validator passes every hand plan |
 | T suite vs brute force (20 seeds) | v2 B2 13/20; B2p 19/20 (misses 3014); B3 16/20; HS, M1, M1p, ENG, ENGX all 20/20 |
-| Fuzz, 1000 random or corrupted inputs (deterministic, deadline and exact modes) | 557 accepted, 443 refused; 0 core/validator mismatches, 0 crashes, 0 unsafe plans, 0 `NO_SAFE_PLAN` |
+| Fuzz, 1000 random or corrupted inputs (deterministic, deadline and exact modes) | 545 accepted, 455 refused; 0 core/validator mismatches, 0 crashes, 0 unsafe plans, 0 `NO_SAFE_PLAN` |
 | Engine vs brute force, 382 tiny instances | 373 / 382 optimal (with the exact stage: 382 / 382); L1 bound valid 382/382; every `exact_*` claim held |
 | Validator mutants | 9 / 9 killed |
 | Determinism (different `PYTHONHASHSEED`) | identical plans |
@@ -140,6 +140,11 @@ the optimum" class is met trivially there.
 6. **Engine certificate and errors:** the exactness flags overstated what was proven. They are now
    `exact_L1`, `exact_L1_L2` and `exact_lex`, each tied to the plan actually returned. An unexpected
    error in any search stage now fails closed.
+8. **Review fixes (PR review):** entity IDs must be non-empty strings in both core and validator.
+   Domain sizes are counted before any grid is built. The exact stage respects the anytime budget.
+   A rejected level cut in the MILP stops the lexicographic solve instead of continuing silently.
+   The solver bound is used only when it is valid (a model with no integer columns reports its LP
+   optimum). Re-running the benchmark methods on four M instances gave identical plans (28/28).
 7. **Scale:** C runs crashed out of memory at 3.3–5.6 GB. The fixes were integer credit
    arithmetic, a bounded outcome cache and a heap-based greedy, which is 23× faster on C.
 

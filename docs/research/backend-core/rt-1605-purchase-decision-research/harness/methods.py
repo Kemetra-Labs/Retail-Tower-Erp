@@ -119,13 +119,11 @@ def prune(cands):
 
 def candidates(m, pid):
     sids = m.poffers[pid]
-    doms = [m.domain(pid, s) for s in sids]
     size = 1
-    for d in doms:
-        size *= len(d)
+    for s in sids:
+        size *= m.domain_size(pid, s)
     full = size <= FULL_LIMIT
-    if not full:
-        doms = [reduced_domain(m, pid, s) for s in sids]
+    doms = [m.domain(pid, s) if full else reduced_domain(m, pid, s) for s in sids]
     cands = []
     for vec in itertools.product(*doms):
         xs = {s: x for s, x in zip(sids, vec) if x > 0}
@@ -386,7 +384,7 @@ def _steps(m, pid, sid, x, jumps):
     th = [t["b"] for t in o["tiers"][1:]]
     if o["bonus"] and o["bonus"].get("beta"):
         b = o["bonus"]["beta"]
-        th += [b * j for j in range(1, xb // b + 1)][:60]
+        th += [b * j for j in range(1, min(xb // b, 60) + 1)]
     th += jumps.get((pid, sid), [])
     for t in th:
         t = n * (-(-max(t, lo) // n))

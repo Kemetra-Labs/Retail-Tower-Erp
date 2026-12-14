@@ -20,6 +20,8 @@ def refusal_suite():
 
     def mut(name, f):
         I = copy.deepcopy(base); f(I); muts.append((name, I))
+    mut("product_id_missing", lambda I: I["products"].append(dict(I["products"][0], id=None)))
+    mut("supplier_id_missing", lambda I: I["suppliers"][0].pop("id"))
     mut("price_missing", lambda I: I["offers"][0]["tiers"][0].__setitem__("price", None))
     mut("price_zero", lambda I: I["offers"][0]["tiers"][0].__setitem__("price", 0))
     mut("price_negative_tier", lambda I: I["offers"][0]["tiers"][1].__setitem__("price", -5))

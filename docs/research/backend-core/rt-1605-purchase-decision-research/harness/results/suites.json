@@ -1,8 +1,20 @@
 {
  "refusal": {
-  "passed": 34,
-  "total": 34,
+  "passed": 36,
+  "total": 36,
   "rows": [
+   {
+    "case": "product_id_missing",
+    "methods": "REFUSED:BAD_ID",
+    "validator": "REFUSED:bad_id",
+    "parity": true
+   },
+   {
+    "case": "supplier_id_missing",
+    "methods": "REFUSED:BAD_ID",
+    "validator": "REFUSED:bad_id",
+    "parity": true
+   },
    {
     "case": "price_missing",
     "methods": "REFUSED:MISSING_PRICE",

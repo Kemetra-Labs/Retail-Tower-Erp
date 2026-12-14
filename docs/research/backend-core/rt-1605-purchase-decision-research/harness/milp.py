@@ -285,7 +285,7 @@ def warm_vector(m, b, V, plan):
     return x
 
 
-def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e-3):
+def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e-3, deadline=None):
     t_build = time.time()
     b, V = build(m, daily=daily)
     h = to_highs(b)
@@ -302,7 +302,14 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
         for c, v in obj.items():
             cost[c] = v
         h.changeColsCost(nc, np.arange(nc, dtype=np.int32), cost)
-        h.setOptionValue("time_limit", float(time_limit))
+        tl = float(time_limit)
+        if deadline is not None:
+            tl = min(tl, deadline - time.time())
+            if tl <= 0:  # cooperative anytime budget: keep what the completed levels proved
+                info["lex_incomplete"] = True
+                info["lex_incomplete_at"] = lvl + 1
+                break
+        h.setOptionValue("time_limit", tl)
         if lvl < 2 and gap0:
             h.setOptionValue("mip_rel_gap", 0.0)
             h.setOptionValue("mip_abs_gap", 0.99)
@@ -323,7 +330,10 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
         lv = {"level": lvl + 1, "status": h.modelStatusToString(st), "time_s": round(dt, 2),
               "gap": inf.mip_gap, "nodes": int(inf.mip_node_count),
               "obj": (inf.objective_function_value + const) if has else None,
-              "bound": (inf.mip_dual_bound + const) if has else None}
+              # with no integer columns HiGHS solves an LP and mip_dual_bound is not its bound:
+              # report the LP optimum only when proven optimal, otherwise no bound
+              "bound": None if not has else (inf.mip_dual_bound + const) if nint else (
+                  (inf.objective_function_value + const) if h.modelStatusToString(st) == "Optimal" else None)}
         info["levels"].append(lv)
         if not has:
             info["no_plan"] = True
@@ -332,13 +342,22 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
         if lvl < 2:
             zval = float(np.dot(cost, cur))
             idxs = [c for c, v in obj.items() if v != 0]
-            h.addRow(-INF, zval + 0.5, len(idxs), np.array(idxs, dtype=np.int32),
-                     np.array([obj[c] for c in idxs], dtype=float))
+            rs = h.addRow(-INF, zval + 0.5, len(idxs), np.array(idxs, dtype=np.int32),
+                          np.array([obj[c] for c in idxs], dtype=float))
+            if rs != highspy.HighsStatus.kOk:
+                # the level cut was rejected: stop instead of presenting a later level as lexicographic
+                info["lex_incomplete"] = True
+                info["lex_incomplete_at"] = lvl + 2
+                info["levels"][-1]["cut_status"] = str(rs)
+                break
+    if not info["levels"]:
+        info["no_plan"] = True
+        return None, info
     plan = {}
     for (pid, sid), d in V["pair"].items():
         q = int(round(cur[d["x"]]))
         if q > 0:
             plan[(pid, sid)] = q
-    info["breach"] = any(lv["status"] != "Optimal" for lv in info["levels"][:2]) or \
-        info["levels"][2]["status"] not in ("Optimal",)
+    info["breach"] = bool(info.get("lex_incomplete")) or len(info["levels"]) < 3 or \
+        any(lv["status"] != "Optimal" for lv in info["levels"])
     return plan, info

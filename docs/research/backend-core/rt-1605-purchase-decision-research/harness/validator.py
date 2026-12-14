@@ -56,6 +56,8 @@ def _refusal(I):
         return "missing_entities"
     pid = [p.get("id") for p in P]
     sid = [s.get("id") for s in S]
+    if any(not isinstance(x, str) or not x for x in pid + sid):
+        return "bad_id"
     if len(set(pid)) != len(pid) or len(set(sid)) != len(sid):
         return "duplicate_entity"
     for p in P:
