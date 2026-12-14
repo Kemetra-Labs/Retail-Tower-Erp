@@ -12,18 +12,23 @@
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
 import { runWithTenantContext } from "@data-pulse-2/db";
-import type { Pool } from "pg";
+import { Pool } from "pg";
 
-import { runSweepCli, sweepFromEnv } from "../../src/cli/pricing-equivalence-sweep";
+import { runSweepCli, sweepFromEnv, sweepPoolConfig } from "../../src/cli/pricing-equivalence-sweep";
 import { runFromEnv } from "../../src/cli/pricing-legacy-import";
 import type { ParsedArgs } from "../../src/cli/pricing-legacy-import/cli";
-import { runEquivalenceSweep, type SweepResult } from "../../src/pricing";
+import { runEquivalenceSweep, type LegacyImportResult, type SweepResult } from "../../src/pricing";
 import { APP_ROLE_NAME, APP_ROLE_PASSWORD, applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const id = (tag: string): string => `0e000000-0000-7000-8000-${tag.padStart(12, "0")}`;
 const ACTOR = id("15e0ac");
 const T = id("15e0a1");
 const OTHER = id("15e0a2");
+const TZ = id("15e0a3");
+const S_TZ = id("15e0c3");
+const P_TZ = id("15e0d5");
+const BOOK_TZ = id("15e0b1");
+const ZONE_TZ = id("15e0b2");
 const S_CAIRO = id("15e0c1");
 const S_LONDON = id("15e0c2");
 const P = { a: id("15e0d1"), b: id("15e0d2"), zero: id("15e0d3"), none: id("15e0d4") } as const;
@@ -74,13 +79,68 @@ const importArgs: ParsedArgs = {
   json: false,
 };
 
-async function runImport(at: Date): Promise<void> {
+async function runImport(at: Date): Promise<LegacyImportResult> {
   const r = await runFromEnv({ DATABASE_URL: env!.uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD) }, () => at)(importArgs);
   expect(r).toMatchObject({ outcome: expect.stringMatching(/^(imported|no_change)$/) });
+  return r;
 }
 
-async function sweep(at: Date, tenantPin = T): Promise<SweepResult> {
-  return runWithTenantContext(env!.app, { tenantId: tenantPin, isPlatformAdmin: false }, (client) => runEquivalenceSweep(client, T, at));
+async function sweep(at: Date, tenantPin = T, tenant = T): Promise<SweepResult> {
+  return runWithTenantContext(env!.app, { tenantId: tenantPin, isPlatformAdmin: false }, (client) => runEquivalenceSweep(client, tenant, at));
+}
+
+/**
+ * TZ: a hand-built revision 1 with a Book event 12.00 and a DEFAULT-Zone event 10.00 for one product
+ * (as a Pricing-authored Zone price could leave it), legacy 12.00, and an import run row.
+ */
+async function seedZoneTenant(): Promise<void> {
+  await admin().query(`INSERT INTO tenants (id, slug, name, default_currency_code) VALUES ($1, 'rt1485-sweep-zone', 'rt1485-sweep-zone', 'EGP')`, [TZ]);
+  await admin().query(`INSERT INTO stores (id, tenant_id, code, name, timezone, is_active) VALUES ($1, $2, 'TZS', 'TZS', 'Africa/Cairo', true)`, [S_TZ, TZ]);
+  await admin().query(
+    `INSERT INTO tenant_products (id, tenant_id, name, tax_category, default_price, default_currency_code, created_by, updated_by)
+     VALUES ($1, $2, 'zone-hidden', 'standard', 12.00, 'EGP', $3, $3)`,
+    [P_TZ, TZ, ACTOR],
+  );
+  const cs = id("15e0b3");
+  const c = await admin().connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(`SELECT set_config('app.current_tenant', $1, true), set_config('app.system_privilege', 'pricing_legacy_import', true)`, [TZ]);
+    await c.query(
+      `INSERT INTO price_books (id, tenant_id, code, name, currency_code, tax_price_basis, pricing_context, is_default, created_by_user_id, correlation_id)
+       VALUES ($1, $2, 'RETAIL', 'Retail', 'EGP', 'inclusive', 'retail', true, $3, $3)`,
+      [BOOK_TZ, TZ, ACTOR],
+    );
+    await c.query(
+      `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id) VALUES ($1, $2, $3, 'DEFAULT', 'DEFAULT', true, $4, $4)`,
+      [ZONE_TZ, TZ, BOOK_TZ, ACTOR],
+    );
+    await c.query(
+      `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, created_by_user_id, correlation_id) VALUES ($1, $2, 'pricing', 'legacy_import', 'seed', 'draft', $3, $3)`,
+      [cs, TZ, ACTOR],
+    );
+    await c.query(
+      `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, correlation_id) VALUES (gen_random_uuid(), $1, 1, $2, 'legacy_import', $3, $3)`,
+      [TZ, cs, ACTOR],
+    );
+    await c.query(`UPDATE change_sets SET state = 'published', revision_no = 1, published_by_user_id = $2, published_at = now() WHERE id = $1`, [cs, ACTOR]);
+    const insert = `INSERT INTO price_events (id, tenant_id, price_book_id, scope, price_zone_id, product_id, price, currency_code, time_basis,
+                                              effective_from_local, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+                    VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, 'EGP', 'store_local', '2026-11-01 00:00:00', 1, $7, 'legacy_import', $8, $8)`;
+    await c.query(insert, [TZ, BOOK_TZ, "book", null, P_TZ, "12.00", cs, ACTOR]);
+    await c.query(insert, [TZ, BOOK_TZ, "zone", ZONE_TZ, P_TZ, "10.00", cs, ACTOR]);
+    await c.query(
+      `INSERT INTO pricing_import_runs (id, tenant_id, import_instant, change_log_sequence, revision_no, counts, created_by_user_id, correlation_id)
+       SELECT gen_random_uuid(), $1, $2, COALESCE(max(sequence), 0), 1, '{}'::jsonb, $3, $3 FROM catalog_change_log WHERE tenant_id = $1`,
+      [TZ, AT, ACTOR],
+    );
+    await c.query("COMMIT");
+  } catch (err) {
+    await c.query("ROLLBACK");
+    throw err;
+  } finally {
+    c.release();
+  }
 }
 
 function report(r: SweepResult) {
@@ -100,6 +160,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seed();
+  await seedZoneTenant();
 }, 300_000);
 
 afterAll(async () => {
@@ -145,6 +206,15 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(after.samples).toEqual([]);
   });
 
+  maybe("a run that waited behind a later one imports at that run's instant: no rewrite, no revision", async () => {
+    // The last import ran at later(3); this run's clock says later(2.5) (taken before the lock).
+    const r = await runImport(new Date(AT.getTime() + 2.5 * HOUR));
+    expect(r).toMatchObject({ outcome: "no_change", revisionNo: null });
+    const runs = await admin().query<{ at: Date }>(`SELECT import_instant AS at FROM pricing_import_runs WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`, [T]);
+    expect(runs.rows[0]!.at).toEqual(later(3));
+    expect(report(await sweep(later(4))).headRevision).toBe(2);
+  });
+
   maybe("legacy drift that bypassed the change log is unexplained; the report holds ids and statuses only", async () => {
     const c = await admin().connect();
     try {
@@ -161,6 +231,14 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(JSON.stringify(r)).not.toMatch(/9\.00|9\.75|10\.50/);
   });
 
+  maybe("the Book-layer check resolves Book-scope events only: a default-Zone price cannot hide a wrong Book price", async () => {
+    const r = report(await sweep(later(1), TZ, TZ));
+    // The Store resolves through the default Zone (10.00) against legacy 12.00: unexplained. The
+    // Book layer compares the Book event (12.00) with legacy 12.00: equal.
+    expect(r.counts).toEqual({ equal: 1, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 });
+    expect(r.samples).toEqual([{ store: S_TZ, productId: P_TZ, cls: "unexplained", legacy: "priced", pricing: "priced" }]);
+  });
+
   maybe("another tenant's pin sees no import run (RLS)", async () => {
     expect(await sweep(later(5), OTHER)).toEqual({ refused: "not_imported" });
   });
@@ -174,5 +252,20 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(code).toBe(4);
     expect(lines).toContain("equal 11 · reason_only 0 · import_lag 0 · blocked_exception 0 · unexplained 1");
     expect(lines.at(-1)).toMatch(/not ready/);
+  });
+
+  maybe("the CLI's transactions are one REPEATABLE READ, READ ONLY snapshot under the tenant pin", async () => {
+    const pool = new Pool(sweepPoolConfig({ DATABASE_URL: env!.uriFor(APP_ROLE_NAME, APP_ROLE_PASSWORD) }));
+    try {
+      await expect(
+        runWithTenantContext(pool, { tenantId: T, isPlatformAdmin: false }, (client) => client.query(`UPDATE tenant_products SET name = name WHERE tenant_id = $1`, [T])),
+      ).rejects.toMatchObject({ code: "25006" }); // read_only_sql_transaction
+      const plain = await runWithTenantContext(pool, { tenantId: T, isPlatformAdmin: false }, async (client) =>
+        (await client.query<{ iso: string; ro: string }>(`SELECT current_setting('transaction_isolation') AS iso, current_setting('transaction_read_only') AS ro`)).rows[0],
+      );
+      expect(plain).toEqual({ iso: "repeatable read", ro: "on" });
+    } finally {
+      await pool.end();
+    }
   });
 });

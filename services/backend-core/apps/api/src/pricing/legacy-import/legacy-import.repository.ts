@@ -53,6 +53,12 @@ export async function headRevision(client: Queryable, tenantId: string): Promise
   return head === null ? null : Number(head);
 }
 
+/** The latest import instant of the tenant's runs, or null before the first. */
+export async function lastImportInstant(client: Queryable, tenantId: string): Promise<Date | null> {
+  const r = await client.query<{ at: Date | null }>(`SELECT max(import_instant) AS at FROM pricing_import_runs WHERE tenant_id = $1::uuid`, [tenantId]);
+  return r.rows[0]?.at ?? null;
+}
+
 /** The tenant's non-retired retail Book and its default Zone, or null. */
 export async function retailBook(client: Queryable, tenantId: string): Promise<RetailBook | null> {
   const r = await client.query<RetailBook>(

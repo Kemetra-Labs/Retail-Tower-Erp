@@ -162,11 +162,28 @@ describe("planLegacyDelta", () => {
       expect(outcomesOf(p)).toEqual({ unchanged: 1 });
     });
 
-    it("a real change in the repeated hour still replaces the row, in one wall-clock timeline", () => {
+    // Run 0 at 00:30Z (01:30 BST, first occurrence) retired the price: the head ends at local 01:30.
+    const ended = ev({ id: "h", scope: "store", storeId: S2, productId: "p", from: local("2026-10-01T00:00:00"), to: local("2026-10-25T01:30:00") });
+
+    it("a rerun in the repeated hour leaves a head that already ended before T alone (gone stays a no-op)", () => {
+      const p = planLegacyDelta([], [ended], london);
+      expect(isEmptyDelta(p)).toBe(true);
+      expect(outcomesOf(p)).toEqual({});
+    });
+
+    it("a price back in the repeated hour starts after the head's wall-clock end, never overlapping it", () => {
+      const p = planLegacyDelta([planned("12.0000")], [ended], london);
+      expect([p.supersede, p.cancel, p.heads]).toEqual([[], [], []]);
+      // 01:30 local resolves to 00:30Z (Q-2), before T = 01:10Z: the price is served from T.
+      expect(p.events).toEqual([expect.objectContaining({ price: "12.0000", from: local("2026-10-25T01:30:00"), supersedes: null })]);
+      expect(outcomesOf(p)).toEqual({ new: 1 });
+    });
+
+    it("a changed price over a row an earlier run started in the repeated hour replaces it whole, from its start", () => {
       const p = planLegacyDelta([planned("11.0000")], [wrote], london);
-      expect(p.cancel).toEqual(["r1"]);
-      expect(p.events).toEqual([expect.objectContaining({ price: "11.0000", from: local("2026-10-25T01:10:00") })]);
-      expect(outcomesOf(p)).toEqual({ changed: 1 });
+      expect(p.supersede).toEqual(["r1"]);
+      expect(p.heads).toEqual([]);
+      expect(p.events).toEqual([expect.objectContaining({ price: "11.0000", from: local("2026-10-25T01:50:00"), supersedes: "r1" })]);
     });
   });
 

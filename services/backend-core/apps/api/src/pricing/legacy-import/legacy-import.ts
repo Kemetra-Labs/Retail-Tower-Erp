@@ -38,6 +38,7 @@ import {
   activeBookEvents,
   createRetailBook,
   headRevision,
+  lastImportInstant,
   nonImportRevisions,
   publishLegacyImport,
   recordImportRun,
@@ -214,8 +215,13 @@ async function write(client: Queryable, w: Writer, inputs: ImportInputs, c: Chec
 }
 
 /** Runs the import on `client`, already inside the tenant's `pricing_legacy_import` transaction. */
-export async function runLegacyImport(client: Queryable, req: LegacyImportRequest): Promise<LegacyImportResult> {
-  await lockPricingPublish(client, req.tenantId);
+export async function runLegacyImport(client: Queryable, request: LegacyImportRequest): Promise<LegacyImportResult> {
+  await lockPricingPublish(client, request.tenantId);
+  // The caller took `at` before the lock. A run that waited behind a later one must not import at an
+  // earlier instant than that run did (its rows would read as future-dated, be cancelled and be
+  // rewritten earlier): import instants only move forward.
+  const last = await lastImportInstant(client, request.tenantId);
+  const req = last !== null && last.getTime() > request.at.getTime() ? { ...request, at: last } : request;
   // §4.3 step 2 before step 3: the watermark is read before any legacy price, so a change committed
   // in between is above it (an `import_lag` mismatch, §5.3), never below it.
   const changeLogSequence = await catalogChangeLogHead(client, req.tenantId);

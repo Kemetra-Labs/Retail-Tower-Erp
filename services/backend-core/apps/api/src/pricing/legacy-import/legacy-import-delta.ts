@@ -17,6 +17,8 @@
  *   - a new open-ended event from `Tk` is written when legacy has a price and nothing was kept; it
  *     names the row it replaces (`supersedes_event_id`), as a priced publish line does;
  *   - Zone keys never have a legacy price: they are ended or cancelled;
+ *   - "after" and "covering" compare a `store_local` row's bounds as instants (Q-2), so a DST
+ *     fall-back rerun never cancels or cuts rows an earlier run wrote before `T` (see `splitAt`);
  *   - a key whose active rows mix bases (validation should have prevented it) has every active row
  *     ended (cancelled when it starts after `Tk`, superseded otherwise, no head) and one open
  *     replacement in the MC-1 `store_local` basis. History before `T` stays at earlier revisions.
@@ -95,18 +97,6 @@ function boundOf(ctx: DeltaContext, scope: string, storeId: string | null, basis
   return basis === "absolute" ? ctx.at : instantToWallClock(ctx.at, zoneOf(ctx, scope, storeId));
 }
 
-/**
- * DST fall-back: in the repeated hour a later run's `Tk` can be an EARLIER wall clock than the start
- * an earlier run wrote. An open-ended row with legacy's value whose start resolves (Q-2, earlier
- * occurrence) at or before `T` already serves legacy from `T` on, so the key is unchanged rather than
- * cancelled and restarted. Every other row of the key ends before it (active rows never overlap).
- */
-function keptAcrossFallBack(rows: readonly BookEvent[], d: PlannedEvent | null, ctx: DeltaContext, scope: string, storeId: string | null): boolean {
-  const last = rows.find((r) => r.to === null);
-  if (last === undefined || last.timeBasis !== "store_local" || !keeps(last, d, ctx.bookCurrency)) return false;
-  return localWallClockToInstant(last.from, zoneOf(ctx, scope, storeId)).getTime() <= ctx.at.getTime();
-}
-
 /** The plan under construction. */
 interface Acc {
   readonly supersede: string[];
@@ -133,19 +123,36 @@ function planMixedKey(acc: Acc, d: PlannedEvent | null, rows: readonly BookEvent
   acc.outcomes.mixed_basis++;
 }
 
-/** The row covering `t` (at most one: active rows of a key never overlap), after cancelling the later ones. */
-function splitAt(acc: Acc, rows: readonly BookEvent[], t: number): { covering: BookEvent | null; cancelled: boolean } {
+/**
+ * Each row against `T`, after cancelling the later ones: the row covering `T` (at most one: active
+ * rows of a key never overlap) and the key's write bound, the wall clock (or instant) where heads
+ * end and the new event starts.
+ *
+ * A `store_local` row is placed by its bounds' INSTANTS (Q-2: a repeated wall clock resolves to its
+ * earlier occurrence), not by wall clock. In a DST fall-back hour a later run's `Tk` can be an earlier
+ * wall clock than bounds an earlier run wrote, though they resolve before `T`: such a row is history
+ * or covering, never cancelled or cut again. The bound is `Tk`, moved later past any such bound so
+ * nothing written overlaps (every candidate resolves at or before `T`, so legacy is served from `T`).
+ * Outside a fall-back hour the instant order is the wall-clock order and the bound is `Tk`.
+ */
+function splitAt(acc: Acc, rows: readonly BookEvent[], tk: Date, ctx: DeltaContext, zone: string | null): { covering: BookEvent | null; cancelled: boolean; bound: Date } {
+  const at = ctx.at.getTime();
+  const instant = (d: Date): number => (zone === null ? d.getTime() : localWallClockToInstant(d, zone).getTime());
   let covering: BookEvent | null = null;
   let cancelled = false;
+  let bound = tk;
   for (const r of rows) {
-    if (r.from.getTime() > t) {
+    if (instant(r.from) > at) {
       acc.cancel.push(r.id);
       cancelled = true;
-    } else if (r.to === null || r.to.getTime() > t) {
+    } else if (r.to === null || instant(r.to) > at) {
       covering = r;
+    } else if (r.to.getTime() > bound.getTime()) {
+      bound = r.to;
     }
   }
-  return { covering, cancelled };
+  if (covering !== null && covering.from.getTime() > bound.getTime()) bound = covering.from;
+  return { covering, cancelled, bound };
 }
 
 /** §4.3 "unchanged": the covering row is open-ended with legacy's price and the Book currency. */
@@ -162,25 +169,21 @@ function anchorOf(d: PlannedEvent | null, rows: readonly BookEvent[]): { scope: 
 /** A key in one basis (or with no active row: the MC-1 `store_local` basis). */
 function planKey(acc: Acc, d: PlannedEvent | null, rows: readonly BookEvent[], ctx: DeltaContext): void {
   const { scope, storeId, basis } = anchorOf(d, rows);
-  const tk = boundOf(ctx, scope, storeId, basis);
-  const t = tk.getTime();
-  if (basis === "store_local" && keptAcrossFallBack(rows, d, ctx, scope, storeId)) {
-    acc.outcomes.unchanged++;
-    return;
-  }
-  const { covering, cancelled } = splitAt(acc, rows, t);
+  const zone = basis === "store_local" ? zoneOf(ctx, scope, storeId) : null;
+  const tk = zone === null ? ctx.at : instantToWallClock(ctx.at, zone);
+  const { covering, cancelled, bound } = splitAt(acc, rows, tk, ctx, zone);
   if (keeps(covering, d, ctx.bookCurrency)) {
     acc.outcomes.unchanged++;
     return;
   }
   if (covering !== null) {
     acc.supersede.push(covering.id);
-    // A row that starts exactly at `Tk` has no part before it to carry forward.
-    if (covering.from.getTime() < t) acc.heads.push({ replaced: covering.id, until: tk });
+    // A row that starts at the bound has no part before it to carry forward.
+    if (covering.from.getTime() < bound.getTime()) acc.heads.push({ replaced: covering.id, until: bound });
   }
   const ended = cancelled || covering !== null;
   if (d !== null) {
-    acc.events.push(newEvent(d, basis, tk, covering?.id ?? null));
+    acc.events.push(newEvent(d, basis, bound, covering?.id ?? null));
     acc.outcomes[ended ? "changed" : "new"]++;
   } else if (ended) {
     acc.outcomes[scope === "zone" ? "not_representable" : "gone"]++;

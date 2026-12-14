@@ -3,7 +3,8 @@
  * It runs on the caller's client inside the tenant's transaction (RLS) and writes nothing.
  *
  * Sweep set (§5.1): every `(Store × live product)` pair over ALL the tenant's Stores, active or not,
- * plus a Book-layer check for every live product, resolved at a Store-less key in the MC-1 zone (the
+ * plus a Book-layer check for every live product, resolved from Book-scope events only (Zone and
+ * Store events never reach it) at a Store-less key in the MC-1 zone (the
  * westernmost Store zone now, or the reference zone recorded by the last import for a tenant with no
  * Store): the price a future Store would inherit.
  *
@@ -23,7 +24,7 @@ import { changeLogPairsSince, liveProductIds, readLegacyPrices } from "../../cat
 import { allStoreZones } from "../../stores";
 import { loadBook, loadEvents, loadMemberships } from "../inquiry/price-inquiry.repository";
 import { resolvePrice } from "../resolution/resolve";
-import type { PriceResolution, ResolutionPriceEvent, ResolutionStore } from "../resolution/types";
+import type { PriceResolution, ResolutionPriceEvent, ResolutionStore, ResolutionZoneMembership } from "../resolution/types";
 import { BLOCKS_CUTOVER, classifyPair, type LegacyValue, type PairClass } from "./equivalence";
 import { westernmost } from "./legacy-import-plan";
 import { headRevision } from "./legacy-import.repository";
@@ -122,6 +123,32 @@ async function eventsByProduct(client: Queryable, tenantId: string, input: Sweep
   return byProduct;
 }
 
+function groupBy<T>(items: readonly T[], keyOf: (item: T) => string | null): Map<string | null, T[]> {
+  const out = new Map<string | null, T[]>();
+  for (const item of items) {
+    const list = out.get(keyOf(item));
+    if (list === undefined) out.set(keyOf(item), [item]);
+    else list.push(item);
+  }
+  return out;
+}
+
+/**
+ * One product's resolver inputs per key. A Store gets the shared Book and Zone events plus only its
+ * own Store events and memberships (the resolver would discard the others, after converting their
+ * bounds). The §5.1 Book-layer check gets Book-scope events only, so a Zone event cannot hide a Book
+ * price.
+ */
+function keyData(book: SweepInputs["book"], membershipsByStore: ReadonlyMap<string | null, ResolutionZoneMembership[]>, events: ResolutionPriceEvent[]) {
+  const byStore = groupBy(events, (e) => (e.scope === "store" ? e.storeId : null));
+  const shared = byStore.get(null) ?? [];
+  const bookOnly = { book, memberships: [], events: shared.filter((e) => e.scope === "book") };
+  return (key: string) =>
+    key === BOOK_LAYER
+      ? bookOnly
+      : { book, memberships: membershipsByStore.get(key) ?? [], events: [...shared, ...(byStore.get(key) ?? [])] };
+}
+
 /** Runs the sweep at `at`. Refuses a tenant with no import run (no watermark, no MC-1 zone). */
 export async function runEquivalenceSweep(client: Queryable, tenantId: string, at: Date, sample = 20): Promise<SweepResult> {
   const run = await lastRun(client, tenantId);
@@ -130,6 +157,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
   const { book, products, bookZone } = input;
   const revision = input.head ?? 0;
   const memberships = book === null ? [] : await loadMemberships(client, { tenantId, bookId: book.id, storeId: null, revision });
+  const membershipsByStore = groupBy(memberships, (m) => m.storeId);
 
   const keys: ResolutionStore[] = input.stores.map((s) => ({ id: s.id, tenantId, timezone: s.timezone }));
   if (bookZone !== null) keys.push({ id: BOOK_LAYER, tenantId, timezone: bookZone });
@@ -139,9 +167,9 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     const batch = products.slice(i, i + PRODUCT_BATCH);
     const byProduct = await eventsByProduct(client, tenantId, input, batch, revision);
     for (const productId of batch) {
-      const data = { book, memberships, events: byProduct.get(productId) ?? [] };
+      const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
       for (const key of keys) {
-        const pricing = resolvePrice(productId, "each", key, at, revision, data);
+        const pricing = resolvePrice(productId, "each", key, at, revision, dataFor(key.id));
         const legacy = input.legacyOf(key.id === BOOK_LAYER ? "" : key.id, productId);
         const cls = classifyPair(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`));
         counts[cls]++;

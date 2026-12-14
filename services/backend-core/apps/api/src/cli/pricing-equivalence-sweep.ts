@@ -9,12 +9,12 @@
  *
  *   node dist/cli/pricing-equivalence-sweep.js run --tenant <uuid> [--sample <1..200>] [--json]
  *
- * Environment: DATABASE_URL (the domain role). One read transaction under the tenant pin (RLS); no
- * system privilege. Exit codes: 0 no cutover-blocking class · 1 failed · 2 usage · 3 refused (not
+ * Environment: DATABASE_URL (the domain role). One REPEATABLE READ, READ ONLY transaction under the
+ * tenant pin (RLS); no system privilege. Exit codes: 0 no cutover-blocking class · 1 failed · 2 usage · 3 refused (not
  * imported) · 4 cutover-blocking pairs found.
  */
 import { runWithTenantContext } from "@data-pulse-2/db";
-import { Pool } from "pg";
+import { Pool, type PoolConfig } from "pg";
 
 import { runEquivalenceSweep, type SweepResult } from "../pricing";
 
@@ -75,23 +75,29 @@ export async function runSweepCli(argv: readonly string[], io: SweepCliIo): Prom
   return result.cutoverReady ? SWEEP_EXIT.ok : SWEEP_EXIT.blocked;
 }
 
-/** A one-connection pool on the domain role (`DATABASE_URL`). */
-function domainPool(env: NodeJS.ProcessEnv): Pool {
+/**
+ * The pool of the sweep: one connection on the domain role (`DATABASE_URL`) whose transactions are
+ * `REPEATABLE READ READ ONLY`, so every read of one sweep sees one snapshot (a legacy change
+ * committed mid-sweep cannot pair a new price with an old change-log watermark) and nothing is
+ * written. Set at connection start: `runWithTenantContext` has already queried when `work` runs.
+ */
+export function sweepPoolConfig(env: NodeJS.ProcessEnv): PoolConfig {
   const connectionString = env["DATABASE_URL"]?.trim();
   if (!connectionString) throw new Error("DATABASE_URL is required");
-  return new Pool({ connectionString, max: 1 });
+  return {
+    connectionString,
+    max: 1,
+    options: "-c default_transaction_isolation=repeatable\\ read -c default_transaction_read_only=on",
+  };
 }
 
 export const sweepFromEnv =
   (env: NodeJS.ProcessEnv, clock: () => Date = () => new Date()): SweepCliIo["run"] =>
   async (args) => {
-    const pool = domainPool(env);
+    const pool = new Pool(sweepPoolConfig(env));
     const ctx = { tenantId: args.tenantId, isPlatformAdmin: false };
     try {
-      return await runWithTenantContext(pool, ctx, async (client) => {
-        await client.query("SET TRANSACTION READ ONLY");
-        return runEquivalenceSweep(client, args.tenantId, clock(), args.sample);
-      });
+      return await runWithTenantContext(pool, ctx, (client) => runEquivalenceSweep(client, args.tenantId, clock(), args.sample));
     } finally {
       await pool.end();
     }
