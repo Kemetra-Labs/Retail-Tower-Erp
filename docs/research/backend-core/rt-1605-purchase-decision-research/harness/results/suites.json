@@ -1,0 +1,634 @@
+{
+ "refusal": {
+  "passed": 34,
+  "total": 34,
+  "rows": [
+   {
+    "case": "price_missing",
+    "methods": "REFUSED:MISSING_PRICE",
+    "validator": "REFUSED:price",
+    "parity": true
+   },
+   {
+    "case": "price_zero",
+    "methods": "REFUSED:NONPOSITIVE_PRICE",
+    "validator": "REFUSED:price",
+    "parity": true
+   },
+   {
+    "case": "price_negative_tier",
+    "methods": "REFUSED:NONPOSITIVE_PRICE",
+    "validator": "REFUSED:price",
+    "parity": true
+   },
+   {
+    "case": "moq_missing",
+    "methods": "REFUSED:MISSING_MOQ",
+    "validator": "REFUSED:offer_terms",
+    "parity": true
+   },
+   {
+    "case": "mult_missing",
+    "methods": "REFUSED:MISSING_MULT",
+    "validator": "REFUSED:offer_terms",
+    "parity": true
+   },
+   {
+    "case": "mult_zero",
+    "methods": "REFUSED:BAD_MULT",
+    "validator": "REFUSED:offer_terms",
+    "parity": true
+   },
+   {
+    "case": "lead_missing",
+    "methods": "REFUSED:MISSING_TERMS",
+    "validator": "REFUSED:supplier_terms",
+    "parity": true
+   },
+   {
+    "case": "delay_missing",
+    "methods": "REFUSED:MISSING_TERMS",
+    "validator": "REFUSED:supplier_terms",
+    "parity": true
+   },
+   {
+    "case": "life_missing",
+    "methods": "REFUSED:MISSING_LIFE",
+    "validator": "REFUSED:offer_terms",
+    "parity": true
+   },
+   {
+    "case": "term_missing",
+    "methods": "REFUSED:MISSING_TERMS",
+    "validator": "REFUSED:supplier_terms",
+    "parity": true
+   },
+   {
+    "case": "V_missing",
+    "methods": "REFUSED:MISSING_TERMS",
+    "validator": "REFUSED:supplier_terms",
+    "parity": true
+   },
+   {
+    "case": "retail_missing",
+    "methods": "REFUSED:MISSING_RETAIL",
+    "validator": "REFUSED:retail",
+    "parity": true
+   },
+   {
+    "case": "R_missing",
+    "methods": "REFUSED:MISSING_RS",
+    "validator": "REFUSED:reorder_levels",
+    "parity": true
+   },
+   {
+    "case": "S_missing",
+    "methods": "REFUSED:MISSING_RS",
+    "validator": "REFUSED:reorder_levels",
+    "parity": true
+   },
+   {
+    "case": "demand_missing",
+    "methods": "REFUSED:MISSING_DEMAND",
+    "validator": "REFUSED:demand",
+    "parity": true
+   },
+   {
+    "case": "demand_short",
+    "methods": "REFUSED:DEMAND_LENGTH",
+    "validator": "REFUSED:demand",
+    "parity": true
+   },
+   {
+    "case": "demand_negative",
+    "methods": "REFUSED:NEGATIVE_DEMAND",
+    "validator": "REFUSED:demand",
+    "parity": true
+   },
+   {
+    "case": "stock_negative",
+    "methods": "REFUSED:NEGATIVE_STOCK",
+    "validator": "REFUSED:stock",
+    "parity": true
+   },
+   {
+    "case": "currency_instance",
+    "methods": "REFUSED:CURRENCY",
+    "validator": "REFUSED:currency",
+    "parity": true
+   },
+   {
+    "case": "currency_offer",
+    "methods": "REFUSED:CURRENCY",
+    "validator": "REFUSED:currency",
+    "parity": true
+   },
+   {
+    "case": "tier_b0",
+    "methods": "REFUSED:TIER_B0",
+    "validator": "REFUSED:tiers",
+    "parity": true
+   },
+   {
+    "case": "tier_nonmonotone_price",
+    "methods": "REFUSED:TIER_MONOTONE",
+    "validator": "REFUSED:tiers",
+    "parity": true
+   },
+   {
+    "case": "tier_nonmonotone_b",
+    "methods": "REFUSED:TIER_MONOTONE",
+    "validator": "REFUSED:tiers",
+    "parity": true
+   },
+   {
+    "case": "free_life_gt_life",
+    "methods": "REFUSED:FREE_LIFE",
+    "validator": "REFUSED:bonus",
+    "parity": true
+   },
+   {
+    "case": "bonus_half",
+    "methods": "REFUSED:BAD_BONUS",
+    "validator": "REFUSED:bonus",
+    "parity": true
+   },
+   {
+    "case": "bonus_negative",
+    "methods": "REFUSED:BAD_BONUS",
+    "validator": "REFUSED:bonus",
+    "parity": true
+   },
+   {
+    "case": "duplicate_offer",
+    "methods": "REFUSED:DUP_OFFER",
+    "validator": "REFUSED:duplicate_offer",
+    "parity": true
+   },
+   {
+    "case": "unknown_product",
+    "methods": "REFUSED:UNKNOWN_REF",
+    "validator": "REFUSED:unknown_reference",
+    "parity": true
+   },
+   {
+    "case": "unknown_supplier",
+    "methods": "REFUSED:UNKNOWN_REF",
+    "validator": "REFUSED:unknown_reference",
+    "parity": true
+   },
+   {
+    "case": "weights_sum",
+    "methods": "REFUSED:WEIGHTS",
+    "validator": "REFUSED:weights_grid",
+    "parity": true
+   },
+   {
+    "case": "budget_missing",
+    "methods": "REFUSED:MISSING_BUDGET",
+    "validator": "REFUSED:shared_missing",
+    "parity": true
+   },
+   {
+    "case": "budget_negative",
+    "methods": "REFUSED:NEGATIVE_BUDGET",
+    "validator": "REFUSED:shared_negative",
+    "parity": true
+   },
+   {
+    "case": "K0_negative",
+    "methods": "REFUSED:NEGATIVE_K0",
+    "validator": "REFUSED:shared_negative",
+    "parity": true
+   },
+   {
+    "case": "r_negative",
+    "methods": "REFUSED:NEGATIVE_R",
+    "validator": "REFUSED:shared_negative",
+    "parity": true
+   }
+  ]
+ },
+ "adversarial": {
+  "rejected": 12,
+  "total": 12,
+  "control": "PASS",
+  "rows": [
+   {
+    "case": "A1_moq_above_demand_order_below",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V4_moq: ('P001', 'S1') x=60 below MOQ 500"
+   },
+   {
+    "case": "A2_not_multiple",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V3_multiple: ('P001', 'S1') x=62 not a multiple of 12"
+   },
+   {
+    "case": "A3_bonus_given_paid_life",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V12_outcomes: EWv: claimed 0 != 10000; V12_outcomes: EW: claimed 0 != 10"
+   },
+   {
+    "case": "A4_budget_below_every_moq",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V8_budget: spend 50000 > budget 10000; V9_cash: nominal day 0: due 50000 > allowance 10000"
+   },
+   {
+    "case": "A5_missing_terms",
+    "status": "REFUSED",
+    "rejected": true,
+    "why": "supplier_terms"
+   },
+   {
+    "case": "A6_negative_stock",
+    "status": "REFUSED",
+    "rejected": true,
+    "why": "stock"
+   },
+   {
+    "case": "A7_currency_mismatch",
+    "status": "REFUSED",
+    "rejected": true,
+    "why": "currency"
+   },
+   {
+    "case": "A8_cash_breached_nominal_only",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V9_cash: nominal day 3: due 60000 > allowance 36000"
+   },
+   {
+    "case": "A9_supplier_below_min_value",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V7_min_value: S1 spends 60000 < minimum 100000"
+   },
+   {
+    "case": "A10_pair_not_offered",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V2_integral_bound_offered: pair ('P001', 'S9') not offered"
+   },
+   {
+    "case": "A11_tier_price_claimed_below_breakpoint",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V12_outcomes: outlay: claimed 99000 != 110000; V12_outcomes: cost: claimed 99000 != 110000"
+   },
+   {
+    "case": "A12_lost_sales_understated",
+    "status": "FAIL",
+    "rejected": true,
+    "why": "V12_outcomes: EUv: claimed 39000 != 52000; V12_outcomes: EU: claimed 30 != 40"
+   }
+  ]
+ },
+ "S": [
+  {
+   "case": "S1",
+   "B2": true,
+   "B2p": true,
+   "B3": true,
+   "HS": true,
+   "M1": true,
+   "M1p": true,
+   "validator_on_hand_plan": "PASS"
+  },
+  {
+   "case": "S2",
+   "B2": true,
+   "B2p": true,
+   "B3": true,
+   "HS": true,
+   "M1": true,
+   "M1p": true,
+   "validator_on_hand_plan": "PASS"
+  },
+  {
+   "case": "S3",
+   "B2": true,
+   "B2p": true,
+   "B3": true,
+   "HS": true,
+   "M1": true,
+   "M1p": true,
+   "validator_on_hand_plan": "PASS"
+  },
+  {
+   "case": "S4",
+   "B2": true,
+   "B2p": true,
+   "B3": true,
+   "HS": true,
+   "M1": true,
+   "M1p": true,
+   "validator_on_hand_plan": "PASS"
+  },
+  {
+   "case": "S5",
+   "B2": true,
+   "B2p": true,
+   "B3": true,
+   "HS": true,
+   "M1": true,
+   "M1p": true,
+   "validator_on_hand_plan": "PASS"
+  }
+ ],
+ "T": {
+  "skipped": 8,
+  "selection": {
+   "nonbinding_v2": [
+    3005,
+    3010,
+    3017,
+    3018,
+    3022,
+    3030,
+    3040,
+    3041,
+    3043,
+    3047
+   ],
+   "binding_v2": [
+    3001,
+    3003,
+    3004,
+    3006,
+    3007,
+    3008,
+    3009,
+    3011,
+    3014,
+    3015
+   ]
+  },
+  "rows": [
+   {
+    "seed": 3001,
+    "class_v2": "binding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3003,
+    "class_v2": "binding_v2",
+    "B2": false,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3004,
+    "class_v2": "binding_v2",
+    "B2": false,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": false,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3005,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3006,
+    "class_v2": "binding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": false,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3007,
+    "class_v2": "binding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3008,
+    "class_v2": "binding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": false,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3009,
+    "class_v2": "binding_v2",
+    "B2": false,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3010,
+    "class_v2": "nonbinding_v2",
+    "B2": false,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3011,
+    "class_v2": "binding_v2",
+    "B2": false,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3014,
+    "class_v2": "binding_v2",
+    "B2": false,
+    "B2p": false,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3015,
+    "class_v2": "binding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": false,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3017,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3018,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3022,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3030,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3040,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3041,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": true,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3043,
+    "class_v2": "nonbinding_v2",
+    "B2": true,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   },
+   {
+    "seed": 3047,
+    "class_v2": "nonbinding_v2",
+    "B2": false,
+    "B2p": true,
+    "B2p_exact_claim": false,
+    "HS": true,
+    "B3": true,
+    "M1": true,
+    "M1p": true,
+    "ENG": true,
+    "ENGX": true
+   }
+  ]
+ }
+}

@@ -1,0 +1,82 @@
+== res_M oos.py (median excess total loss vs best, 3 held-out demand draws per instance)
+B3 n=90 median excess loss vs best 0.108%  p90 2.425%  wins 11
+B2p n=90 median excess loss vs best 0.363%  p90 4.596%  wins 20
+H1 n=90 median excess loss vs best 4.837%  p90 12.447%  wins 19
+HS n=90 median excess loss vs best 0.067%  p90 1.823%  wins 22
+ENG n=90 median excess loss vs best 0.067%  p90 1.823%  wins 22
+M1p n=90 median excess loss vs best 0.008%  p90 1.762%  wins 42
+== res_M oos_levels.py (sums relative to H1)
+H1 lost sum +0.00% vs H1; waste sum +0.00% vs H1; cost sum +0.00% vs H1; total sum +0.00% vs H1
+B3 lost sum -29.68% vs H1; waste sum -17.56% vs H1; cost sum +17.15% vs H1; total sum -4.52% vs H1
+HS lost sum -29.79% vs H1; waste sum -17.13% vs H1; cost sum +17.04% vs H1; total sum -4.61% vs H1
+ENG lost sum -29.82% vs H1; waste sum -17.23% vs H1; cost sum +17.04% vs H1; total sum -4.63% vs H1
+M1p lost sum -29.95% vs H1; waste sum -17.19% vs H1; cost sum +17.05% vs H1; total sum -4.68% vs H1
+== res_C oos.py (median excess total loss vs best, 3 held-out demand draws per instance)
+B3 n=90 median excess loss vs best 8.773%  p90 21.121%  wins 4
+B2p n=90 median excess loss vs best 13.401%  p90 17.705%  wins 3
+H1 n=90 median excess loss vs best 1.236%  p90 9.157%  wins 45
+HS n=90 median excess loss vs best 7.296%  p90 17.705%  wins 5
+ENG n=90 median excess loss vs best 7.296%  p90 17.705%  wins 5
+M1p n=90 median excess loss vs best 6.340%  p90 19.339%  wins 37
+== res_C oos_levels.py (sums relative to H1)
+H1 lost sum +0.00% vs H1; waste sum +0.00% vs H1; cost sum +0.00% vs H1; total sum +0.00% vs H1
+B3 lost sum -20.61% vs H1; waste sum +76.57% vs H1; cost sum +35.79% vs H1; total sum +6.27% vs H1
+HS lost sum -20.65% vs H1; waste sum +63.36% vs H1; cost sum +34.18% vs H1; total sum +4.96% vs H1
+ENG lost sum -20.65% vs H1; waste sum +63.36% vs H1; cost sum +34.18% vs H1; total sum +4.96% vs H1
+M1p lost sum -20.91% vs H1; waste sum +65.37% vs H1; cost sum +35.27% vs H1; total sum +5.35% vs H1
+== res_M detail.py ENG HS
+ENG vs HS: n=30
+ median lost-sales value reduction 0.00%, max 1.79%
+ waste value higher on 0, lower on 1
+ outlay change median 0.00%
+ total economic loss (lost value + waste value + net cost) reduction median 0.00%, min 0.00%, max 0.24%
+ stockout days worse >0.5 on 0; median delta 0.000
+== res_M detail.py ENG B3
+ENG vs B3: n=30
+ median lost-sales value reduction 0.11%, max 9.54%
+ waste value higher on 1, lower on 2
+ outlay change median 0.00%
+ total economic loss (lost value + waste value + net cost) reduction median 0.04%, min 0.00%, max 0.81%
+ stockout days worse >0.5 on 0; median delta 0.000
+== res_M detail.py M1p ENG
+M1p vs ENG: n=30
+ median lost-sales value reduction 0.07%, max 3.10%
+ waste value higher on 1, lower on 2
+ outlay change median 0.00%
+ total economic loss (lost value + waste value + net cost) reduction median 0.01%, min -0.23%, max 0.65%
+ stockout days worse >0.5 on 3; median delta 0.064
+== res_M detail.py B2p B3
+B2p vs B3: n=30
+ median lost-sales value reduction -0.02%, max 9.54%
+ waste value higher on 2, lower on 3
+ outlay change median -0.00%
+ total economic loss (lost value + waste value + net cost) reduction median 0.01%, min -18.25%, max 0.81%
+ stockout days worse >0.5 on 6; median delta -0.013
+== res_C detail.py ENG HS
+ENG vs HS: n=30
+ median lost-sales value reduction 0.00%, max 0.00%
+ waste value higher on 0, lower on 0
+ outlay change median 0.00%
+ total economic loss (lost value + waste value + net cost) reduction median 0.00%, min 0.00%, max 0.00%
+ stockout days worse >0.5 on 0; median delta 0.000
+== res_C detail.py ENG B3
+ENG vs B3: n=30
+ median lost-sales value reduction 0.00%, max 0.69%
+ waste value higher on 4, lower on 19
+ outlay change median -0.22%
+ total economic loss (lost value + waste value + net cost) reduction median 0.85%, min -0.00%, max 3.75%
+ stockout days worse >0.5 on 0; median delta 0.000
+== res_C detail.py M1p ENG
+M1p vs ENG: n=30
+ median lost-sales value reduction 0.00%, max 1.73%
+ waste value higher on 5, lower on 11
+ outlay change median 0.00%
+ total economic loss (lost value + waste value + net cost) reduction median 0.00%, min -14.72%, max 1.65%
+ stockout days worse >0.5 on 2; median delta 0.000
+== res_C detail.py B2p B3
+B2p vs B3: n=30
+ median lost-sales value reduction 0.00%, max 0.01%
+ waste value higher on 15, lower on 15
+ outlay change median -0.61%
+ total economic loss (lost value + waste value + net cost) reduction median 0.49%, min -11.85%, max 3.75%
+ stockout days worse >0.5 on 10; median delta 0.000

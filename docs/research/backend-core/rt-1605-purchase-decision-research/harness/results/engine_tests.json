@@ -1,0 +1,20 @@
+{
+ "fuzz": [
+  "fuzz {'accepted': 557, 'refused': 443, 'mismatch': (0, []), 'crash': (0, []), 'bad_plan': (0, []), 'no_safe_plan': (0, []), 'modes': {\"['deadline_s']\": 100, '[]': 800, \"['exact_stage', 'mip_time']\": 100}}",
+  "wall_s 11.6"
+ ],
+ "brute": [
+  "brute {'tested': 382, 'optimal': 373, 'subopt': (9, [(50020, (198800, -2100, 927.5)), (50086, (483600, -82800, -5000.0)), (50147, (16350, 1120, -291.7857142857143)), (50153, (1040000, -6000, -560.0)), (50181, (23950, -100090, -5010.0))]), 'better_than_opt': (0, []), 'lb_invalid': (0, []), 'skipped': 18, 'nonempty_opt': 278, 'binding': 273, 'claims': {'exact_L1': 129, 'exact_L1_L2': 110, 'exact_lex': 110}}",
+  "wall_s 110.5"
+ ],
+ "brute_exact": [
+  "brute {'tested': 382, 'optimal': 382, 'subopt': (0, []), 'better_than_opt': (0, []), 'lb_invalid': (0, []), 'skipped': 18, 'nonempty_opt': 278, 'binding': 273, 'claims': {'exact_L1': 133, 'exact_L1_L2': 119, 'exact_lex': 110}}",
+  "wall_s 110.8"
+ ],
+ "mut": [
+  "mutants {'carry_threshold_13': 'KILLED', 'no_late_cash': 'KILLED', 'no_free_lots': 'KILLED', 'list_price_always': 'KILLED', 'no_moq': 'KILLED', 'no_budget': 'KILLED', 'no_min_value': 'KILLED', 'fefo_reversed': 'KILLED', 'payday_no_delay': 'KILLED'}",
+  "determinism {'identical': True}",
+  "wall_s 11.7",
+  "DONE"
+ ]
+}
