@@ -13,9 +13,16 @@
   was run again.
 - **Data:** synthetic only. No customer data. No network.
 
-## Objective and limits (unchanged from the protocol)
+## Objective and limits
 
-The objective is strictly lexicographic:
+> **Objective decision (2026-12-14, recorded on RT-1605).** The engine's default objective is now
+> `loss`: minimum expected total economic loss, meaning lost-sales value plus waste value plus net
+> cost. The protocol's lexicographic objective below stays available as `objective="lex"`. Setting
+> `engine.DEFAULT_OBJECTIVE = "lex"` reverses the decision. The AC1/AC6 results below were measured
+> under the protocol's lexicographic objective and do not change. The loss results are in
+> [Loss objective](#loss-objective-2026-12-14).
+
+The protocol objective is strictly lexicographic:
 
 1. **L1:** expected lost-sales value.
 2. **L2:** expected waste value.
@@ -39,12 +46,12 @@ Expectations are taken over 2 delivery scenarios × 3 demand scenarios, with wei
 | `gen.py` | Deterministic synthetic instances: S1–S5 (with hand answers), T (2×2, small enough for brute force), M (20 products × 3 suppliers, 28 days), C (200 × 5, 60 days). `python gen.py fx` writes them byte-identically to `results/fixtures.sha256`. |
 | `core.py` | Shared model: strict refusal check, prices and tiers, bonus lots, arrivals, cash calendar, FEFO simulation on event intervals, and exact evaluation of the three levels. |
 | `validator.py` | Independent re-implementation of every hard limit and of the claimed objective values. It imports nothing from the other files. |
-| `methods.py` | B0 (no order), B1 (cover rule, the declared v2 baseline, which may break limits), B2 (the v2 rule, kept to reproduce the defect), B2p (fixed B2 with feasibility repair), B3 (greedy), H1 (manager coverage rule), HS (portfolio of B2p and B3 starts plus local search). |
-| `milp.py` | M1p, a compact event-interval MILP, and M1, the daily MILP. Both are solved level by level with HiGHS. |
+| `methods.py` | The objective switch (`objective("lex" | "loss")`, `key3`). Methods: B0 (no order), B1 (cover rule, the declared v2 baseline, which may break limits), B2 (the v2 rule, kept to reproduce the defect), B2p (fixed B2 with feasibility repair), B3 (greedy), H1 (manager coverage rule), HS (portfolio of B2p and B3 starts plus local search). |
+| `milp.py` | M1p, a compact event-interval MILP, and M1, the daily MILP. Under `lex` they are solved level by level with HiGHS; under `loss` as one level. |
 | `engine.py` | Hardened decision pipeline `decide()`. The candidate pool is B0 → B3 → B2p → LS (fast local search) → HS → optional M1p. A final guard returns a plan only if both the evaluator and the independent validator pass it; if nothing passes, it returns `NO_SAFE_PLAN`. It also returns a lower-bound certificate for L1. |
 | `suites.py` | Hand answers (S), brute-force optimality (T), refusal parity, adversarial plans. |
 | `tests_engine.py` | Fuzzing, a brute-force sweep of the engine, validator mutants, determinism. |
-| `bench.py`, `analyze.py`, `detail.py`, `oos.py`, `oos_levels.py` | Benchmark runner (one process per run, with peak RSS), protocol statistics (order-statistic LCB, Wilcoxon), pairwise economics, out-of-sample re-scoring. |
+| `bench.py`, `analyze.py`, `detail.py`, `oos.py`, `oos_levels.py`, `an_loss.py` | Benchmark runner (one process per run, with peak RSS), protocol statistics (order-statistic LCB, Wilcoxon), pairwise economics, out-of-sample re-scoring. |
 | `results/` | One row per run (`runs_M.csv`, `runs_C.csv`), protocol statistics (`analysis_*.json`), suites, engine tests, out-of-sample output, fixture hashes. Every method runs on identical inputs. Each row reports hard violations, cost per expected sold unit (`cpsu`), expected waste value, expected lost-sales value, peak cash as a fraction of the cash limit, expected stockout days, runtime and peak memory. An empty `cpsu` means the ratio is undefined (no expected sales, or no spend, as for B0); such cases are never counted as savings. |
 
 **Dependencies (research only, not added to any product):** Python 3.13.18, `highspy` 1.16.0
@@ -67,7 +74,12 @@ python bench.py run fx res_M B0,B1,B2,B2p,B3,H1,HS,ENG,M1,M1p,ENGX "$M" --jobs 4
 python bench.py run fx res_C B0,B1,B2p,B3,H1,HS,ENG,M1p "$C" --jobs 4 --tl 300
 python bench.py run fx res_C M1 C2001,C2002,C2003,C2016,C2017,C2018 --jobs 4 --tl 300
 python bench.py run fx res_C ENGX C2001,C2004,C2006,C2012,C2016 --jobs 4 --tl 300
+python bench.py run fx res_M B3L,B2pL,HSL,ENGL,M1pL "$M" --jobs 4 --tl 300   # "L" = objective loss
+python bench.py run fx res_C B3L,HSL,ENGL,M1pL "$C" --jobs 3 --tl 300
+python tests_engine.py brute 400 loss          # add "exact" to run the MILP stage
 for d in res_M res_C; do
+  python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,M1pL M1pL
+  python oos_levels.py $d H1,ENG,ENGL,M1pL,HSL,B3L
   python analyze.py $d
   python oos.py $d B3,B2p,H1,HS,ENG,M1p
   python oos_levels.py $d H1,B3,HS,ENG,M1p
@@ -170,6 +182,59 @@ An independent validator agent re-checked the main claims. It refuted the earlie
 validator mutants were equivalent (fixed by finding 5 above) and narrowed the M1p exactness claim
 to L1 and L2. Both corrections are reflected above.
 
+## Loss objective (2026-12-14)
+
+Same fixtures and machine as above. Methods with an `L` suffix run under objective `loss`. Out of
+sample means 3 held-out demand draws per instance (`oos_levels.py`), summed over all instances. All
+loss plans pass the evaluator and the independent validator with 0 hard violations.
+
+**Declared check (written on RT-1605 before the runs):** out of sample on both M and C, ENGL must
+have lower total loss than H1 (the manager coverage rule) and lower than ENG (the lexicographic
+engine), with 0 hard violations. **It passes on both.**
+
+| Out of sample vs H1 | Lost-sales value | Waste value | Net cost | **Total loss** | Stockout days per product |
+|---|---|---|---|---|---|
+| M: ENG (lex) | −29.8% | −17.2% | +17.0% | **−4.6%** | 3.97 (H1 5.42) |
+| M: ENGL (loss) | −17.9% | −21.2% | +2.6% | **−7.1%** | 5.13 |
+| C: ENG (lex) | −20.7% | +63.4% | +34.2% | **+5.0%** | 16.69 (H1 21.00) |
+| C: ENGL (loss) | −6.3% | −53.5% | −1.3% | **−6.7%** | 19.86 |
+
+The loss objective accepts more stockouts than lex (but fewer than H1) to buy much less stock that
+expires. That trade is the decision.
+
+| In sample, total loss vs M1pL | M median / max | M runtime median / max | C median / max | C runtime median / max | C peak memory |
+|---|---|---|---|---|---|
+| B3L (greedy) | +0.05% / +1.2% | 0.1 s / 0.2 s | +0.10% / +1.3% | 1.7 s / 4.7 s | 104 MB |
+| HSL | +0.002% / +0.15% | 3.3 s / 8.7 s | +0.03% / +0.52% | 134 s / 482 s | 2.2 GB |
+| ENGL | +0.002% / +0.15% | 4.4 s / 9.2 s | +0.02% / +0.52% | 175 s / 621 s | 2.2 GB |
+| M1pL | reference | 1.7 s / 3.0 s | reference | 106 s / 300 s | 0.9 GB |
+
+- M1pL is proven optimal (gap ≤ 0.01%) on 30/30 M instances. On C it is proven on 23/30; the other
+  7 hit the 300 s limit with a gap ≤ 0.25%. With one level instead of three it runs 7× (C) to 10×
+  (M) faster than M1p, by median runtime.
+- Greedy B3L alone is within 0.1% median of the optimum out of sample and in sample, in seconds.
+
+**Correctness under `loss`:** fuzz modes now include `loss` (see `results/engine_tests.json`).
+Brute force on 382 tiny instances: 369 optimal without the exact stage and 381 with it. All 236
+`exact_loss` claims are true. All loss lower bounds are valid. Determinism is identical.
+
+**Defects found and fixed by this work:**
+
+10. **The solver could return the warm start instead of its optimum.** Brute force, seed 50147: HiGHS
+    1.16 reported an optimal objective of 33,155 but returned the warm-start vector, whose objective is
+    42,869. `milp.solve` now checks the objective of the returned vector. On a mismatch it solves the
+    level again without the warm start, on a fresh model with the same level cuts, and records
+    `warm_start_mismatch`. The reported `obj` is now always that of the returned vector. Re-checking
+    every stored M1p, M1pL, M1 and ENGX run found no affected result.
+11. **The Lagrangian L1 bound was invalid under `loss`** (101 of 382 instances). The candidates are
+    pruned under the active key, which can drop the lost-sales staircase. Under `loss` the engine now
+    reports no L1 bound.
+12. **The MILP relaxes FEFO selling.** It may withhold sales. Under `loss` that pays only where
+    carry-over credit (half the unit cost) exceeds the retail price. The model then becomes a
+    relaxation: its bound stays valid, but its plan need not be optimal. This is the one remaining
+    brute-force miss, seed 50094. Such runs are flagged `model_relaxed` and never counted as proven.
+    No M or C fixture has such a product.
+
 ## Verdict (AC6)
 
 **Proposed verdict: GO for direct calculation. The MILP adds no material improvement; this is a
@@ -200,6 +265,11 @@ lowers total loss by a further 0.85% median on C, at about 3 minutes and 2 GB pe
 The daily MILP M1 is not viable at C scale. M1p is the right offline benchmark, and the optional
 exact stage of the engine.
 
+**Under the `loss` objective (now the default):** greedy B3L is the simplest competitive method. It
+is within 0.1% median of the optimum in about 2 s on C. ENGL adds the guard and the portfolio for a
+further 0.1% median. Out of sample, both cut total loss by 6.5–7.1% against the manager rule on M
+and C. M1pL is fast enough on M (2 s) to be the exact stage there.
+
 ## Limitations
 
 - **Synthetic data only.** Nothing here has seen real demand, real supplier terms or a till.
@@ -207,8 +277,8 @@ exact stage of the engine.
   (median gap 52% on M, 25% on C). Only the exact stage gives tight gaps (≤ 0.0001% on M).
 - **C-scale MILP.** M1p reaches its time limit on 29/30 instances at 300 s per level. Its L1 gap is
   small (≤ 0.08%), but L2 and L3 are not proven.
-- **Objective choice.** Out-of-sample on C, putting lost sales first buys more stock than the
-  coverage rule: 20.7% less lost-sales value, but 5.0% more flat total loss. Whether L1 should stay
-  strictly first, or move to a margin-weighted objective, is an owner decision under the protocol.
-  This harness does not make it.
+- **Objective weights.** The owner delegated the objective question on 2026-12-14, and the default
+  is now `loss` (see above). Its weights are the retail price for lost sales and the unit cost for
+  waste, on synthetic data. Real margins, salvage values and any minimum service level are owner
+  inputs before pilot use. A service floor (for example a cap on stockout days) is not modelled.
 - **Scope of brute-force proof.** Brute-force optimality covers only tiny (2×2) instances.

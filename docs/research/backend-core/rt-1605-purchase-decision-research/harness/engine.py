@@ -12,9 +12,11 @@ Hardening:
   * any unexpected error in a search stage keeps the plans built so far and goes to the guard;
   * final guard: evaluator hard-violation check and the independent validator must both pass,
     otherwise fall back to the next candidate plan, ultimately the empty plan (always feasible);
-  * certificate: a valid lower bound on expected lost-sales value (level 1) from a Lagrangian
-    relaxation of the budget (weak on its own: median gap about 50% on M), tightened by the HiGHS
-    bound when exact_stage runs; exact_* flags are set only when proven for the returned plan.
+  * certificate (objective "lex"): a valid lower bound on expected lost-sales value (level 1) from
+    a Lagrangian relaxation of the budget (weak on its own: median gap about 50% on M), tightened by
+    the HiGHS bound when exact_stage runs; exact_* flags are set only when proven for the returned plan;
+  * certificate (objective "loss"): exact_loss when the per-product loss minima over full domains fit
+    every shared limit; with exact_stage, the HiGHS lower bound on total loss and the relative gap.
 """
 import itertools, time
 from fractions import Fraction
@@ -116,9 +118,28 @@ def _feasible(m, plan_by):
     return m.shared_ok(M.sup_out_of(m, plan_by))
 
 
-def decide(inst, deadline_s=None, max_vectors=4000, validate=True, exact_stage=False, mip_time=60.0):
+# RT-1605 objective decision (2026-12-14): the default is "loss". Set "lex" to restore lost sales
+# strictly first; that is the only change needed to reverse the decision.
+DEFAULT_OBJECTIVE = "loss"
+
+
+def decide(inst, deadline_s=None, max_vectors=4000, validate=True, exact_stage=False, mip_time=60.0,
+           objective=None):
     """deadline_s=None: deterministic mode (fixed work, same plan on every run and machine).
-    deadline_s=<seconds>: anytime mode; cooperative deadline checked between products and rounds."""
+    deadline_s=<seconds>: anytime mode; cooperative deadline checked between products and rounds.
+    objective: "loss" (minimum expected total economic loss = lost-sales value + waste value + net
+    cost) or "lex" (lost sales strictly first, then waste, then net cost). None: DEFAULT_OBJECTIVE."""
+    objective = DEFAULT_OBJECTIVE if objective is None else objective
+    if objective not in M.OBJECTIVES:
+        return {"status": "REFUSED", "reason": "BAD_OBJECTIVE"}
+    with M.objective(objective):
+        r = _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time)
+    if r["status"] == "PLAN":
+        r["objective"] = objective
+    return r
+
+
+def _decide(inst, deadline_s, max_vectors, validate, exact_stage, mip_time):
     t0 = time.time()
     if deadline_s is None:
         left = lambda: float("inf")
@@ -182,23 +203,34 @@ def _search(m, pool, info, left, deadline_s, max_vectors, exact_stage, mip_time)
             # loose instances (C2016-C2030: +0.9 to +4.0 M EGP net cost vs HS).
             p, _ = M.hs(m)
             pool.append(("HS", M.by_prod(m, p)))
-        info["l1_lower_bound_20"] = l1_lower_bound(m, cands_by, full_by)
+        if M.OBJECTIVE == "lex":
+            # the Lagrangian bound needs the lost-sales staircase; candidates pruned under the loss
+            # key can drop it (brute force: 101 invalid bounds of 382), so loss mode reports none
+            info["l1_lower_bound_20"] = l1_lower_bound(m, cands_by, full_by)
     if exact_stage and complete and left() > 2:
         try:
             import milp
             warm = M.flatten(min((p for n, p in pool if _feasible(m, p)), key=lambda p: M.tot_lex(m, p)))
             mplan, minfo = milp.solve(m, daily=False, warm_plan=warm, time_limit=mip_time,
-                                      deadline=None if deadline_s == float("inf") else time.time() + left() - 1)
+                                      deadline=None if deadline_s == float("inf") else time.time() + left() - 1,
+                                      objective=M.OBJECTIVE)
             info["milp"] = {k: v for k, v in minfo.items() if k != "levels"}
             info["milp_levels"] = minfo["levels"]
             if mplan is not None:
                 pool.append(("M1p", M.by_prod(m, mplan)))
-                b1 = minfo["levels"][0].get("bound") if minfo["levels"] else None
+                b1 = minfo["levels"][0].get("bound") if minfo["levels"] and M.OBJECTIVE == "lex" else None
                 if b1 is not None:
                     lb = int(b1 - 1e-6 * max(1.0, abs(b1)))  # floor with a safety margin
                     info["l1_lower_bound_20"] = max(info.get("l1_lower_bound_20", 0), lb)
-                info["milp_l1_l2_proven"] = (len(minfo["levels"]) >= 2 and not minfo.get("lex_incomplete")
+                info["milp_l1_l2_proven"] = (M.OBJECTIVE == "lex" and len(minfo["levels"]) >= 2
+                                             and not minfo.get("lex_incomplete")
                                              and all(l["status"] == "Optimal" for l in minfo["levels"][:2]))
+                if M.OBJECTIVE == "loss" and minfo["levels"] and not minfo.get("lex_incomplete"):
+                    # HiGHS dual bound on 20 x total economic loss. The model relaxes FEFO selling,
+                    # so this is a valid lower bound even where the model is not tight
+                    lb = minfo["levels"][0].get("bound")
+                    if lb is not None:  # floating-point bound: lower it by a safety margin
+                        info["loss_lower_bound_20"] = lb - 1e-6 * max(1.0, abs(lb))
         except ImportError:
             info["milp"] = "unavailable"
 
@@ -224,10 +256,17 @@ def _final(inst, m, pool, info, validate, t0):
         except Exception as e:
             info.setdefault("guard_errors", []).append(f"{name}: {type(e).__name__}")
             continue
-        cert = {}
-        if "l1_lower_bound_20" in info:
+        cert = {"objective": M.OBJECTIVE}
+        if M.OBJECTIVE == "loss":
+            cert["exact_loss"] = "exact_key" in info and M.tot_lex(m, pb) == info["exact_key"]
+            if info.get("loss_lower_bound_20") is not None:
+                tot20 = ev["u20"] + ev["w20"] + 20 * Fraction(ev["cost"])
+                lb = Fraction(info["loss_lower_bound_20"])
+                cert["loss_lower_bound"] = float(lb / 20)
+                cert["loss_gap_rel"] = float((tot20 - lb) / abs(tot20)) if tot20 else 0.0
+        elif "l1_lower_bound_20" in info:
             lb = info["l1_lower_bound_20"]
-            cert = {"EUv": ev["EUv"], "EUv_lower_bound": str(Fraction(lb) / 20),
+            cert = {"objective": M.OBJECTIVE, "EUv": ev["EUv"], "EUv_lower_bound": str(Fraction(lb) / 20),
                     "EUv_gap_abs": str(Fraction(ev["u20"] - lb) / 20),
                     "EUv_gap_rel": (float(Fraction(ev["u20"] - lb) / ev["u20"]) if ev["u20"] else 0.0),
                     "exact_L1": ev["u20"] == lb,

@@ -285,7 +285,11 @@ def warm_vector(m, b, V, plan):
     return x
 
 
-def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e-3, deadline=None):
+def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e-3, deadline=None,
+          objective="lex", loss_gap=1e-4):
+    """objective "lex": three levels (20 x lost-sales value, 20 x waste value, net cost), each fixed
+    before the next. objective "loss": one level, 20 x (lost-sales value + waste value + net cost),
+    solved to relative gap loss_gap."""
     t_build = time.time()
     if deadline is not None and deadline - t_build <= 0:  # anytime budget already spent: build nothing
         return None, {"levels": [], "no_plan": True, "lex_incomplete": True, "lex_incomplete_at": 1}
@@ -302,7 +306,16 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
     nc = len(b.lb)
     start = warm_vector(m, b, V, warm_plan) if warm_plan is not None else None
     cur = start
-    for lvl, (obj, const) in enumerate(((obj1, c1), (obj2, c2), (obj3, 0))):
+    cuts = []  # level cuts added so far, replayed if a level must be solved again
+    if objective == "loss":
+        comb = {}
+        for o, f in ((obj1, 1), (obj2, 1), (obj3, 20)):
+            for c, v in o.items():
+                comb[c] = comb.get(c, 0) + f * v
+        levels = ((comb, c1 + c2),)
+    else:
+        levels = ((obj1, c1), (obj2, c2), (obj3, 0))
+    for lvl, (obj, const) in enumerate(levels):
         cost = np.zeros(nc)
         for c, v in obj.items():
             cost[c] = v
@@ -315,12 +328,14 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
                 info["lex_incomplete_at"] = lvl + 1
                 break
         h.setOptionValue("time_limit", tl)
-        if lvl < 2 and gap0:
-            h.setOptionValue("mip_rel_gap", 0.0)
-            h.setOptionValue("mip_abs_gap", 0.99)
+        if objective == "loss":
+            opts = {"mip_rel_gap": loss_gap, "mip_abs_gap": 1e-6}
+        elif lvl < 2 and gap0:
+            opts = {"mip_rel_gap": 0.0, "mip_abs_gap": 0.99}
         else:
-            h.setOptionValue("mip_rel_gap", l3_gap)
-            h.setOptionValue("mip_abs_gap", 1e-6)
+            opts = {"mip_rel_gap": l3_gap, "mip_abs_gap": 1e-6}
+        for k_, v_ in opts.items():
+            h.setOptionValue(k_, v_)
         if cur is not None:
             sol = highspy.HighsSolution()
             sol.col_value = list(map(float, cur))
@@ -328,10 +343,30 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
             h.setSolution(sol)
         t0 = time.time()
         h.run()
-        dt = time.time() - t0
         st = h.getModelStatus()
         inf = h.getInfo()
         has = inf.primal_solution_status == 2
+        if has and cur is not None:
+            # HiGHS 1.16 can report a better incumbent than the column vector it returns, which
+            # is then the warm start (brute force, seed 50147). Never trust the report alone: if
+            # the returned vector is worse than the reported objective, solve this level again
+            # without the warm start on a fresh model carrying the same level cuts.
+            got = float(np.dot(cost, np.array(h.getSolution().col_value)))
+            if got > inf.objective_function_value + 1e-6 * max(1.0, abs(got)) + 0.5:
+                info.setdefault("warm_start_mismatch", []).append(lvl + 1)
+                h = to_highs(b)
+                for cut in cuts:
+                    h.addRow(*cut)
+                h.changeColsCost(nc, np.arange(nc, dtype=np.int32), cost)
+                for k_, v_ in opts.items():
+                    h.setOptionValue(k_, v_)
+                if deadline is not None:
+                    h.setOptionValue("time_limit", max(0.0, min(float(time_limit), deadline - time.time())))
+                h.run()
+                st = h.getModelStatus()
+                inf = h.getInfo()
+                has = inf.primal_solution_status == 2
+        dt = time.time() - t0
         lv = {"level": lvl + 1, "status": h.modelStatusToString(st), "time_s": round(dt, 2),
               "gap": inf.mip_gap, "nodes": int(inf.mip_node_count),
               "obj": (inf.objective_function_value + const) if has else None,
@@ -344,11 +379,14 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
             info["no_plan"] = True
             return None, info
         cur = np.array(h.getSolution().col_value)
-        if lvl < 2:
+        lv["obj"] = float(np.dot(cost, cur)) + const  # the objective of the vector actually returned
+        if lvl < len(levels) - 1:
             zval = float(np.dot(cost, cur))
             idxs = [c for c, v in obj.items() if v != 0]
-            rs = h.addRow(-INF, zval + 0.5, len(idxs), np.array(idxs, dtype=np.int32),
-                          np.array([obj[c] for c in idxs], dtype=float))
+            cut = (-INF, zval + 0.5, len(idxs), np.array(idxs, dtype=np.int32),
+                   np.array([obj[c] for c in idxs], dtype=float))
+            cuts.append(cut)
+            rs = h.addRow(*cut)
             if rs != highspy.HighsStatus.kOk:
                 # the level cut was rejected: stop instead of presenting a later level as lexicographic
                 info["lex_incomplete"] = True
@@ -363,6 +401,11 @@ def solve(m, daily=False, warm_plan=None, time_limit=300.0, gap0=True, l3_gap=1e
         q = int(round(cur[d["x"]]))
         if q > 0:
             plan[(pid, sid)] = q
-    info["breach"] = bool(info.get("lex_incomplete")) or len(info["levels"]) < 3 or \
+    info["objective"] = objective
+    # FEFO selling is relaxed in the model: sales may be withheld. Under objective "loss" that is
+    # exploited where withholding pays (carry-over credit kappa/2 above retail), so the model is
+    # then a relaxation: its bound stays valid but its plan need not be optimal
+    info["model_relaxed"] = objective == "loss" and any(2 * m.prod[p]["retail"] < m.kappa[p] for p in m.pids)
+    info["breach"] = bool(info.get("lex_incomplete")) or info["model_relaxed"] or len(info["levels"]) < len(levels) or \
         any(lv["status"] != "Optimal" for lv in info["levels"])
     return plan, info

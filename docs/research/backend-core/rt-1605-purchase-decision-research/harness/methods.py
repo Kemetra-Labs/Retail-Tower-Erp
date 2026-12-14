@@ -6,9 +6,42 @@ from core import LEAD
 
 FULL_LIMIT = 20000
 
+# Objective (RT-1605 decision of 2026-12-14). Every plan comparison goes through key3, a 3-tuple:
+#   "lex"  : (20 E[lost-sales value], 20 E[waste value], net cost)  -- lost sales strictly first
+#   "loss" : (20 E[total economic loss], 20 E[lost-sales value], 20 E[waste value])
+#            total economic loss = lost-sales value + waste value + net cost; ties go to fewer lost sales
+# Both keys are linear in (u20, w20, cost), so differences and sums of keys stay meaningful.
+OBJECTIVES = ("lex", "loss")
+OBJECTIVE = "lex"
+
+
+class objective:
+    """Context manager: run a block under one objective and restore the previous one."""
+
+    def __init__(self, name):
+        if name not in OBJECTIVES:
+            raise ValueError(f"objective must be one of {OBJECTIVES}")
+        self.name = name
+
+    def __enter__(self):
+        global OBJECTIVE
+        self.prev, OBJECTIVE = OBJECTIVE, self.name
+        return self
+
+    def __exit__(self, *a):
+        global OBJECTIVE
+        OBJECTIVE = self.prev
+        return False
+
+
+def key3(u20, w20, cost):
+    if OBJECTIVE == "loss":
+        return (u20 + w20 + 20 * cost, u20, w20)
+    return (u20, w20, cost)
+
 
 def lex(po):
-    return (po["u20"], po["w20"], po["cost"])
+    return key3(po["u20"], po["w20"], po["cost"])
 
 
 def tot_lex(m, plan_by_prod):
@@ -17,7 +50,7 @@ def tot_lex(m, plan_by_prod):
     for pid, xs in plan_by_prod.items():
         po = m.product_outcome(pid, xs)
         u += po["u20"]; w += po["w20"]; c += po["cost"]
-    return (u, w, c)
+    return key3(u, w, c)
 
 
 def flatten(plan_by_prod):
@@ -269,8 +302,8 @@ def repair_and_fill(m, cur, cands_by, fr_by=None, max_iter=50000):
         if not bad:
             break
         s = bad[0]
-        base = (sum(po[p]["u20"] for p in m.pids), sum(po[p]["w20"] for p in m.pids),
-                sum((po[p]["cost"] for p in m.pids), Fraction(0)))
+        base = key3(sum(po[p]["u20"] for p in m.pids), sum(po[p]["w20"] for p in m.pids),
+                    sum((po[p]["cost"] for p in m.pids), Fraction(0)))
         options = []
         drop, dL = dict(cur), base
         for pid in m.pids:
@@ -410,6 +443,12 @@ def greedy(m, start=None, jumps=None):
                 p2 = m.product_outcome(pid, xs)
                 du = p2["u20"] - base["u20"]; dw = p2["w20"] - base["w20"]; dc = p2["cost"] - base["cost"]
                 dout = p2["outlay"] - base["outlay"]
+                if OBJECTIVE == "loss":
+                    dT = du + dw + 20 * dc  # change in 20 x total economic loss
+                    if dT < 0:
+                        dens = Fraction(-dT) / dout if dout > 0 else Fraction(10 ** 18)
+                        res.append(((0, -dens, du), pid, sid, nx, xs, p2))
+                    continue
                 if du < 0:
                     dens = Fraction(-du, dout) if dout > 0 else Fraction(10 ** 18)
                     key = (0, -dens, dw)

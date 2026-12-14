@@ -1,5 +1,6 @@
 """RT-1605 hardening tests for the decision engine (fuzz, properties, brute force, mutants, determinism).
-usage: python tests_engine.py [fuzz N] [brute N [exact]] [mutants] [determinism]
+usage: python tests_engine.py [fuzz N] [brute N [exact] [loss]] [mutants] [determinism]
+  loss: the brute-force sweep runs the engine and the exhaustive search under objective "loss"
 """
 import copy, itertools, json, os, random, subprocess, sys, time
 from fractions import Fraction as Q
@@ -112,7 +113,9 @@ def fuzz(n, seed0=1):
         vr = validator.validate(I, [], None)
         if (cr is None) != (vr["status"] != "REFUSED"):
             st["mismatch"].append((sd, cr, vr.get("reason")))
-        mode = {0: {"exact_stage": True, "mip_time": 5.0}, 1: {"deadline_s": 1.0}}.get(sd % 10, {})
+        mode = {0: {"objective": "lex", "exact_stage": True, "mip_time": 5.0},
+                1: {"objective": "lex", "deadline_s": 1.0}, 2: {"objective": "lex"},
+                3: {"exact_stage": True, "mip_time": 5.0}, 4: {"deadline_s": 1.0}}.get(sd % 10, {})
         st.setdefault("modes", {}).setdefault(str(sorted(mode)), 0)
         st["modes"][str(sorted(mode))] += 1
         try:
@@ -144,16 +147,17 @@ def brute(m):
         n *= len(d)
     if n > 50000:
         return None
-    best = None
+    best, minu = None, None
     for vec in itertools.product(*doms):
         plan = {p: x for p, x in zip(pairs, vec) if x}
         if not m.shared_ok(m.plan_outlays(plan)):
             continue
         e = core.evaluate(m, plan)
-        k = core.lexkey(e)
+        k = M.key3(e["u20"], e["w20"], Q(e["cost"]))
+        minu = e["u20"] if minu is None else min(minu, e["u20"])
         if best is None or k < best[0]:
-            best = (k, plan)
-    return best
+            best = (k, plan, minu)
+    return (best[0], best[1], minu) if best else None
 
 
 def brute_sweep(n, seed0=50000):
@@ -170,12 +174,12 @@ def brute_sweep(n, seed0=50000):
         b = brute(m)
         if b is None:
             st["skipped"] += 1; continue
-        r = engine.decide(I, exact_stage=EXACT)
+        r = engine.decide(I, exact_stage=EXACT, objective=OBJ)
         st["tested"] += 1
         st["nonempty_opt"] = st.get("nonempty_opt", 0) + (1 if b[1] else 0)
         st["binding"] = st.get("binding", 0) + (0 if m.shared_ok(m.plan_outlays(
             M.flatten({pid: min(M.candidates(m, pid)[0], key=lambda c: M.lex(c[1]))[0] for pid in m.pids}))) else 1)
-        k = (r["eval"]["u20"], r["eval"]["w20"], Q(r["eval"]["cost"]))
+        k = M.key3(r["eval"]["u20"], r["eval"]["w20"], Q(r["eval"]["cost"]))
         if k < b[0]:
             st["better_than_opt"].append(sd)
         elif k == b[0]:
@@ -184,10 +188,15 @@ def brute_sweep(n, seed0=50000):
             gap = (k[0] - b[0][0], k[1] - b[0][1], float(k[2] - b[0][2]))
             st["subopt"].append((sd, gap))
         c = r.get("certificate") or {}
-        if c and Q(c["EUv_lower_bound"]) > Q(b[0][0], 20):
+        if c.get("EUv_lower_bound") is not None and Q(c["EUv_lower_bound"]) > Q(b[2], 20):  # b[2]: minimum lost sales over all feasible plans
             st["lb_invalid"].append(sd)
+        llb = (r.get("info") or {}).get("loss_lower_bound_20")
+        if llb is not None and llb > float(b[0][0]) + 1e-9 * abs(float(b[0][0])) + 1e-6:
+            st.setdefault("loss_lb_invalid", []).append(sd)
         # every exactness claim must hold against the exhaustive optimum
-        for flag, ok in (("exact_L1", k[0] == b[0][0]), ("exact_L1_L2", k[:2] == b[0][:2]), ("exact_lex", k == b[0])):
+        u = r["eval"]["u20"]
+        for flag, ok in (("exact_L1", u == b[2]), ("exact_L1_L2", k[:2] == b[0][:2]), ("exact_lex", k == b[0]),
+                         ("exact_loss", k[0] == b[0][0])):
             if c.get(flag):
                 st.setdefault("claims", {}).setdefault(flag, 0)
                 st["claims"][flag] += 1
@@ -274,6 +283,7 @@ def determinism():
 
 
 EXACT = bool(os.environ.get("EXACT")) or "exact" in sys.argv[1:]
+OBJ = "loss" if (os.environ.get("OBJECTIVE") == "loss" or "loss" in sys.argv[1:]) else "lex"
 
 
 if __name__ == "__main__":
@@ -283,7 +293,9 @@ if __name__ == "__main__":
     if "fuzz" in args:
         out["fuzz"] = fuzz(int(args[args.index("fuzz") + 1]))
     if "brute" in args:
-        out["brute"] = brute_sweep(int(args[args.index("brute") + 1]))
+        with M.objective(OBJ):  # the exhaustive search ranks plans under the same objective
+            out["brute"] = brute_sweep(int(args[args.index("brute") + 1]))
+        out["brute"]["objective"] = OBJ
     if "mutants" in args:
         out["mutants"] = mutants()
     if "determinism" in args:

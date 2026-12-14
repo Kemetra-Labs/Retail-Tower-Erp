@@ -1,0 +1,50 @@
+== res_M an_loss.py (in-sample total loss vs M1pL)
+plans failing evaluator or validator: 0
+H1    n=30 loss vs M1pL median +6.363% max +30.578% at-or-below 0  wall median 0.0s max 0.0s  peak RSS max 35.4 MB
+ENG   n=30 loss vs M1pL median +0.771% max +14.090% at-or-below 0  wall median 3.9s max 8.9s  peak RSS max 174.0 MB
+M1p   n=30 loss vs M1pL median +0.228% max +14.090% at-or-below 0  wall median 18.0s max 41.2s  peak RSS max 73.6 MB
+B3L   n=30 loss vs M1pL median +0.052% max +1.195% at-or-below 0  wall median 0.1s max 0.2s  peak RSS max 37.4 MB
+HSL   n=30 loss vs M1pL median +0.002% max +0.145% at-or-below 12  wall median 3.3s max 8.7s  peak RSS max 178.7 MB
+ENGL  n=30 loss vs M1pL median +0.002% max +0.145% at-or-below 12  wall median 4.4s max 9.2s  peak RSS max 179.5 MB
+M1pL  n=30 loss vs M1pL median +0.000% max +0.000% at-or-below 30  wall median 1.7s max 3.0s  peak RSS max 62.2 MB
+M1pL breach (not proven): 0 of 30 | level status: ['Optimal'] | max gap 9.89663894134181e-05
+== res_M oos_levels.py (out-of-sample sums vs H1)
+H1 lost sum +0.00% vs H1; waste sum +0.00% vs H1; cost sum +0.00% vs H1; total sum +0.00% vs H1; mean stockout days per product 5.419
+ENG lost sum -29.82% vs H1; waste sum -17.23% vs H1; cost sum +17.04% vs H1; total sum -4.63% vs H1; mean stockout days per product 3.966
+ENGL lost sum -17.86% vs H1; waste sum -21.15% vs H1; cost sum +2.58% vs H1; total sum -7.14% vs H1; mean stockout days per product 5.125
+M1pL lost sum -17.96% vs H1; waste sum -21.14% vs H1; cost sum +2.66% vs H1; total sum -7.15% vs H1; mean stockout days per product 5.330
+HSL lost sum -17.86% vs H1; waste sum -21.15% vs H1; cost sum +2.58% vs H1; total sum -7.14% vs H1; mean stockout days per product 5.126
+B3L lost sum -17.55% vs H1; waste sum -20.77% vs H1; cost sum +2.51% vs H1; total sum -7.03% vs H1; mean stockout days per product 5.151
+== res_M oos.py
+H1 n=90 median excess loss vs best 6.347%  p90 15.577%  wins 0
+ENG n=90 median excess loss vs best 0.939%  p90 8.536%  wins 3
+M1p n=90 median excess loss vs best 0.496%  p90 8.454%  wins 9
+B3L n=90 median excess loss vs best 0.040%  p90 0.748%  wins 14
+HSL n=90 median excess loss vs best 0.001%  p90 0.194%  wins 42
+ENGL n=90 median excess loss vs best 0.001%  p90 0.194%  wins 42
+M1pL n=90 median excess loss vs best 0.000%  p90 0.194%  wins 51
+== res_C an_loss.py (in-sample total loss vs M1pL)
+plans failing evaluator or validator: 0
+H1    n=30 loss vs M1pL median +6.871% max +12.660% at-or-below 0  wall median 0.4s max 2.2s  peak RSS max 38.6 MB
+ENG   n=30 loss vs M1pL median +11.055% max +30.388% at-or-below 0  wall median 187.5s max 535.3s  peak RSS max 2058.2 MB
+M1p   n=30 loss vs M1pL median +10.382% max +42.724% at-or-below 0  wall median 748.0s max 1373.0s  peak RSS max 2057.7 MB
+B3L   n=30 loss vs M1pL median +0.104% max +1.336% at-or-below 1  wall median 1.7s max 4.7s  peak RSS max 103.7 MB
+HSL   n=30 loss vs M1pL median +0.030% max +0.515% at-or-below 3  wall median 134.0s max 481.5s  peak RSS max 2216.7 MB
+ENGL  n=30 loss vs M1pL median +0.023% max +0.515% at-or-below 3  wall median 174.6s max 621.3s  peak RSS max 2180.6 MB
+M1pL  n=30 loss vs M1pL median +0.000% max +0.000% at-or-below 30  wall median 106.2s max 300.4s  peak RSS max 873.4 MB
+M1pL breach (not proven): 7 of 30 | level status: ['Optimal', 'Time limit reached'] | max gap 0.002536337973918772
+== res_C oos_levels.py (out-of-sample sums vs H1)
+H1 lost sum +0.00% vs H1; waste sum +0.00% vs H1; cost sum +0.00% vs H1; total sum +0.00% vs H1; mean stockout days per product 21.004
+ENG lost sum -20.65% vs H1; waste sum +63.36% vs H1; cost sum +34.18% vs H1; total sum +4.96% vs H1; mean stockout days per product 16.687
+ENGL lost sum -6.30% vs H1; waste sum -53.51% vs H1; cost sum -1.32% vs H1; total sum -6.67% vs H1; mean stockout days per product 19.855
+M1pL lost sum -6.38% vs H1; waste sum -53.56% vs H1; cost sum -1.32% vs H1; total sum -6.72% vs H1; mean stockout days per product 19.976
+HSL lost sum -6.31% vs H1; waste sum -53.46% vs H1; cost sum -1.30% vs H1; total sum -6.66% vs H1; mean stockout days per product 19.866
+B3L lost sum -5.59% vs H1; waste sum -53.80% vs H1; cost sum -1.96% vs H1; total sum -6.53% vs H1; mean stockout days per product 19.948
+== res_C oos.py
+H1 n=90 median excess loss vs best 7.044%  p90 9.627%  wins 0
+ENG n=90 median excess loss vs best 10.196%  p90 28.053%  wins 0
+M1p n=90 median excess loss vs best 9.464%  p90 28.901%  wins 0
+B3L n=90 median excess loss vs best 0.121%  p90 0.578%  wins 8
+HSL n=90 median excess loss vs best 0.011%  p90 0.281%  wins 36
+ENGL n=90 median excess loss vs best 0.006%  p90 0.281%  wins 38
+M1pL n=90 median excess loss vs best 0.000%  p90 0.058%  wins 53
