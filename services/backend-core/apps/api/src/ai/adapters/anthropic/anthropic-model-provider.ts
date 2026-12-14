@@ -109,7 +109,6 @@ export class AnthropicModelProvider implements ModelProviderPort {
     const body = JSON.stringify(requestBody(request, schema));
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(request.route.timeoutMs)]);
     let response: Response;
-    let text: string;
     try {
       response = await this.fetchImpl(ANTHROPIC_MESSAGES_URL, {
         method: "POST",
@@ -118,12 +117,18 @@ export class AnthropicModelProvider implements ModelProviderPort {
         headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": ANTHROPIC_API_VERSION },
         body,
       });
-      text = await readCapped(response, this.maxResponseBytes);
-    } catch (error) {
-      if (error instanceof BodyTooLarge) return { kind: "unavailable", cause: "provider_5xx" };
+    } catch {
       return { kind: "unavailable", cause: deadline.aborted ? "timeout" : "network" };
     }
     const requestId = safeRequestId(response.headers.get("request-id"));
+    let text: string;
+    try {
+      text = await readCapped(response, this.maxResponseBytes);
+    } catch (error) {
+      // An error status keeps its own cause even when its body is too large to read.
+      if (error instanceof BodyTooLarge) return response.ok ? { kind: "unavailable", cause: "provider_5xx" } : errorResult(response.status, "", requestId);
+      return { kind: "unavailable", cause: deadline.aborted ? "timeout" : "network" };
+    }
     if (!response.ok) return errorResult(response.status, text, requestId);
     return messageResult(parseJson(text), requestId);
   }

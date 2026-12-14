@@ -318,6 +318,16 @@ describe("RT-1821 AnthropicModelProvider — deadlines, transport faults and the
     });
   });
 
+  it.each([
+    [401, { kind: "unavailable", cause: "auth" }],
+    [429, { kind: "unavailable", cause: "rate_limited" }],
+    [413, { kind: "rejected_input", cause: "context_too_large" }],
+    [503, { kind: "unavailable", cause: "provider_5xx" }],
+  ] as const)("an error status %s keeps its cause when its body is over the cap", async (status, expected) => {
+    const page = new Response("<html>" + "x".repeat(4096) + "</html>", { status, headers: { "content-type": "text/html" } });
+    await expect(adapter(respond(page), () => KEY, { maxResponseBytes: 1024 }).generate(request(), signal())).resolves.toEqual(expected);
+  });
+
   it.each([Number.NaN, 0, -1, 1.5])("a response cap of %s is refused at construction", (cap) => {
     expect(() => adapter(respond(json(200, message())), () => KEY, { maxResponseBytes: cap })).toThrow(/positive integer/);
   });
