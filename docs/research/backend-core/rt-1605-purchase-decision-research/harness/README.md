@@ -221,18 +221,28 @@ expires. That trade is the decision.
   loss among the frozen plans, not an optimum) is 0.040% (M) and 0.119% (C).
 
 **Light engine path (ENGFL).** `decide(..., exact_stage=True, portfolio=False)` skips the HS
-portfolio, whose full candidate grids take up to 2.2 GB on C. The MILP takes HS's place, with 120 s
-per level, and is warm-started from the best of B3, B2p and LS. If HiGHS is not installed, the
-engine runs HS anyway. Same fixtures, objective `loss`, 0 hard violations:
+portfolio, whose full candidate grids take up to 2.2 GB on C. It also skips the pairwise
+local-search rounds, which took 254 of 296 s on C2012 and made the runtime hard to predict. The MILP
+does that improvement instead, with 120 s per level, warm-started from the best of B3, B2p and LS
+(single-product moves only). If HiGHS is not installed, the engine runs HS and the pairwise rounds
+anyway. Same fixtures, objective `loss`, 0 hard violations:
 
 | In sample, total loss vs M1pL | M median / max | M runtime median / max | C median / max | C runtime median / max | C peak memory |
 |---|---|---|---|---|---|
 | ENGL (with HS) | +0.002% / +0.15% | 4.4 s / 9.2 s | +0.03% / +0.52% | 175 s / 621 s | 2.2 GB |
-| ENGFL (light) | +0.000% / +0.000% | 3.6 s / 6.4 s | +0.002% / +0.34% | 114 s / 403 s | 0.5 GB |
+| ENGFL (light) | +0.000% / +0.000% | 3.3 s / 6.1 s | +0.002% / +0.34% | 123 s / 158 s | 0.5 GB |
 
 Out of sample, total loss vs H1 is −7.1% on M and −6.7% on C for both paths. The light path is better
-or equal in sample on every summary above, with a quarter of the memory. This makes it the
-recommended configuration where HiGHS is available.
+or equal in sample on every summary above, with a quarter of the memory, and its C runtime stays
+within about 40 s of the MILP time limit. This makes it the recommended configuration where HiGHS is
+available.
+
+Dropping the pairwise rounds was measured against the light path that still ran them, on the 30 C
+instances at the same 120 s limit: 27 plans were identical, 3 were worse by at most 0.039% of total
+loss, the median gap to M1pL stayed +0.002%, and the maximum runtime fell from 403 s to 158 s. With a
+60 s limit, the median gap is +0.020% and the maximum runtime 102 s. With 10 s or 30 s and the
+pairwise rounds still on, the runtime still reached 293 s and 303 s, because the rounds, not the
+MILP, took the time.
 
 **Correctness under `loss`:** fuzz modes now include `loss` (see `results/engine_tests.json`).
 Brute force on 382 tiny instances: 369 optimal without the exact stage and 381 with it. All 236
@@ -290,7 +300,8 @@ exact stage of the engine.
 **Under the `loss` objective (now the default):** greedy B3L is the simplest competitive method. In
 about 2 s on C, its median total loss is +0.10% above M1pL in sample. ENGL adds the guard and the
 portfolio and brings that to +0.03%. The light path ENGFL (no HS, exact stage instead) brings it to
-+0.002% with 0.5 GB instead of 2.2 GB; it is the recommended configuration where HiGHS is available.
++0.002% with 0.5 GB instead of 2.2 GB and at most 158 s on C; it is the recommended configuration
+where HiGHS is available.
 Out of sample, all three cut total loss by 6.5–7.1% against the manager rule on M and C.
 
 ## Limitations
