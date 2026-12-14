@@ -50,7 +50,12 @@ describe("msx-match/1", () => {
           // The matcher's length flag always yields the notice; RT-1820 adds it after the reads for a
           // position word the current business date does not verify (cases 1 and 3, `msx-eval/3`).
           const notice = expected.body.notices.includes("parameters_from_controls_only");
-          expect(outcome.parametersFromControlsOnly || READ_TIME_NOTICE.has(c.id)).toBe(notice);
+          if (READ_TIME_NOTICE.has(c.id)) {
+            expect(outcome.parametersFromControlsOnly).toBe(false);
+            expect(notice).toBe(true);
+          } else {
+            expect(outcome.parametersFromControlsOnly).toBe(notice);
+          }
         }
       }
     });

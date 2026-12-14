@@ -56,6 +56,18 @@ describe("RT-1820 questionDiffersFromControls", () => {
       ["مبيعات الشهر الماضي", "2026-10-01", "2026-10-31", false],
       ["sales last month", "2026-10-18", "2026-11-17", false], // a rolling month ending yesterday
       ["sales last month", "2026-09-01", "2026-09-30", true],
+      // Review round 1: more dialect forms and the day before yesterday (anchor minus 2).
+      ["مبيعات لليوم", TODAY, TODAY, false],
+      ["مبيعات لليوم", "2026-11-17", "2026-11-17", true],
+      ["بعنا كام مبارح", TODAY, TODAY, true],
+      ["sales the day before yesterday", "2026-11-16", "2026-11-16", false],
+      ["sales the day before yesterday", "2026-11-17", "2026-11-17", true],
+      ["بعنا كام اول امبارح", "2026-11-16", "2026-11-16", false],
+      ["بعنا كام اول امبارح", "2026-11-17", "2026-11-17", true],
+      ["كم بعنا أول أمس", "2026-11-17", "2026-11-17", true],
+      ["مبيعات الأسبوع الفائت", "2026-11-01", "2026-11-07", true],
+      ["مبيعات الشهر اللي راح", "2026-10-01", "2026-10-31", false],
+      ["مبيعات الشهر المنصرم", "2026-09-01", "2026-09-30", true],
     ])("%s on %s..%s → flagged %s", (question, from, to, flagged) => {
       expect(questionDiffersFromControls(input(question, range(from, to)))).toBe(flagged);
     });
@@ -83,6 +95,15 @@ describe("RT-1820 questionDiffersFromControls", () => {
       expect(questionDiffersFromControls(input("sales this week", thisOnBaseline))).toBe(true);
     });
 
+    it("\"today vs yesterday\" on today's controls is verified by the baseline (T-06)", () => {
+      const t06 = { ...range(TODAY, TODAY), baseline: { from: "2026-11-17", to: "2026-11-17" } };
+      expect(questionDiffersFromControls(input("today vs yesterday", t06))).toBe(false);
+      expect(questionDiffersFromControls(input("مبيعات النهارده مقارنة بامبارح", t06))).toBe(false);
+      // The baseline never verifies a day the controls hold elsewhere.
+      const older = { ...range("2026-11-16", "2026-11-16"), baseline: { from: "2026-11-15", to: "2026-11-15" } };
+      expect(questionDiffersFromControls(input("today vs yesterday", older))).toBe(true);
+    });
+
     it("a clitic or a longer word is not a position word (\"خامس\" is not \"امس\", \"todays\" is)", () => {
       expect(questionDiffersFromControls(input("ترتيب الفرع الخامس", range("2026-11-08", "2026-11-14")))).toBe(false);
       expect(questionDiffersFromControls(input("todays sales", range("2026-11-17", "2026-11-17")))).toBe(true);
@@ -99,6 +120,13 @@ describe("RT-1820 questionDiffersFromControls", () => {
       expect(questionDiffersFromControls(input("total for all stores", { selectedCount: 3, scope: undefined }))).toBe(true);
     });
 
+    it("more \"all stores\" forms on a strict subset are flagged", () => {
+      const subset = { selectedCount: 1, coveredRefs: ["a1"] };
+      for (const q of ["sales of both stores", "all of my stores", "all locations", "مبيعات الفرعين", "مبيعات كل فرع"]) {
+        expect(questionDiffersFromControls(input(q, subset))).toBe(true);
+      }
+    });
+
     it("\"this store\" on anything but one store is flagged", () => {
       expect(questionDiffersFromControls(input("sales of this store"))).toBe(true);
       expect(questionDiffersFromControls(input("مبيعات الفرع ده", { selectedCount: 1, coveredRefs: ["a1"] }))).toBe(false);
@@ -110,6 +138,10 @@ describe("RT-1820 questionDiffersFromControls", () => {
       expect(questionDiffersFromControls(input("sales in Maadi", oneStore))).toBe(false);
       expect(questionDiffersFromControls(input("sales in Zamalek Branch B1", oneStore))).toBe(false); // not in the caller's scope: never resolved
       expect(questionDiffersFromControls(input("sales in Nasr City"))).toBe(false); // whole scope covers it
+    });
+
+    it("known gap: with no read listing the scope, a named store cannot be checked (documented)", () => {
+      expect(questionDiffersFromControls(input("sales in Nasr City", { selectedCount: 1, coveredRefs: ["a1"], scope: undefined }))).toBe(false);
     });
   });
 });

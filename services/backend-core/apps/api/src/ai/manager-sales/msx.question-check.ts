@@ -12,9 +12,19 @@
  *     anchor; several covered stores on different business dates, or none, cannot verify one, so the
  *     word is not verified (conservative);
  *   - a year word can never be verified (the range is at most 31 days);
- *   - "last week"/"last month" on a comparison also counts as verified when the baseline is that window;
+ *   - on a comparison, a position word also counts as verified when the baseline is that window
+ *     ("today vs yesterday" on today's controls);
+ *   - "the day before yesterday" is its own word (anchor minus 2), never also "yesterday";
  *   - "all stores" on a strict subset, "this store" on anything but one store, and the name of an
  *     in-scope store that the answer does not cover are not verified.
+ *
+ * Known gaps, each conservative or a missed notice, never a different answer:
+ *   - a store name is checked only when a read listed the caller's scope (the by-store read). On a
+ *     summary template over 0 or 1 selected stores no read carries the other stores' names, so a
+ *     named, uncovered store is not detected there; only the full name is matched;
+ *   - weekday and calendar names ("last Friday", "on 3 November") are not checked;
+ *   - several covered stores on different business dates (stores in several time zones) leave no
+ *     single anchor, so every position word gets the notice for those hours.
  *
  * The result only ADDS the existing `parameters_from_controls_only` notice (the Console copy says
  * "Period and stores come from the controls above"); it never removes one, and never changes the
@@ -41,15 +51,20 @@ export interface QuestionCheckInput {
   readonly scope: { readonly storeCount: number; readonly stores: readonly { readonly ref: string; readonly name: string }[] } | undefined;
 }
 
-const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "~النهارده", "~النهارده ده", "~هذا اليوم"]);
-const YESTERDAY = compile(["yesterday", "yesterdays", "امس", "بالامس", "~امبارح", "~البارحه"]);
+const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "لليوم", "واليوم", "~النهارده", "~هذا اليوم"]);
+const YESTERDAY = compile(["yesterday", "yesterdays", "امس", "بالامس", "والامس", "~مبارح", "~البارحه"]);
+/** Matched first and removed from the text, so that it never also counts as "yesterday". */
+const DAY_BEFORE_YESTERDAY_PHRASES = [
+  "the day before yesterday", "day before yesterday", "اول امبارح", "اول مبارح", "اول امس", "اول البارحه", "قبل امس", "قبل امبارح",
+].map(normalizeText);
+const DAY_BEFORE_YESTERDAY = compile(DAY_BEFORE_YESTERDAY_PHRASES.map((p) => `~${p}`));
 const THIS_WEEK = compile([
   "this week", "this weeks", "current week", "week to date",
   "هالاسبوع", "~هذا الاسبوع", "~الاسبوع ده", "~الاسبوع دا", "~الاسبوع هذا", "~الاسبوع الحالي",
 ]);
 const LAST_WEEK = compile([
   "last week", "last weeks", "past week", "previous week",
-  "~الاسبوع الماضي", "~الاسبوع اللي فات", "~الاسبوع الي فات", "~الاسبوع السابق", "~الاسبوع اللي راح",
+  "~الاسبوع الماضي", "~الاسبوع اللي فات", "~الاسبوع الي فات", "~الاسبوع السابق", "~الاسبوع اللي راح", "~الاسبوع الفائت", "~الاسبوع المنصرم",
 ]);
 const THIS_MONTH = compile([
   "this month", "this months", "current month", "month to date",
@@ -57,15 +72,16 @@ const THIS_MONTH = compile([
 ]);
 const LAST_MONTH = compile([
   "last month", "last months", "past month", "previous month",
-  "~الشهر الماضي", "~الشهر اللي فات", "~الشهر الي فات", "~الشهر السابق",
+  "~الشهر الماضي", "~الشهر اللي فات", "~الشهر الي فات", "~الشهر السابق", "~الشهر اللي راح", "~الشهر الفائت", "~الشهر المنصرم",
 ]);
 const YEAR = compile([
   "this year", "last year", "past year", "year to date",
   "هالسنه", "~هذه السنه", "~السنه دي", "~السنه اللي فاتت", "~السنه الماضيه", "~هذا العام", "~العام الماضي", "~العام اللي فات",
 ]);
 const ALL_STORES = compile([
-  "all stores", "all my stores", "all the stores", "every store", "each store", "all branches", "every branch", "across stores",
-  "~كل الفروع", "~كل المتاجر", "~كل فروع", "~كل متاجر", "~جميع الفروع", "~جميع المتاجر", "~كل المحلات",
+  "all stores", "all my stores", "all of my stores", "all the stores", "every store", "each store", "both stores",
+  "all branches", "every branch", "both branches", "all locations", "across stores",
+  "~كل الفروع", "~الفرعين", "~كل فرع", "~كل المتاجر", "~كل فروع", "~كل متاجر", "~جميع الفروع", "~جميع المتاجر", "~كل المحلات",
 ]);
 const ONE_STORE = compile([
   "this store", "this branch", "that store", "that branch",
@@ -94,10 +110,13 @@ const same = (a: Window, b: Window): boolean => a.from === b.from && a.to === b.
 
 type Check = (w: Window, anchor: string) => boolean;
 
+const oneDay = (offset: number): Check => (w, a) => w.from === addDays(a, offset) && w.to === addDays(a, offset);
+
 /** What each position word accepts, given the verified current business date `anchor`. */
 const PERIOD_FAMILIES: readonly (readonly [ReturnType<typeof compile>, Check, "range" | "range_or_baseline"])[] = [
-  [TODAY, (w, a) => w.from === a && w.to === a, "range"],
-  [YESTERDAY, (w, a) => w.from === addDays(a, -1) && w.to === addDays(a, -1), "range"],
+  [TODAY, oneDay(0), "range_or_baseline"],
+  [YESTERDAY, oneDay(-1), "range_or_baseline"],
+  [DAY_BEFORE_YESTERDAY, oneDay(-2), "range_or_baseline"],
   // Week to date for any week start, or the 7 days ending today.
   [THIS_WEEK, (w, a) => w.to === a && dayCount(w) <= 7, "range"],
   // A 7-day week that ended in the last 7 days (any week start, or rolling).
@@ -107,9 +126,15 @@ const PERIOD_FAMILIES: readonly (readonly [ReturnType<typeof compile>, Check, "r
   [LAST_MONTH, (w, a) => same(w, previousMonth(a)) || (dayCount(w) >= 28 && dayCount(w) <= 31 && w.to >= addDays(a, -1) && w.to <= a), "range_or_baseline"],
 ];
 
+/** The text with "the day before yesterday" removed, so that the "yesterday" family does not see it. */
+function withoutDayBefore(text: string): string {
+  return DAY_BEFORE_YESTERDAY_PHRASES.reduce((t, phrase) => t.split(phrase).join(" "), text);
+}
+
 function periodUnverified(text: string, input: QuestionCheckInput): boolean {
   if (hits(text, YEAR)) return true;
-  const named = PERIOD_FAMILIES.filter(([lexicon]) => hits(text, lexicon));
+  const rest = withoutDayBefore(text);
+  const named = PERIOD_FAMILIES.filter(([lexicon]) => hits(lexicon === DAY_BEFORE_YESTERDAY ? text : rest, lexicon));
   if (named.length === 0) return false;
   const anchors = new Set(input.currentDates);
   if (anchors.size !== 1) return true;
