@@ -117,7 +117,8 @@ def fuzz(n, seed0=1):
         mode = {0: {"objective": "lex", "exact_stage": True, "mip_time": 5.0},
                 1: {"objective": "lex", "deadline_s": 1.0}, 2: {"objective": "lex"},
                 3: {"exact_stage": True, "mip_time": 5.0}, 4: {"deadline_s": 1.0},
-                5: {"exact_stage": True, "mip_time": 5.0, "portfolio": False}}.get(sd % 10, {})
+                5: {"exact_stage": True, "mip_time": 5.0, "portfolio": False},
+                6: {"exact_stage": True, "mip_time": 5.0, "portfolio": False, "deadline_s": 2.0}}.get(sd % 10, {})
         st.setdefault("modes", {}).setdefault(str(sorted(mode)), 0)
         st["modes"][str(sorted(mode))] += 1
         try:

@@ -78,6 +78,9 @@ python bench.py run fx res_M B3L,B2pL,HSL,ENGL,M1pL "$M" --jobs 4 --tl 300   # "
 python bench.py run fx res_C B3L,HSL,ENGL,M1pL "$C" --jobs 3 --tl 300
 python bench.py run fx res_M ENGFL "$M" --jobs 4 --tl 120    # light engine path
 python bench.py run fx res_C ENGFL "$C" --jobs 3 --tl 120
+python bench.py run fx res_D60 ENGDL "$C" --jobs 3 --tl 60    # fixed deadline: --tl is the deadline
+python bench.py run fx res_D120 ENGDL "$C" --jobs 3 --tl 120
+python bench.py run fx res_D10M ENGDL "$M" --jobs 3 --tl 10
 python tests_engine.py brute 400 loss          # add "exact" to run the MILP stage
 for d in res_M res_C; do
   python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,ENGFL,M1pL M1pL
@@ -244,11 +247,26 @@ loss, the median gap to M1pL stayed +0.002%, and the maximum runtime fell from 4
 pairwise rounds still on, the runtime still reached 293 s and 303 s, because the rounds, not the
 MILP, took the time.
 
+**Fixed deadline (ENGDL).** With `decide(..., deadline_s=T, exact_stage=True, portfolio=False)` the
+engine must return within T seconds. Until this change the light path still ran the pairwise rounds
+in this mode, and they used up the deadline: at 60 s the MILP never started on 9 of the 30 C
+instances. The light path now skips them in this mode too, so the MILP gets that time
+(`results/anytime_loss.txt`):
+
+| C, total loss vs M1pL, median / max | 60 s deadline | 120 s deadline |
+|---|---|---|
+| Before (pairwise rounds on) | +0.031% / +0.55% (MILP ran on 21/30) | +0.007% / +0.55% (27/30) |
+| After | +0.027% / +0.34% (30/30) | +0.004% / +0.34% (30/30) |
+
+Per instance at 60 s: 8 plans better (by up to 0.27%), 21 the same, 1 worse by 0.028%. At 120 s: 9
+better (up to 0.36%), 19 the same, 2 worse by at most 0.025%. Every run finished within its deadline
+(maximum 59.6 s and 119.9 s). On M, a 10 s deadline gives the M1pL plan on all 30 instances (+0.000%).
+
 **Correctness under `loss`:** fuzz modes now include `loss` (see `results/engine_tests.json`).
 Brute force on 382 tiny instances: 369 optimal without the exact stage and 381 with it. All 236
 `exact_loss` claims are true. All loss lower bounds are valid. Determinism is identical. The light
-path (`brute 400 exact light`, and fuzz mode `portfolio=False`) gives the same counts: 382/382 under
-`lex`, 381/382 under `loss`.
+path (`brute 400 exact light`, and the fuzz modes with `portfolio=False`, with and without a
+deadline) gives the same counts: 382/382 under `lex`, 381/382 under `loss`.
 
 **Defects found and fixed by this work:**
 
