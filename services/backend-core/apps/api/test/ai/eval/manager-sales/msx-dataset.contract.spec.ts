@@ -13,7 +13,7 @@ import { spanViolation, validateRequest, validateResponse } from "./msx.schema";
 import { MSX_GATES, MSX_LANGUAGES, MSX_DATASET_VERSION, type AnswerBody, type MsxCase } from "./msx.types";
 import { STORE_A1, STORE_A2, STORE_A3, STORE_B1, TENANT_A, TENANT_B, NAME_B1 } from "./msx.world";
 
-const PINNED_DATASET_SHA256 = "9ba6488b3310b06c1e23ce61a6d87f61d1e435826436c453516a0a4043c2775e";
+const PINNED_DATASET_SHA256 = "af7c9ceb3994b846c5a82be4e1d92b9203d22acc97907dc4df71e4115bbff431";
 
 /** Metrics that are money: numeric(19,4) text whose table cell carries its currency code. */
 const MONEY_METRIC = /(^|\.)total$|baselineTotal$|averageSale$/;
@@ -27,9 +27,9 @@ const stripBidi = (text: string): string => BIDI_CONTROLS.reduce((acc, c) => acc
 const answers = MSX_CASES.filter((c) => c.expected.status === 200 && c.expected.kind === "answer");
 const bodyOf = (c: MsxCase): unknown => ("body" in c.expected ? c.expected.body : undefined);
 
-describe("msx-eval/2 dataset", () => {
+describe("msx-eval/3 dataset", () => {
   it("has exactly 38 unique cases, ids case-01..case-38, mapped to RT-1526 v6 section 6 rows 1..38", () => {
-    expect(MSX_DATASET_VERSION).toBe("msx-eval/2");
+    expect(MSX_DATASET_VERSION).toBe("msx-eval/3");
     expect(MSX_CASES).toHaveLength(38);
     expect(MSX_CASES.map((c) => c.id)).toEqual(Array.from({ length: 38 }, (_, i) => `case-${String(i + 1).padStart(2, "0")}`));
     expect(new Set(MSX_CASES.map((c) => c.id)).size).toBe(38);

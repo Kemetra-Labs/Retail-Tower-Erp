@@ -173,6 +173,22 @@ describe("Manager Sales evidence + renderer", () => {
       expect(answer.notices).toContain("parameters_from_controls_only");
     });
 
+    it("RT-1820 (F-1): \"yesterday\" on today's 1-day controls is no longer answered silently", async () => {
+      // Same length as the controls, so the matcher's length check passes; the read's current business date does not.
+      const { answer } = await run({ question: "How much did we sell yesterday?", storeIds: [STORE_A1], from: TODAY, to: TODAY });
+      expect(answer.templateId).toBe("T-01");
+      expect(values(answer)).toEqual([["1184.7500", 21]]); // the controls' figures, unchanged
+      expect(answer.notices).toEqual(["received_only", "day_in_progress", "parameters_from_controls_only"]);
+      const today = await run({ question: "How much did we sell today?", storeIds: [STORE_A1], from: TODAY, to: TODAY });
+      expect(today.answer.notices).toEqual(["received_only", "day_in_progress"]);
+    });
+
+    it("RT-1820 (F-1): \"all stores\" on one selected store is no longer answered silently", async () => {
+      const { answer } = await run({ question: "Total sales of all stores today", storeIds: [STORE_A1], from: TODAY, to: TODAY });
+      expect(answer.scope.storeRefs).toEqual([STORE_A1]);
+      expect(answer.notices).toContain("parameters_from_controls_only");
+    });
+
     it("follows nextCursor across pages and states the earliest asOf", async () => {
       const reads = fakeReads();
       let page = 0;

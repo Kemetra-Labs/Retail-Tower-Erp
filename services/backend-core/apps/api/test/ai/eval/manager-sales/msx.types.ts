@@ -4,7 +4,7 @@
  * imported from `src/`, and nothing here constructs a provider or opens a socket.
  */
 
-export const MSX_DATASET_VERSION = "msx-eval/2";
+export const MSX_DATASET_VERSION = "msx-eval/3";
 
 export const MSX_VERSIONS = {
   dataset: MSX_DATASET_VERSION,

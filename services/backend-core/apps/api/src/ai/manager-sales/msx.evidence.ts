@@ -43,6 +43,7 @@ import {
 import { KPI_METRIC, RANGE, SCOPE, refOf, type FigureSource, type FigureValue, type SrcKey } from "./msx.figures";
 import { figureItem, metaItem, sourceItem, type PackMeta, type SourceFacts } from "./msx.pack";
 import { readSalesRunParams, type MsxIntent } from "./msx.params";
+import { questionDiffersFromControls } from "./msx.question-check";
 import type { ManagerSalesExplainRequest } from "./msx.request";
 import { renderBlocks, type TemplateCtx } from "./msx.templates";
 
@@ -390,6 +391,26 @@ function requireCurrency(templateId: MsxTemplateId, currency: string | undefined
 
 const modeOf = (selectedCount: number): TemplateCtx["mode"] => (selectedCount === 0 ? "all_in_scope" : selectedCount === 1 ? "store" : "stores");
 
+/** RT-1820 (T-1): a period or store word the controls do not verifiably hold adds the notice too. */
+function questionNamesOther(
+  request: ManagerSalesExplainRequest,
+  baseline: { readonly from: string; readonly to: string } | undefined,
+  current: readonly string[],
+  storeRefs: readonly string[],
+  reads: Reads,
+): boolean {
+  const sbs = reads.sbs;
+  return questionDiffersFromControls({
+    question: request.question,
+    range: { from: request.from, to: request.to },
+    baseline: baseline === undefined ? undefined : { from: baseline.from, to: baseline.to },
+    currentDates: current,
+    selectedCount: request.storeIds.length,
+    coveredRefs: storeRefs,
+    scope: sbs === undefined ? undefined : { storeCount: sbs.storeCount, stores: sbs.stores.map((st) => ({ ref: st.storeRef, name: st.storeName })) },
+  });
+}
+
 function assemble(request: ManagerSalesExplainRequest, outcome: Matched, reads: Reads): EvidencePack {
   const { templateId } = outcome;
   requireCurrency(templateId, request.currency);
@@ -403,6 +424,8 @@ function assemble(request: ManagerSalesExplainRequest, outcome: Matched, reads: 
   const dates = businessDatesOf(request.from, request.to);
   const rankingCurrency = byStoreRanked ? (request.currency ?? null) : null;
 
+  const baseline = templateId === "T-06" || templateId === "T-07" ? reads.sbs?.baseline : undefined;
+  const questionDiffers = questionNamesOther(request, baseline, current, storeRefs, reads);
   const facts: Facts = {
     templateId,
     mode,
@@ -411,9 +434,8 @@ function assemble(request: ManagerSalesExplainRequest, outcome: Matched, reads: 
     currencies,
     subset: reads.sbs !== undefined && mode !== "all_in_scope" && storeRefs.length < reads.sbs.storeCount,
     rankable: reads.sbs?.rankable ?? false,
-    parametersFromControlsOnly: outcome.parametersFromControlsOnly,
+    parametersFromControlsOnly: outcome.parametersFromControlsOnly || questionDiffers,
   };
-  const baseline = templateId === "T-06" || templateId === "T-07" ? reads.sbs?.baseline : undefined;
   const meta: PackMeta = {
     templateId,
     mode,
