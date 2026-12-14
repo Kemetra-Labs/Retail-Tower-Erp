@@ -76,11 +76,13 @@ python bench.py run fx res_C M1 C2001,C2002,C2003,C2016,C2017,C2018 --jobs 4 --t
 python bench.py run fx res_C ENGX C2001,C2004,C2006,C2012,C2016 --jobs 4 --tl 300
 python bench.py run fx res_M B3L,B2pL,HSL,ENGL,M1pL "$M" --jobs 4 --tl 300   # "L" = objective loss
 python bench.py run fx res_C B3L,HSL,ENGL,M1pL "$C" --jobs 3 --tl 300
+python bench.py run fx res_M ENGFL "$M" --jobs 4 --tl 120    # light engine path
+python bench.py run fx res_C ENGFL "$C" --jobs 3 --tl 120
 python tests_engine.py brute 400 loss          # add "exact" to run the MILP stage
 for d in res_M res_C; do
-  python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,M1pL M1pL
-  python oos_levels.py $d H1,ENG,ENGL,M1pL,HSL,B3L
-  python oos.py $d H1,ENG,M1p,B3L,HSL,ENGL,M1pL
+  python an_loss.py $d H1,ENG,M1p,B3L,HSL,ENGL,ENGFL,M1pL M1pL
+  python oos_levels.py $d H1,ENG,ENGL,ENGFL,M1pL,HSL,B3L
+  python oos.py $d H1,ENG,M1p,B3L,HSL,ENGL,ENGFL,M1pL
   python analyze.py $d
   python oos.py $d B3,B2p,H1,HS,ENG,M1p
   python oos_levels.py $d H1,B3,HS,ENG,M1p
@@ -218,9 +220,25 @@ expires. That trade is the decision.
   M1pL. Out of sample, its median excess over the best tested plan (`oos.py`, the lowest re-scored
   loss among the frozen plans, not an optimum) is 0.040% (M) and 0.119% (C).
 
+**Light engine path (ENGFL).** `decide(..., exact_stage=True, portfolio=False)` skips the HS
+portfolio, whose full candidate grids take up to 2.2 GB on C. The MILP takes HS's place, with 120 s
+per level, and is warm-started from the best of B3, B2p and LS. If HiGHS is not installed, the
+engine runs HS anyway. Same fixtures, objective `loss`, 0 hard violations:
+
+| In sample, total loss vs M1pL | M median / max | M runtime median / max | C median / max | C runtime median / max | C peak memory |
+|---|---|---|---|---|---|
+| ENGL (with HS) | +0.002% / +0.15% | 4.4 s / 9.2 s | +0.03% / +0.52% | 175 s / 621 s | 2.2 GB |
+| ENGFL (light) | +0.000% / +0.000% | 3.6 s / 6.4 s | +0.002% / +0.34% | 114 s / 403 s | 0.5 GB |
+
+Out of sample, total loss vs H1 is −7.1% on M and −6.7% on C for both paths. The light path is better
+or equal in sample on every summary above, with a quarter of the memory. This makes it the
+recommended configuration where HiGHS is available.
+
 **Correctness under `loss`:** fuzz modes now include `loss` (see `results/engine_tests.json`).
 Brute force on 382 tiny instances: 369 optimal without the exact stage and 381 with it. All 236
-`exact_loss` claims are true. All loss lower bounds are valid. Determinism is identical.
+`exact_loss` claims are true. All loss lower bounds are valid. Determinism is identical. The light
+path (`brute 400 exact light`, and fuzz mode `portfolio=False`) gives the same counts: 382/382 under
+`lex`, 381/382 under `loss`.
 
 **Defects found and fixed by this work:**
 
@@ -271,8 +289,9 @@ exact stage of the engine.
 
 **Under the `loss` objective (now the default):** greedy B3L is the simplest competitive method. In
 about 2 s on C, its median total loss is +0.10% above M1pL in sample. ENGL adds the guard and the
-portfolio and brings that to +0.03%. Out of sample, both cut total loss by 6.5–7.1% against the
-manager rule on M and C. M1pL is fast enough on M (2 s) to be the exact stage there.
+portfolio and brings that to +0.03%. The light path ENGFL (no HS, exact stage instead) brings it to
++0.002% with 0.5 GB instead of 2.2 GB; it is the recommended configuration where HiGHS is available.
+Out of sample, all three cut total loss by 6.5–7.1% against the manager rule on M and C.
 
 ## Limitations
 
