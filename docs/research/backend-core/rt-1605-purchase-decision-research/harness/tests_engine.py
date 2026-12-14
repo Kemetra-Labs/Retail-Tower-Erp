@@ -96,7 +96,8 @@ MUTATIONS = [
 def fuzz(n, seed0=1):
     """Every input: core, validator and engine agree on refused/accepted; engine never raises;
     every engine plan passes the full validator (with claims)."""
-    st = {"accepted": 0, "refused": 0, "mismatch": [], "crash": [], "bad_plan": [], "no_safe_plan": []}
+    st = {"accepted": 0, "refused": 0, "mismatch": [], "crash": [], "bad_plan": [], "no_safe_plan": [],
+          "anytime_milp_missing": [], "anytime_milp_ran": 0}
     for sd in range(seed0, seed0 + n):
         rng = random.Random(sd)
         I = rand_instance(rng)
@@ -118,7 +119,9 @@ def fuzz(n, seed0=1):
                 1: {"objective": "lex", "deadline_s": 1.0}, 2: {"objective": "lex"},
                 3: {"exact_stage": True, "mip_time": 5.0}, 4: {"deadline_s": 1.0},
                 5: {"exact_stage": True, "mip_time": 5.0, "portfolio": False},
-                6: {"exact_stage": True, "mip_time": 5.0, "portfolio": False, "deadline_s": 2.0}}.get(sd % 10, {})
+                6: {"exact_stage": True, "mip_time": 5.0, "portfolio": False, "deadline_s": 2.0},
+                # anytime light path with enough budget to reach the MILP stage (6 is the short-budget fallback)
+                7: {"exact_stage": True, "mip_time": 5.0, "portfolio": False, "deadline_s": 10.0}}.get(sd % 10, {})
         st.setdefault("modes", {}).setdefault(str(sorted(mode)), 0)
         st["modes"][str(sorted(mode))] += 1
         try:
@@ -139,6 +142,11 @@ def fuzz(n, seed0=1):
         v = validator.validate(I, r["plan"], ev)
         if v["status"] != "PASS" or ev["violations"]:
             st["bad_plan"].append((sd, v["findings"][:2]))
+        if sd % 10 == 7:  # the MILP stage must have run within the deadline
+            if isinstance(r["info"].get("milp"), dict):
+                st["anytime_milp_ran"] += 1
+            else:
+                st["anytime_milp_missing"].append(sd)
     return st
 
 

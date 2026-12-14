@@ -248,8 +248,10 @@ pairwise rounds still on, the runtime still reached 293 s and 303 s, because the
 MILP, took the time.
 
 **Fixed deadline (ENGDL).** With `decide(..., deadline_s=T, exact_stage=True, portfolio=False)` the
-engine must return within T seconds. Until this change the light path still ran the pairwise rounds
-in this mode, and they used up the deadline: at 60 s the MILP never started on 9 of the 30 C
+engine aims to return within T seconds. The deadline is cooperative, not a hard cap: it is checked
+between products and rounds, the MILP gets the time that is left, and building the model or
+validating the plan can run past it. Before #1161 the light path still ran the pairwise rounds in
+this mode, and they used up the deadline: at 60 s the MILP never started on 9 of the 30 C
 instances. The light path now skips them in this mode too, so the MILP gets that time
 (`results/anytime_loss.txt`):
 
@@ -259,8 +261,8 @@ instances. The light path now skips them in this mode too, so the MILP gets that
 | After | +0.027% / +0.34% (30/30) | +0.004% / +0.34% (30/30) |
 
 Per instance at 60 s: 8 plans better (by up to 0.27%), 21 the same, 1 worse by 0.028%. At 120 s: 9
-better (up to 0.36%), 19 the same, 2 worse by at most 0.025%. Every run finished within its deadline
-(maximum 59.6 s and 119.9 s). On M, a 10 s deadline gives the M1pL plan on all 30 instances (+0.000%).
+better (up to 0.36%), 19 the same, 2 worse by at most 0.025%. Every run here finished within its
+deadline (maximum 59.6 s and 119.9 s). On M, a 10 s deadline gives the M1pL plan on all 30 instances (+0.000%).
 
 **Correctness under `loss`:** fuzz modes now include `loss` (see `results/engine_tests.json`).
 Brute force on 382 tiny instances: 369 optimal without the exact stage and 381 with it. All 236
