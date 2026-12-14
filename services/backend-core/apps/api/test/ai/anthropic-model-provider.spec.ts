@@ -9,6 +9,7 @@ import {
   AnthropicModelProvider,
   type FetchLike,
 } from "../../src/ai/adapters/anthropic/anthropic-model-provider";
+import { Logger } from "@nestjs/common";
 import { LANGUAGE_OUTPUT_JSON_SCHEMAS } from "../../src/ai/language/understand.json-schema";
 import { UNDERSTAND_SCHEMA_ID } from "../../src/ai/language/understand";
 import type { ModelRequest, ModelResult, ModelRouteDescriptor } from "../../src/ai/ports/model-provider.port";
@@ -338,5 +339,38 @@ describe("RT-1821 AnthropicModelProvider — deadlines, transport faults and the
       const result = await adapter(t).generate(request(), signal());
       expect(JSON.stringify(result)).not.toContain(KEY);
     }
+  });
+
+  it("the key never appears in a thrown error or in anything logged", async () => {
+    const logged: unknown[] = [];
+    const capture = (...args: unknown[]): void => {
+      logged.push(args);
+    };
+    const spies = [
+      ...(["log", "info", "warn", "error", "debug"] as const).map((m) => jest.spyOn(console, m).mockImplementation(capture)),
+      ...(["log", "warn", "error", "debug", "verbose", "fatal"] as const).map((m) => jest.spyOn(Logger.prototype, m).mockImplementation(capture)),
+      ...(["log", "warn", "error", "debug", "verbose", "fatal"] as const).map((m) => jest.spyOn(Logger, m).mockImplementation(capture)),
+    ];
+    const throwing: readonly (readonly [string, Transport, ModelRequest])[] = [
+      ["another provider", respond(json(200, message())), request({ route: { ...ROUTE, providerKey: "fake" } })],
+      ["an unexpected stop_reason", respond(json(200, message({ stop_reason: "tool_use" }))), request()],
+      ["a 2xx body that is not an object", respond(new Response("[1,2]", { status: 200 })), request()],
+      ["a 400 whose body echoes the key", respond(apiError(400, "invalid_request_error")), request()],
+    ];
+    try {
+      for (const scenario of Object.keys(SCENARIO_RESPONSES) as ConformanceScenario[]) {
+        await adapter(transport(SCENARIO_RESPONSES[scenario])).generate(request(), signal());
+      }
+      for (const [name, t, req] of throwing) {
+        const error = await adapter(t)
+          .generate(req, signal())
+          .then(() => undefined, (thrown: unknown) => thrown);
+        expect([name, error instanceof Error]).toEqual([name, true]);
+        expect(`${(error as Error).message}\n${(error as Error).stack ?? ""}`).not.toContain(KEY);
+      }
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    expect(JSON.stringify(logged)).not.toContain(KEY);
   });
 });
