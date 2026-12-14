@@ -9,8 +9,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 
 
+LOSS = {"B2pL", "B3L", "HSL", "ENGL", "ENGXL", "M1pL"}  # same method under objective "loss"
+
+
 def one(fx, out, method, inst, tl):
     sys.path.insert(0, HERE)
+    import methods as MM
+    with MM.objective("loss" if method in LOSS else "lex"):
+        _one(fx, out, method, inst, tl)
+
+
+def _one(fx, out, method, inst, tl):
+    base = method[:-1] if method in LOSS else method
+    obj = "loss" if method in LOSS else "lex"
     from core import Model, Refused, evaluate, plan_to_json
     from methods import METHODS
     import milp, validator
@@ -24,36 +35,36 @@ def one(fx, out, method, inst, tl):
         json.dump(res, open(f"{out}/{inst}__{method}.json", "w"))
         return
     info = {}
-    if method in ("ENG", "ENGX"):
+    if base in ("ENG", "ENGX"):
         import engine
-        r = engine.decide(I, exact_stage=(method == "ENGX"), mip_time=tl)
+        r = engine.decide(I, exact_stage=(base == "ENGX"), mip_time=tl, objective=obj)
         if r["status"] != "PLAN":
             res.update(status=r["status"], info=r.get("info"), wall_s=round(time.time() - t0, 2))
             json.dump(res, open(f"{out}/{inst}__{method}.json", "w"), default=str)
             return
         plan = {(l["product"], l["supplier"]): l["x"] for l in r["plan"]}
         info = {"source": r["source"], "certificate": r["certificate"], **{k: v for k, v in r["info"].items()}}
-    elif method in ("M1", "M1p", "M1pc"):
+    elif base in ("M1", "M1p", "M1pc"):
         warm = None
-        if method == "M1p":
-            hp = f"{out}/{inst}__HS.json"
+        if base == "M1p":
+            hp = f"{out}/{inst}__{'HSL' if obj == 'loss' else 'HS'}.json"
             hj = json.load(open(hp)) if os.path.exists(hp) else {}
             if hj.get("status") == "PLAN":
                 warm = {(l["product"], l["supplier"]): l["x"] for l in hj["plan"]}
             else:
                 warm, _ = METHODS["HS"](m)
-        plan, info = milp.solve(m, daily=(method == "M1"), warm_plan=warm, time_limit=tl)
+        plan, info = milp.solve(m, daily=(base == "M1"), warm_plan=warm, time_limit=tl, objective=obj)
         if plan is None:
             res.update(status="NO_PLAN", info=info, wall_s=round(time.time() - t0, 2))
             json.dump(res, open(f"{out}/{inst}__{method}.json", "w"))
             return
     else:
-        plan, info = METHODS[method](m)
+        plan, info = METHODS[base](m)
     wall = time.time() - t0
     ev = evaluate(m, plan)
     v = validator.validate(I, plan_to_json(plan), ev)
     per = ev.pop("per_product")
-    res.update(status="PLAN", wall_s=round(wall, 2), plan=plan_to_json(plan), eval=ev, info=info,
+    res.update(objective=obj, status="PLAN", wall_s=round(wall, 2), plan=plan_to_json(plan), eval=ev, info=info,
                validator={"status": v["status"], "findings": v["findings"],
                           "agrees": not any(f.startswith(("V11", "V12", "violation-claim")) for f in v["findings"])})
     json.dump(res, open(f"{out}/{inst}__{method}.json", "w"), default=str)
@@ -88,8 +99,8 @@ if __name__ == "__main__":
     jobs = int(sys.argv[sys.argv.index("--jobs") + 1]) if "--jobs" in sys.argv else 3
     tl = float(sys.argv[sys.argv.index("--tl") + 1]) if "--tl" in sys.argv else 300.0
     os.makedirs(out, exist_ok=True)
-    heur = [m for m in methods if not (m.startswith("M1") or m == "ENGX")]
-    mip = [m for m in methods if m.startswith("M1") or m == "ENGX"]
+    heur = [m for m in methods if not (m.startswith("M1") or m.startswith("ENGX"))]
+    mip = [m for m in methods if m.startswith("M1") or m.startswith("ENGX")]
     with ThreadPoolExecutor(jobs) as ex:
         list(ex.map(lambda a: launch(fx, out, a[0], a[1], tl), [(m, i) for i in insts for m in heur]))
     with ThreadPoolExecutor(jobs) as ex:

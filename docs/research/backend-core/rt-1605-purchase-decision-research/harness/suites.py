@@ -221,7 +221,8 @@ def t_suite(max_seed=3400):
             # level 3 gap 0 for T (overrides §13): exact lexicographic comparison, no tolerance
             row[name] = (core.lexkey(ev) == key) if not ev["violations"] else False
         import engine
-        for name, kw in (("ENG", {}), ("ENGX", {"exact_stage": True})):
+        # T checks lexicographic optimality, so the engine runs under objective "lex" here
+        for name, kw in (("ENG", {"objective": "lex"}), ("ENGX", {"exact_stage": True, "objective": "lex"})):
             r = engine.decide(I, **kw)
             row[name] = r["status"] == "PLAN" and (r["eval"]["u20"], r["eval"]["w20"], Fraction(r["eval"]["cost"])) == key
         rows.append(row)
