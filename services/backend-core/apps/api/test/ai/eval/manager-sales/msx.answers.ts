@@ -59,7 +59,7 @@ const STORE: Readonly<Record<StoreKey, { id: string; name: string }>> = {
 };
 
 /** T-01 for the whole scope over WEEK: one line per currency, never summed (cases 1 and 3). */
-export function t01ScopeWeek(): Built {
+export function t01ScopeWeek(questionNamesAnotherPeriod = false): Built {
   const p = new Pack();
   const rows = (["EGP", "SAR"] as const).map((ccy) => [
     p.money("ss", "scope", R, "receivedSales.total", SCOPE_WEEK[ccy].total, ccy),
@@ -72,7 +72,8 @@ export function t01ScopeWeek(): Built {
     period: WEEK_PERIOD,
     sources: ["ss"],
     blocks: [table(["received_sales", "count"], rows)],
-    notices: ["multi_currency"],
+    // RT-1820: "this week" on a completed older week is not verified against the current business date.
+    notices: questionNamesAnotherPeriod ? ["multi_currency", "parameters_from_controls_only"] : ["multi_currency"],
     condition: "mixed_currency",
   });
 }

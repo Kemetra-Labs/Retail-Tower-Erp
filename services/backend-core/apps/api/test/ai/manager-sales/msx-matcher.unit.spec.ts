@@ -28,6 +28,7 @@ describe("msx-match/1", () => {
   });
 
   describe("the P-07 dataset questions", () => {
+    const READ_TIME_NOTICE = new Set(["case-01", "case-03"]);
     const withQuestion = MSX_CASES.filter(
       (c) => typeof c.request["question"] === "string" && (c.expected.status === 200),
     ).filter((c) => !c.preconditions.some((p) => p === "kill_switch_off" || p === "tenant_owner_opted_out"));
@@ -46,7 +47,15 @@ describe("msx-match/1", () => {
         expect(outcome).toMatchObject({ kind: "template", templateId: expected.body.templateId });
         if (outcome.kind === "template") {
           expect(outcome.declined).toEqual(expected.body.declined);
-          expect(outcome.parametersFromControlsOnly).toBe(expected.body.notices.includes("parameters_from_controls_only"));
+          // The matcher's length flag always yields the notice; RT-1820 adds it after the reads for a
+          // position word the current business date does not verify (cases 1 and 3, `msx-eval/3`).
+          const notice = expected.body.notices.includes("parameters_from_controls_only");
+          if (READ_TIME_NOTICE.has(c.id)) {
+            expect(outcome.parametersFromControlsOnly).toBe(false);
+            expect(notice).toBe(true);
+          } else {
+            expect(outcome.parametersFromControlsOnly).toBe(notice);
+          }
         }
       }
     });

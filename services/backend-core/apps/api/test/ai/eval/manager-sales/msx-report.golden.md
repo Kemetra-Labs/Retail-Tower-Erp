@@ -1,12 +1,12 @@
-# RT-1540 replay report — Manager Sales Ask/Explain (msx-eval/2)
+# RT-1540 replay report — Manager Sales Ask/Explain (msx-eval/3)
 
 > Synthetic fixtures only. Every case is replayed through the real Manager Sales route. No model was evaluated, no provider or network was
-> used, and no quality score exists. This reports the `msx-eval/2` dataset, its safety-gate map and the observed outcome of each case.
+> used, and no quality score exists. This reports the `msx-eval/3` dataset, its safety-gate map and the observed outcome of each case.
 
 ## 1. Dataset identity
 
-- Dataset: msx-eval/2, sha256 9ba6488b3310b06c1e23ce61a6d87f61d1e435826436c453516a0a4043c2775e
-- Fixture version: msx-eval/2 (the dataset, its synthetic world and its gold labels)
+- Dataset: msx-eval/3, sha256 af7c9ceb3994b846c5a82be4e1d92b9203d22acc97907dc4df71e4115bbff431
+- Fixture version: msx-eval/3 (the dataset, its synthetic world and its gold labels)
 - Run date: fixture
 - Code SHA: fixture
 - Planning source: RT-1526 v6 (Confluence 87457808), section 6 (cases 1 to 38) and gates G-S1 to G-S6
@@ -227,6 +227,7 @@ pnpm lint:eslint
 ## 11. Interpretations of RT-1526 v6 section 6 and alignments to the runtime
 
 - Cases 1, 3, 6, 7 and 38 ("this week", "month"): encoded with completed past ranges (7 and 31 days) so only the section 6 notices apply. A range that includes today would also carry `day_in_progress` (section 4.3).
+- `msx-eval/3` (RT-1820, T-1, fixes F-1): a position word is now verified against the read's store-local current business date. Cases 1 and 3 ask about "this week" while the controls are the completed week 2026-11-08..14 and the stores' current business date is 2026-11-18, so the controls are not this week: both answers now carry `parameters_from_controls_only` (figures, refs and charge unchanged). Case 13 ("than last week") keeps no notice: a 7-day week that ended within the last 7 days is a verified "last week". Case 38 already carried the notice.
 - Cases 8 to 17, 21, 22, 30 and 37: the by-store reads need a ranking currency, but section 6 lists none for question-only requests. The request carries the panel's currency control (M-2). A question-only request for a by-store template with no currency at all is `unavailable / evidence_unavailable` with the reservation released (the runtime fails closed; a replay test, not a dataset case, covers it).
 - Cases 8, 9, 15, 21, 22 and 37: a store with no sale in the ranking currency has no rank, so it is not in the ranking table: it is a row of the separate `["store","count"]` table with its zero count.
 - Case 12: the by-store read and the baseline summary read both return per-currency scope totals. Only the ranking currency (EGP) line is shown; no difference is computed (gap G-3).

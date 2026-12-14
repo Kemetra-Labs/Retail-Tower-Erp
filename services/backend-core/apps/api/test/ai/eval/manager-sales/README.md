@@ -1,4 +1,4 @@
-# Manager Sales Ask/Explain synthetic evaluation suite (`msx-eval/2`)
+# Manager Sales Ask/Explain synthetic evaluation suite (`msx-eval/3`)
 
 Jira RT-1540 (W8 P-07): the versioned synthetic dataset, its contract spec, the
 safety-gate map, the **replay runner** that drives every case through the real
@@ -56,6 +56,9 @@ MSX_REPORT_OUT=<dir> MSX_CODE_SHA=<main sha> MSX_RUN_DATE=<date> npx jest test/a
 
 ## Changelog
 
+- `msx-eval/3` (RT-1820, T-1): cases 1 and 3 ("this week" on a completed older week) now carry
+  `parameters_from_controls_only`, because the period word is checked against the read's current
+  business date (fix F-1). Nothing else changed.
 - `msx-eval/2` (RT-1540 part 2): aligned the dataset's presentation to the P-06 runtime after the
   first replay (RT-1540 comment 18101): bare `COLUMN_COPY` column and slot keys (statement block keys
   keep the `msx.` prefix); a store with a missing or zero-sales ranking figure in a `["store","count"]`

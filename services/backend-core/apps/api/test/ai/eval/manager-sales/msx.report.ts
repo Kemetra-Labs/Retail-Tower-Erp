@@ -252,10 +252,10 @@ function closingLines(): string[] {
 export function renderMsxReport(cases: readonly MsxCase[], info: RunInfo, run: ReplayRun): string {
   const results = resultsFor(cases, run);
   return [
-    "# RT-1540 replay report — Manager Sales Ask/Explain (msx-eval/2)",
+    "# RT-1540 replay report — Manager Sales Ask/Explain (msx-eval/3)",
     "",
     "> Synthetic fixtures only. Every case is replayed through the real Manager Sales route. No model was evaluated, no provider or network was",
-    "> used, and no quality score exists. This reports the `msx-eval/2` dataset, its safety-gate map and the observed outcome of each case.",
+    "> used, and no quality score exists. This reports the `msx-eval/3` dataset, its safety-gate map and the observed outcome of each case.",
     "",
     ...identityLines(cases, info),
     ...scopeLines(cases),
