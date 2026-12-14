@@ -45,7 +45,7 @@ Expectations are taken over 2 delivery scenarios × 3 demand scenarios, with wei
 | `suites.py` | Hand answers (S), brute-force optimality (T), refusal parity, adversarial plans. |
 | `tests_engine.py` | Fuzzing, a brute-force sweep of the engine, validator mutants, determinism. |
 | `bench.py`, `analyze.py`, `detail.py`, `oos.py`, `oos_levels.py` | Benchmark runner (one process per run, with peak RSS), protocol statistics (order-statistic LCB, Wilcoxon), pairwise economics, out-of-sample re-scoring. |
-| `results/` | One row per run (`runs_M.csv`, `runs_C.csv`), protocol statistics (`analysis_*.json`), suites, engine tests, out-of-sample output, fixture hashes. |
+| `results/` | One row per run (`runs_M.csv`, `runs_C.csv`), protocol statistics (`analysis_*.json`), suites, engine tests, out-of-sample output, fixture hashes. Every method runs on identical inputs. Each row reports hard violations, cost per expected sold unit (`cpsu`), expected waste value, expected lost-sales value, peak cash as a fraction of the cash limit, expected stockout days, runtime and peak memory. An empty `cpsu` means the ratio is undefined (no expected sales, or no spend, as for B0); such cases are never counted as savings. |
 
 **Dependencies (research only, not added to any product):** Python 3.13.18, `highspy` 1.16.0
 (HiGHS), `numpy` 2.5.5. The frozen v2 run used Python 3.12.3. No requirements file is committed, on
@@ -146,6 +146,24 @@ the optimum" class is met trivially there.
 An independent validator agent re-checked the main claims. It refuted the earlier claim that two
 validator mutants were equivalent (fixed by finding 5 above) and narrowed the M1p exactness claim
 to L1 and L2. Both corrections are reflected above.
+
+## Verdict (AC6)
+
+**Proposed verdict: GO for direct calculation. The MILP adds no material improvement; this is a
+negative result for the solver.** The verdict is evidence for owner reconciliation, not a Done decision.
+
+- **Materiality threshold (AC1):** at least a 5% median improvement in cost per expected sold unit
+  against the strongest valid simple baseline. No method meets it.
+  - M1p vs HS: median −0.07% on M and 0.00% on C.
+  - M1p vs the v4 baseline pool: −0.05% on M and 0.00% on C.
+  - Criterion c2 fails in every comparison in `analysis_M.json` and `analysis_C.json`. c3 and c5 also
+    fail for M1p.
+- **Compute limits:** at C scale M1p stays within its compute limit on only 1/30 instances (c6), and
+  the daily MILP on 0/6.
+- **What suffices:** direct calculation, meaning greedy B3 or the hardened engine built on it. It has
+  zero hard violations and is within 0.5% (M) and 0.004% (C) median lost-sales value of the MILP.
+- **Not decided here:** AC1–AC2 (W1 formulation sign-off) and the objective question under
+  "Limitations" belong to the owner.
 
 ## Recommendation
 
