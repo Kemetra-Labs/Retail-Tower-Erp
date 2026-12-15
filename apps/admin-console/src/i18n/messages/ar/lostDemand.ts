@@ -37,7 +37,7 @@ export const lostDemand = {
   "lostDemand.context.allStores": "كل متاجر نطاقك",
   "lostDemand.context.storeCount": "متاجر وصلت منها طلبات: {count}",
   "lostDemand.truncated":
-    "يعرض الجدول أعلى المجموعات فقط ({shown}) وتوجد مجموعات أخرى. ضيّق الفترة أو اختر سببًا لرؤية الباقي. الإجمالي يشمل كل الطلبات.",
+    "يعرض الجدول جزءًا فقط من المجموعات ({shown}) وتوجد مجموعات أخرى. ضيّق الفترة أو اختر سببًا لرؤية الباقي. الإجمالي يشمل كل الطلبات.",
 
   "lostDemand.table.caption": "الطلبات التي لم يتمكن المتجر من تلبيتها",
   "lostDemand.col.events": "عدد الطلبات",

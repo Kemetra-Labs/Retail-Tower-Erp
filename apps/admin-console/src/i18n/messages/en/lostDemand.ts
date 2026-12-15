@@ -32,7 +32,7 @@ export const lostDemand: MessagesOf<typeof ar> = {
   "lostDemand.context.allStores": "Every store in your scope",
   "lostDemand.context.storeCount": "Stores that sent requests: {count}",
   "lostDemand.truncated":
-    "The table shows only the top {shown} groups; more exist. Narrow the period or pick a reason to see the rest. The totals cover every request.",
+    "The table shows only {shown} groups; more exist. Narrow the period or pick a reason to see the rest. The totals cover every request.",
 
   "lostDemand.table.caption": "Requests the store could not meet",
   "lostDemand.col.events": "Requests",
