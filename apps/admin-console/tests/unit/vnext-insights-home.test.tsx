@@ -39,15 +39,21 @@ const CLASSIC_ID: Readonly<Record<string, string>> = {
 
 const ROLES = ["owner", "tenant_admin", "store_manager", "store_staff", "cashier"] as const;
 
+/** RT-1835: cards with no classic screen, gated by their own navigator entry (see vnext-insights-lost-demand). */
+const VNEXT_ONLY = new Set(["lost-demand"]);
+
 describe("Insights home cards follow the classic gates", () => {
   test("every card maps to one classic index item", () => {
-    expect(INSIGHTS_CARDS.map((c) => CLASSIC_ID[c.id])).not.toContain(undefined);
+    const classic = INSIGHTS_CARDS.filter((c) => !VNEXT_ONLY.has(c.id));
+    expect(classic.map((c) => CLASSIC_ID[c.id])).not.toContain(undefined);
   });
 
   for (const r of ROLES) {
     for (const access of ["all", "specific"] as const) {
       test(`${r} (${access} stores) sees exactly the items the classic index opens`, () => {
-        const mine = cardsFor(pathsFor(r, access)).map((c) => CLASSIC_ID[c.id]);
+        const mine = cardsFor(pathsFor(r, access))
+          .filter((c) => !VNEXT_ONLY.has(c.id))
+          .map((c) => CLASSIC_ID[c.id]);
         const classic = reportGroups(r)
           .flatMap((g) => g.items)
           .filter((i) => i.kind !== "proposed")

@@ -1,7 +1,7 @@
 import { createQueryClient } from "@/lib/query";
 import { ShellProvider } from "@/next/frame/context";
 import InsightsPage from "@/next/pages/InsightsPage";
-import type { ScopeInfo, VNextAdapter } from "@/next/types";
+import type { ScopeInfo, ScopeStoreRow, VNextAdapter } from "@/next/types";
 import { navigatorNav } from "@/shell/nav-model";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
@@ -32,6 +32,7 @@ function adapterOf(
   scope: ScopeInfo,
   allowedPaths: ReadonlySet<string>,
   salesAsk: React.ReactNode,
+  stores: readonly ScopeStoreRow[],
 ): VNextAdapter {
   return {
     userId: "u1",
@@ -42,7 +43,7 @@ function adapterOf(
     scope,
     allowedPaths,
     destinations: [],
-    useStores: () => ({ rows: [], state: "ready", retry: () => {} }),
+    useStores: () => ({ rows: stores, state: "ready", retry: () => {} }),
     changeScope: async () => true,
     signOut: async () => {},
     supportBar: null,
@@ -63,13 +64,14 @@ export function mountInsights(
   scope = TENANT,
   client = createQueryClient(),
   ask: React.ReactNode = null,
+  stores: readonly ScopeStoreRow[] = [],
 ) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <ShellProvider
           value={{
-            adapter: adapterOf(scope, allowed, ask),
+            adapter: adapterOf(scope, allowed, ask, stores),
             workspaces: [],
             pickScope: async () => true,
           }}

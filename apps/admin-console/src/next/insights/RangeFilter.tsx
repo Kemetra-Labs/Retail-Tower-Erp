@@ -10,7 +10,8 @@ import type { InsightsCopy } from "./copy";
  * RT-1781 the period of an Insights report (RT-1748 plan 3.2, D4): the three presets of the classic
  * by-store report (`sales-core/storeLogic`, each N days including today) and a custom from/to
  * pair. The URL holds the applied period (classic names `from`, `to`). The contract's range rule is
- * checked before anything is read, and a server 400 lands at the To field (`serverError`).
+ * checked before anything is read, and a server 400 lands at the To field (`serverError`). A report
+ * with another range rule (RT-1835 lost demand: 92 days) passes its own `validate` and `note`.
  */
 function presetLabel(c: InsightsCopy, preset: PresetId): string {
   return { last7: c.last7, last10: c.last10, month: c.thisMonth }[preset];
@@ -22,12 +23,18 @@ export function RangeFilter({
   today,
   serverError,
   onApply,
+  validate = validateRange,
+  note = c.rangeNote,
 }: Readonly<{
   c: InsightsCopy;
   range: DailyRange;
   today: string;
   serverError?: MessageKey;
   onApply: (range: DailyRange) => void;
+  /** The report's range rule; the sales summary's 31 days by default. */
+  validate?: (range: DailyRange) => RangeErrors;
+  /** The hint under To that states the rule. */
+  note?: string;
 }>): React.JSX.Element {
   const t = useT();
   const [draft, setDraft] = useState(range);
@@ -37,13 +44,13 @@ export function RangeFilter({
   useEffect(() => {
     setDraft({ from, to });
     // A period from the URL is checked as it lands: an invalid one shows here and is never read.
-    setErrors(validateRange({ from, to }));
-  }, [from, to]);
+    setErrors(validate({ from, to }));
+  }, [from, to, validate]);
   const active = activePreset(range, today);
   const toError = errors.to ?? (errors.from ? undefined : serverError);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const found = validateRange(draft);
+    const found = validate(draft);
     setErrors(found);
     if (Object.keys(found).length === 0) onApply(draft);
   };
@@ -90,7 +97,7 @@ export function RangeFilter({
             />
           )}
         </Field>
-        <Field label={c.to} hint={c.rangeNote} error={toError ? t(toError) : undefined}>
+        <Field label={c.to} hint={note} error={toError ? t(toError) : undefined}>
           {({ id, describedBy, invalid }) => (
             <TextInput
               id={id}

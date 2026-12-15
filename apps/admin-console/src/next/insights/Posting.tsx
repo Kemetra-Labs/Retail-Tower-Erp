@@ -13,7 +13,7 @@ import { fmtInt } from "../today/format";
 import { Context } from "./Daily";
 import { SummaryReport } from "./SummaryReport";
 import type { InsightsCopy } from "./copy";
-import { DayLabel, Unknown } from "./dayCells";
+import { Count, DayLabel } from "./dayCells";
 
 /**
  * RT-1783 Insights › Posting by day (RT-1748 plan, I3, D2): the classic `/posting-health` report on
@@ -47,11 +47,6 @@ const COL_KEY: Readonly<Record<CountKeyName, MessageKey>> = {
   failed: "postingHealth.col.failed",
   unknown: "postingHealth.col.unknown",
 };
-
-function Count({ value }: Readonly<{ value: number | null | undefined }>): React.JSX.Element {
-  if (value === null || value === undefined) return <Unknown />;
-  return <span className="d-num">{fmtInt(value)}</span>;
-}
 
 /** One row of the posting table: its header cell, the four served counts, and the verdict cell. */
 function CountsRow({

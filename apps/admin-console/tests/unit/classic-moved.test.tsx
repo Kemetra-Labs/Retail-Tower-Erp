@@ -1,6 +1,13 @@
 import { ClassicMoved } from "@/shell/ClassicMoved";
+import { saleRoutes } from "@/shell/saleRoutes";
 import { render, screen } from "@testing-library/react";
-import { RouterProvider, createMemoryRouter, useLocation } from "react-router";
+import {
+  Route,
+  RouterProvider,
+  createMemoryRouter,
+  createRoutesFromElements,
+  useLocation,
+} from "react-router";
 import { describe, expect, test } from "vitest";
 
 /** RT-1750: retired classic addresses land on their VNext page, keeping the query and hash. */
@@ -41,6 +48,24 @@ describe("ClassicMoved", () => {
   test("added values merge into the existing query", () => {
     expect(landAt("/catalog/products/p-1/edit?store=s1#x")).toBe(
       "/next/products/product/p-1?store=s1&panel=edit#x",
+    );
+  });
+});
+
+describe("registered report addresses", () => {
+  test("RT-1835: /lost-demand opens VNext Insights › Lost demand with its query", () => {
+    const router = createMemoryRouter(
+      createRoutesFromElements(
+        <Route path="/">
+          {saleRoutes}
+          <Route path="*" element={<Where />} />
+        </Route>,
+      ),
+      { initialEntries: ["/lost-demand?from=2026-12-01&to=2026-12-07"] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "/next/insights/lost-demand?from=2026-12-01&to=2026-12-07",
     );
   });
 });

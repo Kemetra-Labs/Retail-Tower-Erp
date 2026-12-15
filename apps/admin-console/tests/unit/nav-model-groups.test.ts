@@ -138,8 +138,9 @@ describe("settings destination (RF-7)", () => {
  * (RT-821/RT-1020/RT-1054), the import opens from the catalog list (RT-1509),
  * pairing codes and the POS download live on the device list (RT-372), and
  * redistribution proposals ship dark behind the RT-1600 allowlists (RT-1601), and
- * purchasing waits for purchase posting to go live (RT-1693), and the books
- * cutover is served for lab and synthetic tenants only (RT-1704).
+ * purchasing waits for purchase posting to go live (RT-1693), the books
+ * cutover is served for lab and synthetic tenants only (RT-1704), and lost demand
+ * has no classic screen and opens VNext Insights (RT-1835).
  * The sidebar and drawer never list them; Ctrl K does, with the same gates.
  */
 describe("navigator-only destinations", () => {
@@ -152,16 +153,17 @@ describe("navigator-only destinations", () => {
     "/purchasing",
     "/inventory/redistribution",
     "/books-cutover",
+    "/lost-demand",
   ] as const;
   const navPaths = (role: string) =>
     navigatorNav(role, SIGNALS).flatMap((g) => g.entries.map((e) => e.to));
 
-  test("the sidebar model is unchanged: none of the eight is listed", () => {
+  test("the sidebar model is unchanged: none of the nine is listed", () => {
     expect(paths("owner")).toHaveLength(25);
     for (const to of NAV_ONLY) expect(paths("owner")).not.toContain(to);
   });
 
-  test("an owner's navigator is the sidebar entries plus the eight, in group order", () => {
+  test("an owner's navigator is the sidebar entries plus the nine, in group order", () => {
     expect(navPaths("owner")).toEqual([
       "/",
       "/alerts",
@@ -180,6 +182,7 @@ describe("navigator-only destinations", () => {
       "/tracking",
       "/stock-discrepancies",
       "/reports",
+      "/lost-demand",
       "/erp-connection",
       "/sales-needing-repair",
       "/quarantined-sales",
@@ -199,15 +202,16 @@ describe("navigator-only destinations", () => {
     ]);
   });
 
-  test("the gates hold: a cashier sees none of the eight, a store manager sees all but the import, redistribution and the books cutover", () => {
+  test("the gates hold: a cashier sees none of the nine, a store manager sees all but the import, redistribution and the books cutover", () => {
     expect(navPaths("cashier")).toEqual(paths("cashier"));
-    expect(navPaths("store_manager")).toHaveLength(21);
+    expect(navPaths("store_manager")).toHaveLength(22);
     for (const to of [
       "/purchasing",
       "/sales-daily",
       "/sales-by-store",
       "/devices/pairing-codes",
       "/devices/download-pos",
+      "/lost-demand",
     ]) {
       expect(navPaths("store_manager")).toContain(to);
     }
