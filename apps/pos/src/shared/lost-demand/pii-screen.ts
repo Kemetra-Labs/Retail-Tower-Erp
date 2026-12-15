@@ -86,7 +86,8 @@ function isControl(cp: number): boolean {
   );
 }
 
-function hasControl(value: string): boolean {
+/** True when the value holds a C0/C1 control, a bidi embedding/override or a bidi isolate. */
+export function hasControl(value: string): boolean {
   for (const ch of value) if (isControl(ch.codePointAt(0) ?? 0)) return true;
   return false;
 }

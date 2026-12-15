@@ -145,7 +145,8 @@ export function LostDemandAction({ searchState, bridge }: Readonly<Props>): JSX.
         className="v5-btn v5-btn--quiet v5-lost-demand-toggle"
         aria-expanded={open}
         onClick={() => {
-          setOpen((value) => !value);
+          if (open) close();
+          else setOpen(true);
         }}
       >
         {COPY.action}
@@ -320,7 +321,7 @@ function ChoiceLabel({ choice }: Readonly<{ choice: Choice }>): JSX.Element {
     return (
       <span>
         {choice.product.display_name_ar}
-        <span className="v5-lost-demand-muted"> · غير متوفر</span>
+        <span className="v5-lost-demand-muted">{COPY.productUnavailable}</span>
       </span>
     );
   return <span>{COPY.textOption}</span>;

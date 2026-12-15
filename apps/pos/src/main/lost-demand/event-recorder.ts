@@ -17,7 +17,7 @@
  * the instant. It never throws: a write failure is `failed`, reported by key-free diagnostics.
  */
 import { businessDayOf } from '../../shared/time/business-day.js';
-import { checkDescription } from '../../shared/lost-demand/pii-screen.js';
+import { checkDescription, hasControl } from '../../shared/lost-demand/pii-screen.js';
 import {
   LOST_DEMAND_BARCODE_MAX,
   LOST_DEMAND_ITEM_KINDS,
@@ -33,7 +33,6 @@ import type { LostDemandScope, LostDemandStore } from './event-store.js';
 
 /** A raw description longer than this is refused before the screen runs (bounded work). */
 const RAW_DESCRIPTION_MAX = 240;
-const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/u;
 
 const SUBJECT_FIELD = {
   product: 'product_id',
@@ -64,7 +63,7 @@ function subjectOf(
   if (kind === 'barcode') {
     const barcode = value.trim();
     if (barcode.length === 0 || barcode.length > LOST_DEMAND_BARCODE_MAX) return INVALID;
-    return CONTROL_RE.test(barcode) ? INVALID : { item_kind: 'barcode', barcode };
+    return hasControl(barcode) ? INVALID : { item_kind: 'barcode', barcode };
   }
   if (value.length > RAW_DESCRIPTION_MAX) return { ok: false, reason: 'pii_suspected' };
   const verdict = checkDescription(value);

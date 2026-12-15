@@ -128,6 +128,8 @@ describe('RT-1836 — lostDemand:record', () => {
     ['an empty barcode', { ...valid, barcode: '   ' }],
     ['a barcode over 200 characters', { ...valid, barcode: '9'.repeat(201) }],
     ['a barcode with a control character', { ...valid, barcode: '12\n34' }],
+    ['a barcode with a bidi override', { ...valid, barcode: '12\u202e34' }],
+    ['a barcode with a bidi isolate', { ...valid, barcode: '\u206612 34\u2069' }],
     ['a non-string barcode', { ...valid, barcode: 12 }],
     [
       'a product id that is not a UUID',

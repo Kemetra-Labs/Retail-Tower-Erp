@@ -15,6 +15,7 @@ export const LOST_DEMAND_COPY = {
   decrease: 'إنقاص الكمية',
   increase: 'زيادة الكمية',
   textOption: 'وصف قصير',
+  productUnavailable: ' · غير متوفر',
   descriptionLabel: 'وصف الصنف',
   descriptionHint: 'من حرفين إلى 60 حرفًا. اكتب اسم الصنف فقط، دون اسم العميل أو رقم هاتفه.',
   record: 'تسجيل',
