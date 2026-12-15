@@ -1,8 +1,19 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.24.0-draft"
+  version: "1.25.0-draft"
   description: >
+    **1.25.0-draft (RT-1842, additive; [GATED: contract] owner
+    delegation 2026-12-15, recorded on RT-1842; RT-50 B1 decided 2026-12-15:
+    the near-expiry window is a fixed 30 days).** `listInventorySafetyFindings`
+    now emits the `expiring_lot` finding (warning, 953): one per identity,
+    store and stocking unit whose `sellable` position is positive while the
+    identity's expiry date is from the store's local business date through
+    that date plus 30 days, both inclusive. The expiry day itself is
+    expiring, never expired; `expired_lot_sellable` is unchanged. Expiring
+    findings follow every critical finding. The `ExpiringLotFinding` schema
+    and every other field, operation and status are unchanged; only
+    descriptions change.
     **1.24.0-draft (RT-1550, breaking; [GATED: contract], entry condition met
     2026-12-03: the only tenant, `rt-aws-lab`, switched shipment transfers on
     and release lab-2026.12.1 shipped with it on; the RT-1517 drift report
@@ -277,9 +288,9 @@ info:
     safety findings on read: every active tracking hold (critical, 954) and
     every expired lot still in `sellable` (critical, 953: the expiry date is
     before the store's local business date; a lot is sellable through its
-    expiry date, G7-5). `expiring_lot` is reserved: the near-expiry window
-    is a policy value that stays off until RT-50 B1, so it is never emitted
-    in 1.8.0. A store_manager sees only its own stores' findings. The
+    expiry date, G7-5). `expiring_lot` was reserved in 1.8.0 (the
+    near-expiry window was a policy value left off until RT-50 B1); since
+    1.25.0 (RT-1842) it is emitted with a fixed 30-day window. A store_manager sees only its own stores' findings. The
     identity import that gives these reads anything to find is RT-453 (F6),
     which ships in 1.14.0.
 
@@ -1080,9 +1091,13 @@ paths:
         and stocking unit whose `sellable` position is positive while the
         identity's expiry date is before the store's local business date (a
         lot is sellable through its expiry date, G7-5); the prompt for the
-        governed `sellable → expired` status move. `expiring_lot` (warning)
-        is reserved and never emitted in 1.8.0: the near-expiry window is a
-        policy value that stays off until RT-50 B1. `tracking_consistency`
+        governed `sellable → expired` status move. `expiring_lot` (warning,
+        emitted since 1.25.0, RT-1842; RT-50 B1 decided 2026-12-15): one per
+        identity, store and stocking unit whose `sellable` position is
+        positive while the identity's expiry date is from the store's local
+        business date through that date plus a fixed 30 days, both inclusive
+        (the expiry day is expiring, never expired). 1.8.0 to 1.24.0 emitted
+        none. `tracking_consistency`
         (critical, 1.10.0, OD-8): a tracked product or identity whose records
         disagree, one finding per `check` grain. 1.10.0 to 1.13.0 emitted
         none. Since 1.14.0 (RT-453) all four checks are emitted (see
@@ -3536,9 +3551,12 @@ components:
         [kind, severity, trackingIdentityId, tenantProductRef, identityKind, identityCode, expiryDate,
          storeId, storeBusinessDate, sellableQuantity, stockingUnit]
       description: >
-        Reserved (953): a lot expiring within the near-expiry window. Never
-        emitted in 1.8.0: the window is a policy value that stays off until
-        RT-50 B1.
+        A lot expiring within the near-expiry window at one store (953):
+        its `sellable` position is positive and its expiry date is from the
+        store's local business date through that date plus a fixed 30 days,
+        both inclusive. Reserved in 1.8.0; emitted since 1.25.0 (RT-1842,
+        RT-50 B1 decided 2026-12-15). The expiry day itself is expiring, never
+        expired (a lot is sellable through its expiry date, G7-5).
       properties:
         kind: { type: string, const: expiring_lot }
         severity: { type: string, const: warning }

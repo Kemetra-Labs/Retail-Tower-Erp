@@ -1,7 +1,8 @@
 /**
  * Jira RT-449 PR 2 — the Safety TTL setting (H8) and the computed safety
  * findings (H6) against real Postgres (Testcontainers, every migration, the
- * NOBYPASSRLS `app_test` role). Contract: `inventory/inventory.yaml` 1.8.0.
+ * NOBYPASSRLS `app_test` role). Contract: `inventory/inventory.yaml` 1.8.0;
+ * `expiring_lot` since 1.25.0 (RT-1842).
  *
  * Safety TTL: NULL answers the default 900; any value in 60–900 may be set,
  * raised or lowered (H8's range is the "downwards only" rule); out-of-range
@@ -13,8 +14,15 @@
  * an expired lot still in `sellable` is critical per store; the expiry day
  * itself is not expired (G7-5, judged at the store's local date); quantity in
  * another status is not a finding; a store_manager sees only its stores
- * (and no hold without stock there); `expiring_lot` is never emitted; another
- * tenant's data never appears.
+ * (and no hold without stock there); another tenant's data never appears.
+ *
+ * RT-1842: `expiring_lot` (warning) lists a lot still in `sellable` whose
+ * expiry is from the store's local business date through that date + 30
+ * days (day 0 and day 30 included; day −1 is expired, day 31 is nothing), at
+ * the same grain, scope and business date as the expired finding, after every
+ * critical finding. A hold that moved the lot's stock out of `sellable`
+ * leaves nothing to warn about; stock still `sellable` under a hold is listed,
+ * as the expired finding does.
  *
  * The role read is a fake (`findRoleCodeForUserInTenant`); the scope rule is
  * the real `callerStoreScope`. Identities (with their edge maps) and
@@ -31,8 +39,10 @@ import { Pool } from 'pg';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
 import type { ResolvedContext } from '../../../src/context/types';
 import {
+  NEAR_EXPIRY_WINDOW_DAYS,
   SafetyFindingsService,
   type ExpiredLotSellableFinding,
+  type ExpiringLotFinding,
 } from '../../../src/inventory/safety/safety-findings.service';
 import { SafetyTtlService } from '../../../src/inventory/safety/safety-ttl.service';
 import { TrackingHoldsService } from '../../../src/inventory/safety/tracking-holds.service';
@@ -362,11 +372,158 @@ describe('safety findings (H6)', () => {
     }
   });
 
-  it('orders holds before expired lots and never emits expiring_lot', async () => {
+  it('orders holds before expired lots, and every critical finding before the expiring lots', async () => {
     if (skipped()) return;
-    const kinds = (await list()).findings.map((f) => f.kind);
-    expect(kinds).not.toContain('expiring_lot');
+    const body = await list();
+    const kinds = body.findings.map((f) => f.kind);
     expect(kinds.indexOf('expired_lot_sellable')).toBeGreaterThan(kinds.lastIndexOf('active_tracking_hold'));
+    // The expiry-day lot seeded above is an expiring lot.
+    expect(kinds).toContain('expiring_lot');
+    const firstWarning = body.findings.findIndex((f) => f.severity === 'warning');
+    expect(body.findings.slice(firstWarning).every((f) => f.kind === 'expiring_lot' && f.severity === 'warning')).toBe(true);
+    expect(body.findings.slice(0, firstWarning).every((f) => f.severity === 'critical')).toBe(true);
+  });
+
+  describe('expiring lots (RT-1842, fixed 30-day window)', () => {
+    const expiring = (body: { findings: Array<{ kind: string }> }): ExpiringLotFinding[] =>
+      body.findings.filter((f): f is ExpiringLotFinding => f.kind === 'expiring_lot');
+
+    it('uses the fixed 30-day window of RT-50 B1', () => {
+      expect(NEAR_EXPIRY_WINDOW_DAYS).toBe(30);
+    });
+
+    it('lists days 0 and 30 as expiring, day -1 as expired only, day 31 as nothing', async () => {
+      if (skipped()) return;
+      const ids: Record<number, string> = {};
+      for (const day of [-1, 0, 30, 31]) {
+        ids[day] = await newIdentity(await storeDate(STORE_A_X, day));
+        await seedEffect(ids[day]!, STORE_A_X, 'sellable', '2');
+      }
+      const body = await list();
+      const warned = expiring(body).map((f) => f.trackingIdentityId);
+      expect(warned).toContain(ids[0]);
+      expect(warned).toContain(ids[30]);
+      expect(warned).not.toContain(ids[-1]);
+      expect(warned).not.toContain(ids[31]);
+      expect(body.findings.filter((f) => f.trackingIdentityId === ids[-1]).map((f) => f.kind)).toEqual([
+        'expired_lot_sellable',
+      ]);
+      expect(body.findings.some((f) => f.trackingIdentityId === ids[31])).toBe(false);
+      // Day 0 is expiring, never expired.
+      expect(body.findings.filter((f) => f.trackingIdentityId === ids[0]).map((f) => f.kind)).toEqual(['expiring_lot']);
+      expect(expiring(body).find((f) => f.trackingIdentityId === ids[30])).toEqual({
+        kind: 'expiring_lot',
+        severity: 'warning',
+        trackingIdentityId: ids[30],
+        tenantProductRef: PRODUCT_T,
+        identityKind: 'batch',
+        identityCode: expect.stringMatching(/^FIND-/),
+        expiryDate: await storeDate(STORE_A_X, 30),
+        storeId: STORE_A_X,
+        storeBusinessDate: await storeDate(STORE_A_X, 0),
+        sellableQuantity: '2.0000',
+        stockingUnit: 'ea',
+      });
+    });
+
+    it('sums the sellable quantity per identity, store and unit, and ignores other statuses and sold-out lots', async () => {
+      if (skipped()) return;
+      const lot = await newIdentity(await storeDate(STORE_A_X, 10));
+      await seedEffect(lot, STORE_A_X, 'sellable', '3.25');
+      await seedEffect(lot, STORE_A_X, 'sellable', '1.5');
+      await seedEffect(lot, STORE_A_X, 'sellable', '-0.75');
+      await seedEffect(lot, STORE_A_X, 'return_inspection', '7');
+      const inspected = await newIdentity(await storeDate(STORE_A_X, 10));
+      await seedEffect(inspected, STORE_A_X, 'return_inspection', '2');
+      const soldOut = await newIdentity(await storeDate(STORE_A_X, 10));
+      await seedEffect(soldOut, STORE_A_X, 'sellable', '2');
+      await seedEffect(soldOut, STORE_A_X, 'sellable', '-2');
+      const body = await list();
+      expect(expiring(body).filter((f) => f.trackingIdentityId === lot)).toEqual([
+        expect.objectContaining({ storeId: STORE_A_X, sellableQuantity: '4.0000', stockingUnit: 'ea' }),
+      ]);
+      expect(body.findings.some((f) => f.trackingIdentityId === inspected)).toBe(false);
+      expect(body.findings.some((f) => f.trackingIdentityId === soldOut)).toBe(false);
+    });
+
+    it("judges the window at each store's local business date, one finding per store", async () => {
+      if (skipped()) return;
+      // Day 30 at store A_Y (UTC+14) is day 30 or 31 at store A_X, depending on the UTC clock.
+      const y30 = await storeDate(STORE_A_Y, 30);
+      const lot = await newIdentity(y30);
+      await seedEffect(lot, STORE_A_Y, 'sellable', '1');
+      await seedEffect(lot, STORE_A_X, 'sellable', '1');
+      const xDay = await admin.query<{ d: number }>(
+        `SELECT ($1::date - (now() AT TIME ZONE timezone)::date)::int AS d FROM stores WHERE id = $2`,
+        [y30, STORE_A_X],
+      );
+      const body = await list();
+      const found = expiring(body).filter((f) => f.trackingIdentityId === lot);
+      expect(found).toContainEqual(
+        expect.objectContaining({ storeId: STORE_A_Y, storeBusinessDate: await storeDate(STORE_A_Y, 0) }),
+      );
+      expect(found.some((f) => f.storeId === STORE_A_X)).toBe(xDay.rows[0]!.d <= 30);
+    });
+
+    it('scopes expiring lots to a store_manager stores, and an empty scope sees nothing', async () => {
+      if (skipped()) return;
+      const lot = await newIdentity(await storeDate(STORE_A_X, 5));
+      await seedEffect(lot, STORE_A_X, 'sellable', '1');
+      await seedEffect(lot, STORE_A_Y, 'sellable', '1');
+      role = 'store_manager';
+      try {
+        const x = await list(ctx({ storeId: STORE_A_X, storeAccess: { kind: 'specific', storeIds: [STORE_A_X] } }));
+        const mine = expiring(x);
+        expect(mine.length).toBeGreaterThan(0);
+        expect(mine.every((f) => f.storeId === STORE_A_X)).toBe(true);
+        expect(mine.filter((f) => f.trackingIdentityId === lot).map((f) => f.storeId)).toEqual([STORE_A_X]);
+        const { storeAccess: _unresolved, ...noAccess } = ctx();
+        expect(expiring(await list(noAccess))).toEqual([]);
+      } finally {
+        role = 'owner';
+      }
+    });
+
+    it('follows the expired finding for a held lot: stock moved out of sellable is not listed, sellable stock is', async () => {
+      if (skipped()) return;
+      const held = await newIdentity(await storeDate(STORE_A_X, 3));
+      await seedEffect(held, STORE_A_X, 'sellable', '4');
+      await holds.placeQualityHold({
+        tenantId: TENANT_A,
+        userId: ACTOR_A,
+        idempotencyKey: `rt1842-find-${next()}`,
+        trackingIdentityId: held,
+        reasonCode: 'supplier_notice',
+        note: null,
+      });
+      const afterHold = await list();
+      expect(afterHold.findings.filter((f) => f.trackingIdentityId === held).map((f) => f.kind)).toEqual([
+        'active_tracking_hold',
+      ]);
+      // Seeded after the hold, so it stays `sellable`, as in the expired finding.
+      await seedEffect(held, STORE_A_X, 'sellable', '1');
+      const later = await list();
+      expect(later.findings.filter((f) => f.trackingIdentityId === held).map((f) => f.kind)).toEqual([
+        'active_tracking_hold',
+        'expiring_lot',
+      ]);
+      expect(expiring(later).find((f) => f.trackingIdentityId === held)).toMatchObject({ sellableQuantity: '1.0000' });
+    });
+
+    it('never lists a lot as both expired and expiring at the same store, nor an expiring lot as critical', async () => {
+      if (skipped()) return;
+      const body = await list();
+      const critical = body.findings.filter((f) => f.severity === 'critical');
+      expect(body.findings.some((f) => f.kind === 'expiring_lot' && f.severity !== 'warning')).toBe(false);
+      const expiredKeys = new Set(
+        critical
+          .filter((f): f is ExpiredLotSellableFinding => f.kind === 'expired_lot_sellable')
+          .map((f) => `${f.trackingIdentityId}|${f.storeId}|${f.stockingUnit}`),
+      );
+      for (const f of expiring(body)) {
+        expect(expiredKeys.has(`${f.trackingIdentityId}|${f.storeId}|${f.stockingUnit}`)).toBe(false);
+      }
+    });
   });
 
   it("never lists another tenant's hold or expired stock", async () => {
