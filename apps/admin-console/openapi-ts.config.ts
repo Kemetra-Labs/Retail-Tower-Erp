@@ -609,6 +609,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "BooksCutover",
     path: "services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml",
   },
+  // Lost demand (RT-1695 contract and runtime): only the Console read `consoleGetLostDemandSummary`
+  // is wrapped, in src/lib/lost-demand-queries.ts for the VNext Insights view (RT-1835). The POS
+  // capture `posCaptureLostDemand` in the same document is composed, not called. Consume-only; no
+  // YAML authored here. NEW SOURCE at the repin to 3e93dd0cf.
+  {
+    name: "LostDemand",
+    path: "services/backend-core/packages/contracts/openapi/catalog/lost-demand.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */
