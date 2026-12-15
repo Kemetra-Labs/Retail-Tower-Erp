@@ -66,6 +66,9 @@ const STOP_ORDER = [
   // RT-1490 — the unknown-item capture drain (30 s, backoff). It writes its queue
   // table, so it stops with the audit upload it mirrors, before the DB closes.
   'unknown-item capture interval',
+  // RT-1836 — the lost-demand drain (30 s, backoff), the same shape. It writes its queue
+  // table, so it stops right after the unknown-item drain, before the DB closes.
+  'lost-demand capture interval',
   // RT-1312 — the device heartbeat (start, 15 min, queue change). Its sale-queue
   // poll reads the sync state, so it stops with the sync workers, before the DB closes.
   'device heartbeat',

@@ -22,19 +22,20 @@
  *
  * Never throws; never logs or stores the envelope.
  */
-import { createBackendTransport, statusOutcome, type FetchLike } from '../http/transport.js';
+import {
+  operatorSendKind,
+  type OperatorClientDeps,
+  type OperatorSendKind,
+  type OperatorSendOutcome,
+} from '../http/operator-outbox.js';
+import { createBackendTransport } from '../http/transport.js';
 
 const CAPTURE_PATH = '/api/pos/v1/catalog/unknown-items';
 const CAPTURE_REQUEST_TIMEOUT_MS = 10_000;
 /** The answers are small; nothing in them is read. */
 const CAPTURE_MAX_BODY_BYTES = 64 * 1024;
 
-export type CaptureSendOutcome =
-  | {
-      readonly kind: 'accepted' | 'refused' | 'retry' | 'unauthorized';
-      readonly status: number;
-    }
-  | { readonly kind: 'unreachable' };
+export type CaptureSendOutcome = OperatorSendOutcome;
 
 export interface CaptureSendInput {
   readonly captureId: string;
@@ -47,29 +48,10 @@ export interface UnknownItemCaptureClient {
   send(input: CaptureSendInput): Promise<CaptureSendOutcome>;
 }
 
-export interface UnknownItemCaptureClientDeps {
-  readonly baseUrl: string;
-  /** The shared `backendFetch` (request id, build identity, status observer). */
-  readonly fetch: FetchLike;
-  readonly timeoutMs?: number;
-}
+export type UnknownItemCaptureClientDeps = OperatorClientDeps;
 
-type Kind = 'accepted' | 'refused' | 'retry' | 'unauthorized';
-
-const STATUS_TABLE: Readonly<Partial<Record<number, Kind>>> = {
-  200: 'accepted',
-  201: 'accepted',
-  401: 'unauthorized',
-  403: 'unauthorized',
-  404: 'retry',
-  408: 'retry',
-  425: 'retry',
-  429: 'retry',
-};
-
-function kindOf(status: number): Kind {
-  if (status >= 500) return 'retry';
-  return statusOutcome(status, STATUS_TABLE, 'refused');
+function kindOf(status: number): OperatorSendKind {
+  return operatorSendKind(status, 'retry');
 }
 
 export function createUnknownItemCaptureClient(

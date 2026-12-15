@@ -190,7 +190,9 @@ info:
     exactly these operations: `posGetCatalogSnapshot`,
     `posGetCatalogDeltas` (the catalogue read-down);
     `posCreateCashierAdmission`, `posEndCashierAdmission`,
-    `posListCashierAdmissionRoster` (the cashier admissions); `openShift`,
+    `posListCashierAdmissionRoster` (the cashier admissions);
+    `posMintCashierAiSession`, `posEndCashierAiSession` (the cashier AI
+    sessions, RT-1700); `openShift`,
     `recordCashMovement`, `closeShift` (the shift cash-up writes);
     `listSaleHistory`, `readSaleHistoryDetail`, `recordSaleReprint` (the sale
     history); `posGetCashVariancePolicy`; `posGetOfferPack` (the Offer Pack,

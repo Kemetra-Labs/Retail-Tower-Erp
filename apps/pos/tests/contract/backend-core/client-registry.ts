@@ -55,6 +55,7 @@ import {
 import { createHeartbeatClient } from '../../../src/main/device-health/heartbeat-client.js';
 import { createBackendRotationClient } from '../../../src/main/device-token-rotation/rotation-client.js';
 import { createUnknownItemCaptureClient } from '../../../src/main/unknown-items/capture-client.js';
+import { createLostDemandClient } from '../../../src/main/lost-demand/event-client.js';
 import { createQuarantineUploadClient } from '../../../src/main/quarantine-upload/quarantine-upload-client.js';
 import {
   CAPTURE_TERMINAL_TAG,
@@ -255,6 +256,9 @@ const unknownItemCaptureClient = (
 ): ReturnType<typeof createUnknownItemCaptureClient> =>
   createUnknownItemCaptureClient({ baseUrl: BASE_URL, fetch });
 const UNKNOWN_ITEM_CAPTURE_MODULE = 'src/main/unknown-items/capture-client.ts';
+const lostDemandClient = (fetch: FetchLike): ReturnType<typeof createLostDemandClient> =>
+  createLostDemandClient({ baseUrl: BASE_URL, fetch });
+const LOST_DEMAND_MODULE = 'src/main/lost-demand/event-client.ts';
 const quarantineUploadClient = (
   fetch: FetchLike,
 ): ReturnType<typeof createQuarantineUploadClient> =>
@@ -425,6 +429,8 @@ export const CLIENT_MODULES: readonly ClientModule[] = [
   { module: ROTATION_MODULE, fetchCallSites: 0, surface: rotationClient },
   // RT-1490: the unknown-item capture (operator envelope, on the shared transport).
   { module: UNKNOWN_ITEM_CAPTURE_MODULE, fetchCallSites: 0, surface: unknownItemCaptureClient },
+  // RT-1836: the lost-demand capture (operator envelope, on the shared transport).
+  { module: LOST_DEMAND_MODULE, fetchCallSites: 0, surface: lostDemandClient },
   // RT-1312 Phase 3(c): the sale-quarantine upload (device bearer, on the shared transport).
   { module: QUARANTINE_UPLOAD_MODULE, fetchCallSites: 0, surface: quarantineUploadClient },
 ];
@@ -852,6 +858,27 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
       unknownItemCaptureClient(fetch).send({
         captureId: UUID,
         barcode: '6221000000099',
+        envelope: SENTINEL['operator-envelope'],
+      }),
+  },
+  {
+    id: 'lostDemandClient.send',
+    module: LOST_DEMAND_MODULE,
+    method: 'post',
+    pathTemplate: '/api/pos/v1/catalog/lost-demand',
+    wiring:
+      'bootstrap/lost-demand-capture.ts drain: `getEnvelope` = createSaleSyncTokenReader(operatorSessionManager, operatorEnvelopeHolder)',
+    invoke: (fetch) =>
+      lostDemandClient(fetch).send({
+        event: {
+          client_event_id: UUID,
+          reason: 'not_carried',
+          subject: { item_kind: 'barcode', barcode: '6221000000099' },
+          quantity: 1,
+          business_day: '2026-12-15',
+          captured_at: '2026-12-15T10:00:00.000Z',
+          attempts: 0,
+        },
         envelope: SENTINEL['operator-envelope'],
       }),
   },

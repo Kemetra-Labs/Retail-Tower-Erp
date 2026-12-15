@@ -65,6 +65,9 @@ vi.mock('../tracked-lines.js', () => ({ registerTrackedLines: vi.fn() }));
 const reportUnknown = vi.hoisted(() => vi.fn());
 const registerUnknownItemCapture = vi.hoisted(() => vi.fn());
 vi.mock('../unknown-item-capture.js', () => ({ registerUnknownItemCapture }));
+// RT-1836: the lost-demand capture has its own test (`lost-demand-capture.test.ts`).
+const registerLostDemandCapture = vi.hoisted(() => vi.fn());
+vi.mock('../lost-demand-capture.js', () => ({ registerLostDemandCapture }));
 
 import { setBakedLaneConfig } from '../../config/lane-config.js';
 import { registerCatalogue } from '../catalogue.js';
@@ -311,6 +314,12 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
     expect(
       (callArg(m.createCatalogueBridge, 0) as { onBarcodeNotFound: unknown }).onBarcodeNotFound,
     ).toBe(reportUnknown);
+  });
+
+  it('wires the lost-demand capture with the same deps (RT-1836)', async () => {
+    const h = makeHarness(UNPAIRED);
+    await registerCatalogue(h.deps);
+    expect(registerLostDemandCapture).toHaveBeenCalledWith(h.deps);
   });
 
   it('gives the bridge the product repo and tenant-scoped freshness reads', async () => {

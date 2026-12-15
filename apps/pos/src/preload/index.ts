@@ -4,6 +4,7 @@ import { payments, tender, vouchers } from './payments.js';
 import { sales } from './sales.js';
 import { receipts } from './receipts.js';
 import { availability } from './availability.js';
+import { lostDemand } from './lost-demand.js';
 import { trackedLines } from './tracked-lines.js';
 import { catalogue } from './catalogue.js';
 import { salesSync } from './sales-sync.js';
@@ -213,6 +214,8 @@ const api: PreloadBridgeAPI = {
   catalogue,
   // RT-1578 — read-only availability.* (band + freshness; never a stock write).
   availability,
+  // RT-1836 — lostDemand.record (queue one customer request the store could not sell; write-only).
+  lostDemand,
   // RT-454 S3 — trackedLines.* (lot list + Tracked Line Validation; credential stays in main).
   trackedLines,
   // 011-sale-sync-capture-up — read-only salesSync.* namespace (single
