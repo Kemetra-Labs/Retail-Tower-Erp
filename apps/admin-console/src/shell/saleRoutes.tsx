@@ -9,6 +9,7 @@
  * it, with the review screens and the proposed reports.
  * RT-1054: the sales-by-store report (`/sales-by-store`) is listed there too.
  * RT-1750: those classic screens and posting health are retired; their addresses go to VNext Insights.
+ * RT-1835: lost demand never had a classic screen; its navigator address opens VNext Insights.
  */
 import { ClassicMoved } from "@/shell/ClassicMoved";
 import { lazyPage } from "@/shell/lazyPage";
@@ -25,5 +26,6 @@ export const saleRoutes = (
     <Route path="sales-daily" element={<ClassicMoved to="/next/insights/daily" />} />
     <Route path="sales-by-store" element={<ClassicMoved to="/next/insights/stores" />} />
     <Route path="posting-health" element={<ClassicMoved to="/next/insights/posting" />} />
+    <Route path="lost-demand" element={<ClassicMoved to="/next/insights/lost-demand" />} />
   </>
 );

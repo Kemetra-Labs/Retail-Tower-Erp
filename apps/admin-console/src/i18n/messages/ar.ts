@@ -23,6 +23,7 @@ import { downloadPos } from "./ar/downloadPos";
 import { erp } from "./ar/erp";
 import { forceActions } from "./ar/forceActions";
 import { inventory } from "./ar/inventory";
+import { lostDemand } from "./ar/lostDemand";
 import { metrics } from "./ar/metrics";
 import { money } from "./ar/money";
 import { offers } from "./ar/offers";
@@ -101,6 +102,7 @@ export const AR_MODULES = {
   brands,
   offers,
   settings,
+  lostDemand,
 };
 
 export const ar = {
@@ -151,4 +153,5 @@ export const ar = {
   ...brands,
   ...offers,
   ...settings,
+  ...lostDemand,
 };

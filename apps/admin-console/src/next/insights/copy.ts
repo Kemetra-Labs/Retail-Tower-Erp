@@ -63,6 +63,7 @@ export interface InsightsCopy {
   askLabel: string;
   countCol: string;
   tPosting: string;
+  tLostDemand: string;
 }
 
 const AR: InsightsCopy = {
@@ -121,6 +122,7 @@ const AR: InsightsCopy = {
   askLabel: "اسأل عن المبيعات",
   countCol: "عدد المبيعات",
   tPosting: "الترحيل يومًا بيوم",
+  tLostDemand: "الطلبات غير المُلبّاة",
 };
 
 const EN: InsightsCopy = {
@@ -181,6 +183,7 @@ const EN: InsightsCopy = {
   askLabel: "Ask about sales",
   countCol: "Sales count",
   tPosting: "Posting by day",
+  tLostDemand: "Lost demand",
 };
 
 export function insightsCopyFor(locale: Locale): InsightsCopy {

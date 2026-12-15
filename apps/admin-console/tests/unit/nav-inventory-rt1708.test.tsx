@@ -89,6 +89,8 @@ const BASELINE: readonly Baseline[] = [
   { to: "/tracking", roles: MANAGER_UP, sidebar: true, needsTracking: true, area: "stock" },
   { to: "/stock-discrepancies", roles: OWNER, sidebar: true, area: "stock" },
   { to: "/reports", roles: MANAGER_UP, sidebar: true, area: "reports" },
+  // RT-1835: lost demand joined after phase 1, navigator-only (it opens VNext Insights).
+  { to: "/lost-demand", roles: MANAGER_UP, sidebar: false, area: "reports" },
   { to: "/erp-connection", roles: OWNER, sidebar: true, area: "accounting" },
   { to: "/sales-needing-repair", roles: OWNER, sidebar: true, area: "accounting" },
   { to: "/quarantined-sales", roles: OWNER, sidebar: true, area: "accounting" },

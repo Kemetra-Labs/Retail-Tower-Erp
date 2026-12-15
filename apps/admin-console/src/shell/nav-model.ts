@@ -8,6 +8,7 @@ import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
 import { canReadDevices } from "@/lib/deviceLogic";
+import { canReadLostDemand } from "@/lib/lostDemandLogic";
 import { canReadPayers } from "@/lib/payerAccess";
 import { canUseStorePurchasing } from "@/lib/purchasingLogic";
 import { canReadRedistribution } from "@/lib/redistributionLogic";
@@ -241,6 +242,16 @@ const TENANT_NAV: readonly GatedGroup[] = [
     heading: "shell.nav.area.reports",
     entries: [
       { label: "reports.nav.label", to: "/reports", icon: "audit", canRead: canOpenAnyReport },
+      // RT-1835: lost demand has no classic screen; `/lost-demand` opens VNext Insights › Lost
+      // demand and gates its card and view. Navigator-only, as the other reports the Insights
+      // workspace lists. The contract's roles (owner, tenant_admin, store_manager).
+      {
+        label: "lostDemand.nav.label",
+        to: "/lost-demand",
+        icon: "audit",
+        canRead: canReadLostDemand,
+        navigatorOnly: true,
+      },
     ],
   },
   {

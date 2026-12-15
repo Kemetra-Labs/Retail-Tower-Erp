@@ -47,6 +47,14 @@ export function Unknown(): React.JSX.Element {
   return <span className="d-muted">{t("metrics.claim.unknown")}</span>;
 }
 
+/** A served count; a missing one is the word Unknown, never 0 (Posting, RT-1835 lost demand). */
+export function Count({
+  value,
+}: Readonly<{ value: number | null | undefined }>): React.JSX.Element {
+  if (value === null || value === undefined) return <Unknown />;
+  return <span className="d-num">{fmtInt(value)}</span>;
+}
+
 function MoneyCell({
   kpis,
   metric,

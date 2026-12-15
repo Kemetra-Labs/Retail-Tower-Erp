@@ -22,6 +22,7 @@ import { downloadPos } from "./en/downloadPos";
 import { erp } from "./en/erp";
 import { forceActions } from "./en/forceActions";
 import { inventory } from "./en/inventory";
+import { lostDemand } from "./en/lostDemand";
 import { metrics } from "./en/metrics";
 import { money } from "./en/money";
 import { offers } from "./en/offers";
@@ -101,6 +102,7 @@ export const EN_MODULES = {
   brands,
   offers,
   settings,
+  lostDemand,
 };
 
 export const en: MessagesOf<typeof ar> = {
@@ -151,4 +153,5 @@ export const en: MessagesOf<typeof ar> = {
   ...brands,
   ...offers,
   ...settings,
+  ...lostDemand,
 };

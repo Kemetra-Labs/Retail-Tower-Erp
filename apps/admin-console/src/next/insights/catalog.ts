@@ -77,6 +77,16 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     to: "/next/stock/diff",
     where: "stock",
   },
+  {
+    // RT-1835: no classic screen; `/lost-demand` is the navigator entry that carries its role rule.
+    id: "lost-demand",
+    group: "review",
+    title: "lostDemand.title",
+    question: "lostDemand.q",
+    gate: "/lost-demand",
+    to: "/next/insights/lost-demand",
+    where: "insights",
+  },
 ];
 
 export const CARD_GROUPS: readonly CardGroup[] = ["sales", "books", "review"];
@@ -87,7 +97,7 @@ export function cardsFor(allowed: ReadonlySet<string>): InsightsCard[] {
 }
 
 /** The Insights views; the home is always there for a member offered the workspace. */
-export const INSIGHTS_VIEWS = ["home", "daily", "stores", "posting"] as const;
+export const INSIGHTS_VIEWS = ["home", "daily", "stores", "posting", "lost-demand"] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
 /** The view in the URL; none or an unknown one is the home. */
@@ -102,4 +112,5 @@ export const VIEW_GATE: Readonly<Record<Exclude<InsightsView, "home">, string>> 
   daily: "/sales-daily",
   stores: "/sales-by-store",
   posting: "/erp-connection",
+  "lost-demand": "/lost-demand",
 };

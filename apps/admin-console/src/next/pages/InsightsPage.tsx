@@ -1,3 +1,4 @@
+import { canReadLowStock } from "@/attention/lowStockLogic";
 import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { useLocale } from "@/i18n";
 import { defaultRange } from "@/sales-core/dailyLogic";
@@ -10,12 +11,14 @@ import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
 import { InsightsDaily } from "../insights/Daily";
 import { InsightsHome } from "../insights/Home";
+import { InsightsLostDemand } from "../insights/LostDemand";
 import { InsightsPosting } from "../insights/Posting";
 import { InsightsStores } from "../insights/Stores";
 import { INSIGHTS_VIEWS, type InsightsView, VIEW_GATE, insightsViewOf } from "../insights/catalog";
 import { type InsightsCopy, useInsightsCopy } from "../insights/copy";
 import { isFetchingInsights, useInsightsFreshness } from "../insights/useInsightsFreshness";
 import { StaleBanners, useRefreshState, useWorkspaceTitle } from "../workspace";
+import { workspaceById, workspaceVisible } from "../workspaces";
 import { WorkspaceHead } from "./parts";
 import "../insights/insights.css";
 
@@ -50,7 +53,13 @@ function Tabs({
 }
 
 function viewLabels(c: InsightsCopy): Readonly<Record<InsightsView, string>> {
-  return { home: c.tHome, daily: c.tDaily, stores: c.tStores, posting: c.tPosting };
+  return {
+    home: c.tHome,
+    daily: c.tDaily,
+    stores: c.tStores,
+    posting: c.tPosting,
+    "lost-demand": c.tLostDemand,
+  };
 }
 
 function NoView({ c }: Readonly<{ c: InsightsCopy }>): React.JSX.Element {
@@ -62,6 +71,12 @@ function NoView({ c }: Readonly<{ c: InsightsCopy }>): React.JSX.Element {
       </div>
     </section>
   );
+}
+
+/** Stock › Low stock opens for this member: its own role rule, inside a Stock workspace they are offered. */
+function lowStockOpen(role: string | null, allowed: ReadonlySet<string>): boolean {
+  const stock = workspaceById("stock");
+  return canReadLowStock(role) && stock !== undefined && workspaceVisible(stock, allowed);
 }
 
 /** The scope's suggested today: the later of UTC and this device's day (the RT-1729 rule). */
@@ -142,6 +157,17 @@ export default function InsightsPage(): React.JSX.Element {
             locale={locale}
             repair={allowed.has("/sales-needing-repair")}
             storeName={adapter.scope.storeName}
+          />
+        ) : null}
+        {view === "lost-demand" && open ? (
+          <InsightsLostDemand
+            c={c}
+            scope={scope}
+            today={today}
+            locale={locale}
+            storeName={adapter.scope.storeName}
+            lowStock={lowStockOpen(scope.role, allowed)}
+            useStores={adapter.useStores}
           />
         ) : null}
         {open ? null : <NoView c={c} />}

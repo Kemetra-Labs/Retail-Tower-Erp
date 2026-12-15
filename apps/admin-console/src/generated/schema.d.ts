@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ b741cc4c8f2969b67ccb780b1825b25cc64fdb1b
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 3e93dd0cfccf272a9cc4fe85cdf36a93e5feb4b6
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -50,6 +50,7 @@
 // - services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/catalog/lost-demand.yaml
 //
 // The upstream OpenAPI files are separate documents with overlapping component
 // names, so this file namespaces each generated source and composes their path
@@ -29411,6 +29412,388 @@ export namespace BooksCutoverSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations;
+export namespace LostDemandSchema {
+    export interface paths {
+        "/api/pos/v1/catalog/lost-demand": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * POS records one lost-demand event (customer asked, not available).
+             * @description Records one event from an explicit cashier action. The principal's tenant, store, terminal and operator are recorded; the body never names them. Checks, in order: the body shape (400), the description screen (422 `pii_suspected`), an event already recorded at the store under the same `client_event_id` (200, returned as recorded), the product (422 `product_not_available` unless it is an active product of the tenant that the store resolves as active), then the daily cap (429 `daily_cap_reached`).
+             *     Audit: one `lost_demand.captured` event per 2xx, with the reason, the item kind, the quantity, the business day and whether the event was already recorded; never the description or the barcode.
+             */
+            post: operations["posCaptureLostDemand"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/catalog/lost-demand/summary": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Aggregate lost-demand counts over a business-date range.
+             * @description Counts of the events the server had received by `asOf`, over an inclusive business-date range of at most 92 days, in the caller's store scope, grouped by one dimension. Roles `owner`, `tenant_admin` and `store_manager`; any other role, and a `store_id` outside the caller's scope or not of the tenant, is the non-disclosing 404. `owner` and `tenant_admin` read their membership's store scope; `store_manager` is narrowed to the active store.
+             *     Audit: one `lost_demand.summary_read` event per 200, with the range, the filters, `group_by` and the number of rows; never a figure.
+             */
+            get: operations["consoleGetLostDemandSummary"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /**
+             * @description `out_of_stock`: the store carries the item and has none on hand. `not_carried`: the store does not sell it.
+             * @enum {string}
+             */
+            LostDemandReason: "out_of_stock" | "not_carried";
+            /** @enum {string} */
+            LostDemandItemKind: "product" | "barcode" | "text";
+            /**
+             * Format: date
+             * @description A store business date, `YYYY-MM-DD`.
+             */
+            BusinessDate: string;
+            /** @description Exactly one subject field, the one `item_kind` names; the other two are absent or null. No tenant, store, terminal or operator field. */
+            PosCaptureLostDemandRequest: {
+                /**
+                 * Format: uuid
+                 * @description POS-minted UUIDv7; also the `Idempotency-Key`.
+                 */
+                client_event_id: string;
+                reason: components["schemas"]["LostDemandReason"];
+                item_kind: components["schemas"]["LostDemandItemKind"];
+                /**
+                 * Format: uuid
+                 * @description Required for `product`.
+                 */
+                product_id?: string | null;
+                /** @description Required for `barcode`; the scanned or typed code, as `identifier_value` in unknown-items. */
+                barcode?: string | null;
+                /** @description Required for `text`. Normalised (NFC, trimmed, inner whitespace collapsed) it must hold 2 to 60 characters and pass the description screen, else 422 `pii_suspected`. Never a barcode, a name or a phone number. */
+                description?: string | null;
+                /** @default 1 */
+                quantity_requested: number;
+                business_day: components["schemas"]["BusinessDate"];
+                /**
+                 * Format: date-time
+                 * @description The terminal's instant of the cashier action.
+                 */
+                captured_at: string;
+                /**
+                 * @description v1 accepts `cashier_manual` only.
+                 * @default cashier_manual
+                 * @enum {string}
+                 */
+                source: "cashier_manual";
+            };
+            /** @description The recorded event. The barcode and the description are not echoed, and the terminal and operator are never returned. */
+            LostDemandEvent: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                client_event_id: string;
+                /** Format: uuid */
+                store_id: string;
+                reason: components["schemas"]["LostDemandReason"];
+                item_kind: components["schemas"]["LostDemandItemKind"];
+                /** Format: uuid */
+                product_id: string | null;
+                quantity_requested: number;
+                business_day: components["schemas"]["BusinessDate"];
+                /** Format: date-time */
+                captured_at: string;
+                /** Format: date-time */
+                received_at: string;
+                /** @enum {string} */
+                source: "cashier_manual";
+            };
+            /** @description An exact count over received events. Zero is a real zero. */
+            Count: number;
+            /** @description The group of the row: with `group_by=item` exactly one of `productId`, `barcode` or `descriptionNormalized` (an unverified description, lower-cased; shown as such); with `reason`, `store` or `day` that field alone. */
+            LostDemandGroupKey: {
+                /** Format: uuid */
+                productId?: string;
+                barcode?: string;
+                descriptionNormalized?: string;
+                reason?: components["schemas"]["LostDemandReason"];
+                /** Format: uuid */
+                storeId?: string;
+                day?: components["schemas"]["BusinessDate"];
+            };
+            LostDemandSummaryRow: {
+                key: components["schemas"]["LostDemandGroupKey"];
+                events: number;
+                /** @description The sum of `quantity_requested` over the group's events. */
+                quantity: number;
+                firstSeenDay: components["schemas"]["BusinessDate"];
+                lastSeenDay: components["schemas"]["BusinessDate"];
+            };
+            LostDemandSummary: {
+                from: components["schemas"]["BusinessDate"];
+                to: components["schemas"]["BusinessDate"];
+                /** @enum {string} */
+                groupBy: "item" | "reason" | "store" | "day";
+                /**
+                 * Format: date-time
+                 * @description Server time after the read's one snapshot.
+                 */
+                asOf: string;
+                /**
+                 * @description Always `received_only`; never present the figures as complete.
+                 * @constant
+                 */
+                completeness: "received_only";
+                scope: {
+                    /** @description The distinct stores (in scope, after `store_id`) that hold at least one matching event. */
+                    storeCount: number;
+                };
+                /** @description Over every matching event, also those of rows cut by `limit`. */
+                totals: {
+                    events: components["schemas"]["Count"];
+                    quantity: components["schemas"]["Count"];
+                };
+                /** @description `group_by=day`: by day ascending. Otherwise by `events` descending, then `quantity` descending, then the key ascending. */
+                rows: components["schemas"]["LostDemandSummaryRow"][];
+                /** @description True when more groups exist than `limit`. */
+                truncated: boolean;
+                gaps: "terminals_may_hold_unsent_events"[];
+            };
+            /** @description Canonical error envelope. Out-of-scope refusals are non-disclosing; a refused description is never echoed. */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                    /** @description Validation issues of a 400 `validation_error`; never a submitted value. */
+                    details?: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description system_failure (500): unexpected server error; the cause is recorded server-side under `request_id`. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message; its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`. The console limit may not be enforced, so a client must handle a 429 but must not expect one. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description First business date of the range, inclusive. */
+            BusinessDateFrom: string;
+            /** @description Last business date of the range, inclusive. `to >= from` and `to - from <= 91` (92 days), else 400 `validation_error`. */
+            BusinessDateTo: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200: the body carries the tenant's commercial figures. */
+            CacheControlNoStore: "no-store";
+            /** @description Whole seconds the caller should wait before retrying (RT-574 D5), 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        posCaptureLostDemand: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description Equal to the body's `client_event_id` (a POS-minted UUIDv7). A missing key is 400 `idempotency_key_required`; a key that differs from `client_event_id` is 400 `validation_error`. */
+                    "Idempotency-Key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PosCaptureLostDemandRequest"];
+                };
+            };
+            responses: {
+                /** @description An event with this `client_event_id` was already recorded at this store (durable dedup after the replay TTL); nothing new was written and the recorded event is returned. */
+                200: {
+                    headers: {
+                        /** @description Present with value "true" on an idempotent replay. */
+                        "Idempotent-Replayed"?: "true";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LostDemandEvent"];
+                    };
+                };
+                /** @description The event was recorded. An idempotent replay of this answer carries `Idempotent-Replayed: true`. */
+                201: {
+                    headers: {
+                        /** @description Present with value "true" on an idempotent replay. */
+                        "Idempotent-Replayed"?: "true";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LostDemandEvent"];
+                    };
+                };
+                /** @description `validation_error` (a missing, malformed or unknown field, a subject field that does not match `item_kind`, or an `Idempotency-Key` different from `client_event_id`), `idempotency_key_required` or `idempotency_key_malformed`. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The operator authorization is missing, invalid or no longer live. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `idempotency_key_conflict`: the `Idempotency-Key` was used with a different body within the replay TTL. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `pii_suspected` (the description failed the screen; the value is not echoed) or `product_not_available` (the `product_id` is not an active product of the tenant that the store resolves as active). The POS never resends a refused event. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Too Early: the first request with this `Idempotency-Key` is still being processed. Retry after `Retry-After` seconds with the same key and body. */
+                425: {
+                    headers: {
+                        /** @description Seconds to wait before retrying. */
+                        "Retry-After"?: number;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `daily_cap_reached`: the store already holds 500 accepted events for this business day. Refused for good; not a retry signal. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetLostDemandSummary: {
+            parameters: {
+                query: {
+                    /** @description First business date of the range, inclusive. */
+                    from: components["parameters"]["BusinessDateFrom"];
+                    /** @description Last business date of the range, inclusive. `to >= from` and `to - from <= 91` (92 days), else 400 `validation_error`. */
+                    to: components["parameters"]["BusinessDateTo"];
+                    /** @description One store of the caller's scope; omitted means every store of the scope. */
+                    store_id?: string;
+                    reason?: components["schemas"]["LostDemandReason"];
+                    group_by?: "item" | "reason" | "store" | "day";
+                    /** @description The most rows returned; `truncated` says whether more groups exist. */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The summary of the caller's scope and range. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LostDemandSummary"];
+                    };
+                };
+                /** @description `validation_error`: a malformed, repeated or unknown query key, a missing `from` or `to`, a date that is not a calendar date, `to` before `from`, a range wider than 92 days, or a `group_by`, `reason` or `limit` outside its values. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthenticated (no valid session cookie). Non-disclosing. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description not_found, non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, or a `store_id` outside the caller's scope or not of the tenant. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations;
