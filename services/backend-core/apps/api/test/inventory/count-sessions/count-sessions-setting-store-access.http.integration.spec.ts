@@ -57,7 +57,7 @@ import { InventoryModule } from "../../../src/inventory/inventory.module";
 import { PlatformSupportSessionsModule } from "../../../src/platform-support-sessions/platform-support-sessions.module";
 import { REDIS_CLIENT } from "../../../src/redis";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
-import { liveAndNamedStores, stockHoldingStoreIds } from "../../../src/stores/store-lookups";
+import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from "../../../src/stores/store-lookups";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,
@@ -81,6 +81,7 @@ const countingDirectory: InventoryStoreDirectory = {
     readinessLookups.count += 1;
     return stockHoldingStoreIds(client, tenantId);
   },
+  stockHoldingStoreProfiles,
 };
 
 @Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule] })

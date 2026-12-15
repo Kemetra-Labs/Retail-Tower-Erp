@@ -116,3 +116,34 @@ export async function liveStoreIdsAfter(
   );
   return r.rows.map((row) => row.id);
 }
+
+/** RT-1840: a stock-holding store as the inventory reorder suggestions read it (`DirectoryStoreProfile`). */
+interface StoreProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly isActive: boolean;
+  readonly timezone: string;
+  readonly createdAt: string;
+}
+
+/**
+ * RT-1840: every stock-holding store of `tenantId` (not deleted, suspended included) with its name, status, IANA time
+ * zone and creation instant (UTC, microseconds), limited to `storeIds` when that is not null (an empty list reads
+ * nothing: fail closed), ascending by id.
+ */
+export async function stockHoldingStoreProfiles(
+  client: Queryable,
+  tenantId: string,
+  storeIds: readonly string[] | null,
+): Promise<StoreProfile[]> {
+  const r = await client.query<StoreProfile>(
+    `SELECT id::text AS id, name, is_active AS "isActive", timezone,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt"
+       FROM stores
+      WHERE tenant_id = $1::uuid AND ${STOCK_HOLDING_STORE_SQL}
+        AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
+      ORDER BY id`,
+    [tenantId, storeIds === null ? null : [...storeIds]],
+  );
+  return r.rows;
+}
