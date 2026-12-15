@@ -10,6 +10,9 @@ import { useScanOwner } from '../../scan/ScanGuardHost';
 import { useScanNoticeStore } from '../../scan/scan-notice-store';
 import { LiveProductRail } from './LiveProductRail';
 import { focusScanOwner } from '../../scan/scan-anchor';
+import type { CatalogueLookupResponse } from '../../../shared/bridge-api';
+import { LostDemandAction } from './lost-demand/LostDemandAction';
+import { useLostDemandScanStore } from './lost-demand/lost-demand-store';
 
 interface Props {
   onLineAdded: (
@@ -46,10 +49,21 @@ export function LiveCatalogueRegion(props: Readonly<Props>): JSX.Element {
     ...(props.catalogueBridge ? { catalogueBridge: props.catalogueBridge } : {}),
   });
   const freshness = useCatalogueFreshness(props.catalogueBridge);
+  // RT-1836: a scan the catalogue does not know is remembered (renderer only) so «طلبه عميل ولم يتوفر»
+  // can offer it pre-filled. The lookup's answer is passed through unchanged.
+  const { lookupScan: lookupCatalogue } = catalogue;
+  const lookupScan = useCallback(
+    async (code: string): Promise<CatalogueLookupResponse | null> => {
+      const res = await lookupCatalogue(code);
+      if (res?.kind === 'not_found') useLostDemandScanStore.getState().rememberUnknownScan(code);
+      return res;
+    },
+    [lookupCatalogue],
+  );
   // The first add creates the cart (#466).
   const direct = useDirectSaleAdd({
     ensureCart: catalogue.ensureCart,
-    lookupScan: catalogue.lookupScan,
+    lookupScan,
     addBlock: props.addBlock,
     onLineAdded: props.onLineAdded,
     ...(props.lane ? { lane: props.lane } : {}),
@@ -96,6 +110,7 @@ export function LiveCatalogueRegion(props: Readonly<Props>): JSX.Element {
   return (
     <LiveProductRail
       status={props.status}
+      lostDemand={<LostDemandAction searchState={catalogue.state} />}
       onDismiss={dismiss}
       state={catalogue.state}
       freshness={freshness.state}

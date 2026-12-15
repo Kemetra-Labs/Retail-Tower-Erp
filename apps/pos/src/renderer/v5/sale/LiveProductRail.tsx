@@ -31,6 +31,8 @@ interface Props {
   onDismiss?: () => void;
   /** The scan-owner status and the last-add acknowledgement, owned by the workspace. */
   status?: ReactNode;
+  /** RT-1836: «طلبه عميل ولم يتوفر» (button + inline panel), on the status line. */
+  lostDemand?: ReactNode;
   searchRef: RefObject<HTMLInputElement | null>;
 }
 
@@ -118,6 +120,7 @@ export function LiveProductRail(props: Readonly<Props>): JSX.Element {
         {props.status}
         <FreshnessBar {...props} />
         <AvailabilityBar />
+        {props.lostDemand}
       </div>
       {open && <ResultsDropdown {...props} onSelect={select} />}
     </section>
