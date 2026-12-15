@@ -290,7 +290,8 @@ info:
     before the store's local business date; a lot is sellable through its
     expiry date, G7-5). `expiring_lot` was reserved in 1.8.0 (the
     near-expiry window was a policy value left off until RT-50 B1); since
-    1.25.0 (RT-1842) it is emitted with a fixed 30-day window. A store_manager sees only its own stores' findings. The
+    1.25.0 (RT-1842) it is emitted with a fixed 30-day window. A
+    store_manager sees only its own stores' findings. The
     identity import that gives these reads anything to find is RT-453 (F6),
     which ships in 1.14.0.
 
