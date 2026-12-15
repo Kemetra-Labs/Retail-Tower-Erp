@@ -22,7 +22,13 @@
  * The answer body is read only for its error code, with a byte cap. Never throws; never logs or stores the
  * envelope.
  */
-import { createBackendTransport, statusOutcome, type FetchLike } from '../http/transport.js';
+import {
+  operatorSendKind,
+  type OperatorClientDeps,
+  type OperatorSendKind,
+  type OperatorSendOutcome,
+} from '../http/operator-outbox.js';
+import { createBackendTransport } from '../http/transport.js';
 import type { PendingLostDemand } from './event-store.js';
 
 const LOST_DEMAND_PATH = '/api/pos/v1/catalog/lost-demand';
@@ -31,12 +37,7 @@ const LOST_DEMAND_REQUEST_TIMEOUT_MS = 10_000;
 const LOST_DEMAND_MAX_BODY_BYTES = 64 * 1024;
 const DAILY_CAP_CODE = 'daily_cap_reached';
 
-export type LostDemandSendOutcome =
-  | {
-      readonly kind: 'accepted' | 'refused' | 'retry' | 'unauthorized';
-      readonly status: number;
-    }
-  | { readonly kind: 'unreachable' };
+export type LostDemandSendOutcome = OperatorSendOutcome;
 
 export interface LostDemandSendInput {
   readonly event: PendingLostDemand;
@@ -48,24 +49,7 @@ export interface LostDemandClient {
   send(input: LostDemandSendInput): Promise<LostDemandSendOutcome>;
 }
 
-export interface LostDemandClientDeps {
-  readonly baseUrl: string;
-  /** The shared `backendFetch` (request id, build identity, status observer). */
-  readonly fetch: FetchLike;
-  readonly timeoutMs?: number;
-}
-
-type Kind = 'accepted' | 'refused' | 'retry' | 'unauthorized';
-
-const STATUS_TABLE: Readonly<Partial<Record<number, Kind>>> = {
-  200: 'accepted',
-  201: 'accepted',
-  401: 'unauthorized',
-  403: 'unauthorized',
-  404: 'retry',
-  408: 'retry',
-  425: 'retry',
-};
+export type LostDemandClientDeps = OperatorClientDeps;
 
 /** The canonical error envelope's `error.code`, or null. */
 function errorCodeOf(json: unknown): string | null {
@@ -76,10 +60,8 @@ function errorCodeOf(json: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-export function lostDemandKindOf(status: number, json: unknown): Kind {
-  if (status === 429) return errorCodeOf(json) === DAILY_CAP_CODE ? 'refused' : 'retry';
-  if (status >= 500) return 'retry';
-  return statusOutcome(status, STATUS_TABLE, 'refused');
+export function lostDemandKindOf(status: number, json: unknown): OperatorSendKind {
+  return operatorSendKind(status, errorCodeOf(json) === DAILY_CAP_CODE ? 'refused' : 'retry');
 }
 
 /** The contract request body (`PosCaptureLostDemandRequest`). */

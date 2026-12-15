@@ -14,16 +14,15 @@
  *
  * A stop latched while a send is in flight writes nothing more (the DB handle may be closing).
  */
-import { backoffDelay, type AuditSyncBackoffPolicy } from '../audit/schedule-audit-sync.js';
+import type { AuditSyncBackoffPolicy } from '../audit/schedule-audit-sync.js';
+import { drainOperatorOutbox, type OperatorDrainOutcome } from '../http/operator-outbox.js';
 import type { LostDemandClient } from './event-client.js';
 import type { LostDemandScope, LostDemandStore } from './event-store.js';
 
 /** Rows sent per drain; the rest wait for the next tick. */
 const LOST_DEMAND_DRAIN_BATCH_LIMIT = 20;
 
-export type LostDemandDrainOutcome = {
-  readonly kind: 'idle' | 'progress' | 'retry' | 'undelivered';
-};
+export type LostDemandDrainOutcome = OperatorDrainOutcome;
 
 export interface LostDemandDrainDeps {
   readonly store: LostDemandStore;
@@ -40,45 +39,11 @@ export interface LostDemandDrainDeps {
   readonly onRefused?: (clientEventId: string, status: number) => void;
 }
 
-export async function drainLostDemand(deps: LostDemandDrainDeps): Promise<LostDemandDrainOutcome> {
-  const scope = deps.scope();
-  const envelope = deps.getEnvelope();
-  if (scope === null || envelope === null || envelope.length === 0) return { kind: 'idle' };
-
-  const rows = deps.store.listDue(
-    scope,
-    deps.now().toISOString(),
-    deps.batchLimit ?? LOST_DEMAND_DRAIN_BATCH_LIMIT,
-  );
-  if (rows.length === 0) return { kind: 'idle' };
-
-  for (const row of rows) {
-    if (deps.isStopped()) break;
-    const outcome = await deps.client.send({ event: row, envelope });
-    if (deps.isStopped()) break;
-    const at = deps.now();
-    switch (outcome.kind) {
-      case 'unreachable':
-        return { kind: 'undelivered' };
-      case 'unauthorized':
-        return { kind: 'retry' };
-      case 'accepted':
-        deps.store.markSent(row.client_event_id, outcome.status, at.toISOString());
-        break;
-      case 'refused':
-        deps.store.markRefused(row.client_event_id, outcome.status, at.toISOString());
-        deps.onRefused?.(row.client_event_id, outcome.status);
-        break;
-      case 'retry': {
-        const delay = backoffDelay(deps.backoff, row.attempts + 1);
-        deps.store.markRetry(
-          row.client_event_id,
-          outcome.status,
-          new Date(at.getTime() + delay).toISOString(),
-        );
-        return { kind: 'retry' };
-      }
-    }
-  }
-  return { kind: 'progress' };
+export function drainLostDemand(deps: LostDemandDrainDeps): Promise<LostDemandDrainOutcome> {
+  return drainOperatorOutbox({
+    ...deps,
+    keyOf: (row) => row.client_event_id,
+    send: (event, envelope) => deps.client.send({ event, envelope }),
+    batchLimit: deps.batchLimit ?? LOST_DEMAND_DRAIN_BATCH_LIMIT,
+  });
 }

@@ -14,41 +14,24 @@
  * counts and keys only (a refused row's key and status), never a token, barcode or description.
  */
 import type { IpcMain } from 'electron';
-import type { Logger } from 'pino';
-import type { WorkerRegistry } from '../app/bootstrap-workers.js';
-import type { PairedWorkers } from '../app/paired-workers.js';
 import { AUDIT_SYNC_BACKOFF_POLICY, scheduleAuditSync } from '../audit/schedule-audit-sync.js';
-import type { DatabaseHandle } from '../db/client.js';
-import type { FetchLike } from '../http/transport.js';
 import { registerLostDemandHandlers } from '../ipc/lost-demand.js';
 import { createLostDemandClient } from '../lost-demand/event-client.js';
 import { drainLostDemand, type LostDemandDrainOutcome } from '../lost-demand/event-drain.js';
 import { createLostDemandRecorder } from '../lost-demand/event-recorder.js';
 import { bindLostDemandStore } from '../lost-demand/event-store.js';
-import type { JwtHolder } from '../operator/jwt-holder.js';
 import { createSaleSyncTokenReader } from '../operator/sale-sync-token.js';
-import type { SessionManager } from '../operator/session-manager.js';
 import type { PairingStore } from '../pairing/store.js';
 import { uuidv7 } from '../returns/uuidv7.js';
 import { resolveApiBaseUrl } from './env.js';
+import type { OperatorOutboxBootstrapDeps } from './operator-outbox-deps.js';
 
 /** The drain cadence when the queue is healthy. */
 export const LOST_DEMAND_CAPTURE_INTERVAL_MS = 30_000;
 
-export interface LostDemandCaptureDeps {
+export interface LostDemandCaptureDeps extends OperatorOutboxBootstrapDeps {
   readonly guardedIpcMain: Pick<IpcMain, 'handle'>;
-  readonly db: DatabaseHandle;
-  /** The shared `backendFetch` (request id, build identity, status observer). */
-  readonly backendFetch: FetchLike;
   readonly pairingStore: Pick<PairingStore, 'getStatus' | 'getCurrentTerminalId'>;
-  readonly pairedWorkersLatch: Pick<PairedWorkers, 'register'>;
-  readonly operatorSessionManager: Pick<SessionManager, 'getCurrent'>;
-  /** The pos_operator envelope holder (the route's credential, not the device token). */
-  readonly operatorEnvelopeHolder: Pick<JwtHolder, 'get'>;
-  readonly workerRegistry: Pick<WorkerRegistry, 'register'>;
-  readonly mainLogger: Pick<Logger, 'info' | 'warn' | 'error'>;
-  /** Test seam; defaults to `resolveApiBaseUrl()` when the drain starts. */
-  readonly baseUrl?: string;
   /** Test seams. */
   readonly now?: () => Date;
   readonly mintId?: () => string;

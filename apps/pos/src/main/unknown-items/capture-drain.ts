@@ -22,14 +22,15 @@
  * The outcome kinds are the audit-sync scheduler's (`scheduleAuditSync`
  * backs off on `undelivered` and `retry`).
  */
-import { backoffDelay, type AuditSyncBackoffPolicy } from '../audit/schedule-audit-sync.js';
+import type { AuditSyncBackoffPolicy } from '../audit/schedule-audit-sync.js';
+import { drainOperatorOutbox, type OperatorDrainOutcome } from '../http/operator-outbox.js';
 import type { UnknownItemCaptureClient } from './capture-client.js';
 import type { CaptureScope, UnknownItemCaptureStore } from './capture-store.js';
 
 /** Rows sent per drain; the rest wait for the next tick. */
 const CAPTURE_DRAIN_BATCH_LIMIT = 20;
 
-export type CaptureDrainOutcome = { readonly kind: 'idle' | 'progress' | 'retry' | 'undelivered' };
+export type CaptureDrainOutcome = OperatorDrainOutcome;
 
 export interface CaptureDrainDeps {
   readonly store: UnknownItemCaptureStore;
@@ -46,51 +47,12 @@ export interface CaptureDrainDeps {
   readonly onRefused?: (captureId: string, status: number) => void;
 }
 
-export async function drainUnknownItemCaptures(
-  deps: CaptureDrainDeps,
-): Promise<CaptureDrainOutcome> {
-  const scope = deps.scope();
-  const envelope = deps.getEnvelope();
-  if (scope === null || envelope === null || envelope.length === 0) return { kind: 'idle' };
-
-  const rows = deps.store.listDue(
-    scope,
-    deps.now().toISOString(),
-    deps.batchLimit ?? CAPTURE_DRAIN_BATCH_LIMIT,
-  );
-  if (rows.length === 0) return { kind: 'idle' };
-
-  for (const row of rows) {
-    if (deps.isStopped()) break;
-    const outcome = await deps.client.send({
-      captureId: row.capture_id,
-      barcode: row.barcode,
-      envelope,
-    });
-    if (deps.isStopped()) break;
-    const at = deps.now();
-    switch (outcome.kind) {
-      case 'unreachable':
-        return { kind: 'undelivered' };
-      case 'unauthorized':
-        return { kind: 'retry' };
-      case 'accepted':
-        deps.store.markSent(row.capture_id, outcome.status, at.toISOString());
-        break;
-      case 'refused':
-        deps.store.markRefused(row.capture_id, outcome.status, at.toISOString());
-        deps.onRefused?.(row.capture_id, outcome.status);
-        break;
-      case 'retry': {
-        const delay = backoffDelay(deps.backoff, row.attempts + 1);
-        deps.store.markRetry(
-          row.capture_id,
-          outcome.status,
-          new Date(at.getTime() + delay).toISOString(),
-        );
-        return { kind: 'retry' };
-      }
-    }
-  }
-  return { kind: 'progress' };
+export function drainUnknownItemCaptures(deps: CaptureDrainDeps): Promise<CaptureDrainOutcome> {
+  return drainOperatorOutbox({
+    ...deps,
+    keyOf: (row) => row.capture_id,
+    send: (row, envelope) =>
+      deps.client.send({ captureId: row.capture_id, barcode: row.barcode, envelope }),
+    batchLimit: deps.batchLimit ?? CAPTURE_DRAIN_BATCH_LIMIT,
+  });
 }

@@ -188,4 +188,35 @@ describe('RT-1836 — lost demand drain', () => {
     await drainLostDemand(deps(client, { isStopped: () => stopped }));
     expect(state()[0]?.[1]).toBe('pending');
   });
+
+  it('never starts another send after the envelope changed mid-batch; the rest wait', async () => {
+    seed(ID_1, T0);
+    seed(ID_2, '2026-12-15T10:00:01.000Z');
+    let envelope = 'env-1';
+    const client = fakeClient([]);
+    const send = client.send.bind(client);
+    client.send = (input) => {
+      envelope = 'env-2'; // the manager signed out and another operator signed in while this send ran
+      return send(input);
+    };
+    await drainLostDemand(deps(client, { getEnvelope: () => envelope }));
+    expect(client.sent.map((s) => [s.event.client_event_id, s.envelope])).toEqual([
+      [ID_1, 'env-1'],
+    ]);
+    expect(state().map((r) => r.slice(0, 2))).toEqual([
+      [ID_1, 'sent'],
+      [ID_2, 'pending'],
+    ]);
+  });
+
+  it('lets a newer due event go first after the oldest one was put back for a retry', async () => {
+    seed(ID_1, T0);
+    seed(ID_2, '2026-12-15T10:00:01.000Z');
+    const client = fakeClient([{ kind: 'retry', status: 500 }]);
+    expect(await drainLostDemand(deps(client))).toEqual({ kind: 'retry' });
+    // Later than ID_1's retry time: both are due, and ID_2 (due since it was queued) goes first.
+    const later = deps(client, { now: () => new Date('2026-12-15T10:10:00.000Z') });
+    expect(await drainLostDemand(later)).toEqual({ kind: 'progress' });
+    expect(client.sent.map((s) => s.event.client_event_id)).toEqual([ID_1, ID_2, ID_1]);
+  });
 });

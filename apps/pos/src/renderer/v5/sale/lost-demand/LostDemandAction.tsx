@@ -194,8 +194,14 @@ function LostDemandPanel(
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const firstRef = useRef<HTMLInputElement>(null);
+  // A submission that completes after this panel was dismissed must not close a replacement panel.
+  const mountedRef = useRef(true);
   useEffect(() => {
+    mountedRef.current = true;
     firstRef.current?.focus();
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   function pick(next: Choice): void {
@@ -213,13 +219,19 @@ function LostDemandPanel(
     }
     setBusy(true);
     const answer = await props.api.record(built.request).catch(() => null);
+    const recorded = refusalMessage(answer) === null;
+    // Clear the remembered scan only when it is still the one recorded; a newer unknown scan stays offered.
+    if (recorded && built.request.item_kind === 'barcode') {
+      const scans = useLostDemandScanStore.getState();
+      if (scans.lastUnknownBarcode === built.request.barcode) scans.clear();
+    }
+    if (!mountedRef.current) return;
     setBusy(false);
     const message = refusalMessage(answer);
     if (message !== null) {
       setError(message);
       return;
     }
-    if (built.request.item_kind === 'barcode') useLostDemandScanStore.getState().clear();
     props.onRecorded();
   }
 

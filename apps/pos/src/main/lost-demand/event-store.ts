@@ -45,7 +45,7 @@ export interface PendingLostDemand {
 
 export interface LostDemandStore {
   enqueue(input: EnqueueLostDemandInput): void;
-  /** The scope's pending rows due at `nowIso`, oldest first. */
+  /** The scope's pending rows due at `nowIso`: earliest next attempt first, then oldest (a retried row goes behind rows already due). */
   listDue(scope: LostDemandScope, nowIso: string, limit: number): PendingLostDemand[];
   markSent(clientEventId: string, status: number, at: string): void;
   markRefused(clientEventId: string, status: number, at: string): void;
@@ -81,7 +81,7 @@ const LIST_DUE_SQL = `
   FROM lost_demand_events
   WHERE tenant_id = ? AND branch_id = ? AND terminal_id = ?
     AND state = 'pending' AND next_attempt_at <= ?
-  ORDER BY enqueued_at, client_event_id
+  ORDER BY next_attempt_at, enqueued_at, client_event_id
   LIMIT ?`;
 
 const SETTLE_SQL = `
@@ -105,14 +105,15 @@ function subjectColumns(subject: LostDemandSubject): [string | null, string | nu
   }
 }
 
+/** The table CHECK guarantees the named kind's column is set and the other two are NULL. */
 function subjectOf(row: Row): LostDemandSubject {
   switch (row.item_kind) {
     case 'product':
-      return { item_kind: 'product', product_id: row.product_id ?? '' };
+      return { item_kind: 'product', product_id: row.product_id as string };
     case 'barcode':
-      return { item_kind: 'barcode', barcode: row.barcode ?? '' };
+      return { item_kind: 'barcode', barcode: row.barcode as string };
     case 'text':
-      return { item_kind: 'text', description: row.description ?? '' };
+      return { item_kind: 'text', description: row.description as string };
   }
 }
 

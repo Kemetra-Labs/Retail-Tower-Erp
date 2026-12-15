@@ -221,4 +221,71 @@ describe('RT-1836 — registerLostDemandCapture', () => {
     expect(h.fetch).toHaveBeenCalledTimes(1);
     expect(rows()[0]?.slice(1)).toEqual(['refused', 429]);
   });
+
+  it('refuses to record while unpaired, and logs only the error name when enqueue fails', async () => {
+    const unpaired = harness();
+    unpaired.deps = {
+      ...unpaired.deps,
+      pairingStore: {
+        getStatus: () => Promise.resolve({ kind: 'unpaired' } as never),
+        getCurrentTerminalId: () => null,
+      },
+    };
+    registerLostDemandCapture(unpaired.deps);
+    const refusedAnswer = await unpaired.record(REQUEST);
+    expect(refusedAnswer).not.toEqual({ kind: 'recorded' });
+    expect(rows()).toHaveLength(0);
+
+    for (const thrown of [new TypeError('boom'), 'not an error'] as unknown[]) {
+      const h = harness();
+      h.deps = {
+        ...h.deps,
+        mintId: () => {
+          throw thrown;
+        },
+      };
+      registerLostDemandCapture(h.deps);
+      await h.record(REQUEST);
+      expect(h.deps.mainLogger.warn).toHaveBeenCalledWith(
+        { error: thrown instanceof Error ? 'TypeError' : 'unknown' },
+        'lost_demand:enqueue_failed',
+      );
+    }
+  });
+
+  it('defaults the base URL, sends nothing with no current terminal, and logs an unexpected drain fault', async () => {
+    const h = harness();
+    let terminal: string | null = null;
+    const withoutBaseUrl: LostDemandCaptureDeps = { ...h.deps };
+    delete (withoutBaseUrl as { baseUrl?: string }).baseUrl;
+    h.deps = {
+      ...withoutBaseUrl,
+      pairingStore: { ...h.deps.pairingStore, getCurrentTerminalId: () => terminal },
+    };
+    start(h);
+    await h.record(REQUEST);
+    await tick();
+    expect(h.fetch).not.toHaveBeenCalled();
+    terminal = 'terminal-1';
+    await tick();
+    expect(h.fetch.mock.calls[0]?.[0]).toBe('https://default.test/api/pos/v1/catalog/lost-demand');
+
+    db.run('DROP TABLE lost_demand_events');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(h.deps.mainLogger.error).toHaveBeenCalledWith(
+      expect.anything(),
+      'lost_demand:drain_unexpected',
+    );
+  });
+
+  it('stops the drain through its worker stop: nothing is sent after it', async () => {
+    const h = harness();
+    start(h);
+    await h.record(REQUEST);
+    h.stops.get('lost-demand capture interval')?.();
+    await tick();
+    await tick();
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(rows()[0]?.[1]).toBe('pending');
+  });
 });

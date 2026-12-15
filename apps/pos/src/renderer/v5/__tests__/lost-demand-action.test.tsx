@@ -193,6 +193,47 @@ describe('RT-1836 — lost-demand action', () => {
     expect(screen.getByLabelText('scan')).toHaveFocus();
   });
 
+  it('keeps a newer unknown scan offered when the older one is recorded', async () => {
+    useLostDemandScanStore.getState().rememberUnknownScan('111');
+    const user = userEvent.setup();
+    renderAction();
+    await openWithKeyboard(user);
+    useLostDemandScanStore.getState().rememberUnknownScan('222'); // scanned while the panel is open
+    await user.keyboard('{Enter}');
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ barcode: '111' }));
+    expect(await screen.findByText('تم التسجيل')).toBeInTheDocument();
+    expect(useLostDemandScanStore.getState().lastUnknownBarcode).toBe('222');
+  });
+
+  it('a submission that completes after its panel was dismissed does not close a reopened panel', async () => {
+    let finish: (answer: LostDemandRecordResponse) => void = () => undefined;
+    record.mockImplementationOnce(
+      () =>
+        new Promise<LostDemandRecordResponse>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    useLostDemandScanStore.getState().rememberUnknownScan('111');
+    const user = userEvent.setup();
+    renderAction();
+    await openWithKeyboard(user);
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'طلبه عميل ولم يتوفر' }));
+    expect(
+      screen.getByRole('region', { name: 'تسجيل صنف طلبه عميل ولم يتوفر' }),
+    ).toBeInTheDocument();
+    await act(async () => {
+      finish({ kind: 'recorded' });
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByRole('region', { name: 'تسجيل صنف طلبه عميل ولم يتوفر' }),
+    ).toBeInTheDocument();
+    expect(useLostDemandScanStore.getState().lastUnknownBarcode).toBeNull();
+  });
+
   it('records while the terminal is offline: the answer is main’s local queue, not the network', async () => {
     const onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
     useLostDemandScanStore.getState().rememberUnknownScan('6221000000099');
