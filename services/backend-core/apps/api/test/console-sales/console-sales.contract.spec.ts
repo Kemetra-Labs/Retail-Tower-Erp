@@ -241,15 +241,17 @@ const LEGACY_DETAIL = {
 // 1. Document + operations
 // ===========================================================================
 describe("console-sales — document and operations", () => {
-  it("is an OpenAPI 3.1 document at version 1.4.0-draft (RT-1571; RT-1343 was 1.3.0-draft, RT-1061 1.2.0-draft, RT-620 1.1.0-draft)", () => {
+  it("is an OpenAPI 3.1 document at version 1.5.0-draft (RT-1837; RT-1571 was 1.4.0-draft, RT-1343 1.3.0-draft, RT-1061 1.2.0-draft, RT-620 1.1.0-draft)", () => {
     expect(doc.openapi).toBe("3.1.0");
-    expect(doc.info?.version).toBe("1.4.0-draft");
+    expect(doc.info?.version).toBe("1.5.0-draft");
     const info = String(doc.info?.description).replace(/\s+/g, " ");
     expect(info).toContain("1.2.0-draft (RT-1061: RT-973 slice 1 + RT-977 slice 1, additive");
     expect(info).toContain("`ConsoleSaleItem.syncStatusVersion`");
     expect(info).toContain("`ConsoleSaleDetail.erpPostingFailure`");
     expect(info).toContain("1.3.0-draft (RT-1343 item 4, additive to a response enum");
     expect(info).toContain("1.4.0-draft (RT-1571, RT-285 F-7, RT-740 lineage; additive to a response");
+    expect(info).toContain("1.5.0-draft (RT-1837, additive to a request");
+    expect(info).toContain("`operator_user_id`");
   });
 
   it("declares exactly the list and detail reads, and nothing else", () => {
@@ -301,7 +303,9 @@ describe("console-sales — auth and read scope", () => {
 
   it("takes no tenant id and no POS selector from the request", () => {
     for (const { path } of OPERATIONS) {
-      expect(api.params(path).filter((p) => /tenant|admission|device|operator/i.test(p.name ?? ""))).toEqual([]);
+      // RT-1837: `operator_user_id` is a sale filter (the recording user), not a POS operator credential or selector.
+      const selectors = api.params(path).filter((p) => /tenant|admission|device|operator/i.test(p.name ?? ""));
+      expect(selectors.map((p) => p.name)).toEqual(path === LIST_PATH ? ["operator_user_id"] : []);
       expect(api.params(path).filter((p) => p.in === "header")).toEqual([]);
     }
   });
@@ -368,7 +372,7 @@ describe("console-sales — auth and read scope", () => {
 // 3. List filters and paging
 // ===========================================================================
 describe("console-sales — list filters and paging", () => {
-  const FILTERS = ["sale_number", "sync_status", "voided", "return_state", "erp_posting_state"];
+  const FILTERS = ["sale_number", "sync_status", "voided", "return_state", "erp_posting_state", "operator_user_id"];
 
   it("declares the v1 query keys, all query parameters", () => {
     expect(api.params(LIST_PATH).map((p) => p.name).sort()).toEqual(
@@ -403,6 +407,13 @@ describe("console-sales — list filters and paging", () => {
       enum: ["posted", "pending", "failed", "unknown"],
     });
     expect(api.param(LIST_PATH, "voided").schema).toEqual({ type: "boolean" });
+  });
+
+  it("RT-1837: operator_user_id is an optional uuid filter, never an authorization input", () => {
+    const p = api.param(LIST_PATH, "operator_user_id");
+    expect(p).toMatchObject({ in: "query", required: false, schema: { type: "string", format: "uuid" } });
+    expect(p.description).toContain("never an authorization input");
+    expect(p.description).toContain("non-disclosing 404");
   });
 
   it("matches the ERP filter on the projected state, not the raw posting status", () => {

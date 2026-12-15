@@ -357,7 +357,7 @@ describe("RT-562 console sales — validation", () => {
   it("another tenant's cursor and a POS sale-history cursor for the same store and range are 400", async () => {
     if (skip()) return;
     const keyset = { businessDate: "2026-10-31", occurredAtKey: "2026-10-31T10:00:00.000000Z", saleId: X_OCT31 };
-    const filters = { from: OCTOBER.from, to: OCTOBER.to, saleNumber: null, syncStatus: null, voided: null, returnState: null, erpPostingState: null };
+    const filters = { from: OCTOBER.from, to: OCTOBER.to, saleNumber: null, syncStatus: null, voided: null, returnState: null, erpPostingState: null, operatorUserId: null };
     const foreign = encodeConsoleSaleCursor({ tenantId: TENANT_B, storeId: STORE_A_X, filters }, keyset);
     const pos = encodeSaleHistoryCursor({
       tenantId: TENANT_A,
@@ -687,6 +687,8 @@ describe("RT-562 console sales — audit", () => {
       voided: false,
       return_state: null,
       erp_posting_state: null,
+      // RT-1837: the drill-down filter (a user id, never a name); not set here.
+      operator_user_id: null,
       page_size: 50,
       continued: false,
       item_count: 1,

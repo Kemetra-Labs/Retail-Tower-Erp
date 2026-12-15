@@ -238,7 +238,7 @@ describe("console sales summary cursor (golden)", () => {
 });
 
 describe("console sales cursor (golden)", () => {
-  const filters = { from: DAY, to: "2026-03-10", saleNumber: null, syncStatus: null, voided: null, returnState: null, erpPostingState: null };
+  const filters = { from: DAY, to: "2026-03-10", saleNumber: null, syncStatus: null, voided: null, returnState: null, erpPostingState: null, operatorUserId: null };
   const binding = { tenantId: T, storeId: S, filters };
   const keyset = { businessDate: DAY, occurredAtKey: AT, saleId: ID };
   const DIGEST = digest([DAY, "2026-03-10", null, null, null, null, null]);

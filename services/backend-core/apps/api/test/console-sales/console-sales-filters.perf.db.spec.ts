@@ -55,6 +55,7 @@ const NO_FILTERS: ConsoleSaleFilters = {
   voided: null,
   returnState: null,
   erpPostingState: null,
+  operatorUserId: null,
 };
 
 let env: PgTestEnv | null = null;

@@ -11,6 +11,7 @@ export {
   isSessionPlatformAdminContext,
 } from "./effective-role";
 export { MembershipRepository } from "./membership.repository";
+// RT-1837: `inStoreScope` checks a requested store against the caller's scope (the cashier exception summary).
 export { callerStoreScope, inStoreScope, scopeStoreIds } from "./operator-store-scope";
 export { resolveStoreScope } from "./store-scope";
 export type { StoreScope } from "./store-scope";
