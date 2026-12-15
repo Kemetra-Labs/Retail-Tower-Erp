@@ -344,3 +344,25 @@ describe('RT-1490 — worker registry: the unknown-item capture drain', () => {
     ]);
   });
 });
+
+describe('RT-1836 — worker registry: the lost-demand drain', () => {
+  it('stops the lost-demand drain after the unknown-item drain and before the heartbeat', () => {
+    const order: string[] = [];
+    const registry = createWorkerRegistry({ logger: createRecordingLogger() });
+    registry.register('device heartbeat', () => order.push('device heartbeat'));
+    registry.register('lost-demand capture interval', () =>
+      order.push('lost-demand capture interval'),
+    );
+    registry.register('unknown-item capture interval', () =>
+      order.push('unknown-item capture interval'),
+    );
+
+    registry.stopAll();
+
+    expect(order).toEqual([
+      'unknown-item capture interval',
+      'lost-demand capture interval',
+      'device heartbeat',
+    ]);
+  });
+});

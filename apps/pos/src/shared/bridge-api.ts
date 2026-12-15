@@ -4,6 +4,7 @@ import type { LogRecord } from './log-record.js';
 import type { AppConfig } from './app-config.js';
 import type { RendererErrorReport } from './renderer-error-report.js';
 import type { AvailabilityBridgeAPI } from './availability/types.js';
+import type { LostDemandBridgeAPI } from './lost-demand/types.js';
 import type { TrackedLinesBridgeAPI } from './tracked-lines/types.js';
 import type { ReturnsBridgeAPI } from './returns/types.js';
 import type { ShiftCashupBridgeAPI } from './shift-cashup/types.js';
@@ -252,6 +253,11 @@ export interface PreloadBridgeAPI {
    * Band and freshness only; never a number, never a stock write. Session-gated main-side.
    */
   availability?: AvailabilityBridgeAPI;
+  /**
+   * RT-1836: write-only `lostDemand.*` namespace (record one customer request the store could not sell;
+   * queued in main, sent to Backend-Core in the background).
+   */
+  lostDemand?: LostDemandBridgeAPI;
   /**
    * RT-454 S3 (`pos-sales/tracked-lines.yaml`): `trackedLines.*` (status / lots / validate). Behind the
    * tracked-selling gate and the operator session in main; the credential never crosses the bridge.

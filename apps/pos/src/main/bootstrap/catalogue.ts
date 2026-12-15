@@ -25,6 +25,7 @@ import { registerInventorySafety } from './inventory-safety.js';
 import { registerTrackedLines } from './tracked-lines.js';
 import { registerOffers } from './offers.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
+import { registerLostDemandCapture } from './lost-demand-capture.js';
 
 /** What `registerCatalogue` closes over from the composition root (RT-893 extraction 3). */
 export interface CatalogueDeps {
@@ -116,6 +117,8 @@ export async function registerCatalogue(deps: CatalogueDeps): Promise<CatalogueW
   // RT-1490 — a `not_found` barcode scan is queued for Backend-Core `posCaptureItem`
   // (the Console review queue), sent by a paired-only background drain. Never blocks the scan.
   const onBarcodeNotFound = registerUnknownItemCapture(deps);
+  // RT-1836 — the cashier's lost-demand record (`lostDemand:record`), queued and sent the same way.
+  registerLostDemandCapture(deps);
 
   const catalogueBridge = createCatalogueBridge({
     // Adapt the operator session to the catalogue projection: the gate needs
