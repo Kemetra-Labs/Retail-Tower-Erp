@@ -191,12 +191,15 @@ describe('contract-set source (RT-869)', () => {
     // operations (a dashboard session, never the till). Same rule: generated, never called.
     // RT-388: `cash-variance-policy.openapi.yaml` holds `posGetCashVariancePolicy` next to the four
     // Console policy operations (a dashboard session, never the till). Same rule: generated, never called.
+    // RT-1836: `catalog/lost-demand.yaml` holds `posCaptureLostDemand` next to the Console summary
+    // (`consoleGetLostDemandSummary`, a dashboard session, never the till). Same rule: generated, never called.
     // Exactly these, and nothing else outside `/api/pos/v1/`.
     expect(nonPos).toEqual([
       '/api/v1/stores/{store_id}/cash-variance-policy',
       '/api/v1/stores/{store_id}/cash-variance-policy/revisions',
       '/api/v1/tenants/{tenant_id}/cash-variance-policy',
       '/api/v1/tenants/{tenant_id}/cash-variance-policy/revisions',
+      '/api/v1/catalog/lost-demand/summary',
       '/api/v1/offers',
       '/api/v1/offers/{offer_id}',
       '/api/v1/offers/{offer_id}/archive',

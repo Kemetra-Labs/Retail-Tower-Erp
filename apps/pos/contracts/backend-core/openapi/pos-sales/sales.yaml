@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Sales — Transaction Capture API
-  version: "1.31.0-draft"
+  version: "1.32.0-draft"
   description: >
     Spec 008 Sales / Transaction Capture contract surface. Defines the first
     sale fact the SaaS owns: an immutable `sales` header + frozen `sale_lines`
@@ -702,6 +702,27 @@ info:
     `return-eligibility` after `readSale`; a 404 or an unreachable read is
     `returns_unavailable` and nothing is sent. No runtime, migration, POS or
     Console change.
+
+    1.32.0-draft ([GATED: contract] owner decision 2026-12-09, security audit,
+    "accept and flag", option "check what's checkable"; no Jira issue):
+    MANUAL DISCOUNT APPROVER CHECK. Additive, read side only. The request is
+    unchanged: `CaptureSaleLineDiscount` keeps every field, rule and refusal,
+    it stays part of the payload hash exactly as before, and a discount whose
+    approver does not check out is still captured with the same status as
+    before (never refused). What changes is that each discounted line of a
+    FIRST capture now records the server's verdict on the till's approver
+    claim (migration 0161), returned as the optional
+    `SaleLineDiscount.approverCheck` on `captureSale` and `readSale`: for
+    `manager_session` the approver is the sale's Transaction Operator
+    (`created_by`), whose current standing in the sale's tenant and store is
+    checked with the void-approval rule; for `cashier_approval` the server does
+    not know the approver (`approver_not_sent`) unless the till sent
+    `approverUserId`, which is then checked the same way. The verdict is
+    server-derived, never hashed and never accepted from the request; it is
+    frozen at the first capture and a replay returns the stored value. Lines
+    captured before this version have no `approverCheck` ("not recorded");
+    nothing is backfilled. The sale history and the console detail are
+    unchanged.
 
     RT-1636 (1.31.0-draft; [GATED: contract] owner approval of the RT-1491
     decision record, RT-1491 comments 19461 and 19465; RT-1491 slice C):
@@ -4300,9 +4321,37 @@ components:
           format: uuid
           description: >
             The approver's Backend-Core user id, present only when the till
-            sent one. A recorded claim: never verified, never used for
-            authorization. Separate from the sale's Transaction Operator, who
-            requested the discount.
+            sent one. A recorded claim: never used for authorization or
+            attribution. From 1.32.0-draft its standing is checked once and
+            recorded in `approverCheck` only on a `cashier_approval` line; on a
+            `manager_session` line this id is not checked and `approverCheck`
+            describes the sale's Transaction Operator instead. Separate from the
+            sale's Transaction Operator, who requested the discount.
+        approverCheck:
+          type: string
+          enum: [verified, approver_not_sent, inactive_membership, not_manager, no_store_access]
+          description: >
+            1.32.0-draft (owner decision 2026-12-09, "accept and flag"): the
+            server's verdict on the till's approver claim, derived by
+            Backend-Core (never sent by the till, never part of the payload
+            hash) and frozen at the first capture: a replay returns the stored
+            value, and a later change of the approver's role or membership
+            never changes it. The approver is the sale's Transaction Operator
+            for `authoritySource` `manager_session`, and the sent
+            `approverUserId` for `cashier_approval`. `verified`: that user then
+            held an active membership of the tenant with the `owner`,
+            `tenant_admin` or `store_manager` role and access to the sale's
+            store. `inactive_membership`: no active membership (revoked,
+            deleted, or none). `not_manager`: an active membership without one
+            of those roles. `no_store_access`: a manager role without access to
+            the sale's store. `approver_not_sent`: `cashier_approval` without
+            `approverUserId`, so the server does not know the approver; a
+            neutral fact, not an alarm (the till names the approver only as a
+            POS operator), and also a `manager_session` line of a sale a Console
+            repair captured without a named cashier (the recorded operator is
+            the repairer, not who applied the discount). The sale is captured
+            whatever the verdict. Absent on
+            every line captured before 1.32.0-draft ("not recorded").
     SaleLineSeller:
       type: object
       additionalProperties: false
