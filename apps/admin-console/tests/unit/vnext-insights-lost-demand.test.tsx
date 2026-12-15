@@ -128,6 +128,27 @@ describe("gating", () => {
 });
 
 describe("query building", () => {
+  test("a store switch reads again with the new store_id and never reuses the other scope's rows", async () => {
+    const client = createQueryClient();
+    consoleGetLostDemandSummary.mockResolvedValue(ok(summary()));
+    mountInsights(RANGE, pathsFor("owner"), undefined, client);
+    await table();
+    cleanup();
+    activeStoreId = S1;
+    consoleGetLostDemandSummary.mockResolvedValue(
+      ok(summary({ rows: [], totals: { events: 0, quantity: 0 } })),
+    );
+    mountInsights(RANGE, pathsFor("owner"), CAIRO_SCOPE(S1), client);
+    await screen.findByText(en("lostDemand.empty.title"));
+    expect(consoleGetLostDemandSummary).toHaveBeenCalledTimes(2);
+    expect(consoleGetLostDemandSummary).toHaveBeenLastCalledWith({
+      from: "2026-10-16",
+      to: "2026-10-23",
+      group_by: "item",
+      store_id: S1,
+    });
+  });
+
   test("default: the Insights 7 completed days and today, grouped by item, the whole scope", async () => {
     consoleGetLostDemandSummary.mockResolvedValue(ok(summary()));
     const client = createQueryClient();

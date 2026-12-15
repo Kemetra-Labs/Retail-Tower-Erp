@@ -23,10 +23,9 @@ export const lostDemand = {
   "lostDemand.reason.outOfStock": "نفد من المخزون",
   "lostDemand.reason.notCarried": "لا يبيعه المتجر",
 
-  "lostDemand.range.note": "الفترة 92 يوم عمل على الأكثر، تشمل يومَي البداية والنهاية.",
-  "lostDemand.range.tooWide": "يغطي التقرير 92 يوم عمل على الأكثر. ضيّق النطاق.",
-  "lostDemand.range.rejected":
-    "رفض الخادم هذه الخيارات. استخدم تواريخ صحيحة، 92 يوم عمل على الأكثر.",
+  "lostDemand.range.note": "الفترة 92 يومًا على الأكثر، تشمل يومَي البداية والنهاية.",
+  "lostDemand.range.tooWide": "يغطي التقرير 92 يومًا على الأكثر. ضيّق النطاق.",
+  "lostDemand.range.rejected": "رفض الخادم هذه الخيارات. استخدم تواريخ صحيحة، 92 يومًا على الأكثر.",
 
   "lostDemand.notice.title": "ما وصل من نقاط البيع حتى الآن",
   "lostDemand.notice.received":
@@ -38,7 +37,7 @@ export const lostDemand = {
   "lostDemand.context.allStores": "كل متاجر نطاقك",
   "lostDemand.context.storeCount": "متاجر وصلت منها طلبات: {count}",
   "lostDemand.truncated":
-    "يعرض الجدول أعلى {shown} مجموعة فقط وتوجد مجموعات أخرى. ضيّق الفترة أو اختر سببًا لرؤية الباقي. الإجمالي يشمل كل الطلبات.",
+    "يعرض الجدول أعلى المجموعات فقط ({shown}) وتوجد مجموعات أخرى. ضيّق الفترة أو اختر سببًا لرؤية الباقي. الإجمالي يشمل كل الطلبات.",
 
   "lostDemand.table.caption": "الطلبات التي لم يتمكن المتجر من تلبيتها",
   "lostDemand.col.events": "عدد الطلبات",

@@ -18,10 +18,9 @@ export const lostDemand: MessagesOf<typeof ar> = {
   "lostDemand.reason.outOfStock": "Out of stock",
   "lostDemand.reason.notCarried": "Not carried",
 
-  "lostDemand.range.note": "The period is at most 92 business days, both ends included.",
-  "lostDemand.range.tooWide": "The report covers at most 92 business days. Narrow the range.",
-  "lostDemand.range.rejected":
-    "The server refused these options. Use real dates, at most 92 business days.",
+  "lostDemand.range.note": "The period is at most 92 days, both ends included.",
+  "lostDemand.range.tooWide": "The report covers at most 92 days. Narrow the range.",
+  "lostDemand.range.rejected": "The server refused these options. Use real dates, at most 92 days.",
 
   "lostDemand.notice.title": "What the tills have sent so far",
   "lostDemand.notice.received":
