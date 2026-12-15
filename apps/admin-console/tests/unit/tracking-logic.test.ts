@@ -5,6 +5,8 @@ import {
   canReadHolds,
   canReleaseHold,
   checkKey,
+  daysUntilExpiry,
+  emptyFindingGroups,
   findingProductIds,
   groupFindings,
   holdKindKey,
@@ -59,7 +61,14 @@ const consistency = {
   storeId: null,
   stockingUnit: null,
 };
-const expiring = { ...expired, kind: "expiring_lot" as const, severity: "warning" as const };
+const expiring = {
+  ...expired,
+  kind: "expiring_lot" as const,
+  severity: "warning" as const,
+  trackingIdentityId: "i3",
+  tenantProductRef: "0190f000-0000-7000-8000-0000000007c3",
+  expiryDate: "2026-11-30",
+};
 
 describe("tracking roles (RT-455)", () => {
   test.each([
@@ -119,12 +128,38 @@ describe("tracking codes", () => {
 });
 
 describe("findings", () => {
-  test("split by kind in server order; expiring_lot has no group (never a zero)", () => {
-    const groups = groupFindings([hold, expired, expiring, consistency]);
+  test("split by kind in server order; expiring_lot has its own group (RT-1842)", () => {
+    const groups = groupFindings([hold, expired, consistency, expiring]);
     expect(groups.holds).toEqual([hold]);
     expect(groups.expired).toEqual([expired]);
+    expect(groups.expiring).toEqual([expiring]);
     expect(groups.consistency).toEqual([consistency]);
-    expect(findingProductIds(groups)).toEqual([P1, P2]);
+    expect(findingProductIds(groups)).toEqual([P1, P2, expiring.tenantProductRef]);
+  });
+
+  test("a kind this build does not know is dropped, never counted", () => {
+    const unknown = { ...expired, kind: "future_kind" } as unknown as typeof expired;
+    expect(groupFindings([unknown])).toEqual(emptyFindingGroups());
+  });
+
+  test.each([
+    ["the expiry day is 0", "2026-10-31", "2026-10-31", 0],
+    ["day 30", "2026-11-30", "2026-10-31", 30],
+    ["across a month end", "2026-11-01", "2026-10-31", 1],
+    ["across a leap day", "2028-03-01", "2028-02-28", 2],
+    ["a past expiry is negative", "2026-10-30", "2026-10-31", -1],
+  ])("days until expiry: %s", (_, expiry, businessDate, days) => {
+    expect(daysUntilExpiry(expiry, businessDate)).toBe(days);
+  });
+
+  test.each([
+    ["no expiry", null, "2026-10-31"],
+    ["no business date", "2026-11-30", undefined],
+    ["not a date", "soon", "2026-10-31"],
+    ["a date that rolls over", "2026-02-30", "2026-02-01"],
+    ["a timestamp, not a date", "2026-11-30T00:00:00Z", "2026-10-31"],
+  ])("days until expiry is unknown for %s", (_, expiry, businessDate) => {
+    expect(daysUntilExpiry(expiry, businessDate)).toBeNull();
   });
 });
 

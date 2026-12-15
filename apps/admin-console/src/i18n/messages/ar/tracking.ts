@@ -6,7 +6,8 @@
  * Glossary: batch → «دفعة»; serial → «رقم تسلسلي»; quality hold → «حجز
  * جودة»; recall hold → «حجز استدعاء»; recall → «استدعاء»; position (identity ×
  * store × unit) → «موضع». Traps: an unknown count is «—» with text, never «٠»;
- * «قريبة الانتهاء» is stopped, never «لا يوجد».
+ * «قريبة الانتهاء» lists batches expiring within 30 days (RT-1842); an empty list
+ * says so in words, never «٠».
  */
 export const tracking = {
   "tracking.nav.label": "الحجز والاستدعاء",
@@ -67,6 +68,7 @@ export const tracking = {
   "tracking.col.activeHolds": "حجوزات نشطة",
   "tracking.col.expiredOn": "انتهت في",
   "tracking.col.businessDate": "يوم عمل المتجر",
+  "tracking.col.daysLeft": "الأيام المتبقية",
   "tracking.col.sellable": "القابل للبيع",
 
   // --- Values -----------------------------------------------------------------------
@@ -99,11 +101,20 @@ export const tracking = {
   "tracking.expired.note":
     "يفتح نقل الحالة في صفحة رصيد المنتج بالمتجر. الدفعة تُباع حتى نهاية يوم انتهائها.",
 
-  // --- Expiring (stopped) ----------------------------------------------------------------
-  "tracking.expiring.tag": "متوقف",
-  "tracking.expiring.title": "تنبيه «قريب الانتهاء» غير مفعَّل.",
-  "tracking.expiring.body":
-    "لم تُعتمد بعد نافذة الأيام التي تسبق الانتهاء. لا يعني ذلك أنه لا توجد دفعات قريبة الانتهاء.",
+  // --- Expiring within 30 days (RT-1842) ---------------------------------------------------
+  "tracking.expiring.caption": "دفعات قابلة للبيع تنتهي خلال 30 يومًا، لكل متجر ووحدة",
+  "tracking.expiring.empty": "لا توجد دفعة قابلة للبيع تنتهي خلال الثلاثين يومًا القادمة.",
+  "tracking.expiring.note":
+    "تُحسب حسب يوم العمل في كل متجر. الدفعة تُباع حتى نهاية يوم انتهائها، وبعده تنتقل إلى «دفعات منتهية ما زالت قابلة للبيع».",
+  "tracking.expiring.today": "تنتهي اليوم",
+  "tracking.expiring.daysLeft": {
+    zero: "{count} يوم",
+    one: "يوم واحد",
+    two: "يومان",
+    few: "{count} أيام",
+    many: "{count} يومًا",
+    other: "{count} يوم",
+  },
 
   // --- Not built yet ----------------------------------------------------------------------
   "tracking.resolution.title": "قائمة الحل",
@@ -178,6 +189,7 @@ export const tracking = {
   "tracking.saleLines.cause.recall_hold": "حجز استدعاء",
   "tracking.saleLines.cause.expired": "الدفعة منتهية",
   "tracking.saleLines.cause.edge_map_missing": "لا ربط لها بدفعة ERPNext",
+  "tracking.consistency.unavailable.tag": "متوقف",
   "tracking.consistency.unavailable.title": "فحص اتساق التتبع غير متاح",
   "tracking.consistency.unavailable.body":
     "لا يُصدر الخادم نتائج هذا الفحص بعد، فلا يعني غيابها أن السجلات متّسقة.",

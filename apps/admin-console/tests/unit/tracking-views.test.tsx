@@ -71,6 +71,7 @@ vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => activeContext(),
 }));
 
+import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
 import { resetRateLimit } from "@/lib/rate-limit";
 import { TrackingHolds } from "@/tracking/TrackingHolds";
@@ -133,6 +134,21 @@ const expiredRow = {
   sellableQuantity: "14",
   stockingUnit: "pcs",
 };
+const expiringRow = {
+  ...expiredRow,
+  kind: "expiring_lot",
+  severity: "warning",
+  identityCode: "LOT-2026-1120",
+  expiryDate: "2026-11-20",
+  storeBusinessDate: "2026-10-31",
+  sellableQuantity: "6.5",
+};
+/** The row at an index, failing the test when it is missing. */
+function rowAt(rows: HTMLElement[], index: number): HTMLElement {
+  const row = rows[index];
+  if (!row) throw new Error(`no expiring row ${index}`);
+  return row;
+}
 const holdRecord = {
   id: HOLD,
   trackingIdentityId: IDENTITY,
@@ -378,11 +394,121 @@ describe("holds screen (owner)", () => {
     expect(link.getAttribute("href")).toBe(`/inventory/stores/${STORE}/products/${PRODUCT}`);
   });
 
-  test("the expiring tab says it is stopped and calls nothing new", async () => {
+  test("the expiring tab lists expiring_lot findings with days left, and calls nothing new (RT-1842)", async () => {
+    api.listSafetyFindings.mockResolvedValue(
+      ok({
+        findings: [
+          activeHold,
+          expiredRow,
+          expiringRow,
+          {
+            ...expiringRow,
+            identityCode: "LOT-TODAY",
+            expiryDate: "2026-10-31",
+            stockingUnit: "box",
+          },
+        ],
+        generatedAt: "2026-11-03T12:32:00Z",
+      }),
+    );
     renderAt("/tracking?tab=expiring");
-    expect(await screen.findByTestId("tracking-expiring-stopped")).toBeTruthy();
+    const table = await screen.findByTestId("tracking-expiring-table");
+    const rows = within(table).getAllByTestId("tracking-expiring-row");
+    expect(rows).toHaveLength(2);
+    const first = within(rowAt(rows, 0));
+    expect(first.getByText("LOT-2026-1120")).toBeTruthy();
+    expect(first.getByText("2026-11-20")).toBeTruthy();
+    expect(first.getByText("20 days")).toBeTruthy();
+    expect(first.getByText("6.5")).toBeTruthy();
+    expect(first.getByText("pcs")).toBeTruthy();
+    expect(await first.findByText("Mango juice 1 L")).toBeTruthy();
+    expect(await first.findByText(/Maadi/)).toBeTruthy();
+    expect(within(rowAt(rows, 1)).getByText("Expires today")).toBeTruthy();
+    // The owner may open the identity.
+    expect(first.getByRole("link", { name: "LOT-2026-1120" }).getAttribute("href")).toBe(
+      `/tracking/identities/${IDENTITY}`,
+    );
+    // The tab counts the expiring positions; nothing says «stopped».
+    expect(screen.getByRole("tab", { name: /Expiring soon/ }).textContent).toContain("2");
+    // (The consistency band above the tabs keeps its own «Stopped» tag.)
+    expect(within(screen.getByRole("tabpanel")).queryByText("Stopped")).toBeNull();
+    expect(screen.queryByTestId("tracking-expiring-stopped")).toBeNull();
     expect(api.listTrackingHolds).not.toHaveBeenCalled();
     expect(api.listInventoryRecalls).not.toHaveBeenCalled();
+  });
+
+  test("the expiring tab: an empty list says so in words, and a missing quantity is Unknown, never 0", async () => {
+    renderAt("/tracking?tab=expiring");
+    expect(
+      await screen.findByText("No sellable batch expires within the next 30 days."),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Expiring soon/ }).textContent).toContain("0");
+    cleanup();
+    api.listSafetyFindings.mockResolvedValue(
+      ok({
+        findings: [{ ...expiringRow, sellableQuantity: "", storeBusinessDate: "not-a-date" }],
+        generatedAt: "2026-11-03T12:32:00Z",
+      }),
+    );
+    renderAt("/tracking?tab=expiring");
+    const row = within(await screen.findByTestId("tracking-expiring-row"));
+    expect(row.getAllByText("Unknown")).toHaveLength(2);
+    expect(row.queryByText("0")).toBeNull();
+  });
+
+  test("the expiring tab while the findings fail: the read error, never an empty list", async () => {
+    api.listSafetyFindings.mockResolvedValue(failure(500));
+    renderAt("/tracking?tab=expiring");
+    await waitFor(() => expect(api.listSafetyFindings).toHaveBeenCalled());
+    expect(screen.queryByTestId("tracking-expiring-table")).toBeNull();
+    expect(screen.queryByText("No sellable batch expires within the next 30 days.")).toBeNull();
+  });
+
+  test("the expiring tab in Arabic: RTL, Arabic plural days left, Western digits", async () => {
+    setLocale("ar");
+    try {
+      api.listSafetyFindings.mockResolvedValue(
+        ok({
+          findings: [
+            expiringRow,
+            {
+              ...expiringRow,
+              identityCode: "LOT-B",
+              expiryDate: "2026-11-02",
+              stockingUnit: "box",
+            },
+            { ...expiringRow, identityCode: "LOT-C", expiryDate: "2026-10-31", stockingUnit: "kg" },
+          ],
+          generatedAt: "2026-11-03T12:32:00Z",
+        }),
+      );
+      renderAt("/tracking?tab=expiring");
+      const table = await screen.findByTestId("tracking-expiring-table");
+      expect(document.documentElement.dir).toBe("rtl");
+      expect(
+        within(table).getByText("دفعات قابلة للبيع تنتهي خلال 30 يومًا، لكل متجر ووحدة"),
+      ).toBeTruthy();
+      expect(within(table).getByText("الأيام المتبقية")).toBeTruthy();
+      const rows = within(table).getAllByTestId("tracking-expiring-row");
+      expect(within(rowAt(rows, 0)).getByText("20 يومًا")).toBeTruthy();
+      expect(within(rowAt(rows, 1)).getByText("يومان")).toBeTruthy();
+      expect(within(rowAt(rows, 2)).getByText("تنتهي اليوم")).toBeTruthy();
+      expect(screen.getByRole("tab", { name: /قريبة الانتهاء/ })).toBeTruthy();
+      expect(within(screen.getByRole("tabpanel")).queryByText("متوقف")).toBeNull();
+    } finally {
+      setLocale("en");
+    }
+  });
+
+  test("a store_manager sees expiring rows without an identity link", async () => {
+    activeContext.mockReturnValue(ctx("store_manager"));
+    api.listSafetyFindings.mockResolvedValue(
+      ok({ findings: [expiringRow], generatedAt: "2026-11-03T12:32:00Z" }),
+    );
+    renderAt("/tracking?tab=expiring");
+    const row = within(await screen.findByTestId("tracking-expiring-row"));
+    expect(row.getByText("LOT-2026-1120")).toBeTruthy();
+    expect(row.queryByRole("link")).toBeNull();
   });
 
   test("empty findings: the empty copy, and no consistency band", async () => {

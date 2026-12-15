@@ -39,6 +39,7 @@ export type SafetyFindingList = Schemas["InventorySafetyFindingList"];
 export type SafetyFinding = Schemas["InventorySafetyFinding"];
 export type ActiveHoldFinding = Schemas["ActiveTrackingHoldFinding"];
 export type ExpiredSellableFinding = Schemas["ExpiredLotSellableFinding"];
+export type ExpiringLotFinding = Schemas["ExpiringLotFinding"];
 export type ConsistencyFinding = Schemas["TrackingConsistencyFinding"];
 export type TrackingHold = Schemas["TrackingHold"];
 export type TrackingHoldList = Schemas["TrackingHoldList"];

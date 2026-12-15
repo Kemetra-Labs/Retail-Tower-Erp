@@ -58,6 +58,7 @@ export const tracking: MessagesOf<typeof ar> = {
   "tracking.col.activeHolds": "Active holds",
   "tracking.col.expiredOn": "Expired on",
   "tracking.col.businessDate": "Store business date",
+  "tracking.col.daysLeft": "Days left",
   "tracking.col.sellable": "Sellable",
 
   "tracking.action.open": "View",
@@ -88,10 +89,13 @@ export const tracking: MessagesOf<typeof ar> = {
   "tracking.expired.note":
     "Opens the status move on the store's product balance page. A batch is sellable through the end of its expiry day.",
 
-  "tracking.expiring.tag": "Stopped",
-  "tracking.expiring.title": "The “expiring soon” alert is not on.",
-  "tracking.expiring.body":
-    "The window of days before expiry has not been approved. This does not mean no batch is about to expire.",
+  "tracking.expiring.caption":
+    "Batches still sellable that expire within 30 days, per store and unit",
+  "tracking.expiring.empty": "No sellable batch expires within the next 30 days.",
+  "tracking.expiring.note":
+    "Judged at each store's business date. A batch is sellable through the end of its expiry day; after that it moves to “Expired batches still sellable”.",
+  "tracking.expiring.today": "Expires today",
+  "tracking.expiring.daysLeft": { one: "{count} day", other: "{count} days" },
 
   "tracking.resolution.title": "Resolution queue",
   "tracking.resolution.intro":
@@ -160,6 +164,7 @@ export const tracking: MessagesOf<typeof ar> = {
   "tracking.saleLines.cause.recall_hold": "Recall hold",
   "tracking.saleLines.cause.expired": "The batch was expired",
   "tracking.saleLines.cause.edge_map_missing": "No ERPNext batch mapped",
+  "tracking.consistency.unavailable.tag": "Stopped",
   "tracking.consistency.unavailable.title": "The tracking consistency check is not available",
   "tracking.consistency.unavailable.body":
     "The server does not emit this check's findings yet, so having none does not mean the records are consistent.",
