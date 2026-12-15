@@ -707,3 +707,50 @@ describe("RT-1840 consoleListReorderSuggestions — query validation", () => {
     refused(await get(SES_OWNER_ALL, query), 400, "validation_error");
   });
 });
+
+// Runs last on purpose: it adds its own rows (P12@Y) and must not change the shared order the earlier blocks assert.
+describe("RT-1840 consoleListReorderSuggestions — rounding and window edges", () => {
+  const P12 = a("1840000c");
+
+  it("rounds the target need up before subtracting a fractional on-hand (5.5 → 6 − 2.5 = 3.5)", async () => {
+    if (skip()) return;
+    await product(P12);
+    await sale(STORE_A_Y, 3, [{ product: P12, quantity: "11" }]);
+    await move(STORE_A_Y, P12, "2.5");
+    const row = find(ok(await get(SES_OWNER_ALL, `?store_id=${STORE_A_Y}&target_cover_days=14&limit=100`)), P12, STORE_A_Y);
+    // ceil(11 × 14 / 28) = ceil(5.5) = 6, minus 2.5 on hand = 3.5. ceil(5.5 − 2.5) would be 3; no ceil would be 3.
+    expect(row).toEqual(
+      expect.objectContaining({
+        unitsSold: "11.0000",
+        sellableOnHand: "2.5000",
+        inboundInTransit: "0.0000",
+        coverState: "ok",
+        suggestedQuantity: "3.5000",
+      }),
+    );
+  });
+
+  it("an activation today leaves no covered day: window.from is today, the day after to", async () => {
+    if (skip()) return;
+    const admin = env!.admin;
+    await admin.query(
+      `INSERT INTO tenant_inventory_settings (tenant_id, sale_effects_activated_at, sale_effects_activated_by, updated_by)
+       VALUES ($1, now(), $2, $2)
+       ON CONFLICT (tenant_id) DO UPDATE SET sale_effects_activated_at = EXCLUDED.sale_effects_activated_at,
+                                             sale_effects_activated_by = EXCLUDED.sale_effects_activated_by`,
+      [TENANT_A, ACTOR],
+    );
+    try {
+      const row = find(ok(await get(SES_OWNER_ALL, "?limit=100")), P1, STORE_A_X);
+      expect(row).toEqual(
+        expect.objectContaining({ coveredDays: 0, shortHistory: true, coverState: "no_recent_sales", suggestedQuantity: "0.0000" }),
+      );
+      expect(row.window).toEqual({ from: await dayIn(CAIRO, 0), to: await dayIn(CAIRO, 1) });
+    } finally {
+      await admin.query(
+        `UPDATE tenant_inventory_settings SET sale_effects_activated_at = NULL, sale_effects_activated_by = NULL WHERE tenant_id = $1`,
+        [TENANT_A],
+      );
+    }
+  });
+});

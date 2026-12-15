@@ -4,8 +4,9 @@
  * Read only: a deterministic reorder proposal per store × product for a person to review. Nothing is written, ordered
  * or sent anywhere, and no model is involved.
  *
- * DATA ACCESS — every read runs in ONE `runWithTenantContext` transaction (tenant RLS, `isPlatformAdmin: false`) with
- * an explicit `tenant_id` predicate; the tenant is the session's, never the request's (§II, §XII). Each fact is read
+ * DATA ACCESS — every read runs in ONE `runWithTenantContext` transaction (tenant RLS, `isPlatformAdmin: false`); the
+ * reads this slice adds also carry an explicit `tenant_id` predicate, while the reused `readOpenTransferQuantities`
+ * relies on FORCE RLS alone. The tenant is the session's, never the request's (§II, §XII). Each fact is read
  * from its owning module, never by naming another module's table (RT-1453):
  *   - stores (name, status, time zone, creation): `INVENTORY_STORE_DIRECTORY` (inverted port, Stores implements it);
  *   - net units sold: `INVENTORY_SALES_HISTORY` (inverted port, sales implements it);
@@ -23,7 +24,9 @@
  *   - Window: per store, the 28 complete store-local calendar days ending yesterday (`stores.timezone`, at the
  *     transaction's `now()`). The covered part starts at the latest of the window's first day, the store's first
  *     complete local day and the tenant's first complete local day after sale-effects activation (NULL = not
- *     limiting); `coveredDays` counts it and `shortHistory` says when it is shorter than 28.
+ *     limiting); `coveredDays` counts it and `shortHistory` says when it is shorter than 28. When that start is after
+ *     yesterday (a store created today) the reported `window.from` is clamped to today, the day after `to`, and
+ *     `coveredDays` is 0.
  *   - Evaluated pairs: the low-stock rule (live scoped store × an active, non-retired product carried at the store)
  *     AND at least one sale or return line in the covered window or a positive sellable on-hand. Nothing else is listed.
  *   - unitsSold: sold minus returned, only for lines in the pair's stocking unit (the unit of its movements); a line in
@@ -154,7 +157,7 @@ const WINDOWS_SQL = `
   SELECT u.store_id::text AS store_id,
          (u.today - ${REORDER_WINDOW_DAYS})::text AS window_from,
          (u.today - 1)::text AS window_to,
-         GREATEST(u.today - ${REORDER_WINDOW_DAYS}, u.store_from, u.activation_from)::text AS covered_from,
+         LEAST(GREATEST(u.today - ${REORDER_WINDOW_DAYS}, u.store_from, u.activation_from), u.today)::text AS covered_from,
          GREATEST(0, (u.today - 1) - GREATEST(u.today - ${REORDER_WINDOW_DAYS}, u.store_from, u.activation_from) + 1)::int
            AS covered_days
     FROM (

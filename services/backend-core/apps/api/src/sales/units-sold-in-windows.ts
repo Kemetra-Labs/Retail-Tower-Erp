@@ -37,7 +37,7 @@ const UNITS_SOLD_SQL = `
        AND s.business_date BETWEEN w.date_from AND w.date_to
       JOIN sale_lines l ON l.sale_id = s.id AND l.tenant_id = s.tenant_id
      WHERE l.tenant_product_ref IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM sale_voids v WHERE v.sale_id = s.id)
+       AND NOT EXISTS (SELECT 1 FROM sale_voids v WHERE v.tenant_id = $1::uuid AND v.sale_id = s.id)
      GROUP BY s.store_id, l.tenant_product_ref, l.unit
   ),
   returned AS (
@@ -50,7 +50,7 @@ const UNITS_SOLD_SQL = `
       JOIN sale_return_lines rl ON rl.return_id = r.id AND rl.tenant_id = r.tenant_id
       JOIN sale_lines l ON l.id = rl.sale_line_id AND l.tenant_id = r.tenant_id
      WHERE l.tenant_product_ref IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM sale_voids v WHERE v.sale_id = r.sale_id)
+       AND NOT EXISTS (SELECT 1 FROM sale_voids v WHERE v.tenant_id = $1::uuid AND v.sale_id = r.sale_id)
      GROUP BY r.store_id, l.tenant_product_ref, l.unit
   )
   SELECT COALESCE(sold.store_id, returned.store_id)::text AS store_id,
