@@ -204,3 +204,7 @@
   display: flex;
   align-items: center;
 }
+/* RT-1838: the one-cashier line (cashier exceptions drill-down); its way back is a full touch target. */
+[data-ui="vnext"] .d-sales-cashier .d-btn {
+  min-block-size: var(--d-size-touch);
+}

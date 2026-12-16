@@ -140,7 +140,7 @@ describe("settings destination (RF-7)", () => {
  * redistribution proposals ship dark behind the RT-1600 allowlists (RT-1601), and
  * purchasing waits for purchase posting to go live (RT-1693), the books
  * cutover is served for lab and synthetic tenants only (RT-1704), and lost demand
- * has no classic screen and opens VNext Insights (RT-1835).
+ * (RT-1835) and cashier exceptions (RT-1838) have no classic screen and open VNext Insights.
  * The sidebar and drawer never list them; Ctrl K does, with the same gates.
  */
 describe("navigator-only destinations", () => {
@@ -154,16 +154,17 @@ describe("navigator-only destinations", () => {
     "/inventory/redistribution",
     "/books-cutover",
     "/lost-demand",
+    "/cashier-exceptions",
   ] as const;
   const navPaths = (role: string) =>
     navigatorNav(role, SIGNALS).flatMap((g) => g.entries.map((e) => e.to));
 
-  test("the sidebar model is unchanged: none of the nine is listed", () => {
+  test("the sidebar model is unchanged: none of the ten is listed", () => {
     expect(paths("owner")).toHaveLength(25);
     for (const to of NAV_ONLY) expect(paths("owner")).not.toContain(to);
   });
 
-  test("an owner's navigator is the sidebar entries plus the nine, in group order", () => {
+  test("an owner's navigator is the sidebar entries plus the ten, in group order", () => {
     expect(navPaths("owner")).toEqual([
       "/",
       "/alerts",
@@ -183,6 +184,7 @@ describe("navigator-only destinations", () => {
       "/stock-discrepancies",
       "/reports",
       "/lost-demand",
+      "/cashier-exceptions",
       "/erp-connection",
       "/sales-needing-repair",
       "/quarantined-sales",
@@ -202,9 +204,9 @@ describe("navigator-only destinations", () => {
     ]);
   });
 
-  test("the gates hold: a cashier sees none of the nine, a store manager sees all but the import, redistribution and the books cutover", () => {
+  test("the gates hold: a cashier sees none of the ten, a store manager sees all but the import, redistribution and the books cutover", () => {
     expect(navPaths("cashier")).toEqual(paths("cashier"));
-    expect(navPaths("store_manager")).toHaveLength(22);
+    expect(navPaths("store_manager")).toHaveLength(23);
     for (const to of [
       "/purchasing",
       "/sales-daily",
@@ -212,6 +214,7 @@ describe("navigator-only destinations", () => {
       "/devices/pairing-codes",
       "/devices/download-pos",
       "/lost-demand",
+      "/cashier-exceptions",
     ]) {
       expect(navPaths("store_manager")).toContain(to);
     }

@@ -7,6 +7,7 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { canReadErpStatus } from "@/erp-status/erpStatusLogic";
 import type { MessageKey } from "@/i18n";
 import { canReadInventory } from "@/inventory/inventoryLogic";
+import { canReadCashierExceptions } from "@/lib/cashierExceptionsLogic";
 import { canReadDevices } from "@/lib/deviceLogic";
 import { canReadLostDemand } from "@/lib/lostDemandLogic";
 import { canReadPayers } from "@/lib/payerAccess";
@@ -250,6 +251,16 @@ const TENANT_NAV: readonly GatedGroup[] = [
         to: "/lost-demand",
         icon: "audit",
         canRead: canReadLostDemand,
+        navigatorOnly: true,
+      },
+      // RT-1838: cashier exceptions have no classic screen either; `/cashier-exceptions` opens VNext
+      // Insights › Cashier exceptions and gates its card and view. Navigator-only. The contract's
+      // roles (owner, tenant_admin, store_manager).
+      {
+        label: "cashierExceptions.nav.label",
+        to: "/cashier-exceptions",
+        icon: "audit",
+        canRead: canReadCashierExceptions,
         navigatorOnly: true,
       },
     ],

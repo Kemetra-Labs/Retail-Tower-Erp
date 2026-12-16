@@ -68,4 +68,20 @@ describe("registered report addresses", () => {
       "/next/insights/lost-demand?from=2026-12-01&to=2026-12-07",
     );
   });
+
+  test("RT-1838: /cashier-exceptions opens VNext Insights › Cashier exceptions with its query", () => {
+    const router = createMemoryRouter(
+      createRoutesFromElements(
+        <Route path="/">
+          {saleRoutes}
+          <Route path="*" element={<Where />} />
+        </Route>,
+      ),
+      { initialEntries: ["/cashier-exceptions?from=2026-12-01&to=2026-12-07"] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "/next/insights/cashier-exceptions?from=2026-12-01&to=2026-12-07",
+    );
+  });
 });

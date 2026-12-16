@@ -13,6 +13,7 @@ import { booksCutover } from "./en/booksCutover";
 import { branding } from "./en/branding";
 import { brands } from "./en/brands";
 import { cashPolicy } from "./en/cashPolicy";
+import { cashierExceptions } from "./en/cashierExceptions";
 import { catalog } from "./en/catalog";
 import { catalogImport } from "./en/catalogImport";
 import { common } from "./en/common";
@@ -104,6 +105,7 @@ export const EN_MODULES = {
   offers,
   settings,
   lostDemand,
+  cashierExceptions,
   reorder,
 };
 
@@ -156,5 +158,6 @@ export const en: MessagesOf<typeof ar> = {
   ...offers,
   ...settings,
   ...lostDemand,
+  ...cashierExceptions,
   ...reorder,
 };

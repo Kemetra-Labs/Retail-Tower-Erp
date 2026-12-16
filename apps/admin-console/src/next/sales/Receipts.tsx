@@ -1,3 +1,4 @@
+import { UUID_PATTERN } from "@/lib/backend-envelope";
 import {
   type SaleFilters,
   buildListQuery,
@@ -102,7 +103,15 @@ function filtersOf(params: URLSearchParams, storeId: string, today: string): Sal
       "failed-needs-repair",
     ] as const),
     erpState: pick("erp", ["posted", "pending", "failed", "unknown"] as const),
+    // RT-1838: the cashier exceptions drill-down; anything but a user id is ignored, never sent.
+    operatorUserId: operatorOf(params),
   };
+}
+
+/** The `operator` in the URL when it is a user id (console-sales 1.5.0-draft `operator_user_id`). */
+function operatorOf(params: URLSearchParams): string | undefined {
+  const v = params.get("operator");
+  return v && UUID_PATTERN.test(v) ? v : undefined;
 }
 
 function Select({
@@ -206,6 +215,43 @@ function SystemFilters({
         ]}
       />
     </>
+  );
+}
+
+/**
+ * RT-1838: the list is narrowed to one cashier (the cashier exceptions drill-down). Said in words with
+ * a way back to every cashier; the name comes from the receipts themselves, else a neutral short id.
+ */
+function CashierLine({
+  c,
+  operator,
+  rows,
+  set,
+}: Readonly<{ c: SalesCopy; operator: string; rows: readonly ReceiptItem[]; set: SetParams }>) {
+  const same = (id: string | null) => id?.toLowerCase() === operator.toLowerCase();
+  const name = rows.find((r) => same(r.operator.userRef) && r.operator.displayName)?.operator
+    .displayName;
+  return (
+    <output className="d-linebanner d-sales-cashier">
+      <Ic name="info" />
+      <span>
+        {c.cashierOnly}{" "}
+        {name ? (
+          <bdi>{name}</bdi>
+        ) : (
+          <>
+            {c.cashierUnnamed}{" "}
+            <bdi dir="ltr" className="d-mono">
+              {shortRef(operator)}
+            </bdi>
+          </>
+        )}
+      </span>
+      <span className="sp" />
+      <button type="button" className="d-btn d-btn--sm" onClick={() => set({ operator: null })}>
+        {c.cashierAll}
+      </button>
+    </output>
   );
 }
 
@@ -580,6 +626,9 @@ export function Receipts({
         set={set}
       />
       <OneStoreNote c={c} storeId={storeId} stores={stores} active={scope.activeStoreId} />
+      {filters.operatorUserId ? (
+        <CashierLine c={c} operator={filters.operatorUserId} rows={list.rows} set={set} />
+      ) : null}
       {insight && insight.kind === "failedPosting" ? (
         <InsightBanner
           c={c}

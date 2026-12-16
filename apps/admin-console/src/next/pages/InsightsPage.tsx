@@ -9,6 +9,7 @@ import { NavLink, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
+import { InsightsCashierExceptions } from "../insights/CashierExceptions";
 import { InsightsDaily } from "../insights/Daily";
 import { InsightsHome } from "../insights/Home";
 import { InsightsLostDemand } from "../insights/LostDemand";
@@ -59,6 +60,7 @@ function viewLabels(c: InsightsCopy): Readonly<Record<InsightsView, string>> {
     stores: c.tStores,
     posting: c.tPosting,
     "lost-demand": c.tLostDemand,
+    "cashier-exceptions": c.tCashierExceptions,
   };
 }
 
@@ -87,6 +89,54 @@ function useToday(clock: number): string {
     void clock;
     return defaultRange(device ? ["UTC", device] : ["UTC"]).to;
   }, [clock]);
+}
+
+/**
+ * The review reports with no classic screen (RT-1835 lost demand, RT-1838 cashier exceptions); null
+ * for any other view. Rendered only when the view is open to the member.
+ */
+function ReviewReport({
+  c,
+  view,
+  scope,
+  today,
+  locale,
+}: Readonly<{
+  c: InsightsCopy;
+  view: InsightsView;
+  scope: ReturnType<typeof useSaleScope>;
+  today: string;
+  locale: ReturnType<typeof useLocale>;
+}>): React.JSX.Element | null {
+  const { adapter } = useShell();
+  const allowed = adapter.allowedPaths;
+  if (view === "lost-demand") {
+    return (
+      <InsightsLostDemand
+        c={c}
+        scope={scope}
+        today={today}
+        locale={locale}
+        storeName={adapter.scope.storeName}
+        lowStock={lowStockOpen(scope.role, allowed)}
+        useStores={adapter.useStores}
+      />
+    );
+  }
+  if (view === "cashier-exceptions") {
+    return (
+      <InsightsCashierExceptions
+        c={c}
+        scope={scope}
+        today={today}
+        locale={locale}
+        storeName={adapter.scope.storeName}
+        sales={allowed.has("/sales")}
+        useStores={adapter.useStores}
+      />
+    );
+  }
+  return null;
 }
 
 export default function InsightsPage(): React.JSX.Element {
@@ -159,16 +209,8 @@ export default function InsightsPage(): React.JSX.Element {
             storeName={adapter.scope.storeName}
           />
         ) : null}
-        {view === "lost-demand" && open ? (
-          <InsightsLostDemand
-            c={c}
-            scope={scope}
-            today={today}
-            locale={locale}
-            storeName={adapter.scope.storeName}
-            lowStock={lowStockOpen(scope.role, allowed)}
-            useStores={adapter.useStores}
-          />
+        {open ? (
+          <ReviewReport c={c} view={view} scope={scope} today={today} locale={locale} />
         ) : null}
         {open ? null : <NoView c={c} />}
       </div>
