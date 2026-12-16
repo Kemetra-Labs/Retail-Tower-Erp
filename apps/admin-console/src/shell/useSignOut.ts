@@ -1,3 +1,4 @@
+import { announceContextChange } from "@/context/contextSync";
 import { signOut } from "@/lib/client";
 /**
  * Sign-out action (SF-2, T030, S6). Calls signOut, then clears the Query cache
@@ -18,6 +19,7 @@ export function useSignOut(): () => Promise<void> {
     const res = await signOut();
     resolveSignOut(res.status); // always { signedOut: true }
     qc.clear();
+    announceContextChange();
     clearSessionGone();
     navigate("/signin", { replace: true });
   };

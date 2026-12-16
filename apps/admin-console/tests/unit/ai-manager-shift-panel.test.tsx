@@ -26,10 +26,18 @@ interface Ctx {
   active_tenant?: { id: string } | null;
   active_role_code?: string | null;
   memberships?: Array<{ tenant_id: string; store_access_kind?: "all" | "specific" }>;
+  active_store?: { id: string } | null;
 }
 let ctx: Ctx = {};
+let sessionTenant: string | null = null;
+let sessionUser: string | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
-  useActiveContextValue: () => ({ context: ctx }),
+  useActiveContextValue: () => ({
+    context: { ...ctx, user: { id: "u1", ...ctx.user } },
+    // RT-1852: the session's tenant as a fresh read sees it (another tab may have moved it).
+    confirmTenant: async (id: string, user: string) =>
+      id === (sessionTenant ?? ctx.active_tenant?.id) && user === (sessionUser ?? "u1"),
+  }),
 }));
 vi.mock("@/shift-closes/useShiftCloses", () => ({
   useStoreDirectory: () => ({ stores: STORES, ready: true }),
@@ -80,6 +88,8 @@ async function ask(chip: string) {
 }
 
 beforeEach(() => {
+  sessionTenant = null;
+  sessionUser = null;
   ctx = role("owner");
   explain.mockReset();
   entitlements.mockReset();
@@ -246,5 +256,69 @@ describe("on the list", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "Maadi" }));
     await ask(t("aiManagerShift.chip.TS4"));
     expect(await screen.findByText(t("aiManagerShift.denied"))).toBeTruthy();
+  });
+});
+
+describe("RT-1852: the answer belongs to the tenant on screen", () => {
+  const OTHER_TENANT = "0190f000-0000-7000-8000-0000000000ff";
+
+  test("another tab moved the session before Ask: nothing is sent, the generic error offers a retry", async () => {
+    sessionTenant = OTHER_TENANT;
+    explain.mockResolvedValue(ok(shiftAnswerBody({ templateId: "T-S5" })));
+    mount();
+    await ask(t("aiManagerShift.chip.TS5"));
+    expect(await screen.findByText(t("aiManagerShift.error.generic"))).toBeTruthy();
+    expect(explain).not.toHaveBeenCalled();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  test("another tab moved the session while the answer was on its way: the answer is not shown", async () => {
+    explain.mockImplementation(async () => {
+      sessionTenant = OTHER_TENANT;
+      return ok(shiftAnswerBody({ templateId: "T-S5" }));
+    });
+    mount();
+    await ask(t("aiManagerShift.chip.TS5"));
+    expect(await screen.findByText(t("aiManagerShift.error.generic"))).toBeTruthy();
+    expect(explain).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("RT-1852: the question belongs to the user on screen", () => {
+  test("another user signed in to the same tenant before Ask: nothing is sent", async () => {
+    sessionUser = "u2";
+    explain.mockResolvedValue(ok(shiftAnswerBody({ templateId: "T-S5" })));
+    mount();
+    await ask(t("aiManagerShift.chip.TS5"));
+    expect(await screen.findByText(t("aiManagerShift.error.generic"))).toBeTruthy();
+    expect(explain).not.toHaveBeenCalled();
+  });
+});
+
+describe("RT-1852: the panel offers only what the server answers", () => {
+  test("no membership in the context: no store, no open-shift question, and all stores is refused", async () => {
+    ctx = { ...role("owner"), memberships: [] };
+    mount();
+    await screen.findByRole("button", { name: t("aiManagerShift.chip.TS2") });
+    expect(screen.queryByRole("button", { name: t("aiManagerShift.chip.TS5") })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await ask(t("aiManagerShift.chip.TS8"));
+    expect(await screen.findByText(t("aiManagerShift.error.noStore"))).toBeTruthy();
+    expect(explain).not.toHaveBeenCalled();
+  });
+
+  test("a store manager with an active store is offered that store only", async () => {
+    ctx = { ...role("store_manager"), active_store: { id: STORE_A } };
+    mount();
+    expect(await screen.findByRole("checkbox", { name: "Maadi" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Nasr City" })).toBeNull();
+  });
+
+  test("an owner is not narrowed by the active store (the server widens owners)", async () => {
+    ctx = { ...role("owner"), active_store: { id: STORE_A } };
+    mount();
+    expect(await screen.findByRole("checkbox", { name: "Nasr City" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("aiManagerShift.chip.TS5") })).toBeTruthy();
   });
 });

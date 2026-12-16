@@ -35,8 +35,9 @@ import {
  * read is retried at most once after Retry-After. With no context yet the
  * protected area shows the rate-limit state, never the sign-in page.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { announceContextChange, onContextChange } from "./contextSync";
 
 type ContextData = NonNullable<Awaited<ReturnType<typeof getActiveContext>>["data"]>;
 type ContextResult = { kind: "context"; data: ContextData | null } | { kind: "session-lost" };
@@ -55,6 +56,13 @@ export interface ActiveContextValue {
   clearStore: () => Promise<void>;
   /** Re-fetch the context, e.g. after sign-in replaces a signed-out `session-lost` (RT-343). */
   refresh: () => Promise<void>;
+  /**
+   * RT-1852: re-read the context now and say whether the session is still `userId`'s with
+   * `tenantId` active. False when either moved (another tab switched the tenant, or another user
+   * signed in, even into the same tenant), when the session is lost and when the read failed: a
+   * question is sent, and an answer shown, only when this says true.
+   */
+  confirmTenant: (tenantId: string, userId: string) => Promise<boolean>;
 }
 
 /**
@@ -71,6 +79,13 @@ export function useProviderBehindCache(value: ActiveContextValue): boolean {
   const qc = useQueryClient();
   const cached = qc.getQueryData<ContextResult>(queryKeys.activeContext);
   return value.sessionLost && cached?.kind === "context";
+}
+
+// RT-343: cancel first. A fetch still in flight with no data yet (e.g. the signed-out one started
+// on /signin) would otherwise be reused by the invalidation and land its stale 401 after sign-in.
+async function invalidateContext(qc: QueryClient): Promise<void> {
+  await qc.cancelQueries({ queryKey: queryKeys.activeContext });
+  await qc.invalidateQueries({ queryKey: queryKeys.activeContext });
 }
 
 export function useActiveContext(): ActiveContextValue {
@@ -105,27 +120,33 @@ export function useActiveContext(): ActiveContextValue {
     },
     // Only a 429 is retried (once, after Retry-After); a 401 is final here.
     retry: retryRateLimitedOnly,
+    // RT-1852: another tab may have switched the session's tenant or user; re-read on return to
+    // this tab, even inside the 30 s stale time (the app-wide default stays off for every other
+    // query). Signed out, there is nothing to re-check.
+    refetchOnWindowFocus: (q) => (q.state.data?.kind === "context" ? "always" : false),
   });
 
-  // RT-343: cancel first. A fetch still in flight with no data yet (e.g. the
-  // signed-out one started on /signin) would otherwise be reused by the
-  // invalidation and land its stale 401 after sign-in.
-  const invalidate = async () => {
-    await qc.cancelQueries({ queryKey: queryKeys.activeContext });
-    await qc.invalidateQueries({ queryKey: queryKeys.activeContext });
+  const invalidate = () => invalidateContext(qc);
+  // RT-1852: this tab changed the session's context, so the other tabs re-read theirs.
+  const changed = async () => {
+    announceContextChange();
+    await invalidate();
   };
+
+  // RT-1852: another tab changed it. Re-read only; never announce back.
+  useEffect(() => onContextChange(() => void invalidateContext(qc)), [qc]);
 
   const tenant = useMutation({
     mutationFn: (tenantId: string) => switchActiveTenant(tenantId),
-    onSuccess: invalidate,
+    onSuccess: changed,
   });
   const store = useMutation({
     mutationFn: (storeId: string) => switchActiveStore(storeId),
-    onSuccess: invalidate,
+    onSuccess: changed,
   });
   const clear = useMutation({
     mutationFn: () => clearActiveStore(),
-    onSuccess: invalidate,
+    onSuccess: changed,
   });
 
   const result = query.data;
@@ -149,7 +170,18 @@ export function useActiveContext(): ActiveContextValue {
       await clear.mutateAsync();
     },
     refresh: async () => {
-      await invalidate();
+      await changed();
+    },
+    confirmTenant: async (tenantId, userId) => {
+      const before = qc.getQueryState(queryKeys.activeContext)?.dataUpdateCount ?? 0;
+      await qc.refetchQueries({ queryKey: queryKeys.activeContext, exact: true });
+      const read = qc.getQueryState<ContextResult>(queryKeys.activeContext);
+      // Only a read that landed after this call counts: a re-read cancelled midway (another tab's
+      // signal) or paused offline leaves the earlier state, which proves nothing about the session
+      // now. The update counter, unlike a timestamp, cannot tie within one millisecond.
+      if (read?.status !== "success" || read.dataUpdateCount <= before) return false;
+      if (read.data?.kind !== "context") return false;
+      return read.data.data?.active_tenant?.id === tenantId && read.data.data?.user?.id === userId;
     },
   };
 }

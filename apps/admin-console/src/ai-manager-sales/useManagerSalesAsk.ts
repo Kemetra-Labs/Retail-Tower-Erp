@@ -1,3 +1,4 @@
+import { useTenantBound } from "@/components/ai-answer/useTenantBound";
 import { consoleExplainSales } from "@/lib/ai-manager-sales-queries";
 import type { ManagerSalesExplainRequest } from "@/lib/ai-manager-sales-queries";
 /**
@@ -33,7 +34,11 @@ async function submit(request: ManagerSalesExplainRequest): Promise<ExplainOutco
 }
 
 export function useManagerSalesAsk(): ManagerSalesAsk {
-  const mutation = useMutation({ mutationFn: submit });
+  const bound = useTenantBound();
+  const mutation = useMutation({
+    mutationFn: (request: ManagerSalesExplainRequest) =>
+      bound(() => submit(request), { kind: "error" } as const),
+  });
   let state: AskState = { status: "idle" };
   if (mutation.isPending) state = { status: "loading" };
   else if (mutation.data) state = { status: "done", outcome: mutation.data };
