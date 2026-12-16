@@ -7,6 +7,7 @@
  * request that threw before any status (offline, aborted) is a plain `error`. Nothing here logs the
  * request or the answer.
  */
+import { useTenantBound } from "@/components/ai-answer/useTenantBound";
 import { type ManagerOpsExplainRequest, consoleExplainOps } from "@/lib/ai-manager-ops-queries";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
 import { useMutation } from "@tanstack/react-query";
@@ -28,7 +29,11 @@ export function useOpsAsk(): {
   state: OpsAskState;
   ask: (request: ManagerOpsExplainRequest) => void;
 } {
-  const { isPending, data, mutate } = useMutation({ mutationFn: explain });
+  const bound = useTenantBound();
+  const { isPending, data, mutate } = useMutation({
+    mutationFn: (sent: ManagerOpsExplainRequest) =>
+      bound(() => explain(sent), { outcome: { kind: "error" } as const, sent }),
+  });
   const state: OpsAskState = isPending
     ? { status: "loading" }
     : data

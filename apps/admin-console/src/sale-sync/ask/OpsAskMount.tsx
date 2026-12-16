@@ -12,6 +12,7 @@
  */
 import "@/components/ai-answer/ai-answer.css";
 import { AskBoundary } from "@/components/ai-answer/AnswerLists";
+import { askAccessOf } from "@/components/ai-answer/askAccess";
 import { useAiFeatureAvailable } from "@/components/ai-answer/useAiFeatureAvailable";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { OpsAskPanel } from "./OpsAskPanel";
@@ -32,8 +33,8 @@ export function OpsAskMount({
     "manager-ops-availability",
   );
   if (!(enabled ?? available) || role === null || tenantId === null) return null;
-  const membership = context?.memberships?.find((m) => m.tenant_id === tenantId);
-  const tenantWide = membership !== undefined && membership.store_access_kind !== "specific";
+  // RT-1852: the same scope rules as the Shift & Cash and Sales panels.
+  const { tenantWide } = askAccessOf(context, tenantId);
   return (
     <AskBoundary crashedKey="aiManagerOps.crashed">
       <OpsAskPanel key={opsScopeKey(page)} page={page} tenantWide={tenantWide} role={role} />

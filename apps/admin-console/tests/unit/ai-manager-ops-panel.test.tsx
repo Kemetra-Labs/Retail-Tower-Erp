@@ -27,8 +27,13 @@ interface Ctx {
   memberships?: Array<{ tenant_id: string; store_access_kind?: "all" | "specific" }>;
 }
 let ctx: Ctx = {};
+let sessionTenant: string | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
-  useActiveContextValue: () => ({ context: ctx }),
+  useActiveContextValue: () => ({
+    context: ctx,
+    // RT-1852: the session's tenant as a fresh read sees it (another tab may have moved it).
+    confirmTenant: async (id: string) => id === (sessionTenant ?? ctx.active_tenant?.id),
+  }),
 }));
 const explain = vi.fn();
 vi.mock("@/lib/ai-manager-ops-queries", () => ({
@@ -67,6 +72,7 @@ async function ask(chip: string) {
 }
 
 beforeEach(() => {
+  sessionTenant = null;
   ctx = role("owner");
   explain.mockReset();
   entitlements.mockReset();
@@ -304,5 +310,26 @@ describe("on the sync page", () => {
     fireEvent.click(screen.getByRole("button", { name: t("aiManagerOps.retry") }));
     await waitFor(() => expect(explain).toHaveBeenCalledTimes(3));
     expect(explain.mock.calls[2][1]).not.toBe(explain.mock.calls[1][1]);
+  });
+});
+
+describe("RT-1852: scope and tenant", () => {
+  test("no membership in the context: all stores is never sent", async () => {
+    ctx = { ...role("owner"), memberships: [] };
+    mount(SYNC_ALL);
+    await ask(t("aiManagerOps.chip.OPS02"));
+    expect(await screen.findByText(t("aiManagerOps.error.oneStore"))).toBeTruthy();
+    expect(explain).not.toHaveBeenCalled();
+  });
+
+  test("another tab moved the session while the answer was on its way: the answer is not shown", async () => {
+    explain.mockImplementation(async () => {
+      sessionTenant = "0190f000-0000-7000-8000-0000000000ff";
+      return ok(opsAnswerBody({ templateId: "OPS-01", diagnosis: undefined }));
+    });
+    mount(SYNC_ALL);
+    await ask(t("aiManagerOps.chip.OPS01"));
+    expect(await screen.findByText(t("aiManagerOps.error.generic"))).toBeTruthy();
+    expect(explain).toHaveBeenCalledTimes(1);
   });
 });

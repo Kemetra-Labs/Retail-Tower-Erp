@@ -6,6 +6,7 @@
  * outcome travels in the result; a request that threw before any status (offline, aborted) is a
  * plain `error`. Nothing here logs the request or the answer.
  */
+import { useTenantBound } from "@/components/ai-answer/useTenantBound";
 import { consoleExplainShift } from "@/lib/ai-manager-shift-queries";
 import type { ManagerShiftExplainRequest } from "@/lib/ai-manager-shift-queries";
 import { newIdempotencyKey } from "@/lib/idempotency-key";
@@ -26,7 +27,11 @@ export function useShiftAsk(): {
   state: ShiftAskState;
   ask: (request: ManagerShiftExplainRequest) => void;
 } {
-  const { isPending, data, mutate } = useMutation({ mutationFn: explain });
+  const bound = useTenantBound();
+  const { isPending, data, mutate } = useMutation({
+    mutationFn: (request: ManagerShiftExplainRequest) =>
+      bound(() => explain(request), { kind: "error" } as const),
+  });
   const state: ShiftAskState = isPending
     ? { status: "loading" }
     : data

@@ -32,8 +32,13 @@ interface Ctx {
   }>;
 }
 let ctx: Ctx = {};
+let sessionTenant: string | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
-  useActiveContextValue: () => ({ context: ctx }),
+  useActiveContextValue: () => ({
+    context: ctx,
+    // RT-1852: the session's tenant as a fresh read sees it (another tab may have moved it).
+    confirmTenant: async (id: string) => id === (sessionTenant ?? ctx.active_tenant?.id),
+  }),
 }));
 vi.mock("@/shift-closes/useShiftCloses", () => ({
   useStoreDirectory: () => ({ stores: STORES, ready: true }),
@@ -87,6 +92,7 @@ async function ask(chip: string) {
 }
 
 beforeEach(() => {
+  sessionTenant = null;
   ctx = owner();
   explain.mockReset();
   entitlements.mockReset();
@@ -586,5 +592,27 @@ describe("a store name in the scope line", () => {
     await ask(t("aiManagerSales.chip.T01"));
     await screen.findByRole("table");
     expect(document.querySelector(".ams-context")?.textContent).toContain("Store: Maadi");
+  });
+});
+
+describe("RT-1852: the answer belongs to the tenant on screen", () => {
+  test("another tab moved the session while the answer was on its way: the answer is not shown", async () => {
+    explain.mockImplementation(async () => {
+      sessionTenant = "0190f000-0000-7000-8000-0000000000ff";
+      return ok(answerBody());
+    });
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    expect(await screen.findByText(t("aiManagerSales.error.generic"))).toBeTruthy();
+    expect(explain).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(t("aiManagerSales.announce.answer"))).toBeNull();
+  });
+
+  test("no membership in the context: all stores is never sent", async () => {
+    ctx = owner({ memberships: [] });
+    mount();
+    await ask(t("aiManagerSales.chip.T04"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(explain).not.toHaveBeenCalled();
   });
 });
