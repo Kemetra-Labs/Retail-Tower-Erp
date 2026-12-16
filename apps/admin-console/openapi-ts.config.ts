@@ -625,6 +625,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "ReorderSuggestions",
     path: "services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml",
   },
+  // Cashier exception summary (RT-1837 contract and runtime, #1168): the one Console read
+  // `consoleGetCashierExceptionSummary`, wrapped in src/lib/cashier-exceptions-queries.ts for the
+  // VNext Insights view (RT-1838). Read only; consume-only; no YAML authored here. NEW SOURCE at
+  // the repin to d58ff408f (console-sales.openapi.yaml 1.5.0-draft moved with it).
+  {
+    name: "CashierExceptions",
+    path: "services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */

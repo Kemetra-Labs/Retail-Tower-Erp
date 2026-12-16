@@ -30,6 +30,11 @@ export interface SaleFilters {
   voided: "true" | "false" | "";
   returnState: ReturnState | "";
   erpState: ErpPostingState | "";
+  /**
+   * RT-1838 (console-sales 1.5.0-draft): only the sales this user created. Set only by the VNext
+   * Receipts view from the cashier exceptions drill-down; the classic list never sets it.
+   */
+  operatorUserId?: string;
 }
 
 export const SYNC_STATUSES: readonly SyncStatus[] = [
@@ -87,7 +92,7 @@ export function filtersFromSearch(search: URLSearchParams): SaleFilters {
 }
 
 export function filtersToSearch(filters: SaleFilters): URLSearchParams {
-  const pairs = URL_KEYS.map(([field, key]): [string, string] => [key, filters[field]]);
+  const pairs = URL_KEYS.map(([field, key]): [string, string] => [key, filters[field] ?? ""]);
   return new URLSearchParams(pairs.filter(([, value]) => value !== ""));
 }
 
@@ -143,6 +148,7 @@ export function buildListQuery(filters: SaleFilters): SaleListQuery {
   if (filters.voided) query.voided = filters.voided === "true";
   if (filters.returnState) query.return_state = filters.returnState;
   if (filters.erpState) query.erp_posting_state = filters.erpState;
+  if (filters.operatorUserId) query.operator_user_id = filters.operatorUserId;
   return query;
 }
 

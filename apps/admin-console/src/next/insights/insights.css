@@ -383,3 +383,63 @@
   margin: 0;
   font-size: var(--d-t-xs);
 }
+
+/* Cashier exceptions (RT-1838): secondary lines under a figure instead of more columns, so the table
+   fits at 1440; the drill-down link is a full touch target. */
+[data-ui="vnext"] .d-cx-pad {
+  padding: 0 var(--d-5) var(--d-3);
+}
+[data-ui="vnext"] .d-cx-gaps {
+  margin: 0;
+  padding-inline-start: var(--d-5);
+}
+[data-ui="vnext"] .d-cx-name {
+  display: block;
+  font-weight: 600;
+  white-space: normal;
+}
+[data-ui="vnext"] .d-cx-sub {
+  display: block;
+  font-size: var(--d-t-sm);
+  font-weight: 400;
+  white-space: normal;
+}
+[data-ui="vnext"] .d-cx-sub.d-tag {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  block-size: auto;
+  margin-block-start: var(--d-1);
+}
+[data-ui="vnext"] .d-cx-rate {
+  display: block;
+  font-weight: 600;
+}
+[data-ui="vnext"] .d-cx-table td {
+  white-space: nowrap;
+}
+[data-ui="vnext"] .d-cx-table thead th {
+  white-space: normal;
+  min-inline-size: 7rem;
+}
+[data-ui="vnext"] .d-cx-table tbody th {
+  min-inline-size: 11rem;
+  max-inline-size: 16rem;
+  white-space: normal;
+}
+[data-ui="vnext"] .d-cx-drill {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--d-size-touch);
+  min-inline-size: var(--d-size-touch);
+  color: inherit;
+  font-size: var(--d-t-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+[data-ui="vnext"] .d-cx-pad .d-btn {
+  min-block-size: var(--d-size-touch);
+}
+[data-ui="vnext"] .d-cx-table td .d-cx-sub {
+  white-space: nowrap;
+}

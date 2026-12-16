@@ -112,6 +112,9 @@ export interface SalesCopy {
   searchDayHint: string;
   /** RT-1813: the header may say all stores; this page reads one store at a time. */
   oneStoreNote: (store: string) => string;
+  cashierOnly: string;
+  cashierUnnamed: string;
+  cashierAll: string;
   noReceiptsTitle: string;
   noReceiptsBody: string;
   couldNot: string;
@@ -266,6 +269,9 @@ const ar: SalesCopy = {
   stateNormal: "لا ملاحظات",
   searchDayHint: "يبحث في اليوم المختار فقط",
   oneStoreNote: (store) => `تُعرض الإيصالات لمتجر واحد في كل مرة. المعروض الآن: ${store}.`,
+  cashierOnly: "إيصالات كاشير واحد فقط:",
+  cashierUnnamed: "مستخدم",
+  cashierAll: "عرض كل الكاشير",
   noReceiptsTitle: "لا إيصالات تطابق هذا البحث",
   noReceiptsBody: "غيّر رقم الإيصال أو الفلاتر، أو جرّب يومًا آخر.",
   couldNot: "تعذّر تحميل هذه الأرقام",
@@ -427,6 +433,9 @@ const en: SalesCopy = {
   stateNormal: "Nothing to flag",
   searchDayHint: "Searches the chosen day only",
   oneStoreNote: (store) => `Receipts are listed one store at a time. Showing ${store}.`,
+  cashierOnly: "Only one cashier's receipts:",
+  cashierUnnamed: "User",
+  cashierAll: "Show every cashier",
   noReceiptsTitle: "No receipts match this search",
   noReceiptsBody: "Change the receipt number or the filters, or try another day.",
   couldNot: "Could not load these figures",

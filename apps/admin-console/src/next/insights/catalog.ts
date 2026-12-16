@@ -87,6 +87,16 @@ export const INSIGHTS_CARDS: readonly InsightsCard[] = [
     to: "/next/insights/lost-demand",
     where: "insights",
   },
+  {
+    // RT-1838: no classic screen; `/cashier-exceptions` is the navigator entry that carries its role rule.
+    id: "cashier-exceptions",
+    group: "review",
+    title: "cashierExceptions.title",
+    question: "cashierExceptions.q",
+    gate: "/cashier-exceptions",
+    to: "/next/insights/cashier-exceptions",
+    where: "insights",
+  },
 ];
 
 export const CARD_GROUPS: readonly CardGroup[] = ["sales", "books", "review"];
@@ -97,7 +107,14 @@ export function cardsFor(allowed: ReadonlySet<string>): InsightsCard[] {
 }
 
 /** The Insights views; the home is always there for a member offered the workspace. */
-export const INSIGHTS_VIEWS = ["home", "daily", "stores", "posting", "lost-demand"] as const;
+export const INSIGHTS_VIEWS = [
+  "home",
+  "daily",
+  "stores",
+  "posting",
+  "lost-demand",
+  "cashier-exceptions",
+] as const;
 export type InsightsView = (typeof INSIGHTS_VIEWS)[number];
 
 /** The view in the URL; none or an unknown one is the home. */
@@ -113,4 +130,5 @@ export const VIEW_GATE: Readonly<Record<Exclude<InsightsView, "home">, string>> 
   stores: "/sales-by-store",
   posting: "/erp-connection",
   "lost-demand": "/lost-demand",
+  "cashier-exceptions": "/cashier-exceptions",
 };
