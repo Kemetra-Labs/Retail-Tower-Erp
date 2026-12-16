@@ -294,6 +294,25 @@ const EXCEPTIONS_SQL = `
      WHERE rn IN ((cnt + 1) / 2, (cnt + 2) / 2)
      GROUP BY store_id, metric
   ),
+  rates_json AS (
+    SELECT store_id, operator_id,
+           jsonb_agg(jsonb_build_object('metric', metric, 'numerator', n, 'denominator', d,
+                                        'rate', round(rate, 4)::text) ORDER BY ord) AS rates
+      FROM rates
+     GROUP BY store_id, operator_id
+  ),
+  store_counts AS (
+    SELECT store_id, count(*)::int AS operator_count, count(*) FILTER (WHERE eligible)::int AS eligible_operators
+      FROM base
+     GROUP BY store_id
+  ),
+  medians_json AS (
+    SELECT store_id,
+           jsonb_agg(jsonb_build_object('metric', metric, 'median', round(median, 4)::text, 'eligible', eligible))
+             AS medians
+      FROM medians
+     GROUP BY store_id
+  ),
   page AS (
     SELECT * FROM base
      WHERE $6::uuid IS NULL OR (store_id, operator_id) > ($6::uuid, $7::uuid)
@@ -312,23 +331,21 @@ const EXCEPTIONS_SQL = `
                'shiftsClosed', p.shifts_closed, 'countedCloses', p.counted_closes,
                'closesWithVariance', p.closes_with_variance, 'absVarianceByCurrency', p.by_currency,
                'eligible', p.eligible,
-               'rates', (SELECT jsonb_agg(jsonb_build_object(
-                                  'metric', r.metric, 'numerator', r.n, 'denominator', r.d,
-                                  'rate', round(r.rate, 4)::text) ORDER BY r.ord)
-                           FROM rates r WHERE r.store_id = p.store_id AND r.operator_id = p.operator_id))
+               'rates', rj.rates)
              ORDER BY p.store_id, p.operator_id)
-        FROM page p), '[]'::jsonb) AS operators,
+        FROM page p
+        LEFT JOIN rates_json rj ON rj.store_id = p.store_id AND rj.operator_id = p.operator_id), '[]'::jsonb) AS operators,
     COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
                'storeRef', s.store_id::text, 'storeTimezone', st.timezone,
-               'operatorCount', (SELECT count(*)::int FROM base b WHERE b.store_id = s.store_id),
-               'eligibleOperators', (SELECT count(*)::int FROM base b WHERE b.store_id = s.store_id AND b.eligible),
-               'medians', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-                                     'metric', m.metric, 'median', round(m.median, 4)::text, 'eligible', m.eligible)), '[]'::jsonb)
-                             FROM medians m WHERE m.store_id = s.store_id))
+               'operatorCount', sc.operator_count,
+               'eligibleOperators', sc.eligible_operators,
+               'medians', COALESCE(mj.medians, '[]'::jsonb))
              ORDER BY s.store_id)
         FROM (SELECT DISTINCT store_id FROM page) s
-        JOIN st ON st.id = s.store_id), '[]'::jsonb) AS stores`;
+        JOIN st ON st.id = s.store_id
+        JOIN store_counts sc ON sc.store_id = s.store_id
+        LEFT JOIN medians_json mj ON mj.store_id = s.store_id), '[]'::jsonb) AS stores`;
 
 interface RawRate {
   readonly metric: ExceptionRateName;

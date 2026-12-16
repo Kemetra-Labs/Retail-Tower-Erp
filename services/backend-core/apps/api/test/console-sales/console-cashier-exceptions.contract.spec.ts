@@ -247,6 +247,8 @@ describe("RT-1837 cashier exceptions contract — AJV fixtures", () => {
     ["another sample floor", { ...BODY, sampleFloor: 10 }],
     ["an unknown gap", { ...BODY, gaps: ["something"] }],
     ["the retired retention gap", { ...BODY, gaps: ["manager_approvals_retention"] }],
+    ["a missing provenance gap", { ...BODY, gaps: ["unsynced_till_facts", "manual_discounts_provenance"] }],
+    ["a repeated gap", { ...BODY, gaps: ["unsynced_till_facts", "unsynced_till_facts", "manual_discounts_provenance"] }],
   ])("refuses %s in the body", (_label, body) => {
     expect(validator("CashierExceptionSummary")(body)).toBe(false);
   });

@@ -525,6 +525,9 @@ components:
         gaps:
           type: array
           description: Every read states all three gaps (see the description of the API).
+          minItems: 3
+          maxItems: 3
+          uniqueItems: true
           items:
             type: string
             enum: [unsynced_till_facts, manual_discounts_provenance, manager_approvals_provenance]
