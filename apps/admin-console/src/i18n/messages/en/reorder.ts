@@ -31,11 +31,12 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.col.suggested": "Suggested quantity",
   "reorder.storeInactive": "Inactive store",
   "reorder.unknown": "Unknown",
-  "reorder.inbound": "On the way: {qty}",
+  "reorder.inbound": "On the way: {qty} {unit}",
   "reorder.history.short": "Days of sales counted: {count} of 28",
   "reorder.history.none": "No complete day of sales yet",
 
   "reorder.cover.noRecentSales": "No recent sales",
+  "reorder.cover.noHistory": "Not known yet: no complete day of sales",
   "reorder.cover.unknown": "Unknown",
   "reorder.cover.unknownNoRecord": "Unknown: no stock record",
   "reorder.cover.unknownNegative": "Unknown: recorded stock is below zero",

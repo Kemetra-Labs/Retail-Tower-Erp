@@ -43,11 +43,12 @@ export const reorder = {
   "reorder.col.suggested": "الكمية المقترحة",
   "reorder.storeInactive": "متجر غير نشط",
   "reorder.unknown": "غير معروف",
-  "reorder.inbound": "في الطريق: {qty}",
+  "reorder.inbound": "في الطريق: {qty} {unit}",
   "reorder.history.short": "أيام البيع المحسوبة: {count} من 28",
   "reorder.history.none": "لا توجد أيام بيع مكتملة بعد",
 
   "reorder.cover.noRecentSales": "لا مبيعات حديثة",
+  "reorder.cover.noHistory": "غير معروف بعد: لا يوجد يوم مبيعات مكتمل",
   "reorder.cover.unknown": "غير معروف",
   "reorder.cover.unknownNoRecord": "غير معروف: لا يوجد سجل مخزون",
   "reorder.cover.unknownNegative": "غير معروف: المخزون المسجّل أقل من صفر",

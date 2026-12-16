@@ -84,8 +84,10 @@ function onHandStateOf(row: Pick<ReorderSuggestion, "sellableOnHand">): OnHandSt
  * state the console cannot explain from the row still says Unknown, never 0.
  */
 export function coverWordKey(
-  row: Pick<ReorderSuggestion, "coverState" | "sellableOnHand">,
+  row: Pick<ReorderSuggestion, "coverState" | "sellableOnHand" | "coveredDays">,
 ): MessageKey | null {
+  // No complete day of sales: the server's zero velocity is not a measured pace, so say so in words.
+  if (row.coveredDays === 0 && row.coverState !== "unknown") return "reorder.cover.noHistory";
   switch (row.coverState) {
     case "ok":
       return null;

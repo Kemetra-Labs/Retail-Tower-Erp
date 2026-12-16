@@ -160,7 +160,10 @@ beforeEach(() => {
   activeStore = null;
   reorderRead.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLocale("en");
+});
 
 describe("gate and tab", () => {
   test("the tab shows for the read roles and is hidden for a cashier", async () => {
@@ -228,6 +231,26 @@ describe("figures", () => {
     mount();
     expect(await screen.findByText("No suggestions")).toBeTruthy();
     expect(screen.getByText("Target: 14 days")).toBeTruthy();
+  });
+
+  test("no complete day of sales: pace, cover and suggestion are not shown as 0", async () => {
+    reorderRead.mockResolvedValueOnce(
+      page([
+        row({
+          coveredDays: 0,
+          shortHistory: true,
+          unitsSold: "0.0000",
+          velocityPerDay: "0.0000",
+          coverState: "no_recent_sales",
+          daysOfCover: null,
+          suggestedQuantity: "0.0000",
+        }),
+      ]),
+    );
+    mount();
+    expect(await screen.findByText("Not known yet: no complete day of sales")).toBeTruthy();
+    expect(screen.queryByText("No recent sales")).toBeNull();
+    expect(screen.getAllByText("Unknown")).toHaveLength(2);
   });
 });
 

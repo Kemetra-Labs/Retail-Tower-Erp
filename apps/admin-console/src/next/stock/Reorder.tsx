@@ -157,6 +157,7 @@ function OnHand({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Elemen
                 {trimQuantity(row.inboundInTransit)}
               </bdi>
             ),
+            unit: <span className="d-muted">{row.stockingUnit ?? ""}</span>,
           })}
         </span>
       )}
@@ -223,7 +224,8 @@ function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
         <Sold row={row} />
       </td>
       <td className="r">
-        <Qty value={row.velocityPerDay} />
+        {/* No complete day of sales: the server's 0 is not a measured pace, so it reads Unknown. */}
+        <Qty value={row.coveredDays === 0 ? null : row.velocityPerDay} />
       </td>
       <td className="r">
         <OnHand row={row} />
@@ -232,7 +234,7 @@ function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
         <Cover row={row} />
       </td>
       <td className="r em">
-        <Qty value={row.suggestedQuantity} unit={row.stockingUnit} />
+        <Qty value={row.coveredDays === 0 ? null : row.suggestedQuantity} unit={row.stockingUnit} />
       </td>
     </tr>
   );
