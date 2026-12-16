@@ -311,10 +311,9 @@ function holdFinding(row: HoldFindingRow): ActiveTrackingHoldFinding {
   };
 }
 
-function expiredFinding(row: LotExpiryRow): ExpiredLotSellableFinding {
+/** Fields shared by the expired and expiring lot findings. */
+function lotFindingBody(row: LotExpiryRow) {
   return {
-    kind: 'expired_lot_sellable',
-    severity: 'critical',
     trackingIdentityId: row.tracking_identity_id,
     tenantProductRef: row.tenant_product_ref,
     identityKind: row.identity_kind,
@@ -327,20 +326,12 @@ function expiredFinding(row: LotExpiryRow): ExpiredLotSellableFinding {
   };
 }
 
+function expiredFinding(row: LotExpiryRow): ExpiredLotSellableFinding {
+  return { kind: 'expired_lot_sellable', severity: 'critical', ...lotFindingBody(row) };
+}
+
 function expiringFinding(row: LotExpiryRow): ExpiringLotFinding {
-  return {
-    kind: 'expiring_lot',
-    severity: 'warning',
-    trackingIdentityId: row.tracking_identity_id,
-    tenantProductRef: row.tenant_product_ref,
-    identityKind: row.identity_kind,
-    identityCode: row.identity_code,
-    expiryDate: row.expiry_date,
-    storeId: row.store_id,
-    storeBusinessDate: row.business_date,
-    sellableQuantity: formatQuantity(parseQuantity(row.quantity)),
-    stockingUnit: row.stocking_unit,
-  };
+  return { kind: 'expiring_lot', severity: 'warning', ...lotFindingBody(row) };
 }
 
 @Injectable()
