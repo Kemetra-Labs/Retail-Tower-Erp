@@ -95,7 +95,11 @@ describe("default OFF in every committed config (RT-1641: the old flag name stay
 
   test("RT-1641: no build-time switch at all; availability is the server's answer", () => {
     for (const { file, src } of feature) expect(src, file).not.toContain("import.meta.env");
+    // RT-1849: the read moved into the hook every Ask panel shares; the Sales hook must use it.
     const hook = readSource("src/ai-manager-sales/useManagerSalesAvailable.ts");
-    expect(hook).toContain("consoleGetTenantAiEntitlements");
+    expect(hook).toContain("useAiFeatureAvailable(");
+    const shared = readSource("src/components/ai-answer/useAiFeatureAvailable.ts");
+    expect(shared).toContain("consoleGetTenantAiEntitlements");
+    expect(shared).not.toContain("import.meta.env");
   });
 });

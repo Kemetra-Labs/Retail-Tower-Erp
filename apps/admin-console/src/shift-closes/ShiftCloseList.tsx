@@ -24,6 +24,7 @@ import { ShiftCloseFilterBar } from "./ShiftCloseFilterBar";
 import { KindPill } from "./ShiftKindPill";
 import { FormulaStrip, VarianceMark, useBandFacts } from "./ShiftListParts";
 import { ShiftScopePrompt } from "./ShiftScopePrompt";
+import { ShiftAskMount } from "./ask/ShiftAskMount";
 import {
   type ShiftCloseFilters,
   buildListQuery,
@@ -287,6 +288,7 @@ export function ShiftCloseList(): React.JSX.Element {
           }
         />
       ) : null}
+      <ShiftAskMount />
     </div>
   );
 }

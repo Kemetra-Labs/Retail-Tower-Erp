@@ -43,6 +43,7 @@ import { Link, useLocation, useParams } from "react-router";
 import { KindPill } from "./ShiftKindPill";
 import { ShiftScopePrompt } from "./ShiftScopePrompt";
 import { ShiftTimeBar } from "./ShiftTimeBar";
+import { ShiftAskMount } from "./ask/ShiftAskMount";
 import { movementKindKey, reasonCodeKey, varianceDirectionKey } from "./shiftCloseLogic";
 import {
   type ShiftCloseError,
@@ -367,6 +368,7 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
           <ApprovalSection detail={detail} />
           <ReturnsSection refs={detail.cashRefundReturnRefs} />
         </DetailGrid>
+        <ShiftAskMount shift={{ shiftId: detail.shiftId, storeId: detail.storeId }} />
       </div>
     </PeopleNames>
   );

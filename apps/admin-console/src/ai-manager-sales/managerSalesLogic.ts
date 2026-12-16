@@ -1,17 +1,3 @@
-import type { MessageKey } from "@/i18n";
-import type { Locale } from "@/i18n";
-import type {
-  AnswerBlock,
-  AnswerRefusalCode,
-  AnswerSource,
-  Citation,
-  GatewayUnavailableCode,
-  ManagerSalesAnswer,
-  ManagerSalesExplainRequest,
-  TableCell,
-  TemplateId,
-} from "@/lib/ai-manager-sales-queries";
-import { salesSummaryRangeProblem } from "@/lib/sales-summary-queries";
 /**
  * RT-1541: the view model of the Manager Sales Ask/Explain panel.
  *
@@ -27,6 +13,29 @@ import { salesSummaryRangeProblem } from "@/lib/sales-summary-queries";
  * Untrusted text (a store name, a label, the question) is never interpreted: `plainName` only
  * strips bidirectional control characters (X-5). Nothing here logs a question or a figure.
  */
+import {
+  type RawResult,
+  type SharedOutcome,
+  UNAVAILABLE_CODES,
+  type UnavailableCopy,
+  errorOf,
+  hasAnswerArrays,
+  isObject,
+  outcomeOf200 as outcomeOf200Shared,
+  unavailableCopy,
+} from "@/components/ai-answer/outcome";
+import type { MessageKey } from "@/i18n";
+import type { Locale } from "@/i18n";
+import type {
+  AnswerRefusalCode,
+  AnswerSource,
+  GatewayUnavailableCode,
+  ManagerSalesAnswer,
+  ManagerSalesExplainRequest,
+  TableCell,
+  TemplateId,
+} from "@/lib/ai-manager-sales-queries";
+import { salesSummaryRangeProblem } from "@/lib/sales-summary-queries";
 import { validateRange } from "@/sales-core/dailyLogic";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/sales-core/storeLogic";
 
@@ -146,85 +155,22 @@ const REFUSAL_CODES: readonly AnswerRefusalCode[] = [
   "unsupported_question",
 ];
 
-export const UNAVAILABLE_CODES: readonly GatewayUnavailableCode[] = [
-  "feature_disabled_system",
-  "tenant_inactive",
-  "not_entitled",
-  "trial_expired",
-  "grace_read_only",
-  "feature_disabled_tenant",
-  "entitlement_unavailable",
-  "quota_exhausted",
-  "spend_cap_reached",
-  "free_credit_exhausted",
-  "evidence_unavailable",
-];
+export { UNAVAILABLE_CODES };
 
 /** Exactly one state per request. A state carries codes and data, never server prose. */
 export type ExplainOutcome =
-  | { kind: "answer"; answer: ManagerSalesAnswer }
-  | { kind: "refusal"; code: AnswerRefusalCode }
-  | { kind: "unavailable"; code: GatewayUnavailableCode }
+  | SharedOutcome<ManagerSalesAnswer, AnswerRefusalCode>
   /** 400: U-11 (the period, or a scope over 500 stores) or a request the server did not accept. */
-  | { kind: "clarify"; reason: "range" | "scope-too-large" | "invalid"; requestId?: string }
-  /** 404: non-disclosing; a role, a platform admin and a store outside scope look the same. */
-  | { kind: "denied" }
-  | { kind: "session" }
-  | { kind: "rate-limited" }
-  | { kind: "error"; requestId?: string };
-
-interface RawResult {
-  status: number;
-  data?: unknown;
-  error?: unknown;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function errorOf(error: unknown): { code?: string; requestId?: string } {
-  const inner = isObject(error) ? error.error : undefined;
-  if (!isObject(inner)) return {};
-  return {
-    code: typeof inner.code === "string" ? inner.code : undefined,
-    requestId: typeof inner.request_id === "string" ? inner.request_id : undefined,
-  };
-}
-
-const ANSWER_ARRAYS = [
-  "sources",
-  "blocks",
-  "citations",
-  "notices",
-  "declined",
-  "gaps",
-] as const satisfies readonly (keyof ManagerSalesAnswer)[];
+  | { kind: "clarify"; reason: "range" | "scope-too-large" | "invalid"; requestId?: string };
 
 function isAnswer(body: Record<string, unknown>): body is Record<string, unknown> & {
   kind: "answer";
 } {
-  return (
-    isObject(body.scope) &&
-    isObject(body.period) &&
-    ANSWER_ARRAYS.every((key) => Array.isArray(body[key]))
-  );
+  return isObject(body.scope) && isObject(body.period) && hasAnswerArrays(body);
 }
 
 function outcomeOf200(body: unknown): ExplainOutcome {
-  if (!isObject(body)) return { kind: "error" };
-  if (body.kind === "answer" && isAnswer(body)) {
-    return { kind: "answer", answer: body as unknown as ManagerSalesAnswer };
-  }
-  if (body.kind === "refusal" && REFUSAL_CODES.includes(body.code as AnswerRefusalCode)) {
-    return { kind: "refusal", code: body.code as AnswerRefusalCode };
-  }
-  if (body.kind === "unavailable") {
-    const code = body.code as GatewayUnavailableCode;
-    if (UNAVAILABLE_CODES.includes(code)) return { kind: "unavailable", code };
-  }
-  // A body that is not the contract's shape is a load failure, never a crash or a guessed answer.
-  return { kind: "error" };
+  return outcomeOf200Shared<ManagerSalesAnswer, AnswerRefusalCode>(body, isAnswer, REFUSAL_CODES);
 }
 
 function outcomeOf400(
@@ -264,12 +210,8 @@ export function classifyExplain(
 
 // --- Answer helpers (no arithmetic) --------------------------------------------
 
-const BIDI_CONTROLS = /[؜‎‏‪-‮⁦-⁩]/g;
-
-/** Untrusted text shown as text: only the bidirectional control characters are removed (X-5). */
-export function plainName(value: string): string {
-  return value.replace(BIDI_CONTROLS, "");
-}
+// Shared with every Tier-0 answer panel (RT-1849); re-exported for this panel's callers.
+export { citationNumbers, figuresByRef, plainName } from "@/components/ai-answer/answerRefs";
 
 /**
  * The earlier of the sources' own `asOf` values, shown as "as of" (two are never merged, §3.1).
@@ -281,25 +223,6 @@ export function earliestAsOf(sources: readonly AnswerSource[]): string | undefin
     if (!best || Date.parse(source.asOf) < Date.parse(best.asOf)) best = source;
   }
   return best?.asOf;
-}
-
-/** 1-based citation number by ref, in the server's order. */
-export function citationNumbers(citations: readonly Citation[]): Map<string, number> {
-  const numbers = new Map<string, number>();
-  citations.forEach((c, i) => {
-    if (!numbers.has(c.ref)) numbers.set(c.ref, i + 1);
-  });
-  return numbers;
-}
-
-/** The cell a ref names, from the answer's tables: how a statement slot finds its figure. */
-export function figuresByRef(blocks: readonly AnswerBlock[]): Map<string, TableCell> {
-  const figures = new Map<string, TableCell>();
-  for (const block of blocks) {
-    if (block.type !== "table") continue;
-    for (const row of block.rows) for (const cell of row) figures.set(cell.ref, cell);
-  }
-  return figures;
 }
 
 const RATIO = /^-?\d+\.\d{4}$/;
@@ -393,34 +316,17 @@ export type UnavailableView =
   | { tone: "info"; messageKey: MessageKey }
   | { tone: "error"; messageKey: MessageKey; retry: true };
 
+const UNAVAILABLE_KEYS = {
+  system: "aiManagerSales.unavailable.system",
+  optOutOwner: "aiManagerSales.unavailable.optOutOwner",
+  quotaOwner: "aiManagerSales.unavailable.quotaOwner",
+  generic: "aiManagerSales.unavailable.generic",
+  genericOwner: "aiManagerSales.unavailable.genericOwner",
+} as const satisfies Record<Exclude<UnavailableCopy, "retry">, MessageKey>;
+
 export function unavailableView(code: GatewayUnavailableCode, role: string): UnavailableView {
-  const owner = role === "owner";
-  switch (code) {
-    case "feature_disabled_system":
-      return { tone: "info", messageKey: "aiManagerSales.unavailable.system" };
-    case "feature_disabled_tenant":
-      return {
-        tone: "info",
-        messageKey: owner
-          ? "aiManagerSales.unavailable.optOutOwner"
-          : "aiManagerSales.unavailable.generic",
-      };
-    case "quota_exhausted":
-      return {
-        tone: "info",
-        messageKey: owner
-          ? "aiManagerSales.unavailable.quotaOwner"
-          : "aiManagerSales.unavailable.generic",
-      };
-    case "evidence_unavailable":
-    case "entitlement_unavailable":
-      return { tone: "error", messageKey: "aiManagerSales.error.generic", retry: true };
-    default:
-      return {
-        tone: "info",
-        messageKey: owner
-          ? "aiManagerSales.unavailable.genericOwner"
-          : "aiManagerSales.unavailable.generic",
-      };
-  }
+  const copy = unavailableCopy(code, role);
+  return copy === "retry"
+    ? { tone: "error", messageKey: "aiManagerSales.error.generic", retry: true }
+    : { tone: "info", messageKey: UNAVAILABLE_KEYS[copy] };
 }

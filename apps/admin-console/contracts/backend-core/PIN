@@ -6,6 +6,7 @@ commit: 89a9876943ad26a528654938348e855e412a0d58
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-sales-explain.openapi.yaml 3617ed462e7497ea4f86a067070aa6e412505c50
+file: ai-manager-shift-explain.openapi.yaml 7f5a8c237cd1421245e3b9277e6f9cb509eb26cd
 file: audit.openapi.yaml 15c45bee36a54b3cbfb302ddc23b097ae4ac66bf
 file: auth.openapi.yaml 251e47b60becf178d51e39b2350e7e6a9e1509f3
 file: cash-variance-policy.openapi.yaml 0af127c7d43cb5bc87306dae6367960a428cacfb

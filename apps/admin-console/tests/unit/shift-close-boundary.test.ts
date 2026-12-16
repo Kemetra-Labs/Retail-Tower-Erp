@@ -24,7 +24,12 @@ function filesUnder(dir: string, acc: string[] = []): string[] {
 
 const read = (path: string) => stripComments(readFileSync(join(process.cwd(), path), "utf8"));
 const wrapperSrc = read("src/lib/shift-close-queries.ts");
-const featureSrc = filesUnder(join(process.cwd(), "src/shift-closes"))
+const featureFiles = filesUnder(join(process.cwd(), "src/shift-closes"));
+const featureSrc = featureFiles.map((f) => stripComments(readFileSync(f, "utf8"))).join("\n");
+// RT-1849: src/shift-closes/ask is the Shift & Cash Ask panel over its own AI contract; it shows the
+// policy state labels that contract returns, so only the policy check leaves it out.
+const reviewSrc = featureFiles
+  .filter((f) => !f.includes(join("src", "shift-closes", "ask")))
   .map((f) => stripComments(readFileSync(f, "utf8")))
   .join("\n");
 
@@ -53,7 +58,7 @@ describe("shift-close boundary (RT-18)", () => {
   });
 
   test("no policy field and no approverCheck is consumed or invented", () => {
-    for (const src of [wrapperSrc, featureSrc]) {
+    for (const src of [wrapperSrc, reviewSrc]) {
       expect(src).not.toMatch(/approverCheck|varianceLimit|variance_limit|variancePolicy|policy/i);
     }
   });

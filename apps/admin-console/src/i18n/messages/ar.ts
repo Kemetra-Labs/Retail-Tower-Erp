@@ -6,6 +6,7 @@
  * defined by two modules.
  */
 import { aiManagerSales } from "./ar/aiManagerSales";
+import { aiManagerShift } from "./ar/aiManagerShift";
 import { aiPlan } from "./ar/aiPlan";
 import { alerts } from "./ar/alerts";
 import { audit } from "./ar/audit";
@@ -88,6 +89,7 @@ export const AR_MODULES = {
   redistribution,
   aiPlan,
   aiManagerSales,
+  aiManagerShift,
   branding,
   catalog,
   catalogImport,
@@ -141,6 +143,7 @@ export const ar = {
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
+  ...aiManagerShift,
   ...branding,
   ...catalog,
   ...catalogImport,

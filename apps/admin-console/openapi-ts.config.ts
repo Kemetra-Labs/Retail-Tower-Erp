@@ -316,6 +316,14 @@ export interface OpenApiSourceSpec {
   readonly name: string;
   readonly path: string;
   readonly pin?: string;
+  /**
+   * RT-1849: `false` leaves this source out of the composed `components` type (its paths and
+   * operations are still composed for the client). Two Tier-0 Ask/Explain documents both declare
+   * closed enums under the same component names (`TemplateId`, `AnswerRefusalCode`, `OperationId`,
+   * ...); intersecting disjoint literal unions makes the whole composed `components` type `never`.
+   * Callers of such a source read its own namespace (`<Name>Schema.components`).
+   */
+  readonly composeComponents?: false;
 }
 
 export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
@@ -577,6 +585,16 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "AiManagerSalesExplain",
     path: "services/backend-core/packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml",
   },
+  // Manager Shift & Cash Ask/Explain (RT-1696 runtime, RT-1643 amendment; RT-1849, RT-1831 A5a): the
+  // one operation `consoleExplainShift` (POST /api/v1/ai/manager-shift/explain), wrapped in
+  // src/lib/ai-manager-shift-queries.ts for the entitlement-gated panel in src/shift-closes/ask/.
+  // Consume-only; no YAML authored here. NEW SOURCE at the unchanged pin 89a98769 (its blob already
+  // carries `msh-match/2`, RT-1847).
+  {
+    name: "AiManagerShiftExplain",
+    path: "services/backend-core/packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml",
+    composeComponents: false,
+  },
   // Redistribution proposals (RT-1599 contract, RT-1600 runtime #901; RT-1601): the six Console
   // operations compute, list, get, review, accept and reject, wrapped in
   // src/lib/redistribution-queries.ts for the proposals review screen in src/redistribution/.
@@ -780,7 +798,11 @@ function composeSchema(generatedTypesBySource: readonly string[], pinCommit: str
       `export namespace ${spec.name}Schema {\n${indent(stripOpenApiTypescriptHeader(generatedTypesBySource[index]))}\n}`,
   ).join("\n\n");
   const intersection = (member: string): string =>
-    OPENAPI_SOURCE_SPECS.map((spec) => `${spec.name}Schema.${member}`).join(" & ");
+    OPENAPI_SOURCE_SPECS.filter(
+      (spec) => member !== "components" || spec.composeComponents !== false,
+    )
+      .map((spec) => `${spec.name}Schema.${member}`)
+      .join(" & ");
 
   return `${COMMENT_HEADER}// Source: ${BACKEND_CORE_REPO} @ ${pinCommit}
 // Sources:

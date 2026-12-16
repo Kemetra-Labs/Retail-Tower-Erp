@@ -5,6 +5,7 @@
  */
 import type { ar } from "./ar";
 import { aiManagerSales } from "./en/aiManagerSales";
+import { aiManagerShift } from "./en/aiManagerShift";
 import { aiPlan } from "./en/aiPlan";
 import { alerts } from "./en/alerts";
 import { audit } from "./en/audit";
@@ -88,6 +89,7 @@ export const EN_MODULES = {
   redistribution,
   aiPlan,
   aiManagerSales,
+  aiManagerShift,
   branding,
   catalog,
   catalogImport,
@@ -141,6 +143,7 @@ export const en: MessagesOf<typeof ar> = {
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
+  ...aiManagerShift,
   ...branding,
   ...catalog,
   ...catalogImport,
