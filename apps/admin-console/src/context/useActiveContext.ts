@@ -172,12 +172,13 @@ export function useActiveContext(): ActiveContextValue {
       await changed();
     },
     confirmTenant: async (tenantId) => {
-      const asked = Date.now();
+      const before = qc.getQueryState(queryKeys.activeContext)?.dataUpdateCount ?? 0;
       await qc.refetchQueries({ queryKey: queryKeys.activeContext, exact: true });
       const read = qc.getQueryState<ContextResult>(queryKeys.activeContext);
       // Only a read that landed after this call counts: a re-read cancelled midway (another tab's
-      // signal) reverts to the earlier state, which proves nothing about the session now.
-      if (read?.status !== "success" || read.dataUpdatedAt < asked) return false;
+      // signal) or paused offline leaves the earlier state, which proves nothing about the session
+      // now. The update counter, unlike a timestamp, cannot tie within one millisecond.
+      if (read?.status !== "success" || read.dataUpdateCount <= before) return false;
       return read.data?.kind === "context" && read.data.data?.active_tenant?.id === tenantId;
     },
   };
