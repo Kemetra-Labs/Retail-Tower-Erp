@@ -2,7 +2,7 @@
   "$comment": "RT-1713 import boundaries. Each key may import the listed folders. Entries may only be removed.",
   "allowedEdges": {
     "account": ["auth", "shell"],
-    "ai-manager-sales": ["observability", "sales", "sales-core", "shell", "shift-closes"],
+    "ai-manager-sales": ["observability", "sales", "sales-core", "shift-closes"],
     "alerts": ["attention", "overview", "shell"],
     "attention": ["metrics", "sales-core", "shift-closes", "stock-core"],
     "books-cutover": ["people", "shell", "stores"],

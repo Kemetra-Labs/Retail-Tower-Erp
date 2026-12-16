@@ -13,6 +13,7 @@
  */
 import { BusyButton } from "@/components/BusyButton";
 import { FilterField as Field } from "@/components/FilterBar";
+import { AskResult, StoreChecklist, TemplateChips } from "@/components/ai-answer/AskParts";
 import { type MessageKey, useT } from "@/i18n";
 import { defaultRange } from "@/sales-core/dailyLogic";
 import { useId, useRef, useState } from "react";
@@ -26,11 +27,10 @@ import {
   type StoreOption,
   TEMPLATE_CHIPS,
   buildExplainRequest,
-  plainName,
   validateAsk,
 } from "./managerSalesLogic";
 import { type AskState, useManagerSalesAsk } from "./useManagerSalesAsk";
-import "./manager-sales.css";
+import "@/components/ai-answer/ai-answer.css";
 
 export interface ManagerSalesPanelProps {
   /** The stores the caller may pick from (already narrowed to their scope by the mount). */
@@ -69,12 +69,6 @@ function StoreFields({
   errors,
 }: Readonly<ScopeProps>): React.JSX.Element {
   const t = useT();
-  const toggle = (id: string, on: boolean) =>
-    set({
-      pickedStoreIds: on
-        ? [...controls.pickedStoreIds, id]
-        : controls.pickedStoreIds.filter((picked) => picked !== id),
-    });
   return (
     <fieldset
       className="ams-stores"
@@ -90,18 +84,11 @@ function StoreFields({
         {t("aiManagerSales.stores.all")}
       </label>
       {controls.allStores ? null : (
-        <div className="ams-stores__list">
-          {stores.map((store) => (
-            <label key={store.id} className="ams-check">
-              <input
-                type="checkbox"
-                checked={controls.pickedStoreIds.includes(store.id)}
-                onChange={(e) => toggle(store.id, e.target.checked)}
-              />
-              <bdi>{plainName(store.name ?? store.id)}</bdi>
-            </label>
-          ))}
-        </div>
+        <StoreChecklist
+          stores={stores}
+          picked={controls.pickedStoreIds}
+          onChange={(next) => set({ pickedStoreIds: next })}
+        />
       )}
       {errors.stores ? (
         <p id={`${uid}-stores-err`} className="ams-field-error">
@@ -189,22 +176,11 @@ function QuestionFields({
   return (
     <fieldset className="ams-fieldset">
       <legend className="ams-legend">{t("aiManagerSales.chips.legend")}</legend>
-      <div className="ams-chips">
-        {TEMPLATE_CHIPS.map((chip) => {
-          const on = choice?.kind === "template" && choice.templateId === chip.id;
-          return (
-            <button
-              key={chip.id}
-              type="button"
-              className={on ? "ams-chip ams-chip--on" : "ams-chip"}
-              aria-pressed={on}
-              onClick={() => setChoice(on ? null : { kind: "template", templateId: chip.id })}
-            >
-              {t(chip.labelKey)}
-            </button>
-          );
-        })}
-      </div>
+      <TemplateChips
+        chips={TEMPLATE_CHIPS}
+        chosen={choice?.kind === "template" ? choice.templateId : null}
+        onChoose={(id) => setChoice(id === null ? null : { kind: "template", templateId: id })}
+      />
       <Field
         id={`${uid}-question`}
         label={t("aiManagerSales.question.label")}
@@ -296,21 +272,11 @@ export function ManagerSalesPanel({
         />
       </form>
 
-      <output className="sr-only" aria-live="polite" aria-atomic="true">
-        {announce ? t(announce) : ""}
-      </output>
-
-      <div className="ams-result">
-        {busy ? (
-          <div className="list-state list-state--loading" aria-busy="true">
-            <span className="spinner" aria-hidden="true" />
-            <span className="list-state__msg">{t("aiManagerSales.loading")}</span>
-          </div>
-        ) : null}
+      <AskResult busy={busy} announceKey={announce} loadingKey="aiManagerSales.loading">
         {state.status === "done" ? (
           <OutcomeView outcome={state.outcome} role={role} stores={stores} onRetry={retry} />
         ) : null}
-      </div>
+      </AskResult>
     </section>
   );
 }

@@ -46,6 +46,7 @@
 // - services/backend-core/packages/contracts/openapi/console-force-actions.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/catalog-import.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml
 // - services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml
@@ -26656,6 +26657,355 @@ export namespace AiManagerSalesExplainSchema {
     }
 }
 
+export namespace AiManagerShiftExplainSchema {
+    export interface paths {
+        "/api/v1/ai/manager-shift/explain": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Explain the caller's shift closes and open shifts with a deterministic, cited, tier-0 answer.
+             * @description Answers one shift or cash question over the caller's authorized stores, without any model. Read only: it writes only the Gateway usage reservation and the audit event. See the API description for the denial ordering, the reads, the day, the number rule and the store-scope 404.
+             */
+            post: operations["consoleExplainShift"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /**
+             * @description The closed catalogue `msh-templates/1`: `T-S1` close_explain (the shift of the page), `T-S2` closes_on_date, `T-S3` over_band (closes whose band requires an approval), `T-S4` forced_closes, `T-S5` open_summary (tenant-wide), `T-S6` open_store (one store), `T-S7` current_policy, `T-S8` why_not_final. `T-S7` is DISABLED until the policy reads declare `asOf` and `effectiveFrom` (D-W6-2): it answers `unsupported_question`. A question that matches several families is resolved open shifts > current limit > over the limit > forced > freshness > closes; a shift on the page selects `T-S1`.
+             * @enum {string}
+             */
+            TemplateId: "T-S1" | "T-S2" | "T-S3" | "T-S4" | "T-S5" | "T-S6" | "T-S7" | "T-S8";
+            /** Format: uuid */
+            Uuid: string;
+            /** @description The store-local day of `T-S2` .. `T-S4`. */
+            DateRef: ("today" | "yesterday") | {
+                /** Format: date */
+                date: string;
+            };
+            /** @description Strict request (amendment §8). At least one of `templateId` and `question`. There is no tenant field: `tenant_id` or any other unknown key is 400 `validation_error`. Every parameter comes from the panel's controls and the page route, never from the question text (a period word the controls do not hold adds the notice `parameters_from_controls_only`). */
+            ManagerShiftExplainRequest: {
+                templateId?: components["schemas"]["TemplateId"];
+                /** @description Untrusted text. It selects a template only, through the closed `msh-match/2` lexicon (en, ar-EG, ar-Gulf, Egyptian Arabizi); it is never executed or echoed. A misconduct attribution, a write action or a forecast is refused before any read, even with a chip. */
+                question?: string;
+                /** @description The selected stores: at least one for `T-S2` .. `T-S4`, exactly one for `T-S6`; empty for every store of the caller's scope (needs tenant-wide access), as for `T-S5`. Any entry outside the scope or unknown in the tenant: the non-disclosing 404. */
+                storeIds: components["schemas"]["Uuid"][];
+                dateRef?: components["schemas"]["DateRef"];
+                /** @description The shift of the Console page (`T-S1`). A shift absent or outside the caller's scope or the selected stores: the 404. */
+                shiftId?: components["schemas"]["Uuid"];
+                /** @enum {string} */
+                locale: "ar" | "en";
+            } | unknown | unknown;
+            /** @description Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`. */
+            ManagerShiftExplainResponse: components["schemas"]["ManagerShiftAnswer"] | components["schemas"]["ManagerShiftRefusal"] | components["schemas"]["ManagerShiftUnavailable"];
+            /** @description A deterministic tier-0 answer. Every value in `blocks` is a field a read returned and carries its citation `ref`. Charged: one request-quota unit, zero provider cost. */
+            ManagerShiftAnswer: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "answer";
+                templateId: components["schemas"]["TemplateId"];
+                /** @constant */
+                templateVersion: "msh-templates/1";
+                /** @constant */
+                outputSchemaId: "manager_shift.answer/1";
+                /**
+                 * Format: date-time
+                 * @description The earliest `asOf` of the sources (null when none has one).
+                 */
+                asOf: string | null;
+                /** @description The reads behind the answer, in read order, each with its OWN `asOf`. Empty for `T-S8`. */
+                sources: components["schemas"]["AnswerSource"][];
+                blocks: components["schemas"]["AnswerBlock"][];
+                citations: components["schemas"]["Citation"][];
+                notices: components["schemas"]["AnswerNotice"][];
+                /** @description Declines inside a successful answer; the facts are still shown. */
+                declined: components["schemas"]["AnswerDecline"][];
+                gaps: components["schemas"]["SourceGap"][];
+                ledger: components["schemas"]["AnswerLedger"];
+            };
+            /** @description A product refusal (a successful outcome, not a gateway fallback). Never charged. */
+            ManagerShiftRefusal: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "refusal";
+                /** @constant */
+                family: "answer";
+                code: components["schemas"]["AnswerRefusalCode"];
+            };
+            /** @description A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged. */
+            ManagerShiftUnavailable: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "unavailable";
+                /** @constant */
+                family: "gateway";
+                code: components["schemas"]["GatewayUnavailableCode"];
+            };
+            /**
+             * @description The `msh-answer-codes/1` that refuse (owner decision O-S5). `misconduct_attribution_not_supported`: theft, fraud or blame ("did the cashier steal?"); the assistant never says who is responsible for a cash difference. It wins over every other outcome. `write_action_not_supported`: a reopen, close, force close, cash adjustment, write-off, variance approval or override, or policy change (the imperative "close the shift" only; "who closed" is not a write). `open_shifts_not_available_for_role`: `T-S5` / `T-S6` for a caller the open-shift reads refuse; it discloses nothing. `forecast_not_supported`: as the base contract. `unsupported_question`: no template match, `T-S7` (disabled), or a template without its controls (`T-S1` without a shift, `T-S2` .. `T-S4` without a day and a store, `T-S6` without exactly one store).
+             * @enum {string}
+             */
+            AnswerRefusalCode: "misconduct_attribution_not_supported" | "write_action_not_supported" | "open_shifts_not_available_for_role" | "forecast_not_supported" | "unsupported_question";
+            /**
+             * @description The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach as a 200 (the Manager Sales set). `store_out_of_scope` and `not_authorized` are the 404, never a body.
+             * @enum {string}
+             */
+            GatewayUnavailableCode: "feature_disabled_system" | "tenant_inactive" | "not_entitled" | "trial_expired" | "grace_read_only" | "feature_disabled_tenant" | "entitlement_unavailable" | "quota_exhausted" | "spend_cap_reached" | "free_credit_exhausted" | "evidence_unavailable";
+            /** @enum {string} */
+            OperationId: "consoleListShiftCloses" | "consoleGetShiftClose" | "consoleGetOpenShiftsSummary" | "consoleListOpenShifts";
+            AnswerSource: {
+                operationId: components["schemas"]["OperationId"];
+                contractVersion: string;
+                /**
+                 * @description `received_only`: closes are only those the server received. `server_view`: open shifts are the server's view of the tills.
+                 * @enum {string}
+                 */
+                completeness: "received_only" | "server_view";
+                /** Format: date-time */
+                asOf: string | null;
+                /** Format: date-time */
+                readAt: string;
+                /** @description Every row of the read was seen (no further page, nothing truncated). */
+                complete: boolean;
+                pagesRead: number;
+                /** @description The rows the read(s) returned (null for a single-object read); never a total. */
+                rowsReturned: number | null;
+            };
+            AnswerBlock: components["schemas"]["StatementBlock"] | components["schemas"]["TableBlock"];
+            StatementBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "statement";
+                /** @description A message key (`msh.ts1.variance.<direction>`, `msh.ts1.policy_unknown`, `msh.<ts2|ts3|ts4>.closes_on`, `msh.<ts2|ts3|ts4>.none_received`, `msh.ts5.as_of`, `msh.ts6.open`, `msh.ts6.none_open`, `msh.ts8.freshness`). */
+                key: string;
+                slots: {
+                    [key: string]: components["schemas"]["FigureRef"];
+                };
+            };
+            /** @description A table of cited cells, one row per recorded close or open shift (or one row of returned figures). A list never has a total row. */
+            TableBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "table";
+                columns: string[];
+                rows: components["schemas"]["TableCell"][][];
+            };
+            FigureRef: {
+                ref: components["schemas"]["EvidenceRef"];
+            };
+            TableCell: {
+                ref: components["schemas"]["EvidenceRef"];
+                /** @description The pack fact (null when the read returned null). */
+                value: string | number | null;
+                /** @description For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold. */
+                label?: string;
+            };
+            /** @description A `msh-pack/1` ref, grammar `<ns>:<scopeRef>:<fieldPath>`, `ns` one of `shc` (closes list), `shd` (one close), `oss` (open-shifts summary), `osl` (one store's open shifts); `scopeRef` is a store id or `tenant`. */
+            EvidenceRef: string;
+            Citation: {
+                ref: components["schemas"]["EvidenceRef"];
+                operationId: components["schemas"]["OperationId"];
+                fieldPath: string;
+            };
+            /** @enum {string} */
+            AnswerNotice: "received_only" | "close_may_be_pending" | "pos_clock" | "local_date_window" | "policy_unknown" | "policy_flagged" | "approver_check_pending" | "forced_close" | "open_shift_server_view" | "truncated_list" | "multi_currency" | "legacy_shift" | "parameters_from_controls_only" | "includes_closes_received_by";
+            /**
+             * @description `causal_not_supported`: "why was it short?" beyond the recorded facts. `partial_data_not_conclusive`: a conclusive "so no shortages, final?", or a truncated list. `person_not_named`: "who was the cashier?"; nobody is named.
+             * @enum {string}
+             */
+            AnswerDecline: "causal_not_supported" | "partial_data_not_conclusive" | "person_not_named";
+            /**
+             * @description The W6 shift source gaps (amendment §5): SG-1 no `asOf` on the closes reads (D-W6-1); SG-2 no `asOf` / `effectiveFrom` on the policy reads (D-W6-2); SG-3 no close actor role (ids only); SG-4 no business date of a close (only `closedAt` on the POS clock); SG-5 open shifts only for all-store owner / tenant_admin; SG-6 no variance total or shortage count; SG-7 closes still on terminals.
+             * @enum {string}
+             */
+            SourceGap: "SG-1" | "SG-2" | "SG-3" | "SG-4" | "SG-5" | "SG-6" | "SG-7";
+            AnswerLedger: {
+                /** @constant */
+                routeKey: "deterministic_no_model";
+                /** @constant */
+                routing_tier: 0;
+                /** @constant */
+                task_class: "manager_shift_deterministic_answer";
+                /** @constant */
+                classifier_version: "msh-match/2";
+                /** @constant */
+                catalogue_version: "msh-templates/1";
+                latency_ms: number;
+            };
+            Error: {
+                error: {
+                    code: string;
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                };
+            };
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a malformed, unknown (including `tenant_id`) or missing request key, more than 20 `storeIds`, a `templateId` outside the catalogue, neither `templateId` nor `question`, an invalid `dateRef`; also `idempotency_key_required` / `idempotency_key_malformed`. Nothing is read, reserved or charged. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401), including any token principal. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing and identical for: a role outside `owner` / `tenant_admin` / `store_manager`; a session platform admin; any `storeIds` entry outside the caller's scope or unknown in the tenant, or an empty `storeIds` without tenant-wide access (decided before any read and any reservation); a `shiftId` absent, foreign, outside the caller's scope or outside the selected stores (decided by the read; the reservation is released). */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `idempotency_key_conflict`: the same key with a different body. */
+            IdempotencyConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description system_failure (500). A reservation taken for the call is released. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574). Honour `Retry-After`. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200. */
+            CacheControlNoStore: "no-store";
+            /** @description Present and `true` on a same-`Idempotency-Key` replay. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleExplainShift: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManagerShiftExplainRequest"];
+                };
+            };
+            responses: {
+                /** @description An answer, a refusal or a gateway-unavailable outcome. A same-`Idempotency-Key` retry replays this 200 with `Idempotent-Replayed: true`. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManagerShiftExplainResponse"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["IdempotencyConflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
 export namespace RedistributionProposalsSchema {
     export interface paths {
         "/api/inventory/v1/redistribution-proposals": {
@@ -30302,6 +30652,6 @@ export namespace CashierExceptionsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths;
 export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations;

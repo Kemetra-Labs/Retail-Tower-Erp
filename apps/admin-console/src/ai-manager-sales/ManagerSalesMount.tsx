@@ -15,14 +15,13 @@
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { useT } from "@/i18n";
 import { reportError } from "@/observability/report";
-import { type ScopeMembership, scopeMenuStores } from "@/shell/scope-stores";
-import { useStoreDirectory } from "@/shift-closes/useShiftCloses";
+import { useAskScope } from "@/shift-closes/ask/useAskScope";
 import { Component, type ReactNode } from "react";
 import { ManagerSalesPanel } from "./ManagerSalesPanel";
 import { managerSalesRoleOf } from "./managerSalesAccess";
 import type { StoreOption } from "./managerSalesLogic";
 import { useManagerSalesAvailable } from "./useManagerSalesAvailable";
-import "./manager-sales.css";
+import "@/components/ai-answer/ai-answer.css";
 
 function Crashed(): React.JSX.Element {
   const t = useT();
@@ -53,24 +52,14 @@ function PanelBody({
   tenantId,
   role,
 }: Readonly<{ tenantId: string; role: string }>): React.JSX.Element | null {
-  const { context } = useActiveContextValue();
-  const directory = useStoreDirectory(tenantId);
-  if (!directory.ready) return null;
-  const membership = context?.memberships?.find((m) => m.tenant_id === tenantId) as
-    | (ScopeMembership & { tenant_id?: string })
-    | undefined;
-  const stores: StoreOption[] = scopeMenuStores(directory.stores, membership, null).map((s) => ({
+  const scope = useAskScope(tenantId);
+  if (!scope) return null;
+  const stores: StoreOption[] = scope.stores.map((s) => ({
     id: s.id,
     name: s.name,
     timezone: "timezone" in s ? (s.timezone as string | null | undefined) : undefined,
   }));
-  return (
-    <ManagerSalesPanel
-      stores={stores}
-      tenantWide={membership?.store_access_kind !== "specific"}
-      role={role}
-    />
-  );
+  return <ManagerSalesPanel stores={stores} tenantWide={scope.tenantWide} role={role} />;
 }
 
 /**

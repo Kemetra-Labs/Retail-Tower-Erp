@@ -1,5 +1,5 @@
-/* RT-1541 Manager Sales Ask/Explain panel. Tokens only, logical properties only (RTL by
- * default), no motion, no colour for direction (RT-751 D8, UX-13). */
+/* RT-1541 Manager Sales Ask/Explain panel; shared by every Tier-0 Ask panel since RT-1849 (Manager
+ * Shift). Tokens only, logical properties only (RTL by default), no motion, no colour for direction (RT-751 D8, UX-13). */
 
 .ams {
   display: flex;

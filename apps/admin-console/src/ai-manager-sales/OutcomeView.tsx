@@ -9,6 +9,7 @@
  * one, exact and left-to-right (Banner).
  */
 import { Banner } from "@/components/Banner";
+import { Message, Retry as SharedRetry } from "@/components/ai-answer/OutcomeParts";
 import { useT } from "@/i18n";
 import type { MessageKey } from "@/i18n";
 import { AnswerView } from "./AnswerView";
@@ -20,30 +21,7 @@ import {
 } from "./managerSalesLogic";
 
 function Retry({ onRetry }: Readonly<{ onRetry: () => void }>): React.JSX.Element {
-  const t = useT();
-  return (
-    <button type="button" className="btn-secondary" onClick={onRetry}>
-      {t("aiManagerSales.retry")}
-    </button>
-  );
-}
-
-function Message({
-  messageKey,
-  hintKey,
-  tone = "info",
-}: Readonly<{
-  messageKey: MessageKey;
-  hintKey?: MessageKey;
-  tone?: "info" | "warning";
-}>): React.JSX.Element {
-  const t = useT();
-  return (
-    <div className={`ams-message ams-message--${tone}`}>
-      <p className="ams-message__text">{t(messageKey)}</p>
-      {hintKey ? <p className="ams-message__hint">{t(hintKey)}</p> : null}
-    </div>
-  );
+  return <SharedRetry onRetry={onRetry} labelKey="aiManagerSales.retry" />;
 }
 
 const CLARIFY_COPY = {

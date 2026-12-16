@@ -21,26 +21,7 @@ import { isPlatformAdminRole } from "@/context/effectiveRole";
 export const MANAGER_SALES_ROLES: readonly string[] = ["owner", "tenant_admin", "store_manager"];
 
 /** The feature the panel asks for (RT-1526; Backend-Core `MSX_FEATURE_ID`). */
-const MANAGER_SALES_FEATURE_ID = "ai.manager_sales.ask_explain";
-
-/** One feature row of either entitlements view (full or minimal): only these two fields are read. */
-interface FeatureRow {
-  featureId?: unknown;
-  availability?: unknown;
-}
-
-/**
- * Whether the server's entitlements view says the feature is available. Anything else (no view,
- * an unexpected body, the feature missing or `unavailable`) is no.
- */
-export function isManagerSalesAvailable(view: unknown): boolean {
-  const features = (view as { features?: unknown } | null | undefined)?.features;
-  if (!Array.isArray(features)) return false;
-  return features.some(
-    (f: FeatureRow | null) =>
-      f?.featureId === MANAGER_SALES_FEATURE_ID && f?.availability === "available",
-  );
-}
+export const MANAGER_SALES_FEATURE_ID = "ai.manager_sales.ask_explain";
 
 interface AccessContext {
   user?: { is_platform_admin?: boolean } | null;
