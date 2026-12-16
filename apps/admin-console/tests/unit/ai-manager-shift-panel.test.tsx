@@ -30,11 +30,13 @@ interface Ctx {
 }
 let ctx: Ctx = {};
 let sessionTenant: string | null = null;
+let sessionUser: string | null = null;
 vi.mock("@/context/ActiveContextProvider", () => ({
   useActiveContextValue: () => ({
-    context: ctx,
+    context: { ...ctx, user: { id: "u1", ...ctx.user } },
     // RT-1852: the session's tenant as a fresh read sees it (another tab may have moved it).
-    confirmTenant: async (id: string) => id === (sessionTenant ?? ctx.active_tenant?.id),
+    confirmTenant: async (id: string, user: string) =>
+      id === (sessionTenant ?? ctx.active_tenant?.id) && user === (sessionUser ?? "u1"),
   }),
 }));
 vi.mock("@/shift-closes/useShiftCloses", () => ({
@@ -87,6 +89,7 @@ async function ask(chip: string) {
 
 beforeEach(() => {
   sessionTenant = null;
+  sessionUser = null;
   ctx = role("owner");
   explain.mockReset();
   entitlements.mockReset();
@@ -279,6 +282,17 @@ describe("RT-1852: the answer belongs to the tenant on screen", () => {
     expect(await screen.findByText(t("aiManagerShift.error.generic"))).toBeTruthy();
     expect(explain).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("RT-1852: the question belongs to the user on screen", () => {
+  test("another user signed in to the same tenant before Ask: nothing is sent", async () => {
+    sessionUser = "u2";
+    explain.mockResolvedValue(ok(shiftAnswerBody({ templateId: "T-S5" })));
+    mount();
+    await ask(t("aiManagerShift.chip.TS5"));
+    expect(await screen.findByText(t("aiManagerShift.error.generic"))).toBeTruthy();
+    expect(explain).not.toHaveBeenCalled();
   });
 });
 

@@ -57,11 +57,12 @@ export interface ActiveContextValue {
   /** Re-fetch the context, e.g. after sign-in replaces a signed-out `session-lost` (RT-343). */
   refresh: () => Promise<void>;
   /**
-   * RT-1852: re-read the context now and say whether the session's active tenant is still
-   * `tenantId`. False when it moved (another tab switched it, or another user signed in), when
-   * the session is lost and when the read failed: an answer is shown only when this says true.
+   * RT-1852: re-read the context now and say whether the session is still `userId`'s with
+   * `tenantId` active. False when either moved (another tab switched the tenant, or another user
+   * signed in, even into the same tenant), when the session is lost and when the read failed: a
+   * question is sent, and an answer shown, only when this says true.
    */
-  confirmTenant: (tenantId: string) => Promise<boolean>;
+  confirmTenant: (tenantId: string, userId: string) => Promise<boolean>;
 }
 
 /**
@@ -171,7 +172,7 @@ export function useActiveContext(): ActiveContextValue {
     refresh: async () => {
       await changed();
     },
-    confirmTenant: async (tenantId) => {
+    confirmTenant: async (tenantId, userId) => {
       const before = qc.getQueryState(queryKeys.activeContext)?.dataUpdateCount ?? 0;
       await qc.refetchQueries({ queryKey: queryKeys.activeContext, exact: true });
       const read = qc.getQueryState<ContextResult>(queryKeys.activeContext);
@@ -179,7 +180,8 @@ export function useActiveContext(): ActiveContextValue {
       // signal) or paused offline leaves the earlier state, which proves nothing about the session
       // now. The update counter, unlike a timestamp, cannot tie within one millisecond.
       if (read?.status !== "success" || read.dataUpdateCount <= before) return false;
-      return read.data?.kind === "context" && read.data.data?.active_tenant?.id === tenantId;
+      if (read.data?.kind !== "context") return false;
+      return read.data.data?.active_tenant?.id === tenantId && read.data.data?.user?.id === userId;
     },
   };
 }

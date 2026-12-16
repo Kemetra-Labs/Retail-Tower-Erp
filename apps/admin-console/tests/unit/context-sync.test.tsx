@@ -30,10 +30,10 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={createQueryClient()}>{children}</QueryClientProvider>;
 }
 
-const ctx = (tenantId: string) => ({
+const ctx = (tenantId: string, userId = "u1") => ({
   status: 200,
   data: {
-    user: { id: "u1", email: "a@b.co", is_platform_admin: false },
+    user: { id: userId, email: "a@b.co", is_platform_admin: false },
     active_tenant: { id: tenantId, name: tenantId },
     active_store: null,
     active_role_code: "owner",
@@ -141,7 +141,7 @@ describe("confirmTenant", () => {
   test("re-reads the context and says true while the session's tenant is the one on screen", async () => {
     vi.mocked(client.getActiveContext).mockResolvedValue(ctx("t1") as never);
     const { result } = await mounted();
-    expect(await result.current.confirmTenant("t1")).toBe(true);
+    expect(await result.current.confirmTenant("t1", "u1")).toBe(true);
     expect(client.getActiveContext).toHaveBeenCalledTimes(2);
   });
 
@@ -150,7 +150,15 @@ describe("confirmTenant", () => {
       .mockResolvedValueOnce(ctx("t1") as never)
       .mockResolvedValue(ctx("t2") as never);
     const { result } = await mounted();
-    expect(await result.current.confirmTenant("t1")).toBe(false);
+    expect(await result.current.confirmTenant("t1", "u1")).toBe(false);
+  });
+
+  test("false once another user signed in, even into the same tenant", async () => {
+    vi.mocked(client.getActiveContext)
+      .mockResolvedValueOnce(ctx("t1") as never)
+      .mockResolvedValue(ctx("t1", "u2") as never);
+    const { result } = await mounted();
+    expect(await result.current.confirmTenant("t1", "u1")).toBe(false);
   });
 
   test("false when the session is gone (another tab signed out)", async () => {
@@ -159,7 +167,7 @@ describe("confirmTenant", () => {
       .mockResolvedValue({ status: 401 } as never);
     vi.mocked(client.refreshSession).mockResolvedValue({ status: 401 } as never);
     const { result } = await mounted();
-    expect(await result.current.confirmTenant("t1")).toBe(false);
+    expect(await result.current.confirmTenant("t1", "u1")).toBe(false);
   });
 
   test("false when another tab's signal cancels the re-read: the earlier state proves nothing", async () => {
@@ -174,7 +182,7 @@ describe("confirmTenant", () => {
           }) as never,
       )
       .mockResolvedValue(ctx("t2") as never);
-    const confirming = result.current.confirmTenant("t1");
+    const confirming = result.current.confirmTenant("t1", "u1");
     await waitFor(() => expect(client.getActiveContext).toHaveBeenCalledTimes(2));
     otherTab.postMessage("context-changed");
     // The signal cancels the pending re-read and starts a new one before the old one could land.
@@ -188,6 +196,6 @@ describe("confirmTenant", () => {
       .mockResolvedValueOnce(ctx("t1") as never)
       .mockRejectedValue(new Error("offline"));
     const { result } = await mounted();
-    expect(await result.current.confirmTenant("t1")).toBe(false);
+    expect(await result.current.confirmTenant("t1", "u1")).toBe(false);
   });
 });
