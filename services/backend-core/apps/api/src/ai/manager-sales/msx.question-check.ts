@@ -2,7 +2,7 @@
  * RT-1820 (T-1, fixes F-1 of RT-1640 design v2 C4) — does the question name a period or a store set
  * the controls do not hold?
  *
- * The matcher (`msx-match/1`, M-6) compares only the LENGTH of a period word with the controls, before
+ * The matcher (`msx-match/2`, M-6) compares only the LENGTH of a period word with the controls, before
  * any read: "yesterday" on today's 1-day controls, "this week" on an older 7-day range, or "all
  * stores" on one selected store were answered with no notice. This check runs after the reads, where
  * the verified anchor exists: the store-local current business date each read returns

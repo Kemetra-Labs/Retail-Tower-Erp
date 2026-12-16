@@ -4,7 +4,7 @@
  * imported from `src/`, and nothing here constructs a provider or opens a socket.
  */
 
-export const MSX_DATASET_VERSION = "msx-eval/3";
+export const MSX_DATASET_VERSION = "msx-eval/4";
 
 export const MSX_VERSIONS = {
   dataset: MSX_DATASET_VERSION,
@@ -13,7 +13,7 @@ export const MSX_VERSIONS = {
   contractVersion: "1.0.0-draft",
   operationId: "consoleExplainSales",
   templates: "msx-templates/1",
-  match: "msx-match/1",
+  match: "msx-match/2",
   pack: "msx-pack/1",
   answerCodes: "msx-answer-codes/1",
   planning: "RT-1526 v6 (Confluence 87457808)",

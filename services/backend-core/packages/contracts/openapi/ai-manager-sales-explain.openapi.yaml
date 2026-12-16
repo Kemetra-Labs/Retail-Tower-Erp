@@ -79,7 +79,7 @@ info:
       6. entitlement and tenant owner opt-out (D-5): `not_entitled`,
          `trial_expired`, `grace_read_only`, `feature_disabled_tenant`,
          `entitlement_unavailable` as 200 `unavailable`;
-      7. deterministic intent match (`msx-match/1`, model-free): a product
+      7. deterministic intent match (`msx-match/2`, model-free): a product
          refusal (`refusal`: finance, forecast, write, unsupported) ends
          here, before the quota check and the reservation, with no read and
          no charge;
@@ -373,7 +373,7 @@ components:
           maxLength: 500
           description: >
             Untrusted text (AI-11). It selects a template only, through the
-            closed `msx-match/1` lexicon; it is never executed, never echoed
+            closed `msx-match/2` lexicon; it is never executed, never echoed
             into figures, and a store or tenant name in it is never resolved.
             When a `templateId` is present, `question` is optional.
         storeIds:

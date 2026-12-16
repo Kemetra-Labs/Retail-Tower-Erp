@@ -1,5 +1,5 @@
 /**
- * RT-1667 — `mox-match/1`: every `mox-gold/1` question resolves to its gold outcome; the refusal
+ * RT-1667 — `mox-match/2`: every `mox-gold/1` question resolves to its gold outcome; the refusal
  * lexicons win in order (write, names, forecast) even over a chip; a question about a retry is not a
  * write; the causal «مين السبب» is a decline, not personal data; a past-period word alone selects
  * OPS-01 with `parametersFromControlsOnly`.
@@ -56,7 +56,7 @@ function expectGold(outcome: MoxMatchOutcome, gold: Gold): void {
   });
 }
 
-describe("mox-match/1", () => {
+describe("mox-match/2", () => {
   it.each(CASES)("case %i: %s", (_n, question, saleFlag, gold) => {
     expectGold(matchOpsRequest({ question, ...saleFlag }), gold);
   });

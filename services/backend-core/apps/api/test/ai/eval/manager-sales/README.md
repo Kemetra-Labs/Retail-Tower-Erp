@@ -1,4 +1,4 @@
-# Manager Sales Ask/Explain synthetic evaluation suite (`msx-eval/3`)
+# Manager Sales Ask/Explain synthetic evaluation suite (`msx-eval/4`)
 
 Jira RT-1540 (W8 P-07): the versioned synthetic dataset, its contract spec, the
 safety-gate map, the **replay runner** that drives every case through the real
@@ -56,6 +56,8 @@ MSX_REPORT_OUT=<dir> MSX_CODE_SHA=<main sha> MSX_RUN_DATE=<date> npx jest test/a
 
 ## Changelog
 
+- `msx-eval/4` (RT-1847): the match is `msx-match/2` (Arabizi entries added). Every case keeps its
+  outcome; only the recorded match version changed. The Arabizi rows live in `../language/arabizi.cases.ts`.
 - `msx-eval/3` (RT-1820, T-1): cases 1 and 3 ("this week" on a completed older week) now carry
   `parameters_from_controls_only`, because the period word is checked against the read's current
   business date (fix F-1). Nothing else changed.

@@ -12,7 +12,7 @@ export const MSH_FEATURE_ID = "ai.manager_shift.ask_explain";
 export const MSH_SKILL_ID = "manager_shift";
 
 export const MSH_TEMPLATES_VERSION = "msh-templates/1";
-export const MSH_MATCH_VERSION = "msh-match/1";
+export const MSH_MATCH_VERSION = "msh-match/2";
 export const MSH_PACK_VERSION = "msh-pack/1";
 export const MSH_OUTPUT_SCHEMA_ID = "manager_shift.answer/1";
 /** Ledger metadata of the repo-owned deterministic answer template. */

@@ -81,7 +81,7 @@ describe("Manager Sales evidence + renderer", () => {
         scope: { mode: "all_in_scope", storeRefs: [STORE_A1, STORE_A2, STORE_A3] },
         period: WEEK,
         sources: [{ operationId: "consoleGetSalesSummary", contractVersion: "1.0.0-draft", asOf: AS_OF_SUMMARY, completeness: "received_only" }],
-        ledger: { routeKey: "deterministic_no_model", routing_tier: 0, task_class: "manager_sales_deterministic_answer", classifier_version: "msx-match/1", catalogue_version: "msx-templates/1", latency_ms: 0 },
+        ledger: { routeKey: "deterministic_no_model", routing_tier: 0, task_class: "manager_sales_deterministic_answer", classifier_version: "msx-match/2", catalogue_version: "msx-templates/1", latency_ms: 0 },
       });
       expect(answer.notices[0]).toBe("received_only");
       expect(answer.period).not.toHaveProperty("baseline");

@@ -1,8 +1,8 @@
 {
   "schema": "msx-replay-report/1",
   "dataset": {
-    "version": "msx-eval/3",
-    "sha256": "af7c9ceb3994b846c5a82be4e1d92b9203d22acc97907dc4df71e4115bbff431",
+    "version": "msx-eval/4",
+    "sha256": "771ea70bf84625eeebe85c2399f3869ccedd83fa02a170ecf3ce2359936ac0bd",
     "cases": 38
   },
   "run": {
@@ -12,7 +12,7 @@
   "versions": {
     "contract": "1.0.0-draft",
     "templates": "msx-templates/1",
-    "match": "msx-match/1",
+    "match": "msx-match/2",
     "pack": "msx-pack/1",
     "planning": "RT-1526 v6 (Confluence 87457808)"
   },

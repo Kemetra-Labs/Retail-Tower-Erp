@@ -1,5 +1,5 @@
 /**
- * RT-1539 — the deterministic matcher `msx-match/1`: closed lexicon, refusal wins, fixed template
+ * RT-1539 — the deterministic matcher `msx-match/2`: closed lexicon, refusal wins, fixed template
  * priority, controls-only parameters. The 38 hand-written P-07 cases (`msx-eval/1`, read only) drive
  * every question that reaches the match step; extra cases pin each refusal code and the edge rules.
  */
@@ -22,9 +22,9 @@ function inputOf(request: Readonly<Record<string, unknown>>): MatchInput {
 
 const base = { storeCount: 0, from: "2026-11-08", to: "2026-11-14" };
 
-describe("msx-match/1", () => {
+describe("msx-match/2", () => {
   it("is versioned", () => {
-    expect(MSX_MATCH_VERSION).toBe("msx-match/1");
+    expect(MSX_MATCH_VERSION).toBe("msx-match/2");
   });
 
   describe("the P-07 dataset questions", () => {

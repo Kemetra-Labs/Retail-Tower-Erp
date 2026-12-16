@@ -145,7 +145,10 @@ describe("RT-1816 language core: lexicon.ts equals the pre-move Manager Sales co
   it("compile and hits are identical to the frozen copy, as words and as `~` stems", () => {
     const entries = FIXTURES.flatMap((q) => normalizeText(q).split(" ").slice(0, 3)).filter((w) => w !== "");
     const lexicon = [...entries.slice(0, 200), ...entries.slice(0, 200).map((w) => `~${w}`)];
-    expect(compile(lexicon)).toEqual(legacy.compile(lexicon));
+    // RT-1847: entries without `@` compile exactly as before; the Arabizi part stays empty.
+    const { arabizi, ...plain } = compile(lexicon);
+    expect(plain).toEqual(legacy.compile(lexicon));
+    expect(arabizi).toEqual({ words: [], stems: [] });
     const compiled = compile(lexicon.slice(0, 40));
     const old = legacy.compile(lexicon.slice(0, 40));
     const texts = CORPUS.map((s) => normalizeText(s));

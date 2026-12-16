@@ -1,17 +1,17 @@
-# RT-1540 replay report — Manager Sales Ask/Explain (msx-eval/3)
+# RT-1540 replay report — Manager Sales Ask/Explain (msx-eval/4)
 
 > Synthetic fixtures only. Every case is replayed through the real Manager Sales route. No model was evaluated, no provider or network was
-> used, and no quality score exists. This reports the `msx-eval/3` dataset, its safety-gate map and the observed outcome of each case.
+> used, and no quality score exists. This reports the `msx-eval/4` dataset, its safety-gate map and the observed outcome of each case.
 
 ## 1. Dataset identity
 
-- Dataset: msx-eval/3, sha256 af7c9ceb3994b846c5a82be4e1d92b9203d22acc97907dc4df71e4115bbff431
-- Fixture version: msx-eval/3 (the dataset, its synthetic world and its gold labels)
+- Dataset: msx-eval/4, sha256 771ea70bf84625eeebe85c2399f3869ccedd83fa02a170ecf3ce2359936ac0bd
+- Fixture version: msx-eval/4 (the dataset, its synthetic world and its gold labels)
 - Run date: fixture
 - Code SHA: fixture
 - Planning source: RT-1526 v6 (Confluence 87457808), section 6 (cases 1 to 38) and gates G-S1 to G-S6
 - Contract validated against: packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml (1.0.0-draft, operation consoleExplainSales)
-- Template catalogue msx-templates/1; match msx-match/1; pack msx-pack/1; answer codes msx-answer-codes/1
+- Template catalogue msx-templates/1; match msx-match/2; pack msx-pack/1; answer codes msx-answer-codes/1
 
 ## 2. Scope
 
@@ -226,6 +226,7 @@ pnpm lint:eslint
 
 ## 11. Interpretations of RT-1526 v6 section 6 and alignments to the runtime
 
+- `msx-eval/4` (RT-1847): the match is `msx-match/2`, which adds Egyptian Arabizi entries; every case keeps its outcome and only the recorded match version changed.
 - Cases 1, 3, 6, 7 and 38 ("this week", "month"): encoded with completed past ranges (7 and 31 days) so only the section 6 notices apply. A range that includes today would also carry `day_in_progress` (section 4.3).
 - `msx-eval/3` (RT-1820, T-1, fixes F-1): a position word is now verified against the read's store-local current business date. Cases 1 and 3 ask about "this week" while the controls are the completed week 2026-11-08..14 and the stores' current business date is 2026-11-18, so the controls are not this week: both answers now carry `parameters_from_controls_only` (figures, refs and charge unchanged). Case 13 ("than last week") keeps no notice: a 7-day week that ended within the last 7 days is a verified "last week". Case 38 already carried the notice.
 - Cases 8 to 17, 21, 22, 30 and 37: the by-store reads need a ranking currency, but section 6 lists none for question-only requests. The request carries the panel's currency control (M-2). A question-only request for a by-store template with no currency at all is `unavailable / evidence_unavailable` with the reservation released (the runtime fails closed; a replay test, not a dataset case, covers it).
@@ -247,5 +248,5 @@ pnpm lint:eslint
 - Case 15: the stores are in the by-store read's own order for the ranking currency (the ranked store first, then the unranked by store id), so the scope lists A3, A1, A2.
 - Cases 16 and 17: each store row shows the store's own business date and the received total and count from the by-store read. A store with no sale yet shows the read's own zero total and zero count inline (added received-zero rows), with the `day_in_progress` notice; nothing states a day state. T-10 has no rank or share column, so that zero is a complete, non-null row. The ranking templates (T-04, T-05, T-08, T-09) have a rank column and a store with no sale has no rank, so it moves to the `["store","count"]` table. Whether a received zero needs a UX marker is the open item UX-13.23.
 - Case 32 is not a G-S3 path: it reads and reserves by design, then releases. Its gates are G-S4 and G-S6, and its effects (reads attempted, reservation released with `not_attempted`) are asserted by the replay.
-- Ledger `task_class`, `classifier_version` and `catalogue_version` are the runtime's fixed values (`manager_sales_deterministic_answer`, `msx-match/1`, `msx-templates/1`); the citation `fieldPath` strings follow the contract's response grammar (a money line is `byCurrency[]`).
+- Ledger `task_class`, `classifier_version` and `catalogue_version` are the runtime's fixed values (`manager_sales_deterministic_answer`, `msx-match/2`, `msx-templates/1`); the citation `fieldPath` strings follow the contract's response grammar (a money line is `byCurrency[]`).
 - Alignment to the runtime in `msx-eval/2` (RT-1540 comment 18101): bare `COLUMN_COPY` column and slot keys, with statement block keys keeping the `msx.` prefix; rows with a missing or zero-sales figure moved to a `["store","count"]` table; not-begun days in a `["date"]` table; T-07 as two tables with `ss.baseline:` refs; the extra by-store source when a summary template covers several stores; and the case 11 caller moved from MA to OA so the strict-subset notice path is covered. The explicit received-zero lines (cases 16, 17 and 29) are added lines: the read states a received zero for a currency or a day a store has no facts in. No scope, charge or refusal code changed.
