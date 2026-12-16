@@ -36,6 +36,7 @@ import { postingRepair } from "./ar/postingRepair";
 import { productRecon } from "./ar/productRecon";
 import { purchasing } from "./ar/purchasing";
 import { redistribution } from "./ar/redistribution";
+import { reorder } from "./ar/reorder";
 import { saleQuarantine } from "./ar/saleQuarantine";
 import { saleSync } from "./ar/saleSync";
 import { sales } from "./ar/sales";
@@ -103,6 +104,7 @@ export const AR_MODULES = {
   offers,
   settings,
   lostDemand,
+  reorder,
 };
 
 export const ar = {
@@ -154,4 +156,5 @@ export const ar = {
   ...offers,
   ...settings,
   ...lostDemand,
+  ...reorder,
 };

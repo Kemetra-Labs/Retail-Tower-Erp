@@ -35,6 +35,7 @@ import { postingRepair } from "./en/postingRepair";
 import { productRecon } from "./en/productRecon";
 import { purchasing } from "./en/purchasing";
 import { redistribution } from "./en/redistribution";
+import { reorder } from "./en/reorder";
 import { saleQuarantine } from "./en/saleQuarantine";
 import { saleSync } from "./en/saleSync";
 import { sales } from "./en/sales";
@@ -103,6 +104,7 @@ export const EN_MODULES = {
   offers,
   settings,
   lostDemand,
+  reorder,
 };
 
 export const en: MessagesOf<typeof ar> = {
@@ -154,4 +156,5 @@ export const en: MessagesOf<typeof ar> = {
   ...offers,
   ...settings,
   ...lostDemand,
+  ...reorder,
 };

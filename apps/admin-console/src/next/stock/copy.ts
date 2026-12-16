@@ -23,6 +23,8 @@ export interface StockCopy {
   linkPurchasing: string;
   tRedistribution: string;
   tPurchasing: string;
+  /** RT-1841 the reorder proposals view. */
+  tReorder: string;
   /** RT-1806 S-B1 the On hand view: a store's stock locations and movement ledger. */
   tOnHand: string;
   onHandStores: string;
@@ -172,6 +174,7 @@ const en: StockCopy = {
   linkPurchasing: "Supplier invoices and payments",
   tRedistribution: "Redistribution",
   tPurchasing: "Purchasing",
+  tReorder: "Reorder",
   tOnHand: "On hand",
   onHandStores: "Stores",
   onHandStoresNote: "Choose a store to see its stock locations and movement ledger.",
@@ -353,6 +356,7 @@ const ar: StockCopy = {
   linkPurchasing: "فواتير الموردين ودفعاتهم",
   tRedistribution: "إعادة التوزيع",
   tPurchasing: "المشتريات",
+  tReorder: "إعادة الطلب",
   tOnHand: "المخزون الحالي",
   onHandStores: "المتاجر",
   onHandStoresNote: "اختر متجرًا لعرض مواقع مخزونه وسجل حركاته.",
