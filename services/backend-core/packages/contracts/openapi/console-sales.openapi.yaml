@@ -475,7 +475,10 @@ components:
         A filter, never an authorization input: the store scope and the
         non-disclosing 404 apply unchanged, and a user with no sale there
         gives an empty page. Case insensitive. A malformed or repeated value
-        is 400 `validation_error`.
+        is 400 `validation_error`. It lists the sales this user CREATED,
+        voided ones included unless `voided=false`; the exception summary's
+        `voids` counts the void's requester and its `receivedSales` excludes
+        voided sales, so the counts need not match.
     Cursor:
       name: cursor
       in: query

@@ -126,7 +126,7 @@ describe("RT-1837 cashier exceptions — figures of one store", () => {
     if (skip()) return;
     const s = await summary(SES_OWNER_ALL, { store_id: STORE_A_X, ...MARCH });
     expect(s).toMatchObject({ scope: "store", storeRef: STORE_A_X, ...MARCH, completeness: "received_only", sampleFloor: 30, nextCursor: null });
-    expect(s.gaps).toEqual(["unsynced_till_facts"]);
+    expect(s.gaps).toEqual(["unsynced_till_facts", "manual_discounts_provenance", "manager_approvals_provenance"]);
     expect(s.operators.map((o) => o.operatorUserRef)).toEqual([OP_A, OP_B, OP_C, OP_D]);
     expect(s.operators.every((o) => o.storeRef === STORE_A_X)).toBe(true);
   });
@@ -211,6 +211,17 @@ describe("RT-1837 cashier exceptions — figures of one store", () => {
     ]);
     expect(storeOf(s, STORE_A_Y).medians["voids"]).toEqual({ median: "0.1000", eligibleOperators: 3 });
     expect(storeOf(s, STORE_A_Y).medians["forcedCloses"]).toEqual({ median: null, eligibleOperators: 0 });
+  });
+
+  it("OP_E: sales without recorded discount provenance count 0, and the read states that a 0 may be unrecorded", async () => {
+    if (skip()) return;
+    const s = await summary(SES_OWNER_ALL, { store_id: STORE_A_Y, ...MARCH });
+    const e = op(s, STORE_A_Y, OP_E);
+    // Every OP_E line has discount_kind NULL ("no manual discount" or "not recorded", indistinguishable) and no
+    // approval was synced: the counts are 0 over received facts, and the gaps say so on every read.
+    expect(e).toMatchObject({ receivedSales: 30, discountedSales: 0, manualDiscountLines: 0, managerApprovals: 0 });
+    expect(e.rates["discountedSales"]).toEqual(ok(0, 30, "0.0000"));
+    expect(s.gaps).toEqual(expect.arrayContaining(["manual_discounts_provenance", "manager_approvals_provenance"]));
   });
 
   it("counts nothing outside the range (February facts, the Cairo 04-01 approval)", async () => {

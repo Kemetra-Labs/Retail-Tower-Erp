@@ -18,12 +18,16 @@
  *   - Attribution (an operator is a user id, never a name):
  *       receivedSales    `sales.created_by`, by `sales.business_date`, sales with a void excluded;
  *       discountedSales / manualDiscountLines  the same sales, lines with `sale_lines.discount_kind IS NOT NULL`
- *                        (a manual discount; promotions are not lines' `discount_kind`);
+ *                        (a manual line discount, whatever its reason code, `promotion` included; offer-engine
+ *                        promotions are not lines' `discount_kind`). NULL also reads "not recorded" for every line
+ *                        captured before 0134, so a zero may be unknown: the `manual_discounts_provenance` gap;
  *       voids            `COALESCE(sale_voids.requested_by_user_id, sale_voids.created_by)`, by the void's own
  *                        `business_date`;
  *       returnsProcessed `sale_returns.created_by`, by the return's own `business_date`;
  *       managerApprovals `audit_events` action `manager_approval.granted` (actor = the acting operator), recovery
- *                        approvals (`metadata.action_kind` `recovery.*`) excluded, by store-local date;
+ *                        approvals (`metadata.action_kind` `recovery.*`) excluded, by store-local date. A till that
+ *                        predates the central audit ingest (RT-1230) sends none, so a zero may be unknown: the
+ *                        `manager_approvals_provenance` gap;
  *       forcedCloses     the OPENING cashier (`shifts.opening_cashier_user_id`) of a shift force-closed in the range,
  *                        from `shift_closes.close_kind = 'forced'` and `shift_forced_closes` (one per shift); the
  *                        denominator is every shift that operator opened and that closed in the range;
@@ -118,7 +122,7 @@ export interface StorePeerReference {
   readonly medians: Record<ExceptionRateName, StoreMedian>;
 }
 
-export type ExceptionGap = "unsynced_till_facts" | "manager_approvals_retention";
+export type ExceptionGap = "unsynced_till_facts" | "manual_discounts_provenance" | "manager_approvals_provenance";
 
 export interface CashierExceptionSummary {
   readonly scope: "store" | "all_in_scope";
@@ -133,9 +137,6 @@ export interface CashierExceptionSummary {
   readonly operators: OperatorExceptions[];
   readonly nextCursor: string | null;
 }
-
-/** Days of `audit_events` the retention worker keeps (contract caveat: "as synced from tills; 365-day retention"). */
-const AUDIT_RETENTION_DAYS = 365;
 
 /**
  * $1 tenant, $2 scoped store ids (null = every store of the tenant), $3 from, $4 to, $5 sample floor, $6 / $7 the
@@ -392,11 +393,19 @@ export function toStorePeerReference(raw: RawStore): StorePeerReference {
   };
 }
 
-/** The gaps of a read: facts not yet synced always; the audit retention when `from` is older than 365 days at `asOf`. */
-export function gapsOf(from: string, asOf: Date): ExceptionGap[] {
-  const horizon = new Date(asOf.getTime() - AUDIT_RETENTION_DAYS * 86_400_000).toISOString().slice(0, 10);
-  return from < horizon ? ["unsynced_till_facts", "manager_approvals_retention"] : ["unsynced_till_facts"];
-}
+/**
+ * The gaps of every read, always stated. No column tells a sale captured before discount provenance (0134) or a till
+ * without central audit ingest (RT-1230) apart from one with nothing to record: `sale_lines.discount_kind` NULL means
+ * both "no manual discount" and "not recorded", and sales carry no capture-contract or till version. So a zero in
+ * those counts is never proven a real zero, and the gaps are not conditional. `audit_events` is append-only (0034:
+ * retention only sets `retention_marked_at`, never deletes, and this read does not filter marked rows), so retention
+ * loses no approval and is not a gap.
+ */
+export const CASHIER_EXCEPTION_GAPS: readonly ExceptionGap[] = [
+  "unsynced_till_facts",
+  "manual_discounts_provenance",
+  "manager_approvals_provenance",
+];
 
 /**
  * The store ids the statement reads: the requested store when it is in the caller's scope (else the non-disclosing
@@ -454,7 +463,7 @@ export class ConsoleCashierExceptionsService {
         asOf: asOf.toISOString(),
         completeness: "received_only",
         sampleFloor: CASHIER_EXCEPTIONS_SAMPLE_FLOOR,
-        gaps: gapsOf(input.from, asOf),
+        gaps: [...CASHIER_EXCEPTION_GAPS],
         // The extra row read to detect a next page can add one store; keep only the stores of the returned rows.
         stores: row.stores.filter((s) => onPage.has(s.storeRef)).map(toStorePeerReference),
         operators,

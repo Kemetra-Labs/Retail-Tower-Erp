@@ -13,8 +13,8 @@ import {
   type CashierExceptionCursorBinding,
 } from "../../src/console-sales/console-cashier-exceptions.query";
 import {
+  CASHIER_EXCEPTION_GAPS,
   EXCEPTION_RATE_NAMES,
-  gapsOf,
   toOperatorExceptions,
   toStorePeerReference,
 } from "../../src/console-sales/console-cashier-exceptions.service";
@@ -141,11 +141,8 @@ describe("RT-1837 cashier exceptions — projection", () => {
 });
 
 describe("RT-1837 cashier exceptions — gaps and audit metadata", () => {
-  it("always states unsynced facts; adds the audit retention gap only before the 365-day horizon", () => {
-    const asOf = new Date("2027-12-31T12:00:00Z");
-    expect(gapsOf("2027-01-01", asOf)).toEqual(["unsynced_till_facts"]);
-    expect(gapsOf("2026-12-31", asOf)).toEqual(["unsynced_till_facts"]);
-    expect(gapsOf("2026-12-30", asOf)).toEqual(["unsynced_till_facts", "manager_approvals_retention"]);
+  it("always states unsynced facts and both provenance gaps (a zero discount or approval count may be unrecorded)", () => {
+    expect(CASHIER_EXCEPTION_GAPS).toEqual(["unsynced_till_facts", "manual_discounts_provenance", "manager_approvals_provenance"]);
   });
 
   it("records the request shape and the row count; no figure, no operator id", () => {

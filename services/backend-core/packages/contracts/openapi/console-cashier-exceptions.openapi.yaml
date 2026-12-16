@@ -14,7 +14,10 @@ info:
 
     There is NO write here, no stored score and no model. Drill-down to the
     sales of one operator is `consoleListSales` with `operator_user_id`
-    (`console-sales.openapi.yaml` 1.5.0-draft).
+    (`console-sales.openapi.yaml` 1.5.0-draft). The drill-down lists the
+    sales the operator CREATED (recording user), voided ones included,
+    whereas `voids` here counts the void's REQUESTER on the void's own date
+    and `receivedSales` excludes voided sales, so the counts need not match.
 
 
     **Posture.** `1.0.0-draft`, implemented with its runtime (RT-1837,
@@ -58,8 +61,12 @@ info:
       - `discountedSales` / `manualDiscountLines`: among those same sales, the
         sales with at least one manually discounted line, and the number of
         such lines (`discount_kind` recorded, `pos-sales/sales.yaml`
-        1.30.0-draft). Promotions are not manual discounts and are not
-        counted.
+        1.30.0-draft). A manual line discount counts whatever its reason
+        code, reason `promotion` included; offer-engine promotions (which do
+        not set a line's `discount_*` fields) are not counted. A line
+        captured before discount provenance was stored reads the same as a
+        line without a manual discount, so a zero may be unrecorded (gap
+        `manual_discounts_provenance`).
       - `voids`: `sale_voids` by the user who requested the void (the
         approval's requester; for a void recorded before approvals, its
         recording user), on the void's own business date.
@@ -68,7 +75,9 @@ info:
       - `managerApprovals`: granted manager approvals from the central audit
         trail (`manager_approval.granted`, attributed to the operator the
         approval was granted to), excluding payment-recovery approvals. AS
-        SYNCED FROM TILLS; the audit trail keeps 365 days.
+        SYNCED FROM TILLS: a till that predates the central audit ingest
+        (RT-1230) sends none, so a zero may be unrecorded (gap
+        `manager_approvals_provenance`).
       - `forcedCloses`: shifts force-closed in the range (a counted forced
         close or a manager's force close), attributed to the cashier who
         OPENED the shift. `shiftsClosed` is every shift that operator opened
@@ -90,9 +99,11 @@ info:
     arithmetic and rounded half away from zero to four fractional digits:
 
       - `voids`, `returnsProcessed`, `discountedSales`, `managerApprovals`:
-        per received sale (denominator `receivedSales`). Voids, returns and
-        approvals are dated on their own day and attributed to their own
-        user, so these three are ratios, not shares, and may exceed 1.
+        per received sale (denominator `receivedSales`, the operator's
+        surviving, non-voided sales). So the voids rate is voids per received
+        sale, NOT voids per sale created. Voids, returns and approvals are
+        dated on their own day and attributed to their own user, so these
+        three are ratios, not shares, and may exceed 1.
       - `forcedCloses`: denominator `shiftsClosed`.
       - `closesWithVariance`: denominator `countedCloses`.
 
@@ -118,11 +129,22 @@ info:
     **Completeness and gaps (always stated).** Only facts the server had
     RECEIVED and committed by `asOf` (`completeness: received_only`); each
     read is one consistent database snapshot and `asOf` is the server clock
-    after it. `gaps` names what the figures cannot include:
-    `unsynced_till_facts` (always: facts still queued on a terminal) and
-    `manager_approvals_retention` (when `from` is older than the 365-day
-    audit retention at `asOf`, so older approvals may be gone). A zero is a
-    real zero over received facts.
+    after it. `gaps` names what the figures cannot include, and every read
+    states all three:
+
+      - `unsynced_till_facts`: facts still queued on a terminal.
+      - `manual_discounts_provenance`: `discountedSales` and
+        `manualDiscountLines` count only manual discounts the server
+        recorded. A line captured before discount provenance was stored, or
+        by a till that did not send it, is indistinguishable from a line
+        without a manual discount, and no stored field tells them apart, so
+        a zero (and the rate) may understate.
+      - `manager_approvals_provenance`: `managerApprovals` counts only
+        approvals synced to the central audit trail; a till that predates
+        that ingest sends none, so a zero may be unrecorded.
+
+    A count is exact over what was received and recorded; for these two
+    figures a zero is NOT proof that nothing happened.
 
 
     **Audit.** One `cashier_exceptions.summary_read` event per authorized
@@ -289,7 +311,10 @@ components:
     Count:
       type: integer
       minimum: 0
-      description: An exact count over received facts. Zero is a real zero, never an unknown.
+      description: >
+        An exact count over the facts the server received and recorded. For
+        `discountedSales`, `manualDiscountLines` and `managerApprovals` a
+        zero may be unrecorded (see `gaps`).
     DecimalRate:
       type: string
       pattern: '^[0-9]{1,15}\.[0-9]{4}$'
@@ -499,9 +524,10 @@ components:
           const: 30
         gaps:
           type: array
+          description: Every read states all three gaps (see the description of the API).
           items:
             type: string
-            enum: [unsynced_till_facts, manager_approvals_retention]
+            enum: [unsynced_till_facts, manual_discounts_provenance, manager_approvals_provenance]
         stores:
           type: array
           items:

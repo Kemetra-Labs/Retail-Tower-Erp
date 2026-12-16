@@ -12,7 +12,9 @@
   each rate with its numerator and denominator, `null` below the floor, and the
   store median over eligible operators, all in one SQL snapshot in `numeric`.
   Range up to 92 business days, paged by store and operator, `received_only`
-  with stated gaps. Same auth, store scope and non-disclosing 404 as
+  with gaps stated on every read (`unsynced_till_facts`,
+  `manual_discounts_provenance`, `manager_approvals_provenance`: a zero
+  discount or approval count may be unrecorded by older tills). Same auth, store scope and non-disclosing 404 as
   `consoleGetSalesSummary`; audit `cashier_exceptions.summary_read`; console
   rate-limit class `expensiveRead`. No migration, no stored score.
 - RT-1837: `consoleListSales` gains the optional `operator_user_id` filter

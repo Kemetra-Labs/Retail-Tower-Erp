@@ -86,7 +86,7 @@ const BODY = {
   asOf: "2027-04-01T10:00:00.000Z",
   completeness: "received_only",
   sampleFloor: 30,
-  gaps: ["unsynced_till_facts"],
+  gaps: ["unsynced_till_facts", "manual_discounts_provenance", "manager_approvals_provenance"],
   stores: [{ storeRef: STORE, storeTimezone: "Africa/Cairo", operatorCount: 1, eligibleOperators: 1, medians: MEDIANS }],
   operators: [OPERATOR_ROW],
   nextCursor: null,
@@ -183,7 +183,37 @@ describe("RT-1837 cashier exceptions contract — no names, no ranking", () => {
     const info = flat(doc.info?.description);
     expect(info).toContain("`sampleFloor` (30) received sales");
     expect(info).toContain("operators below the floor are excluded");
-    expect(info).toContain("AS SYNCED FROM TILLS; the audit trail keeps 365 days");
+    expect(info).toContain("AS SYNCED FROM TILLS: a till that predates the central audit ingest");
+  });
+
+  it("states that the voids rate is per received (non-voided) sale and that the drill-down need not match", () => {
+    const info = flat(doc.info?.description);
+    expect(info).toContain("denominator `receivedSales`, the operator's surviving, non-voided sales");
+    expect(info).toContain("the voids rate is voids per received sale");
+    expect(info).toContain("sales the operator CREATED (recording user), voided ones included");
+    expect(info).toContain("the counts need not match");
+  });
+
+  it("counts a manual discount with reason `promotion`, never offer-engine promotions", () => {
+    const info = flat(doc.info?.description);
+    expect(info).toContain("reason `promotion` included; offer-engine promotions");
+    expect(info).not.toContain("Promotions are not manual discounts");
+  });
+});
+
+describe("RT-1837 cashier exceptions contract — unknown is never a silent zero", () => {
+  it("never claims a zero is a real zero", () => {
+    expect(JSON.stringify(doc)).not.toMatch(/real zero/i);
+    expect(flat(doc.info?.description)).toContain("a zero is NOT proof that nothing happened");
+  });
+
+  it("enumerates the provenance gaps and drops the retention gap (audit_events is append-only)", () => {
+    const gaps = (doc.components!.schemas!["CashierExceptionSummary"] as { properties: { gaps: { items: { enum: string[] } } } })
+      .properties.gaps.items.enum;
+    expect(gaps).toEqual(["unsynced_till_facts", "manual_discounts_provenance", "manager_approvals_provenance"]);
+    const info = flat(doc.info?.description);
+    for (const gap of gaps) expect(info).toContain(`\`${gap}\``);
+    expect(JSON.stringify(doc)).not.toContain("manager_approvals_retention");
   });
 });
 
@@ -216,6 +246,7 @@ describe("RT-1837 cashier exceptions contract — AJV fixtures", () => {
     ["another completeness", { ...BODY, completeness: "complete" }],
     ["another sample floor", { ...BODY, sampleFloor: 10 }],
     ["an unknown gap", { ...BODY, gaps: ["something"] }],
+    ["the retired retention gap", { ...BODY, gaps: ["manager_approvals_retention"] }],
   ])("refuses %s in the body", (_label, body) => {
     expect(validator("CashierExceptionSummary")(body)).toBe(false);
   });

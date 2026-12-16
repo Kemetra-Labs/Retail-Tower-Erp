@@ -414,6 +414,9 @@ describe("console-sales — list filters and paging", () => {
     expect(p).toMatchObject({ in: "query", required: false, schema: { type: "string", format: "uuid" } });
     expect(p.description).toContain("never an authorization input");
     expect(p.description).toContain("non-disclosing 404");
+    // The drill-down lists sales the user created (voided included); the summary counts voids by requester.
+    expect(p.description?.replace(/\s+/g, " ")).toContain("voided ones included unless `voided=false`");
+    expect(p.description?.replace(/\s+/g, " ")).toContain("the counts need not match");
   });
 
   it("matches the ERP filter on the projected state, not the raw posting status", () => {
