@@ -212,6 +212,20 @@ describe("OPS-06 explains only the answer on screen", () => {
     expect(screen.queryByRole("button", { name: t("aiManagerOps.chip.OPS06") })).toBeNull();
   });
 
+  test("a failed OPS-06 withdraws its selection: Ask asks for a new choice", async () => {
+    explain.mockResolvedValue(ok(opsAnswerBody()));
+    mount(SALE);
+    await ask(t("aiManagerOps.chip.OPS03"));
+    await screen.findByRole("button", { name: t("aiManagerOps.chip.OPS06") });
+    explain.mockResolvedValue(ok(opsRefusalBody("sale_not_found")));
+    await ask(t("aiManagerOps.chip.OPS06"));
+    await screen.findByText(t("aiManagerOps.refusal.saleNotFound"));
+    expect(screen.queryByRole("button", { name: t("aiManagerOps.chip.OPS06") })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("aiManagerOps.ask") }));
+    expect(await screen.findByText(t("aiManagerOps.error.noChoice"))).toBeTruthy();
+    expect(explain).toHaveBeenCalledTimes(2);
+  });
+
   test("a new scope restarts the panel: no old answer, no OPS-06", async () => {
     explain.mockResolvedValue(ok(opsAnswerBody({ templateId: "OPS-01", diagnosis: undefined })));
     const client = createQueryClient();

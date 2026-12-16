@@ -79,17 +79,21 @@ export function OpsAskPanel({
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    const found = validateOpsAsk(page, choice, tenantWide);
+    // OPS-06 is withdrawn when no answer is on screen: its hidden selection is no choice.
+    const withdrawn = choice?.kind === "template" && choice.templateId === "OPS-06" && !answered;
+    const picked = withdrawn ? null : choice;
+    if (withdrawn) setChoice(null);
+    const found = validateOpsAsk(page, picked, tenantWide);
     setErrors(found);
     const storeId = opsStoreOf(page, tenantWide);
-    if (Object.keys(found).length > 0 || choice === null || storeId === undefined) return;
+    if (Object.keys(found).length > 0 || picked === null || storeId === undefined) return;
     // Only an answer on screen can be explained: after a refusal or an error there is none.
     const previous =
       state.status === "done" && state.outcome.kind === "answer"
         ? (previousIntentOf(state.outcome.answer, state.sent) ?? explained)
         : null;
     setExplained(previous);
-    last.current = buildOpsRequest(page, choice, storeId, t.locale, previous);
+    last.current = buildOpsRequest(page, picked, storeId, t.locale, previous);
     ask(last.current);
   };
   const retry = () => {
