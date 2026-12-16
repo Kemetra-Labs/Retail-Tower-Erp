@@ -242,6 +242,13 @@ paths:
             1.1.0-draft (RT-1844): `RATE_LIMITED` with `Retry-After` when the
             terminal exceeds its per-device write budget (300 per hour, either
             credential); that one IS a retry signal.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: >
+                Seconds to wait before retrying; present with `RATE_LIMITED`
+                only (1 to 300).
           content:
             application/json:
               schema:
