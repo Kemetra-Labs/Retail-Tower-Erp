@@ -136,6 +136,46 @@ export function ActiveHoldsPanel({
   );
 }
 
+// --- Lot rows shared by the expired and expiring panels ---------------------------
+
+/** The identity, product and store header cells every lot table starts with. */
+function LotHeadCells(): React.JSX.Element {
+  const t = useT();
+  return (
+    <>
+      <th scope="col">{t("tracking.col.identity")}</th>
+      <th scope="col">{t("tracking.col.product")}</th>
+      <th scope="col">{t("tracking.col.store")}</th>
+    </>
+  );
+}
+
+/** The identity (row header), product and store cells of one lot row. */
+function LotIdentityCells({
+  row,
+  canOpen,
+}: Readonly<{
+  row: Pick<
+    ExpiredSellableFinding,
+    "trackingIdentityId" | "identityCode" | "tenantProductRef" | "storeId"
+  >;
+  canOpen: boolean;
+}>): React.JSX.Element {
+  return (
+    <>
+      <th scope="row">
+        <IdentityCode id={row.trackingIdentityId} code={row.identityCode} linked={canOpen} />
+      </th>
+      <td>
+        <ProductName id={row.tenantProductRef} />
+      </td>
+      <td>
+        <StoreName id={row.storeId} />
+      </td>
+    </>
+  );
+}
+
 // --- Expired lots still sellable --------------------------------------------------
 
 export function ExpiredPanel({
@@ -160,9 +200,7 @@ export function ExpiredPanel({
             </caption>
             <thead>
               <tr>
-                <th scope="col">{t("tracking.col.identity")}</th>
-                <th scope="col">{t("tracking.col.product")}</th>
-                <th scope="col">{t("tracking.col.store")}</th>
+                <LotHeadCells />
                 <th scope="col">{t("tracking.col.expiredOn")}</th>
                 <th scope="col">{t("tracking.col.businessDate")}</th>
                 <th scope="col" className="num">
@@ -177,19 +215,7 @@ export function ExpiredPanel({
                   key={`${row.trackingIdentityId}:${row.storeId}:${row.stockingUnit}`}
                   className="data-table__row data-table__row--static"
                 >
-                  <th scope="row">
-                    <IdentityCode
-                      id={row.trackingIdentityId}
-                      code={row.identityCode}
-                      linked={canOpen}
-                    />
-                  </th>
-                  <td>
-                    <ProductName id={row.tenantProductRef} />
-                  </td>
-                  <td>
-                    <StoreName id={row.storeId} />
-                  </td>
+                  <LotIdentityCells row={row} canOpen={canOpen} />
                   <td>
                     <Machine value={row.expiryDate} />
                   </td>
@@ -269,9 +295,7 @@ export function ExpiringPanel({
             </caption>
             <thead>
               <tr>
-                <th scope="col">{t("tracking.col.identity")}</th>
-                <th scope="col">{t("tracking.col.product")}</th>
-                <th scope="col">{t("tracking.col.store")}</th>
+                <LotHeadCells />
                 <th scope="col">{t("tracking.col.expiry")}</th>
                 <th scope="col">{t("tracking.col.daysLeft")}</th>
                 <th scope="col">{t("tracking.col.businessDate")}</th>
@@ -287,19 +311,7 @@ export function ExpiringPanel({
                   className="data-table__row data-table__row--static"
                   data-testid="tracking-expiring-row"
                 >
-                  <th scope="row">
-                    <IdentityCode
-                      id={row.trackingIdentityId}
-                      code={row.identityCode}
-                      linked={canOpen}
-                    />
-                  </th>
-                  <td>
-                    <ProductName id={row.tenantProductRef} />
-                  </td>
-                  <td>
-                    <StoreName id={row.storeId} />
-                  </td>
+                  <LotIdentityCells row={row} canOpen={canOpen} />
                   <td>
                     <DateValue value={row.expiryDate} />
                   </td>

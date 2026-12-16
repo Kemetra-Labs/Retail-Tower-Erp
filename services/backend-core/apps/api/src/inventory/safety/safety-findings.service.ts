@@ -183,26 +183,6 @@ const HOLD_FINDINGS_SQL = `
    ORDER BY h.id`;
 
 /**
- * Per identity, store and stocking unit: the positive `sellable` quantity of
- * an identity whose expiry date is before the store's local business date.
- */
-const EXPIRED_SELLABLE_SQL = `
-  SELECT i.id AS tracking_identity_id, i.tenant_product_ref, i.kind AS identity_kind,
-         i.code AS identity_code, i.expiry_date::text AS expiry_date, m.store_id,
-         biz.business_date::text AS business_date, SUM(m.quantity)::text AS quantity, m.stocking_unit
-    FROM stock_movements m
-    JOIN tracking_identities i ON i.id = m.tracking_identity_id AND i.tenant_id = m.tenant_id
-    JOIN stores s ON s.id = m.store_id AND s.tenant_id = m.tenant_id
-   CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE s.timezone)::date AS business_date) biz
-   WHERE m.tenant_id = $1 AND m.tracking_identity_id IS NOT NULL
-     AND COALESCE(m.inventory_status, 'sellable') = 'sellable'
-     AND i.expiry_date < biz.business_date
-     AND ($2::uuid[] IS NULL OR m.store_id = ANY($2::uuid[]))
-   GROUP BY i.id, m.store_id, biz.business_date, m.stocking_unit
-  HAVING SUM(m.quantity) > 0
-   ORDER BY i.id, m.store_id, m.stocking_unit`;
-
-/**
  * The near-expiry window in days (RT-50 B1, decided 2026-12-15; RT-1842): a
  * fixed policy value, not a tenant setting.
  */
@@ -210,23 +190,25 @@ export const NEAR_EXPIRY_WINDOW_DAYS = 30;
 
 /**
  * Per identity, store and stocking unit: the positive `sellable` quantity of
- * an identity whose expiry date is from the store's local business date
- * through that date plus {@link NEAR_EXPIRY_WINDOW_DAYS}, both inclusive. The
- * same query as {@link EXPIRED_SELLABLE_SQL} with only the date predicate
- * changed, so the two never overlap: `expiry < date` is expired,
- * `date <= expiry <= date + 30` is expiring.
+ * an identity whose expiry date is on or before the store's local business
+ * date plus {@link NEAR_EXPIRY_WINDOW_DAYS}. `expired` splits the rows: an
+ * expiry before the business date is expired (critical, 953; a lot is sellable
+ * through its expiry date, G7-5); from that date through date + 30, both
+ * inclusive, it is expiring (warning). One query, so the two never overlap and
+ * share one store-date read.
  */
-const EXPIRING_LOT_SQL = `
+const LOT_EXPIRY_SQL = `
   SELECT i.id AS tracking_identity_id, i.tenant_product_ref, i.kind AS identity_kind,
          i.code AS identity_code, i.expiry_date::text AS expiry_date, m.store_id,
-         biz.business_date::text AS business_date, SUM(m.quantity)::text AS quantity, m.stocking_unit
+         biz.business_date::text AS business_date, SUM(m.quantity)::text AS quantity, m.stocking_unit,
+         (i.expiry_date < biz.business_date) AS expired
     FROM stock_movements m
     JOIN tracking_identities i ON i.id = m.tracking_identity_id AND i.tenant_id = m.tenant_id
     JOIN stores s ON s.id = m.store_id AND s.tenant_id = m.tenant_id
    CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE s.timezone)::date AS business_date) biz
    WHERE m.tenant_id = $1 AND m.tracking_identity_id IS NOT NULL
      AND COALESCE(m.inventory_status, 'sellable') = 'sellable'
-     AND i.expiry_date BETWEEN biz.business_date AND biz.business_date + ${NEAR_EXPIRY_WINDOW_DAYS}
+     AND i.expiry_date <= biz.business_date + ${NEAR_EXPIRY_WINDOW_DAYS}
      AND ($2::uuid[] IS NULL OR m.store_id = ANY($2::uuid[]))
    GROUP BY i.id, m.store_id, biz.business_date, m.stocking_unit
   HAVING SUM(m.quantity) > 0
@@ -380,16 +362,17 @@ export class SafetyFindingsService {
         const scope = await callerStoreScope(client, this.memberships, input);
         const params = [input.tenantId, scopeStoreIds(scope)];
         const holds = await client.query<HoldFindingRow>(HOLD_FINDINGS_SQL, params);
-        const expired = await client.query<LotExpiryRow>(EXPIRED_SELLABLE_SQL, params);
+        const lots = await client.query<LotExpiryRow & { readonly expired: boolean }>(LOT_EXPIRY_SQL, params);
         const consistency = await client.query<ConsistencyRow>(TRACKING_CONSISTENCY_SQL, params);
-        const expiring = await client.query<LotExpiryRow>(EXPIRING_LOT_SQL, params);
+        const expired = lots.rows.filter((row) => row.expired);
+        const expiring = lots.rows.filter((row) => !row.expired);
         return {
           findings: [
             ...holds.rows.map(holdFinding),
-            ...expired.rows.map(expiredFinding),
+            ...expired.map(expiredFinding),
             ...consistency.rows.map(consistencyFinding),
             // Warnings after every critical finding (order: severity, kind, ids).
-            ...expiring.rows.map(expiringFinding),
+            ...expiring.map(expiringFinding),
           ],
           generatedAt: new Date().toISOString(),
         };
