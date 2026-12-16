@@ -26,6 +26,7 @@ const ID_1 = '0192f5a2-3b4c-7d8e-9f01-000000000001';
 const ID_2 = '0192f5a2-3b4c-7d8e-9f01-000000000002';
 const ID_3 = '0192f5a2-3b4c-7d8e-9f01-000000000003';
 const PRODUCT = '0192f5a2-3b4c-7d8e-9f01-0000000000f1';
+const CASHIER = '0192f5a2-3b4c-7d8e-9f01-0000000000c1';
 const T0 = '2026-12-15T10:00:00.000Z';
 const T1 = '2026-12-15T10:05:00.000Z';
 
@@ -51,7 +52,7 @@ function enqueue(
   s: ReturnType<typeof store>,
   id: string,
   subject: LostDemandSubject = { item_kind: 'barcode', barcode: '6221000000099' },
-  o: { scope?: LostDemandScope; at?: string } = {},
+  o: { scope?: LostDemandScope; at?: string; cashier?: string | null } = {},
 ) {
   s.enqueue({
     clientEventId: id,
@@ -61,6 +62,7 @@ function enqueue(
     quantity: 2,
     businessDay: '2026-12-15',
     at: o.at ?? T0,
+    cashierUserId: o.cashier ?? null,
   });
 }
 
@@ -117,7 +119,7 @@ describe('RT-1836 — lost demand store', () => {
     enqueue(s, ID_3, undefined, { scope: { ...SCOPE, terminalId: 'terminal-old' } });
 
     const restarted = store();
-    const due = restarted.listDue(SCOPE, T1, 10);
+    const due = restarted.listDue(SCOPE, T1, 10, 'envelope');
     expect(due.map((r) => r.client_event_id)).toEqual([ID_1, ID_2]);
     expect(due[0]).toEqual({
       client_event_id: ID_1,
@@ -127,11 +129,48 @@ describe('RT-1836 — lost demand store', () => {
       business_day: '2026-12-15',
       captured_at: T0,
       attempts: 0,
+      cashier_user_id: null,
     });
     // Not due yet before its instant; another tenant or branch sees nothing.
-    expect(restarted.listDue(SCOPE, T0, 10).map((r) => r.client_event_id)).toEqual([ID_1]);
-    expect(restarted.listDue({ ...SCOPE, tenantId: 'tenant-2' }, T1, 10)).toEqual([]);
-    expect(restarted.listDue({ ...SCOPE, branchId: 'branch-2' }, T1, 10)).toEqual([]);
+    expect(restarted.listDue(SCOPE, T0, 10, 'envelope').map((r) => r.client_event_id)).toEqual([
+      ID_1,
+    ]);
+    expect(restarted.listDue({ ...SCOPE, tenantId: 'tenant-2' }, T1, 10, 'envelope')).toEqual([]);
+    expect(restarted.listDue({ ...SCOPE, branchId: 'branch-2' }, T1, 10, 'envelope')).toEqual([]);
+  });
+
+  it('RT-1845: splits the queue by delivery path on the cashier column', () => {
+    const s = store();
+    enqueue(s, ID_1, undefined, { cashier: CASHIER });
+    enqueue(s, ID_2);
+    const device = s.listDue(SCOPE, T1, 10, 'device');
+    expect(device.map((r) => [r.client_event_id, r.cashier_user_id])).toEqual([[ID_1, CASHIER]]);
+    expect(s.listDue(SCOPE, T1, 10, 'envelope').map((r) => r.client_event_id)).toEqual([ID_2]);
+  });
+
+  it('RT-1845: fallBackToEnvelope moves a pending row to the envelope path, and never a settled one', () => {
+    const s = store();
+    enqueue(s, ID_1, undefined, { cashier: CASHIER });
+    enqueue(s, ID_2, undefined, { cashier: CASHIER });
+    s.markSent(ID_2, 201, T1);
+    s.fallBackToEnvelope(ID_1, 403);
+    s.fallBackToEnvelope(ID_2, 403);
+    expect(s.listDue(SCOPE, T1, 10, 'device')).toEqual([]);
+    expect(
+      s.listDue(SCOPE, T1, 10, 'envelope').map((r) => [r.client_event_id, r.cashier_user_id]),
+    ).toEqual([[ID_1, null]]);
+    expect(
+      db.exec(
+        `SELECT cashier_user_id, state FROM lost_demand_events WHERE client_event_id = '${ID_2}'`,
+      )[0]?.values,
+    ).toEqual([[CASHIER, 'sent']]);
+  });
+
+  it('RT-1845: the table refuses a cashier id that is not 36 characters', () => {
+    const s = store();
+    expect(() => {
+      enqueue(s, ID_1, undefined, { cashier: 'cashier-7' });
+    }).toThrow(/CHECK/);
   });
 
   it('settles sent and refused rows out of the queue; a retry moves the next attempt', () => {
@@ -142,10 +181,10 @@ describe('RT-1836 — lost demand store', () => {
     s.markSent(ID_1, 201, T1);
     s.markRefused(ID_2, 429, T1);
     s.markRetry(ID_3, 503, '2026-12-15T10:00:05.000Z');
-    expect(s.listDue(SCOPE, T0, 10)).toEqual([]);
-    expect(s.listDue(SCOPE, T1, 10).map((r) => [r.client_event_id, r.attempts])).toEqual([
-      [ID_3, 1],
-    ]);
+    expect(s.listDue(SCOPE, T0, 10, 'envelope')).toEqual([]);
+    expect(
+      s.listDue(SCOPE, T1, 10, 'envelope').map((r) => [r.client_event_id, r.attempts]),
+    ).toEqual([[ID_3, 1]]);
     expect(stateRows().map((r) => [r[0], r[5], r[7]])).toEqual([
       [ID_1, 'sent', 201],
       [ID_2, 'refused', 429],

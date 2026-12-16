@@ -26,6 +26,7 @@ const SCOPE: LostDemandScope = {
 };
 const ID_1 = '0192f5a2-3b4c-7d8e-9f01-000000000001';
 const ID_2 = '0192f5a2-3b4c-7d8e-9f01-000000000002';
+const CASHIER = '0192f5a2-3b4c-7d8e-9f01-0000000000c1';
 const T0 = '2026-12-15T10:00:00.000Z';
 const BACKOFF = { baseMs: 5_000, maxMs: 300_000 };
 
@@ -43,7 +44,7 @@ afterEach(() => {
   db.close();
 });
 
-function seed(id: string, at = T0): void {
+function seed(id: string, at = T0, cashier: string | null = null): void {
   bindLostDemandStore(handleFor(db)).enqueue({
     clientEventId: id,
     scope: SCOPE,
@@ -51,6 +52,7 @@ function seed(id: string, at = T0): void {
     reason: 'not_carried',
     quantity: 1,
     businessDay: '2026-12-15',
+    cashierUserId: cashier,
     at,
   });
 }
@@ -83,6 +85,7 @@ function deps(
     client,
     scope: () => SCOPE,
     getEnvelope: () => 'env-1',
+    readDeviceToken: () => Promise.resolve(null),
     now: () => new Date(T0),
     isStopped: () => false,
     backoff: BACKOFF,
@@ -116,7 +119,7 @@ describe('RT-1836 — lost demand drain', () => {
     const client = fakeClient([{ kind: 'accepted', status: 201 }]);
     expect(await drainLostDemand(deps(client))).toEqual({ kind: 'progress' });
     expect(client.sent[0]?.event.client_event_id).toBe(ID_1);
-    expect(client.sent[0]?.envelope).toBe('env-1');
+    expect(client.sent[0]?.token).toBe('env-1');
     expect(state()).toEqual([[ID_1, 'sent', 0, 201, T0]]);
   });
 
@@ -200,9 +203,7 @@ describe('RT-1836 — lost demand drain', () => {
       return send(input);
     };
     await drainLostDemand(deps(client, { getEnvelope: () => envelope }));
-    expect(client.sent.map((s) => [s.event.client_event_id, s.envelope])).toEqual([
-      [ID_1, 'env-1'],
-    ]);
+    expect(client.sent.map((s) => [s.event.client_event_id, s.token])).toEqual([[ID_1, 'env-1']]);
     expect(state().map((r) => r.slice(0, 2))).toEqual([
       [ID_1, 'sent'],
       [ID_2, 'pending'],
@@ -218,5 +219,115 @@ describe('RT-1836 — lost demand drain', () => {
     const later = deps(client, { now: () => new Date('2026-12-15T10:10:00.000Z') });
     expect(await drainLostDemand(later)).toEqual({ kind: 'progress' });
     expect(client.sent.map((s) => s.event.client_event_id)).toEqual([ID_1, ID_2, ID_1]);
+  });
+});
+
+describe('RT-1845 — the device path for rows an admitted cashier recorded', () => {
+  it('sends cashier rows with the device token and other rows with the envelope', async () => {
+    seed(ID_1, T0, CASHIER);
+    seed(ID_2);
+    const client = fakeClient([]);
+    const outcome = await drainLostDemand(
+      deps(client, { readDeviceToken: () => Promise.resolve('device-1') }),
+    );
+    expect(outcome).toEqual({ kind: 'progress' });
+    expect(client.sent.map((s) => [s.event.client_event_id, s.token, s.path])).toEqual([
+      [ID_1, 'device-1', 'device'],
+      [ID_2, 'env-1', 'envelope'],
+    ]);
+    expect(state().map((r) => r[1])).toEqual(['sent', 'sent']);
+  });
+
+  it('delivers a cashier row with no operator signed in at all', async () => {
+    seed(ID_1, T0, CASHIER);
+    const client = fakeClient([]);
+    const outcome = await drainLostDemand(
+      deps(client, { getEnvelope: () => null, readDeviceToken: () => Promise.resolve('device-1') }),
+    );
+    expect(outcome).toEqual({ kind: 'progress' });
+    expect(state()[0]?.[1]).toBe('sent');
+  });
+
+  it.each([
+    ['no device token', () => Promise.resolve(null)],
+    ['a device token read that throws', () => Promise.reject(new Error('keychain'))],
+  ])('with %s, cashier rows wait and envelope rows still go', async (_name, readDeviceToken) => {
+    seed(ID_1, T0, CASHIER);
+    seed(ID_2);
+    const client = fakeClient([]);
+    await drainLostDemand(deps(client, { readDeviceToken }));
+    expect(client.sent.map((s) => s.event.client_event_id)).toEqual([ID_2]);
+    expect(state().map((r) => r[1])).toEqual(['pending', 'sent']);
+  });
+
+  it('falls a refused cashier claim (403) back to the envelope path: never lost, never refused', async () => {
+    seed(ID_1, T0, CASHIER);
+    const refused: unknown[] = [];
+    const client = fakeClient([{ kind: 'refused', status: 403 }]);
+    // No operator signed in: the row waits, as it did before RT-1845.
+    await drainLostDemand(
+      deps(client, {
+        getEnvelope: () => null,
+        readDeviceToken: () => Promise.resolve('device-1'),
+        onRefused: (id, s) => refused.push([id, s]),
+      }),
+    );
+    expect(refused).toEqual([]);
+    expect(state()[0]?.slice(1, 4)).toEqual(['pending', 0, 403]);
+    // A manager signs in: the row goes on the envelope path, with no cashier claim.
+    await drainLostDemand(deps(client, { readDeviceToken: () => Promise.resolve('device-1') }));
+    expect(client.sent.map((s) => [s.path, s.event.cashier_user_id])).toEqual([
+      ['device', CASHIER],
+      ['envelope', null],
+    ]);
+    expect(state()[0]?.[1]).toBe('sent');
+  });
+
+  it('still refuses a final non-403 answer on the device path for good', async () => {
+    seed(ID_1, T0, CASHIER);
+    const client = fakeClient([{ kind: 'refused', status: 422 }]);
+    await drainLostDemand(deps(client, { readDeviceToken: () => Promise.resolve('device-1') }));
+    expect(state()[0]?.slice(1, 4)).toEqual(['refused', 0, 422]);
+  });
+
+  it('stops before the envelope pass when the device pass finds the server unreachable', async () => {
+    seed(ID_1, T0, CASHIER);
+    seed(ID_2);
+    const client = fakeClient([{ kind: 'unreachable' }]);
+    const outcome = await drainLostDemand(
+      deps(client, { readDeviceToken: () => Promise.resolve('device-1') }),
+    );
+    expect(outcome).toEqual({ kind: 'undelivered' });
+    expect(client.sent.map((s) => s.path)).toEqual(['device']);
+  });
+
+  it('reports the more urgent outcome of the two passes', async () => {
+    seed(ID_1, T0, CASHIER);
+    seed(ID_2);
+    const client = fakeClient([{ kind: 'retry', status: 503 }]);
+    const outcome = await drainLostDemand(
+      deps(client, { readDeviceToken: () => Promise.resolve('device-1') }),
+    );
+    expect(outcome).toEqual({ kind: 'retry' });
+    expect(state().map((r) => r[1])).toEqual(['pending', 'sent']);
+  });
+
+  it('does not run the envelope pass once stopped during the device pass', async () => {
+    seed(ID_1, T0, CASHIER);
+    seed(ID_2);
+    let stopped = false;
+    const client = fakeClient([]);
+    const send = client.send.bind(client);
+    client.send = (input) => {
+      stopped = true;
+      return send(input);
+    };
+    await drainLostDemand(
+      deps(client, {
+        readDeviceToken: () => Promise.resolve('device-1'),
+        isStopped: () => stopped,
+      }),
+    );
+    expect(client.sent.map((s) => s.path)).toEqual(['device']);
   });
 });

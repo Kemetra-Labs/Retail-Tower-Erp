@@ -8,7 +8,8 @@
  *   • a paired-only drain on the audit-sync loop (`scheduleAuditSync`: one drain at a time, every 30 s,
  *     bounded exponential backoff while offline or answered with a retryable status). It sends only with
  *     the current operator's envelope; with no operator signed in the rows wait. Its stop runs before the
- *     DB handle closes.
+ *     DB handle closes. RT-1845: an event recorded by an admitted cashier (PIN sign-in, no envelope) keeps
+ *     that cashier's id and goes on the device path (the device token plus the cashier claim) instead.
  *
  * Called from `registerCatalogue` with the same deps (RT-893: `index.ts` may not grow). Diagnostics are
  * counts and keys only (a refused row's key and status), never a token, barcode or description.
@@ -18,7 +19,7 @@ import { AUDIT_SYNC_BACKOFF_POLICY, scheduleAuditSync } from '../audit/schedule-
 import { registerLostDemandHandlers } from '../ipc/lost-demand.js';
 import { createLostDemandClient } from '../lost-demand/event-client.js';
 import { drainLostDemand, type LostDemandDrainOutcome } from '../lost-demand/event-drain.js';
-import { createLostDemandRecorder } from '../lost-demand/event-recorder.js';
+import { admittedCashierOf, createLostDemandRecorder } from '../lost-demand/event-recorder.js';
 import { bindLostDemandStore } from '../lost-demand/event-store.js';
 import { createSaleSyncTokenReader } from '../operator/sale-sync-token.js';
 import type { PairingStore } from '../pairing/store.js';
@@ -32,6 +33,8 @@ export const LOST_DEMAND_CAPTURE_INTERVAL_MS = 30_000;
 export interface LostDemandCaptureDeps extends OperatorOutboxBootstrapDeps {
   readonly guardedIpcMain: Pick<IpcMain, 'handle'>;
   readonly pairingStore: Pick<PairingStore, 'getStatus' | 'getCurrentTerminalId'>;
+  /** RT-1845: the sendable device token (null unless paired and not revoked); the device path's credential. */
+  readonly readSendableDeviceToken: () => Promise<string | null>;
   /** Test seams. */
   readonly now?: () => Date;
   readonly mintId?: () => string;
@@ -54,6 +57,7 @@ export function registerLostDemandCapture(deps: LostDemandCaptureDeps): void {
       };
     },
     now,
+    cashierUserId: () => admittedCashierOf(deps.operatorSessionManager.getCurrent()),
     mintId: deps.mintId ?? (() => uuidv7()),
     onError: (err) => {
       mainLogger.warn(
@@ -90,6 +94,7 @@ export function registerLostDemandCapture(deps: LostDemandCaptureDeps): void {
               : { tenantId: terminal.tenant_id, branchId: terminal.branch_id, terminalId };
           },
           getEnvelope,
+          readDeviceToken: deps.readSendableDeviceToken,
           now,
           isStopped: () => stopped,
           backoff: AUDIT_SYNC_BACKOFF_POLICY,

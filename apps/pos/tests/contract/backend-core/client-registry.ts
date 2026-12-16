@@ -867,20 +867,27 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
     method: 'post',
     pathTemplate: '/api/pos/v1/catalog/lost-demand',
     wiring:
-      'bootstrap/lost-demand-capture.ts drain: `getEnvelope` = createSaleSyncTokenReader(operatorSessionManager, operatorEnvelopeHolder)',
-    invoke: (fetch) =>
-      lostDemandClient(fetch).send({
-        event: {
-          client_event_id: UUID,
-          reason: 'not_carried',
-          subject: { item_kind: 'barcode', barcode: '6221000000099' },
-          quantity: 1,
-          business_day: '2026-12-15',
-          captured_at: '2026-12-15T10:00:00.000Z',
-          attempts: 0,
-        },
-        envelope: SENTINEL['operator-envelope'],
-      }),
+      'bootstrap/lost-demand-capture.ts drain: envelope rows = createSaleSyncTokenReader(operatorSessionManager, operatorEnvelopeHolder); RT-1845 rows an admitted cashier recorded = readSendableDeviceToken + that cashier as operator_user_id',
+    invoke: async (fetch) => {
+      const event = {
+        client_event_id: UUID,
+        reason: 'not_carried' as const,
+        subject: { item_kind: 'barcode' as const, barcode: '6221000000099' },
+        quantity: 1,
+        business_day: '2026-12-15',
+        captured_at: '2026-12-15T10:00:00.000Z',
+        attempts: 0,
+        cashier_user_id: UUID,
+      };
+      await Promise.all([
+        lostDemandClient(fetch).send({
+          event,
+          token: SENTINEL['operator-envelope'],
+          path: 'envelope',
+        }),
+        lostDemandClient(fetch).send({ event, token: SENTINEL.device, path: 'device' }),
+      ]);
+    },
   },
   {
     id: 'quarantineUploadClient.upload',

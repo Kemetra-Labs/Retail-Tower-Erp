@@ -11,6 +11,7 @@ import { createLostDemandClient, lostDemandBody, lostDemandKindOf } from '../eve
 import type { PendingLostDemand } from '../event-store.js';
 
 const KEY = '0192f5a2-3b4c-7d8e-9f01-000000000001';
+const CASHIER = '0192f5a2-3b4c-7d8e-9f01-0000000000c1';
 const PRODUCT = '0192f5a2-3b4c-7d8e-9f01-0000000000f1';
 
 const EVENT: PendingLostDemand = {
@@ -21,6 +22,7 @@ const EVENT: PendingLostDemand = {
   business_day: '2026-12-15',
   captured_at: '2026-12-15T10:00:00.000Z',
   attempts: 0,
+  cashier_user_id: null,
 };
 
 function fetchAnswering(status: number, body: unknown = {}) {
@@ -34,7 +36,7 @@ function clientWith(fetch: ReturnType<typeof vi.fn>) {
 describe('RT-1836 — lost demand client', () => {
   it('posts the contract request: path, bearer, idempotency key = event id, contract body', async () => {
     const fetch = fetchAnswering(201);
-    await clientWith(fetch).send({ event: EVENT, envelope: 'env-1' });
+    await clientWith(fetch).send({ event: EVENT, token: 'env-1', path: 'envelope' });
 
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
@@ -69,9 +71,40 @@ describe('RT-1836 — lost demand client', () => {
     expect(subjects).toEqual([field]);
   });
 
+  it('RT-1845: on the device path sends the device token and the recording cashier as operator_user_id', async () => {
+    const fetch = fetchAnswering(201);
+    const event = { ...EVENT, cashier_user_id: CASHIER };
+    await clientWith(fetch).send({ event, token: 'device-1', path: 'device' });
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer device-1');
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      client_event_id: KEY,
+      operator_user_id: CASHIER,
+    });
+    // The envelope path never sends the claim, even for a row that carries a cashier.
+    expect(lostDemandBody(event, 'envelope')).not.toHaveProperty('operator_user_id');
+    expect(lostDemandBody(EVENT, 'device')).not.toHaveProperty('operator_user_id');
+  });
+
+  it.each([
+    [403, { error: { code: 'refused', message: 'x' } }, 'refused'],
+    [403, { error: { code: 'forbidden', message: 'edge' } }, 'retry'],
+    [403, {}, 'retry'],
+    [401, {}, 'unauthorized'],
+    [201, {}, 'accepted'],
+    [503, {}, 'retry'],
+  ])('RT-1845: on the device path maps %i %j to %s', async (status, body, kind) => {
+    const outcome = await clientWith(fetchAnswering(status, body)).send({
+      event: { ...EVENT, cashier_user_id: CASHIER },
+      token: 'device-1',
+      path: 'device',
+    });
+    expect(outcome).toEqual({ kind, status });
+  });
+
   it('sends nothing without an envelope', async () => {
     const fetch = fetchAnswering(201);
-    expect(await clientWith(fetch).send({ event: EVENT, envelope: '' })).toEqual({
+    expect(await clientWith(fetch).send({ event: EVENT, token: '', path: 'envelope' })).toEqual({
       kind: 'unreachable',
     });
     expect(fetch).not.toHaveBeenCalled();
@@ -91,7 +124,11 @@ describe('RT-1836 — lost demand client', () => {
     [500, 'retry'],
     [503, 'retry'],
   ])('maps %i to %s', async (status, kind) => {
-    const outcome = await clientWith(fetchAnswering(status)).send({ event: EVENT, envelope: 'e' });
+    const outcome = await clientWith(fetchAnswering(status)).send({
+      event: EVENT,
+      token: 'e',
+      path: 'envelope',
+    });
     expect(outcome).toEqual({ kind, status });
   });
 
@@ -99,10 +136,18 @@ describe('RT-1836 — lost demand client', () => {
     const cap = { error: { code: 'daily_cap_reached', message: 'cap' } };
     const limited = { error: { code: 'rate_limited', message: 'slow down' } };
     expect(
-      await clientWith(fetchAnswering(429, cap)).send({ event: EVENT, envelope: 'e' }),
+      await clientWith(fetchAnswering(429, cap)).send({
+        event: EVENT,
+        token: 'e',
+        path: 'envelope',
+      }),
     ).toEqual({ kind: 'refused', status: 429 });
     expect(
-      await clientWith(fetchAnswering(429, limited)).send({ event: EVENT, envelope: 'e' }),
+      await clientWith(fetchAnswering(429, limited)).send({
+        event: EVENT,
+        token: 'e',
+        path: 'envelope',
+      }),
     ).toEqual({ kind: 'retry', status: 429 });
     expect(lostDemandKindOf(429, undefined)).toBe('retry');
     expect(lostDemandKindOf(429, 'daily_cap_reached')).toBe('retry');
@@ -110,7 +155,7 @@ describe('RT-1836 — lost demand client', () => {
 
   it('reports a network fault as unreachable and never throws', async () => {
     const fetch = vi.fn(() => Promise.reject(new Error('offline')));
-    expect(await clientWith(fetch).send({ event: EVENT, envelope: 'e' })).toEqual({
+    expect(await clientWith(fetch).send({ event: EVENT, token: 'e', path: 'envelope' })).toEqual({
       kind: 'unreachable',
     });
   });
@@ -118,7 +163,7 @@ describe('RT-1836 — lost demand client', () => {
   it('does not read an oversized answer (bounded body); a 429 with it stays a retry', async () => {
     const huge = JSON.stringify({ error: { code: 'daily_cap_reached', pad: 'x'.repeat(70_000) } });
     const fetch = vi.fn(() => Promise.resolve(new Response(huge, { status: 429 })));
-    expect(await clientWith(fetch).send({ event: EVENT, envelope: 'e' })).toEqual({
+    expect(await clientWith(fetch).send({ event: EVENT, token: 'e', path: 'envelope' })).toEqual({
       kind: 'retry',
       status: 429,
     });

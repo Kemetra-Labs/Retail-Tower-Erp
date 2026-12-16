@@ -9,6 +9,3 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
-
-# RT-1844: lost-demand 1.1.0-draft adds the device credential as an alternative to the operator envelope.
-RT-1844 consumer:POS consumer:admin intentional (owner delegation 2026-12-15, coordinator decision 2026-12-16, RT-1844 comment 20507: the new `device` scheme is an OR alternative to `operatorAuthorization`, which still works unchanged; existing callers need no change; the POS and Admin-Console pins move in this change): in API POST /api/pos/v1/catalog/lost-demand the endpoint scheme security `device` was added to the API [api-security-added].
