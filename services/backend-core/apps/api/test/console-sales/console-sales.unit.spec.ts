@@ -6,6 +6,8 @@
  * projections (the sale-history facts minus the POS-only parts, plus the
  * store). No DB.
  */
+import { createHash } from "node:crypto";
+
 import { encodeSaleHistoryCursor } from "../../src/sales/history/sale-history.query";
 import { toSaleHistoryItem, type SaleHistoryDetail } from "../../src/sales/history/sale-history.projections";
 import { SALE_SYNC_STATUS_VALUES } from "../../src/sales/sale-sync-status";
@@ -43,6 +45,7 @@ const NO_FILTERS: ConsoleSaleFilters = {
   voided: null,
   returnState: null,
   erpPostingState: null,
+  operatorUserId: null,
 };
 
 describe("RT-562 console sales — list query schema", () => {
@@ -121,6 +124,29 @@ describe("RT-562 console sales — list query schema", () => {
   });
 });
 
+describe("RT-1837 console sales — operator_user_id filter", () => {
+  it("accepts a uuid, lower-cases it and maps it to the filters; refuses a malformed or repeated value", () => {
+    const upper = "0A000000-0000-7000-8000-0000001837AB";
+    const parsed = ConsoleSaleListQuerySchema.parse({ ...BASE, operator_user_id: upper });
+    expect(consoleFiltersOf(parsed).operatorUserId).toBe(upper.toLowerCase());
+    expect(consoleFiltersOf(ConsoleSaleListQuerySchema.parse(BASE)).operatorUserId).toBeNull();
+    expect(parse({ ...BASE, operator_user_id: "not-a-uuid" }).success).toBe(false);
+    expect(parse({ ...BASE, operator_user_id: [upper, upper] }).success).toBe(false);
+  });
+
+  it("keeps the cursor digest of a request without the filter unchanged (no operator, same token)", () => {
+    const binding: ConsoleCursorBinding = { tenantId: TENANT, storeId: STORE, filters: NO_FILTERS };
+    const keyset = { businessDate: "2026-10-05", occurredAtKey: "2026-10-04T23:30:00.123456Z", saleId: "0a000000-0000-7000-8000-0000000562f1" };
+    const token = encodeConsoleSaleCursor(binding, keyset);
+    const digest = JSON.parse(Buffer.from(token, "base64url").toString("utf8")).digest as string;
+    const legacy = createHash("sha256")
+      .update(JSON.stringify(["2026-10-01", "2026-10-31", null, null, null, null, null]), "utf8")
+      .digest("base64url")
+      .slice(0, 22);
+    expect(digest).toBe(legacy);
+  });
+});
+
 describe("RT-562 console sales — cursor binding", () => {
   const binding: ConsoleCursorBinding = { tenantId: TENANT, storeId: STORE, filters: NO_FILTERS };
   const keyset = {
@@ -144,6 +170,7 @@ describe("RT-562 console sales — cursor binding", () => {
     ["voided=false", { filters: { ...NO_FILTERS, voided: false } }],
     ["a return state", { filters: { ...NO_FILTERS, returnState: "none" } }],
     ["an ERP state", { filters: { ...NO_FILTERS, erpPostingState: "unknown" } }],
+    ["an operator (RT-1837)", { filters: { ...NO_FILTERS, operatorUserId: "0a000000-0000-7000-8000-000000183701" } }],
   ])("refuses a cursor reused with %s", (_label, change) => {
     const cursor = encodeConsoleSaleCursor(binding, keyset);
     expect(() => decodeConsoleSaleCursor({ ...binding, ...change }, cursor)).toThrow(InvalidConsoleSaleCursorError);
@@ -275,6 +302,15 @@ describe("RT-562 console sales — page assembly", () => {
     expect(ids({ ...NO_FILTERS, syncStatus: "failed-retryable" })).toEqual([rows[1]!.sale_id]);
   });
 
+  it("RT-1837: matches operator_user_id on the projected operator (the SQL predicate's twin)", () => {
+    const other = "0a000000-0000-7000-8000-000000183702";
+    const rows = [row(), row({ created_by: other })];
+    const ids = (filters: ConsoleSaleFilters) => page(rows, 500, 50, filters).items.map((i) => i.saleRef);
+    expect(ids({ ...NO_FILTERS, operatorUserId: other })).toEqual([rows[1]!.sale_id]);
+    expect(ids({ ...NO_FILTERS, operatorUserId: "0a000000-0000-7000-8000-000000183703" })).toEqual([]);
+    expect(hasDerivedFilter({ ...NO_FILTERS, operatorUserId: other })).toBe(false);
+  });
+
   it("every item carries the listed store and nothing POS-only", () => {
     const [item] = page([row()], 2, 1).items;
     expect(item!.storeRef).toBe(STORE);
@@ -337,6 +373,7 @@ describe("RT-562 console sales — detail projection and audit metadata", () => 
       voided: false,
       return_state: null,
       erp_posting_state: null,
+      operator_user_id: null,
       page_size: 50,
       continued: true,
       item_count: 3,

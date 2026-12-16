@@ -1,0 +1,623 @@
+openapi: 3.1.0
+info:
+  title: Data-Pulse-2 — Console Cashier Exception Summary API
+  version: "1.0.0-draft"
+  description: >
+    Jira RT-1837: server-computed per-cashier exception counts with their
+    denominators, so a manager can review voids, returns, manual discounts,
+    manager approvals, forced closes and cash variance per operator without
+    adding figures up on the client. One read operation:
+
+      1. `consoleGetCashierExceptionSummary` — per store × operator counts,
+         rates with their numerator and denominator, and each store's median
+         of every rate, over an inclusive business-date range.
+
+    There is NO write here, no stored score and no model. Drill-down to the
+    sales of one operator is `consoleListSales` with `operator_user_id`
+    (`console-sales.openapi.yaml` 1.5.0-draft). The drill-down lists the
+    sales the operator CREATED (recording user), voided ones included,
+    whereas `voids` here counts the void's REQUESTER on the void's own date
+    and `receivedSales` excludes voided sales, so the counts need not match.
+
+
+    **Posture.** `1.0.0-draft`, implemented with its runtime (RT-1837,
+    `[GATED: contract]`, owner-delegated decisions recorded on RT-1837: sample
+    floor 30 received sales, peer reference = the store median, no ranking or
+    scoring of people, no AI).
+
+
+    **What the figures are, and are not.** An exception count, a rate or a
+    distance from the store median is an ANOMALY to review, NOT proof of
+    misconduct: a cashier who works the returns desk or the evening shift
+    processes more returns and voids for legitimate reasons. Operators are
+    never ranked or scored: rows are ordered by store and user id only, and no
+    field compares one person with another except the store median, which is
+    a neutral peer reference. Operators are identified by user id only
+    (`operatorUserRef`), never by name; a client resolves names through its
+    own people read.
+
+
+    **Auth and scope.** Exactly as `consoleGetSalesSummary`
+    (`console-sales-summary.openapi.yaml`): the HUMAN `cookieAuth` session only
+    (`SessionOnlyAdminGuard` → `TenantContextGuard` → `RolesGuard`; every
+    bearer is 401), roles `owner`, `tenant_admin`, `store_manager` (default
+    deny → 404), the operator-surface store scope (`operator-store-scope.ts`:
+    `owner` and `tenant_admin` see their membership's store authority, never
+    narrowed by the active store; `store_manager` sees the standard resolved
+    store scope, including active-store narrowing). The tenant comes from the
+    session, never from the request (§II, §XII). A role outside the list, a
+    `store_id` outside the caller's scope, of another tenant or absent are the
+    same non-disclosing 404 (FR-ISO-4). There is no 403 on this surface. The
+    guards run before request validation, so a refused role is 404 for any
+    input.
+
+
+    **Attribution (deterministic rules).** Each fact is counted for one user
+    in one store:
+
+      - `receivedSales`: received `sales` by their recording user
+        (`created_by`) and stored `business_date`, EXCLUDING every sale that
+        has a void (whenever the void was recorded).
+      - `discountedSales` / `manualDiscountLines`: among those same sales, the
+        sales with at least one manually discounted line, and the number of
+        such lines (`discount_kind` recorded, `pos-sales/sales.yaml`
+        1.30.0-draft). A manual line discount counts whatever its reason
+        code, reason `promotion` included; offer-engine promotions (which do
+        not set a line's `discount_*` fields) are not counted. A line
+        captured before discount provenance was stored reads the same as a
+        line without a manual discount, so a zero may be unrecorded (gap
+        `manual_discounts_provenance`).
+      - `voids`: `sale_voids` by the user who requested the void (the
+        approval's requester; for a void recorded before approvals, its
+        recording user), on the void's own business date.
+      - `returnsProcessed`: `sale_returns` by their recording user, on the
+        return's own business date.
+      - `managerApprovals`: granted manager approvals from the central audit
+        trail (`manager_approval.granted`, attributed to the operator the
+        approval was granted to), excluding payment-recovery approvals. AS
+        SYNCED FROM TILLS: a till that predates the central audit ingest
+        (RT-1230) sends none, so a zero may be unrecorded (gap
+        `manager_approvals_provenance`).
+      - `forcedCloses`: shifts force-closed in the range (a counted forced
+        close or a manager's force close), attributed to the cashier who
+        OPENED the shift. `shiftsClosed` is every shift that operator opened
+        and that closed in the range.
+      - `closesWithVariance` / `absVarianceByCurrency`: counted shift closes
+        by the closing user, split by currency, with the count of closes whose
+        variance is not zero and the sum of the absolute variances. Never
+        added across currencies.
+
+    Facts without a stored business date (approvals, closes) are bucketed by
+    the local date of their instant in the store's current IANA timezone
+    (`stores.timezone`, the sales summary rule; DST days are 23 or 25 hours).
+    An operator appears in a store when they have at least one counted fact
+    there; an operator with no fact is absent.
+
+
+    **Rates, sample floor and the store median.** Every rate is
+    `numerator / denominator`, computed by the server in exact decimal
+    arithmetic and rounded half away from zero to four fractional digits:
+
+      - `voids`, `returnsProcessed`, `discountedSales`, `managerApprovals`:
+        per received sale (denominator `receivedSales`, the operator's
+        surviving, non-voided sales). So the voids rate is voids per received
+        sale, NOT voids per sale created. Voids, returns and approvals are
+        dated on their own day and attributed to their own user, so these
+        three are ratios, not shares, and may exceed 1.
+      - `forcedCloses`: denominator `shiftsClosed`.
+      - `closesWithVariance`: denominator `countedCloses`.
+
+    A rate is shown (`state: ok`) only when the operator has at least
+    `sampleFloor` (30) received sales in the store and range AND its
+    denominator is positive. Otherwise `rate` is null and `state` is
+    `insufficient_sample`; the numerator and denominator are still given.
+    The store median of a rate is the median over the store's operators whose
+    rate is shown (operators below the floor are excluded), computed over
+    every operator of the store, not only the page; null when no operator of
+    the store has the rate.
+
+
+    **Grain, bounds and paging.** One row per store × operator. `from` and
+    `to` are inclusive, `to >= from`, at most 92 business days
+    (`to - from <= 91`). A wider range is 400 `validation_error`, never
+    truncated. Rows are ordered by `storeRef`, then `operatorUserRef`
+    (ascending; never by a figure) and paged (`page_size` 1..200, default
+    100) with an opaque cursor. `stores` holds the peer reference of each
+    store that has a row on the page.
+
+
+    **Completeness and gaps (always stated).** Only facts the server had
+    RECEIVED and committed by `asOf` (`completeness: received_only`); each
+    read is one consistent database snapshot and `asOf` is the server clock
+    after it. `gaps` names what the figures cannot include, and every read
+    states all three:
+
+      - `unsynced_till_facts`: facts still queued on a terminal.
+      - `manual_discounts_provenance`: `discountedSales` and
+        `manualDiscountLines` count only manual discounts the server
+        recorded. A line captured before discount provenance was stored, or
+        by a till that did not send it, is indistinguishable from a line
+        without a manual discount, and no stored field tells them apart, so
+        a zero (and the rate) may understate.
+      - `manager_approvals_provenance`: `managerApprovals` counts only
+        approvals synced to the central audit trail; a till that predates
+        that ingest sends none, so a zero may be unrecorded.
+
+    A count is exact over what was received and recorded; for these two
+    figures a zero is NOT proof that nothing happened.
+
+
+    **Audit.** One `cashier_exceptions.summary_read` event per authorized
+    read, emitted by the request audit interceptor after a 200 only, with the
+    scope mode, `store_id` (null for `all_in_scope`), `from`, `to`,
+    `page_size`, whether a cursor was used and the number of operator rows
+    returned; never a figure and never an operator id. Refusals (400 / 401 /
+    404 / 429) are not audited.
+
+
+    **Error envelope.** The canonical `{ error: { code, message, request_id } }`
+    shape. 400 `validation_error`, 401 unauthenticated, 404 non-disclosing
+    not-found, 429 `rate_limited` (console rate limit; honour `Retry-After`),
+    500 internal. Every 200 is `Cache-Control: no-store`.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: console-sales
+    description: Console-facing reads of received sales and their exception summary (RT-1837).
+
+security:
+  - cookieAuth: []
+
+paths:
+  /api/v1/cashier-exceptions/summary:
+    get:
+      summary: Per-cashier exception counts, rates with denominators and store medians.
+      operationId: consoleGetCashierExceptionSummary
+      x-audit-action: cashier_exceptions.summary_read
+      tags: [console-sales]
+      description: >
+        The exception counts of every operator of one store (`store_id`) or of
+        every store in the caller's scope, over an inclusive range of at most
+        92 business days, with each rate's numerator and denominator and the
+        store median of each rate. Read only; computed by the server over the
+        facts it had received by `asOf`. Anomalies are not proof of
+        misconduct; operators are never ranked. A `store_id` outside the
+        caller's scope is the non-disclosing 404.
+
+        Audit: one `cashier_exceptions.summary_read` event per 200, with the
+        scope mode, `store_id`, `from`, `to`, the page size, whether a cursor
+        was used and the row count; no figure and no operator id.
+      parameters:
+        - $ref: "#/components/parameters/StoreIdQuery"
+        - $ref: "#/components/parameters/BusinessDateFrom"
+        - $ref: "#/components/parameters/BusinessDateTo"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: One page of the per-operator exception summary.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashierExceptionSummary"
+        "400":
+          $ref: "#/components/responses/ValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only accepted credential on this
+        surface: without a valid session cookie, a machine bearer, a POS
+        `device` token or an `operatorAuthorization` envelope is rejected
+        (401). `RolesGuard` + `@Roles("owner", "tenant_admin",
+        "store_manager")` gate the route (default deny → 404).
+
+  headers:
+    CacheControlNoStore:
+      description: "`no-store` on every 200: the body carries per-person operational figures."
+      schema:
+        type: string
+        const: no-store
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    StoreIdQuery:
+      name: store_id
+      in: query
+      required: false
+      schema:
+        type: string
+        format: uuid
+      description: >
+        Optional. The one store to summarise (`scope: store`). Validated
+        against the caller's store scope: a store outside it, or of another
+        tenant, is the non-disclosing 404. Case insensitive. Omitted: every
+        store in the caller's scope (`scope: all_in_scope`). A malformed or
+        repeated value is 400 `validation_error`.
+    BusinessDateFrom:
+      name: from
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+      description: First business date of the range, inclusive, in each store's timezone.
+    BusinessDateTo:
+      name: to
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+      description: >
+        Last business date of the range, inclusive. `to >= from` and
+        `to - from <= 91` (92 business days), else 400 `validation_error`.
+        Never truncated.
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+        pattern: "^[A-Za-z0-9_-]+$"
+      description: >
+        Opaque cursor from a prior response's `nextCursor`, bound to this
+        operation, the tenant, `store_id` (or its absence), `from`, `to` and
+        `page_size`. It carries only the last returned (`storeRef`,
+        `operatorUserRef`); the caller's store scope is re-read on every
+        request and is never carried by the cursor. A value the server did not
+        issue, cannot decode, or that is reused with another store, range or
+        page size is 400 `validation_error`. Omit it for the first page.
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 100
+      description: Maximum operator rows per response. The server returns exactly this many while more remain.
+
+  schemas:
+    Count:
+      type: integer
+      minimum: 0
+      description: >
+        An exact count over the facts the server received and recorded. For
+        `discountedSales`, `manualDiscountLines` and `managerApprovals` a
+        zero may be unrecorded (see `gaps`).
+    DecimalRate:
+      type: string
+      pattern: '^[0-9]{1,15}\.[0-9]{4}$'
+      description: An exact-decimal ratio as a string (never a float), four fractional digits, for example `"0.0500"`.
+    DecimalTotal:
+      type: string
+      pattern: '^[0-9]{1,19}\.[0-9]{4}$'
+      description: Exact-decimal non-negative sum as a string (never a float), four fractional digits.
+    CurrencyCode:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO-4217 alphabetic currency code.
+
+    ExceptionRate:
+      type: object
+      additionalProperties: false
+      required: [numerator, denominator, rate, state]
+      description: >
+        `numerator / denominator`. `rate` is shown (`state: ok`) only when the
+        operator has at least `sampleFloor` received sales and `denominator`
+        is positive; otherwise `rate` is null and `state` is
+        `insufficient_sample`. A rate is a fact to review, not a score.
+      properties:
+        numerator:
+          $ref: "#/components/schemas/Count"
+        denominator:
+          $ref: "#/components/schemas/Count"
+        rate:
+          oneOf:
+            - $ref: "#/components/schemas/DecimalRate"
+            - type: "null"
+        state:
+          type: string
+          enum: [ok, insufficient_sample]
+
+    ExceptionRates:
+      type: object
+      additionalProperties: false
+      required: [voids, returnsProcessed, discountedSales, managerApprovals, forcedCloses, closesWithVariance]
+      properties:
+        voids:
+          $ref: "#/components/schemas/ExceptionRate"
+        returnsProcessed:
+          $ref: "#/components/schemas/ExceptionRate"
+        discountedSales:
+          $ref: "#/components/schemas/ExceptionRate"
+        managerApprovals:
+          $ref: "#/components/schemas/ExceptionRate"
+        forcedCloses:
+          $ref: "#/components/schemas/ExceptionRate"
+        closesWithVariance:
+          $ref: "#/components/schemas/ExceptionRate"
+
+    VarianceByCurrency:
+      type: object
+      additionalProperties: false
+      required: [currencyCode, closes, closesWithVariance, absVariance]
+      properties:
+        currencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+        closes:
+          type: integer
+          minimum: 1
+          description: Counted closes by this operator in this currency.
+        closesWithVariance:
+          $ref: "#/components/schemas/Count"
+        absVariance:
+          $ref: "#/components/schemas/DecimalTotal"
+
+    OperatorExceptions:
+      type: object
+      additionalProperties: false
+      required:
+        - storeRef
+        - operatorUserRef
+        - receivedSales
+        - voids
+        - returnsProcessed
+        - discountedSales
+        - manualDiscountLines
+        - managerApprovals
+        - forcedCloses
+        - shiftsClosed
+        - countedCloses
+        - closesWithVariance
+        - absVarianceByCurrency
+        - sampleState
+        - rates
+      description: One operator in one store. Identified by user id only, never by name.
+      properties:
+        storeRef:
+          type: string
+          format: uuid
+        operatorUserRef:
+          type: string
+          format: uuid
+          description: The operator's user id (the same id as `ConsoleSaleItem.operator.userRef`).
+        receivedSales:
+          $ref: "#/components/schemas/Count"
+        voids:
+          $ref: "#/components/schemas/Count"
+        returnsProcessed:
+          $ref: "#/components/schemas/Count"
+        discountedSales:
+          $ref: "#/components/schemas/Count"
+        manualDiscountLines:
+          $ref: "#/components/schemas/Count"
+        managerApprovals:
+          $ref: "#/components/schemas/Count"
+        forcedCloses:
+          $ref: "#/components/schemas/Count"
+        shiftsClosed:
+          $ref: "#/components/schemas/Count"
+        countedCloses:
+          $ref: "#/components/schemas/Count"
+        closesWithVariance:
+          $ref: "#/components/schemas/Count"
+        absVarianceByCurrency:
+          type: array
+          description: Ordered by `currencyCode`; empty when the operator closed no counted shift.
+          items:
+            $ref: "#/components/schemas/VarianceByCurrency"
+        sampleState:
+          type: string
+          enum: [ok, insufficient_sample]
+          description: "`ok` when `receivedSales >= sampleFloor`."
+        rates:
+          $ref: "#/components/schemas/ExceptionRates"
+
+    StoreMedian:
+      type: object
+      additionalProperties: false
+      required: [median, eligibleOperators]
+      properties:
+        median:
+          oneOf:
+            - $ref: "#/components/schemas/DecimalRate"
+            - type: "null"
+        eligibleOperators:
+          $ref: "#/components/schemas/Count"
+
+    StoreMedians:
+      type: object
+      additionalProperties: false
+      required: [voids, returnsProcessed, discountedSales, managerApprovals, forcedCloses, closesWithVariance]
+      properties:
+        voids:
+          $ref: "#/components/schemas/StoreMedian"
+        returnsProcessed:
+          $ref: "#/components/schemas/StoreMedian"
+        discountedSales:
+          $ref: "#/components/schemas/StoreMedian"
+        managerApprovals:
+          $ref: "#/components/schemas/StoreMedian"
+        forcedCloses:
+          $ref: "#/components/schemas/StoreMedian"
+        closesWithVariance:
+          $ref: "#/components/schemas/StoreMedian"
+
+    StorePeerReference:
+      type: object
+      additionalProperties: false
+      required: [storeRef, storeTimezone, operatorCount, eligibleOperators, medians]
+      description: >
+        The neutral peer reference of one store: the median of each rate over
+        the store's operators whose rate is shown, across every operator of
+        the store (not only the page).
+      properties:
+        storeRef:
+          type: string
+          format: uuid
+        storeTimezone:
+          type: string
+          minLength: 1
+        operatorCount:
+          $ref: "#/components/schemas/Count"
+        eligibleOperators:
+          $ref: "#/components/schemas/Count"
+        medians:
+          $ref: "#/components/schemas/StoreMedians"
+
+    CashierExceptionSummary:
+      type: object
+      additionalProperties: false
+      required: [scope, storeRef, from, to, asOf, completeness, sampleFloor, gaps, stores, operators, nextCursor]
+      properties:
+        scope:
+          type: string
+          enum: [store, all_in_scope]
+        storeRef:
+          type: [string, "null"]
+          format: uuid
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        asOf:
+          type: string
+          format: date-time
+        completeness:
+          type: string
+          const: received_only
+        sampleFloor:
+          type: integer
+          const: 30
+        gaps:
+          type: array
+          description: Every read states all three gaps (see the description of the API).
+          minItems: 3
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [unsynced_till_facts, manual_discounts_provenance, manager_approvals_provenance]
+        stores:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorePeerReference"
+        operators:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperatorExceptions"
+        nextCursor:
+          type: [string, "null"]
+          description: Cursor for the next page of operators; null on the last page.
+
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope and cross-tenant refusals are
+        non-disclosing (§II, §XII): they never name the cause.
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+
+  responses:
+    ValidationFailure:
+      description: >
+        validation_error (400): a malformed query value, an unknown query key,
+        a query key given more than once, a missing `from` or `to`, a date that
+        is not a calendar date (`2026-02-30`), `to` before `from`, a range
+        wider than 92 business days, a `page_size` outside 1..200, or a cursor
+        the server did not issue for this operation, tenant, `store_id`, range
+        and page size. Checked after the guards and before any database read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        Unauthenticated (401): a missing or invalid session cookie, or a
+        non-cookie credential without a valid session cookie. Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        not_found (404), non-disclosing: identical for a role outside
+        `owner` / `tenant_admin` / `store_manager` and a `store_id` outside
+        the caller's scope, of another tenant or absent.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    SystemFailure:
+      description: system_failure (500); the cause is recorded server-side under `request_id`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. Honour `Retry-After`. A 429 is not a 401.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: The request id, equal to `error.request_id` in the body.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

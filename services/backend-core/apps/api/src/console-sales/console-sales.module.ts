@@ -3,8 +3,9 @@
  * (`console-sales.openapi.yaml`) for Admin-Console spec 012, and RT-649: their
  * deterministic summary (`console-sales-summary.openapi.yaml`) for
  * Admin-Console spec 009 P-6, and RT-1053: the sales by store
- * (`console-sales-by-store.openapi.yaml`) for the «Sales by store» report.
- * Read only.
+ * (`console-sales-by-store.openapi.yaml`) for the «Sales by store» report,
+ * and RT-1837: the per-cashier exception summary
+ * (`console-cashier-exceptions.openapi.yaml`). Read only.
  *
  * Imports:
  *   - `AuthModule`    — `PG_POOL` + the session/token repositories the
@@ -19,6 +20,8 @@ import { Module } from "@nestjs/common";
 import { AuditModule } from "../audit/audit.module";
 import { AuthModule } from "../auth/auth.module";
 import { ContextModule } from "../context/context.module";
+import { ConsoleCashierExceptionsController } from "./console-cashier-exceptions.controller";
+import { ConsoleCashierExceptionsService } from "./console-cashier-exceptions.service";
 import { ConsoleSalesByStoreController } from "./console-sales-by-store.controller";
 import { ConsoleSalesByStoreService } from "./console-sales-by-store.service";
 import { ConsoleSalesSummaryController } from "./console-sales-summary.controller";
@@ -29,9 +32,15 @@ import { CONSOLE_SALES_SCAN_LIMIT, ConsoleSalesReadService } from "./console-sal
 
 @Module({
   imports: [AuthModule, AuditModule, ContextModule],
-  controllers: [ConsoleSalesController, ConsoleSalesSummaryController, ConsoleSalesByStoreController],
+  controllers: [
+    ConsoleSalesController,
+    ConsoleSalesSummaryController,
+    ConsoleSalesByStoreController,
+    ConsoleCashierExceptionsController,
+  ],
   providers: [
     ConsoleSalesReadService,
+    ConsoleCashierExceptionsService,
     ConsoleSalesSummaryService,
     ConsoleSalesByStoreService,
     { provide: CONSOLE_SALES_SCAN_LIMIT, useValue: SCAN_LIMIT_DEFAULT },

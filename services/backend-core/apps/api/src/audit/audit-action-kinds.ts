@@ -35,6 +35,8 @@ const LIVE_READ_CODES = [
   "cash_variance_policy.store_revisions_listed",
   "cash_variance_policy.tenant_read",
   "cash_variance_policy.tenant_revisions_listed",
+  // RT-1837: the console per-cashier exception summary.
+  "cashier_exceptions.summary_read",
   "catalog.deltas.read",
   "catalog.snapshot.read",
   // RT-1053: the console sales by store.

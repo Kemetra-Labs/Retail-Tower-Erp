@@ -84,6 +84,8 @@ export function listAuditOf(storeId: string, query: ConsoleSaleListQuery, itemCo
     voided: filters.voided,
     return_state: filters.returnState,
     erp_posting_state: filters.erpPostingState,
+    // RT-1837: the drill-down operator is a user id, never a name.
+    operator_user_id: filters.operatorUserId,
     page_size: query.page_size ?? PAGE_SIZE_DEFAULT,
     continued: query.cursor !== undefined,
     item_count: itemCount,

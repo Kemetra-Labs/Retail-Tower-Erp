@@ -95,6 +95,8 @@ export const ConsoleSaleListQuerySchema = z
       .optional(),
     return_state: z.enum(["none", "partial", "full"]).optional(),
     erp_posting_state: z.enum(["posted", "pending", "failed", "unknown"]).optional(),
+    // RT-1837 (1.5.0-draft): the drill-down of the cashier exception summary; a filter, never an authorization input.
+    operator_user_id: UuidSchema.optional(),
     cursor: CursorTokenSchema.optional(),
     page_size: pageSizeSchema(PAGE_SIZE_MAX).optional(),
   })
@@ -114,6 +116,8 @@ export interface ConsoleSaleFilters {
   readonly voided: boolean | null;
   readonly returnState: ReturnState | null;
   readonly erpPostingState: ErpPostingState | null;
+  /** RT-1837: lower case; the sale's `created_by` (an SQL predicate, like `sale_number`). */
+  readonly operatorUserId: string | null;
 }
 
 export function consoleFiltersOf(query: ConsoleSaleListQuery): ConsoleSaleFilters {
@@ -125,6 +129,7 @@ export function consoleFiltersOf(query: ConsoleSaleListQuery): ConsoleSaleFilter
     voided: query.voided ?? null,
     returnState: query.return_state ?? null,
     erpPostingState: query.erp_posting_state ?? null,
+    operatorUserId: query.operator_user_id ?? null,
   };
 }
 
@@ -175,6 +180,8 @@ function digestOf(filters: ConsoleSaleFilters): string {
     filters.voided,
     filters.returnState,
     filters.erpPostingState,
+    // RT-1837: appended only when set, so a cursor issued before the filter existed still decodes the same.
+    ...(filters.operatorUserId === null ? [] : [filters.operatorUserId]),
   ];
   return createHash("sha256").update(JSON.stringify(ordered), "utf8").digest("base64url").slice(0, 22);
 }

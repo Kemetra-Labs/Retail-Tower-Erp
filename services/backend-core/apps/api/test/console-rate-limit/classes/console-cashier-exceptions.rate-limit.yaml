@@ -1,0 +1,5 @@
+# Console rate-limit class of each cookieAuth operation in
+# packages/contracts/openapi/console-cashier-exceptions.openapi.yaml (RT-805; checked by console-rate-limit.ratchet.spec.ts).
+
+# RT-1837: an aggregate over up to 92 business days of every store in scope.
+consoleGetCashierExceptionSummary: expensiveRead

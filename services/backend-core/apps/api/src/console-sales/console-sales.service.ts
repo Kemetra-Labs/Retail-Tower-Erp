@@ -240,7 +240,7 @@ export class ConsoleSalesReadService {
     keyset: SaleHistoryKeyset | null,
     limit: number,
   ): Promise<ConsoleSaleRow[]> {
-    const { from, to, saleNumber, syncStatus } = input.filters;
+    const { from, to, saleNumber, syncStatus, operatorUserId } = input.filters;
     // RT-1766: the column filters are SQL predicates (sale_number reuses the sale-history
     // predicate); the derived filters are matched on the projected rows.
     const q: SaleQuery = withSyncStatus(
@@ -249,7 +249,7 @@ export class ConsoleSalesReadService {
           tenantId: input.tenantId,
           storeId: input.storeId,
           visibility: { kind: "store" },
-          filters: { from, to, deviceRef: null, operatorUserId: null, saleNumber },
+          filters: { from, to, deviceRef: null, operatorUserId, saleNumber },
           cursor: null,
           pageSize: input.pageSize,
         },

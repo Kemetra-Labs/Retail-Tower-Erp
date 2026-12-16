@@ -87,6 +87,7 @@ export function matchesFilters(item: SaleHistoryItem, filters: ConsoleSaleFilter
     [filters.voided, item.voided],
     [filters.returnState, item.returnState],
     [filters.erpPostingState, item.erpPostingState],
+    [filters.operatorUserId, item.operator.userRef],
   ];
   // A null filter is not set; a set one must equal the projected value.
   return wanted.every(([filter, value]) => filter === null || filter === value);
