@@ -1,5 +1,5 @@
 /**
- * RT-1696 — `msh-match/1`: every `msh-gold/1` question resolves to its gold outcome for its caller and
+ * RT-1696 — `msh-match/2`: every `msh-gold/1` question resolves to its gold outcome for its caller and
  * controls; the refusals win in the amendment's priority (misconduct > write > forecast > the
  * open-shift role rule > template) even over a chip; the imperative "close the shift" is a write and
  * the past / relative "who closed" is not (R7); each template needs its controls; a period word is
@@ -31,7 +31,7 @@ const owner = (extra: Partial<MshMatchInput>): MshMatchInput => ({ callerRole: "
 /** Cases decided after the match (a read, or the kill switch before the Gateway): the template they match. */
 const AFTER_MATCH: Readonly<Record<number, string>> = { 22: "T-S5", 23: "T-S1" };
 
-describe("msh-match/1 over the gold questions", () => {
+describe("msh-match/2 over the gold questions", () => {
   it.each(MSH_CASES.filter((c) => c.gold.http === 200).map((c) => [c.id, c] as const))("case %i", (id, c) => {
     const outcome = matchShiftRequest(inputOf(c.body, c.caller));
     const after = AFTER_MATCH[id];
@@ -51,7 +51,7 @@ describe("msh-match/1 over the gold questions", () => {
   });
 });
 
-describe("msh-match/1 rules", () => {
+describe("msh-match/2 rules", () => {
   it.each<[string, MshMatchInput, Partial<MshMatchOutcome>]>([
     ["misconduct wins over a chip", owner({ templateId: "T-S1", shiftId: SHIFT, question: "did the cashier steal it" }), { kind: "refusal", code: "misconduct_attribution_not_supported" }],
     ["misconduct wins over a write", owner({ question: "reopen the shift, the cashier is a thief" }), { kind: "refusal", code: "misconduct_attribution_not_supported" }],

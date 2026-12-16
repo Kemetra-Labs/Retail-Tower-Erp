@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 7a3a8d57f409df34005f4599596a4d0abd469715
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 89a9876943ad26a528654938348e855e412a0d58
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -26311,7 +26311,7 @@ export namespace AiManagerSalesExplainSchema {
             /** @description Strict request (RT-1526 §7). At least one of `templateId` and `question` is required. There is no tenant field: the tenant comes from the session only, and `tenant_id` or any other unknown key is 400 `validation_error`. Every parameter comes from the panel's controls, never from the question text (M-2). `to >= from` and `to - from <= 30` (at most 31 days) cannot be expressed in JSON Schema: the server answers 400 `validation_error` and never truncates. */
             ManagerSalesExplainRequest: ({
                 templateId?: components["schemas"]["TemplateId"];
-                /** @description Untrusted text (AI-11). It selects a template only, through the closed `msx-match/1` lexicon; it is never executed, never echoed into figures, and a store or tenant name in it is never resolved. When a `templateId` is present, `question` is optional. */
+                /** @description Untrusted text (AI-11). It selects a template only, through the closed `msx-match/2` lexicon; it is never executed, never echoed into figures, and a store or tenant name in it is never resolved. When a `templateId` is present, `question` is optional. */
                 question?: string;
                 /** @description The requested stores. EMPTY means every store of the caller's scope and requires tenant-wide authority; for a `specific`-scope caller an empty list is the non-disclosing 404. Any entry outside the caller's scope or unknown in the tenant refuses the whole request with the same 404; the request is never narrowed. More than 500 stores in scope is 400 `scope_too_large`. */
                 storeIds: string[];

@@ -16,7 +16,7 @@ info:
     not an addition to its route: its own feature key
     `ai.manager_ops.ask_explain`, skill `manager_ops.sync_doctor`, audit
     action `ai.manager_ops.explain` and versions (`mox-templates/1`,
-    `mox-match/1`, `mox-pack/1`, output schema `manager_ops.answer/1`).
+    `mox-match/2`, `mox-pack/1`, output schema `manager_ops.answer/1`).
 
 
     **Posture.** `1.0.0-draft`, served by the RT-1667 runtime. It adds NO
@@ -49,7 +49,7 @@ info:
       2. tenant lifecycle and entitlement (`tenant_inactive`,
          `not_entitled`, `trial_expired`, `grace_read_only`,
          `feature_disabled_tenant`, `entitlement_unavailable`);
-      3. deterministic intent match (`mox-match/1`): a product refusal
+      3. deterministic intent match (`mox-match/2`): a product refusal
          (write, personal data, forecast, unsupported, a sale question
          without a sale) ends here, with no read and no charge;
       4. spend and quota pre-check, then ONE request-quota reservation
@@ -287,7 +287,7 @@ components:
           maxLength: 500
           description: >
             Untrusted text. It selects a template only, through the closed
-            `mox-match/1` lexicon; it is never executed or echoed. A write
+            `mox-match/2` lexicon; it is never executed or echoed. A write
             request, a request for a name, or a forecast is refused before
             any read.
         saleRef:
@@ -657,7 +657,7 @@ components:
           const: manager_ops_deterministic_answer
         classifier_version:
           type: string
-          const: mox-match/1
+          const: mox-match/2
         catalogue_version:
           type: string
           const: mox-templates/1

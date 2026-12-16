@@ -8,7 +8,7 @@
 export const MSX_FEATURE_ID = "ai.manager_sales.ask_explain";
 
 export const MSX_TEMPLATES_VERSION = "msx-templates/1";
-export const MSX_MATCH_VERSION = "msx-match/1";
+export const MSX_MATCH_VERSION = "msx-match/2";
 export const MSX_PACK_VERSION = "msx-pack/1";
 export const MSX_OUTPUT_SCHEMA_ID = "manager_sales.answer/1";
 /** Ledger metadata of the repo-owned deterministic answer template (`manager_sales.answer/1`). */

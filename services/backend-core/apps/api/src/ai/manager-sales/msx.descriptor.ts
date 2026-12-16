@@ -1,7 +1,7 @@
 /**
  * RT-1816 (W8 L-1) — the language descriptor of Manager Sales (RT-1640 design v2 §3): the template
  * catalogue `msx-templates/1` in one repo-owned English line each, the closed codes, and synthetic
- * examples (at least three per dialect) that the deterministic `msx-match/1` resolves as stated
+ * examples (at least three per dialect) that the deterministic `msx-match/2` resolves as stated
  * (`msx-descriptor.unit.spec.ts`). Data only: nothing at runtime reads it in L-1.
  */
 import type { SkillDescriptor } from "../language/skill-descriptor";

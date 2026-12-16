@@ -104,7 +104,7 @@ describe("RT-1819 Understand: the strict intent schema", () => {
       promptTemplateVersion: UNDERSTAND_PROMPT_VERSION,
     });
     expect(UNDERSTAND_ROUTE_KEY).toBe("language.manager@v1");
-    expect(UNDERSTAND_INTERPRETER_VERSION).toBe("lang-understand/1+msx-match/1");
+    expect(UNDERSTAND_INTERPRETER_VERSION).toBe("lang-understand/1+msx-match/2");
     expect(Object.keys(managerSalesFeature.assist!)).toEqual(["understand"]);
   });
 });
@@ -285,7 +285,7 @@ describe("RT-1819 Understand: the monotonic merge (the floor wins)", () => {
         declined: [],
         parametersFromControlsOnly: false,
         source: "model",
-        interpreterVersion: "lang-understand/1+msx-match/1",
+        interpreterVersion: "lang-understand/1+msx-match/2",
       },
     });
     // The floor's T-07 decline is kept, and a model-added decline is added (never removed).

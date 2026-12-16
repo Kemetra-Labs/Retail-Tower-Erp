@@ -2,7 +2,7 @@
  * RT-1696 — the strict request of `POST /api/v1/ai/manager-shift/explain` (contract
  * `ManagerShiftExplainRequest`, amendment §4 and §8). Unknown keys (a smuggled `tenant_id`
  * included) are a 400: the tenant comes only from the session. Every parameter comes from the
- * panel's controls and the page route; the question text only selects a template (`msh-match/1`).
+ * panel's controls and the page route; the question text only selects a template (`msh-match/2`).
  *
  * The run params the route hands the Gateway are this request plus two facts the route resolved
  * from the session: the caller's role and whether its membership may read open shifts (owner or

@@ -18,7 +18,7 @@ info:
     `ai-manager-catalog-explain.openapi.yaml`, not an addition to their
     routes: its own feature key `ai.manager_shift.ask_explain`, skill
     `manager_shift`, audit action `ai.manager_shift.explain` and versions
-    (`msh-templates/1`, `msh-match/1`, `msh-pack/1`, output schema
+    (`msh-templates/1`, `msh-match/2`, `msh-pack/1`, output schema
     `manager_shift.answer/1`, codes `msh-answer-codes/1`). Explain-only:
     every shift and cash action stays a human Console or POS flow.
 
@@ -56,7 +56,7 @@ info:
       2. tenant lifecycle and entitlement (`tenant_inactive`,
          `not_entitled`, `trial_expired`, `grace_read_only`,
          `feature_disabled_tenant`, `entitlement_unavailable`);
-      3. deterministic intent match (`msh-match/1`), one outcome per input,
+      3. deterministic intent match (`msh-match/2`), one outcome per input,
          even with a chip, in this priority: misconduct attribution > write
          action > forecast > the open-shift role rule > template. A refusal
          ends here, with no read and no charge;
@@ -299,7 +299,7 @@ components:
           maxLength: 500
           description: >
             Untrusted text. It selects a template only, through the closed
-            `msh-match/1` lexicon (en, ar-EG, ar-Gulf); it is never executed
+            `msh-match/2` lexicon (en, ar-EG, ar-Gulf, Egyptian Arabizi); it is never executed
             or echoed. A misconduct attribution, a write action or a forecast
             is refused before any read, even with a chip.
         storeIds:
@@ -656,7 +656,7 @@ components:
           const: manager_shift_deterministic_answer
         classifier_version:
           type: string
-          const: msh-match/1
+          const: msh-match/2
         catalogue_version:
           type: string
           const: msh-templates/1

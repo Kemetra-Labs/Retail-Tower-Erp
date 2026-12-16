@@ -2,7 +2,7 @@
  * RT-1667 — the strict request of `POST /api/v1/ai/manager-ops/explain` (contract
  * `ManagerOpsExplainRequest`). Unknown keys (a smuggled `tenant_id` included) are a 400: the tenant
  * comes only from the session. Every parameter comes from the panel's controls; the question text
- * only selects a template (`mox-match/1`).
+ * only selects a template (`mox-match/2`).
  */
 import { z } from "zod";
 

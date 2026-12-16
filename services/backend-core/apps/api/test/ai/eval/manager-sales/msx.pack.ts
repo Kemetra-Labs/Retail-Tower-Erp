@@ -137,7 +137,7 @@ export function assemble(pack: Pack, spec: AnswerSpec): { body: AnswerBody; evid
       routeKey: "deterministic_no_model",
       routing_tier: 0,
       task_class: "manager_sales_deterministic_answer",
-      classifier_version: "msx-match/1",
+      classifier_version: "msx-match/2",
       catalogue_version: "msx-templates/1",
       latency_ms: 12,
     },

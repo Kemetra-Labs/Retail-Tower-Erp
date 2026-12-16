@@ -1,7 +1,7 @@
 /**
  * RT-1816 (W8 L-1) — the Manager Sales language descriptor agrees with the code: its codes are the
  * constants, every template has a summary, it has at least three synthetic examples per dialect, and
- * the deterministic `msx-match/1` resolves every example as the descriptor states.
+ * the deterministic `msx-match/2` resolves every example as the descriptor states.
  */
 import { MSX_DECLINES, MSX_FEATURE_ID, MSX_MATCH_VERSION, MSX_REFUSAL_CODES, MSX_TEMPLATE_IDS } from "../../../src/ai/manager-sales/msx.constants";
 import { MSX_DESCRIPTOR } from "../../../src/ai/manager-sales/msx.descriptor";
@@ -11,7 +11,7 @@ describe("MSX_DESCRIPTOR", () => {
   it("names the feature, the unchanged match version and the closed codes", () => {
     expect(MSX_DESCRIPTOR.featureId).toBe(MSX_FEATURE_ID);
     expect(MSX_DESCRIPTOR.matchVersion).toBe(MSX_MATCH_VERSION);
-    expect(MSX_DESCRIPTOR.matchVersion).toBe("msx-match/1");
+    expect(MSX_DESCRIPTOR.matchVersion).toBe("msx-match/2");
     expect(MSX_DESCRIPTOR.templates.map((t) => t.id)).toEqual([...MSX_TEMPLATE_IDS]);
     expect(MSX_DESCRIPTOR.refusalCodes).toEqual(MSX_REFUSAL_CODES);
     expect(MSX_DESCRIPTOR.declineCodes).toEqual(MSX_DECLINES);

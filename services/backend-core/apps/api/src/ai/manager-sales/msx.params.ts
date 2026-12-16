@@ -1,6 +1,6 @@
 /**
  * RT-1816 (W8 L-1) — the server-only run params of Manager Sales: the validated request plus the
- * intent the route resolved ONCE (`msx-match/1`). The preflight and the evidence build read the
+ * intent the route resolved ONCE (`msx-match/2`). The preflight and the evidence build read the
  * carried intent and never match the question again.
  *
  * `intent` is not a request field: `ManagerSalesExplainRequestSchema` stays strict, so a client that

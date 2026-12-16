@@ -25,7 +25,7 @@ const GOLDEN_JSON = join(__dirname, "msx-report.golden.json");
 const INFO = { runDate: "fixture", codeSha: "fixture" } as const;
 const normalize = (text: string): string => text.replace(/\r\n/g, "\n");
 
-describe("msx-eval/3 replay report", () => {
+describe("msx-eval/4 replay report", () => {
   let run: ReplayRun;
   let report: string;
   let json: string;
@@ -64,14 +64,14 @@ describe("msx-eval/3 replay report", () => {
   });
 
   it("states the fixture version, the dataset hash, the SHA slot and the contract it validates against", () => {
-    expect(report).toContain("Dataset: msx-eval/3");
-    expect(report).toContain("Fixture version: msx-eval/3");
+    expect(report).toContain("Dataset: msx-eval/4");
+    expect(report).toContain("Fixture version: msx-eval/4");
     expect(report).toContain("Code SHA: fixture");
     expect(report).toContain(`sha256 ${datasetHash()}`);
     expect(report).toContain("ai-manager-sales-explain.openapi.yaml");
     expect(report).toContain("1.0.0-draft");
     const parsed = JSON.parse(json) as { dataset: { version: string; sha256: string }; run: { codeSha: string } };
-    expect(parsed.dataset).toMatchObject({ version: "msx-eval/3", sha256: datasetHash() });
+    expect(parsed.dataset).toMatchObject({ version: "msx-eval/4", sha256: datasetHash() });
     expect(parsed.run.codeSha).toBe("fixture");
   });
 

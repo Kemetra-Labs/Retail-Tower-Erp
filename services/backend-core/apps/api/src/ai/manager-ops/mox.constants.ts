@@ -11,7 +11,7 @@ export const MOX_FEATURE_ID = "ai.manager_ops.ask_explain";
 export const MOX_SKILL_ID = "manager_ops.sync_doctor";
 
 export const MOX_TEMPLATES_VERSION = "mox-templates/1";
-export const MOX_MATCH_VERSION = "mox-match/1";
+export const MOX_MATCH_VERSION = "mox-match/2";
 export const MOX_PACK_VERSION = "mox-pack/1";
 export const MOX_OUTPUT_SCHEMA_ID = "manager_ops.answer/1";
 /** Ledger metadata of the repo-owned deterministic answer template (`manager_ops.answer/1`). */
