@@ -148,6 +148,24 @@ describe('RT-1836 — lost demand store', () => {
     expect(s.listDue(SCOPE, T1, 10, 'envelope').map((r) => r.client_event_id)).toEqual([ID_2]);
   });
 
+  it('RT-1845: fallBackToEnvelope moves a pending row to the envelope path, and never a settled one', () => {
+    const s = store();
+    enqueue(s, ID_1, undefined, { cashier: CASHIER });
+    enqueue(s, ID_2, undefined, { cashier: CASHIER });
+    s.markSent(ID_2, 201, T1);
+    s.fallBackToEnvelope(ID_1, 403);
+    s.fallBackToEnvelope(ID_2, 403);
+    expect(s.listDue(SCOPE, T1, 10, 'device')).toEqual([]);
+    expect(
+      s.listDue(SCOPE, T1, 10, 'envelope').map((r) => [r.client_event_id, r.cashier_user_id]),
+    ).toEqual([[ID_1, null]]);
+    expect(
+      db.exec(
+        `SELECT cashier_user_id, state FROM lost_demand_events WHERE client_event_id = '${ID_2}'`,
+      )[0]?.values,
+    ).toEqual([[CASHIER, 'sent']]);
+  });
+
   it('RT-1845: the table refuses a cashier id that is not 36 characters', () => {
     const s = store();
     expect(() => {

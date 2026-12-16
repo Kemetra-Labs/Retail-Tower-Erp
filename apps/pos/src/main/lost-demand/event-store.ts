@@ -70,6 +70,11 @@ export interface LostDemandStore {
   markRefused(clientEventId: string, status: number, at: string): void;
   /** One more attempt; next try at `nextAttemptAt`. */
   markRetry(clientEventId: string, status: number | null, nextAttemptAt: string): void;
+  /**
+   * RT-1845: Backend-Core refused the row's cashier claim (device-path 403 `refused`). Clears the cashier so the
+   * row stays pending on the envelope path (as before RT-1845) instead of being lost.
+   */
+  fallBackToEnvelope(clientEventId: string, status: number): void;
 }
 
 type RunStmt = { run(...params: unknown[]): { changes: number } };
@@ -116,6 +121,11 @@ const RETRY_SQL = `
   SET attempts = attempts + 1, last_status = ?, next_attempt_at = ?
   WHERE client_event_id = ? AND state = 'pending'`;
 
+const FALLBACK_SQL = `
+  UPDATE lost_demand_events
+  SET cashier_user_id = NULL, last_status = ?
+  WHERE client_event_id = ? AND state = 'pending'`;
+
 function subjectColumns(subject: LostDemandSubject): [string | null, string | null, string | null] {
   switch (subject.item_kind) {
     case 'product':
@@ -144,6 +154,7 @@ export function bindLostDemandStore(handle: DatabaseHandle): LostDemandStore {
   const listStmts: Partial<Record<LostDemandPath, AllStmt>> = {};
   let settleStmt: RunStmt | null = null;
   let retryStmt: RunStmt | null = null;
+  let fallbackStmt: RunStmt | null = null;
 
   const settle = (state: 'sent' | 'refused', id: string, status: number, at: string) => {
     settleStmt ??= handle.prepare(SETTLE_SQL) as RunStmt;
@@ -206,6 +217,11 @@ export function bindLostDemandStore(handle: DatabaseHandle): LostDemandStore {
     markRetry(id, status, nextAttemptAt) {
       retryStmt ??= handle.prepare(RETRY_SQL) as RunStmt;
       retryStmt.run(status, nextAttemptAt, id);
+    },
+
+    fallBackToEnvelope(id, status) {
+      fallbackStmt ??= handle.prepare(FALLBACK_SQL) as RunStmt;
+      fallbackStmt.run(status, id);
     },
   };
 }

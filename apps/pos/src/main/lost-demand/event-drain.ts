@@ -9,11 +9,14 @@
  * stay queued; an unreachable server ends the drain before the second pass. Each due row goes, in order:
  *
  *   accepted (2xx)    → sent
- *   refused (final)   → refused; never resent (a 429 `daily_cap_reached` included, and a device-path 403: the
- *                       cashier claim was refused)
+ *   refused (final)   → refused; never resent (a 429 `daily_cap_reached` included). Device path: a 403
+ *                       `refused` (the cashier claim was refused) is not settled; the row's cashier is cleared
+ *                       and it stays pending on the envelope path, as before RT-1845 (this drain's second pass
+ *                       may send it at once)
  *   retry             → stays pending; attempts + 1, next attempt after the audit-sync backoff (5 s
- *                       doubling, capped at 5 min); the drain stops, so a failing server gets one request
- *                       per tick
+ *                       doubling, capped at 5 min); the pass stops, so a failing server gets at most one
+ *                       request per pass (two per tick: the envelope pass still runs after a device retry,
+ *                       so a revoked device token never holds envelope rows back)
  *   unauthorized      → the pass stops and no row is touched: the credential is at fault, not the row
  *   unreachable       → the drain stops at once and the row is untouched
  *
@@ -67,13 +70,17 @@ function onePass(
         deps.store.markSent(key, status, at);
       },
       markRefused: (key, status, at) => {
-        deps.store.markRefused(key, status, at);
+        if (path === 'device' && status === 403) deps.store.fallBackToEnvelope(key, status);
+        else deps.store.markRefused(key, status, at);
       },
       markRetry: (key, status, next) => {
         deps.store.markRetry(key, status, next);
       },
     },
     getEnvelope: getToken,
+    onRefused: (key, status) => {
+      if (!(path === 'device' && status === 403)) deps.onRefused?.(key, status);
+    },
     keyOf: (row) => row.client_event_id,
     send: (event, token) => deps.client.send({ event, token, path }),
     batchLimit: deps.batchLimit ?? LOST_DEMAND_DRAIN_BATCH_LIMIT,

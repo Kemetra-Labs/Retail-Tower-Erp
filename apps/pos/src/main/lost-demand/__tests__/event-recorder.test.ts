@@ -229,7 +229,8 @@ describe('RT-1845 — admittedCashierOf', () => {
   it.each([
     ['no session', null],
     ['a manager', { ...admitted, role: 'manager' }],
-    ['an offline sign-in with no admission', { ...admitted, admission_id: '' }],
+    ['an offline sign-in with no admission', { role: 'cashier', user_id: CASHIER }],
+    ['an empty admission', { ...admitted, admission_id: '' }],
     ['a null admission', { ...admitted, admission_id: null }],
     ['a missing user id', { ...admitted, user_id: null }],
     ['a user id that is not a UUID', { ...admitted, user_id: 'cashier-7' }],

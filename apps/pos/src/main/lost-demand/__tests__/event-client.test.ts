@@ -87,12 +87,14 @@ describe('RT-1836 — lost demand client', () => {
   });
 
   it.each([
-    [403, 'refused'],
-    [401, 'unauthorized'],
-    [201, 'accepted'],
-    [503, 'retry'],
-  ])('RT-1845: on the device path maps %i to %s', async (status, kind) => {
-    const outcome = await clientWith(fetchAnswering(status)).send({
+    [403, { error: { code: 'refused', message: 'x' } }, 'refused'],
+    [403, { error: { code: 'forbidden', message: 'edge' } }, 'retry'],
+    [403, {}, 'retry'],
+    [401, {}, 'unauthorized'],
+    [201, {}, 'accepted'],
+    [503, {}, 'retry'],
+  ])('RT-1845: on the device path maps %i %j to %s', async (status, body, kind) => {
+    const outcome = await clientWith(fetchAnswering(status, body)).send({
       event: { ...EVENT, cashier_user_id: CASHIER },
       token: 'device-1',
       path: 'device',

@@ -17,8 +17,10 @@
  *   200 / 201                 → accepted (201 recorded; 200 already recorded)
  *   401 / 403 (envelope)      → unauthorized (the envelope is stale; the row waits for a good one)
  *   401 (device)              → unauthorized (the device token is revoked or stale; the drain stops)
- *   403 (device)              → refused for good: the cashier claim was refused (`refused`), a property of the
- *                               row (no covering admission, a revoked cashier), never of the device
+ *   403 (device) `refused`    → refused: the cashier claim was refused, a property of the row (no covering
+ *                               admission, a revoked cashier, clock skew), never of the device. The drain does not
+ *                               settle it: it falls the row back to the envelope path, so it is never lost
+ *   403 (device) other code   → retry (an edge or proxy 403 must not refuse the queue)
  *   429 `daily_cap_reached`   → refused for good (the contract: "not a retry signal")
  *   429 any other code        → retry (an edge rate limit must not lose events)
  *   404 / 408 / 425 / 5xx     → retry (404: a Backend-Core or edge without the route)
@@ -59,6 +61,9 @@ export interface LostDemandClient {
 
 export type LostDemandClientDeps = OperatorClientDeps;
 
+/** The body code of a device-path 403 whose cashier claim Backend-Core refused (lost-demand 1.1.0-draft). */
+const DEVICE_CLAIM_REFUSED_CODE = 'refused';
+
 /** The canonical error envelope's `error.code`, or null. */
 function errorCodeOf(json: unknown): string | null {
   if (typeof json !== 'object' || json === null) return null;
@@ -73,7 +78,11 @@ export function lostDemandKindOf(
   json: unknown,
   path: LostDemandPath = 'envelope',
 ): OperatorSendKind {
-  if (path === 'device' && status === 403) return 'refused';
+  // RT-1845: only the contract's claim refusal (`refused`) is final for the row's cashier claim (the drain then
+  // falls the row back to the envelope path); any other 403 (an edge or proxy) is retried, never refused.
+  if (path === 'device' && status === 403) {
+    return errorCodeOf(json) === DEVICE_CLAIM_REFUSED_CODE ? 'refused' : 'retry';
+  }
   return operatorSendKind(status, errorCodeOf(json) === DAILY_CAP_CODE ? 'refused' : 'retry');
 }
 

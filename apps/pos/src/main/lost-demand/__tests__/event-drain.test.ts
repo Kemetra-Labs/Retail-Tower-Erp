@@ -260,14 +260,34 @@ describe('RT-1845 — the device path for rows an admitted cashier recorded', ()
     expect(state().map((r) => r[1])).toEqual(['pending', 'sent']);
   });
 
-  it('refuses a device-path 403 for good and never resends it', async () => {
+  it('falls a refused cashier claim (403) back to the envelope path: never lost, never refused', async () => {
     seed(ID_1, T0, CASHIER);
+    const refused: unknown[] = [];
     const client = fakeClient([{ kind: 'refused', status: 403 }]);
-    const withDevice = deps(client, { readDeviceToken: () => Promise.resolve('device-1') });
-    await drainLostDemand(withDevice);
-    await drainLostDemand(withDevice);
-    expect(client.sent).toHaveLength(1);
-    expect(state()[0]?.slice(1, 4)).toEqual(['refused', 0, 403]);
+    // No operator signed in: the row waits, as it did before RT-1845.
+    await drainLostDemand(
+      deps(client, {
+        getEnvelope: () => null,
+        readDeviceToken: () => Promise.resolve('device-1'),
+        onRefused: (id, s) => refused.push([id, s]),
+      }),
+    );
+    expect(refused).toEqual([]);
+    expect(state()[0]?.slice(1, 4)).toEqual(['pending', 0, 403]);
+    // A manager signs in: the row goes on the envelope path, with no cashier claim.
+    await drainLostDemand(deps(client, { readDeviceToken: () => Promise.resolve('device-1') }));
+    expect(client.sent.map((s) => [s.path, s.event.cashier_user_id])).toEqual([
+      ['device', CASHIER],
+      ['envelope', null],
+    ]);
+    expect(state()[0]?.[1]).toBe('sent');
+  });
+
+  it('still refuses a final non-403 answer on the device path for good', async () => {
+    seed(ID_1, T0, CASHIER);
+    const client = fakeClient([{ kind: 'refused', status: 422 }]);
+    await drainLostDemand(deps(client, { readDeviceToken: () => Promise.resolve('device-1') }));
+    expect(state()[0]?.slice(1, 4)).toEqual(['refused', 0, 422]);
   });
 
   it('stops before the envelope pass when the device pass finds the server unreachable', async () => {
