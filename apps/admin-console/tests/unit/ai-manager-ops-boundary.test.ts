@@ -29,7 +29,9 @@ describe("data boundary", () => {
       expect(src, file).not.toMatch(/\bfetch\s*\(/);
       expect(src, file).not.toMatch(/[Aa]uthorization\s*:|[Bb]earer\s+/);
       expect(src, file).not.toMatch(/frappe|\/api\/resource|\/api\/method|ERPNext-Connector/i);
-      expect(src, file).not.toMatch(/sale-sync-ops-queries|useRepairSale|RepairControl|writeOff/);
+      expect(src, file).not.toMatch(
+        /sale-sync-ops-queries|consoleRepairSaleSync|useRepairSale|RepairControl|writeOff/,
+      );
     }
   });
 

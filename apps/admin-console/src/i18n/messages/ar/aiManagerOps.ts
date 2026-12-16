@@ -53,10 +53,10 @@ export const aiManagerOps = {
   // --- Statements -----------------------------------------------------------------------
   "aiManagerOps.st.posted": "رُحّلت الفاتورة إلى ERPNext كما يظهر في البيانات الحالية.",
   "aiManagerOps.st.pending": "ترحيل الفاتورة إلى ERPNext ما زال قيد الانتظار.",
-  "aiManagerOps.st.bcProcessing": "الفاتورة متعثرة في معالجة الخادم قبل الترحيل.",
+  "aiManagerOps.st.bcProcessing": "فشلت معالجة الفاتورة في الخادم قبل الترحيل.",
   "aiManagerOps.st.erpPosting": "الفاتورة متعثرة في الترحيل إلى ERPNext.",
   "aiManagerOps.st.erpReversal": "إلغاء الفاتورة متعثر في الترحيل إلى ERPNext.",
-  "aiManagerOps.st.undetermined": "لا يمكن تحديد حالة ترحيل هذه الفاتورة من البيانات الحالية.",
+  "aiManagerOps.st.undetermined": "لا يمكن تحديد موقف هذه الفاتورة من البيانات الحالية.",
   "aiManagerOps.st.noneQuarantined": "لا توجد فواتير محجوزة مفتوحة في الصفحة الأولى.",
 
   // --- Columns -------------------------------------------------------------------------
@@ -94,6 +94,8 @@ export const aiManagerOps = {
   "aiManagerOps.col.lineCount": "عدد البنود",
   "aiManagerOps.col.externalId": "المعرّف الخارجي",
   "aiManagerOps.col.completeness": "اكتمال البيانات",
+  "aiManagerOps.asOfKind.source": "توقيت المصدر",
+  "aiManagerOps.asOfKind.readTime": "وقت القراءة",
   "aiManagerOps.col.asOfKind": "نوع التوقيت",
 
   // --- States ----------------------------------------------------------------------------
@@ -160,7 +162,7 @@ export const aiManagerOps = {
   "aiManagerOps.gap.tenantLevel": "صحة الموصل محذوفة لأن السؤال عن متجر واحد.",
   "aiManagerOps.gap.timelineNoErp": "سجل الفاتورة لا يحتوي أحداث ترحيل ERPNext.",
   "aiManagerOps.gap.quarantineOpenOnly": "تظهر الفواتير المحجوزة المفتوحة فقط.",
-  "aiManagerOps.gap.backlogNoMatch": "لم تُعثر على الفاتورة في قائمة انتظار الترحيل.",
+  "aiManagerOps.gap.backlogNoMatch": "لم يُعثر على الفاتورة في قائمة انتظار الترحيل.",
   "aiManagerOps.gap.backlogCapped": "توقف البحث في قائمة انتظار الترحيل عند 10 صفحات.",
 
   // --- Sources ---------------------------------------------------------------------------

@@ -111,6 +111,10 @@ describe("the request", () => {
     );
     expect(why.previousIntent).toEqual(previous);
     expect(buildOpsRequest(SALE, OPS01, STORE_A, "en", previous).previousIntent).toBeUndefined();
+    expect(
+      buildOpsRequest(SALE, { kind: "question", question: "why?" }, STORE_A, "en", previous)
+        .previousIntent,
+    ).toEqual(previous);
     expect(previousIntentOf(opsAnswerBody({ templateId: "OPS-06" }), why)).toBeNull();
   });
 });
@@ -174,5 +178,6 @@ describe("figures", () => {
       "instant",
     );
     expect(opsCellKind({ ref: r, value: "E_TILL" }, "till_error_code")).toBe("text");
+    expect(opsCellKind({ ref: r, value: "source" }, "as_of_kind")).toBe("code");
   });
 });

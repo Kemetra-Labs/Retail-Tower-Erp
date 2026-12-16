@@ -52,10 +52,10 @@ export const aiManagerOps: MessagesOf<typeof ar> = {
   // --- Statements -----------------------------------------------------------------------
   "aiManagerOps.st.posted": "The sale was posted to ERPNext, as the current data shows.",
   "aiManagerOps.st.pending": "Posting the sale to ERPNext is still pending.",
-  "aiManagerOps.st.bcProcessing": "The sale is stuck in server processing, before posting.",
+  "aiManagerOps.st.bcProcessing": "The sale failed in server processing, before posting.",
   "aiManagerOps.st.erpPosting": "The sale is stuck in posting to ERPNext.",
   "aiManagerOps.st.erpReversal": "The sale's reversal is stuck in posting to ERPNext.",
-  "aiManagerOps.st.undetermined": "The current data can't determine this sale's posting state.",
+  "aiManagerOps.st.undetermined": "The current data can't determine where this sale stands.",
   "aiManagerOps.st.noneQuarantined": "No open quarantined sales on the first page.",
 
   // --- Columns -------------------------------------------------------------------------
@@ -93,6 +93,8 @@ export const aiManagerOps: MessagesOf<typeof ar> = {
   "aiManagerOps.col.lineCount": "Lines",
   "aiManagerOps.col.externalId": "External id",
   "aiManagerOps.col.completeness": "Data completeness",
+  "aiManagerOps.asOfKind.source": "Source time",
+  "aiManagerOps.asOfKind.readTime": "Read time",
   "aiManagerOps.col.asOfKind": "Time basis",
 
   // --- States ----------------------------------------------------------------------------

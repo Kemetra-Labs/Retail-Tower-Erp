@@ -71,10 +71,10 @@ export function OpsAskPanel({
   const { state, ask } = useOpsAsk();
   const last = useRef<ManagerOpsExplainRequest | null>(null);
   const busy = state.status === "loading";
-  // What the last explainable answer was about (OPS-06 explains it); kept across an OPS-06 answer.
+  // What the answer on screen is about, for OPS-06; an OPS-06 answer keeps the intent it explained.
   const [explained, setExplained] = useState<OpsPreviousIntent | null>(null);
   const answered = state.status === "done" && state.outcome.kind === "answer";
-  const chips = opsChipsFor(page, answered || explained !== null);
+  const chips = opsChipsFor(page, answered);
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -83,11 +83,11 @@ export function OpsAskPanel({
     setErrors(found);
     const storeId = opsStoreOf(page, tenantWide);
     if (Object.keys(found).length > 0 || choice === null || storeId === undefined) return;
-    const fresh =
+    // Only an answer on screen can be explained: after a refusal or an error there is none.
+    const previous =
       state.status === "done" && state.outcome.kind === "answer"
-        ? previousIntentOf(state.outcome.answer, state.sent)
+        ? (previousIntentOf(state.outcome.answer, state.sent) ?? explained)
         : null;
-    const previous = fresh ?? explained;
     setExplained(previous);
     last.current = buildOpsRequest(page, choice, storeId, t.locale, previous);
     ask(last.current);

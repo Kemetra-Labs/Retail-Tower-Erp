@@ -70,8 +70,10 @@ test("a sale's page: where it stopped, values as read, sources, axe in every mod
   await expect(table.getByRole("columnheader")).toHaveCount(5);
   await expect(table.getByText("-150.2500 EGP")).toBeVisible();
   await expect(table.getByText("SINV-0042")).toBeVisible();
-  await expect(table.getByText(t("aiManagerOps.figure.unknown"))).toBeVisible();
-  await expect(page.getByText(t("aiManagerOps.st.pending"))).toBeVisible();
+  // A null count and an unknown ERP state: both read Unknown, never zero.
+  await expect(table.getByText(t("aiManagerOps.figure.unknown")).first()).toBeVisible();
+  await expect(table.getByText("0", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(t("aiManagerOps.st.undetermined"))).toBeVisible();
   await expect(page.getByText(t("aiManagerOps.decline.postingNotProven"))).toBeVisible();
   await expect(page.getByText(t("aiManagerOps.diag.boundary.undetermined"))).toBeVisible();
   expect(sent[0]).toEqual({

@@ -126,11 +126,13 @@ describe("on a sale's page", () => {
       locale: "en",
     });
 
-    expect(await screen.findByText(t("aiManagerOps.st.pending"))).toBeTruthy();
+    expect(await screen.findByText(t("aiManagerOps.st.undetermined"))).toBeTruthy();
     expect(screen.getByText(t("aiManagerOps.decline.postingNotProven"))).toBeTruthy();
     expect(screen.getByText(t("aiManagerOps.diag.boundary.undetermined"))).toBeTruthy();
     const table = screen.getByRole("table");
-    expect(within(table).getByText(t("aiManagerOps.figure.unknown"))).toBeTruthy();
+    // A null count and an unknown ERP state both read Unknown, never zero or "not posted".
+    expect(t("aiManagerOps.state.unknown")).toBe(t("aiManagerOps.figure.unknown"));
+    expect(within(table).getAllByText(t("aiManagerOps.figure.unknown"))).toHaveLength(2);
     expect(within(table).queryByText("0")).toBeNull();
     const money = within(table).getByText("-150.2500 EGP");
     expect(money.getAttribute("dir")).toBe("ltr");
@@ -149,7 +151,7 @@ describe("on a sale's page", () => {
     mount(SALE);
     expect(screen.queryByRole("button", { name: t("aiManagerOps.chip.OPS06") })).toBeNull();
     await ask(t("aiManagerOps.chip.OPS03"));
-    await screen.findByText(t("aiManagerOps.st.pending"));
+    await screen.findByText(t("aiManagerOps.st.undetermined"));
     explain.mockResolvedValue(ok(opsAnswerBody({ templateId: "OPS-06", diagnosis: undefined })));
     await ask(t("aiManagerOps.chip.OPS06"));
     await waitFor(() => expect(explain).toHaveBeenCalledTimes(2));
@@ -171,6 +173,82 @@ describe("on a sale's page", () => {
       question: "retry this sale",
       saleRef: SALE_REF,
     });
+  });
+});
+
+describe("OPS-06 explains only the answer on screen", () => {
+  test("after OPS-06 another OPS-06 keeps the same intent; a typed question carries it too", async () => {
+    explain.mockResolvedValue(ok(opsAnswerBody()));
+    mount(SALE);
+    await ask(t("aiManagerOps.chip.OPS03"));
+    await screen.findByText(t("aiManagerOps.st.undetermined"));
+    explain.mockResolvedValue(ok(opsAnswerBody({ templateId: "OPS-06", diagnosis: undefined })));
+    await ask(t("aiManagerOps.chip.OPS06"));
+    await waitFor(() => expect(explain).toHaveBeenCalledTimes(2));
+    await screen.findByRole("button", { name: t("aiManagerOps.chip.OPS06") });
+    fireEvent.click(screen.getByRole("button", { name: t("aiManagerOps.ask") }));
+    await waitFor(() => expect(explain).toHaveBeenCalledTimes(3));
+    const intent = { templateId: "OPS-03", storeId: STORE_A, saleRef: SALE_REF };
+    expect(explain.mock.calls[2][0].previousIntent).toEqual(intent);
+    fireEvent.change(screen.getByLabelText(t("aiManagerOps.question.label")), {
+      target: { value: "why unknown?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: t("aiManagerOps.ask") }));
+    await waitFor(() => expect(explain).toHaveBeenCalledTimes(4));
+    expect(explain.mock.calls[3][0]).toMatchObject({
+      question: "why unknown?",
+      previousIntent: intent,
+    });
+  });
+
+  test("a refusal after an answer withdraws OPS-06", async () => {
+    explain.mockResolvedValue(ok(opsAnswerBody()));
+    mount(SALE);
+    await ask(t("aiManagerOps.chip.OPS03"));
+    await screen.findByRole("button", { name: t("aiManagerOps.chip.OPS06") });
+    explain.mockResolvedValue(ok(opsRefusalBody("sale_not_found")));
+    await ask(t("aiManagerOps.chip.OPS04"));
+    await screen.findByText(t("aiManagerOps.refusal.saleNotFound"));
+    expect(screen.queryByRole("button", { name: t("aiManagerOps.chip.OPS06") })).toBeNull();
+  });
+
+  test("a new scope restarts the panel: no old answer, no OPS-06", async () => {
+    explain.mockResolvedValue(ok(opsAnswerBody({ templateId: "OPS-01", diagnosis: undefined })));
+    const client = createQueryClient();
+    const view = (page: OpsPage) => (
+      <QueryClientProvider client={client}>
+        <OpsAskMount page={page} enabled={true} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view({ kind: "sync", storeId: STORE_A, valid: true }));
+    await ask(t("aiManagerOps.chip.OPS01"));
+    expect(await screen.findByRole("table")).toBeTruthy();
+    rerender(view({ kind: "sync", storeId: "", valid: true }));
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("button", { name: t("aiManagerOps.chip.OPS06") })).toBeNull();
+  });
+
+  test("OPS-06 time basis codes read as copy", async () => {
+    explain.mockResolvedValue(
+      ok(
+        opsAnswerBody({
+          templateId: "OPS-06",
+          diagnosis: undefined,
+          blocks: [
+            {
+              type: "table",
+              columns: ["as_of_kind"],
+              rows: [[{ ref: "cat:scope:x.asOf", value: "read_time" }]],
+            },
+          ],
+          citations: [],
+        }),
+      ),
+    );
+    mount(SALE);
+    await ask(t("aiManagerOps.chip.OPS03"));
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText(t("aiManagerOps.asOfKind.readTime"))).toBeTruthy();
   });
 });
 

@@ -135,7 +135,6 @@
 /* RT-1850: an untrusted identifier (an external id, an ERP document ref) reads as fenced machine text. */
 .ams-untrusted {
   font-family: var(--font-mono);
-  overflow-wrap: anywhere;
 }
 .ams-diagnosis {
   display: flex;

@@ -22,6 +22,7 @@ import type {
   OpsTableCell,
 } from "@/lib/ai-manager-ops-queries";
 import {
+  OPS_AS_OF_KIND_COPY,
   OPS_BOUNDARY_COPY,
   OPS_COLUMN_COPY,
   OPS_COMPLETENESS_COPY,
@@ -56,6 +57,8 @@ function OpsFigure({ cell, name }: Readonly<FigureProps<OpsTableCell>>): React.J
       return <CopyOrMachine name={cell.label ?? ""} copy={OPS_STATE_COPY} />;
     case "unknown":
       return <>{t("aiManagerOps.figure.unknown")}</>;
+    case "code":
+      return <CopyOrMachine name={text} copy={OPS_AS_OF_KIND_COPY} />;
     case "count":
       return <span className="ams-num">{formatNumber(cell.value as number, t.locale)}</span>;
     case "instant":

@@ -142,8 +142,8 @@ export function classifyPanel<A, R extends string>(
     case 429:
       return { kind: "rate-limited" };
     default:
-      // 403 origin_rejected, 409, 425 in progress, 5xx and anything undocumented: retryable, and a
-      // retry is a new request with a new key.
+      // 403 origin_rejected, 409, 425 in progress, 5xx and anything undocumented: retryable. The
+      // panel never reuses a key, so a 425 is not expected; a retry is a new request with a new key.
       return { kind: "error", requestId: error.requestId };
   }
 }

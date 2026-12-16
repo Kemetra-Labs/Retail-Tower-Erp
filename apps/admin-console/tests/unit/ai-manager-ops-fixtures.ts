@@ -5,12 +5,12 @@ export const TENANT_ID = "0190f000-0000-7000-8000-000000000001";
 export const STORE_A = "0190f000-0000-7000-8000-0000000000a1";
 export const SALE_REF = "0190f000-0000-7000-8000-000000005a1e";
 
-/** The OPS-03 "posting pending" statement (mox.templates.ts). */
-const OPS03_PENDING = "mox.ops03.posting_pending";
+/** The OPS-03 "undetermined" statement (mox.templates.ts). */
+const OPS03_UNDETERMINED = "mox.ops03.undetermined";
 
 const ref = (field: string) => `sss:sale:${SALE_REF}:${field}`;
 
-/** OPS-03: the diagnosis, a statement and one row of the sale's sync figures. */
+/** OPS-03, rule B7 (mox.diagnosis.ts): synced, ERP state unknown, so posting is not proven. */
 export function opsAnswerBody(over: Partial<ManagerOpsAnswer> = {}): ManagerOpsAnswer {
   return {
     kind: "answer",
@@ -30,10 +30,14 @@ export function opsAnswerBody(over: Partial<ManagerOpsAnswer> = {}): ManagerOpsA
       syncState: "synced",
       erpPostingState: "unknown",
       firstFailingBoundary: "undetermined",
-      rule: "U1",
+      rule: "B7",
     },
     blocks: [
-      { type: "statement", key: OPS03_PENDING, slots: { sync_status: { ref: ref("syncStatus") } } },
+      {
+        type: "statement",
+        key: OPS03_UNDETERMINED,
+        slots: { sync_status: { ref: ref("syncStatus") } },
+      },
       {
         type: "table",
         columns: [
@@ -46,10 +50,10 @@ export function opsAnswerBody(over: Partial<ManagerOpsAnswer> = {}): ManagerOpsA
         rows: [
           [
             { ref: ref("syncStatus"), value: "synced", label: "sync_status.synced" },
-            { ref: ref("erpSale"), value: null },
+            { ref: ref("erpSale"), value: "unknown", label: "erp_posting.unknown" },
             { ref: ref("erpRef"), value: "SINV-‮0042", untrusted: true },
             { ref: ref("total"), value: "-150.2500", currency: "EGP" },
-            { ref: ref("retries"), value: 3 },
+            { ref: ref("retries"), value: null },
           ],
         ],
       },

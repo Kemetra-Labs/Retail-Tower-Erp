@@ -68,6 +68,13 @@ export type OpsPage =
   | { kind: "sync"; storeId: string; valid: boolean }
   | { kind: "sale"; saleRef: string; storeId: string };
 
+/** The panel restarts (no answer, no OPS-06 intent) whenever the page's scope changes. */
+export function opsScopeKey(page: OpsPage): string {
+  return page.kind === "sale"
+    ? `sale:${page.saleRef}:${page.storeId}`
+    : `sync:${page.storeId}:${page.valid}`;
+}
+
 export interface OpsChip {
   id: OpsTemplateId;
   labelKey: MessageKey;
@@ -142,8 +149,8 @@ export function validateOpsAsk(
 
 /**
  * The request body. The period is always the current state. On a sale page the sale is always
- * sent, also with a typed question. OPS-06 carries what the last answer was about, when there is
- * one. The tenant is never sent.
+ * sent, also with a typed question. OPS-06 and a typed question carry what the last answer was
+ * about, when there is one. The tenant is never sent.
  */
 export function buildOpsRequest(
   page: OpsPage,
@@ -157,10 +164,9 @@ export function buildOpsRequest(
       ? { question: choice.question.trim() }
       : { templateId: choice.templateId };
   const sale = page.kind === "sale" ? { saleRef: page.saleRef } : {};
-  const why =
-    choice.kind === "template" && choice.templateId === "OPS-06" && previous
-      ? { previousIntent: previous }
-      : {};
+  // A typed question may resolve to OPS-06 on the server, so it carries the intent too.
+  const explains = choice.kind === "question" || choice.templateId === "OPS-06";
+  const why = explains && previous ? { previousIntent: previous } : {};
   return { ...pick, ...sale, storeId, period: "current", locale, ...why };
 }
 
@@ -228,11 +234,18 @@ const INSTANT_NAMES = new Set([
 export type OpsCellKind =
   | "unknown"
   | "state"
+  | "code"
   | "untrusted"
   | "money"
   | "count"
   | "instant"
   | "text";
+
+/** OPS-06's `as_of_kind` cells are codes without a label (mox.evidence.ts): `source` or `read_time`. */
+export const OPS_AS_OF_KIND_COPY: Readonly<Record<string, MessageKey>> = {
+  source: "aiManagerOps.asOfKind.source",
+  read_time: "aiManagerOps.asOfKind.readTime",
+};
 
 /** How a cell is shown. The value is never recomputed; a missing value is Unknown, never zero. */
 export function opsCellKind(cell: OpsTableCell, name: string): OpsCellKind {
@@ -240,6 +253,7 @@ export function opsCellKind(cell: OpsTableCell, name: string): OpsCellKind {
   if (cell.value === null) return "unknown";
   if (cell.untrusted === true) return "untrusted";
   if (cell.currency !== undefined) return "money";
+  if (name === "as_of_kind") return "code";
   if (typeof cell.value === "number") return "count";
   return INSTANT_NAMES.has(name) ? "instant" : "text";
 }

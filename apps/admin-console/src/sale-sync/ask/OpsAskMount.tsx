@@ -15,7 +15,7 @@ import { AskBoundary } from "@/components/ai-answer/AnswerLists";
 import { useAiFeatureAvailable } from "@/components/ai-answer/useAiFeatureAvailable";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { OpsAskPanel } from "./OpsAskPanel";
-import { MANAGER_OPS_FEATURE_ID, type OpsPage, opsAskRoleOf } from "./opsAskLogic";
+import { MANAGER_OPS_FEATURE_ID, type OpsPage, opsAskRoleOf, opsScopeKey } from "./opsAskLogic";
 
 /** `enabled` overrides the server's availability answer (tests only); when given, nothing is read. */
 export function OpsAskMount({
@@ -36,7 +36,7 @@ export function OpsAskMount({
   const tenantWide = membership !== undefined && membership.store_access_kind !== "specific";
   return (
     <AskBoundary crashedKey="aiManagerOps.crashed">
-      <OpsAskPanel page={page} tenantWide={tenantWide} role={role} />
+      <OpsAskPanel key={opsScopeKey(page)} page={page} tenantWide={tenantWide} role={role} />
     </AskBoundary>
   );
 }
