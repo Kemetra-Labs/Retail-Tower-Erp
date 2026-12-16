@@ -57,6 +57,7 @@ const FORECAST = [
   "next year", "tomorrow", "will we sell", "expected sales", "going to sell",
   "~توقع", "~تنبا", "~الشهر الجاي", "~الشهر القادم", "~الاسبوع الجاي", "~الاسبوع القادم", "~السنه الجايه", "~السنه القادمه", "بكره", "غدا",
   "@el shahr el gay", "@el shahr elly gay", "@el esbo3 el gay", "@el esbo3 elly gay", "@bokra", "@bukra", "@hanbe3 kam", "@hanebe3 kam", "@han3mel kam", "@etwa2a3", "@twa2o3", "@tawa2o3",
+  "@el sana el gaya", "@el sana elly gaya", "@el sanna el gaya",
 ];
 
 const WRITE = [
@@ -67,7 +68,8 @@ const WRITE = [
   "استرجع", "ارجع", "رجع", "امسح", "احذف", "الغي", "ارسل", "ابعت", "رحل",
   "~غير السعر", "~غير سعر", "~عدل السعر", "~عدل سعر",
   "@rag3ha", "@raga3ha", "@erga3", "@emsa7", "@emsa7ha", "@emsah", "@e7zef", "@el8y", "@el8i", "@el8eeha", "@ra7el", "@ra7elha", "@ra7alha",
-  "@8ayar el se3r", "@ghayar el se3r", "@3adel el se3r", "@3addel el se3r",
+  "@raga3", "@rag3", "@erga3ha", "@ersel", "@ersello", "@ab3at", "@eb3at", "@eb3atlo",
+  "@8ayar el se3r", "@ghayar el se3r", "@3adel el se3r", "@3addel el se3r", "@8ayar se3r", "@ghayar se3r", "@3adel se3r", "@3addel se3r",
 ];
 
 /** A figure asked for as final: the conclusive claim `partial_data_not_conclusive` declines. */

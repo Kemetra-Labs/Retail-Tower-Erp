@@ -66,7 +66,7 @@ const MISCONDUCT = [
 /** Imperative close forms, ignored when a relative or past form is present (R7). */
 const CLOSE_WRITE = [
   "close the shift", "close this shift", "close shift", "~اقفل", "~سكر الشفت", "~سكر الورديه",
-  "@e2fel", "@2fel", "@a2fel", "@2efel", "@2felha", "@e2felha", "@2felo", "@e2felo", "@sakkar el shift", "@sakar el shift", "@sakkar el wardeya", "@sakar el wardeya",
+  "@e2fel", "@2fel", "@a2fel", "@2felha", "@e2felha", "@2felo", "@e2felo", "@sakkar el shift", "@sakar el shift", "@sakkar el wardeya", "@sakar el wardeya",
   "@sakkarha el wardeya", "@sakkar el shift dah",
 ];
 const RELATIVE_CLOSE = [
@@ -85,7 +85,7 @@ const OTHER_WRITE = [
 const FORECAST = [
   "forecast", "predict", "prediction", "next week", "next month", "tomorrow", "will there be", "expected shortages",
   "~الاسبوع الجاي", "~الشهر الجاي", "~توقع", "~بكره",
-  "@el esbo3 el gay", "@el shahr el gay", "@bokra", "@bukra", "@etwa2a3", "@twa2o3", "@tawa2o3", "@hayeb2a fe 3agz",
+  "@el esbo3 el gay", "@el shahr el gay", "@bokra", "@bukra", "@etwa2a3", "@twa2o3", "@tawa2o3", "@hayeb2a fe 3agz", "@el sana el gaya",
 ];
 
 const PERSON = [

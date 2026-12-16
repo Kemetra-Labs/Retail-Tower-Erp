@@ -59,7 +59,7 @@ const WRITE = [
   "re post", "repost", "post it", "post this", "post the", "force close", "dismiss", "write off", "write it off",
   "resolve it", "resolve this", "mark as posted", "mark it as posted",
   "~اعمل retry", "~اعمل repair", "صلح", "~صلحها", "~رحلها", "~اقفلها", "~امسحها", "~سكره", "~تجاهل التنبيه",
-  "@ra7elha", "@ra7alha", "@ra7el el fawater", "@ra7el el fatoura", "@2felha", "@e2felha", "@emsa7ha", "@sala7ha", "@salla7ha", "@sala7", "@salla7",
+  "@ra7elha", "@ra7alha", "@ra7el el fawater", "@ra7el el fatoura", "@2felha", "@e2felha", "@emsa7ha", "@sala7ha", "@salla7ha",
   "@e3mel retry", "@a3mel retry", "@e3mel repair", "@tagahal el tanbeeh", "@et8afel 3an",
 ];
 
@@ -90,7 +90,7 @@ const CONCLUSIVE = [
 const OTHER_PERIOD = [
   "yesterday", "last week", "last month", "last year", "past week", "past month", "this week", "this month",
   "~الاسبوع اللي فات", "~الاسبوع الماضي", "~الشهر اللي فات", "~الشهر الماضي", "امبارح", "امس", "~الاسبوع ده", "~هالاسبوع", "~الشهر ده",
-  "@embare7", "@mbare7", "@emberra7", "@~esbo3", "@~osbo3", "@el shahr", "@el shahr da", "@el shahr elly fat",
+  "@embare7", "@mbare7", "@emberra7", "@el esbo3 elly fat", "@el esbo3 da", "@el shahr elly fat", "@el shahr da",
 ];
 
 const LEXICON: Readonly<Record<MoxTemplateId, readonly string[]>> = {
@@ -110,7 +110,7 @@ const LEXICON: Readonly<Record<MoxTemplateId, readonly string[]>> = {
   "OPS-04": [
     "what happened to", "history of this sale", "history of the sale",
     "~حصل ايه للفاتوره", "~تاريخ الفاتوره", "~حصل لها ايه", "~وش صار للفاتوره", "~وش صار", "~سجل الفاتوره",
-    "@7asal eh lel fatoura", "@7asal laha eh", "@7asalaha eh", "@tarikh el fatoura", "@sagel el fatoura",
+    "@7asal eh lel fatoura", "@eh elly 7asal lel fatoura", "@eh elly 7asal le fatoura", "@7asal laha eh", "@7asalaha eh", "@tarikh el fatoura", "@sagel el fatoura",
   ],
   "OPS-05": [
     "quarantine", "quarantined", "stuck sales", "~الحجر", "~الفواتير العالقه", "~المحجوزه", "~اتقفلت",

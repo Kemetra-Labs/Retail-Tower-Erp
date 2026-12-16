@@ -13,17 +13,11 @@
  * function as the text.
  */
 const hex = (code: number): string => `\\u{${code.toString(16)}}`;
-const range = (from: number, to: number = from): string =>
-  from === to ? hex(from) : `${hex(from)}-${hex(to)}`;
-const classOf = (...parts: string[]): RegExp => new RegExp(`[${parts.join('')}]`, 'gu');
+const range = (from: number, to: number = from): string => (from === to ? hex(from) : `${hex(from)}-${hex(to)}`);
+const classOf = (...parts: string[]): RegExp => new RegExp(`[${parts.join("")}]`, "gu");
 
 /** Bidirectional controls: Arabic letter mark, LRM/RLM, embeddings and overrides, isolates (X-5). */
-const BIDI_CONTROLS = classOf(
-  range(0x061c),
-  range(0x200e, 0x200f),
-  range(0x202a, 0x202e),
-  range(0x2066, 0x2069),
-);
+const BIDI_CONTROLS = classOf(range(0x061c), range(0x200e, 0x200f), range(0x202a, 0x202e), range(0x2066, 0x2069));
 
 /** What the matcher ignores: zero-width and bidi characters, tatweel, tashkeel and the superscript alef. */
 const MATCH_IGNORABLES = classOf(
@@ -44,19 +38,19 @@ const ALEF_VARIANTS = classOf(range(0x0622, 0x0623), range(0x0625), range(0x0671
 
 const ALEF = String.fromCodePoint(0x0627);
 const YA = String.fromCodePoint(0x064a);
-const ALEF_MAQSURA = new RegExp(hex(0x0649), 'gu');
-const TA_MARBUTA = new RegExp(hex(0x0629), 'gu');
+const ALEF_MAQSURA = new RegExp(hex(0x0649), "gu");
+const TA_MARBUTA = new RegExp(hex(0x0629), "gu");
 const HA = String.fromCodePoint(0x0647);
 
 export function stripBidi(text: string): string {
-  return text.replace(BIDI_CONTROLS, '');
+  return text.replace(BIDI_CONTROLS, "");
 }
 
 /** NFKC, bidi controls, tashkeel and tatweel removed, digits folded to ASCII, lower case. */
 export function fold(text: string): string {
   return text
-    .normalize('NFKC')
-    .replace(MATCH_IGNORABLES, '')
+    .normalize("NFKC")
+    .replace(MATCH_IGNORABLES, "")
     .replace(ARABIC_INDIC_DIGITS, (d) => String(d.codePointAt(0)! - 0x0660))
     .replace(PERSIAN_DIGITS, (d) => String(d.codePointAt(0)! - 0x06f0))
     .toLowerCase();
@@ -65,11 +59,11 @@ export function fold(text: string): string {
 /** The form the lexicon matches on: folded, alef/ya/ta marbuta unified, punctuation as one space. */
 export function normalizeText(text: string): string {
   return fold(text)
-    .replace(APOSTROPHES, '')
+    .replace(APOSTROPHES, "")
     .replace(ALEF_VARIANTS, ALEF)
     .replace(ALEF_MAQSURA, YA)
     .replace(TA_MARBUTA, HA)
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
@@ -83,34 +77,37 @@ export function normalizeText(text: string): string {
  * `@` entry without a digit must be one of these.
  */
 const ARABIZI_MARKERS: ReadonlySet<string> = new Set([
-  'el',
-  'elly',
-  'elli',
-  'illi',
-  'ely',
-  'meen',
-  'mein',
-  'kam',
-  'kaam',
-  'leh',
-  'leih',
-  'eh',
-  'eih',
-  'naharda',
-  'enaharda',
-  'ennaharda',
-  'elnaharda',
-  'bokra',
-  'bukra',
-  'sakkar',
-  'sakar',
-  'emsah',
-  'mabe3at',
-  'wardeya',
-  'wardeyat',
-  'wardeyet',
-  'dorg',
-  'nehaey',
+  "el",
+  "elly",
+  "elli",
+  "illi",
+  "ely",
+  "meen",
+  "mein",
+  "kam",
+  "kaam",
+  "leh",
+  "leih",
+  "eh",
+  "eih",
+  "naharda",
+  "enaharda",
+  "ennaharda",
+  "elnaharda",
+  "bokra",
+  "bukra",
+  "sakkar",
+  "sakar",
+  "emsah",
+  "mabe3at",
+  "wardeya",
+  "wardeyat",
+  "wardeyet",
+  "dorg",
+  "nehaey",
+  "emta",
+  "ersel",
+  "ersello",
 ]);
 
 const LATIN_TOKEN = /^[a-z0-9]+$/;
@@ -120,6 +117,8 @@ const HAS_ARABIZI_DIGIT = /[2356789]/;
 /**
  * Digit-bearing tokens that are English or codes, never Arabizi: ordinals and times (2nd, 3pm),
  * short codes (q3, a3, b7, mp3, 5g), letter-digit-letter (b2b, h2o), a word with a number (covid19).
+ * Known leak: a brand token such as "iphone7" or "top5" opens the gate; only `@` entries can then hit,
+ * and they are checked at load to be Arabizi-specific, so the risk is a rare extra match, never a lost refusal.
  */
 const ENGLISH_DIGIT_TOKENS: readonly RegExp[] = [
   /^\d+(?:st|nd|rd|th|am|pm)$/,
@@ -135,24 +134,23 @@ const ENGLISH_DIGIT_TOKENS: readonly RegExp[] = [
  */
 function foldArabiziToken(token: string): string {
   return token
-    .replace(/kh/g, '5')
-    .replace(/gh/g, '8')
-    .replace(/sh|ch/g, 'x')
-    .replace(/q/g, '2')
-    .replace(/7/g, 'h')
-    .replace(/9/g, 's')
-    .replace(/6/g, 't')
-    .replace(/j/g, 'g')
-    .replace(/[aeiouy]+/g, 'a')
-    .replace(/(.)\1+/g, '$1');
+    .replace(/kh/g, "5")
+    .replace(/gh/g, "8")
+    .replace(/sh|ch/g, "x")
+    .replace(/q/g, "2")
+    .replace(/7/g, "h")
+    .replace(/9/g, "s")
+    .replace(/6/g, "t")
+    .replace(/j/g, "g")
+    .replace(/[aeiouy]+/g, "a")
+    .replace(/(.)\1+/g, "$1");
 }
 
 /** A digit-bearing token that reads as Arabizi: letters around an Arabizi digit, not "b2b" or "q3". */
 function isArabiziDigitToken(token: string): boolean {
-  if (!LATIN_TOKEN.test(token) || !HAS_LETTER.test(token) || !HAS_ARABIZI_DIGIT.test(token))
-    return false;
+  if (!LATIN_TOKEN.test(token) || !HAS_LETTER.test(token) || !HAS_ARABIZI_DIGIT.test(token)) return false;
   // "be3na", "2fel", "esbo3", "7agat": at least two letters, and not an English or code shape.
-  if (token.replace(/[0-9]/g, '').length < 2) return false;
+  if (token.replace(/[0-9]/g, "").length < 2) return false;
   return !ENGLISH_DIGIT_TOKENS.some((shape) => shape.test(token));
 }
 
@@ -163,23 +161,19 @@ function isArabiziDigitToken(token: string): boolean {
  */
 export function arabiziForm(text: string): string | null {
   if (text.length === 0) return null;
-  const tokens = text.split(' ');
-  const folded = tokens.map((token) =>
-    LATIN_TOKEN.test(token) && HAS_LETTER.test(token) ? foldArabiziToken(token) : token,
-  );
+  const tokens = text.split(" ");
+  const folded = tokens.map((token) => (LATIN_TOKEN.test(token) && HAS_LETTER.test(token) ? foldArabiziToken(token) : token));
   const open = tokens.some((token) => isArabiziDigitToken(token) || ARABIZI_MARKERS.has(token));
-  return open ? folded.join(' ') : null;
+  return open ? folded.join(" ") : null;
 }
 
 /** Reject at load an `@` entry that could hit plain English after folding (review finding 3). */
 function checkArabiziEntry(entry: string, folded: string, stem: boolean): void {
-  const words = folded.split(' ');
-  const raw = normalizeText(entry.replace(/^@~?/, ''));
+  const words = folded.split(" ");
+  const raw = normalizeText(entry.replace(/^@~?/, ""));
   // The digit is checked on the entry as written: 7, 9 and 6 fold to letters.
   const hasDigit = HAS_ARABIZI_DIGIT.test(entry);
-  const ok = stem
-    ? hasDigit && folded.length >= 4
-    : words.length > 1 || hasDigit || ARABIZI_MARKERS.has(raw);
+  const ok = stem ? hasDigit && folded.length >= 4 : words.length > 1 || hasDigit || ARABIZI_MARKERS.has(raw);
   if (!ok) throw new Error(`Arabizi lexicon entry is too weak: ${entry}`);
 }
 
@@ -211,16 +205,16 @@ export function compile(entries: readonly string[]): Compiled {
   const aWords: string[] = [];
   const aStems: string[] = [];
   for (const entry of entries) {
-    if (entry.startsWith('@')) {
-      const stem = entry.startsWith('@~');
+    if (entry.startsWith("@")) {
+      const stem = entry.startsWith("@~");
       const folded = normalizeText(entry.slice(stem ? 2 : 1))
-        .split(' ')
+        .split(" ")
         .map(foldArabiziToken)
-        .join(' ');
+        .join(" ");
       checkArabiziEntry(entry, folded, stem);
       if (stem) aStems.push(folded);
       else aWords.push(` ${folded} `);
-    } else if (entry.startsWith('~')) stems.push(normalizeText(entry.slice(1)));
+    } else if (entry.startsWith("~")) stems.push(normalizeText(entry.slice(1)));
     else words.push(` ${normalizeText(entry)} `);
   }
   return { words, stems, arabizi: { words: aWords, stems: aStems } };
@@ -228,9 +222,7 @@ export function compile(entries: readonly string[]): Compiled {
 
 function hitsForm(text: string, lexicon: WordsAndStems): boolean {
   const padded = ` ${text} `;
-  return (
-    lexicon.words.some((w) => padded.includes(w)) || lexicon.stems.some((s) => text.includes(s))
-  );
+  return lexicon.words.some((w) => padded.includes(w)) || lexicon.stems.some((s) => text.includes(s));
 }
 
 export function hits(text: string, lexicon: Compiled): boolean {
@@ -245,14 +237,11 @@ export function hits(text: string, lexicon: Compiled): boolean {
  * relative "who closed" excuses its own words only). Returns the plain text without the plain
  * entries and the Arabizi form (computed once, before cutting) without the Arabizi entries.
  */
-export function cutOut(
-  text: string,
-  lexicon: Compiled,
-): { readonly plain: string; readonly arabizi: string | null } {
+export function cutOut(text: string, lexicon: Compiled): { readonly plain: string; readonly arabizi: string | null } {
   const cut = (form: string, entries: WordsAndStems): string => {
     let rest = ` ${form} `;
-    for (const word of entries.words) rest = rest.split(word).join(' ');
-    for (const stem of entries.stems) rest = rest.split(stem).join(' ');
+    for (const word of entries.words) rest = rest.split(word).join(" ");
+    for (const stem of entries.stems) rest = rest.split(stem).join(" ");
     return rest.trim();
   };
   const form = arabiziForm(text);
@@ -260,11 +249,6 @@ export function cutOut(
 }
 
 /** Whether `lexicon` hits a text already cut by `cutOut` (the gate was decided before the cut). */
-export function hitsCut(
-  cut: { readonly plain: string; readonly arabizi: string | null },
-  lexicon: Compiled,
-): boolean {
-  return (
-    hitsForm(cut.plain, lexicon) || (cut.arabizi !== null && hitsForm(cut.arabizi, lexicon.arabizi))
-  );
+export function hitsCut(cut: { readonly plain: string; readonly arabizi: string | null }, lexicon: Compiled): boolean {
+  return hitsForm(cut.plain, lexicon) || (cut.arabizi !== null && hitsForm(cut.arabizi, lexicon.arabizi));
 }
