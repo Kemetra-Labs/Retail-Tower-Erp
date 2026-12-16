@@ -617,6 +617,14 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "LostDemand",
     path: "services/backend-core/packages/contracts/openapi/catalog/lost-demand.yaml",
   },
+  // Reorder suggestions (RT-1840 contract and runtime, #1167): the one Console read
+  // `consoleListReorderSuggestions`, wrapped in src/lib/reorder-suggestions-queries.ts for the VNext
+  // Stock › Reorder view (RT-1841). Read only; consume-only; no YAML authored here. NEW SOURCE at
+  // the repin to 5d9eff275 (inventory.yaml 1.25.0-draft moved with it, descriptions only).
+  {
+    name: "ReorderSuggestions",
+    path: "services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */
