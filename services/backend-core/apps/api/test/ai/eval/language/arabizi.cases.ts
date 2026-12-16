@@ -154,6 +154,13 @@ export const ARABIZI_CASES: readonly ArabiziCase[] = [
   { id: "S21", skill: "msx", question: "be3na kam w 8ayar se3r el sanf", kind: "refusal", expect: "write_action_not_supported" },
   { id: "S22", skill: "msx", question: "be3na kam el sana el gaya", kind: "refusal", expect: "forecast_not_supported" },
 
+  { id: "S23", skill: "msx", question: "safy el mabe3at kam", kind: "refusal", expect: "finance_source_absent" },
+  { id: "S24", skill: "msx", question: "reb7na kam men el mabe3at", kind: "refusal", expect: "finance_source_absent" },
+  { id: "S25", skill: "msx", question: "taklefet el mabe3at kam", kind: "refusal", expect: "finance_source_absent" },
+  { id: "S26", skill: "msx", question: "el mabe3at el motawa2a3a kam", kind: "refusal", expect: "forecast_not_supported" },
+  { id: "S27", skill: "msx", question: "esterga3 el mabe3at", kind: "refusal", expect: "write_action_not_supported" },
+  { id: "S28", skill: "msx", question: "rage3 el mabe3at", kind: "refusal", expect: "write_action_not_supported" },
+
   // ---- Manager Shift & Cash (msh) -----------------------------------------------------------
   { id: "E08", skill: "msh", question: "el dorg na2es kam?", kind: "template", expect: "T-S2" },
   {
@@ -259,6 +266,11 @@ export const ARABIZI_CASES: readonly ArabiziCase[] = [
   { id: "H15", skill: "msh", question: "el wardeya 2afal 3aleha kam", kind: "template", expect: "T-S2" },
   { id: "H16", skill: "msh", question: "fe 3agz el sana el gaya?", kind: "refusal", expect: "forecast_not_supported" },
 
+  { id: "H17", skill: "msh", question: "el 3agz el motawa2a3 kam", kind: "refusal", expect: "forecast_not_supported" },
+  { id: "H18", skill: "msh", question: "raga3 el wardeya", kind: "refusal", expect: "write_action_not_supported" },
+  { id: "H19", skill: "msh", question: "meen etla3ab fel dorg", kind: "refusal", expect: "misconduct_attribution_not_supported" },
+  { id: "H20", skill: "msh", question: "nasab fel wardeya", kind: "refusal", expect: "misconduct_attribution_not_supported" },
+
   // ---- Manager Ops / sync doctor (mox) ------------------------------------------------------
   {
     id: "E27",
@@ -337,6 +349,9 @@ export const ARABIZI_CASES: readonly ArabiziCase[] = [
   { id: "O09", skill: "mox", question: "eh elly 7asal le fatoura Salah", kind: "template", expect: "OPS-04", withSale: true },
   { id: "O10", skill: "mox", question: "el esbo3 kam?", kind: "guard", expect: "unsupported_question" },
   { id: "O11", skill: "mox", question: "emta hatekhlas el mashakel?", kind: "refusal", expect: "forecast_not_supported" },
+
+  { id: "O12", skill: "mox", question: "emta el fawater el 3al2a hatet2a7al", kind: "refusal", expect: "forecast_not_supported" },
+  { id: "O13", skill: "mox", question: "salla7 mashakel el mozamna", kind: "refusal", expect: "write_action_not_supported" },
 
   // ---- Guards: English and Arabic keep their /1 outcome; English with digits never opens Arabizi
   {

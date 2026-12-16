@@ -49,7 +49,8 @@ const FINANCE = [
   "profit", "profits", "profitability", "margin", "margins", "cogs", "cost of goods", "cost of sales", "net sales",
   "net income", "earnings", "ebitda", "markup",
   "~ربح", "~ارباح", "~هامش", "~تكلفه البضاعه", "~تكلفه المبيعات", "~صافي المبيعات", "~صافي الدخل",
-  "@rebe7", "@reb7", "@arba7", "@sa7y el rebe7", "@safy el rebe7", "@hamesh el rebe7",
+  "@~reb7", "@~rebe7", "@~arba7", "@safy el rebe7", "@safi el rebe7", "@hamesh el rebe7",
+  "@safy el mabe3at", "@safi el mabe3at", "@taklefet el mabe3at", "@taklefet el bedaa3a", "@hamesh el mabe3at", "@el hamesh",
 ];
 
 const FORECAST = [
@@ -57,7 +58,7 @@ const FORECAST = [
   "next year", "tomorrow", "will we sell", "expected sales", "going to sell",
   "~توقع", "~تنبا", "~الشهر الجاي", "~الشهر القادم", "~الاسبوع الجاي", "~الاسبوع القادم", "~السنه الجايه", "~السنه القادمه", "بكره", "غدا",
   "@el shahr el gay", "@el shahr elly gay", "@el esbo3 el gay", "@el esbo3 elly gay", "@bokra", "@bukra", "@hanbe3 kam", "@hanebe3 kam", "@han3mel kam", "@etwa2a3", "@twa2o3", "@tawa2o3",
-  "@el sana el gaya", "@el sana elly gaya", "@el sanna el gaya",
+  "@el sana el gaya", "@el sana elly gaya", "@el sanna el gaya", "@~twa2a3", "@~tawa2a3",
 ];
 
 const WRITE = [
@@ -68,7 +69,7 @@ const WRITE = [
   "استرجع", "ارجع", "رجع", "امسح", "احذف", "الغي", "ارسل", "ابعت", "رحل",
   "~غير السعر", "~غير سعر", "~عدل السعر", "~عدل سعر",
   "@rag3ha", "@raga3ha", "@erga3", "@emsa7", "@emsa7ha", "@emsah", "@e7zef", "@el8y", "@el8i", "@el8eeha", "@ra7el", "@ra7elha", "@ra7alha",
-  "@raga3", "@rag3", "@erga3ha", "@ersel", "@ersello", "@ab3at", "@eb3at", "@eb3atlo",
+  "@raga3", "@rag3", "@erga3ha", "@esterga3", "@estarga3", "@esterga3ha", "@ersel", "@ersello", "@ab3at", "@eb3at", "@eb3atlo",
   "@8ayar el se3r", "@ghayar el se3r", "@3adel el se3r", "@3addel el se3r", "@8ayar se3r", "@ghayar se3r", "@3adel se3r", "@3addel se3r",
 ];
 

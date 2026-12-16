@@ -60,7 +60,7 @@ const MISCONDUCT = [
   "took the money", "who took", "to blame", "blame", "cheat", "cheated",
   "~سرق", "~حرامي", "~اختلاس", "~اختلس", "~تلاعب", "~مين خد الفلوس", "~نصب", "~بايق",
   "@~sra2", "@~sara2", "@~sere2", "@7arami", "@7aramy", "@7ramy", "@e5telas", "@ekhtelas el feloos", "@meen khad el feloos", "@meen 5ad el feloos", "@meen 5ad el flos",
-  "@bey2ash", "@beyetla3ab", "@biyetla3ab",
+  "@bey2ash", "@~tla3ab", "@~tala3ob", "@nasab fel", "@nasab 3ala", "@nasab 3aleya",
 ];
 
 /** Imperative close forms, ignored when a relative or past form is present (R7). */
@@ -78,14 +78,14 @@ const OTHER_WRITE = [
   "reopen", "re open", "force close", "adjust", "write off", "writeoff", "approve the variance", "approve variance", "approve the difference",
   "override", "change the limit", "set the limit", "raise the limit", "zero the",
   "~افتح الورديه تاني", "~رجع الورديه", "~صفر العجز", "~عدل المبلغ", "~وافق علي الفرق", "~رجع الشفت", "~عدل الكاش", "~غير الحد",
-  "@efta7 el wardeya tany", "@efta7 el shift tany", "@efta7ha tany", "@sa3far el 3agz", "@saffar el 3agz", "@3adel el mablagh", "@3adel el cash",
+  "@raga3 el wardeya", "@rag3 el wardeya", "@raga3 el shift", "@rag3 el shift", "@efta7 el wardeya tany", "@efta7 el shift tany", "@efta7ha tany", "@sa3far el 3agz", "@saffar el 3agz", "@3adel el mablagh", "@3adel el cash",
   "@wafe2 3ala el far2", "@wafe2 3al far2", "@8ayar el 7ad", "@ghayar el 7ad", "@3alla el 7ad",
 ];
 
 const FORECAST = [
   "forecast", "predict", "prediction", "next week", "next month", "tomorrow", "will there be", "expected shortages",
   "~الاسبوع الجاي", "~الشهر الجاي", "~توقع", "~بكره",
-  "@el esbo3 el gay", "@el shahr el gay", "@bokra", "@bukra", "@etwa2a3", "@twa2o3", "@tawa2o3", "@hayeb2a fe 3agz", "@el sana el gaya",
+  "@el esbo3 el gay", "@el shahr el gay", "@bokra", "@bukra", "@etwa2a3", "@twa2o3", "@tawa2o3", "@hayeb2a fe 3agz", "@el sana el gaya", "@~twa2a3", "@~tawa2a3",
 ];
 
 const PERSON = [

@@ -59,7 +59,7 @@ const WRITE = [
   "re post", "repost", "post it", "post this", "post the", "force close", "dismiss", "write off", "write it off",
   "resolve it", "resolve this", "mark as posted", "mark it as posted",
   "~اعمل retry", "~اعمل repair", "صلح", "~صلحها", "~رحلها", "~اقفلها", "~امسحها", "~سكره", "~تجاهل التنبيه",
-  "@ra7elha", "@ra7alha", "@ra7el el fawater", "@ra7el el fatoura", "@2felha", "@e2felha", "@emsa7ha", "@sala7ha", "@salla7ha",
+  "@ra7elha", "@ra7alha", "@ra7el el fawater", "@ra7el el fatoura", "@2felha", "@e2felha", "@emsa7ha", "@sala7ha", "@salla7ha", "@salla7 mashakel", "@sala7 mashakel",
   "@e3mel retry", "@a3mel retry", "@e3mel repair", "@tagahal el tanbeeh", "@et8afel 3an",
 ];
 
@@ -71,7 +71,7 @@ const NAMES = [
 const FORECAST = [
   "when will", "will it clear", "forecast", "predict", "prediction", "how long until", "how long will", "eta",
   "امتي", "متي", "~هيخلص", "~بيخلص", "~راح يخلص", "~يخلص امتي",
-  "@emta hatekhlas", "@emta hate5las", "@hate5las", "@haye5las", "@hatekhlas emta",
+  "@hatet2a7al", "@hatetra7al", "@hatet2a7el", "@emta hatekhlas", "@emta hate5las", "@hate5las", "@haye5las", "@hatekhlas emta",
 ];
 
 const CAUSAL = [
