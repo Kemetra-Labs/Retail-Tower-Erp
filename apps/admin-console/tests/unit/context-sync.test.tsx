@@ -162,6 +162,27 @@ describe("confirmTenant", () => {
     expect(await result.current.confirmTenant("t1")).toBe(false);
   });
 
+  test("false when another tab's signal cancels the re-read: the earlier state proves nothing", async () => {
+    vi.mocked(client.getActiveContext).mockResolvedValueOnce(ctx("t1") as never);
+    const { result } = await mounted();
+    let release: (v: unknown) => void = () => {};
+    vi.mocked(client.getActiveContext)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            release = r;
+          }) as never,
+      )
+      .mockResolvedValue(ctx("t2") as never);
+    const confirming = result.current.confirmTenant("t1");
+    await waitFor(() => expect(client.getActiveContext).toHaveBeenCalledTimes(2));
+    otherTab.postMessage("context-changed");
+    // The signal cancels the pending re-read and starts a new one before the old one could land.
+    await waitFor(() => expect(client.getActiveContext).toHaveBeenCalledTimes(3));
+    release(ctx("t1"));
+    expect(await confirming).toBe(false);
+  });
+
   test("false when the re-read fails: nothing is confirmed on a failed read", async () => {
     vi.mocked(client.getActiveContext)
       .mockResolvedValueOnce(ctx("t1") as never)

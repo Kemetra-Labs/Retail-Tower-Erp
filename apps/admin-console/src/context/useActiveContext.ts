@@ -121,8 +121,8 @@ export function useActiveContext(): ActiveContextValue {
     retry: retryRateLimitedOnly,
     // RT-1852: another tab may have switched the session's tenant or user; re-read on return to
     // this tab, even inside the 30 s stale time (the app-wide default stays off for every other
-    // query).
-    refetchOnWindowFocus: "always",
+    // query). Signed out, there is nothing to re-check.
+    refetchOnWindowFocus: (q) => (q.state.data?.kind === "context" ? "always" : false),
   });
 
   const invalidate = () => invalidateContext(qc);
@@ -172,9 +172,12 @@ export function useActiveContext(): ActiveContextValue {
       await changed();
     },
     confirmTenant: async (tenantId) => {
+      const asked = Date.now();
       await qc.refetchQueries({ queryKey: queryKeys.activeContext, exact: true });
       const read = qc.getQueryState<ContextResult>(queryKeys.activeContext);
-      if (read?.status !== "success") return false;
+      // Only a read that landed after this call counts: a re-read cancelled midway (another tab's
+      // signal) reverts to the earlier state, which proves nothing about the session now.
+      if (read?.status !== "success" || read.dataUpdatedAt < asked) return false;
       return read.data?.kind === "context" && read.data.data?.active_tenant?.id === tenantId;
     },
   };
