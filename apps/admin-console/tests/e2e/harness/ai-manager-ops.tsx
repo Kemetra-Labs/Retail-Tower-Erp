@@ -25,6 +25,8 @@ registerCatalog("en", en);
  * with every store (`?scoped=1`: a store-scoped caller).
  */
 const STORE = "0190f000-0000-7000-8000-0000000000a1";
+/** The viewer's membership role (a prop, not an ARIA role). */
+const ROLE = "owner";
 const SALE = "0190f000-0000-7000-8000-000000005a1e";
 
 function Harness(): React.JSX.Element {
@@ -37,7 +39,7 @@ function Harness(): React.JSX.Element {
     <QueryClientProvider client={createQueryClient()}>
       <DocumentLocale />
       <h1>Sync</h1>
-      <OpsAskPanel page={page} tenantWide={params.get("scoped") !== "1"} role="owner" />
+      <OpsAskPanel page={page} tenantWide={params.get("scoped") !== "1"} role={ROLE} />
     </QueryClientProvider>
   );
 }
