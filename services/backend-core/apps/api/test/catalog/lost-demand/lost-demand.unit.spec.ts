@@ -14,7 +14,11 @@ import { GUARDS_METADATA, HEADERS_METADATA, METHOD_METADATA, PATH_METADATA } fro
 import { ZodError } from "zod";
 
 import { AUDITABLE_KEY } from "../../../src/audit/auditable.decorator";
-import { PosOperatorAuthGuard, RolesGuard, SessionOnlyAdminGuard } from "../../../src/auth";
+import { RolesGuard, SessionOnlyAdminGuard } from "../../../src/auth";
+import { DEVICE_BEARER_KEY } from "../../../src/auth/route-auth";
+import { POS_WRITE_RATE_LIMIT_BUCKET_KEY } from "../../../src/auth/pos-write-rate-limit.decorator";
+import { PosWriteRateLimitGuard } from "../../../src/auth/pos-write-rate-limit.guard";
+import { LostDemandCaptureAuthGuard } from "../../../src/catalog/lost-demand/lost-demand-capture-auth.guard";
 import { ROLES_METADATA_KEY } from "../../../src/auth/roles.decorator";
 import { TenantContextGuard } from "../../../src/context";
 import { IDEMPOTENT_POLICY_KEY } from "../../../src/idempotency/idempotent.decorator";
@@ -325,7 +329,9 @@ describe("LostDemandController", () => {
     const handler = proto.posCaptureLostDemand;
     expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.POST);
     expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe("api/pos/v1/catalog/lost-demand");
-    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([PosOperatorAuthGuard, TenantContextGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([LostDemandCaptureAuthGuard, PosWriteRateLimitGuard, TenantContextGuard]);
+    expect(Reflect.getMetadata(POS_WRITE_RATE_LIMIT_BUCKET_KEY, handler)).toBe("posWriteLostDemand");
+    expect(Reflect.getMetadata(DEVICE_BEARER_KEY, handler)).toBe(true);
     expect(Reflect.getMetadata(IDEMPOTENT_POLICY_KEY, handler)).toBe("required");
     expect(Reflect.getMetadata(AUDITABLE_KEY, handler)).toBe("lost_demand.captured");
   });

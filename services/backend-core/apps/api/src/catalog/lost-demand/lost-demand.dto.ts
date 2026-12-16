@@ -1,8 +1,9 @@
 /**
  * RT-1695 — request schemas of the lost-demand record (`catalog/lost-demand.yaml` 1.0.0-draft).
  *
- * Capture body (`posCaptureLostDemand`): `.strict()`, so a smuggled tenant, store, terminal or operator field is a
- * 400 (Constitution §III); exactly one subject field, the one `item_kind` names (mirrors the 0151
+ * Capture body (`posCaptureLostDemand`): `.strict()`, so a smuggled tenant, store or terminal field is a 400
+ * (Constitution §III); the one operator field, `operator_user_id` (RT-1844), is a claim that only the device path
+ * accepts and verifies. Exactly one subject field, the one `item_kind` names (mirrors the 0151
  * `lost_demand_events_one_subject` CHECK). The description is only shape-checked here (string, at most 240 UTF-16
  * units, at least 2 characters once trimmed); the PII screen (`pii-screen.ts`) runs after, as a 422. No issue of
  * these schemas carries the submitted string (Zod's `too_small` / `too_big` / `custom` issues have no `received`).
@@ -57,6 +58,9 @@ export const CaptureLostDemandSchema = z
     business_day: BusinessDate,
     captured_at: z.string().datetime({ offset: true }),
     source: z.literal("cashier_manual").default("cashier_manual"),
+    // RT-1844 (1.1.0-draft): the cashier claim of the device path. Its presence selects that path in
+    // `LostDemandCaptureAuthGuard`; it is never trusted on its own (the attribution verifier decides).
+    operator_user_id: LowerUuid.optional(),
   })
   .strict()
   .superRefine((body, ctx) => {

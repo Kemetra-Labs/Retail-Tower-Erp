@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Catalog — Lost Demand API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1695 (decision record RT-1646, owner-approved; open questions
     settled at the record's defaults): the W1 lost-demand record. A customer
@@ -18,8 +18,19 @@ info:
          per-event read).
 
 
-    **Posture.** `1.0.0-draft`. `[GATED]` contract authorized by RT-1695.
-    Both operations are served by the Backend-Core runtime.
+    **Posture.** `1.1.0-draft`. `[GATED]` contract authorized by RT-1695;
+    the 1.1.0-draft MINOR (RT-1844, slice of RT-1843, owner-delegated) adds
+    the cashier device path to `posCaptureLostDemand`. Both operations are
+    served by the Backend-Core runtime.
+
+
+    **Changelog.** 1.1.0-draft (RT-1844): `posCaptureLostDemand` also accepts
+    the paired terminal's `device` token together with the cashier claim
+    `operator_user_id` (the captureSale model, RT-224), so a cashier who
+    signed in with a PIN (no operator envelope) can deliver events; a refused
+    claim is the new 403 `refused`. Additive: the envelope path and every
+    other answer are unchanged, except a new per-device write limit (429
+    `RATE_LIMITED`, a retry signal) on both credentials.
 
 
     **The event.** `reason` is `out_of_stock` (the store carries the item and
@@ -90,10 +101,24 @@ paths:
       tags: [catalog-lost-demand]
       security:
         - operatorAuthorization: []
+        - device: []
       description: >
         Records one event from an explicit cashier action. The principal's
         tenant, store, terminal and operator are recorded; the body never
-        names them. Checks, in order: the body shape (400), the description
+        names the tenant, store or terminal.
+
+        Credentials (1.1.0-draft, RT-1844): the operator envelope, as before,
+        with no `operator_user_id`; or the paired terminal's `device` token
+        with `operator_user_id` naming the cashier. The PRESENCE of
+        `operator_user_id` selects the device path, so an envelope that
+        carries it, or a device token without it, is the generic 401. On the
+        device path the claim is accepted only when a cashier admission of
+        this device and store for that user covers `captured_at` (the
+        captureSale rules: 120 s clock-skew tolerance on both edges, no future
+        dating, the covering window ended at most 7 days ago, and the live
+        cashier eligibility rules); an admission that has since ended still
+        covers events recorded inside its window. Then the cashier is the
+        operator. Checks, in order: the body shape (400), the description
         screen (422 `pii_suspected`), an event already recorded at the store
         under the same `client_event_id` (200, returned as recorded), the
         product (422 `product_not_available` unless it is an active product
@@ -161,7 +186,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "401":
-          description: The operator authorization is missing, invalid or no longer live.
+          description: >
+            The operator authorization or the device token is missing, invalid
+            or no longer live (also an envelope that carries
+            `operator_user_id`, and a device token without it).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: >
+            `refused` (1.1.0-draft): a valid device token whose cashier claim
+            is not accepted. One body for every cause; the POS treats it as
+            refused for good for that event, never as a revoked device.
           content:
             application/json:
               schema:
@@ -202,6 +239,16 @@ paths:
           description: >
             `daily_cap_reached`: the store already holds 500 accepted events
             for this business day. Refused for good; not a retry signal.
+            1.1.0-draft (RT-1844): `RATE_LIMITED` with `Retry-After` when the
+            terminal exceeds its per-device write budget (300 per hour, either
+            credential); that one IS a retry signal.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+              description: >
+                Seconds to wait before retrying; present with `RATE_LIMITED`
+                only (1 to 300).
           content:
             application/json:
               schema:
@@ -321,6 +368,18 @@ components:
         the store access are still valid; any refusal is the same generic
         401. The principal supplies the tenant, the store, the terminal and
         the operator.
+    device:
+      type: http
+      scheme: bearer
+      description: >
+        1.1.0-draft (RT-1844). The paired terminal's opaque `devices` pairing
+        token (the RT-224 scheme of `pos-sales/sales.yaml`), presented as
+        `Authorization: Bearer <device_token>`. Accepted on
+        `posCaptureLostDemand` only together with the cashier claim
+        `operator_user_id`: the device token never proves an operator alone.
+        The device row supplies the tenant, the store and the terminal. A
+        missing, invalid or revoked device token is the generic 401; a refused
+        cashier claim from a valid device is the generic 403 `refused`.
 
   headers:
     CacheControlNoStore:
@@ -380,7 +439,8 @@ components:
       required: [client_event_id, reason, item_kind, business_day, captured_at]
       description: >
         Exactly one subject field, the one `item_kind` names; the other two
-        are absent or null. No tenant, store, terminal or operator field.
+        are absent or null. No tenant, store or terminal field. The one
+        operator field, `operator_user_id`, is allowed only on the device path.
       properties:
         client_event_id:
           type: string
@@ -424,6 +484,15 @@ components:
           enum: [cashier_manual]
           default: cashier_manual
           description: v1 accepts `cashier_manual` only.
+        operator_user_id:
+          type: string
+          format: uuid
+          description: >
+            1.1.0-draft (RT-1844). The cashier who recorded the event (the
+            user's id), sent only with the `device` token. Its presence
+            selects the device path; it is a claim, accepted only when a
+            cashier admission of the device covers `captured_at`. Never
+            returned.
 
     LostDemandEvent:
       type: object
