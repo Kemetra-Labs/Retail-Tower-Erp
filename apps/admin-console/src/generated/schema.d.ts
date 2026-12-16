@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 5d9eff27534c0c6d06cbaa901aed681629c4341d
+// Source: Kemetra-Labs/Retail-Tower-Erp @ d58ff408f6b63a6dcfe7b21e76551e3beb661b7f
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -52,6 +52,7 @@
 // - services/backend-core/packages/contracts/openapi/console-books-cutover.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/catalog/lost-demand.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml
+// - services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml
 //
 // The upstream OpenAPI files are separate documents with overlapping component
 // names, so this file namespaces each generated source and composes their path
@@ -8134,7 +8135,9 @@ export namespace ConsoleSalesSchema {
             ReturnStateQuery: components["schemas"]["ReturnState"];
             /** @description Only sales whose PROJECTED `erpPostingState` is this value, never the raw posting status: `pending` matches a `pending` or `failed_transient` posting, `failed` a `permanently_rejected` one, and `unknown` a sale with no sale posting row (see `ErpPostingState`). */
             ErpPostingStateQuery: components["schemas"]["ErpPostingState"];
-            /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant, the store and every filter (`from`, `to`, `sale_number`, `sync_status`, `voided`, `return_state`, `erp_posting_state`). Do not decode or construct it; omit it for the first page. A value the server did not issue, cannot decode, or that is reused with another store or other filters is 400 `validation_error`. The caller's store scope is checked on every request and is never carried by the cursor. The cursor carries only a keyset position and a digest of the filters; its position is ANDed with the tenant, the store scope and the `from` / `to` range and never replaces them, so a hand-built cursor can only reposition the walk inside rows the caller may already read. It is never used to look a sale up. */
+            /** @description 1.5.0-draft (RT-1837). Only sales captured by this user (the sale's recording operator, `operator.userRef`), within the store and range. A filter, never an authorization input: the store scope and the non-disclosing 404 apply unchanged, and a user with no sale there gives an empty page. Case insensitive. A malformed or repeated value is 400 `validation_error`. It lists the sales this user CREATED, voided ones included unless `voided=false`; the exception summary's `voids` counts the void's requester and its `receivedSales` excludes voided sales, so the counts need not match. */
+            OperatorUserIdQuery: string;
+            /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant, the store and every filter (`from`, `to`, `sale_number`, `sync_status`, `voided`, `return_state`, `erp_posting_state`, `operator_user_id`). Do not decode or construct it; omit it for the first page. A value the server did not issue, cannot decode, or that is reused with another store or other filters is 400 `validation_error`. The caller's store scope is checked on every request and is never carried by the cursor. The cursor carries only a keyset position and a digest of the filters; its position is ANDed with the tenant, the store scope and the `from` / `to` range and never replaces them, so a hand-built cursor can only reposition the walk inside rows the caller may already read. It is never used to look a sale up. */
             Cursor: string;
             /** @description Maximum items per page. The server MAY return fewer. */
             PageSize: number;
@@ -8171,7 +8174,9 @@ export namespace ConsoleSalesSchema {
                     return_state?: components["parameters"]["ReturnStateQuery"];
                     /** @description Only sales whose PROJECTED `erpPostingState` is this value, never the raw posting status: `pending` matches a `pending` or `failed_transient` posting, `failed` a `permanently_rejected` one, and `unknown` a sale with no sale posting row (see `ErpPostingState`). */
                     erp_posting_state?: components["parameters"]["ErpPostingStateQuery"];
-                    /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant, the store and every filter (`from`, `to`, `sale_number`, `sync_status`, `voided`, `return_state`, `erp_posting_state`). Do not decode or construct it; omit it for the first page. A value the server did not issue, cannot decode, or that is reused with another store or other filters is 400 `validation_error`. The caller's store scope is checked on every request and is never carried by the cursor. The cursor carries only a keyset position and a digest of the filters; its position is ANDed with the tenant, the store scope and the `from` / `to` range and never replaces them, so a hand-built cursor can only reposition the walk inside rows the caller may already read. It is never used to look a sale up. */
+                    /** @description 1.5.0-draft (RT-1837). Only sales captured by this user (the sale's recording operator, `operator.userRef`), within the store and range. A filter, never an authorization input: the store scope and the non-disclosing 404 apply unchanged, and a user with no sale there gives an empty page. Case insensitive. A malformed or repeated value is 400 `validation_error`. It lists the sales this user CREATED, voided ones included unless `voided=false`; the exception summary's `voids` counts the void's requester and its `receivedSales` excludes voided sales, so the counts need not match. */
+                    operator_user_id?: components["parameters"]["OperatorUserIdQuery"];
+                    /** @description Opaque keyset cursor from a prior page's `nextCursor`, bound to the operation, the tenant, the store and every filter (`from`, `to`, `sale_number`, `sync_status`, `voided`, `return_state`, `erp_posting_state`, `operator_user_id`). Do not decode or construct it; omit it for the first page. A value the server did not issue, cannot decode, or that is reused with another store or other filters is 400 `validation_error`. The caller's store scope is checked on every request and is never carried by the cursor. The cursor carries only a keyset position and a digest of the filters; its position is ANDed with the tenant, the store scope and the `from` / `to` range and never replaces them, so a hand-built cursor can only reposition the walk inside rows the caller may already read. It is never used to look a sale up. */
                     cursor?: components["parameters"]["Cursor"];
                     /** @description Maximum items per page. The server MAY return fewer. */
                     page_size?: components["parameters"]["PageSize"];
@@ -30026,6 +30031,260 @@ export namespace ReorderSuggestionsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations;
+export namespace CashierExceptionsSchema {
+    export interface paths {
+        "/api/v1/cashier-exceptions/summary": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Per-cashier exception counts, rates with denominators and store medians.
+             * @description The exception counts of every operator of one store (`store_id`) or of every store in the caller's scope, over an inclusive range of at most 92 business days, with each rate's numerator and denominator and the store median of each rate. Read only; computed by the server over the facts it had received by `asOf`. Anomalies are not proof of misconduct; operators are never ranked. A `store_id` outside the caller's scope is the non-disclosing 404.
+             *     Audit: one `cashier_exceptions.summary_read` event per 200, with the scope mode, `store_id`, `from`, `to`, the page size, whether a cursor was used and the row count; no figure and no operator id.
+             */
+            get: operations["consoleGetCashierExceptionSummary"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description An exact count over the facts the server received and recorded. For `discountedSales`, `manualDiscountLines` and `managerApprovals` a zero may be unrecorded (see `gaps`). */
+            Count: number;
+            /** @description An exact-decimal ratio as a string (never a float), four fractional digits, for example `"0.0500"`. */
+            DecimalRate: string;
+            /** @description Exact-decimal non-negative sum as a string (never a float), four fractional digits. */
+            DecimalTotal: string;
+            /** @description ISO-4217 alphabetic currency code. */
+            CurrencyCode: string;
+            /** @description `numerator / denominator`. `rate` is shown (`state: ok`) only when the operator has at least `sampleFloor` received sales and `denominator` is positive; otherwise `rate` is null and `state` is `insufficient_sample`. A rate is a fact to review, not a score. */
+            ExceptionRate: {
+                numerator: components["schemas"]["Count"];
+                denominator: components["schemas"]["Count"];
+                rate: components["schemas"]["DecimalRate"] | null;
+                /** @enum {string} */
+                state: "ok" | "insufficient_sample";
+            };
+            ExceptionRates: {
+                voids: components["schemas"]["ExceptionRate"];
+                returnsProcessed: components["schemas"]["ExceptionRate"];
+                discountedSales: components["schemas"]["ExceptionRate"];
+                managerApprovals: components["schemas"]["ExceptionRate"];
+                forcedCloses: components["schemas"]["ExceptionRate"];
+                closesWithVariance: components["schemas"]["ExceptionRate"];
+            };
+            VarianceByCurrency: {
+                currencyCode: components["schemas"]["CurrencyCode"];
+                /** @description Counted closes by this operator in this currency. */
+                closes: number;
+                closesWithVariance: components["schemas"]["Count"];
+                absVariance: components["schemas"]["DecimalTotal"];
+            };
+            /** @description One operator in one store. Identified by user id only, never by name. */
+            OperatorExceptions: {
+                /** Format: uuid */
+                storeRef: string;
+                /**
+                 * Format: uuid
+                 * @description The operator's user id (the same id as `ConsoleSaleItem.operator.userRef`).
+                 */
+                operatorUserRef: string;
+                receivedSales: components["schemas"]["Count"];
+                voids: components["schemas"]["Count"];
+                returnsProcessed: components["schemas"]["Count"];
+                discountedSales: components["schemas"]["Count"];
+                manualDiscountLines: components["schemas"]["Count"];
+                managerApprovals: components["schemas"]["Count"];
+                forcedCloses: components["schemas"]["Count"];
+                shiftsClosed: components["schemas"]["Count"];
+                countedCloses: components["schemas"]["Count"];
+                closesWithVariance: components["schemas"]["Count"];
+                /** @description Ordered by `currencyCode`; empty when the operator closed no counted shift. */
+                absVarianceByCurrency: components["schemas"]["VarianceByCurrency"][];
+                /**
+                 * @description `ok` when `receivedSales >= sampleFloor`.
+                 * @enum {string}
+                 */
+                sampleState: "ok" | "insufficient_sample";
+                rates: components["schemas"]["ExceptionRates"];
+            };
+            StoreMedian: {
+                median: components["schemas"]["DecimalRate"] | null;
+                eligibleOperators: components["schemas"]["Count"];
+            };
+            StoreMedians: {
+                voids: components["schemas"]["StoreMedian"];
+                returnsProcessed: components["schemas"]["StoreMedian"];
+                discountedSales: components["schemas"]["StoreMedian"];
+                managerApprovals: components["schemas"]["StoreMedian"];
+                forcedCloses: components["schemas"]["StoreMedian"];
+                closesWithVariance: components["schemas"]["StoreMedian"];
+            };
+            /** @description The neutral peer reference of one store: the median of each rate over the store's operators whose rate is shown, across every operator of the store (not only the page). */
+            StorePeerReference: {
+                /** Format: uuid */
+                storeRef: string;
+                storeTimezone: string;
+                operatorCount: components["schemas"]["Count"];
+                eligibleOperators: components["schemas"]["Count"];
+                medians: components["schemas"]["StoreMedians"];
+            };
+            CashierExceptionSummary: {
+                /** @enum {string} */
+                scope: "store" | "all_in_scope";
+                /** Format: uuid */
+                storeRef: string | null;
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+                /** Format: date-time */
+                asOf: string;
+                /** @constant */
+                completeness: "received_only";
+                /** @constant */
+                sampleFloor: 30;
+                /** @description Every read states all three gaps (see the description of the API). */
+                gaps: ("unsynced_till_facts" | "manual_discounts_provenance" | "manager_approvals_provenance")[];
+                stores: components["schemas"]["StorePeerReference"][];
+                operators: components["schemas"]["OperatorExceptions"][];
+                /** @description Cursor for the next page of operators; null on the last page. */
+                nextCursor: string | null;
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
+            Error: {
+                error: {
+                    code: string;
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a malformed query value, an unknown query key, a query key given more than once, a missing `from` or `to`, a date that is not a calendar date (`2026-02-30`), `to` before `from`, a range wider than 92 business days, a `page_size` outside 1..200, or a cursor the server did not issue for this operation, tenant, `store_id`, range and page size. Checked after the guards and before any database read. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401): a missing or invalid session cookie, or a non-cookie credential without a valid session cookie. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing: identical for a role outside `owner` / `tenant_admin` / `store_manager` and a `store_id` outside the caller's scope, of another tenant or absent. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description system_failure (500); the cause is recorded server-side under `request_id`. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. Honour `Retry-After`. A 429 is not a 401. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description Optional. The one store to summarise (`scope: store`). Validated against the caller's store scope: a store outside it, or of another tenant, is the non-disclosing 404. Case insensitive. Omitted: every store in the caller's scope (`scope: all_in_scope`). A malformed or repeated value is 400 `validation_error`. */
+            StoreIdQuery: string;
+            /** @description First business date of the range, inclusive, in each store's timezone. */
+            BusinessDateFrom: string;
+            /** @description Last business date of the range, inclusive. `to >= from` and `to - from <= 91` (92 business days), else 400 `validation_error`. Never truncated. */
+            BusinessDateTo: string;
+            /** @description Opaque cursor from a prior response's `nextCursor`, bound to this operation, the tenant, `store_id` (or its absence), `from`, `to` and `page_size`. It carries only the last returned (`storeRef`, `operatorUserRef`); the caller's store scope is re-read on every request and is never carried by the cursor. A value the server did not issue, cannot decode, or that is reused with another store, range or page size is 400 `validation_error`. Omit it for the first page. */
+            Cursor: string;
+            /** @description Maximum operator rows per response. The server returns exactly this many while more remain. */
+            PageSize: number;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200: the body carries per-person operational figures. */
+            CacheControlNoStore: "no-store";
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleGetCashierExceptionSummary: {
+            parameters: {
+                query: {
+                    /** @description Optional. The one store to summarise (`scope: store`). Validated against the caller's store scope: a store outside it, or of another tenant, is the non-disclosing 404. Case insensitive. Omitted: every store in the caller's scope (`scope: all_in_scope`). A malformed or repeated value is 400 `validation_error`. */
+                    store_id?: components["parameters"]["StoreIdQuery"];
+                    /** @description First business date of the range, inclusive, in each store's timezone. */
+                    from: components["parameters"]["BusinessDateFrom"];
+                    /** @description Last business date of the range, inclusive. `to >= from` and `to - from <= 91` (92 business days), else 400 `validation_error`. Never truncated. */
+                    to: components["parameters"]["BusinessDateTo"];
+                    /** @description Opaque cursor from a prior response's `nextCursor`, bound to this operation, the tenant, `store_id` (or its absence), `from`, `to` and `page_size`. It carries only the last returned (`storeRef`, `operatorUserRef`); the caller's store scope is re-read on every request and is never carried by the cursor. A value the server did not issue, cannot decode, or that is reused with another store, range or page size is 400 `validation_error`. Omit it for the first page. */
+                    cursor?: components["parameters"]["Cursor"];
+                    /** @description Maximum operator rows per response. The server returns exactly this many while more remain. */
+                    page_size?: components["parameters"]["PageSize"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the per-operator exception summary. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CashierExceptionSummary"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations;
