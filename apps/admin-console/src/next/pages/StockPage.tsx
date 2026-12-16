@@ -4,6 +4,7 @@ import { canSeeSystemDetail } from "@/context/effectiveRole";
 import { type Locale, useLocale } from "@/i18n";
 import { canManagePurchasing, canUseStorePurchasing } from "@/lib/purchasingLogic";
 import { canUseRedistribution } from "@/lib/redistributionLogic";
+import { canReadReorderSuggestions } from "@/lib/reorderSuggestionsLogic";
 import { canReadInventory } from "@/stock-core/inventoryReadLogic";
 import { isStoreId } from "@/stock-core/stockDiscrepancyLogic";
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,6 +21,7 @@ import { OnHandRoutes, OnHandStores } from "../stock/OnHand";
 import { Purchasing } from "../stock/Purchasing";
 import { Redistribution } from "../stock/Redistribution";
 import { RedistributionView } from "../stock/RedistributionView";
+import { Reorder } from "../stock/Reorder";
 import { TransferView } from "../stock/TransferView";
 import { Transfers } from "../stock/Transfers";
 import { type StockCopy, useStockCopy } from "../stock/copy";
@@ -41,7 +43,7 @@ import "../stock/stock.css";
 
 /**
  * RT-1733 the Stock workspace (RT-1724 design record). Three views on existing Backend-Core reads and
- * the existing permissions: Low stock, Differences, Counts, (RT-1755) Transfers and (RT-1758)
+ * the existing permissions: Low stock, (RT-1841) Reorder, Differences, Counts, (RT-1755) Transfers and (RT-1758)
  * Redistribution. The page header (the one `<h1>`) lives
  * here. The tab in the URL always wins; with none, Low stock opens for everyone (D1). The ledger,
  * transfers, purchasing invoices and payments, rebalance, recalls and count review stay on the
@@ -51,6 +53,7 @@ import "../stock/stock.css";
  */
 const VIEWS = [
   "low",
+  "reorder",
   "onhand",
   "diff",
   "counts",
@@ -66,6 +69,7 @@ function viewOf(urlView: string | undefined): View {
 
 interface Access {
   low: boolean;
+  reorder: boolean;
   onhand: boolean;
   diff: boolean;
   counts: boolean;
@@ -82,6 +86,7 @@ function Tabs({
 }: Readonly<{ c: StockCopy; view: View; access: Access; links: string[][] }>) {
   const tabs: ReadonlyArray<readonly [View, string, boolean]> = [
     ["low", c.tLow, access.low],
+    ["reorder", c.tReorder, access.reorder],
     ["onhand", c.tOnHand, access.onhand],
     ["diff", c.tDiff, access.diff],
     ["counts", c.tCounts, access.counts],
@@ -154,6 +159,8 @@ interface BodyProps {
   locale: Locale;
   /** RT-1760: owners and tenant admins add and edit suppliers. */
   bills: boolean;
+  /** RT-1841: the Reorder view links only to the tabs this member may open. */
+  access: Access;
 }
 
 /** A list with record pages under it: Transfers (RT-1755) and Redistribution (RT-1758). */
@@ -268,6 +275,16 @@ function ViewBody(p: Readonly<BodyProps>): React.JSX.Element {
     return <PurchasingView c={c} item={item} stores={p.stores} manage={p.bills} />;
   }
   if (view === "low") return <LowStock c={c} productsLink={p.allowed.has("/catalog/products")} />;
+  if (view === "reorder") {
+    return (
+      <Reorder
+        c={c}
+        locale={locale}
+        purchasing={p.access.purchasing}
+        transfers={p.access.transfers}
+      />
+    );
+  }
   if (view === "onhand") return <OnHandView {...p} />;
   return view === "diff" ? <DiffView {...p} /> : <CountsView {...p} />;
 }
@@ -278,6 +295,8 @@ function useAccess(allowed: ReadonlySet<string>) {
   const audience = countsAudience(role, storeAccess);
   const access: Access = {
     low: canReadLowStock(role),
+    // RT-1841: the reorder read's roles (owner, tenant_admin, store_manager), as Low stock.
+    reorder: canReadReorderSuggestions(role),
     // RT-1806 S-B1: the inventory read roles, where the shell offers the classic inventory screens.
     onhand: canReadInventory(role) && allowed.has("/inventory"),
     diff: canSeeSystemDetail(role),
@@ -319,6 +338,7 @@ export default function StockPage(): React.JSX.Element {
   const view = viewOf(urlView);
   const label = {
     low: c.tLow,
+    reorder: c.tReorder,
     onhand: c.tOnHand,
     diff: c.tDiff,
     counts: c.tCounts,
@@ -372,6 +392,7 @@ export default function StockPage(): React.JSX.Element {
             allowed={allowed}
             locale={locale}
             bills={bills}
+            access={access}
           />
         </div>
       </div>

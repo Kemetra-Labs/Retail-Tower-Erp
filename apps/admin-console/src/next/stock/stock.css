@@ -241,3 +241,23 @@
   padding-top: var(--d-2);
   font-weight: 600;
 }
+/* RT-1841 Stock › Reorder: the target selector, a figure's second line and a row's flags in words. */
+[data-ui="vnext"] .d-reorder-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--d-4);
+}
+[data-ui="vnext"] .d-reorder-sub {
+  display: block;
+  font-size: var(--d-t-sm);
+}
+[data-ui="vnext"] .d-reorder-notes {
+  display: grid;
+  gap: var(--d-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--d-t-sm);
+  min-inline-size: 11rem;
+  white-space: normal;
+}
