@@ -214,9 +214,12 @@ test("S1: owner → search → detail → Back keeps the query; console routes o
   ];
   expect(api).toContain("/api/v1/sales");
   expect(api).toContain(`/api/v1/sales/${SALE}`);
-  // RT-726: an owner's detail also reads the sale's sync status and timeline.
+  // RT-726: an owner's detail also reads the sale's sync status and timeline. RT-1850: the
+  // sync-doctor Ask panel asks the AI entitlements read whether it is available.
   for (const path of api) {
-    expect(path).toMatch(/^\/api\/v1\/(sales|stores|context|catalog\/sale-sync-ops\/sales)(\/|$)/);
+    expect(path).toMatch(
+      /^\/api\/v1\/((sales|stores|context|catalog\/sale-sync-ops\/sales)(\/|$)|tenants\/[^/]+\/ai\/entitlements$)/,
+    );
   }
 });
 
