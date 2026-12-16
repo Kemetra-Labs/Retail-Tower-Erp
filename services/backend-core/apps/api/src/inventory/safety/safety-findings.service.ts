@@ -10,8 +10,14 @@
  *     quantity at a store is positive while its expiry date is before the
  *     store's local business date. A lot is sellable THROUGH its expiry date
  *     (G7-5), so the expiry day itself is not a finding;
- *   - `expiring_lot` is reserved: the near-expiry window is a policy value
- *     that stays off until RT-50 B1, so nothing emits it;
+ *   - `expiring_lot` (warning, 953; RT-1842): an identity whose `sellable`
+ *     quantity at a store is positive while its expiry date is between the
+ *     store's local business date and that date plus a fixed 30 days
+ *     ({@link NEAR_EXPIRY_WINDOW_DAYS}, RT-50 B1 decided 2026-12-15), both
+ *     inclusive. Same scope, grain and business date as the expired finding;
+ *     the expiry day itself is expiring, never expired. Like the expired
+ *     finding it reads the `sellable` status only, so stock a hold moved out
+ *     of `sellable` is not counted;
  *   - `tracking_consistency` (critical, OD-8; RT-453, G7-12 / 956): a tracked
  *     product or identity whose records disagree, one finding per `check`
  *     grain:
@@ -36,7 +42,8 @@
  * caller's store scope (`callerStoreScope`, RT-51 D6) filters positions, so a
  * store_manager sees an expired lot only at its stores, and a hold only when
  * the held identity has stock at one of them. A tenant-wide caller also sees
- * holds on identities with no stock (`storeIds` empty). A tenant-wide
+ * holds on identities with no stock (`storeIds` empty). An expiring lot
+ * follows the expired lot's store scope. A tenant-wide
  * tracking-consistency finding (`storeId` null) is shown to a tenant-wide
  * caller only.
  */
@@ -81,6 +88,21 @@ export interface ExpiredLotSellableFinding {
   readonly stockingUnit: string;
 }
 
+/** Contract `ExpiringLotFinding` (warning; RT-1842). */
+export interface ExpiringLotFinding {
+  readonly kind: 'expiring_lot';
+  readonly severity: 'warning';
+  readonly trackingIdentityId: string;
+  readonly tenantProductRef: string;
+  readonly identityKind: string;
+  readonly identityCode: string;
+  readonly expiryDate: string;
+  readonly storeId: string;
+  readonly storeBusinessDate: string;
+  readonly sellableQuantity: string;
+  readonly stockingUnit: string;
+}
+
 /** Contract `TrackingConsistencyFinding` `check`. */
 type TrackingConsistencyCheck =
   | 'identity_without_edge_map'
@@ -101,7 +123,9 @@ export interface TrackingConsistencyFinding {
 
 /** Contract `InventorySafetyFindingList`. */
 export interface InventorySafetyFindingList {
-  readonly findings: Array<ActiveTrackingHoldFinding | ExpiredLotSellableFinding | TrackingConsistencyFinding>;
+  readonly findings: Array<
+    ActiveTrackingHoldFinding | ExpiredLotSellableFinding | TrackingConsistencyFinding | ExpiringLotFinding
+  >;
   readonly generatedAt: string;
 }
 
@@ -118,7 +142,7 @@ interface HoldFindingRow {
   readonly store_ids: string[];
 }
 
-interface ExpiredRow {
+interface LotExpiryRow {
   readonly tracking_identity_id: string;
   readonly tenant_product_ref: string;
   readonly identity_kind: string;
@@ -159,20 +183,32 @@ const HOLD_FINDINGS_SQL = `
    ORDER BY h.id`;
 
 /**
- * Per identity, store and stocking unit: the positive `sellable` quantity of
- * an identity whose expiry date is before the store's local business date.
+ * The near-expiry window in days (RT-50 B1, decided 2026-12-15; RT-1842): a
+ * fixed policy value, not a tenant setting.
  */
-const EXPIRED_SELLABLE_SQL = `
+export const NEAR_EXPIRY_WINDOW_DAYS = 30;
+
+/**
+ * Per identity, store and stocking unit: the positive `sellable` quantity of
+ * an identity whose expiry date is on or before the store's local business
+ * date plus {@link NEAR_EXPIRY_WINDOW_DAYS}. `expired` splits the rows: an
+ * expiry before the business date is expired (critical, 953; a lot is sellable
+ * through its expiry date, G7-5); from that date through date + 30, both
+ * inclusive, it is expiring (warning). One query, so the two never overlap and
+ * share one store-date read.
+ */
+const LOT_EXPIRY_SQL = `
   SELECT i.id AS tracking_identity_id, i.tenant_product_ref, i.kind AS identity_kind,
          i.code AS identity_code, i.expiry_date::text AS expiry_date, m.store_id,
-         biz.business_date::text AS business_date, SUM(m.quantity)::text AS quantity, m.stocking_unit
+         biz.business_date::text AS business_date, SUM(m.quantity)::text AS quantity, m.stocking_unit,
+         (i.expiry_date < biz.business_date) AS expired
     FROM stock_movements m
     JOIN tracking_identities i ON i.id = m.tracking_identity_id AND i.tenant_id = m.tenant_id
     JOIN stores s ON s.id = m.store_id AND s.tenant_id = m.tenant_id
    CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE s.timezone)::date AS business_date) biz
    WHERE m.tenant_id = $1 AND m.tracking_identity_id IS NOT NULL
      AND COALESCE(m.inventory_status, 'sellable') = 'sellable'
-     AND i.expiry_date < biz.business_date
+     AND i.expiry_date <= biz.business_date + ${NEAR_EXPIRY_WINDOW_DAYS}
      AND ($2::uuid[] IS NULL OR m.store_id = ANY($2::uuid[]))
    GROUP BY i.id, m.store_id, biz.business_date, m.stocking_unit
   HAVING SUM(m.quantity) > 0
@@ -275,10 +311,9 @@ function holdFinding(row: HoldFindingRow): ActiveTrackingHoldFinding {
   };
 }
 
-function expiredFinding(row: ExpiredRow): ExpiredLotSellableFinding {
+/** Fields shared by the expired and expiring lot findings. */
+function lotFindingBody(row: LotExpiryRow) {
   return {
-    kind: 'expired_lot_sellable',
-    severity: 'critical',
     trackingIdentityId: row.tracking_identity_id,
     tenantProductRef: row.tenant_product_ref,
     identityKind: row.identity_kind,
@@ -289,6 +324,14 @@ function expiredFinding(row: ExpiredRow): ExpiredLotSellableFinding {
     sellableQuantity: formatQuantity(parseQuantity(row.quantity)),
     stockingUnit: row.stocking_unit,
   };
+}
+
+function expiredFinding(row: LotExpiryRow): ExpiredLotSellableFinding {
+  return { kind: 'expired_lot_sellable', severity: 'critical', ...lotFindingBody(row) };
+}
+
+function expiringFinding(row: LotExpiryRow): ExpiringLotFinding {
+  return { kind: 'expiring_lot', severity: 'warning', ...lotFindingBody(row) };
 }
 
 @Injectable()
@@ -310,13 +353,17 @@ export class SafetyFindingsService {
         const scope = await callerStoreScope(client, this.memberships, input);
         const params = [input.tenantId, scopeStoreIds(scope)];
         const holds = await client.query<HoldFindingRow>(HOLD_FINDINGS_SQL, params);
-        const expired = await client.query<ExpiredRow>(EXPIRED_SELLABLE_SQL, params);
+        const lots = await client.query<LotExpiryRow & { readonly expired: boolean }>(LOT_EXPIRY_SQL, params);
         const consistency = await client.query<ConsistencyRow>(TRACKING_CONSISTENCY_SQL, params);
+        const expired = lots.rows.filter((row) => row.expired);
+        const expiring = lots.rows.filter((row) => !row.expired);
         return {
           findings: [
             ...holds.rows.map(holdFinding),
-            ...expired.rows.map(expiredFinding),
+            ...expired.map(expiredFinding),
             ...consistency.rows.map(consistencyFinding),
+            // Warnings after every critical finding (order: severity, kind, ids).
+            ...expiring.map(expiringFinding),
           ],
           generatedAt: new Date().toISOString(),
         };

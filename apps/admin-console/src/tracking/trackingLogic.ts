@@ -15,6 +15,7 @@ import type {
   ActiveHoldFinding,
   ConsistencyFinding,
   ExpiredSellableFinding,
+  ExpiringLotFinding,
   SafetyFinding,
 } from "@/lib/tracking-queries";
 
@@ -162,21 +163,66 @@ export function lineReasonKey(code: string): MessageKey {
 export interface FindingGroups {
   holds: ActiveHoldFinding[];
   expired: ExpiredSellableFinding[];
+  expiring: ExpiringLotFinding[];
   consistency: ConsistencyFinding[];
 }
 
+/** No findings read yet: every group empty (used only where a count is not shown). */
+export function emptyFindingGroups(): FindingGroups {
+  return { holds: [], expired: [], expiring: [], consistency: [] };
+}
+
 /**
- * The findings split by kind, in the server's order. `expiring_lot` is reserved
- * and never emitted (RT-50 B1): it has no group, so it can never read as zero.
+ * The findings split by kind, in the server's order. `expiring_lot` (warning)
+ * is emitted since inventory 1.25.0 (RT-1842; RT-50 B1: a fixed 30-day window
+ * judged at the store's local business date). A kind this build does not know
+ * is dropped, never counted.
  */
 export function groupFindings(findings: readonly SafetyFinding[]): FindingGroups {
-  const groups: FindingGroups = { holds: [], expired: [], consistency: [] };
+  const groups = emptyFindingGroups();
   for (const finding of findings) {
     if (finding.kind === "active_tracking_hold") groups.holds.push(finding);
     else if (finding.kind === "expired_lot_sellable") groups.expired.push(finding);
+    else if (finding.kind === "expiring_lot") groups.expiring.push(finding);
     else if (finding.kind === "tracking_consistency") groups.consistency.push(finding);
   }
   return groups;
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function utcDay(value: string): number | null {
+  const match = ISO_DATE.exec(value);
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const ms = Date.UTC(year, month - 1, day);
+  const date = new Date(ms);
+  // Refuse a date that rolls over (2026-02-30), so a bad value is Unknown, never a count.
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return ms / 86_400_000;
+}
+
+/**
+ * Whole days from the store's business date (the date the server judged the
+ * lot at) to the lot's expiry date: 0 on the expiry day. Null when either date
+ * is missing or not a calendar date, so the cell says Unknown, never a number.
+ * Computed from the finding itself, never from this browser's clock.
+ */
+export function daysUntilExpiry(
+  expiryDate: string | null | undefined,
+  storeBusinessDate: string | null | undefined,
+): number | null {
+  if (!expiryDate || !storeBusinessDate) return null;
+  const expiry = utcDay(expiryDate);
+  const today = utcDay(storeBusinessDate);
+  if (expiry === null || today === null) return null;
+  return expiry - today;
 }
 
 /** Distinct ids, in first-seen order, without blanks. */
@@ -189,6 +235,7 @@ export function findingProductIds(groups: FindingGroups): string[] {
   return distinct([
     ...groups.holds.map((f) => f.tenantProductRef),
     ...groups.expired.map((f) => f.tenantProductRef),
+    ...groups.expiring.map((f) => f.tenantProductRef),
     ...groups.consistency.map((f) => f.tenantProductRef),
   ]);
 }

@@ -9,9 +9,9 @@
  *   failed: an unknown count is «—», never zero.
  * - Critical `tracking_consistency` findings sit in their own band above the
  *   tabs (OD-8), only when the server reports one.
- * - Tabs: active holds and expired-sellable (findings); «قريبة الانتهاء»
- *   (stopped: `expiring_lot` is never emitted); released holds and past recalls
- *   (owner / tenant_admin, TR-3).
+ * - Tabs: active holds, expired-sellable and «قريبة الانتهاء» (findings;
+ *   `expiring_lot` within the fixed 30-day window, RT-1842); released holds and
+ *   past recalls (owner / tenant_admin, TR-3).
  * - RT-455 part 2 (RT-451 S3 and S5 runtime): the Tracking Resolution queue
  *   (list and bind; the owner binds) and the sale-line findings on their own
  *   keyset-paged read. The tracking consistency check has no emitter on `main`:
@@ -54,6 +54,7 @@ import {
   canOpenTracking,
   canReadHolds,
   canReadQueue,
+  emptyFindingGroups,
   groupFindings,
   tabForKey,
   tabFromSearch,
@@ -116,6 +117,7 @@ function tabCount(
   if (!groups) return undefined;
   if (tab === "active") return groups.holds.length;
   if (tab === "expired") return groups.expired.length;
+  if (tab === "expiring") return groups.expiring.length;
   return undefined;
 }
 
@@ -211,25 +213,39 @@ function FindingsGate({
   return <>{children}</>;
 }
 
+/** The three tabs built from the one findings read. */
+function FindingsTab({
+  tab,
+  groups,
+  canOpen,
+  onOpenHold,
+}: Readonly<{
+  tab: "active" | "expired" | "expiring";
+  groups: FindingGroups;
+  canOpen: boolean;
+  onOpenHold: (id: string) => void;
+}>): React.JSX.Element {
+  if (tab === "active") {
+    return <ActiveHoldsPanel holds={groups.holds} canOpen={canOpen} onOpen={onOpenHold} />;
+  }
+  if (tab === "expired") return <ExpiredPanel expired={groups.expired} canOpen={canOpen} />;
+  return <ExpiringPanel expiring={groups.expiring} canOpen={canOpen} />;
+}
+
 function TabPanel(props: Readonly<PanelProps>): React.JSX.Element {
   const t = useT();
   const { tab, scope, findings, groups } = props;
   const reads = canReadQueue(scope.role);
   const canOpen = canReadHolds(scope.role);
   let body: React.ReactNode;
-  if (tab === "active" || tab === "expired") {
+  if (tab === "active" || tab === "expired" || tab === "expiring") {
     body = (
       <FindingsGate findings={findings}>
-        {groups && tab === "active" ? (
-          <ActiveHoldsPanel holds={groups.holds} canOpen={canOpen} onOpen={props.onOpenHold} />
-        ) : null}
-        {groups && tab === "expired" ? (
-          <ExpiredPanel expired={groups.expired} canOpen={canOpen} />
+        {groups ? (
+          <FindingsTab tab={tab} groups={groups} canOpen={canOpen} onOpenHold={props.onOpenHold} />
         ) : null}
       </FindingsGate>
     );
-  } else if (tab === "expiring") {
-    body = <ExpiringPanel />;
   } else if (tab === "released") {
     body = <ReleasedPanel scope={scope} />;
   } else if (tab === "recalls") {
@@ -289,7 +305,7 @@ function HoldsView({ scope }: Readonly<{ scope: InventoryScope }>): React.JSX.El
     [findings.data],
   );
   const unresolved = useUnresolvedCount(scope);
-  const facts = useBandFacts(findings, groups ?? { holds: [], expired: [], consistency: [] });
+  const facts = useBandFacts(findings, groups ?? emptyFindingGroups());
   const holdsRole = canReadHolds(scope.role);
   const storeName = useStoreLabels(
     scope.tenantId,
