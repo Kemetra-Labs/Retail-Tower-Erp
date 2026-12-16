@@ -186,8 +186,12 @@ test("S1: owner → sale → confirmed repair → the server's status", async ({
     ...new Set(requested.filter((u) => u.pathname.startsWith("/api/")).map((u) => u.pathname)),
   ];
   expect(api).toContain(`${SYNC}/sales/${SALE}/repair`);
+  // RT-1850: the sync-doctor Ask panel asks the server whether it is available (the AI
+  // entitlements read) before it shows; nothing else of it is requested here.
   for (const path of api) {
-    expect(path).toMatch(/^\/api\/v1\/(sales|stores|context|catalog\/sale-sync-ops)(\/|$)/);
+    expect(path).toMatch(
+      /^\/api\/v1\/((sales|stores|context|catalog\/sale-sync-ops)(\/|$)|tenants\/[^/]+\/ai\/entitlements$)/,
+    );
   }
 });
 

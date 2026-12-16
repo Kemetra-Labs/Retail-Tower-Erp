@@ -10,18 +10,15 @@
  * disabled (a busy Ask only ignores activation); RTL by logical properties. Nothing is logged, and
  * no question or figure is stored.
  */
-import { Banner } from "@/components/Banner";
-import { BusyButton } from "@/components/BusyButton";
 import { FilterField as Field } from "@/components/FilterBar";
-import { AskResult, StoreChecklist, TemplateChips } from "@/components/ai-answer/AskParts";
-import { Message, Retry } from "@/components/ai-answer/OutcomeParts";
+import { AskFrame, type FrameCopy, StoreChecklist } from "@/components/ai-answer/AskParts";
+import { AskOutcomeView, type OutcomeCopy } from "@/components/ai-answer/OutcomeParts";
 import { type MessageKey, useT } from "@/i18n";
 import type { ManagerShiftExplainRequest } from "@/lib/ai-manager-shift-queries";
 import { useId, useRef, useState } from "react";
 import { ShiftAnswerView } from "./ShiftAnswerView";
 import {
   type DayChoice,
-  QUESTION_MAX,
   SHIFT_REFUSAL_COPY,
   type ShiftChoice,
   type ShiftControls,
@@ -61,61 +58,28 @@ function Outcome({
   stores: readonly StoreOption[];
   onRetry: () => void;
 }>): React.JSX.Element {
-  const t = useT();
-  const retry = <Retry onRetry={onRetry} labelKey="aiManagerShift.retry" />;
-  switch (outcome.kind) {
-    case "answer":
-      return (
-        <ShiftAnswerView answer={outcome.answer} stores={stores} pageStoreId={shift?.storeId} />
-      );
-    case "refusal":
-      return <Message messageKey={SHIFT_REFUSAL_COPY[outcome.code]} />;
-    case "unavailable": {
-      const view = shiftUnavailableView(outcome.code, role);
-      return view.retry ? (
-        <Banner variant="danger" message={t(view.messageKey)} action={retry} />
-      ) : (
-        <Message messageKey={view.messageKey} />
-      );
-    }
-    case "invalid":
-      return (
-        <Banner
-          variant="warning"
-          message={t(shift ? "aiManagerShift.error.invalidDetail" : "aiManagerShift.error.invalid")}
-          requestId={outcome.requestId}
-        />
-      );
-    case "denied":
-      return (
-        <Message
-          messageKey="aiManagerShift.denied"
-          hintKey={shift ? "aiManagerShift.deniedHintDetail" : "aiManagerShift.deniedHint"}
-        />
-      );
-    case "session":
-      return <Message messageKey="aiManagerShift.error.session" tone="warning" />;
-    case "rate-limited":
-      return (
-        <div className="ams-message-stack">
-          <Message
-            messageKey="aiManagerShift.error.rateLimited"
-            hintKey="aiManagerShift.error.rateLimitedHint"
-            tone="warning"
-          />
-          {retry}
-        </div>
-      );
-    default:
-      return (
-        <Banner
-          variant="danger"
-          message={t("aiManagerShift.error.generic")}
-          requestId={outcome.requestId}
-          action={retry}
-        />
-      );
-  }
+  const copy: OutcomeCopy = {
+    retry: "aiManagerShift.retry",
+    invalid: shift ? "aiManagerShift.error.invalidDetail" : "aiManagerShift.error.invalid",
+    denied: "aiManagerShift.denied",
+    deniedHint: shift ? "aiManagerShift.deniedHintDetail" : "aiManagerShift.deniedHint",
+    session: "aiManagerShift.error.session",
+    rateLimited: "aiManagerShift.error.rateLimited",
+    rateLimitedHint: "aiManagerShift.error.rateLimitedHint",
+    generic: "aiManagerShift.error.generic",
+  };
+  return (
+    <AskOutcomeView
+      outcome={outcome}
+      copy={copy}
+      answer={(answer) => (
+        <ShiftAnswerView answer={answer} stores={stores} pageStoreId={shift?.storeId} />
+      )}
+      refusalKey={(code) => SHIFT_REFUSAL_COPY[code]}
+      unavailableView={(code) => shiftUnavailableView(code, role)}
+      onRetry={onRetry}
+    />
+  );
 }
 
 const DAYS: readonly [DayChoice, MessageKey][] = [
@@ -199,6 +163,20 @@ function ListScope({
   );
 }
 
+const FRAME_COPY: FrameCopy = {
+  title: "aiManagerShift.title",
+  sub: "aiManagerShift.sub",
+  chipsLegend: "aiManagerShift.chips.legend",
+  question: {
+    label: "aiManagerShift.question.label",
+    hint: "aiManagerShift.question.hint",
+    ask: "aiManagerShift.ask",
+  },
+  loading: "aiManagerShift.loading",
+  announceAnswer: "aiManagerShift.announce.answer",
+  announceNoAnswer: "aiManagerShift.announce.noAnswer",
+};
+
 export function ShiftAskPanel({
   stores,
   tenantWide,
@@ -235,26 +213,12 @@ export function ShiftAskPanel({
   const retry = () => {
     if (last.current) ask(last.current);
   };
-  const titleId = `${uid}-title`;
-  let announce: MessageKey | null = null;
-  if (busy) announce = "aiManagerShift.loading";
-  else if (state.status === "done")
-    announce =
-      state.outcome.kind === "answer"
-        ? "aiManagerShift.announce.answer"
-        : "aiManagerShift.announce.noAnswer";
-
   return (
-    <section className="ams" aria-labelledby={titleId}>
-      <header className="ams-head">
-        <h2 id={titleId} className="surface__section-title">
-          {t("aiManagerShift.title")}
-        </h2>
-        <p className="content__sub">{t("aiManagerShift.sub")}</p>
-      </header>
-
-      <form className="ams-form" onSubmit={submit} noValidate>
-        {shift ? (
+    <AskFrame
+      uid={uid}
+      copy={FRAME_COPY}
+      scope={
+        shift ? (
           <p className="ams-note">{t("aiManagerShift.detail.note")}</p>
         ) : (
           <ListScope
@@ -265,57 +229,17 @@ export function ShiftAskPanel({
             uid={uid}
             openAllowed={openAllowed}
           />
-        )}
-        <fieldset className="ams-fieldset">
-          <legend className="ams-legend">{t("aiManagerShift.chips.legend")}</legend>
-          <TemplateChips
-            chips={chips}
-            chosen={choice?.kind === "template" ? choice.templateId : null}
-            onChoose={(id) => setChoice(id === null ? null : { kind: "template", templateId: id })}
-          />
-          <Field
-            id={`${uid}-q`}
-            label={t("aiManagerShift.question.label")}
-            error={errors.choice ? t(errors.choice) : undefined}
-          >
-            <input
-              id={`${uid}-q`}
-              type="text"
-              className="input"
-              maxLength={QUESTION_MAX}
-              autoComplete="off"
-              value={choice?.kind === "question" ? choice.question : ""}
-              aria-describedby={`${uid}-q-hint`}
-              aria-invalid={errors.choice ? true : undefined}
-              onChange={(e) =>
-                setChoice(
-                  e.target.value === "" ? null : { kind: "question", question: e.target.value },
-                )
-              }
-            />
-            <p id={`${uid}-q-hint`} className="ams-note">
-              {t("aiManagerShift.question.hint")}
-            </p>
-          </Field>
-          <div className="ams-actions">
-            <BusyButton type="submit" className="btn-primary" busy={busy}>
-              {t("aiManagerShift.ask")}
-            </BusyButton>
-          </div>
-        </fieldset>
-      </form>
-
-      <AskResult busy={busy} announceKey={announce} loadingKey="aiManagerShift.loading">
-        {state.status === "done" ? (
-          <Outcome
-            outcome={state.outcome}
-            role={role}
-            stores={stores}
-            shift={shift}
-            onRetry={retry}
-          />
-        ) : null}
-      </AskResult>
-    </section>
+        )
+      }
+      chips={chips}
+      choice={choice}
+      onChoice={setChoice}
+      choiceError={errors.choice}
+      state={state}
+      onSubmit={submit}
+      outcome={(outcome) => (
+        <Outcome outcome={outcome} role={role} stores={stores} shift={shift} onRetry={retry} />
+      )}
+    />
   );
 }

@@ -12,30 +12,12 @@
  *    figure can leave with it.
  */
 import "@/components/ai-answer/ai-answer.css";
+import { AskBoundary } from "@/components/ai-answer/AnswerLists";
 import { useAiFeatureAvailable } from "@/components/ai-answer/useAiFeatureAvailable";
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
-import { useT } from "@/i18n";
-import { Component, type ReactNode } from "react";
 import { ShiftAskPanel } from "./ShiftAskPanel";
 import { MANAGER_SHIFT_FEATURE_ID, type ShiftOnPage, shiftAskRoleOf } from "./shiftAskLogic";
 import { useAskScope } from "./useAskScope";
-
-function Crashed(): React.JSX.Element {
-  const t = useT();
-  return <output className="ams-crashed">{t("aiManagerShift.crashed")}</output>;
-}
-
-class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  override render(): ReactNode {
-    return this.state.failed ? <Crashed /> : this.props.children;
-  }
-}
 
 function PanelBody({
   tenantId,
@@ -75,8 +57,8 @@ export function ShiftAskMount({
   );
   if (!(enabled ?? available) || role === null || tenantId === null) return null;
   return (
-    <PanelBoundary>
+    <AskBoundary crashedKey="aiManagerShift.crashed">
       <PanelBody tenantId={tenantId} role={role} shift={shift} />
-    </PanelBoundary>
+    </AskBoundary>
   );
 }

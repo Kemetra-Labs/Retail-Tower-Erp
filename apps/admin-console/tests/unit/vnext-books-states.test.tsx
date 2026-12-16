@@ -87,11 +87,11 @@ const adapter: VNextAdapter = {
   salesAsk: null,
 };
 
-function mount(path: string) {
+function mount(path: string, shell: VNextAdapter = adapter) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[path]}>
-        <ShellProvider value={{ adapter, workspaces: [], pickScope: async () => true }}>
+        <ShellProvider value={{ adapter: shell, workspaces: [], pickScope: async () => true }}>
           <Routes>
             <Route path="/next/books/:view?/:item?" element={<BooksPage />} />
           </Routes>
@@ -316,5 +316,26 @@ describe("Books Refused", () => {
     mount(`/next/books/refused/${QUARANTINE_REF}?store=${other}`);
     expect(await screen.findByText("Not available.")).toBeTruthy();
     expect(screen.queryByText("sale_tender_mismatch")).toBeNull();
+  });
+});
+
+describe("Books Sync ask slot (RT-1850)", () => {
+  test("the slot gets the page's store filter, in the Sync view only", async () => {
+    const booksAsk = vi.fn((filter: { storeId: string; valid: boolean }) => (
+      <p>{`ask:${filter.storeId}:${filter.valid}`}</p>
+    ));
+    mount(`/next/books?store=${STORE}`, { ...adapter, booksAsk });
+    const card = await screen.findByRole("region", { name: booksCopyFor("en").askSlotLabel });
+    expect(card.textContent).toBe(`ask:${STORE}:true`);
+    cleanup();
+    mount("/next/books/repair", { ...adapter, booksAsk });
+    await waitFor(() => expect(sync.consoleListNeedsRepair).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: booksCopyFor("en").askSlotLabel })).toBeNull();
+  });
+
+  test("without the slot no card is shown", async () => {
+    mount("/next/books");
+    await screen.findAllByText("Cairo ERP");
+    expect(screen.queryByRole("region", { name: booksCopyFor("en").askSlotLabel })).toBeNull();
   });
 });

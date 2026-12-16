@@ -13,13 +13,13 @@
  * avoid sending a request the contract already says it will refuse.
  */
 import {
+  type PanelOutcome,
+  QUESTION_MAX,
   type RawResult,
-  type SharedOutcome,
   type UnavailableCode,
-  errorOf,
-  hasAnswerArrays,
-  outcomeOf200,
-  unavailableCopy,
+  type UnavailableCopy,
+  classifyPanel,
+  unavailableViewOf,
 } from "@/components/ai-answer/outcome";
 import { isPlatformAdminRole } from "@/context/effectiveRole";
 import type { MessageKey } from "@/i18n";
@@ -91,7 +91,6 @@ export function chipsFor(shift: ShiftOnPage | null, openAllowed: boolean): reado
 
 // --- Controls and the request ---------------------------------------------------
 
-export const QUESTION_MAX = 500;
 /** The contract's `storeIds` maxItems. */
 const STORES_MAX = 20;
 
@@ -207,33 +206,11 @@ const REFUSAL_CODES: readonly ShiftRefusalCode[] = [
   "unsupported_question",
 ];
 
-export type ShiftOutcome =
-  | SharedOutcome<ManagerShiftAnswer, ShiftRefusalCode>
-  /** 400: a request the server did not accept. */
-  | { kind: "invalid"; requestId?: string };
+export type ShiftOutcome = PanelOutcome<ManagerShiftAnswer, ShiftRefusalCode>;
 
 /** Maps a response to the panel's one state, for exactly the statuses the contract documents. */
 export function classifyShift(result: RawResult): ShiftOutcome {
-  const error = errorOf(result.error);
-  switch (result.status) {
-    case 200:
-      return outcomeOf200<ManagerShiftAnswer, ShiftRefusalCode>(
-        result.data,
-        hasAnswerArrays,
-        REFUSAL_CODES,
-      );
-    case 400:
-      return { kind: "invalid", requestId: error.requestId };
-    case 401:
-      return { kind: "session" };
-    case 404:
-      return { kind: "denied" };
-    case 429:
-      return { kind: "rate-limited" };
-    default:
-      // 403 origin_rejected, 409, 425 in progress, 5xx and anything undocumented: retryable.
-      return { kind: "error", requestId: error.requestId };
-  }
+  return classifyPanel<ManagerShiftAnswer, ShiftRefusalCode>(result, REFUSAL_CODES);
 }
 
 const UNAVAILABLE_KEYS = {
@@ -243,15 +220,14 @@ const UNAVAILABLE_KEYS = {
   generic: "aiManagerShift.unavailable.generic",
   genericOwner: "aiManagerShift.unavailable.genericOwner",
   retry: "aiManagerShift.error.generic",
-} as const satisfies Record<ReturnType<typeof unavailableCopy>, MessageKey>;
+} as const satisfies Record<UnavailableCopy, MessageKey>;
 
 /** The copy of an `unavailable` code, and whether it is a retryable failure. */
 export function shiftUnavailableView(
   code: UnavailableCode,
   role: string,
 ): { messageKey: MessageKey; retry: boolean } {
-  const copy = unavailableCopy(code, role);
-  return { messageKey: UNAVAILABLE_KEYS[copy], retry: copy === "retry" };
+  return unavailableViewOf(UNAVAILABLE_KEYS, code, role);
 }
 
 // --- Figures (no arithmetic) ----------------------------------------------------

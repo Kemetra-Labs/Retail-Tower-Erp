@@ -5,6 +5,7 @@ repo: Kemetra-Labs/Retail-Tower-Erp
 commit: 89a9876943ad26a528654938348e855e412a0d58
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
+file: ai-manager-ops-explain.openapi.yaml 5a6f308b05a88e1ce661295fcc7c61380b15f999
 file: ai-manager-sales-explain.openapi.yaml 3617ed462e7497ea4f86a067070aa6e412505c50
 file: ai-manager-shift-explain.openapi.yaml 7f5a8c237cd1421245e3b9277e6f9cb509eb26cd
 file: audit.openapi.yaml 15c45bee36a54b3cbfb302ddc23b097ae4ac66bf

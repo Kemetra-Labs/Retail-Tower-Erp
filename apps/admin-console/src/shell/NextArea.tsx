@@ -26,6 +26,7 @@ import {
   SupportSessionBoundary,
 } from "@/platform/session/SupportSessionBoundary";
 import { useSupportSession } from "@/platform/session/useSupportSession";
+import { OpsAskMount } from "@/sale-sync/ask/OpsAskMount";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { trackedSellingOn } from "@/tracked-selling/trackedSellingLogic";
 import { useTrackedSellingQuery } from "@/tracked-selling/useTrackedSelling";
@@ -139,6 +140,7 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
       </>
     ),
     salesAsk: <ManagerSalesMount />,
+    booksAsk: (filter) => <OpsAskMount page={{ kind: "sync", ...filter }} />,
     renderSurface: (surface) => (
       <SupportSessionBoundary controller={supportSession}>{surface}</SupportSessionBoundary>
     ),

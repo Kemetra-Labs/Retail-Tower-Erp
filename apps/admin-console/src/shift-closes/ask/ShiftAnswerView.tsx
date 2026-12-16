@@ -7,15 +7,18 @@
  * is shown by its name from the caller's own store list; untrusted text is rendered as text in
  * `<bdi>`. Signals are never presented as proof of anyone's misconduct, and nobody is named.
  */
-import {
-  AnswerBlocks,
-  type AnswerBlocksCopy,
-  type FigureProps,
-} from "@/components/ai-answer/AnswerBlocks";
-import { useCitationFocus } from "@/components/ai-answer/AskParts";
-import { citationNumbers, plainName } from "@/components/ai-answer/answerRefs";
-import { DateTime, type MessageKey, formatNumber, useT } from "@/i18n";
-import type { ManagerShiftAnswer, ShiftTableCell } from "@/lib/ai-manager-shift-queries";
+import type { FigureProps } from "@/components/ai-answer/AnswerBlocks";
+import { AnswerLayout, type LayoutCopy } from "@/components/ai-answer/AnswerLayout";
+import { CopyOrMachine } from "@/components/ai-answer/AnswerLists";
+import { plainName } from "@/components/ai-answer/answerRefs";
+import { DateTime, formatNumber, useT } from "@/i18n";
+import type {
+  ManagerShiftAnswer,
+  ShiftAnswerDecline,
+  ShiftAnswerNotice,
+  ShiftSourceGap,
+  ShiftTableCell,
+} from "@/lib/ai-manager-shift-queries";
 import { createContext, useContext } from "react";
 import {
   SHIFT_COLUMN_COPY,
@@ -28,13 +31,6 @@ import {
   type StoreOption,
   shiftCellKind,
 } from "./shiftAskLogic";
-
-const BLOCKS_COPY: AnswerBlocksCopy = {
-  citeOpen: "aiManagerShift.cite.open",
-  tableRegion: "aiManagerShift.table.region",
-  tableCaption: "aiManagerShift.table.caption",
-  seeSource: "aiManagerShift.figure.seeSource",
-};
 
 /**
  * The caller's stores by id, for the `store` column (the server sends ids only) and for each
@@ -59,17 +55,13 @@ function zoneOf(
 }
 
 function ShiftLabel({ name }: Readonly<{ name: string }>): React.JSX.Element {
-  const t = useT();
-  const key = SHIFT_COLUMN_COPY[name];
-  return key ? <>{t(key)}</> : <bdi dir="ltr">{plainName(name)}</bdi>;
+  return <CopyOrMachine name={name} copy={SHIFT_COLUMN_COPY} />;
 }
 
 function ShiftHeading({ statementKey }: Readonly<{ statementKey: string }>): React.JSX.Element {
-  const t = useT();
-  const key = STATEMENT_COPY[statementKey];
   return (
     <p className="ams-statement__head">
-      {key ? t(key) : <bdi dir="ltr">{plainName(statementKey)}</bdi>}
+      <CopyOrMachine name={statementKey} copy={STATEMENT_COPY} />
     </p>
   );
 }
@@ -109,65 +101,26 @@ function ShiftFigure({
   }
 }
 
-function SourceList({
-  answer,
-  detailsRef,
-  focusRef,
-}: Readonly<{
-  answer: ManagerShiftAnswer;
-  detailsRef: React.RefObject<HTMLDetailsElement | null>;
-  focusRef: React.RefObject<Map<number, HTMLLIElement>>;
-}>): React.JSX.Element {
-  const t = useT();
-  const register = (n: number) => (el: HTMLLIElement | null) => {
-    if (el) focusRef.current.set(n, el);
-    else focusRef.current.delete(n);
-  };
-  return (
-    <details className="ams-sources" ref={detailsRef}>
-      <summary>{t("aiManagerShift.sources.title")}</summary>
-      <ul className="ams-sources__reads">
-        {answer.sources.map((s) => (
-          <li key={s.operationId}>
-            {t(SHIFT_OPERATION_COPY[s.operationId])} ·{" "}
-            {s.asOf
-              ? t.rich("aiManagerShift.source.asOf", { asOf: <DateTime value={s.asOf} /> })
-              : t.rich("aiManagerShift.source.noAsOf", { readAt: <DateTime value={s.readAt} /> })}
-          </li>
-        ))}
-      </ul>
-      <ol className="ams-sources__list">
-        {answer.citations.map((c, i) => (
-          <li key={c.ref} tabIndex={-1} ref={register(i + 1)}>
-            <bdi dir="ltr">{`${c.operationId} · ${c.fieldPath}`}</bdi>
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
-function CodeList<C extends string>({
-  codes,
-  copy,
-  labelKey,
-  className,
-}: Readonly<{
-  codes: readonly C[];
-  copy: Readonly<Record<C, MessageKey>>;
-  labelKey: MessageKey;
-  className: string;
-}>): React.JSX.Element | null {
-  const t = useT();
-  if (codes.length === 0) return null;
-  return (
-    <ul className={className} aria-label={t(labelKey)}>
-      {codes.map((code) => (
-        <li key={code}>{t(copy[code])}</li>
-      ))}
-    </ul>
-  );
-}
+const LAYOUT_COPY = {
+  notices: SHIFT_NOTICE_COPY,
+  noticesLabel: "aiManagerShift.notices.label",
+  declines: SHIFT_DECLINE_COPY,
+  declinesLabel: "aiManagerShift.declines.label",
+  gaps: SHIFT_GAP_COPY,
+  gapsLabel: "aiManagerShift.gaps.label",
+  blocks: {
+    citeOpen: "aiManagerShift.cite.open",
+    tableRegion: "aiManagerShift.table.region",
+    tableCaption: "aiManagerShift.table.caption",
+    seeSource: "aiManagerShift.figure.seeSource",
+  },
+  sources: {
+    title: "aiManagerShift.sources.title",
+    asOf: "aiManagerShift.source.asOf",
+    noAsOf: "aiManagerShift.source.noAsOf",
+    operations: SHIFT_OPERATION_COPY,
+  },
+} as const satisfies LayoutCopy<ShiftAnswerNotice, ShiftAnswerDecline, ShiftSourceGap>;
 
 export function ShiftAnswerView({
   answer,
@@ -179,45 +132,22 @@ export function ShiftAnswerView({
   pageStoreId?: string | null;
 }>): React.JSX.Element {
   const t = useT();
-  const numbers = citationNumbers(answer.citations);
-  const { detailsRef, entries, open } = useCitationFocus();
   return (
     <StoreNames.Provider value={{ byId: new Map(stores.map((s) => [s.id, s])), pageStoreId }}>
-      <div className="ams-answer">
-        <p className="ams-context">
-          {answer.asOf
-            ? t.rich("aiManagerShift.ctx.asOf", { asOf: <DateTime value={answer.asOf} /> })
-            : t("aiManagerShift.ctx.noAsOf")}
-        </p>
-        <CodeList
-          codes={answer.notices}
-          copy={SHIFT_NOTICE_COPY}
-          labelKey="aiManagerShift.notices.label"
-          className="ams-notices"
-        />
-        <CodeList
-          codes={answer.declined}
-          copy={SHIFT_DECLINE_COPY}
-          labelKey="aiManagerShift.declines.label"
-          className="ams-declines"
-        />
-        <AnswerBlocks
-          blocks={answer.blocks}
-          numbers={numbers}
-          onOpen={open}
-          copy={BLOCKS_COPY}
-          Figure={ShiftFigure}
-          Label={ShiftLabel}
-          Heading={ShiftHeading}
-        />
-        <CodeList
-          codes={answer.gaps}
-          copy={SHIFT_GAP_COPY}
-          labelKey="aiManagerShift.gaps.label"
-          className="ams-gaps"
-        />
-        <SourceList answer={answer} detailsRef={detailsRef} focusRef={entries} />
-      </div>
+      <AnswerLayout
+        answer={answer}
+        copy={LAYOUT_COPY}
+        Figure={ShiftFigure}
+        Label={ShiftLabel}
+        Heading={ShiftHeading}
+        lead={
+          <p className="ams-context">
+            {answer.asOf
+              ? t.rich("aiManagerShift.ctx.asOf", { asOf: <DateTime value={answer.asOf} /> })
+              : t("aiManagerShift.ctx.noAsOf")}
+          </p>
+        }
+      />
     </StoreNames.Provider>
   );
 }

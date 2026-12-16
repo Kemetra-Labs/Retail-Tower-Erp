@@ -38,6 +38,13 @@
 [data-ui="vnext"] .d-books-body > .d-books-note {
   padding: 0;
 }
+/* RT-1850: the sync-doctor Ask card (AskSlot) hides when its mount renders nothing. */
+[data-ui="vnext"] .d-sales-ask:empty {
+  display: none;
+}
+[data-ui="vnext"] .d-sales-ask {
+  min-inline-size: 0;
+}
 [data-ui="vnext"] .d-books-sync {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

@@ -595,6 +595,16 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     path: "services/backend-core/packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml",
     composeComponents: false,
   },
+  // Manager Ops Ask/Explain, the sync doctor (RT-1667 runtime; RT-1850, RT-1831 A5b): the one
+  // operation `consoleExplainOps` (POST /api/v1/ai/manager-ops/explain), wrapped in
+  // src/lib/ai-manager-ops-queries.ts for the entitlement-gated panel in src/sale-sync/ask/.
+  // Consume-only; no YAML authored here. NEW SOURCE at the unchanged pin 89a98769. Its enum names
+  // clash with the other Ask specs, so its components stay out of the composed type.
+  {
+    name: "AiManagerOpsExplain",
+    path: "services/backend-core/packages/contracts/openapi/ai-manager-ops-explain.openapi.yaml",
+    composeComponents: false,
+  },
   // Redistribution proposals (RT-1599 contract, RT-1600 runtime #901; RT-1601): the six Console
   // operations compute, list, get, review, accept and reject, wrapped in
   // src/lib/redistribution-queries.ts for the proposals review screen in src/redistribution/.

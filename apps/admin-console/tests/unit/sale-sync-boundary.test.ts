@@ -17,6 +17,10 @@ const feature = [
   ...moved.map((file) => ({ file, src: readSource(file) })),
 ];
 const all = [wrapperSrc, ...feature.map((f) => f.src)];
+// RT-1850: the read-only Ask panel in src/sale-sync/ask posts its one explain request through a
+// mutation (its own boundary test, ai-manager-ops-boundary, proves it never reaches the repair);
+// the no-mutation rule here is about the repair write.
+const repairSurfaces = feature.filter(({ file }) => !file.includes("src/sale-sync/ask/"));
 
 describe("sale sync-ops boundary (RT-726)", () => {
   test("exactly the four contract wrappers are exported", () => {
@@ -52,7 +56,7 @@ describe("sale sync-ops boundary (RT-726)", () => {
     const callers = feature.filter(({ src }) => /consoleRepairSaleSync\(/.test(src));
     expect(callers.map(({ file }) => file.split("/").pop())).toEqual(["useSaleSync.ts"]);
     expect(callers[0].src.match(/consoleRepairSaleSync\(/g)).toHaveLength(1);
-    for (const { src } of feature) {
+    for (const { src } of repairSurfaces) {
       expect(src).not.toMatch(/useMutation|retry:\s*(true|[1-9])|retryDelay/);
       expect(src).not.toMatch(/repairAll|retryAll|bulkRepair/i);
     }

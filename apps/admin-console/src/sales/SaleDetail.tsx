@@ -213,7 +213,11 @@ function Loaded({ detail }: Readonly<{ detail: Detail }>): React.JSX.Element {
       <DetailGrid>
         {showSystem ? <ErpSection detail={detail} index={5} /> : null}
         <VoidSection detail={detail} timeZone={detail.storeTimezone} index={6} />
-        <SaleSyncSections saleRef={detail.summary.saleRef} timeZone={detail.storeTimezone} />
+        <SaleSyncSections
+          saleRef={detail.summary.saleRef}
+          storeRef={detail.summary.storeRef}
+          timeZone={detail.storeTimezone}
+        />
         <ReceiptHeaderSection detail={detail} />
         <RelatedSection detail={detail} />
       </DetailGrid>

@@ -47,6 +47,7 @@
 // - services/backend-core/packages/contracts/openapi/catalog/catalog-import.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-sales-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/ai-manager-shift-explain.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/ai-manager-ops-explain.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/redistribution-proposals.yaml
 // - services/backend-core/packages/contracts/openapi/console-purchasing.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/tenant-vat-setting.openapi.yaml
@@ -27006,6 +27007,371 @@ export namespace AiManagerShiftExplainSchema {
     }
 }
 
+export namespace AiManagerOpsExplainSchema {
+    export interface paths {
+        "/api/v1/ai/manager-ops/explain": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Explain the caller's sync and ERP posting state with a deterministic, cited, tier-0 answer.
+             * @description Answers one sync-doctor question over the caller's authorized stores and the CURRENT state only, from the read-only sync-ops reads, without any model. Read only: it writes only the Gateway usage reservation and the audit event. See the API description for the denial ordering, the reads, the number rule and the store-scope 404.
+             */
+            post: operations["consoleExplainOps"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /**
+             * @description The closed catalogue `mox-templates/1`: `OPS-01` sync_attention, `OPS-02` posting_freshness, `OPS-03` sale_not_in_erp, `OPS-04` sale_timeline, `OPS-05` quarantine_open, `OPS-06` why_unknown. A question that matches several is resolved OPS-06 > OPS-03 > OPS-04 > OPS-05 > OPS-02 > OPS-01.
+             * @enum {string}
+             */
+            TemplateId: "OPS-01" | "OPS-02" | "OPS-03" | "OPS-04" | "OPS-05" | "OPS-06";
+            /** Format: uuid */
+            Uuid: string;
+            /** Format: uuid */
+            NullableUuid: string | null;
+            /** @description The intent of the answer OPS-06 explains. Nothing is read for it. */
+            PreviousIntent: {
+                templateId: components["schemas"]["TemplateId"];
+                saleRef?: components["schemas"]["Uuid"];
+                storeId: components["schemas"]["NullableUuid"];
+            };
+            /** @description Strict request. At least one of `templateId` and `question`. There is no tenant field: `tenant_id` or any other unknown key is 400 `validation_error`. Every parameter comes from the panel's controls, never from the question text. */
+            ManagerOpsExplainRequest: {
+                templateId?: components["schemas"]["TemplateId"];
+                /** @description Untrusted text. It selects a template only, through the closed `mox-match/2` lexicon; it is never executed or echoed. A write request, a request for a name, or a forecast is refused before any read. */
+                question?: string;
+                /** @description The sale of `OPS-03` / `OPS-04`; without it those templates answer `sale_selection_required`. */
+                saleRef?: components["schemas"]["Uuid"];
+                /** @description One store, or `null` for every store of the caller's scope (needs tenant-wide authority). Outside the scope, unknown in the tenant, or `null` without tenant-wide access: the non-disclosing 404. */
+                storeId: components["schemas"]["NullableUuid"];
+                /**
+                 * @description The current state only. A past period named in the question is flagged, never obeyed.
+                 * @constant
+                 */
+                period: "current";
+                /** @enum {string} */
+                locale: "ar" | "en";
+                previousIntent?: components["schemas"]["PreviousIntent"];
+            } | unknown | unknown;
+            /** @description Exactly one of `answer`, `refusal` and `unavailable`, selected by `kind`. */
+            ManagerOpsExplainResponse: components["schemas"]["ManagerOpsAnswer"] | components["schemas"]["ManagerOpsRefusal"] | components["schemas"]["ManagerOpsUnavailable"];
+            /** @description A deterministic tier-0 answer. Every value in `blocks` is a pack field copied as the read returned it and carries its citation `ref`. Charged: one request-quota unit, zero provider cost. */
+            ManagerOpsAnswer: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "answer";
+                templateId: components["schemas"]["TemplateId"];
+                /** @constant */
+                templateVersion: "mox-templates/1";
+                /** @constant */
+                outputSchemaId: "manager_ops.answer/1";
+                /** @description The reads behind the answer, in read order, each with its OWN `asOf` (null when the read has none: then `readAt` is shown with the notice `read_time_not_source_asof`). Empty for `OPS-06`. */
+                sources: components["schemas"]["AnswerSource"][];
+                diagnosis?: components["schemas"]["Diagnosis"];
+                blocks: components["schemas"]["AnswerBlock"][];
+                citations: components["schemas"]["Citation"][];
+                notices: components["schemas"]["AnswerNotice"][];
+                /** @description Declines inside a successful answer; the facts are still shown. */
+                declined: components["schemas"]["AnswerDecline"][];
+                gaps: components["schemas"]["SourceGap"][];
+                ledger: components["schemas"]["AnswerLedger"];
+            };
+            /** @description A product refusal (a successful outcome, not a gateway fallback). Never charged. */
+            ManagerOpsRefusal: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "refusal";
+                /** @constant */
+                family: "answer";
+                code: components["schemas"]["AnswerRefusalCode"];
+            };
+            /** @description A gateway outcome with no answer (the RT-641 reason family, verbatim). Never charged. */
+            ManagerOpsUnavailable: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                kind: "unavailable";
+                /** @constant */
+                family: "gateway";
+                code: components["schemas"]["GatewayUnavailableCode"];
+            };
+            /**
+             * @description The `mox-answer-codes/1` that refuse. `sale_not_found`: the sale is absent, of another store or of another tenant (one text for all three; decided by the first read, reservation released). `sale_selection_required`: `OPS-03` / `OPS-04` without a `saleRef` (the panel asks the caller to choose a sale; nothing is read). `write_action_not_supported`: retry, repair, re-post, force close, dismiss, write off, resolve or mark as posted (nothing is read). `personal_data_not_supported`: a cashier or customer name. `forecast_not_supported`: when a backlog will clear. `unsupported_question`: no template match.
+             * @enum {string}
+             */
+            AnswerRefusalCode: "sale_not_found" | "sale_selection_required" | "write_action_not_supported" | "personal_data_not_supported" | "forecast_not_supported" | "unsupported_question";
+            /**
+             * @description The subset of RT-641 `AI_FALLBACK_REASONS` a tier-0 request can reach as a 200 (the Manager Sales set). `store_out_of_scope` and `not_authorized` are the 404, never a body.
+             * @enum {string}
+             */
+            GatewayUnavailableCode: "feature_disabled_system" | "tenant_inactive" | "not_entitled" | "trial_expired" | "grace_read_only" | "feature_disabled_tenant" | "entitlement_unavailable" | "quota_exhausted" | "spend_cap_reached" | "free_credit_exhausted" | "evidence_unavailable";
+            /** @enum {string} */
+            OperationId: "consoleGetSyncOpsSummary" | "consoleGetSaleSyncStatus" | "consoleGetSaleAuditTimeline" | "consoleListQuarantinedSales" | "consoleGetSale" | "consoleListPostingBacklog";
+            /**
+             * @description `snapshot_at_asof`: one statement with its own `asOf` (the sync-ops summary). `read_time_only`: the read has no instant of its own; it is what the server returned at `readAt`. `page_only`: complete for the page(s) read only.
+             * @enum {string}
+             */
+            Completeness: "snapshot_at_asof" | "read_time_only" | "page_only";
+            AnswerSource: {
+                operationId: components["schemas"]["OperationId"];
+                contractVersion: string;
+                /** Format: date-time */
+                asOf: string | null;
+                /** Format: date-time */
+                readAt: string;
+                completeness: components["schemas"]["Completeness"];
+            };
+            /** @description `OPS-03` only: the first failing boundary of the sale, from enum values only (the E1 vocabulary and rule ids; `U1` is a value this build does not know). */
+            Diagnosis: {
+                /** @enum {string} */
+                syncState: "captured" | "synced" | "failed-retryable" | "failed-needs-repair" | "unknown" | "not_read";
+                /** @enum {string} */
+                erpPostingState: "posted" | "pending" | "failed" | "unknown" | "not_read";
+                /** @enum {string} */
+                firstFailingBoundary: "none_failed" | "bc_sale_processing" | "erp_sale_posting" | "erp_reversal_posting" | "undetermined" | "not_applicable";
+                /** @enum {string} */
+                rule: "A2" | "A3" | "A4" | "B1" | "B2" | "B3" | "B4" | "B5" | "B7" | "C3" | "C4" | "U1";
+            };
+            AnswerBlock: components["schemas"]["StatementBlock"] | components["schemas"]["TableBlock"];
+            StatementBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "statement";
+                /** @description A message key (`mox.ops03.posted_to_erpnext`, `mox.ops03.posting_pending`, `mox.ops03.bc_sale_processing`, `mox.ops03.erp_sale_posting`, `mox.ops03.erp_reversal_posting`, `mox.ops03.undetermined`, `mox.ops05.none_on_first_page`). */
+                key: string;
+                slots: {
+                    [key: string]: components["schemas"]["FigureRef"];
+                };
+            };
+            TableBlock: {
+                /**
+                 * @description discriminator enum property added by openapi-typescript
+                 * @enum {string}
+                 */
+                type: "table";
+                columns: string[];
+                rows: components["schemas"]["TableCell"][][];
+            };
+            FigureRef: {
+                ref: components["schemas"]["EvidenceRef"];
+            };
+            TableCell: {
+                ref: components["schemas"]["EvidenceRef"];
+                /** @description The pack field as the read returned it (null when the read returned null). */
+                value: string | number | null;
+                /** @description For a state value, `<enum>.<value>`, or `unknown_state` for a value the enum does not hold. */
+                label?: string;
+                /**
+                 * @description An untrusted identifier (`externalId`, an ERP document ref); the client fences and isolates it.
+                 * @constant
+                 */
+                untrusted?: true;
+                currency?: string;
+            };
+            /** @description A `mox-pack/1` ref, grammar `<ns>:<scope|store:<storeRef>|sale:<saleRef>|q:<quarantineRef>>:<fieldPath>`, `ns` one of `so`, `sss`, `sat`, `sq`, `sg`, `spb`, or `cat` (OPS-06: the read catalogue, no read made). */
+            EvidenceRef: string;
+            Citation: {
+                ref: components["schemas"]["EvidenceRef"];
+                operationId: components["schemas"]["OperationId"];
+                fieldPath: string;
+            };
+            /** @enum {string} */
+            AnswerNotice: "current_state_only" | "read_time_not_source_asof" | "page_truncated" | "tenant_level_fact" | "processing_pending" | "posting_pending" | "state_unknown" | "domain_not_available" | "parameters_from_controls_only";
+            /**
+             * @description `posting_not_proven`: the data cannot confirm the sale was posted (an `unknown` state, or `posted` without a document ref); never "not posted". `causal_not_supported`: "who is to blame" beyond the data. `partial_data_not_conclusive`: "so everything is posted?" asked as conclusive.
+             * @enum {string}
+             */
+            AnswerDecline: "posting_not_proven" | "causal_not_supported" | "partial_data_not_conclusive";
+            /**
+             * @description `tenant_level_fact`: connector health omitted for one store. `timeline_no_erp_events`: the audit timeline holds no ERP posting events. `quarantine_open_only`: v1 lists the `open` state only. `backlog_no_match`: the backlog walk ended without the sale's row. `backlog_walk_capped`: the walk stopped at 10 pages.
+             * @enum {string}
+             */
+            SourceGap: "tenant_level_fact" | "timeline_no_erp_events" | "quarantine_open_only" | "backlog_no_match" | "backlog_walk_capped";
+            AnswerLedger: {
+                /** @constant */
+                routeKey: "deterministic_no_model";
+                /** @constant */
+                routing_tier: 0;
+                /** @constant */
+                task_class: "manager_ops_deterministic_answer";
+                /** @constant */
+                classifier_version: "mox-match/2";
+                /** @constant */
+                catalogue_version: "mox-templates/1";
+                latency_ms: number;
+            };
+            Error: {
+                error: {
+                    code: string;
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                };
+            };
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+            };
+        };
+        responses: {
+            /** @description validation_error (400): a malformed, unknown (including `tenant_id`) or missing request key, a `period` other than `current`, a `templateId` outside the catalogue, neither `templateId` nor `question`; also `idempotency_key_required` / `idempotency_key_malformed`. Nothing is read, reserved or charged. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Unauthenticated (401), including any token principal. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430), the only 403. Nothing is read, reserved or charged. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description not_found (404), non-disclosing and identical for: a role outside `owner` / `tenant_admin` (a `store_manager` included); a session platform admin; a `storeId` outside the caller's scope or unknown in the tenant; `storeId: null` without tenant-wide access. Decided before any read and any reservation. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `idempotency_key_conflict`: the same key with a different body. */
+            IdempotencyConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description system_failure (500). A reservation taken for the call is released. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574). Honour `Retry-After`. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description `no-store` on every 200. */
+            CacheControlNoStore: "no-store";
+            /** @description Present and `true` on a same-`Idempotency-Key` replay. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds to wait before retrying, sent on every console 429 (RT-574 D5), 1 to 3600. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleExplainOps: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace. It is also the Gateway quota reservation key. After a 5xx the client MUST mint a new key. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ManagerOpsExplainRequest"];
+                };
+            };
+            responses: {
+                /** @description An answer, a refusal or a gateway-unavailable outcome. A same-`Idempotency-Key` retry replays this 200 with `Idempotent-Replayed: true`. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ManagerOpsExplainResponse"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["IdempotencyConflict"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
 export namespace RedistributionProposalsSchema {
     export interface paths {
         "/api/inventory/v1/redistribution-proposals": {
@@ -30652,6 +31018,6 @@ export namespace CashierExceptionsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths;
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths;
 export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations;
