@@ -69,6 +69,12 @@ describe('resolveApiBaseUrl — baked lane configuration', () => {
     expect(resolveApiBaseUrl()).toBe('https://api.env.test');
   });
 
+  it('RT-1846: an unsafe environment address fails closed, never falling back to the baked one', () => {
+    setBakedLaneConfig(BAKED);
+    vi.stubEnv('VITE_API_BASE_URL', 'http://backend.lan:3000');
+    expect(resolveApiBaseUrl()).toBe('https://example.invalid');
+  });
+
   it('uses the baked address when the environment has none', () => {
     setBakedLaneConfig(BAKED);
     vi.stubEnv('VITE_API_BASE_URL', undefined);

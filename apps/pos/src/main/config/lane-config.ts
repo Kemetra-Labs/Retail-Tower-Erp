@@ -334,6 +334,7 @@ export function initBakedLaneConfig(deps: InitBakedLaneConfigDeps): void {
 export type RuntimeConfigProblem = 'server_address' | 'identity_provider';
 
 /** True for a loopback host: `localhost`, 127.0.0.0/8 or `[::1]` (a dev or lab machine talking to itself). */
+// `localhost` is trusted by name on purpose (WHATWG treats it as potentially trustworthy); it relies on the hosts file.
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
@@ -348,7 +349,7 @@ function isLoopbackHost(hostname: string): boolean {
 export function isSafeServerAddress(value: string): boolean {
   try {
     const url = new URL(value.trim());
-    if (url.hostname === '') return false;
+    if (url.hostname === '' || url.username !== '' || url.password !== '') return false;
     return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
   } catch {
     return false;
