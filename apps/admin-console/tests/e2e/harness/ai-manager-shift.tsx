@@ -7,6 +7,7 @@ import { ShiftAskPanel } from "@/shift-closes/ask/ShiftAskPanel";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "@/components/ai-answer/ai-answer.css";
 import "@/styles/tokens.css";
 import "@/styles/controls.css";
 import "@/styles/a11y.css";

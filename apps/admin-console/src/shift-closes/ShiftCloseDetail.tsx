@@ -368,7 +368,10 @@ function Loaded({ detail, storeName, timeZone }: Readonly<LoadedProps>): React.J
           <ApprovalSection detail={detail} />
           <ReturnsSection refs={detail.cashRefundReturnRefs} />
         </DetailGrid>
-        <ShiftAskMount shift={{ shiftId: detail.shiftId, storeId: detail.storeId }} />
+        <ShiftAskMount
+          key={detail.shiftId}
+          shift={{ shiftId: detail.shiftId, storeId: detail.storeId }}
+        />
       </div>
     </PeopleNames>
   );
