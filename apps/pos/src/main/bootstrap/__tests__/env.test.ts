@@ -36,6 +36,19 @@ describe('resolveApiBaseUrl', () => {
     vi.stubEnv('VITE_API_BASE_URL', '   ');
     expect(resolveApiBaseUrl()).toBe('https://example.invalid');
   });
+
+  it('RT-1846: keeps a loopback http address for dev and lab machines', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:3000');
+    expect(resolveApiBaseUrl()).toBe('http://localhost:3000');
+  });
+
+  it.each(['http://backend.lan:3000', 'http://10.0.0.5:3000', 'not a url'])(
+    'RT-1846: fails closed to the placeholder for %j (no credential in cleartext)',
+    (value) => {
+      vi.stubEnv('VITE_API_BASE_URL', value);
+      expect(resolveApiBaseUrl()).toBe('https://example.invalid');
+    },
+  );
 });
 
 /**
@@ -54,6 +67,12 @@ describe('resolveApiBaseUrl — baked lane configuration', () => {
     setBakedLaneConfig(BAKED);
     vi.stubEnv('VITE_API_BASE_URL', 'https://api.env.test');
     expect(resolveApiBaseUrl()).toBe('https://api.env.test');
+  });
+
+  it('RT-1846: an unsafe environment address fails closed, never falling back to the baked one', () => {
+    setBakedLaneConfig(BAKED);
+    vi.stubEnv('VITE_API_BASE_URL', 'http://backend.lan:3000');
+    expect(resolveApiBaseUrl()).toBe('https://example.invalid');
   });
 
   it('uses the baked address when the environment has none', () => {
