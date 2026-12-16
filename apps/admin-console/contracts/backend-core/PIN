@@ -2,7 +2,7 @@
 # (src/generated/schema.d.ts, RT-677). Rewritten by `pnpm generate:client --repin <ref>`.
 # Do not hand-edit: the generator checks every file below against its git blob SHA.
 repo: Kemetra-Labs/Retail-Tower-Erp
-commit: d58ff408f6b63a6dcfe7b21e76551e3beb661b7f
+commit: 7a3a8d57f409df34005f4599596a4d0abd469715
 source: services/backend-core/packages/contracts/openapi
 file: ai-entitlements.openapi.yaml a7ca7d9c71bd8126ea004af00277db0e2bbd2dab
 file: ai-manager-sales-explain.openapi.yaml dec6e3b9ced827b8f69e8a898118f859bdfa4ed0
@@ -13,7 +13,7 @@ file: catalog/catalog-import.yaml d4e93709b521fedc5740d8b3e1ef61f62f8b4524
 file: catalog/console-catalog.yaml c7580b1e8dc5abfafdef3b7e68dc4819429c98f5
 file: catalog/erpnext-item-map.yaml 52650923852b1c3b7017387b1228279b8707a670
 file: catalog/erpnext-warehouse-map.yaml 29d42207b013c20a7f1d2c51884cd4d468377e4b
-file: catalog/lost-demand.yaml 653ee58e8f899fa26b53b009fff63630692a0f17
+file: catalog/lost-demand.yaml 8c540022cdc2feab30dd226a3b1b77d8bea5f6bd
 file: catalog/product-reconciliation.yaml c66f63f605930e33aa33fe0e259581ae3c92d3e1
 file: catalog/stock-levels.yaml 609c88da00a3d5d8d3946a0157c1873f2a442db9
 file: catalog/tracking-profile.yaml 3b6817dbaa477f0288553e5b257388694630c1d5

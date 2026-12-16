@@ -784,7 +784,8 @@ export namespace CatalogLostDemand {
             put?: never;
             /**
              * POS records one lost-demand event (customer asked, not available).
-             * @description Records one event from an explicit cashier action. The principal's tenant, store, terminal and operator are recorded; the body never names them. Checks, in order: the body shape (400), the description screen (422 `pii_suspected`), an event already recorded at the store under the same `client_event_id` (200, returned as recorded), the product (422 `product_not_available` unless it is an active product of the tenant that the store resolves as active), then the daily cap (429 `daily_cap_reached`).
+             * @description Records one event from an explicit cashier action. The principal's tenant, store, terminal and operator are recorded; the body never names the tenant, store or terminal.
+             *     Credentials (1.1.0-draft, RT-1844): the operator envelope, as before, with no `operator_user_id`; or the paired terminal's `device` token with `operator_user_id` naming the cashier. The PRESENCE of `operator_user_id` selects the device path, so an envelope that carries it, or a device token without it, is the generic 401. On the device path the claim is accepted only when a cashier admission of this device and store for that user covers `captured_at` (the captureSale rules: 120 s clock-skew tolerance on both edges, no future dating, the covering window ended at most 7 days ago, and the live cashier eligibility rules); an admission that has since ended still covers events recorded inside its window. Then the cashier is the operator. Checks, in order: the body shape (400), the description screen (422 `pii_suspected`), an event already recorded at the store under the same `client_event_id` (200, returned as recorded), the product (422 `product_not_available` unless it is an active product of the tenant that the store resolves as active), then the daily cap (429 `daily_cap_reached`).
              *     Audit: one `lost_demand.captured` event per 2xx, with the reason, the item kind, the quantity, the business day and whether the event was already recorded; never the description or the barcode.
              */
             post: operations["posCaptureLostDemand"];
@@ -916,7 +917,7 @@ export namespace CatalogLostDemand {
                 /** @description The sum of `quantity_requested` over the group's events. */
                 quantity: number;
             };
-            /** @description Exactly one subject field, the one `item_kind` names; the other two are absent or null. No tenant, store, terminal or operator field. */
+            /** @description Exactly one subject field, the one `item_kind` names; the other two are absent or null. No tenant, store or terminal field. The one operator field, `operator_user_id`, is allowed only on the device path. */
             PosCaptureLostDemandRequest: {
                 /** @description Required for `barcode`; the scanned or typed code, as `identifier_value` in unknown-items. */
                 barcode?: string | null;
@@ -934,6 +935,11 @@ export namespace CatalogLostDemand {
                 /** @description Required for `text`. Normalised (NFC, trimmed, inner whitespace collapsed) it must hold 2 to 60 characters and pass the description screen, else 422 `pii_suspected`. Never a barcode, a name or a phone number. */
                 description?: string | null;
                 item_kind: components["schemas"]["LostDemandItemKind"];
+                /**
+                 * Format: uuid
+                 * @description 1.1.0-draft (RT-1844). The cashier who recorded the event (the user's id), sent only with the `device` token. Its presence selects the device path; it is a claim, accepted only when a cashier admission of the device covers `captured_at`. Never returned.
+                 */
+                operator_user_id?: string;
                 /**
                  * Format: uuid
                  * @description Required for `product`.
@@ -1039,8 +1045,17 @@ export namespace CatalogLostDemand {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The operator authorization is missing, invalid or no longer live. */
+                /** @description The operator authorization or the device token is missing, invalid or no longer live (also an envelope that carries `operator_user_id`, and a device token without it). */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `refused` (1.1.0-draft): a valid device token whose cashier claim is not accepted. One body for every cause; the POS treats it as refused for good for that event, never as a revoked device. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1077,9 +1092,11 @@ export namespace CatalogLostDemand {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description `daily_cap_reached`: the store already holds 500 accepted events for this business day. Refused for good; not a retry signal. */
+                /** @description `daily_cap_reached`: the store already holds 500 accepted events for this business day. Refused for good; not a retry signal. 1.1.0-draft (RT-1844): `RATE_LIMITED` with `Retry-After` when the terminal exceeds its per-device write budget (300 per hour, either credential); that one IS a retry signal. */
                 429: {
                     headers: {
+                        /** @description Seconds to wait before retrying; present with `RATE_LIMITED` only (1 to 300). */
+                        "Retry-After"?: number;
                         [name: string]: unknown;
                     };
                     content: {
