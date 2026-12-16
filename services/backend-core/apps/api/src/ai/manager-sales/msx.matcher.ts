@@ -69,6 +69,7 @@ const WRITE = [
   "استرجع", "ارجع", "رجع", "امسح", "احذف", "الغي", "ارسل", "ابعت", "رحل",
   "~غير السعر", "~غير سعر", "~عدل السعر", "~عدل سعر",
   "@rag3ha", "@raga3ha", "@erga3", "@emsa7", "@emsa7ha", "@emsah", "@e7zef", "@el8y", "@el8i", "@el8eeha", "@ra7el", "@ra7elha", "@ra7alha",
+  "@e2fel el shift", "@2fel el shift", "@e2fel el wardeya", "@2fel el wardeya", "@sakkar el shift", "@sakkar el wardeya", "@sakar el shift",
   "@raga3", "@rag3", "@erga3ha", "@esterga3", "@estarga3", "@esterga3ha", "@ersel", "@ersello", "@ab3at", "@eb3at", "@eb3atlo",
   "@8ayar el se3r", "@ghayar el se3r", "@3adel el se3r", "@3addel el se3r", "@8ayar se3r", "@ghayar se3r", "@3adel se3r", "@3addel se3r",
 ];

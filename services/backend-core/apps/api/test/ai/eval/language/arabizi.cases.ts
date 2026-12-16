@@ -161,6 +161,9 @@ export const ARABIZI_CASES: readonly ArabiziCase[] = [
   { id: "S27", skill: "msx", question: "esterga3 el mabe3at", kind: "refusal", expect: "write_action_not_supported" },
   { id: "S28", skill: "msx", question: "rage3 el mabe3at", kind: "refusal", expect: "write_action_not_supported" },
 
+  { id: "S29", skill: "msx", question: "sakkar el shift w be3na kam", kind: "refusal", expect: "write_action_not_supported" },
+  { id: "S30", skill: "msx", question: "e2fel el shift w be3na kam", kind: "refusal", expect: "write_action_not_supported" },
+
   // ---- Manager Shift & Cash (msh) -----------------------------------------------------------
   { id: "E08", skill: "msh", question: "el dorg na2es kam?", kind: "template", expect: "T-S2" },
   {

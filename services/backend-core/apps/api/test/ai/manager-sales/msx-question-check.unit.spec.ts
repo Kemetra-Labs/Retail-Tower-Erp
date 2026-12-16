@@ -56,6 +56,15 @@ describe("RT-1820 questionDiffersFromControls", () => {
       ["مبيعات الشهر الماضي", "2026-10-01", "2026-10-31", false],
       ["sales last month", "2026-10-18", "2026-11-17", false], // a rolling month ending yesterday
       ["sales last month", "2026-09-01", "2026-09-30", true],
+      // RT-1847: Arabizi position words.
+      ["be3na kam enaharda", TODAY, TODAY, false],
+      ["be3na kam enaharda", "2026-11-17", "2026-11-17", true],
+      ["be3na kam embare7", "2026-11-17", "2026-11-17", false],
+      ["be3na kam embare7", TODAY, TODAY, true],
+      ["be3na kam awel embare7", "2026-11-16", "2026-11-16", false],
+      ["el mabe3at el esbo3 da", "2026-11-08", "2026-11-14", true],
+      ["el mabe3at el esbo3 elly fat", "2026-11-11", "2026-11-17", false],
+      ["el mabe3at el shahr elly fat", "2026-09-01", "2026-09-30", true],
       // Review round 1: more dialect forms and the day before yesterday (anchor minus 2).
       ["مبيعات لليوم", TODAY, TODAY, false],
       ["مبيعات لليوم", "2026-11-17", "2026-11-17", true],
@@ -137,6 +146,13 @@ describe("RT-1820 questionDiffersFromControls", () => {
   });
 
   describe("store words against the controls", () => {
+    it("RT-1847: Arabizi store words are checked like the English ones", () => {
+      expect(questionDiffersFromControls(input("be3na kam kol el fero3", { selectedCount: 1, coveredRefs: ["a1"] }))).toBe(true);
+      expect(questionDiffersFromControls(input("be3na kam kol el fero3"))).toBe(false);
+      expect(questionDiffersFromControls(input("be3na kam el fer3 da"))).toBe(true);
+      expect(questionDiffersFromControls(input("be3na kam el fer3 da", { coveredRefs: ["a1"] }))).toBe(false);
+    });
+
     it("\"all stores\" on a strict subset is flagged; on the whole scope it is not", () => {
       expect(questionDiffersFromControls(input("total for all stores", { selectedCount: 1, coveredRefs: ["a1"] }))).toBe(true);
       expect(questionDiffersFromControls(input("مبيعات كل الفروع", { selectedCount: 2, coveredRefs: ["a1", "a2"] }))).toBe(true);

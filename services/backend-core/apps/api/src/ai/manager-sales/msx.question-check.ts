@@ -51,28 +51,34 @@ export interface QuestionCheckInput {
   readonly scope: { readonly storeCount: number; readonly stores: readonly { readonly ref: string; readonly name: string }[] } | undefined;
 }
 
-const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "لليوم", "واليوم", "~النهارده", "~انهارده", "~هذا اليوم"]);
-const YESTERDAY = compile(["yesterday", "yesterdays", "امس", "بالامس", "والامس", "~مبارح", "~البارحه"]);
+const TODAY = compile(["today", "todays", "اليوم", "هاليوم", "لليوم", "واليوم", "~النهارده", "~انهارده", "~هذا اليوم", "@enaharda", "@ennaharda", "@el naharda", "@elnaharda", "@naharda", "@el youm da"]);
+const YESTERDAY = compile(["yesterday", "yesterdays", "امس", "بالامس", "والامس", "~مبارح", "~البارحه", "@embare7", "@mbare7", "@emberra7"]);
 /** Matched first and removed from the text, so that it never also counts as "yesterday". */
 const DAY_BEFORE_YESTERDAY_PHRASES = [
   "the day before yesterday", "day before yesterday", "اول امبارح", "اول مبارح", "اول امس", "اول البارحه", "قبل امس", "قبل امبارح",
+  // RT-1847: Arabizi, cut from the plain text before the Arabizi form is built (the gate then sees the rest).
+  "awel embare7", "awel mbare7", "awel emberra7", "awel embar7",
 ].map(normalizeText);
 const DAY_BEFORE_YESTERDAY = compile(DAY_BEFORE_YESTERDAY_PHRASES.map((p) => `~${p}`));
 const THIS_WEEK = compile([
   "this week", "this weeks", "current week", "week to date",
   "هالاسبوع", "~هذا الاسبوع", "~الاسبوع ده", "~الاسبوع دا", "~الاسبوع هذا", "~الاسبوع الحالي",
+  "@el esbo3 da", "@el esbo3 dah", "@el osbo3 da", "@elesbo3 da",
 ]);
 const LAST_WEEK = compile([
   "last week", "last weeks", "past week", "previous week",
   "~الاسبوع الماضي", "~الاسبوع اللي فات", "~الاسبوع الي فات", "~الاسبوع السابق", "~الاسبوع اللي راح", "~الاسبوع الفائت", "~الاسبوع المنصرم",
+  "@el esbo3 elly fat", "@el esbo3 elli fat", "@el esbo3 el fat", "@el osbo3 elly fat",
 ]);
 const THIS_MONTH = compile([
   "this month", "this months", "current month", "month to date",
   "هالشهر", "~هذا الشهر", "~الشهر ده", "~الشهر دا", "~الشهر هذا", "~الشهر الحالي",
+  "@el shahr da", "@el shahr dah",
 ]);
 const LAST_MONTH = compile([
   "last month", "last months", "past month", "previous month",
   "~الشهر الماضي", "~الشهر اللي فات", "~الشهر الي فات", "~الشهر السابق", "~الشهر اللي راح", "~الشهر الفائت", "~الشهر المنصرم",
+  "@el shahr elly fat", "@el shahr elli fat", "@el shahr el fat",
 ]);
 const YEAR = compile([
   "this year", "this years", "last year", "last years", "past year", "year to date",
@@ -82,10 +88,12 @@ const ALL_STORES = compile([
   "all stores", "all my stores", "all of my stores", "all the stores", "every store", "each store", "both stores",
   "all branches", "every branch", "both branches", "all locations", "across stores",
   "~كل الفروع", "~الفرعين", "~كل فرع", "~كل المتاجر", "~كل فروع", "~كل متاجر", "~جميع الفروع", "~جميع المتاجر", "~كل المحلات",
+  "@kol el fero3", "@kol el feroo3", "@kol fer3", "@el far3en", "@el fer3en", "@el far3ein", "@kol el ma7alat",
 ]);
 const ONE_STORE = compile([
   "this store", "this branch", "that store", "that branch",
   "~هذا الفرع", "~الفرع ده", "~الفرع دا", "~هالفرع", "~هذا المتجر", "~المتجر ده", "~المتجر دا", "~هالمتجر", "~هذا المحل", "~المحل ده",
+  "@el fer3 da", "@el far3 da", "@el fer3 dah", "@el ma7al da",
 ]);
 
 const DAY_MS = 86_400_000;
