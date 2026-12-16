@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assessRuntimeConfig,
+  isSafeServerAddress,
   getBakedLaneConfig,
   initBakedLaneConfig,
   loadLaneConfig,
@@ -373,11 +374,29 @@ describe('assessRuntimeConfig — what is missing after resolution', () => {
     },
   );
 
-  it('accepts a lab or dev http address from the environment (today)', () => {
-    expect(
-      assessRuntimeConfig({ ...ENV_OK, VITE_API_BASE_URL: 'http://localhost:3000' }, BAKED),
-    ).toBeNull();
+  it.each([
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://127.1.2.3',
+    'http://[::1]:3000',
+  ])('accepts a loopback dev or lab http address from the environment (%j)', (value) => {
+    expect(assessRuntimeConfig({ ...ENV_OK, VITE_API_BASE_URL: value }, BAKED)).toBeNull();
   });
+
+  it.each([
+    'http://backend.lan:3000',
+    'http://10.0.0.5:3000',
+    'http://api.pilot.example',
+    'http://localhost.evil.example',
+    'http://127.0.0.1.evil.example',
+  ])(
+    'RT-1846: names the server address for a plain-http address outside loopback (%j)',
+    (value) => {
+      expect(assessRuntimeConfig({ ...ENV_OK, VITE_API_BASE_URL: value }, BAKED)).toBe(
+        'server_address',
+      );
+    },
+  );
 
   it('names the sign-in identity when neither source has a project id', () => {
     expect(assessRuntimeConfig({ VITE_API_BASE_URL: 'https://env.example' }, null)).toBe(
@@ -406,5 +425,24 @@ describe('assessRuntimeConfig — what is missing after resolution', () => {
     expect(assessRuntimeConfig({})).toBeNull();
     setBakedLaneConfig(null);
     expect(assessRuntimeConfig({})).toBe('server_address');
+  });
+});
+
+describe('RT-1846 — isSafeServerAddress', () => {
+  it.each([
+    ['https://api.example', true],
+    ['  https://api.example/  ', true],
+    ['http://localhost', true],
+    ['http://LOCALHOST:8080', true],
+    ['http://127.0.0.1', true],
+    ['http://[::1]', true],
+    ['http://api.example', false],
+    ['http://192.168.1.10:3000', false],
+    ['http://[::2]', false],
+    ['ftp://api.example', false],
+    ['https://', false],
+    ['not a url', false],
+  ])('%j → %s', (value, safe) => {
+    expect(isSafeServerAddress(value)).toBe(safe);
   });
 });

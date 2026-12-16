@@ -1,6 +1,11 @@
 import path from 'node:path';
 import { app } from 'electron';
-import { ENV_API_BASE_URL, getBakedLaneConfig, resolveLaneValue } from '../config/lane-config.js';
+import {
+  ENV_API_BASE_URL,
+  getBakedLaneConfig,
+  isSafeServerAddress,
+  resolveLaneValue,
+} from '../config/lane-config.js';
 import type { OperatorExchanger } from '../operator/operator-exchanger.js';
 import { resolveOperatorExchanger } from '../operator/resolve-exchanger.js';
 
@@ -26,7 +31,11 @@ export function resolveApiBaseUrl(): string {
     process.env[ENV_API_BASE_URL],
     getBakedLaneConfig()?.apiBaseUrl,
   );
-  return resolved.value ?? DEFAULT_API_BASE_URL;
+  // RT-1846: never hand a client a plain-http address outside loopback (credentials would travel in
+  // cleartext); fail closed to the placeholder, as for a missing address. `assessRuntimeConfig` shows why.
+  if (resolved.value === undefined || !isSafeServerAddress(resolved.value))
+    return DEFAULT_API_BASE_URL;
+  return resolved.value;
 }
 
 /**

@@ -36,6 +36,19 @@ describe('resolveApiBaseUrl', () => {
     vi.stubEnv('VITE_API_BASE_URL', '   ');
     expect(resolveApiBaseUrl()).toBe('https://example.invalid');
   });
+
+  it('RT-1846: keeps a loopback http address for dev and lab machines', () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:3000');
+    expect(resolveApiBaseUrl()).toBe('http://localhost:3000');
+  });
+
+  it.each(['http://backend.lan:3000', 'http://10.0.0.5:3000', 'not a url'])(
+    'RT-1846: fails closed to the placeholder for %j (no credential in cleartext)',
+    (value) => {
+      vi.stubEnv('VITE_API_BASE_URL', value);
+      expect(resolveApiBaseUrl()).toBe('https://example.invalid');
+    },
+  );
 });
 
 /**

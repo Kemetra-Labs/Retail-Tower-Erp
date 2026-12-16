@@ -333,11 +333,23 @@ export function initBakedLaneConfig(deps: InitBakedLaneConfigDeps): void {
  */
 export type RuntimeConfigProblem = 'server_address' | 'identity_provider';
 
-/** An http(s) URL with a host. `host:8443` and `file:` parse as URLs but are not an address. */
-function isUrl(value: string): boolean {
+/** True for a loopback host: `localhost`, 127.0.0.0/8 or `[::1]` (a dev or lab machine talking to itself). */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/**
+ * RT-1846 — a Backend-Core address the terminal may send credentials to: an https URL with a host, or http
+ * only to a loopback host. A plain-http address on any other host would carry the paired device token and
+ * operator envelopes in cleartext (CWE-319), so it is refused. `host:8443` and `file:` parse as URLs but are
+ * not an address. The baked file already requires https (`isPublicUrl`); this also covers the environment.
+ */
+export function isSafeServerAddress(value: string): boolean {
   try {
     const url = new URL(value.trim());
-    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname !== '';
+    if (url.hostname === '') return false;
+    return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
   } catch {
     return false;
   }
@@ -348,7 +360,7 @@ export function assessRuntimeConfig(
   baked: LaneConfig | null = getBakedLaneConfig(),
 ): RuntimeConfigProblem | null {
   const address = resolveLaneValue(env[ENV_API_BASE_URL], baked?.apiBaseUrl).value;
-  if (address === undefined || !isUrl(address)) return 'server_address';
+  if (address === undefined || !isSafeServerAddress(address)) return 'server_address';
   const provider = (env['OPERATOR_IDENTITY_PROVIDER'] ?? '').trim().toLowerCase();
   if (provider !== '' && provider !== 'descope') return null;
   const projectId = resolveLaneValue(env[ENV_DESCOPE_PROJECT_ID], baked?.descopeProjectId).value;
