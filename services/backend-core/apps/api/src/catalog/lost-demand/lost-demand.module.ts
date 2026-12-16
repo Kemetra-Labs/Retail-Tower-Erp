@@ -8,7 +8,7 @@
 import { Module } from "@nestjs/common";
 import type { Pool } from "pg";
 
-import { PosDeviceAuthGuard } from "../../auth";
+import { PosDeviceAuthGuard, PosWriteRateLimitGuard } from "../../auth";
 import { AuthModule } from "../../auth/auth.module";
 import { ContextModule } from "../../context/context.module";
 import { AUTH_LOOKUP_POOL, PG_POOL } from "../../database";
@@ -44,6 +44,8 @@ import { LostDemandService } from "./lost-demand.service";
       inject: [PG_POOL, AUTH_LOOKUP_POOL],
     },
     LostDemandCaptureAuthGuard,
+    // RT-1844: the per-device write limit on the capture (RateLimiter and the reverifier come from AuthModule).
+    PosWriteRateLimitGuard,
   ],
 })
 export class LostDemandModule {}

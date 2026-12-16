@@ -87,7 +87,7 @@ const REVIEWED_DEVICE_ATTESTED = ["PosAuditEventsController.syncBatch"];
  * PosOperatorAuthGuard (unchanged), or the device token with an
  * `operator_user_id` claim verified by the captureSale attribution verifier at
  * the event's `captured_at`; covered by lost-demand-capture-auth.guard.unit.spec.ts
- * and lost-demand.db.spec.ts.
+ * and lost-demand-device-path.http.integration.spec.ts.
  */
 const REVIEWED_DEVICE_GUARD_COMPOSITES: readonly unknown[] = [
   SaleCaptureAuthGuard,

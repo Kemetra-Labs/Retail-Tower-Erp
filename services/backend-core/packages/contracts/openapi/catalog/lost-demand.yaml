@@ -29,7 +29,8 @@ info:
     `operator_user_id` (the captureSale model, RT-224), so a cashier who
     signed in with a PIN (no operator envelope) can deliver events; a refused
     claim is the new 403 `refused`. Additive: the envelope path and every
-    other answer are unchanged.
+    other answer are unchanged, except a new per-device write limit (429
+    `RATE_LIMITED`, a retry signal) on both credentials.
 
 
     **The event.** `reason` is `out_of_stock` (the store carries the item and
@@ -238,6 +239,9 @@ paths:
           description: >
             `daily_cap_reached`: the store already holds 500 accepted events
             for this business day. Refused for good; not a retry signal.
+            1.1.0-draft (RT-1844): `RATE_LIMITED` with `Retry-After` when the
+            terminal exceeds its per-device write budget (300 per hour, either
+            credential); that one IS a retry signal.
           content:
             application/json:
               schema:

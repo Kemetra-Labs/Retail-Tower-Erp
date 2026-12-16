@@ -106,7 +106,14 @@ describe("LostDemandCaptureAuthGuard (the captureSale model, the claim at captur
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect(envelope.calls).toBe(0);
     expect(attribution.calls).toEqual([
-      { tenantId: SCOPE.tenantId, storeId: SCOPE.storeId, deviceId: SCOPE.deviceId, userId: USER, occurredAt: VALID.captured_at },
+      {
+        tenantId: SCOPE.tenantId,
+        storeId: SCOPE.storeId,
+        deviceId: SCOPE.deviceId,
+        userId: USER,
+        occurredAt: VALID.captured_at,
+        revokedBoundaryException: false,
+      },
     ]);
     expect(req["context"]).toMatchObject({ userId: USER, tenantId: SCOPE.tenantId, storeId: SCOPE.storeId });
     expect(req["principal"]).toMatchObject({ kind: "token", scope: "pos", tokenId: SCOPE.deviceId, userId: USER });

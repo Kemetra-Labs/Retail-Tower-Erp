@@ -20,3 +20,6 @@ export { DeviceBearer } from "./route-auth";
 export { clientIpIdentifier } from "./public-auth-keys";
 // RT-1844: the reviewed envelope / device composite (RT-1229), for capture routes outside sales.
 export { CompositePosAuthGuard, type CompositeGate } from "./composite-pos-auth.guard";
+// RT-1844: the per-device POS write limit, for capture routes outside sales.
+export { PosWriteRateLimitBucket } from "./pos-write-rate-limit.decorator";
+export { PosWriteRateLimitGuard } from "./pos-write-rate-limit.guard";

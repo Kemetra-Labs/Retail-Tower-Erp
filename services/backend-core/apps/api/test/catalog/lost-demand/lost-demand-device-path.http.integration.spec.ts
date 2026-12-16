@@ -13,8 +13,10 @@
  *   - a PIN cashier's event (device token + `operator_user_id`) is recorded with the cashier as operator and the
  *     device as terminal when a cashier admission of this device covers `captured_at`, also after that admission
  *     ended (the till drains after sign-out);
- *   - no covering admission, another device's admission and an event before the admission are the generic 403
- *     `refused`, and nothing is written;
+ *   - no covering admission, another device's admission, an event before the admission, a future-dated event and a
+ *     cashier who is deleted or whose membership is revoked are the generic 403 `refused`, and nothing is written;
+ *     RT-1619's revoked-admission exception for sales does not apply (no `late_sale_verified` row);
+ *   - a revoked device is the generic 401;
  *   - a bad device token with a claim is the generic 401;
  *   - the manager envelope without a claim is unchanged (the manager is the operator); an envelope with a claim is
  *     the generic 401.
@@ -119,7 +121,13 @@ function capture(bearer: string, body: Record<string, unknown>): request.Test {
     .send(body);
 }
 
-async function admission(opts: { device?: string; createdAt: string; expiresAt: string; endedAt?: string }): Promise<void> {
+async function admission(opts: {
+  device?: string;
+  createdAt: string;
+  expiresAt: string;
+  endedAt?: string;
+  endReason?: "device_end" | "authorization_revoked";
+}): Promise<void> {
   await E().admin.query(
     `INSERT INTO cashier_admissions
        (id, tenant_id, store_id, user_id, device_id, mode, created_at, renewed_at, expires_at, ended_at, end_reason)
@@ -133,7 +141,7 @@ async function admission(opts: { device?: string; createdAt: string; expiresAt: 
       opts.createdAt,
       opts.expiresAt,
       opts.endedAt ?? null,
-      opts.endedAt ? "device_end" : null,
+      opts.endedAt ? (opts.endReason ?? "device_end") : null,
     ],
   );
 }
@@ -230,7 +238,17 @@ afterEach(async () => {
   if (!env) return;
   await env.admin.query(`DELETE FROM cashier_admissions`);
   await env.admin.query(`DELETE FROM auth_tokens WHERE scope = 'pos_operator'`);
+  await env.admin.query(`UPDATE users SET deleted_at = NULL`);
+  await env.admin.query(`UPDATE memberships SET revoked_at = NULL`);
+  await env.admin.query(`UPDATE devices SET revoked_at = NULL`);
 });
+
+async function lateSaleAudits(): Promise<number> {
+  const r = await E().admin.query<{ n: string }>(
+    `SELECT COUNT(*)::text AS n FROM audit_events WHERE action = 'pos.cashier_admission.late_sale_verified'`,
+  );
+  return Number(r.rows[0]?.n ?? "0");
+}
 
 describe("device path: the device token plus a verified cashier claim", () => {
   it("records a PIN cashier's event with the cashier as operator and the device as terminal", async () => {
@@ -262,6 +280,46 @@ describe("device path: the device token plus a verified cashier claim", () => {
     const res = await capture(TOKEN, body);
     expect(res.status).toBe(403);
     expect(res.body.error).toMatchObject({ code: "refused" });
+    expect(await storedEvent(body["client_event_id"])).toBeUndefined();
+  });
+
+  it.each([
+    ["a deleted cashier", `UPDATE users SET deleted_at = now() WHERE id = '${CASHIER}'`],
+    ["a revoked membership", `UPDATE memberships SET revoked_at = now() WHERE id = '${M_CASHIER}'`],
+  ])("%s is refused live (403), even inside a live admission", async (_label, sql) => {
+    if (skip()) return;
+    await admission({ createdAt: at(0), expiresAt: at(12 * HOUR) });
+    await E().admin.query(sql);
+    const body = eventBody(at(HOUR), CASHIER);
+    expect((await capture(TOKEN, body)).status).toBe(403);
+    expect(await storedEvent(body["client_event_id"])).toBeUndefined();
+  });
+
+  it("a future-dated event is refused (403)", async () => {
+    if (skip()) return;
+    await admission({ createdAt: at(0), expiresAt: new Date(Date.now() + 12 * HOUR).toISOString() });
+    const body = eventBody(new Date(Date.now() + HOUR).toISOString(), CASHIER);
+    expect((await capture(TOKEN, body)).status).toBe(403);
+    expect(await storedEvent(body["client_event_id"])).toBeUndefined();
+  });
+
+  it("RT-1619's revoked-admission exception for sales does not apply: refused live, no late_sale_verified row", async () => {
+    if (skip()) return;
+    await admission({ createdAt: at(0), expiresAt: at(12 * HOUR), endedAt: at(2 * HOUR), endReason: "authorization_revoked" });
+    await E().admin.query(`UPDATE memberships SET revoked_at = now() WHERE id = $1`, [M_CASHIER]);
+    const before = await lateSaleAudits();
+    const body = eventBody(at(HOUR), CASHIER);
+    expect((await capture(TOKEN, body)).status).toBe(403);
+    expect(await storedEvent(body["client_event_id"])).toBeUndefined();
+    expect(await lateSaleAudits()).toBe(before);
+  });
+
+  it("a revoked device is the generic 401 and nothing is written", async () => {
+    if (skip()) return;
+    await admission({ createdAt: at(0), expiresAt: at(12 * HOUR) });
+    await E().admin.query(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [DEVICE]);
+    const body = eventBody(at(HOUR), CASHIER);
+    expect((await capture(TOKEN, body)).status).toBe(401);
     expect(await storedEvent(body["client_event_id"])).toBeUndefined();
   });
 

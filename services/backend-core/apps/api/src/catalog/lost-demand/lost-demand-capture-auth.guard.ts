@@ -22,7 +22,15 @@
  *           (120 s skew on both edges, no future dating, the 7-day back-dating cap), plus the live
  *           cashier eligibility rules. An ended or expired admission still covers events recorded inside
  *           its window, because the till drains after sign-out.
+ *           The RT-1619 exception for sales (an admission ended by `authorization_revoked` still attributes
+ *           without the live recheck, plus a `late_sale_verified` audit row) does NOT apply: a lost-demand event
+ *           is not a sale, so the live eligibility rules always run and a revoked cashier is refused.
  *        d. Only then is the VERIFIED cashier published as the operator.
+ *
+ * Residual risk (as on captureSale and the cashier void): the till itself creates its cashier admissions after
+ * the local PIN check, so a holder of a valid device token who also obtained an eligible cashier's admission can
+ * attribute events to that cashier. The claim only binds the event to an admission the server recorded for this
+ * device; it is not a second factor. A lost-demand event moves no stock or money.
  *
  * Refusals: a bad, revoked or missing credential on either path is the generic 401; a refused claim from
  * an AUTHENTICATED device is the generic 403 `refused`, one body for every cause (to the POS a device 401
@@ -104,6 +112,8 @@ export class LostDemandCaptureAuthGuard extends CompositePosAuthGuard {
       deviceId: scope.deviceId,
       userId,
       occurredAt: body.captured_at,
+      // Not a sale: no RT-1619 exception and no `late_sale_verified` row; a revoked cashier is refused.
+      revokedBoundaryException: false,
     });
     if (!verdict.ok) {
       this.logRefusal(

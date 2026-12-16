@@ -133,6 +133,13 @@ export interface OperatorAttributionInput {
    * `occurredAt`.
    */
   readonly admissionCheckAt?: string;
+  /**
+   * RT-1844: whether the RT-1619 R2/R5 exception applies (default true, the sale rules). When false, an instant
+   * covered only by an `authorization_revoked` admission gets the full live eligibility recheck like any other
+   * (so a revoked cashier is refused) and no `late_sale_verified` audit row is written: a lost-demand event is not
+   * a sale, and RT-1618's decision was made for sales.
+   */
+  readonly revokedBoundaryException?: boolean;
 }
 
 export interface OperatorAttributionVerifier {
@@ -273,7 +280,7 @@ export class PgOperatorAttributionVerifier implements OperatorAttributionVerifie
         // caused that end (membership, role, store access, user) are not re-evaluated live: the cashier was
         // authorized at the check instant and a legitimate pre-revocation sale keeps its attribution. The
         // store's own state is still evaluated (the device and tenant already are, by the device guard).
-        if (row.has_revoked && !row.has_exact_normal) {
+        if (row.has_revoked && !row.has_exact_normal && input.revokedBoundaryException !== false) {
           const cause = await storeInactiveCause(client, scope.tenantId, scope.storeId);
           if (cause !== null) return { ok: false, cause };
           await recordLateSale(client, scope, input, row.revoked_admission_id);
