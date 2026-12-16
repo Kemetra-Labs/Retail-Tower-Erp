@@ -9,5 +9,3 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
-RT-1847 consumer:none intentional (the deterministic match moved to mox-match/2 for Arabizi; no consumer pins this path): in API POST /api/v1/ai/manager-ops/explain the `classifier_version` response property const value changed from `mox-match/1` to `mox-match/2` for the status `200` [response-property-const-changed].
-RT-1847 consumer:none intentional (the deterministic match moved to msh-match/2 for Arabizi; no consumer pins this path): in API POST /api/v1/ai/manager-shift/explain the `classifier_version` response property const value changed from `msh-match/1` to `msh-match/2` for the status `200` [response-property-const-changed].
