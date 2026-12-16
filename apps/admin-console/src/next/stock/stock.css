@@ -257,7 +257,8 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  margin-block-start: var(--d-1);
   font-size: var(--d-t-sm);
-  min-inline-size: 11rem;
+  font-weight: 400;
   white-space: normal;
 }

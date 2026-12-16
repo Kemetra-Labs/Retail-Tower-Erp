@@ -41,7 +41,6 @@ export const reorder = {
   "reorder.col.onHand": "المتاح للبيع",
   "reorder.col.cover": "أيام التغطية",
   "reorder.col.suggested": "الكمية المقترحة",
-  "reorder.col.notes": "ملاحظات",
   "reorder.storeInactive": "متجر غير نشط",
   "reorder.unknown": "غير معروف",
   "reorder.inbound": "في الطريق: {qty}",

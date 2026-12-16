@@ -211,6 +211,7 @@ function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
     <tr data-cover={row.coverState}>
       <th scope="row" className="em">
         <bdi>{row.productName}</bdi>
+        <Notes row={row} />
       </th>
       <td>
         <bdi>{row.storeName}</bdi>
@@ -232,9 +233,6 @@ function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
       </td>
       <td className="r em">
         <Qty value={row.suggestedQuantity} unit={row.stockingUnit} />
-      </td>
-      <td>
-        <Notes row={row} />
       </td>
     </tr>
   );
@@ -266,7 +264,6 @@ function Table({ entries }: Readonly<{ entries: readonly ReorderEntry[] }>): Rea
             <th scope="col" className="r">
               {t("reorder.col.suggested")}
             </th>
-            <th scope="col">{t("reorder.col.notes")}</th>
           </tr>
         </thead>
         <tbody>

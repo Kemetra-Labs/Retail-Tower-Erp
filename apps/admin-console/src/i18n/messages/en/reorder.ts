@@ -29,7 +29,6 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.col.onHand": "Sellable on hand",
   "reorder.col.cover": "Days of cover",
   "reorder.col.suggested": "Suggested quantity",
-  "reorder.col.notes": "Notes",
   "reorder.storeInactive": "Inactive store",
   "reorder.unknown": "Unknown",
   "reorder.inbound": "On the way: {qty}",
