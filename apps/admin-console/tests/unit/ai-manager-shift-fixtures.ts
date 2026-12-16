@@ -12,6 +12,9 @@ export const STORES = [
   { id: STORE_B, name: "Nasr City", timezone: "Asia/Dubai" },
 ];
 
+/** The T-S1 shortage statement (msh.templates.ts). */
+const TS1_SHORTAGE = "msh.ts1.variance.shortage";
+
 const ref = (field: string) => `shd:${STORE_A}:${field}`;
 
 /** T-S1 one close: a shortage statement and one row of the close's recorded figures. */
@@ -37,7 +40,7 @@ export function shiftAnswerBody(over: Partial<ManagerShiftAnswer> = {}): Manager
     blocks: [
       {
         type: "statement",
-        key: "msh.ts1.variance.shortage",
+        key: TS1_SHORTAGE,
         slots: { variance: { ref: ref("variance") } },
       },
       {
