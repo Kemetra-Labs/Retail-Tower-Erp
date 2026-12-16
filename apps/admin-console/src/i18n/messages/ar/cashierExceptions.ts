@@ -58,6 +58,7 @@ export const cashierExceptions = {
   "cashierExceptions.person.sales": "المبيعات المستلمة: {count}",
   "cashierExceptions.person.belowFloor": "أقل من {floor} بيعًا: لا تظهر المعدلات",
   "cashierExceptions.person.drill": "عرض المبيعات",
+  "cashierExceptions.person.drillFor": "عرض المبيعات: {name}",
 
   "cashierExceptions.cell.tooFew": "مبيعات قليلة جدًا",
   "cashierExceptions.cell.noBase": "لا شيء يُقاس عليه",

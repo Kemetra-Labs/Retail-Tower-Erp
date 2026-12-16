@@ -162,7 +162,13 @@ function Person({
         </span>
       ) : null}
       {link ? (
-        <Link className="d-cx-drill" to={link}>
+        <Link
+          className="d-cx-drill"
+          to={link}
+          aria-label={t("cashierExceptions.person.drillFor", {
+            name: name ?? shortRef(row.operatorUserRef),
+          })}
+        >
           {t("cashierExceptions.person.drill")}
         </Link>
       ) : null}
@@ -339,7 +345,7 @@ function Body({
       </div>
       <Context facts={first.page} storeName={storeName} locale={locale} />
       <Table rows={list.rows} names={names} showStore={showStore} sales={sales} />
-      {list.inlineError && list.inlineError.kind !== "rejected" ? (
+      {list.inlineError ? (
         <div className="d-cx-pad">
           <CountReadError
             error={list.inlineError}
@@ -399,7 +405,8 @@ export function InsightsCashierExceptions({
       stores.rows.flatMap((s) => (s.name ? [[s.id.toLowerCase(), s.name] as const] : [])),
     ),
   };
-  const rejected = list.error?.kind === "rejected" || list.inlineError?.kind === "rejected";
+  // Only the first read blames the period; a refused "Show more" (e.g. a stale cursor) shows in the body.
+  const rejected = list.error?.kind === "rejected";
   return (
     <div className="d-stack">
       <RangeFilter

@@ -281,7 +281,9 @@ describe("rows", () => {
     consoleGetCashierExceptionSummary.mockResolvedValue(ok(summary({ operators: [operator({})] })));
     mountInsights(RANGE, pathsFor("owner"));
     const t1 = await table();
-    const link = within(t1).getByRole("link", { name: en("cashierExceptions.person.drill") });
+    const link = within(t1).getByRole("link", {
+      name: new RegExp(`^${en("cashierExceptions.person.drill")}`),
+    });
     expect(link.getAttribute("href")).toBe(
       `/next/sales/receipts?store=${S1}&date=2026-10-23&operator=${U1}`,
     );

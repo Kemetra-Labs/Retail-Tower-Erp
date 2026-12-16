@@ -53,6 +53,7 @@ export const cashierExceptions: MessagesOf<typeof ar> = {
   "cashierExceptions.person.sales": "Received sales: {count}",
   "cashierExceptions.person.belowFloor": "Fewer than {floor} sales: no rates shown",
   "cashierExceptions.person.drill": "View sales",
+  "cashierExceptions.person.drillFor": "View sales of {name}",
 
   "cashierExceptions.cell.tooFew": "Too few sales",
   "cashierExceptions.cell.noBase": "Nothing to measure against",
