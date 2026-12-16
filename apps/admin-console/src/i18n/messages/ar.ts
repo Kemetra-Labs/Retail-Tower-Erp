@@ -1,3 +1,4 @@
+import { aiManagerOps } from "./ar/aiManagerOps";
 /**
  * The Arabic catalog: the authoritative key set (RT-266 plan §3.2). One flat
  * object of dotted keys, assembled from per-surface modules so surfaces don't
@@ -89,6 +90,7 @@ export const AR_MODULES = {
   redistribution,
   aiPlan,
   aiManagerSales,
+  aiManagerOps,
   aiManagerShift,
   branding,
   catalog,
@@ -143,6 +145,7 @@ export const ar = {
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
+  ...aiManagerOps,
   ...aiManagerShift,
   ...branding,
   ...catalog,

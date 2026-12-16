@@ -20,6 +20,7 @@ import type {
 import { useSaleScope } from "@/sales-core/useSales";
 import { Field, Section } from "@/sales/SaleDetailSections";
 import { RepairControl, RepairOutcomeBanner } from "./RepairControl";
+import { OpsAskMount } from "./ask/OpsAskMount";
 import { Machine, ReadError, StaleError, SyncStatusBadge } from "./parts";
 import {
   canUseSaleSyncOps,
@@ -39,6 +40,8 @@ import "./sale-sync.css";
 
 interface SectionProps {
   saleRef: string;
+  /** The sale's own store (RT-1850: the sync-doctor panel's scope). */
+  storeRef?: string;
   /** The store zone the sale detail reports; times here use it too. */
   timeZone?: string;
 }
@@ -234,6 +237,7 @@ function TimelineSection({ saleRef, timeZone }: Readonly<SectionProps>): React.J
 /** Both sections, for the roles the API serves; nothing (and no request) otherwise. */
 export function SaleSyncSections({
   saleRef,
+  storeRef,
   timeZone,
 }: Readonly<SectionProps>): React.JSX.Element | null {
   const scope = useSaleScope();
@@ -242,6 +246,7 @@ export function SaleSyncSections({
     <>
       <SyncStatusSection saleRef={saleRef} timeZone={timeZone} />
       <TimelineSection saleRef={saleRef} timeZone={timeZone} />
+      {storeRef ? <OpsAskMount page={{ kind: "sale", saleRef, storeId: storeRef }} /> : null}
     </>
   );
 }

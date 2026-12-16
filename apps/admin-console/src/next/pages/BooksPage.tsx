@@ -1,7 +1,7 @@
 import { useT } from "@/i18n";
 import { useSaleScope } from "@/sales-core/useSales";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Link, NavLink, useParams } from "react-router";
 import { Links } from "../books/Links";
 import { Reconcile, RunResults } from "../books/Reconcile";
@@ -26,6 +26,7 @@ import { useShell } from "../frame/context";
 import { allScopeLabel, scopeLabel } from "../frame/scopeLabel";
 import { Ic } from "../icons";
 import { type SetParams, useSetParams } from "../panel/useSetParams";
+import { AskSlot } from "../sales/AskSlot";
 import { FilterSelect } from "../sales/writeParts";
 import type { ScopeStoreRow } from "../types";
 import { useScopedFreshness } from "../useScopedFreshness";
@@ -170,6 +171,8 @@ interface BodyProps {
   params: URLSearchParams;
   set: SetParams;
   allowed: ReadonlySet<string>;
+  /** RT-1850: the sync-doctor Ask panel of the Sync view, or nothing. */
+  ask: ReactNode;
 }
 
 const reconOf = (scope: BodyProps["scope"]) => ({
@@ -220,14 +223,17 @@ const queueOf = (p: BodyProps) => ({
 /** Each view under its filters. */
 const VIEW_BODY: Readonly<Record<BooksView, (p: BodyProps) => React.JSX.Element>> = {
   sync: (p) => (
-    <Sync
-      c={p.c}
-      tenantId={p.scope.tenantId}
-      storeId={p.store.storeId}
-      valid={p.store.valid}
-      stores={p.stores}
-      allowed={p.allowed}
-    />
+    <>
+      <Sync
+        c={p.c}
+        tenantId={p.scope.tenantId}
+        storeId={p.store.storeId}
+        valid={p.store.valid}
+        stores={p.stores}
+        allowed={p.allowed}
+      />
+      <AskSlot slot={p.ask} label={p.c.askSlotLabel} />
+    </>
   ),
   repair: (p) => <Repair {...queueOf(p)} allowed={p.allowed} />,
   refused: (p) => (
@@ -335,6 +341,7 @@ export default function BooksPage(): React.JSX.Element {
           params={params}
           set={set}
           allowed={allowed}
+          ask={adapter.booksAsk?.({ storeId: store.storeId, valid: store.valid }) ?? null}
         />
       </div>
     </>

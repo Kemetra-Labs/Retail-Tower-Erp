@@ -4,6 +4,10 @@
  * that is not the contract's shape is a load failure, never a crash or a guessed answer. A state
  * carries codes and data, never server prose.
  */
+import type { MessageKey } from "@/i18n";
+
+/** The longest typed question the Shift & Cash and sync-doctor contracts accept. */
+export const QUESTION_MAX = 500;
 
 /** The RT-641 gateway reasons, the same closed set in every Tier-0 contract. */
 export const UNAVAILABLE_CODES = [
@@ -110,4 +114,46 @@ export function unavailableCopy(code: UnavailableCode, role: string): Unavailabl
     default:
       return owner ? "genericOwner" : "generic";
   }
+}
+
+/** A panel's states: the shared ones plus its 400 (a request the server did not accept). */
+export type PanelOutcome<A, R extends string> =
+  | SharedOutcome<A, R>
+  | { kind: "invalid"; requestId?: string };
+
+/**
+ * RT-1850: maps a response to one state, for exactly the statuses the Shift & Cash and sync-doctor
+ * contracts document (extracted from the Shift & Cash panel, RT-1849, unchanged).
+ */
+export function classifyPanel<A, R extends string>(
+  result: RawResult,
+  refusals: readonly R[],
+): PanelOutcome<A, R> {
+  const error = errorOf(result.error);
+  switch (result.status) {
+    case 200:
+      return outcomeOf200<A, R>(result.data, hasAnswerArrays, refusals);
+    case 400:
+      return { kind: "invalid", requestId: error.requestId };
+    case 401:
+      return { kind: "session" };
+    case 404:
+      return { kind: "denied" };
+    case 429:
+      return { kind: "rate-limited" };
+    default:
+      // 403 origin_rejected, 409, 425 in progress, 5xx and anything undocumented: retryable, and a
+      // retry is a new request with a new key.
+      return { kind: "error", requestId: error.requestId };
+  }
+}
+
+/** The copy of an `unavailable` code through a panel's keys, and whether it is a retryable failure. */
+export function unavailableViewOf(
+  keys: Readonly<Record<UnavailableCopy, MessageKey>>,
+  code: UnavailableCode,
+  role: string,
+): { messageKey: MessageKey; retry: boolean } {
+  const copy = unavailableCopy(code, role);
+  return { messageKey: keys[copy], retry: copy === "retry" };
 }

@@ -11,6 +11,7 @@ import { fmtInt } from "../today/format";
  */
 export interface BooksCopy {
   title: string;
+  askSlotLabel: string;
   views: string;
   tSync: string;
   tRepair: string;
@@ -128,6 +129,7 @@ export interface BooksCopy {
 
 const ar: BooksCopy = {
   title: "الحسابات",
+  askSlotLabel: "اسأل عن المزامنة والترحيل",
   views: "عروض الحسابات",
   tSync: "المزامنة",
   tRepair: "إصلاح المبيعات",
@@ -247,6 +249,7 @@ const ar: BooksCopy = {
 
 const en: BooksCopy = {
   title: "Books",
+  askSlotLabel: "Ask about sync and posting",
   views: "Books views",
   tSync: "Sync",
   tRepair: "Sales to repair",

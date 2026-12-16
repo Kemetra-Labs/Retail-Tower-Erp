@@ -71,6 +71,13 @@ export interface VNextAdapter {
    * only, inside a card that hides when the mount renders nothing (not entitled, role refused).
    */
   readonly salesAsk: ReactNode;
+  /**
+   * RT-1850: the sync-doctor Ask panel for the Books Sync view, built by composition with the
+   * page's store filter (`storeId` "" = every store of the caller; `valid` false for a malformed
+   * filter), so `src/next` never imports `@/sale-sync`. Shown inside a card that hides when the
+   * mount renders nothing. Optional: without it the view shows no card.
+   */
+  readonly booksAsk?: (filter: { storeId: string; valid: boolean }) => ReactNode;
   /** Wraps the routed surface (support-session expiry replaces the body). */
   readonly renderSurface: (surface: ReactNode) => ReactNode;
 }
