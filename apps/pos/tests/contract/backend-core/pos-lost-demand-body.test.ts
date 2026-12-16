@@ -108,10 +108,24 @@ const BASE: Omit<PendingLostDemand, 'subject'> = {
   business_day: '2026-12-15',
   captured_at: '2026-12-15T10:00:00.000Z',
   attempts: 3,
+  cashier_user_id: null,
 };
 
 describe('RT-1836 — the lost-demand body conforms to PosCaptureLostDemandRequest', () => {
   const request = SCHEMAS['PosCaptureLostDemandRequest'] as Schema;
+
+  it('RT-1845: the device-path body with operator_user_id has no violations', () => {
+    const body = lostDemandBody(
+      {
+        ...BASE,
+        cashier_user_id: '0192f5a2-3b4c-7d8e-9f01-0000000000c1',
+        subject: { item_kind: 'barcode', barcode: '6221000000099' },
+      },
+      'device',
+    );
+    expect(body['operator_user_id']).toBe('0192f5a2-3b4c-7d8e-9f01-0000000000c1');
+    expect(violations(request, body, 'body')).toEqual([]);
+  });
 
   it.each([
     [{ item_kind: 'product', product_id: '0192f5a2-3b4c-7d8e-9f01-0000000000f1' }],

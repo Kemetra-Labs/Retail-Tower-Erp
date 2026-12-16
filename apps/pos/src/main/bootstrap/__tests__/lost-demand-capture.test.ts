@@ -60,11 +60,22 @@ function rows(): unknown[][] {
 
 let seq = 0;
 
-function harness(o: { status?: number; body?: unknown; envelope?: string | null } = {}) {
+const CASHIER = '0192f5a2-3b4c-7d8e-9f01-0000000000c1';
+
+function harness(
+  o: {
+    status?: number;
+    body?: unknown;
+    envelope?: string | null;
+    deviceToken?: string | null;
+  } = {},
+) {
   const starters = new Map<string, PairedWorkerStarter>();
   const stops = new Map<string, () => void>();
   const handlers = new Map<string, (event: unknown, req: unknown) => Promise<unknown>>();
   let envelope = o.envelope === undefined ? 'env-1' : o.envelope;
+  /** RT-1845: an admitted cashier session (PIN sign-in: no envelope), or null. */
+  let cashier: string | null = null;
   let online = true;
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() =>
     online
@@ -89,8 +100,20 @@ function harness(o: { status?: number; body?: unknown; envelope?: string | null 
       },
     },
     operatorSessionManager: {
-      getCurrent: () => (envelope === null ? null : ({ backend_session_id: 'bs-1' } as never)),
+      getCurrent: () =>
+        cashier !== null
+          ? ({
+              role: 'cashier',
+              backend_session_id: '',
+              user_id: cashier,
+              admission_id: 'adm-1',
+            } as never)
+          : envelope === null
+            ? null
+            : ({ backend_session_id: 'bs-1' } as never),
     },
+    readSendableDeviceToken: () =>
+      Promise.resolve(o.deviceToken === undefined ? 'device-token-1' : o.deviceToken),
     operatorEnvelopeHolder: { get: (id) => (id === 'bs-1' ? envelope : null) },
     workerRegistry: {
       register: (name, stop) => {
@@ -109,6 +132,9 @@ function harness(o: { status?: number; body?: unknown; envelope?: string | null 
     record: (req: unknown) => handlers.get(LOST_DEMAND_IPC_CHANNELS.RECORD)?.({}, req),
     signIn: (value: string | null) => {
       envelope = value;
+    },
+    signInCashier: (userId: string | null) => {
+      cashier = userId;
     },
     setOnline: (value: boolean) => {
       online = value;
@@ -180,6 +206,40 @@ describe('RT-1836 — registerLostDemandCapture', () => {
     await tick();
     expect(h.fetch).toHaveBeenCalledTimes(1);
     expect(rows()[0]?.[1]).toBe('sent');
+  });
+
+  it("RT-1845: sends a PIN cashier's event on the device path, with no envelope and no manager", async () => {
+    const h = harness({ envelope: null });
+    start(h);
+    h.signInCashier(CASHIER.toUpperCase());
+    await h.record({
+      reason: 'out_of_stock',
+      item_kind: 'barcode',
+      barcode: '6221000000099',
+      quantity: 1,
+    });
+    h.signInCashier(null); // the cashier signed out before the drain: the row still goes
+    await tick();
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+    const [, init] = h.fetch.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer device-token-1');
+    expect(JSON.parse(init.body as string)).toMatchObject({ operator_user_id: CASHIER });
+    await tick();
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('RT-1845: a cashier row waits while there is no sendable device token', async () => {
+    const h = harness({ envelope: null, deviceToken: null });
+    start(h);
+    h.signInCashier(CASHIER);
+    await h.record({
+      reason: 'out_of_stock',
+      item_kind: 'barcode',
+      barcode: '6221000000099',
+      quantity: 1,
+    });
+    await tick();
+    expect(h.fetch).not.toHaveBeenCalled();
   });
 
   it('keeps the row through an outage and sends it after reconnect with the same key', async () => {

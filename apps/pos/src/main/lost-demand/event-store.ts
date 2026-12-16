@@ -8,7 +8,11 @@
  * Scope (as the audit, sale and unknown-item outboxes, RT-221): only the current pairing's rows are listed.
  * An earlier pairing's rows are held, never sent under the new identity.
  *
- * Statements are prepared lazily: the table exists only after migration 0076.
+ * RT-1845 (migration 0077): a row recorded in an admitted cashier session keeps that cashier's `users.id`
+ * (`cashier_user_id`). Such rows go on the device path (the device token plus the cashier claim), whoever is
+ * signed in at send time; every other row (NULL) keeps the operator-envelope path. `listDue` lists one path.
+ *
+ * Statements are prepared lazily: the table exists only after migration 0076 (the column after 0077).
  */
 import type { DatabaseHandle } from '../db/client.js';
 import type { LostDemandReason, LostDemandSubject } from '../../shared/lost-demand/types.js';
@@ -30,7 +34,12 @@ export interface EnqueueLostDemandInput {
   readonly businessDay: string;
   /** ISO instant of the action; the row is due at once. */
   readonly at: string;
+  /** RT-1845: the admitted cashier who recorded it (lower-case UUID), or null (envelope path). */
+  readonly cashierUserId: string | null;
 }
+
+/** Which credential a row is sent with (RT-1845). */
+export type LostDemandPath = 'device' | 'envelope';
 
 /** A due row, as the client sends it. */
 export interface PendingLostDemand {
@@ -41,12 +50,22 @@ export interface PendingLostDemand {
   readonly business_day: string;
   readonly captured_at: string;
   readonly attempts: number;
+  /** RT-1845: set on device-path rows only. */
+  readonly cashier_user_id: string | null;
 }
 
 export interface LostDemandStore {
   enqueue(input: EnqueueLostDemandInput): void;
-  /** The scope's pending rows due at `nowIso`: earliest next attempt first, then oldest (a retried row goes behind rows already due). */
-  listDue(scope: LostDemandScope, nowIso: string, limit: number): PendingLostDemand[];
+  /**
+   * The scope's pending rows of one path due at `nowIso`: earliest next attempt first, then oldest (a retried
+   * row goes behind rows already due).
+   */
+  listDue(
+    scope: LostDemandScope,
+    nowIso: string,
+    limit: number,
+    path: LostDemandPath,
+  ): PendingLostDemand[];
   markSent(clientEventId: string, status: number, at: string): void;
   markRefused(clientEventId: string, status: number, at: string): void;
   /** One more attempt; next try at `nextAttemptAt`. */
@@ -67,20 +86,23 @@ interface Row {
   business_day: string;
   captured_at: string;
   attempts: number;
+  cashier_user_id: string | null;
 }
 
 const INSERT_SQL = `
   INSERT INTO lost_demand_events
     (client_event_id, tenant_id, branch_id, terminal_id, reason, item_kind, product_id, barcode,
-     description, quantity, business_day, captured_at, state, attempts, next_attempt_at, enqueued_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`;
+     description, quantity, business_day, captured_at, state, attempts, next_attempt_at, enqueued_at,
+     cashier_user_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`;
 
-const LIST_DUE_SQL = `
+const listDueSql = (path: LostDemandPath): string => `
   SELECT client_event_id, reason, item_kind, product_id, barcode, description, quantity,
-         business_day, captured_at, attempts
+         business_day, captured_at, attempts, cashier_user_id
   FROM lost_demand_events
   WHERE tenant_id = ? AND branch_id = ? AND terminal_id = ?
     AND state = 'pending' AND next_attempt_at <= ?
+    AND cashier_user_id IS ${path === 'device' ? 'NOT NULL' : 'NULL'}
   ORDER BY next_attempt_at, enqueued_at, client_event_id
   LIMIT ?`;
 
@@ -119,7 +141,7 @@ function subjectOf(row: Row): LostDemandSubject {
 
 export function bindLostDemandStore(handle: DatabaseHandle): LostDemandStore {
   let insertStmt: RunStmt | null = null;
-  let listStmt: AllStmt | null = null;
+  const listStmts: Partial<Record<LostDemandPath, AllStmt>> = {};
   let settleStmt: RunStmt | null = null;
   let retryStmt: RunStmt | null = null;
 
@@ -148,11 +170,12 @@ export function bindLostDemandStore(handle: DatabaseHandle): LostDemandStore {
         input.at,
         input.at,
         input.at,
+        input.cashierUserId,
       );
     },
 
-    listDue(scope, nowIso, limit) {
-      listStmt ??= handle.prepare(LIST_DUE_SQL) as AllStmt;
+    listDue(scope, nowIso, limit, path) {
+      const listStmt = (listStmts[path] ??= handle.prepare(listDueSql(path)) as AllStmt);
       const rows = listStmt.all(
         scope.tenantId,
         scope.branchId,
@@ -168,6 +191,7 @@ export function bindLostDemandStore(handle: DatabaseHandle): LostDemandStore {
         business_day: r.business_day,
         captured_at: r.captured_at,
         attempts: r.attempts,
+        cashier_user_id: r.cashier_user_id,
       }));
     },
 

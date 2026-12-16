@@ -126,6 +126,8 @@ describe('0076 — lost demand events (RT-1836, [GATED: migration])', () => {
       'last_status',
       'enqueued_at',
       'settled_at',
+      // Added by 0077 (RT-1845); freshSalesSyncDb applies the whole set.
+      'cashier_user_id',
     ]);
   });
 
@@ -236,7 +238,7 @@ describe('0076 — lost demand events (RT-1836, [GATED: migration])', () => {
         transaction: (fn) => fn(),
       };
       runMigrations({ db: runnerDb, files: readMigrationsFromDisk(MIGRATIONS_DIR) });
-      expect(applied.at(-1)).toBe(MIGRATION);
+      expect(applied).toContain(MIGRATION);
       expect(columns(fresh, TABLE)).toContain('client_event_id');
     } finally {
       fresh.close();

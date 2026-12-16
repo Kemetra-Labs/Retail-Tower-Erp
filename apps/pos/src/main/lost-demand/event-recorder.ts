@@ -12,7 +12,9 @@
  * Anything else is `invalid_request`; a description that fails the screen is `pii_suspected` (or
  * `too_short`), never echoed.
  *
- * The recorder adds what only main may know: the pairing scope (unpaired → refused), a UUIDv7 event key,
+ * The recorder adds what only main may know: the pairing scope (unpaired → refused), the admitted cashier who
+ * records it (RT-1845: the session's `user_id` when it is a cashier session holding a server admission, else
+ * null; never a renderer field), a UUIDv7 event key,
  * the store business day (`businessDayOf`, the one store-day rule the sale and unknown-item paths use) and
  * the instant. It never throws: a write failure is `failed`, reported by key-free diagnostics.
  */
@@ -29,6 +31,7 @@ import {
   type LostDemandSubject,
 } from '../../shared/lost-demand/types.js';
 import { UUID_ANYCASE_RE, closed } from '../ipc/validation.js';
+import type { OperatorSessionRecord } from '../operator/session-manager.js';
 import type { LostDemandScope, LostDemandStore } from './event-store.js';
 
 /** A raw description longer than this is refused before the screen runs (bounded work). */
@@ -96,11 +99,28 @@ export function parseLostDemandRequest(raw: unknown): ParseResult {
   return { ok: true, request: { ...subject, reason: raw['reason'], quantity } };
 }
 
+/** The session fields the cashier attribution reads (main-only). */
+type CashierSessionFields = Pick<OperatorSessionRecord, 'role' | 'admission_id' | 'user_id'>;
+
+/**
+ * RT-1845: the admitted cashier of a session, lower-cased, or null. Only a cashier session holding a server
+ * admission (`admission_id`) counts, since Backend-Core accepts the claim only against an admission it recorded; an
+ * offline cashier sign-in, a manager and an admin keep the envelope path (null).
+ */
+export function admittedCashierOf(record: CashierSessionFields | null): string | null {
+  if (record === null || record.role !== 'cashier') return null;
+  const userId = record.user_id ?? '';
+  if ((record.admission_id ?? '').length === 0 || !UUID_ANYCASE_RE.test(userId)) return null;
+  return userId.toLowerCase();
+}
+
 export interface LostDemandRecorderDeps {
   readonly store: Pick<LostDemandStore, 'enqueue'>;
   /** The current pairing scope, or null when unpaired. */
   readonly scope: () => Promise<LostDemandScope | null>;
   readonly now: () => Date;
+  /** RT-1845: the current admitted cashier's `users.id` (lower-case), or null (envelope path). */
+  readonly cashierUserId: () => string | null;
   /** Mints the event key (UUIDv7 in production). */
   readonly mintId: () => string;
   readonly onError: (err: unknown) => void;
@@ -125,6 +145,7 @@ export function createLostDemandRecorder(deps: LostDemandRecorderDeps): LostDema
         quantity,
         businessDay: businessDayOf(at),
         at,
+        cashierUserId: deps.cashierUserId(),
       });
       return { kind: 'recorded' };
     } catch (err: unknown) {

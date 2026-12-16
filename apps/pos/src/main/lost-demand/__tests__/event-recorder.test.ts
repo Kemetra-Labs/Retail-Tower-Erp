@@ -11,14 +11,26 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { registerLostDemandHandlers } from '../../ipc/lost-demand.js';
-import { createLostDemandRecorder, parseLostDemandRequest } from '../event-recorder.js';
+import {
+  admittedCashierOf,
+  createLostDemandRecorder,
+  parseLostDemandRequest,
+} from '../event-recorder.js';
 import type { EnqueueLostDemandInput } from '../event-store.js';
 import { LOST_DEMAND_IPC_CHANNELS } from '../../../shared/lost-demand/types.js';
 
 const PRODUCT = '0192F5A2-3B4C-7D8E-9F01-0000000000F1';
+const CASHIER = '0192f5a2-3b4c-7d8e-9f01-0000000000c1';
 const SCOPE = { tenantId: 'tenant-1', branchId: 'branch-1', terminalId: 'terminal-1' };
 
-function harness(o: { scope?: typeof SCOPE | null; failWrite?: boolean; session?: boolean } = {}) {
+function harness(
+  o: {
+    scope?: typeof SCOPE | null;
+    failWrite?: boolean;
+    session?: boolean;
+    cashier?: string | null;
+  } = {},
+) {
   const queued: EnqueueLostDemandInput[] = [];
   const onError = vi.fn();
   const record = createLostDemandRecorder({
@@ -31,6 +43,7 @@ function harness(o: { scope?: typeof SCOPE | null; failWrite?: boolean; session?
     scope: () => Promise.resolve(o.scope === undefined ? SCOPE : o.scope),
     // 23:30 UTC on 15 Dec is 01:30 on 16 Dec in Cairo: the store's day, not UTC.
     now: () => new Date('2026-12-15T23:30:00.000Z'),
+    cashierUserId: () => o.cashier ?? null,
     mintId: () => 'event-id-0000000000000000000000000001',
     onError,
   });
@@ -71,8 +84,15 @@ describe('RT-1836 — lostDemand:record', () => {
         quantity: 2,
         businessDay: '2026-12-16',
         at: '2026-12-15T23:30:00.000Z',
+        cashierUserId: null,
       },
     ]);
+  });
+
+  it('RT-1845: stamps the admitted cashier read at record time', async () => {
+    const h = harness({ cashier: CASHIER });
+    await h.invoke({ item_kind: 'barcode', barcode: '1', reason: 'not_carried', quantity: 1 });
+    expect(h.queued.map((q) => q.cashierUserId)).toEqual([CASHIER]);
   });
 
   it('queues a product (id lower-cased) and a screened, normalised description', async () => {
@@ -194,5 +214,26 @@ describe('RT-1836 — lostDemand:record', () => {
         quantity: 1,
       },
     });
+  });
+});
+
+describe('RT-1845 — admittedCashierOf', () => {
+  const admitted = {
+    role: 'cashier' as const,
+    user_id: CASHIER.toUpperCase(),
+    admission_id: 'adm-1',
+  };
+  it('returns the lower-cased user id of a cashier holding a server admission', () => {
+    expect(admittedCashierOf(admitted)).toBe(CASHIER);
+  });
+  it.each([
+    ['no session', null],
+    ['a manager', { ...admitted, role: 'manager' }],
+    ['an offline sign-in with no admission', { ...admitted, admission_id: '' }],
+    ['a null admission', { ...admitted, admission_id: null }],
+    ['a missing user id', { ...admitted, user_id: null }],
+    ['a user id that is not a UUID', { ...admitted, user_id: 'cashier-7' }],
+  ])('returns null for %s', (_name, record) => {
+    expect(admittedCashierOf(record as never)).toBeNull();
   });
 });
