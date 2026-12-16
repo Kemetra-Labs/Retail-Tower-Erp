@@ -72,6 +72,17 @@ export { createDraftTransfer } from "./shipment-transfers/shipment-transfer.draf
  * Stores provides `INVENTORY_STORE_DIRECTORY` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "./inventory-store-directory.port";
+/**
+ * RT-1840: the sales history the reorder suggestions read, as an inverted port (sales imports inventory, so inventory
+ * cannot import sales). Sales provides `INVENTORY_SALES_HISTORY` from a `@Global()` module that only `app.module.ts`
+ * imports.
+ */
+export {
+  INVENTORY_SALES_HISTORY,
+  type InventorySalesHistory,
+  type StoreDateWindow,
+  type WindowUnitsSoldRow,
+} from "./inventory-sales-history.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

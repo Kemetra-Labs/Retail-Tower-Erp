@@ -16,6 +16,19 @@ interface DirectoryStore {
   readonly live: boolean;
 }
 
+/**
+ * RT-1840: a stock-holding store (not deleted; a suspended one included) as the reorder suggestions read it: its name,
+ * whether it is active, its IANA time zone (the store-local calendar of its business dates) and when it was created.
+ */
+export interface DirectoryStoreProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly isActive: boolean;
+  readonly timezone: string;
+  /** `created_at` in UTC with six fractional digits (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), exact to the microsecond. */
+  readonly createdAt: string;
+}
+
 export interface InventoryStoreDirectory {
   /**
    * Every live store of `tenantId`, plus the stores in `named` that are the tenant's but not live (`live: false`).
@@ -27,6 +40,16 @@ export interface InventoryStoreDirectory {
    * included, because a suspended store still holds stock and can drain offline sales. Runs on the caller's client (RLS).
    */
   stockHoldingStoreIds(client: PoolClient, tenantId: string): Promise<readonly string[]>;
+  /**
+   * RT-1840: the profile of every stock-holding store of `tenantId` (not deleted, suspended included), limited to
+   * `storeIds` when that is not null (an empty list reads nothing: fail closed), ascending by id. Runs on the caller's
+   * client (RLS).
+   */
+  stockHoldingStoreProfiles(
+    client: PoolClient,
+    tenantId: string,
+    storeIds: readonly string[] | null,
+  ): Promise<readonly DirectoryStoreProfile[]>;
 }
 
 export const INVENTORY_STORE_DIRECTORY = Symbol('INVENTORY_STORE_DIRECTORY');

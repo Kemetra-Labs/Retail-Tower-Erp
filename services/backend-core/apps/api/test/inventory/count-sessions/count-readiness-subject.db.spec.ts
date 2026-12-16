@@ -13,7 +13,7 @@ import type { Pool } from 'pg';
 
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
-import { liveAndNamedStores, stockHoldingStoreIds } from '../../../src/stores';
+import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 
 const TENANT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -76,6 +76,7 @@ beforeAll(async () => {
   setting = new CountSessionsSettingService(env.app as unknown as Pool, {} as unknown as MembershipRepository, {
     liveAndNamedStores,
     stockHoldingStoreIds,
+    stockHoldingStoreProfiles,
   });
 }, 180_000);
 

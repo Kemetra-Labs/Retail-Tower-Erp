@@ -22,7 +22,7 @@ import { Pool } from 'pg';
 import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
 import type { FeedWorkItem } from '../../../src/erp-sync/erpnext-posting/posting-work-item.projection';
 import type { MembershipRepository } from '../../../src/context/membership.repository';
-import { liveAndNamedStores, stockHoldingStoreIds } from '../../../src/stores';
+import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
 import { StockCountService } from '../../../src/inventory/stock-count.service';
@@ -160,7 +160,11 @@ beforeAll(async () => {
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
   counts = new CountSessionsService(env.app as unknown as Pool, memberships);
-  setting = new CountSessionsSettingService(env.app as unknown as Pool, memberships, { liveAndNamedStores, stockHoldingStoreIds });
+  setting = new CountSessionsSettingService(env.app as unknown as Pool, memberships, {
+    liveAndNamedStores,
+    stockHoldingStoreIds,
+    stockHoldingStoreProfiles,
+  });
   posting = new ErpnextPostingService(env.app as unknown as Pool);
 }, 240_000);
 
