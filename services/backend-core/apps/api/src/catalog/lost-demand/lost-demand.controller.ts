@@ -4,8 +4,9 @@
  *   POST /api/pos/v1/catalog/lost-demand          posCaptureLostDemand
  *   GET  /api/v1/catalog/lost-demand/summary      consoleGetLostDemandSummary
  *
- * POS capture (the `posCaptureItem` pattern): `PosOperatorAuthGuard` (the `pos_operator` envelope, re-verified live)
- * → `TenantContextGuard`; `@Idempotent("required")` engages the shared `IdempotencyInterceptor` (72 h replay, 409 on a
+ * POS capture (the `posCaptureItem` pattern): `LostDemandCaptureAuthGuard` (RT-1844, 1.1.0-draft: the `pos_operator`
+ * envelope through `PosOperatorAuthGuard`, re-verified live, or the paired device token plus a verified cashier claim
+ * `operator_user_id`) → `TenantContextGuard`; `@Idempotent("required")` engages the shared `IdempotencyInterceptor` (72 h replay, 409 on a
  * reused key with another body); the `Idempotency-Key` must equal `client_event_id`, which the 0151 unique key keeps
  * durable after the TTL. Tenant, store and operator come from the resolved context, the terminal from the device the
  * guard recovered (`request.posDeviceId`); a request without any of them is 401. Status: 201 when the event is
@@ -34,7 +35,7 @@ import {
 import type { Response } from "express";
 
 import { annotateAudit, Auditable } from "../../audit";
-import { PosOperatorAuthGuard, Roles, RolesGuard, SessionOnlyAdminGuard } from "../../auth";
+import { DeviceBearer, Roles, RolesGuard, SessionOnlyAdminGuard } from "../../auth";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import { ConsoleRateLimit } from "../../console-rate-limit";
 import { TenantContextGuard, type TenantContextRequest } from "../../context";
@@ -47,6 +48,7 @@ import {
 } from "./lost-demand.dto";
 import type { LostDemandEventRow } from "./lost-demand.repository";
 import type { LostDemandSummary } from "./lost-demand.summary";
+import { LostDemandCaptureAuthGuard } from "./lost-demand-capture-auth.guard";
 import { LostDemandService, type CapturePrincipal } from "./lost-demand.service";
 
 /** Wire shape of the contract's `LostDemandEvent`. */
@@ -119,7 +121,10 @@ export class LostDemandController {
 
   /** POST — one lost-demand event from an explicit cashier action. */
   @Post("api/pos/v1/catalog/lost-demand")
-  @UseGuards(PosOperatorAuthGuard, TenantContextGuard)
+  // RT-1844: two alternative credentials (the envelope, or the device plus a verified cashier claim). @DeviceBearer
+  // makes the global FailClosedAuthGuard defer to the composite, which authenticates both paths.
+  @DeviceBearer()
+  @UseGuards(LostDemandCaptureAuthGuard, TenantContextGuard)
   @Idempotent("required")
   @Auditable("lost_demand.captured")
   async posCaptureLostDemand(

@@ -33,7 +33,9 @@ export {
   type TrackedLineCashierRefusal,
   type TrackedLineCashierVerifier,
 } from "./tracked-line-cashier";
-export { deviceScopeOf } from "./device-scope";
+export { deviceScopeOf, type DeviceScope } from "./device-scope";
+// RT-1844: the live eligibility repository the attribution verifier is built with.
+export { CashierEligibilityRepository } from "./cashier-eligibility";
 export { CASHIER_AI_SESSIONS } from "./ai-sessions.factory";
 export {
   CashierAiSessionsService,

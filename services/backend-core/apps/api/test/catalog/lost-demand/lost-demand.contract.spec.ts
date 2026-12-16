@@ -60,8 +60,8 @@ function expectValid(validate: ValidateFunction, value: unknown): void {
 }
 
 describe("lost-demand contract (RT-1695)", () => {
-  it("is 1.0.0-draft and declares exactly the two operations, served, with unique operationIds", () => {
-    expect(doc.info?.version).toBe("1.0.0-draft");
+  it("is 1.1.0-draft (RT-1844) and declares exactly the two operations, served, with unique operationIds", () => {
+    expect(doc.info?.version).toBe("1.1.0-draft");
     for (const o of [CAPTURE, SUMMARY]) {
       expect(op(o).operationId).toBe(o.id);
       expect(op(o)["x-runtime-status"]).toBeUndefined();
@@ -71,8 +71,8 @@ describe("lost-demand contract (RT-1695)", () => {
     expect(declared.sort()).toEqual([`get ${SUMMARY.path}`, `post ${CAPTURE.path}`]);
   });
 
-  it("the capture uses the operator envelope; the summary inherits cookieAuth", () => {
-    expect(op(CAPTURE).security).toEqual([{ operatorAuthorization: [] }]);
+  it("the capture takes the operator envelope or the device token (RT-1844); the summary inherits cookieAuth", () => {
+    expect(op(CAPTURE).security).toEqual([{ operatorAuthorization: [] }, { device: [] }]);
     expect(op(SUMMARY).security).toBeUndefined();
     expect((doc as { security?: unknown }).security).toEqual([{ cookieAuth: [] }]);
   });
@@ -93,7 +93,7 @@ describe("lost-demand contract (RT-1695)", () => {
 
   it("documents the responses and refusal codes the runtime answers", () => {
     expect(Object.keys(op(CAPTURE).responses ?? {}).sort()).toEqual(
-      ["200", "201", "400", "401", "409", "422", "425", "429", "500"].sort(),
+      ["200", "201", "400", "401", "403", "409", "422", "425", "429", "500"].sort(),
     );
     expect(Object.keys(op(SUMMARY).responses ?? {}).sort()).toEqual(["200", "400", "401", "404", "429", "500"].sort());
     const text = JSON.stringify(doc);
@@ -116,6 +116,23 @@ describe("lost-demand contract (RT-1695)", () => {
     CaptureLostDemandSchema.parse(body);
     expectValid(schema("PosCaptureLostDemandRequest"), body);
     expect(schema("PosCaptureLostDemandRequest")({ ...body, store_id: body.client_event_id })).toBe(false);
+  });
+
+  it("RT-1844: the device path's cashier claim validates on both sides; a malformed claim is refused by both", () => {
+    const body = {
+      client_event_id: "01930000-0000-7000-8000-000000001844",
+      reason: "out_of_stock",
+      item_kind: "barcode",
+      barcode: "6221234567890",
+      business_day: "2026-12-16",
+      captured_at: "2026-12-16T10:00:00+02:00",
+      operator_user_id: "0a184400-0000-4000-8000-0000000000c1",
+    };
+    CaptureLostDemandSchema.parse(body);
+    expectValid(schema("PosCaptureLostDemandRequest"), body);
+    const bad = { ...body, operator_user_id: "not-a-uuid" };
+    expect(CaptureLostDemandSchema.safeParse(bad).success).toBe(false);
+    expect(schema("PosCaptureLostDemandRequest")(bad)).toBe(false);
   });
 
   it("a summary the runtime shapes validates, for every group_by", () => {

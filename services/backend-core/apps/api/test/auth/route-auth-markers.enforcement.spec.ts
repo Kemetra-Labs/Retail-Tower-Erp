@@ -23,6 +23,7 @@ import { TrackedLotsAuthGuard } from "../../src/sales/tracked-lines/tracked-lots
 import { TrackedLineValidationAuthGuard } from "../../src/sales/tracked-lines/tracked-line-validation-auth.guard";
 import { DeviceRotationAuthGuard } from "../../src/pos-terminal-pairing/device-rotation-auth.guard";
 import { RedeemVoucherAuthGuard, ValidateVoucherAuthGuard } from "../../src/vouchers-pos/voucher-cashier-auth.guard";
+import { LostDemandCaptureAuthGuard } from "../../src/catalog/lost-demand/lost-demand-capture-auth.guard";
 import { DEVICE_ATTESTED_KEY, DEVICE_BEARER_KEY, DeviceBearer } from "../../src/auth/route-auth";
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "ALL", "OPTIONS", "HEAD"];
@@ -81,6 +82,12 @@ const REVIEWED_DEVICE_ATTESTED = ["PosAuditEventsController.syncBatch"];
  * the device token with an `operatorUserId` claim verified as a cashier
  * admission live at the server's now (the TLV verifier, reused); covered by
  * sale-void-auth.guard.unit.spec.ts and sale-void-device-path.http.integration.spec.ts.
+ * RT-1844 (RT-1843): LostDemandCaptureAuthGuard (posCaptureLostDemand) is the
+ * captureSale model on CompositePosAuthGuard: the envelope through
+ * PosOperatorAuthGuard (unchanged), or the device token with an
+ * `operator_user_id` claim verified by the captureSale attribution verifier at
+ * the event's `captured_at`; covered by lost-demand-capture-auth.guard.unit.spec.ts
+ * and lost-demand.db.spec.ts.
  */
 const REVIEWED_DEVICE_GUARD_COMPOSITES: readonly unknown[] = [
   SaleCaptureAuthGuard,
@@ -92,6 +99,7 @@ const REVIEWED_DEVICE_GUARD_COMPOSITES: readonly unknown[] = [
   ValidateVoucherAuthGuard,
   RedeemVoucherAuthGuard,
   SaleVoidAuthGuard,
+  LostDemandCaptureAuthGuard,
 ];
 
 interface MarkedRoute {
@@ -186,6 +194,8 @@ describe("route auth markers are enforced at the route (RT-129 / A9)", () => {
       // RT-449 PR 2: the POS inventory safety feed (device bearer only).
       "InventorySafetyFeedController.getDeltas",
       "InventorySafetyFeedController.getSnapshot",
+      // RT-1844: the lost-demand capture (the envelope, or the device plus a verified cashier claim).
+      "LostDemandController.posCaptureLostDemand",
       // RT-1337: the device Offer Pack read (device bearer only).
       "OffersPosController.read",
       // RT-788 (RT-114 MA-BC2): the approver-eligibility read (device bearer only).
