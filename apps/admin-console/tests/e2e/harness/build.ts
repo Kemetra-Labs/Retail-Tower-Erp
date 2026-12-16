@@ -20,7 +20,7 @@ export const HARNESS_BASE = "/__harness/";
  * RT-1852: the session context a harness page reads (the Ask hooks confirm the tenant on screen
  * against it before and after each request). One tenant, an owner with all-store access.
  */
-export const HARNESS_CONTEXT = {
+const HARNESS_CONTEXT = {
   user: {
     id: "0190f000-0000-7000-8000-0000000000e1",
     email: "owner@example.test",
