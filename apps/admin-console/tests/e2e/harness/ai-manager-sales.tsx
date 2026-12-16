@@ -1,4 +1,5 @@
 import { ManagerSalesPanel } from "@/ai-manager-sales/ManagerSalesPanel";
+import { ActiveContextProvider } from "@/context/ActiveContextProvider";
 import { DocumentLocale } from "@/i18n";
 import { registerCatalog } from "@/i18n/catalogs";
 import { ar } from "@/i18n/messages/ar";
@@ -31,9 +32,12 @@ function Harness(): React.JSX.Element {
   const role = new URLSearchParams(window.location.search).get("role") ?? "owner";
   return (
     <QueryClientProvider client={createQueryClient()}>
-      <DocumentLocale />
-      <h1>Sales</h1>
-      <ManagerSalesPanel stores={STORES} tenantWide={role !== "store_manager"} role={role} />
+      {/* RT-1852: the Ask hooks confirm the tenant against the session (build.ts answers it). */}
+      <ActiveContextProvider>
+        <DocumentLocale />
+        <h1>Sales</h1>
+        <ManagerSalesPanel stores={STORES} tenantWide={role !== "store_manager"} role={role} />
+      </ActiveContextProvider>
     </QueryClientProvider>
   );
 }

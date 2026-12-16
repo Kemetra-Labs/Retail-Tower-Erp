@@ -1,3 +1,4 @@
+import { ActiveContextProvider } from "@/context/ActiveContextProvider";
 import { DocumentLocale } from "@/i18n";
 import { registerCatalog } from "@/i18n/catalogs";
 import { ar } from "@/i18n/messages/ar";
@@ -37,9 +38,12 @@ function Harness(): React.JSX.Element {
       : { kind: "sync", storeId: "", valid: true };
   return (
     <QueryClientProvider client={createQueryClient()}>
-      <DocumentLocale />
-      <h1>Sync</h1>
-      <OpsAskPanel page={page} tenantWide={params.get("scoped") !== "1"} role={ROLE} />
+      {/* RT-1852: the Ask hooks confirm the tenant against the session (build.ts answers it). */}
+      <ActiveContextProvider>
+        <DocumentLocale />
+        <h1>Sync</h1>
+        <OpsAskPanel page={page} tenantWide={params.get("scoped") !== "1"} role={ROLE} />
+      </ActiveContextProvider>
     </QueryClientProvider>
   );
 }

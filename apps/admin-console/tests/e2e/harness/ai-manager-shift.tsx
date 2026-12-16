@@ -1,3 +1,4 @@
+import { ActiveContextProvider } from "@/context/ActiveContextProvider";
 import { DocumentLocale } from "@/i18n";
 import { registerCatalog } from "@/i18n/catalogs";
 import { ar } from "@/i18n/messages/ar";
@@ -34,14 +35,17 @@ function Harness(): React.JSX.Element {
   const role = params.get("role") ?? "owner";
   return (
     <QueryClientProvider client={createQueryClient()}>
-      <DocumentLocale />
-      <h1>Shift closes</h1>
-      <ShiftAskPanel
-        stores={STORES}
-        tenantWide={role !== "store_manager"}
-        role={role}
-        shift={params.get("shift") === "1" ? SHIFT : null}
-      />
+      {/* RT-1852: the Ask hooks confirm the tenant against the session (build.ts answers it). */}
+      <ActiveContextProvider>
+        <DocumentLocale />
+        <h1>Shift closes</h1>
+        <ShiftAskPanel
+          stores={STORES}
+          tenantWide={role !== "store_manager"}
+          role={role}
+          shift={params.get("shift") === "1" ? SHIFT : null}
+        />
+      </ActiveContextProvider>
     </QueryClientProvider>
   );
 }

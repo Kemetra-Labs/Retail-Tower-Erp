@@ -16,6 +16,29 @@ import { build } from "vite";
 
 export const HARNESS_BASE = "/__harness/";
 
+/**
+ * RT-1852: the session context a harness page reads (the Ask hooks confirm the tenant on screen
+ * against it before and after each request). One tenant, an owner with all-store access.
+ */
+export const HARNESS_CONTEXT = {
+  user: {
+    id: "0190f000-0000-7000-8000-0000000000e1",
+    email: "owner@example.test",
+    is_platform_admin: false,
+  },
+  active_tenant: { id: "0190f000-0000-7000-8000-000000000001", name: "Harness" },
+  active_store: null,
+  active_role_code: "owner",
+  memberships: [
+    {
+      tenant_id: "0190f000-0000-7000-8000-000000000001",
+      tenant_name: "Harness",
+      role_code: "owner",
+      store_access_kind: "all",
+    },
+  ],
+};
+
 const SRC = fileURLToPath(new URL("../../../src", import.meta.url));
 const HARNESS_ROOT = fileURLToPath(new URL(".", import.meta.url));
 
@@ -53,6 +76,13 @@ export async function buildHarness(entryHtml: string): Promise<BuiltHarness> {
   });
   return {
     serve: async (page) => {
+      await page.route("**/api/v1/context/me", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(HARNESS_CONTEXT),
+        }),
+      );
       await page.route(`**${HARNESS_BASE}**`, async (route) => {
         const { pathname } = new URL(route.request().url());
         const file = normalize(
