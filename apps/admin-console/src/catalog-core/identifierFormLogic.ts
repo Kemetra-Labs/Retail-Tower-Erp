@@ -36,7 +36,7 @@ export const IDENTIFIER_TYPES: readonly CatalogIdentifierType[] = [
 /** `ProductIdentifierKey.value`: 1 to 200 characters. */
 export const VALUE_MAX = 200;
 /** `ProductIdentifierKey.sourceSystem`: 1 to 100 characters. */
-export const SOURCE_SYSTEM_MAX = 100;
+const SOURCE_SYSTEM_MAX = 100;
 
 /** The scope select's value for a tenant-wide identifier («كل المتاجر»). */
 export const TENANT_WIDE = "";
@@ -105,7 +105,7 @@ export function sourceSystemError(values: IdentifierFormValues): MessageKey | un
 }
 
 /** The fields that can carry an error, in the order of the drawer (the value comes last). */
-export const IDENTIFIER_FIELD_ORDER = ["sourceSystem", "value"] as const;
+const IDENTIFIER_FIELD_ORDER = ["sourceSystem", "value"] as const;
 export type IdentifierField = (typeof IDENTIFIER_FIELD_ORDER)[number];
 export type IdentifierFieldErrors = Partial<Record<IdentifierField, MessageKey>>;
 

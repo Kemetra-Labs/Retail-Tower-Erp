@@ -23,7 +23,7 @@ export interface LogoUploadFieldProps {
   controlRef: React.Ref<HTMLButtonElement>;
 }
 
-export const LOGO_REQUIREMENTS_ID = "logo-upload-requirements";
+const LOGO_REQUIREMENTS_ID = "logo-upload-requirements";
 export const LOGO_ERROR_ID = "logo-upload-error";
 
 export function LogoUploadField({

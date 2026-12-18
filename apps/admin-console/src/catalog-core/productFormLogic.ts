@@ -25,7 +25,7 @@ export function canWriteCatalog(role: string | null | undefined): boolean {
 }
 
 export const NAME_MAX = 500;
-export const DESCRIPTION_MAX = 2000;
+const DESCRIPTION_MAX = 2000;
 export const TAX_CATEGORY_MAX = 50;
 
 /** The form's `categoryId` when the product has none («بدون فئة»). */

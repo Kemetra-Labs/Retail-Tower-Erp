@@ -65,7 +65,7 @@ export function canWriteStoreLevel(role: string | null | undefined): boolean {
 // --- Exact decimal strings (TH-2) --------------------------------------------------------------
 
 /** The contract's `LevelQuantity`: strictly positive, 1-15 integer and 0-4 fractional digits. */
-export const LEVEL_PATTERN = /^(?!0+(?:\.0+)?$)[0-9]{1,15}(\.[0-9]{1,4})?$/;
+const LEVEL_PATTERN = /^(?!0+(?:\.0+)?$)[0-9]{1,15}(\.[0-9]{1,4})?$/;
 
 /** True when `value` (already normalized) is a valid wire level. */
 export function isLevel(value: string): boolean {

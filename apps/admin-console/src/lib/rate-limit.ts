@@ -15,7 +15,7 @@
  */
 import type { Client, Middleware } from "openapi-fetch";
 
-export const RETRY_AFTER_FALLBACK_SECONDS = 30;
+const RETRY_AFTER_FALLBACK_SECONDS = 30;
 export const RETRY_AFTER_MIN_SECONDS = 1;
 export const RETRY_AFTER_MAX_SECONDS = 3600;
 /**

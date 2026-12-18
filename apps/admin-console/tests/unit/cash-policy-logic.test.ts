@@ -3,7 +3,7 @@ import {
   canConfigurePolicy,
   canReadStorePolicy,
 } from "@/cash-policy/policyAccess";
-import { zonedLocalToIso } from "@/cash-policy/policyDates";
+import { zonedLocalToIso } from "@/lib/cashPolicyDates";
 import {
   type PolicyDraft,
   amountForInput,
