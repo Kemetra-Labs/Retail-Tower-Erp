@@ -14,6 +14,14 @@
  * that changed this store's Pack; 0 before any). The ETag is the SHA-256 of
  * the canonical JSON of the body without `issuedAt`, so it changes only when
  * the Pack changes, never because time passed.
+ *
+ * Pricing bundle B (spec 044 §6.1): the Pack's currency follows the tenant's
+ * pricing authority — under `pricing` it is the retail Book's currency (no
+ * Book → no offers, fail closed), never the legacy columns the till no
+ * longer sells from; under legacy it is the one resolved legacy currency as
+ * before. The authority is read through Offers' inverted pricing-currency
+ * port (Pricing implements it), in this transaction; a missing authority row
+ * fails the read closed (500).
  */
 import { createHash } from "node:crypto";
 
@@ -23,6 +31,10 @@ import type { Pool, PoolClient } from "pg";
 
 import { canonicalJson } from "../common/hashing/canonical-json";
 import { PG_POOL } from "../database";
+import {
+  OFFER_PACK_PRICING_CURRENCY_PORT,
+  type OfferPackPricingCurrencyPort,
+} from "./offer-pack-pricing-currency.port";
 import { resolveWindow } from "./offer-schedule";
 import type { OfferDefinition } from "./offers.dto";
 import { dbNow, loadVersions } from "./offers.repository";
@@ -66,11 +78,14 @@ export function packEtag(body: OfferPackBody): string {
 
 @Injectable()
 export class OfferPackService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(OFFER_PACK_PRICING_CURRENCY_PORT) private readonly pricingCurrency: OfferPackPricingCurrencyPort,
+  ) {}
 
   read(scope: { readonly tenantId: string; readonly storeId: string }): Promise<OfferPackBody> {
     return runWithTenantContext(this.pool, { tenantId: scope.tenantId, isPlatformAdmin: false }, (client) =>
-      readPack(client, scope),
+      readPack(client, scope, this.pricingCurrency),
     );
   }
 }
@@ -78,6 +93,7 @@ export class OfferPackService {
 async function readPack(
   client: PoolClient,
   scope: { readonly tenantId: string; readonly storeId: string },
+  pricingCurrency: OfferPackPricingCurrencyPort,
 ): Promise<OfferPackBody> {
   const { tenantId, storeId } = scope;
   const issuedAt = await dbNow(client);
@@ -100,7 +116,7 @@ async function readPack(
   if (row === undefined) throw new NotFoundException("not_found");
   const sets = { rows: row.sets };
 
-  const currency = await storeCurrency(client, tenantId, storeId);
+  const currency = await storeCurrency(client, tenantId, storeId, pricingCurrency);
   if (currency === null) log.warn(`store ${storeId} of tenant ${tenantId} prices in no single currency: the Pack carries no offers`);
   const records = await loadVersions(client, tenantId, sets.rows.map((r) => r.offer_id), { currentOnly: false });
   const byKey = new Map(records.map((r) => [`${r.offerId}:${r.version}`, r]));
@@ -135,11 +151,26 @@ async function readPack(
 }
 
 /**
- * The currency the store prices in: the one currency of all its resolved prices (the store override's, else the
- * product default's). Null when they use none or more than one: the Pack then carries no offers, because an offer
- * priced in a guessed currency would be applied to prices it was not made for.
+ * The currency the store prices in. Under Pricing authority (bundle B) it is the retail Book's
+ * currency — the currency every resolved Pricing price carries — or null when the tenant has no
+ * Book. Under legacy it is the one currency of all its resolved legacy prices (the store
+ * override's, else the product default's). Null when they use none or more than one: the Pack
+ * then carries no offers, because an offer priced in a guessed currency would be applied to
+ * prices it was not made for.
  */
-async function storeCurrency(client: PoolClient, tenantId: string, storeId: string): Promise<string | null> {
+async function storeCurrency(
+  client: PoolClient,
+  tenantId: string,
+  storeId: string,
+  pricingCurrency: OfferPackPricingCurrencyPort,
+): Promise<string | null> {
+  const pricing = await pricingCurrency.pricingCurrency(client, tenantId);
+  if (pricing !== undefined) return pricing;
+  // Legacy: `store_product_overrides` is RLS'd by tenant AND `app.current_store` (0008/0009/0011),
+  // so pin the store GUC (transaction-local, the read-down's `pinOverrideStore` rule) or the
+  // override rows are RLS-hidden and only product defaults vote on the currency. The store
+  // context is the device principal's own store, already resolved by the caller.
+  await client.query("SELECT set_config('app.current_store', $1, true)", [storeId]);
   const r = await client.query<{ currency: string }>(
     `SELECT DISTINCT COALESCE(o.currency_code, tp.default_currency_code) AS currency
        FROM tenant_products tp

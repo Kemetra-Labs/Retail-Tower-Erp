@@ -25,7 +25,7 @@
  *   - a rollback is exempt from the lead time and the past-dated recheck (it publishes past-dated
  *     lines);
  *   - a rollback publish and a concurrent publish of the same key serialize under the publish lock;
- *   - the allowlist refusal, roles, two-tenant RLS including direct SQL under a mismatched GUC;
+ *   - the authority refusal, roles, two-tenant RLS including direct SQL under a mismatched GUC;
  *     idempotent replay; AJV on every body; one audit row per transition.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
@@ -43,12 +43,12 @@ import request from "supertest";
 
 import type { GrantFragment } from "../../src/auth/grant-fragment";
 import { GRANTS as CONTENT_GRANTS } from "../../src/auth/grants/price-change-set-content.grants";
+import { GRANTS as AUTHORITY_GRANTS } from "../../src/auth/grants/pricing-authority.grants";
 import { GRANTS as PRICING_GRANTS } from "../../src/auth/grants/pricing.grants";
 import { MembershipRepository } from "../../src/context/membership.repository";
 import type { ResolvedContext } from "../../src/context/types";
 import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from "../../src/idempotency/idempotency.interceptor";
 import { INFLIGHT_REDIS, InProgressMarker } from "../../src/idempotency/in-progress-marker";
-import { PRICING_AUTHORING_CONFIG } from "../../src/pricing/change-sets/price-authoring.config";
 import { PriceChangeSetsModule } from "../../src/pricing/change-sets/price-change-sets.module";
 import { PriceChangeSetsService } from "../../src/pricing/change-sets/price-change-sets.service";
 import { loadResolutionData } from "../../src/pricing/inquiry/price-inquiry.repository";
@@ -175,7 +175,18 @@ let env: PgTestEnv | null = null;
 let app: INestApplication | null = null;
 let dockerSkipped = false;
 let seq = 0;
-const savedAllowlist = process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"];
+/** Flip a tenant's price authority as the superuser (the cutover writer, PR-16b, does not exist yet); null deletes the row. */
+async function setAuthority(tenantId: string, authority: "legacy" | "cutover_in_progress" | "pricing" | null): Promise<void> {
+  if (authority === null) {
+    await env!.admin.query(`DELETE FROM tenant_pricing_authority WHERE tenant_id = $1`, [tenantId]);
+    return;
+  }
+  await env!.admin.query(
+    `INSERT INTO tenant_pricing_authority (tenant_id, authority) VALUES ($1, $2)
+     ON CONFLICT (tenant_id) DO UPDATE SET authority = EXCLUDED.authority`,
+    [tenantId, authority],
+  );
+}
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
@@ -184,7 +195,7 @@ let schema: (name: string) => ValidateFunction;
 /** Production grants only: the fragment's table privileges and UPDATE columns, nothing else. */
 async function restrictToPricingGrants(admin: Pool): Promise<void> {
   const statements: string[] = [];
-  for (const fragment of [PRICING_GRANTS, CONTENT_GRANTS] as readonly GrantFragment[]) {
+  for (const fragment of [PRICING_GRANTS, CONTENT_GRANTS, AUTHORITY_GRANTS] as readonly GrantFragment[]) {
     const tables = new Map<string, string[]>();
     for (const [table, privilege] of fragment.domainRequired) tables.set(table, [...(tables.get(table) ?? []), privilege]);
     for (const [table, privileges] of tables) {
@@ -295,14 +306,14 @@ beforeAll(async () => {
     { provide: InProgressMarker, useValue: marker },
     { provide: APP_INTERCEPTOR, useValue: new IdempotencyInterceptor(new Reflector(), store, marker as unknown as InProgressMarker) },
   ];
-  process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"] = `${TENANT_A},${TENANT_B}`;
+  // Authoring is gated on the authority row (spec 044 §6.1): both tenants are on Pricing.
+  await setAuthority(TENANT_A, "pricing");
+  await setAuthority(TENANT_B, "pricing");
   app = await bootScopedApp(env, PriceChangeSetsModule, undefined, { authLookupPool: env.admin, providers });
   app.get(PriceChangeSetsService).clock = () => Date.parse(PINNED);
 }, 240_000);
 
 afterAll(async () => {
-  if (savedAllowlist === undefined) delete process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"];
-  else process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"] = savedAllowlist;
   if (app) await app.close();
   if (env) await stopPgEnv(env);
 }, 60_000);
@@ -1191,12 +1202,11 @@ describe("RT-1484 PR-6 price Change Set rollback over HTTP", () => {
     const target = await published({ items: [bookPrice(P.gate, "40", "2090-01-01T00:00:00Z")] });
     refused(await rollback(target.set.header.id, { reason: "x" }, SES_MANAGER), 404, "not_found");
     refused(await rollback(target.set.header.id, { reason: "x" }, SES_OWNER_B), 404, "not_found");
-    const config = app!.get<{ tenantIds: Set<string> }>(PRICING_AUTHORING_CONFIG, { strict: false });
-    config.tenantIds.delete(TENANT_A);
+    await setAuthority(TENANT_A, "legacy");
     try {
       refused(await rollback(target.set.header.id), 409, "pricing_authority_legacy");
     } finally {
-      config.tenantIds.add(TENANT_A);
+      await setAuthority(TENANT_A, "pricing");
     }
     const rb = createdRollback(await rollback(target.set.header.id));
     // Direct SQL as the NOBYPASSRLS app role under tenant B's GUC: A's sets are invisible, and a

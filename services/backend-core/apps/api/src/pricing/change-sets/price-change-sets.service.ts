@@ -15,7 +15,8 @@
  * Writes. Each is ONE transaction: the change, its `audit_events` row
  * (`pricing.change_set.<transition>`, spec 042 §10) and the body it answers with.
  *   - The authoring gate is `PricingAuthoringGuard` on the controller (RT-1484 comment 17881,
- *     follow-up 5): every non-GET route of a tenant not on `PRICING_AUTHORING_TENANT_ALLOWLIST` is
+ *     follow-up 5): every non-GET route of a tenant whose price authority is not Pricing
+ *     (`tenant_pricing_authority.authority <> 'pricing'`, spec 044 §6.1) is
  *     `409 pricing_authority_legacy` before it reaches this service.
  *   - The system `legacy_import` set is never edited, cancelled or validated here
  *     (`409 change_set_invalid_state`, follow-up 3).
@@ -241,7 +242,7 @@ export class PriceChangeSetsService {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
 
   // -------------------------------------------------------------------------
-  // Reads (open to every owner / tenant_admin, allowlisted or not)
+  // Reads (open to every owner / tenant_admin, whatever the price authority)
   // -------------------------------------------------------------------------
 
   /** consoleListPriceChangeSets — headers, newest first by (createdAt, id), keyset paginated. */

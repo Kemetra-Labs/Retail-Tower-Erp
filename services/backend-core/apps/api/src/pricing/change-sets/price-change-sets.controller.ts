@@ -19,8 +19,9 @@
  * without a trusted `Origin` is 403 `origin_rejected`, RT-430), then `TenantContextGuard`, then
  * `RolesGuard`: `owner` / `tenant_admin` only, reads included; any other role (a Store Manager
  * too, Q-B2) is the non-disclosing 404, then `PricingAuthoringGuard`: every non-GET route of a
- * tenant off the authoring allowlist is `409 pricing_authority_legacy` (structural, RT-1484
- * comment 17881 follow-up 5). The tenant and the actor are the session's (§XII).
+ * tenant whose price authority is not Pricing (`tenant_pricing_authority.authority <> 'pricing'`,
+ * spec 044 §6.1) is `409 pricing_authority_legacy` (structural, RT-1484 comment 17881
+ * follow-up 5). The tenant and the actor are the session's (§XII).
  *
  * Every write is `@Idempotent("required")` and writes its audit row in its own transaction (the
  * service), so no handler carries `@Auditable`. Every response is `Cache-Control: no-store`. A

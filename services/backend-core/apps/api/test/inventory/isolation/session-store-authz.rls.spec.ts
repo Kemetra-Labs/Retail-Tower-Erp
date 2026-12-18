@@ -41,6 +41,7 @@ import { ContextModule } from "../../../src/context/context.module";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
 import { TransferErpPortModule } from "../../../src/erp-sync/erpnext-posting/transfer-erp-port.module";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
+import { PricingSellPathModule } from "../../../src/pricing/pricing-sell-path.module";
 import {
   APP_ROLE_NAME,
   APP_ROLE_PASSWORD,
@@ -141,7 +142,8 @@ beforeAll(async () => {
 
   const moduleRef = await Test.createTestingModule({
     // RT-1600: the redistribution proposals read the store directory port, which only the composition root provides.
-    imports: [AuthModule, ContextModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule],
+    // Pricing bundle B: InventoryModule's sell-path surfaces likewise need the pricing port binding.
+    imports: [AuthModule, ContextModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, PricingSellPathModule],
   })
     .overrideProvider(PG_POOL)
     .useValue(singleConnectionPool)

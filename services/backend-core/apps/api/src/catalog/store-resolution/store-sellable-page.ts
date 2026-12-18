@@ -10,11 +10,18 @@
  * Paging follows the SCANNED products, not the emitted ones (the read-down's RT-394 rule): a page can hold fewer sellable
  * products than `limit`, even none, and still say that more follow, so an excluded product never ends the walk early.
  *
+ * Pricing bundle B (spec 044 §6.1): the sellable set follows the tenant's pricing authority
+ * exactly as the read-down does — legacy serves the COALESCE, `pricing` overlays the Pricing
+ * resolver's price before classification (unpriced/error excluded, no legacy fallback), a
+ * missing authority row fails closed. The caller passes Catalog's sell-path pricing port
+ * (injected; Pricing implements it) because this is a plain function, not a service.
+ *
  * The low-stock level is `product_stock_levels.reorder_level` (0078): the store's active level when it has one, otherwise
  * the tenant default, the same resolution the low-stock list uses. `null` when neither is set.
  */
 import type { PoolClient } from "pg";
 
+import type { SellPathPricingPort } from "./sell-path-pricing.port";
 import {
   classifyResolvedSellability,
   pinOverrideStore,
@@ -75,15 +82,43 @@ const sellableOf = (rows: readonly ScanRow[]): SellableStoreProduct[] =>
     .filter((row) => classifyResolvedSellability(row).kind === "sellable")
     .map((row) => ({ productId: row.product_id, lowStockLevel: row.low_stock_level }));
 
+/**
+ * Pricing bundle B: the scanned rows priced under the tenant's authority (see the header). The
+ * authority is read once per call on the caller's client; legacy returns the rows untouched.
+ */
+async function pricedRows(
+  client: PoolClient,
+  pricing: SellPathPricingPort,
+  tenantId: string,
+  storeId: string,
+  rows: ScanRow[],
+): Promise<ScanRow[]> {
+  const instant = new Date();
+  const state = await pricing.readState(client, tenantId, storeId, instant);
+  if (state.servedAuthority !== "pricing" || rows.length === 0) return rows;
+  const prices = await pricing.resolvePrices(client, {
+    tenantId,
+    storeId,
+    productIds: rows.map((row) => row.product_id),
+    state,
+    instant,
+  });
+  return rows.map((row) => {
+    const price = prices.get(row.product_id) ?? null;
+    return { ...row, resolved_price: price?.price ?? null, resolved_currency: price?.currencyCode ?? null };
+  });
+}
+
 /** Scan `limit` products after `afterProductId` (null = from the start) and keep the sellable ones. */
 export async function readStoreSellablePage(
   client: PoolClient,
   input: { readonly tenantId: string; readonly storeId: string; readonly afterProductId: string | null; readonly limit: number },
+  pricing: SellPathPricingPort,
 ): Promise<StoreSellablePage> {
   await pinOverrideStore(client, input.storeId);
   // Over-fetch by one: the extra row only says whether another page follows.
   const result = await client.query<ScanRow>(PAGE_SQL, [input.tenantId, input.storeId, input.afterProductId, input.limit + 1]);
-  const scanned = result.rows.slice(0, input.limit);
+  const scanned = await pricedRows(client, pricing, input.tenantId, input.storeId, result.rows.slice(0, input.limit));
   return {
     items: sellableOf(scanned),
     lastScannedProductId: scanned.at(-1)?.product_id ?? null,
@@ -99,9 +134,10 @@ export async function readStoreSellablePage(
 export async function readStoreSellableProducts(
   client: PoolClient,
   input: { readonly tenantId: string; readonly storeId: string; readonly productIds: readonly string[] },
+  pricing: SellPathPricingPort,
 ): Promise<SellableStoreProduct[]> {
   if (input.productIds.length === 0) return [];
   await pinOverrideStore(client, input.storeId);
   const result = await client.query<ScanRow>(BY_IDS_SQL, [input.tenantId, input.storeId, input.productIds]);
-  return sellableOf(result.rows);
+  return sellableOf(await pricedRows(client, pricing, input.tenantId, input.storeId, result.rows));
 }

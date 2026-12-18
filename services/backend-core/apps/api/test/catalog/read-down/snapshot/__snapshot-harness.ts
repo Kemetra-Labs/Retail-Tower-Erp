@@ -43,6 +43,7 @@ import {
 } from "../__support__/seed-read-down";
 
 import { ReadDownController } from "../../../../src/catalog/read-down/read-down.controller";
+import { PricingSellPathModule } from "../../../../src/pricing/pricing-sell-path.module";
 import { ReadDownService } from "../../../../src/catalog/read-down/read-down.service";
 
 export {
@@ -128,6 +129,8 @@ export async function startSnapshotHarness(): Promise<HarnessHandle> {
     ];
 
     const moduleRef = await Test.createTestingModule({
+      // Pricing bundle B: the @Global sell-path pricing binding the composition root provides.
+      imports: [PricingSellPathModule],
       controllers: [ReadDownController],
       providers,
     })

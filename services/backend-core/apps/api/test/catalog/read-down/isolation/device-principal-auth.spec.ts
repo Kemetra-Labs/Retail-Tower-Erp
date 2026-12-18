@@ -35,6 +35,7 @@ import { PosDeviceAuthGuard } from "../../../../src/auth/pos-device-auth.guard";
 import { DeviceRepository } from "../../../../src/pos-operators/device.repository";
 import { ReadDownController } from "../../../../src/catalog/read-down/read-down.controller";
 import { ReadDownService } from "../../../../src/catalog/read-down/read-down.service";
+import { PricingSellPathModule } from "../../../../src/pricing/pricing-sell-path.module";
 
 import {
   applyAllUpAndCreateAppRole,
@@ -99,6 +100,7 @@ beforeAll(async () => {
 
   const theEnv = env;
   const moduleRef = await Test.createTestingModule({
+    imports: [PricingSellPathModule],
     controllers: [ReadDownController],
     providers: [
       // The RESOLVER runs under RLS (env.app) so the snapshot read is real

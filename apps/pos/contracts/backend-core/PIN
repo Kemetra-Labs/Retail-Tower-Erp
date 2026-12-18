@@ -6,7 +6,7 @@ commit: 7a3a8d57f409df34005f4599596a4d0abd469715
 source: services/backend-core/packages/contracts/openapi
 file: cash-variance-policy.openapi.yaml 0af127c7d43cb5bc87306dae6367960a428cacfb
 file: catalog/lost-demand.yaml 8c540022cdc2feab30dd226a3b1b77d8bea5f6bd
-file: catalog/read-down.yaml cfd32292389741428cfce18cda1a4fcb40944a67
+file: catalog/read-down.yaml d00364500dc91c6bebd79b4576d808d4f837ec14
 file: inventory/inventory-safety-feed.yaml bfe6ad9a8feeb98164379730e3cccba9b3b08f98
 file: inventory/pos-availability.yaml 0a06e418fe67ca1ddab3f06fe92c2c6b93201f84
 file: offers.openapi.yaml 84af9bd90e35cc3893dc29f40ba8e3e2199a502c

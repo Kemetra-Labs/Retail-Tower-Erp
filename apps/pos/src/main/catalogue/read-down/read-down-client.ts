@@ -102,6 +102,7 @@ interface CatalogSnapshotPage {
   items?: unknown;
   cursor?: unknown;
   next_page_token?: unknown;
+  pricingAuthority?: unknown;
 }
 
 /** A successfully fetched + structurally-valid single page. */
@@ -111,6 +112,8 @@ interface ValidPage {
   cursor: string;
   /** Opaque continuation token; `null` on the last page. */
   nextPageToken: string | null;
+  /** RT-1485: the served pricing authority when known; diagnostics only (see client-types). */
+  pricingAuthority?: 'legacy' | 'pricing';
 }
 
 /** Per-page fetch outcome — mirrors the transport union plus the parsed page. */
@@ -217,7 +220,23 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
     }
     const nextPageToken = typeof rawToken === 'string' && rawToken.length > 0 ? rawToken : null;
 
-    return { kind: 'ok', page: { rows: page.items, cursor: page.cursor, nextPageToken } };
+    // RT-1485 (pricing bundle B): `pricingAuthority` is diagnostics only. A known value is
+    // carried through; an absent or unknown value (a newer server state this build predates)
+    // is ignored, never a reason to reject the snapshot.
+    const pricingAuthority =
+      page.pricingAuthority === 'legacy' || page.pricingAuthority === 'pricing'
+        ? page.pricingAuthority
+        : undefined;
+
+    return {
+      kind: 'ok',
+      page: {
+        rows: page.items,
+        cursor: page.cursor,
+        nextPageToken,
+        ...(pricingAuthority === undefined ? {} : { pricingAuthority }),
+      },
+    };
   }
 
   return {
@@ -233,6 +252,7 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
       const rows: SellableCatalogRow[] = [];
       let cursor: string | null = null;
       let pageToken: string | null = null;
+      let pricingAuthority: 'legacy' | 'pricing' | undefined;
       // The page-walk completes ONLY when a page reports `nextPageToken === null`.
       // If the cap is exhausted first, the server never signalled the last page —
       // fail closed (no partial snapshot) rather than promoting an accumulated prefix.
@@ -255,6 +275,7 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
         // cursor — reject it rather than promote a mixed snapshot.
         if (cursor === null) {
           cursor = result.page.cursor;
+          pricingAuthority = result.page.pricingAuthority;
         } else if (result.page.cursor !== cursor) {
           return { kind: 'failed' };
         }
@@ -281,6 +302,7 @@ export function createReadDownClient(deps: CreateReadDownClientDeps): LiveReadDo
         kind: 'ok',
         sourceSnapshotId: cursor,
         rows,
+        ...(pricingAuthority === undefined ? {} : { pricingAuthority }),
       };
     },
 

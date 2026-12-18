@@ -287,6 +287,22 @@ describe("catalog/read-down.yaml — cursor + pagination", () => {
     expect(delta?.required).toContain("next_page_token");
   });
 
+  it("pricing bundle B: the snapshot page carries optional pricingAuthority, the delta page does not", () => {
+    const snap = readDownDoc.components?.schemas?.["CatalogSnapshotPage"];
+    const authority = (snap?.properties ?? {})["pricingAuthority"] as
+      | { type?: string; enum?: string[] }
+      | undefined;
+    expect(authority?.type).toBe("string");
+    expect(authority?.enum?.sort()).toEqual(["legacy", "pricing"].sort());
+    // Optional (additive, 1.2.0-draft): not required, and never per-row or on deltas.
+    expect(snap?.required ?? []).not.toContain("pricingAuthority");
+    const delta = readDownDoc.components?.schemas?.["CatalogDeltaPage"];
+    expect(delta?.properties ?? {}).not.toHaveProperty("pricingAuthority");
+    const row = readDownDoc.components?.schemas?.["SellableCatalogRow"];
+    expect(row?.properties ?? {}).not.toHaveProperty("pricingAuthority");
+    expect(readDownDoc.info?.version).toBe("1.2.0-draft");
+  });
+
   it("locks the per-row token name as `row_cursor` (analyze I2/R-5)", () => {
     const row = readDownDoc.components?.schemas?.["SellableCatalogRow"];
     expect(row?.properties).toHaveProperty("row_cursor");

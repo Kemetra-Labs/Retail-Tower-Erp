@@ -16,7 +16,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { runWithTenantContext } from '@data-pulse-2/db';
 import type { Pool } from 'pg';
 
-import { readStoreSellablePage } from '../../catalog';
+import { readStoreSellablePage, SELL_PATH_PRICING_PORT, type SellPathPricingPort } from '../../catalog';
 import { PG_POOL } from '../../database';
 import { composeStoreAvailabilityItem, type StoreAvailabilityItem } from './availability.rules';
 import { readAvailabilityFactsOfPage } from './availability.snapshot.query';
@@ -35,7 +35,11 @@ export interface StoreAvailabilityPage {
 
 @Injectable()
 export class PosAvailabilityService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    // Pricing bundle B: the sellable set prices under the tenant's pricing authority (Catalog's port).
+    @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort,
+  ) {}
 
   /** One page of the snapshot for the device's (tenant, store); `cursor` is the previous page's `nextCursor`. */
   getSnapshot(
@@ -50,7 +54,7 @@ export class PosAvailabilityService {
       this.pool,
       { tenantId, isPlatformAdmin: false },
       async (client): Promise<StoreAvailabilityPage> => {
-        const page = await readStoreSellablePage(client, { tenantId, storeId, afterProductId, limit });
+        const page = await readStoreSellablePage(client, { tenantId, storeId, afterProductId, limit }, this.pricing);
         const facts = await readAvailabilityFactsOfPage(client, {
           storeId,
           productIds: page.items.map((item) => item.productId),

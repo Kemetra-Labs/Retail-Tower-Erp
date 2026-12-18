@@ -43,6 +43,7 @@ import {
   type ExplainCapture,
 } from "../../../../../../packages/db/__tests__/_helpers/explain-capture";
 import { ReadDownService } from "../../../../src/catalog/read-down/read-down.service";
+import { PricingSellPathAdapter } from "../../../../src/pricing/pricing-sell-path.adapter";
 import {
   applyAllUpAndCreateAppRole,
   startPgEnv,
@@ -179,7 +180,7 @@ beforeAll(async () => {
   await env.admin.query(`ALTER DATABASE ${env.database} SET statement_timeout = '${STATEMENT_TIMEOUT}'`);
   await seedCatalogIsolationFixture(env);
   capture = explainCapture(env.app as unknown as Pool, pageLabel);
-  service = new ReadDownService(capture.pool);
+  service = new ReadDownService(capture.pool, new PricingSellPathAdapter());
 }, 300_000);
 
 afterAll(async () => {

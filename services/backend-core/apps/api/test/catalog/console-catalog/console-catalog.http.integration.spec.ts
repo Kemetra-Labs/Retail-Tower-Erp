@@ -35,6 +35,7 @@ import request from "supertest";
 
 import { ConsoleCatalogModule } from "../../../src/catalog/console-catalog/console-catalog.module";
 import { ReadDownService } from "../../../src/catalog/read-down/read-down.service";
+import { PricingSellPathAdapter } from "../../../src/pricing/pricing-sell-path.adapter";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
 import {
@@ -466,7 +467,7 @@ describe("RT-730 console catalog — storeView", () => {
 
   it.each([STORE_A_X, STORE_A_Y])("equals the POS read-down projection for store %s", async (storeId) => {
     if (skip()) return;
-    const snapshot = await new ReadDownService(env!.app).getSnapshot(TENANT_A, storeId, { limit: 1000 });
+    const snapshot = await new ReadDownService(env!.app, new PricingSellPathAdapter()).getSnapshot(TENANT_A, storeId, { limit: 1000 });
     expect(snapshot.next_page_token).toBeNull();
     const sellable = new Map(snapshot.items.map((row) => [row.product_id, row]));
     const views = await storeViews(SES_OWNER_ALL, storeId);
@@ -486,6 +487,78 @@ describe("RT-730 console catalog — storeView", () => {
     );
     expect(sellable.has(P_ODD)).toBe(false);
     expect(published.length).toBeGreaterThan(0);
+  });
+
+  it("pricing bundle B: under pricing authority storeView prices from Pricing, in parity with the read-down", async () => {
+    if (skip()) return;
+    // Hand-seed revision 1 for tenant A (Book event for P_WATER at 12.34) and flip the
+    // authority by direct SQL, triggers off — no cutover writer exists yet (PR-16b). The
+    // legacy values are P_WATER default 8.50 / STORE_A_X override 9.00, so 12.34 can only
+    // come from Pricing. Authority is restored to legacy whatever happens, so the rest of
+    // the suite keeps reading the legacy catalogue; the Pricing rows stay, unread.
+    const a = (tag: string): string => `0a000000-0000-7000-8000-${tag.padStart(12, "0")}`;
+    const actor = a("730e01");
+    const book = a("730b01");
+    const zone = a("730b02");
+    const cs = a("730b03");
+    const withReplica = async (fn: (query: (sql: string, params?: unknown[]) => Promise<unknown>) => Promise<void>): Promise<void> => {
+      const c = await env!.admin.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        await fn((sql, params) => c.query(sql, params as never));
+        await c.query("COMMIT");
+      } catch (err) {
+        await c.query("ROLLBACK");
+        throw err;
+      } finally {
+        c.release();
+      }
+    };
+    await withReplica(async (query) => {
+      await query(
+        `INSERT INTO price_books (id, tenant_id, code, name, currency_code, tax_price_basis, pricing_context, is_default, created_by_user_id, correlation_id)
+         VALUES ($1, $2, 'RETAIL', 'Retail', 'EGP', 'inclusive', 'retail', true, $3, $3)`,
+        [book, TENANT_A, actor],
+      );
+      await query(
+        `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id)
+         VALUES ($1, $2, $3, 'DEFAULT', 'DEFAULT', true, $4, $4)`,
+        [zone, TENANT_A, book, actor],
+      );
+      await query(
+        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, revision_no, created_by_user_id, correlation_id, published_by_user_id, published_at)
+         VALUES ($1, $2, 'pricing', 'legacy_import', 'seed', 'published', 1, $3, $3, $3, now())`,
+        [cs, TENANT_A, actor],
+      );
+      await query(
+        `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, correlation_id)
+         VALUES (gen_random_uuid(), $1, 1, $2, 'legacy_import', $3, $3)`,
+        [TENANT_A, cs, actor],
+      );
+      await query(
+        `INSERT INTO price_events (id, tenant_id, price_book_id, scope, product_id, price, currency_code, time_basis,
+                                   effective_from, state, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+         VALUES (gen_random_uuid(), $1, $2, 'book', $3, '12.34', 'EGP', 'absolute', '2020-01-01T00:00:00Z', 'active', 1, $4, 'legacy_import', $5, $5)`,
+        [TENANT_A, book, P_WATER, cs, actor],
+      );
+      await query(`UPDATE tenant_pricing_authority SET authority = 'pricing' WHERE tenant_id = $1`, [TENANT_A]);
+    });
+    try {
+      const views = await storeViews(SES_OWNER_ALL, STORE_A_X);
+      expect(views.get(P_WATER)?.effectivePrice).toEqual({ amount: "12.34", currencyCode: "EGP" });
+      // A product Pricing leaves unpriced shows no effective price, never its legacy one.
+      expect(views.get(P_JUICE)?.effectivePrice).toBeNull();
+      // Parity: the read-down serves the same Pricing price for the same store.
+      const snapshot = await new ReadDownService(env!.app, new PricingSellPathAdapter()).getSnapshot(TENANT_A, STORE_A_X, { limit: 1000 });
+      const row = snapshot.items.find((r) => r.product_id === P_WATER);
+      expect(row?.price).toEqual({ amount: "12.34", currency_code: "EGP" });
+      expect(snapshot.items.some((r) => r.product_id === P_JUICE)).toBe(false);
+    } finally {
+      await withReplica(async (query) => {
+        await query(`UPDATE tenant_pricing_authority SET authority = 'legacy' WHERE tenant_id = $1`, [TENANT_A]);
+      });
+    }
   });
 });
 

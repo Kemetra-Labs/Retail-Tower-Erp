@@ -33,6 +33,14 @@
  *   - No audit write (O-6).
  *   - RT-1334: a product's brand (`brandId` / `brandName`, the name also of a
  *     retired brand), the `brand_id` filter, and the tenant's active brands.
+ *   - Pricing bundle B (spec 044 §6.1): with a `store_id`, the `storeView`
+ *     price follows the tenant's pricing authority exactly as the read-down
+ *     does (parity): legacy serves the COALESCE, `pricing` overlays the
+ *     Pricing resolver's price (unpriced/error → null `effectivePrice`, no
+ *     legacy fallback), a missing authority row fails closed (500). The
+ *     summary `defaultPrice` and the detail's raw overrides stay the legacy
+ *     columns under either authority — they name the legacy data, not the
+ *     sell price — so under `pricing` they can differ from `storeView`.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -43,6 +51,10 @@ import { MembershipRepository } from "../../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import type { StoreScope } from "../../context/store-scope";
 import type { ResolvedContext } from "../../context/types";
+import {
+  SELL_PATH_PRICING_PORT,
+  type SellPathPricingPort,
+} from "../store-resolution/sell-path-pricing.port";
 import {
   pinOverrideStore,
   RESOLVED_STORE_COLUMNS_SQL,
@@ -292,6 +304,7 @@ export class ConsoleCatalogReadService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort,
   ) {}
 
   /**
@@ -310,7 +323,8 @@ export class ConsoleCatalogReadService {
         await pinOverrideStore(client, storeId);
       }
       const r = await client.query<ListRow>(listSql(status, storeId !== null), listParams(input, scope, keyset));
-      return toPage(r.rows, input, binding);
+      const rows = storeId === null ? r.rows : await this.overlayStoreView(client, input.tenantId, storeId, r.rows);
+      return toPage(rows, input, binding);
     });
   }
 
@@ -355,6 +369,34 @@ export class ConsoleCatalogReadService {
     return await this.inTenant(input, async (client) => {
       const r = await client.query<BrandRow>(BRANDS_SQL, [input.tenantId, null]);
       return r.rows.map(toBrand);
+    });
+  }
+
+  /**
+   * Pricing bundle B: the `storeView` rows priced under the tenant's authority, as the read-down
+   * prices them. Legacy returns the rows untouched; `pricing` replaces each row's resolved
+   * price/currency with the resolver's (null when unpriced/error). The authority is read once,
+   * in this transaction; a missing row throws (fail closed).
+   */
+  private async overlayStoreView(
+    client: PoolClient,
+    tenantId: string,
+    storeId: string,
+    rows: ListRow[],
+  ): Promise<ListRow[]> {
+    const instant = new Date();
+    const state = await this.pricing.readState(client, tenantId, storeId, instant);
+    if (state.servedAuthority !== "pricing" || rows.length === 0) return rows;
+    const prices = await this.pricing.resolvePrices(client, {
+      tenantId,
+      storeId,
+      productIds: rows.map((row) => row.product_id),
+      state,
+      instant,
+    });
+    return rows.map((row) => {
+      const price = prices.get(row.product_id) ?? null;
+      return { ...row, resolved_price: price?.price ?? null, resolved_currency: price?.currencyCode ?? null };
     });
   }
 

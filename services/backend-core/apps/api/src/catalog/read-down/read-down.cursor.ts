@@ -9,6 +9,22 @@
  * the position `(xmin, 0)`: everything written by a transaction that finished
  * before the snapshot read.
  *
+ * Pricing bundle B: a cursor also encodes the sell-path pricing state it was
+ * served under (`pa`: served authority `legacy` | `pricing`; under `pricing`
+ * also `pr`: the head Pricing Revision and `pb`: the next future price-boundary
+ * instant, epoch ms, each possibly null). Pricing prices change without a
+ * catalogue change-log row — an authority flip, a publish advancing the head
+ * revision, a scheduled price boundary passing — so the delta read compares
+ * the cursor's component with the current state and answers
+ * `snapshot_required` on any mismatch, instead of leaving the till selling
+ * from a replica priced by the other authority or an older revision. A cursor
+ * issued before bundle B has no component (`authority: null`): it is treated
+ * as legacy-served, so it keeps working under legacy and re-baselines under
+ * pricing. The snapshot page token carries the same component, pinned on the
+ * first page beside the head position, so every page of one snapshot issues
+ * the identical cursor (FR-012) even if the state moves mid-walk; the delta
+ * read after it then detects the move.
+ *
  * It is OPAQUE to the consumer (base64url JSON) so the mechanism (research
  * R1/R9) can evolve without a contract break. The store scope is carried so a
  * cursor presented under another scope is rejected non-disclosingly (FR-024) —
@@ -22,12 +38,18 @@
  *
  * No new dependency (T011 [SIGN-OFF]) — base64url of existing ids + two bigint
  * strings. Both stay STRINGS end-to-end (64-bit; never parsed to a JS number,
- * which would lose precision past 2^53).
+ * which would lose precision past 2^53). The authority component's revision
+ * and boundary are small safe integers (a revision counter, an epoch-ms
+ * instant) and stay numbers.
  */
 import { anyJsonObject, decodeOpaque, encodeOpaque } from "../../common/cursor/opaque-cursor";
+import type { SellPathPricingState } from "../store-resolution/sell-path-pricing.port";
 
 /** Thrown when an opaque token is malformed or presented under a foreign scope. */
 export class ReadDownCursorError extends Error {}
+
+/** The sell-path pricing state a cursor was served under (see the header). */
+export type CursorAuthority = SellPathPricingState;
 
 export interface SnapshotCursor {
   readonly tenantId: string;
@@ -39,6 +61,8 @@ export interface SnapshotCursor {
   readonly xid: string | null;
   /** Change-log sequence of the position as a decimal string (64-bit; never a JS number). */
   readonly sequence: string;
+  /** The pricing state served under; `null` for a cursor issued before pricing bundle B. */
+  readonly authority: CursorAuthority | null;
 }
 
 /** A position the service can trust (never a legacy cursor). */
@@ -61,17 +85,73 @@ function isDecimalAtMost(value: unknown, max: bigint): value is string {
   return typeof value === "string" && /^\d{1,20}$/.test(value) && BigInt(value) <= max;
 }
 
+/** The authority component as cursor/page-token fields (`pa`, plus `pr`/`pb` under pricing).
+ * The `p` prefix keeps these keys distinct from the page token's own fields — notably `a`
+ * (afterProductId), which a bare `a` authority key would overwrite when spread beside it. */
+export function authorityComponent(authority: CursorAuthority): Record<string, unknown> {
+  return authority.servedAuthority === "legacy"
+    ? { pa: "legacy" }
+    : { pa: "pricing", pr: authority.headRevision, pb: authority.nextBoundaryMs };
+}
+
+function isNullableSafeIntAtLeast(value: unknown, min: number): value is number | null {
+  return value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= min);
+}
+
+/**
+ * The authority component of a decoded payload: the state, `null` when the token carries no
+ * component (issued before bundle B), or `undefined` when the component is malformed (an unknown
+ * authority, a revision/boundary that is not a safe integer or null, pricing fields on a legacy
+ * component, or pricing fields without an authority). The caller maps `undefined` to its token
+ * error, exactly like any other malformed field.
+ */
+export function decodeAuthorityComponent(
+  payload: Record<string, unknown>,
+): CursorAuthority | null | undefined {
+  if (payload.pa === undefined) {
+    return payload.pr === undefined && payload.pb === undefined ? null : undefined;
+  }
+  if (payload.pa === "legacy") {
+    return payload.pr === undefined && payload.pb === undefined
+      ? { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null }
+      : undefined;
+  }
+  if (payload.pa !== "pricing") return undefined;
+  if (!isNullableSafeIntAtLeast(payload.pr, 0) || !isNullableSafeIntAtLeast(payload.pb, 1)) return undefined;
+  return { servedAuthority: "pricing", headRevision: payload.pr, nextBoundaryMs: payload.pb };
+}
+
+/**
+ * Whether a cursor's authority component no longer matches the current state, so the replica it
+ * labels cannot be advanced by deltas and must re-baseline: an authority flip either way, a
+ * publish advancing the head revision, or the cursor's next price boundary having passed. A
+ * pre-bundle-B cursor (no component) is legacy-served: stale only under pricing.
+ */
+export function cursorAuthorityStale(
+  authority: CursorAuthority | null,
+  current: SellPathPricingState,
+  nowMs: number,
+): boolean {
+  if (authority === null) return current.servedAuthority === "pricing";
+  if (authority.servedAuthority !== current.servedAuthority) return true;
+  if (authority.servedAuthority === "legacy") return false;
+  if (authority.headRevision !== current.headRevision) return true;
+  return authority.nextBoundaryMs !== null && nowMs >= authority.nextBoundaryMs;
+}
+
 export function encodeCursor(c: SnapshotCursor): string {
+  const component = c.authority === null ? {} : authorityComponent(c.authority);
   return c.xid === null
-    ? encodeOpaque({ t: c.tenantId, s: c.storeId, q: c.sequence })
-    : encodeOpaque({ t: c.tenantId, s: c.storeId, x: c.xid, q: c.sequence });
+    ? encodeOpaque({ t: c.tenantId, s: c.storeId, q: c.sequence, ...component })
+    : encodeOpaque({ t: c.tenantId, s: c.storeId, x: c.xid, q: c.sequence, ...component });
 }
 
 /**
  * Decode + scope-validate an opaque cursor. Throws `ReadDownCursorError` if the
  * token is malformed OR bound to a different (tenant, store) than the caller's
  * device principal (FR-024 non-disclosing). A legacy token (no `x`) decodes with
- * `xid: null`; the caller decides what a legacy cursor means.
+ * `xid: null`; a pre-bundle-B token (no `pa`) with `authority: null`; the caller
+ * decides what each means.
  */
 export function decodeCursor(
   token: string,
@@ -80,16 +160,18 @@ export function decodeCursor(
 ): SnapshotCursor {
   // A token that is not base64url JSON, or not a JSON object, is malformed.
   const payload = decodeOpaque(token, anyJsonObject, () => new ReadDownCursorError("malformed cursor"));
+  const authority = decodeAuthorityComponent(payload);
   if (
     payload.t !== tenantId ||
     payload.s !== storeId ||
     !isDecimalAtMost(payload.q, BIGINT_MAX) ||
-    (payload.x !== undefined && !isDecimalAtMost(payload.x, XID8_MAX))
+    (payload.x !== undefined && !isDecimalAtMost(payload.x, XID8_MAX)) ||
+    authority === undefined
   ) {
     throw new ReadDownCursorError("cursor scope mismatch");
   }
   const xid = typeof payload.x === "string" ? payload.x : null;
-  return { tenantId, storeId, xid, sequence: payload.q };
+  return { tenantId, storeId, xid, sequence: payload.q, authority };
 }
 
 /** Compare two positions in `(writer_xid, sequence)` order: negative, zero or positive. */

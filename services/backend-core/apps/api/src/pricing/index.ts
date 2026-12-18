@@ -9,3 +9,5 @@ export { runLegacyImport, type LegacyImportResult } from "./legacy-import/legacy
 export { runEquivalenceSweep, type SweepResult } from "./legacy-import/equivalence-sweep";
 export type { ImportInputs } from "./legacy-import/legacy-import-plan";
 export { assertTimeZone } from "./resolution/store-local-time";
+/** Pricing bundle B: the authority row the authoring guard and the sell-path branch read (spec 044 §6.1). */
+export { isAuthoringAllowed, tenantAuthority, type PricingAuthority } from "./pricing-authority";
