@@ -14,8 +14,8 @@
  * import's change-log watermark (§5.3).
  *
  * Pricing bundle B adds two checks to the same sweep, both blocking a cutover:
- *   - the wire-amount check: for a priced pair, the amount string the read-down emits for the
- *     legacy value (`normalizeAmount`) must be the same decimal as the resolver amount
+ *   - the wire-amount check: for an equal priced pair, the amount string the read-down emits for
+ *     the legacy value (`normalizeAmount`) must be the same decimal as the resolver amount
  *     (`equivalence.ts` `checkWireAmount`), so a rendering that drops a significant digit cannot
  *     pass at `numeric(19,4)` and charge a till a different amount;
  *   - a second pass at the next future event boundary: the earliest future `effective_from` among
@@ -249,6 +249,17 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     let wireChecked = 0;
     let wireMismatches = 0;
     let nextBoundaryMs: number | null = null;
+    // Wire check only where amounts agree: a divergent pair already blocks via its class, and
+    // counting it here too would double-report the divergence as a rendering defect.
+    const tallyWire = (key: ResolutionStore, productId: string, legacy: LegacyValue, pricing: PriceResolution): void => {
+      const emitted = legacy.status === "priced" ? normalizeAmount(legacy.price, legacy.currencyCode) : "";
+      const wire = checkWireAmount(legacy, emitted, pricing);
+      if (wire === "not_priced") return;
+      wireChecked++;
+      if (wire !== "mismatch") return;
+      wireMismatches++;
+      if (wireSamples.length < sample) wireSamples.push({ store: key.id, productId, legacy: legacy.status, pricing: statusOf(pricing) });
+    };
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
       const batch = products.slice(i, i + PRODUCT_BATCH);
       const byProduct = await eventsByProduct(client, tenantId, input, batch, revision);
@@ -261,15 +272,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
           const cls = classifyPair(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`));
           counts[cls]++;
           if (cls !== "equal" && counts[cls] <= sample) samples.push({ store: key.id, productId, cls, legacy: legacy.status, pricing: statusOf(pricing) });
-          const emitted = legacy.status === "priced" ? normalizeAmount(legacy.price, legacy.currencyCode) : "";
-          const wire = checkWireAmount(legacy, emitted, pricing);
-          if (wire !== "not_priced") {
-            wireChecked++;
-            if (wire === "mismatch") {
-              wireMismatches++;
-              if (wireSamples.length < sample) wireSamples.push({ store: key.id, productId, legacy: legacy.status, pricing: statusOf(pricing) });
-            }
-          }
+          if (cls === "equal") tallyWire(key, productId, legacy, pricing);
         }
       }
     }

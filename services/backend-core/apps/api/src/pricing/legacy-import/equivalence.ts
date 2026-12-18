@@ -33,7 +33,7 @@
  * (`normalizeAmount`, the currency's natural minor precision). The two renderings use different
  * minor-unit maps (the read-down defaults an unlisted currency to 2 digits; the resolver uses the
  * ISO-4217 exponent), so a pair can agree at `numeric(19,4)` while the emitted string drops a
- * significant digit (1.2340 OMR emits `1.23`). For a priced pair the emitted string must be the
+ * significant digit (1.2340 OMR emits `1.23`). For an equal priced pair the emitted string must be the
  * same decimal as the resolver amount, in the same currency; a mismatch blocks a cutover exactly
  * like a blocking class.
  */

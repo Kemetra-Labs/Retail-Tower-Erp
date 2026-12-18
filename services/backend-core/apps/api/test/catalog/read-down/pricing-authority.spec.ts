@@ -295,8 +295,13 @@ describe("pricing bundle B — delta signal", () => {
     // here only the head moving matters).
     await withReplica(async (query) => {
       await query(
-        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, revision_no, created_by_user_id, correlation_id, published_by_user_id, published_at)
-         VALUES ($1, $2, 'pricing', 'standard', 'seed-2', 'published', 2, $3, $3, $3, now())`,
+        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, revision_no, validated_at_revision,
+                                  preview_hash, target_store_set_hash, sensitive,
+                                  created_by_user_id, correlation_id, approved_by_user_id, approved_at,
+                                  published_by_user_id, published_at)
+         VALUES ($1, $2, 'pricing', 'standard', 'seed-2', 'published', 2, 1,
+                 'sha256:' || repeat('0', 64), 'sha256:' || repeat('0', 64), false,
+                 $3, $3, $3, now(), $3, now())`,
         [CS2, TENANT, ACTOR],
       );
       await query(
