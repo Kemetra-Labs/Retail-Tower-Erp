@@ -180,9 +180,6 @@ services:
       CASHIER_TAKEOVER_RATE_LIMIT: ${CASHIER_TAKEOVER_RATE_LIMIT:-}
       CASHIER_TAKEOVER_RATE_WINDOW_SECONDS: ${CASHIER_TAKEOVER_RATE_WINDOW_SECONDS:-}
       CASHIER_TAKEOVER_LIMITER_TIMEOUT_MS: ${CASHIER_TAKEOVER_LIMITER_TIMEOUT_MS:-}
-      # RT-1484: tenant UUIDs (comma-separated) that may write Price Change Sets until their
-      # legacy cutover (RT-1485). Empty = nobody: every write is 409 pricing_authority_legacy.
-      PRICING_AUTHORING_TENANT_ALLOWLIST: ${PRICING_AUTHORING_TENANT_ALLOWLIST:-}
       # RT-1600: tenant UUIDs (comma-separated) for the W9 redistribution proposals. Shadow: compute, list,
       # read, review, reject. Live (implies shadow): also accept into W3 draft Transfers. Empty = nobody:
       # every proposal route is the non-disclosing 404.

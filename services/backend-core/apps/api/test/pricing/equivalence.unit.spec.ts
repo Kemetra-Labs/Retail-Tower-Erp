@@ -1,7 +1,7 @@
 /**
  * RT-1485 PR-11 core — spec 044 §5.2 equivalence and §5.3 mismatch classes (pure).
  */
-import { BLOCKS_CUTOVER, BLOCKS_SHADOW_WINDOW, classifyPair, exceptionOf, type LegacyValue } from "../../src/pricing/legacy-import/equivalence";
+import { BLOCKS_CUTOVER, BLOCKS_SHADOW_WINDOW, checkWireAmount, classifyPair, exceptionOf, type LegacyValue } from "../../src/pricing/legacy-import/equivalence";
 import type { PriceResolution } from "../../src/pricing/resolution/types";
 
 const legacy = (price: string, currencyCode = "EGP", source: "override" | "product" = "product"): LegacyValue => ({
@@ -108,6 +108,35 @@ describe("classifyPair (§5.2 table, §5.3 classes)", () => {
 
   it("a lagging pair that still agrees is equal", () => {
     expect(classifyPair(legacy("10.0000"), priced("10.0000"), true)).toBe("equal");
+  });
+});
+
+describe("checkWireAmount (pricing bundle B: the emitted amount string against the resolver amount)", () => {
+  it("agrees when the emitted string is the same decimal at a different scale", () => {
+    // normalizeAmount renders EGP at 2 digits, JPY at 0, KWD at 3.
+    expect(checkWireAmount(legacy("10.5000"), "10.50", priced("10.5000"))).toBe("agrees");
+    expect(checkWireAmount(legacy("100.0000", "JPY"), "100", priced("100.0000", "JPY"))).toBe("agrees");
+    expect(checkWireAmount(legacy("1.2340", "KWD"), "1.234", priced("1.2340", "KWD"))).toBe("agrees");
+    expect(checkWireAmount(legacy("0.5000"), "0.50", priced("0.5000"))).toBe("agrees");
+  });
+
+  it("mismatches when the rendering drops a significant digit the resolver keeps", () => {
+    // OMR is a 3-digit currency for the resolver but unlisted in the read-down's map (default 2),
+    // so 1.2340 emits as 1.23: equal at numeric(19,4), a different amount on the wire.
+    expect(classifyPair(legacy("1.2340", "OMR"), priced("1.2340", "OMR"), false)).toBe("equal");
+    expect(checkWireAmount(legacy("1.2340", "OMR"), "1.23", priced("1.2340", "OMR"))).toBe("mismatch");
+    expect(checkWireAmount(legacy("10.5000"), "10.51", priced("10.5000"))).toBe("mismatch");
+    expect(checkWireAmount(legacy("10.5000"), "not-a-decimal", priced("10.5000"))).toBe("mismatch");
+  });
+
+  it("mismatches on a currency difference even at the same decimal", () => {
+    expect(checkWireAmount(legacy("10.5000", "EGP"), "10.50", priced("10.5000", "USD"))).toBe("mismatch");
+  });
+
+  it("is not_priced when either side has no amount", () => {
+    expect(checkWireAmount(unpricedLegacy, "", priced("10.5000"))).toBe("not_priced");
+    expect(checkWireAmount(legacy("10.5000"), "10.50", unpriced("no_price"))).toBe("not_priced");
+    expect(checkWireAmount(legacy("10.5000"), "10.50", overlap)).toBe("not_priced");
   });
 });
 

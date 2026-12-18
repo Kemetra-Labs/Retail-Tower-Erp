@@ -28,6 +28,7 @@ import { Pool, type PoolClient } from 'pg';
 
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import { PosAvailabilityService } from '../../../src/inventory/availability/pos-availability.service';
+import { PricingSellPathAdapter } from '../../../src/pricing/pricing-sell-path.adapter';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import { ACTOR_A, STORE_A_X, STORE_A_Y, TENANT_A, seedCatalogIsolationFixture } from '../../catalog/__support__/isolation-harness';
@@ -203,7 +204,7 @@ beforeAll(async () => {
   await seedCatalogIsolationFixture(env);
   await admin.query(`INSERT INTO users (id, email, password_hash) VALUES ($1, 'perf-a@fixture.invalid', NULL) ON CONFLICT DO NOTHING`, [ACTOR_A]);
   await seed(admin);
-  service = new PosAvailabilityService(explainingPool(env.app as unknown as Pool));
+  service = new PosAvailabilityService(explainingPool(env.app as unknown as Pool), new PricingSellPathAdapter());
   inventory = new InventoryService(env.app as unknown as Pool);
 }, 900_000);
 

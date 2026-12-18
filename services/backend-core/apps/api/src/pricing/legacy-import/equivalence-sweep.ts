@@ -13,6 +13,18 @@
  * `(now, head revision)`. Each pair is classified by `equivalence.ts`. `import_lag` uses the last
  * import's change-log watermark (§5.3).
  *
+ * Pricing bundle B adds two checks to the same sweep, both blocking a cutover:
+ *   - the wire-amount check: for an equal priced pair, the amount string the read-down emits for
+ *     the legacy value (`normalizeAmount`) must be the same decimal as the resolver amount
+ *     (`equivalence.ts` `checkWireAmount`), so a rendering that drops a significant digit cannot
+ *     pass at `numeric(19,4)` and charge a till a different amount;
+ *   - a second pass at the next future event boundary: the earliest future `effective_from` among
+ *     the visible events (a `store_local` bound read in each key's zone it can reach), resolved
+ *     against the same legacy side. A scheduled price that already diverges from legacy blocks
+ *     the flip instead of surfacing after it. Reported separately as `futureBoundary`, null when
+ *     no visible event starts in the future. Event ends (`effective_to`) and Zone membership
+ *     boundaries are not swept: only the next start.
+ *
  * The report holds counts by class and the first `sample` pairs of each non-equal class, with ids
  * and statuses only (no price, no name; §XIV). The projection-level check of §5.2 waits for the
  * spec 043 store projection (PR-06), and the shadow on read-down, the nightly job and the metric
@@ -20,12 +32,13 @@
  */
 import type { PoolClient } from "pg";
 
-import { changeLogPairsSince, liveProductIds, readLegacyPrices } from "../../catalog";
+import { changeLogPairsSince, liveProductIds, normalizeAmount, readLegacyPrices } from "../../catalog";
 import { allStoreZones } from "../../stores";
 import { loadBook, loadEvents, loadMemberships } from "../inquiry/price-inquiry.repository";
 import { resolvePrice } from "../resolution/resolve";
+import { localWallClockToInstant } from "../resolution/store-local-time";
 import type { PriceResolution, ResolutionPriceEvent, ResolutionStore, ResolutionZoneMembership } from "../resolution/types";
-import { BLOCKS_CUTOVER, classifyPair, type LegacyValue, type PairClass } from "./equivalence";
+import { BLOCKS_CUTOVER, checkWireAmount, classifyPair, type LegacyValue, type PairClass } from "./equivalence";
 import { westernmost } from "./legacy-import-plan";
 import { headRevision } from "./legacy-import.repository";
 
@@ -44,6 +57,35 @@ interface SweepPair {
   readonly pricing: string;
 }
 
+/** One priced pair whose emitted amount string is not the resolver amount (ids and statuses only). */
+interface WireAmountPair {
+  readonly store: string;
+  readonly productId: string;
+  readonly legacy: LegacyValue["status"];
+  readonly pricing: string;
+}
+
+/** The wire-amount check of one pass: priced pairs checked, mismatches, and the first samples. */
+interface WireAmountReport {
+  readonly checked: number;
+  readonly mismatches: number;
+  readonly samples: readonly WireAmountPair[];
+}
+
+/** One sweep pass at one instant. `cutoverReady` is this pass alone: no blocking class, no wire mismatch. */
+interface PassReport {
+  readonly pairs: number;
+  readonly counts: Readonly<Record<PairClass, number>>;
+  readonly wireAmount: WireAmountReport;
+  readonly cutoverReady: boolean;
+  readonly samples: readonly SweepPair[];
+}
+
+/** The second pass, at the next future event boundary. */
+interface FutureBoundaryReport extends PassReport {
+  readonly at: string;
+}
+
 interface SweepReport {
   readonly tenantId: string;
   readonly at: string;
@@ -54,7 +96,11 @@ interface SweepReport {
   readonly products: number;
   readonly pairs: number;
   readonly counts: Readonly<Record<PairClass, number>>;
-  /** No class that blocks a cutover (§5.3) has a pair. */
+  /** The wire-amount check of the pass at `at`. */
+  readonly wireAmount: WireAmountReport;
+  /** The pass at the next future event boundary, or null when no visible event starts in the future. */
+  readonly futureBoundary: FutureBoundaryReport | null;
+  /** No class that blocks a cutover (§5.3) has a pair, no wire mismatch, in either pass. */
   readonly cutoverReady: boolean;
   readonly samples: readonly SweepPair[];
 }
@@ -149,6 +195,36 @@ function keyData(book: SweepInputs["book"], membershipsByStore: ReadonlyMap<stri
       : { book, memberships: membershipsByStore.get(key) ?? [], events: [...shared, ...(byStore.get(key) ?? [])] };
 }
 
+/**
+ * The instants at which a visible event starts, one per key zone it can reach: an `absolute` bound
+ * is one instant; a `store_local` bound is read in the zone of each key the event applies to (its
+ * own Store for a Store event, every key for a Book or Zone event), as the resolver reads it.
+ */
+function eventStartInstants(event: ResolutionPriceEvent, keys: readonly ResolutionStore[]): number[] {
+  if (event.timeBasis === "absolute") return event.effectiveFrom === null ? [] : [event.effectiveFrom.getTime()];
+  if (event.effectiveFromLocal === null) return [];
+  const zones = event.scope === "store" ? keys.filter((k) => k.id === event.storeId).map((k) => k.timezone) : keys.map((k) => k.timezone);
+  return [...new Set(zones)].map((zone) => localWallClockToInstant(event.effectiveFromLocal!, zone).getTime());
+}
+
+/** The earliest visible event start strictly after `afterMs` among `byProduct`, folded into `current`. */
+function earliestFutureStart(
+  byProduct: ReadonlyMap<string, readonly ResolutionPriceEvent[]>,
+  keys: readonly ResolutionStore[],
+  afterMs: number,
+  current: number | null,
+): number | null {
+  let next = current;
+  for (const events of byProduct.values()) {
+    for (const event of events) {
+      for (const startMs of eventStartInstants(event, keys)) {
+        if (startMs > afterMs && (next === null || startMs < next)) next = startMs;
+      }
+    }
+  }
+  return next;
+}
+
 /** Runs the sweep at `at`. Refuses a tenant with no import run (no watermark, no MC-1 zone). */
 export async function runEquivalenceSweep(client: Queryable, tenantId: string, at: Date, sample = 20): Promise<SweepResult> {
   const run = await lastRun(client, tenantId);
@@ -161,22 +237,60 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
 
   const keys: ResolutionStore[] = input.stores.map((s) => ({ id: s.id, tenantId, timezone: s.timezone }));
   if (bookZone !== null) keys.push({ id: BOOK_LAYER, tenantId, timezone: bookZone });
-  const counts: Record<PairClass, number> = { equal: 0, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 };
-  const samples: SweepPair[] = [];
-  for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
-    const batch = products.slice(i, i + PRODUCT_BATCH);
-    const byProduct = await eventsByProduct(client, tenantId, input, batch, revision);
-    for (const productId of batch) {
-      const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
-      for (const key of keys) {
-        const pricing = resolvePrice(productId, "each", key, at, revision, dataFor(key.id));
-        const legacy = input.legacyOf(key.id === BOOK_LAYER ? "" : key.id, productId);
-        const cls = classifyPair(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`));
-        counts[cls]++;
-        if (cls !== "equal" && counts[cls] <= sample) samples.push({ store: key.id, productId, cls, legacy: legacy.status, pricing: statusOf(pricing) });
+
+  /**
+   * One pass at `passAt`, against the same legacy side. With `collectBoundary`, also the earliest
+   * visible event start strictly after `at` (the next future boundary), or null when there is none.
+   */
+  async function pass(passAt: Date, collectBoundary: boolean): Promise<{ report: PassReport; nextBoundary: Date | null }> {
+    const counts: Record<PairClass, number> = { equal: 0, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 };
+    const samples: SweepPair[] = [];
+    const wireSamples: WireAmountPair[] = [];
+    let wireChecked = 0;
+    let wireMismatches = 0;
+    let nextBoundaryMs: number | null = null;
+    // Wire check only where amounts agree: a divergent pair already blocks via its class, and
+    // counting it here too would double-report the divergence as a rendering defect.
+    const tallyWire = (key: ResolutionStore, productId: string, legacy: LegacyValue, pricing: PriceResolution): void => {
+      const emitted = legacy.status === "priced" ? normalizeAmount(legacy.price, legacy.currencyCode) : "";
+      const wire = checkWireAmount(legacy, emitted, pricing);
+      if (wire === "not_priced") return;
+      wireChecked++;
+      if (wire !== "mismatch") return;
+      wireMismatches++;
+      if (wireSamples.length < sample) wireSamples.push({ store: key.id, productId, legacy: legacy.status, pricing: statusOf(pricing) });
+    };
+    for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
+      const batch = products.slice(i, i + PRODUCT_BATCH);
+      const byProduct = await eventsByProduct(client, tenantId, input, batch, revision);
+      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, at.getTime(), nextBoundaryMs);
+      for (const productId of batch) {
+        const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
+        for (const key of keys) {
+          const pricing = resolvePrice(productId, "each", key, passAt, revision, dataFor(key.id));
+          const legacy = input.legacyOf(key.id === BOOK_LAYER ? "" : key.id, productId);
+          const cls = classifyPair(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`));
+          counts[cls]++;
+          if (cls !== "equal" && counts[cls] <= sample) samples.push({ store: key.id, productId, cls, legacy: legacy.status, pricing: statusOf(pricing) });
+          if (cls === "equal") tallyWire(key, productId, legacy, pricing);
+        }
       }
     }
+    return {
+      report: {
+        pairs: products.length * keys.length,
+        counts,
+        wireAmount: { checked: wireChecked, mismatches: wireMismatches, samples: wireSamples },
+        cutoverReady: [...BLOCKS_CUTOVER].every((c) => counts[c] === 0) && wireMismatches === 0,
+        samples,
+      },
+      nextBoundary: nextBoundaryMs === null ? null : new Date(nextBoundaryMs),
+    };
   }
+
+  const first = await pass(at, true);
+  const futureBoundary: FutureBoundaryReport | null =
+    first.nextBoundary === null ? null : { at: first.nextBoundary.toISOString(), ...(await pass(first.nextBoundary, false)).report };
   return {
     tenantId,
     at: at.toISOString(),
@@ -185,9 +299,11 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     bookZone,
     stores: input.stores.length,
     products: products.length,
-    pairs: products.length * keys.length,
-    counts,
-    cutoverReady: [...BLOCKS_CUTOVER].every((c) => counts[c] === 0),
-    samples,
+    pairs: first.report.pairs,
+    counts: first.report.counts,
+    wireAmount: first.report.wireAmount,
+    futureBoundary,
+    cutoverReady: first.report.cutoverReady && (futureBoundary === null || futureBoundary.cutoverReady),
+    samples: first.report.samples,
   };
 }

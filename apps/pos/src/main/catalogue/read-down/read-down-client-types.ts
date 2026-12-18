@@ -24,6 +24,12 @@ export interface ReadDownFetchOk {
   sourceSnapshotId: string | null;
   /** The sellable catalogue rows for the device-principal's (tenant, store). */
   rows: SellableCatalogRow[];
+  /**
+   * RT-1485 (pricing bundle B): the pricing authority the snapshot was served under, when the
+   * server emitted a known value. Diagnostics only — never a sellability input. Absent when the
+   * server predates the field or sent an unknown value (which must not poison the snapshot).
+   */
+  pricingAuthority?: 'legacy' | 'pricing';
 }
 
 /** The backend was unreachable (offline / DNS / connection refused / timeout). */

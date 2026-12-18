@@ -21,6 +21,18 @@ export { PRODUCT_SALE_LINES_PORT, type ProductSaleLinesPort } from "./tracking-p
  * RT-1600: `readStoreSellableProducts` applies the same rule to a few named products (the W9 accept re-check).
  */
 export { readStoreSellablePage, readStoreSellableProducts } from "./store-resolution/store-sellable-page";
+/**
+ * Pricing bundle B: the sell-path pricing port Catalog declares and Pricing implements (inverted
+ * port, RT-1525 — Catalog may not import Pricing). Inventory's availability reads pass the
+ * injected port into `readStoreSellablePage` / `readStoreSellableProducts`.
+ */
+export {
+  PricingAuthorityMissingError,
+  SELL_PATH_PRICING_PORT,
+  type SellPathPrice,
+  type SellPathPricingPort,
+  type SellPathPricingState,
+} from "./store-resolution/sell-path-pricing.port";
 // RT-1463: the product facts of a purchase line are catalog reads, kept apart from the ERP purchase posting port.
 export { purchaseProductFacts, type PurchaseProductFacts } from "./product-lookups";
 // RT-1463: the catalogue relation fragment the ERP sync module composes (owner decision 18345).
@@ -31,3 +43,5 @@ export { tenantProductsRelationSql } from "./product-sql";
  */
 export { availableStoreProducts } from "./store-resolution/available-store-products";
 export { lostProductDemandInWindows } from "./lost-demand/lost-demand-window";
+/** Pricing bundle B: the read-down's emitted amount rendering, for the equivalence sweep's wire-amount check. */
+export { normalizeAmount } from "./read-down/read-down.toBody";

@@ -32,6 +32,7 @@ import { InventoryService } from '../../../src/inventory/inventory.service';
 import { PosAvailabilityController } from '../../../src/inventory/availability/pos-availability.controller';
 import { encodeAvailabilityCursor } from '../../../src/inventory/availability/pos-availability.cursor';
 import { PosAvailabilityService } from '../../../src/inventory/availability/pos-availability.service';
+import { PricingSellPathModule } from '../../../src/pricing/pricing-sell-path.module';
 import { DeviceRepository } from '../../../src/pos-operators/device.repository';
 import { bootDeviceModuleApp, startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { allContracts, contractDocument } from '../../_helpers/openapi-contract';
@@ -100,7 +101,7 @@ const EXPECTED_AT_X: ReadonlyArray<readonly [string, string, string]> = [
 const EXCLUDED = [P.unpriced, P.retired, P.storeDeactivated];
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PricingSellPathModule],
   controllers: [PosAvailabilityController],
   providers: [
     PosAvailabilityService,

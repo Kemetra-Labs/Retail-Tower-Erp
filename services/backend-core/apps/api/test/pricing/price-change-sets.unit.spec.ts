@@ -1,6 +1,6 @@
 /**
  * RT-1484 (RT-282 PR-09b) — the pure parts of the Price Change Set authoring runtime: the
- * authoring allowlist, the request DTOs (contract `PriceChangeItem` rules, the `TimeBasisRule`,
+ * authoring authority gate, the request DTOs (contract `PriceChangeItem` rules, the `TimeBasisRule`,
  * `effectiveTo` after `effectiveFrom`, emergency needs a reason) and the header projection and
  * list cursor. Every accepted item and every projected body is also validated against the
  * contract with AJV. No database, no HTTP.
@@ -11,6 +11,7 @@ import { HttpException, RequestMethod, UnauthorizedException, type ExecutionCont
 import { GUARDS_METADATA, HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import addFormats from "ajv-formats";
+import type { Pool } from "pg";
 
 import { RolesGuard } from "../../src/auth";
 import { PricingAuthoringGuard } from "../../src/pricing/change-sets/price-authoring.guard";
@@ -23,10 +24,7 @@ import {
 } from "../../src/pricing/change-sets/price-change-set-preview";
 import { PriceChangeSetsController } from "../../src/pricing/change-sets/price-change-sets.controller";
 
-import {
-  isPricingAuthoringAllowed,
-  resolvePricingAuthoringConfig,
-} from "../../src/pricing/change-sets/price-authoring.config";
+import { isAuthoringAllowed } from "../../src/pricing/pricing-authority";
 import {
   isSelfApproval,
   missingAcknowledgements,
@@ -76,26 +74,42 @@ beforeAll(() => {
   };
 });
 
-describe("the authoring allowlist (owner decision 1, RT-1484 comment 17829)", () => {
-  it("unset or blank allows nobody", () => {
-    expect(resolvePricingAuthoringConfig({}).tenantIds.size).toBe(0);
-    expect(resolvePricingAuthoringConfig({ PRICING_AUTHORING_TENANT_ALLOWLIST: "  " }).tenantIds.size).toBe(0);
-    expect(isPricingAuthoringAllowed(resolvePricingAuthoringConfig({}), T1)).toBe(false);
+describe("the authoring authority rule (spec 044 §6.1, pricing bundle B)", () => {
+  it("allows authoring only when Pricing is the tenant's price authority", () => {
+    expect(isAuthoringAllowed("pricing")).toBe(true);
   });
 
-  it("allows exactly the listed tenants, in any case, around spaces", () => {
-    const config = resolvePricingAuthoringConfig({ PRICING_AUTHORING_TENANT_ALLOWLIST: ` ${T1.toUpperCase()} , ` });
-    expect(isPricingAuthoringAllowed(config, T1)).toBe(true);
-    expect(isPricingAuthoringAllowed(config, T1.toUpperCase())).toBe(true);
-    expect(isPricingAuthoringAllowed(config, T2)).toBe(false);
-  });
-
-  it("ignores an entry that is not a UUID (fail closed: never widened)", () => {
-    const config = resolvePricingAuthoringConfig({ PRICING_AUTHORING_TENANT_ALLOWLIST: `*,${T2},lab` });
-    expect([...config.tenantIds]).toEqual([T2]);
-    expect(config.ignored).toEqual(["*", "lab"]);
+  it("refuses legacy, cutover_in_progress, a missing row and any unknown value (fail closed)", () => {
+    expect(isAuthoringAllowed("legacy")).toBe(false);
+    expect(isAuthoringAllowed("cutover_in_progress")).toBe(false);
+    expect(isAuthoringAllowed(null)).toBe(false);
+    expect(isAuthoringAllowed("")).toBe(false);
+    expect(isAuthoringAllowed("PRICING")).toBe(false);
   });
 });
+
+/**
+ * A fake pool for the guard: `runWithTenantContext` opens its transaction on the client, and the
+ * authority read answers from `authorities` (tenant id, lower case → authority; absent or null =
+ * no row). `fail` makes the authority read throw, as a database failure would.
+ */
+function authorityPool(authorities: Readonly<Record<string, string | null>>, fail = false): Pool {
+  const client = {
+    query: async (sql: string, params?: unknown[]): Promise<{ rows: { authority: string }[] }> => {
+      if (!sql.includes("tenant_pricing_authority")) return { rows: [] };
+      if (fail) throw new Error("connection refused");
+      const authority = authorities[String(params?.[0]).toLowerCase()];
+      return { rows: authority === undefined || authority === null ? [] : [{ authority }] };
+    },
+    release: (): void => undefined,
+  };
+  return { connect: async () => client } as unknown as Pool;
+}
+
+const guardContext = (method: string, tenantId: string | null): ExecutionContext =>
+  ({
+    switchToHttp: () => ({ getRequest: () => ({ method, context: tenantId === null ? undefined : { tenantId } }) }),
+  }) as unknown as ExecutionContext;
 
 const helper = {
   scope: { kind: "zone", zoneId: ZONE },
@@ -290,14 +304,11 @@ describe("the preview cursor", () => {
  * RT-1484 comment 17881, follow-up 5: the authoring gate is structural. `PricingAuthoringGuard` is
  * a controller guard after the role check, and every non-GET route of the controller, found by
  * walking its route metadata (so a new write route is covered without editing this spec), is
- * refused for a tenant off the allowlist; every GET route stays open.
+ * refused for a tenant whose price authority is not Pricing; every GET route stays open.
  */
 describe("the authoring gate is structural (PricingAuthoringGuard)", () => {
-  const guard = new PricingAuthoringGuard(resolvePricingAuthoringConfig({ PRICING_AUTHORING_TENANT_ALLOWLIST: T1 }));
-  const contextFor = (method: string, tenantId: string | null): ExecutionContext =>
-    ({
-      switchToHttp: () => ({ getRequest: () => ({ method, context: tenantId === null ? undefined : { tenantId } }) }),
-    }) as unknown as ExecutionContext;
+  const guard = new PricingAuthoringGuard(authorityPool({ [T1]: "pricing", [T2]: "legacy" }));
+  const contextFor = guardContext;
 
   const routes = Object.getOwnPropertyNames(PriceChangeSetsController.prototype)
     .filter((name) => name !== "constructor")
@@ -318,26 +329,57 @@ describe("the authoring gate is structural (PricingAuthoringGuard)", () => {
     }
   });
 
-  it("refuses every non-GET route of a tenant off the allowlist, and lets every GET through", () => {
+  it("refuses every non-GET route of a legacy tenant, and lets every GET through", async () => {
     const writes = routes.filter((r) => r.method !== RequestMethod.GET);
     expect(writes.map((r) => r.name).sort()).toEqual(["approve", "cancel", "create", "publish", "reject", "rollback", "submit", "update", "validate"]);
     for (const r of routes) {
       const verb = RequestMethod[r.method!];
       if (r.method === RequestMethod.GET) {
-        expect(guard.canActivate(contextFor(verb, T2))).toBe(true);
+        await expect(guard.canActivate(contextFor(verb, T2))).resolves.toBe(true);
         continue;
       }
       let refusal: unknown;
       try {
-        guard.canActivate(contextFor(verb, T2));
+        await guard.canActivate(contextFor(verb, T2));
       } catch (err) {
         refusal = err;
       }
       expect({ route: r.name, status: (refusal as HttpException | undefined)?.getStatus() }).toEqual({ route: r.name, status: 409 });
       expect((refusal as HttpException).getResponse()).toEqual({ code: "pricing_authority_legacy", message: expect.any(String) });
-      expect(guard.canActivate(contextFor(verb, T1.toUpperCase()))).toBe(true);
+      await expect(guard.canActivate(contextFor(verb, T1.toUpperCase()))).resolves.toBe(true);
     }
-    expect(() => guard.canActivate(contextFor("POST", null))).toThrow(UnauthorizedException);
+    await expect(guard.canActivate(contextFor("HEAD", T2))).resolves.toBe(true);
+    await expect(guard.canActivate(contextFor("POST", null))).rejects.toThrow(UnauthorizedException);
+  });
+
+  it("refuses cutover_in_progress, a missing authority row and an unknown value with the identical 409 body", async () => {
+    const bodies: unknown[] = [];
+    for (const authorities of [{ [T1]: "legacy" }, { [T1]: "cutover_in_progress" }, {}, { [T1]: "something_else" }] as const) {
+      const g = new PricingAuthoringGuard(authorityPool(authorities));
+      let refusal: unknown;
+      try {
+        await g.canActivate(contextFor("POST", T1));
+      } catch (err) {
+        refusal = err;
+      }
+      expect((refusal as HttpException).getStatus()).toBe(409);
+      bodies.push((refusal as HttpException).getResponse());
+    }
+    for (const body of bodies) expect(body).toEqual(bodies[0]);
+    expect(bodies[0]).toEqual({ code: "pricing_authority_legacy", message: "Price authoring is not enabled for this tenant." });
+  });
+
+  it("fails closed as 503, not 409 and not an allow, when the authority read fails", async () => {
+    const g = new PricingAuthoringGuard(authorityPool({ [T1]: "pricing" }, true));
+    let refusal: unknown;
+    try {
+      await g.canActivate(contextFor("POST", T1));
+    } catch (err) {
+      refusal = err;
+    }
+    expect((refusal as HttpException).getStatus()).toBe(503);
+    // Reads never touch the database, so they stay open even then.
+    await expect(g.canActivate(contextFor("GET", T1))).resolves.toBe(true);
   });
 
   it("validate answers 200 (the contract documents 200 only)", () => {

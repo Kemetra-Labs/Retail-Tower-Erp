@@ -4,8 +4,8 @@
  * pool holding only the production pricing grants of `pricing.grants.ts` and
  * `price-change-set-content.grants.ts`) and the real module graph (`SessionOnlyAdminGuard`,
  * `TenantContextGuard`, `RolesGuard`, `PricingAuthoringGuard`, the shared `IdempotencyInterceptor`
- * over a fake Redis, the real `PRICING_AUTHORING_CONFIG` factory). Only cookie authentication is
- * faked. Published pricing (revisions 1 and 2) is seeded by the superuser with triggers off: the
+ * over a fake Redis, the authoring guard reading the tenant's `tenant_pricing_authority` row).
+ * Only cookie authentication is faked. Published pricing (revisions 1 and 2) is seeded by the superuser with triggers off: the
  * publish runtime is a later slice.
  *
  *   rev 1 (legacy_import)  book P1 100.0000 from 2030-01-01Z
@@ -27,7 +27,7 @@
  *     change_set_invalid_state`, a draft's preview `409 change_set_not_validated`;
  *   - the preview: keyset pages, the class filter, a foreign cursor is 400; a stable
  *     `previewHash` across an edit and a re-validation;
- *   - idempotent replay; the allowlist refusal on validate (nothing written); roles; two-tenant RLS;
+ *   - idempotent replay; the authority refusal on validate (nothing written); roles; two-tenant RLS;
  *   - the PR-4a follow-ups: a cancel from `validated` keeps `previewHash` and `summary`; two
  *     parallel PATCHes give one 200 and one 409; a `legacy_import` set is never edited or
  *     cancelled (409); audit rows carry `reason_present` and `kind`, never the reason;
@@ -49,10 +49,10 @@ import request from "supertest";
 
 import type { GrantFragment } from "../../src/auth/grant-fragment";
 import { GRANTS as CONTENT_GRANTS } from "../../src/auth/grants/price-change-set-content.grants";
+import { GRANTS as AUTHORITY_GRANTS } from "../../src/auth/grants/pricing-authority.grants";
 import { GRANTS as PRICING_GRANTS } from "../../src/auth/grants/pricing.grants";
 import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from "../../src/idempotency/idempotency.interceptor";
 import { INFLIGHT_REDIS, InProgressMarker } from "../../src/idempotency/in-progress-marker";
-import { PRICING_AUTHORING_CONFIG, type PricingAuthoringConfig } from "../../src/pricing/change-sets/price-authoring.config";
 import { PriceChangeSetsModule } from "../../src/pricing/change-sets/price-change-sets.module";
 import { PriceStructureService } from "../../src/pricing/structure/price-structure.service";
 import type { MembershipRepository } from "../../src/context";
@@ -181,7 +181,18 @@ let env: PgTestEnv | null = null;
 let app: INestApplication | null = null;
 let dockerSkipped = false;
 let seq = 0;
-const savedAllowlist = process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"];
+/** Flip a tenant's price authority as the superuser (the cutover writer, PR-16b, does not exist yet); null deletes the row. */
+async function setAuthority(tenantId: string, authority: "legacy" | "cutover_in_progress" | "pricing" | null): Promise<void> {
+  if (authority === null) {
+    await env!.admin.query(`DELETE FROM tenant_pricing_authority WHERE tenant_id = $1`, [tenantId]);
+    return;
+  }
+  await env!.admin.query(
+    `INSERT INTO tenant_pricing_authority (tenant_id, authority) VALUES ($1, $2)
+     ON CONFLICT (tenant_id) DO UPDATE SET authority = EXCLUDED.authority`,
+    [tenantId, authority],
+  );
+}
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
@@ -190,7 +201,7 @@ let schema: (name: string) => ValidateFunction;
 /** Production grants only: the fragment's table privileges and UPDATE columns, nothing else. */
 async function restrictToPricingGrants(admin: Pool): Promise<void> {
   const statements: string[] = [];
-  for (const fragment of [PRICING_GRANTS, CONTENT_GRANTS] as readonly GrantFragment[]) {
+  for (const fragment of [PRICING_GRANTS, CONTENT_GRANTS, AUTHORITY_GRANTS] as readonly GrantFragment[]) {
     const tables = new Map<string, string[]>();
     for (const [table, privilege] of fragment.domainRequired) tables.set(table, [...(tables.get(table) ?? []), privilege]);
     for (const [table, privileges] of tables) {
@@ -396,13 +407,13 @@ beforeAll(async () => {
     { provide: InProgressMarker, useValue: marker },
     { provide: APP_INTERCEPTOR, useValue: new IdempotencyInterceptor(new Reflector(), store, marker as unknown as InProgressMarker) },
   ];
-  process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"] = `${TENANT_A},${TENANT_B}`;
+  // Authoring is gated on the authority row (spec 044 §6.1): both tenants are on Pricing.
+  await setAuthority(TENANT_A, "pricing");
+  await setAuthority(TENANT_B, "pricing");
   app = await bootScopedApp(env, PriceChangeSetsModule, undefined, { authLookupPool: env.admin, providers });
 }, 240_000);
 
 afterAll(async () => {
-  if (savedAllowlist === undefined) delete process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"];
-  else process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"] = savedAllowlist;
   if (app) await app.close();
   if (env) await stopPgEnv(env);
 }, 60_000);
@@ -693,14 +704,13 @@ describe("RT-1484 price Change Set validate and preview over HTTP", () => {
     const draft = await createSet(SES_OWNER_ALL, {
       items: [{ op: "set_price", scope: { kind: "book" }, products: items([P1]), price: "130", ...at("2034-01-01T00:00:00Z") }],
     });
-    const config = app!.get<PricingAuthoringConfig>(PRICING_AUTHORING_CONFIG, { strict: false }) as unknown as { tenantIds: Set<string> };
-    config.tenantIds.delete(TENANT_A);
+    await setAuthority(TENANT_A, "cutover_in_progress");
     try {
       refused(await validate(SES_OWNER_ALL, draft), 409, "pricing_authority_legacy");
       expect(await count("price_change_set_validations", draft.header.id)).toBe(0);
       status(await get(previewPath(id), SES_OWNER_ALL), 200);
     } finally {
-      config.tenantIds.add(TENANT_A);
+      await setAuthority(TENANT_A, "pricing");
     }
     const ok = await validated(SES_OWNER_ALL, draft);
     expect(ok.header.state).toBe("validated");

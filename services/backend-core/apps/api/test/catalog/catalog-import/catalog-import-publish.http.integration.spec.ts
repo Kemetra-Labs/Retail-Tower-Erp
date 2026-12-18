@@ -21,6 +21,7 @@
 import "reflect-metadata";
 
 import { ReadDownService } from "../../../src/catalog/read-down/read-down.service";
+import { PricingSellPathAdapter } from "../../../src/pricing/pricing-sell-path.adapter";
 import * as domain from "../../../src/catalog/console-catalog/console-catalog.domain";
 import * as publishRepository from "../../../src/catalog/catalog-import/catalog-import.publish-repository";
 import { CatalogImportModule } from "../../../src/catalog/catalog-import/catalog-import.module";
@@ -200,7 +201,7 @@ describe("a publish", () => {
     const priced = await admin.query(`SELECT 1 FROM store_product_overrides WHERE tenant_id = $1 AND product_id = ANY($2::uuid[]) AND price IS NOT NULL`, [TENANT_A, created.rows.map((r) => r.id)]);
     expect(priced.rowCount).toBe(0);
     // And the real read-down service omits them: the sellable snapshot of a store has other products, never these.
-    const read = new ReadDownService(h.env().app);
+    const read = new ReadDownService(h.env().app, new PricingSellPathAdapter());
     const sellable: string[] = [];
     let pageToken: string | null = null;
     do {
