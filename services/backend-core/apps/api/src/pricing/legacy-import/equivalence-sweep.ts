@@ -207,6 +207,24 @@ function eventStartInstants(event: ResolutionPriceEvent, keys: readonly Resoluti
   return [...new Set(zones)].map((zone) => localWallClockToInstant(event.effectiveFromLocal!, zone).getTime());
 }
 
+/** The earliest visible event start strictly after `afterMs` among `byProduct`, folded into `current`. */
+function earliestFutureStart(
+  byProduct: ReadonlyMap<string, readonly ResolutionPriceEvent[]>,
+  keys: readonly ResolutionStore[],
+  afterMs: number,
+  current: number | null,
+): number | null {
+  let next = current;
+  for (const events of byProduct.values()) {
+    for (const event of events) {
+      for (const startMs of eventStartInstants(event, keys)) {
+        if (startMs > afterMs && (next === null || startMs < next)) next = startMs;
+      }
+    }
+  }
+  return next;
+}
+
 /** Runs the sweep at `at`. Refuses a tenant with no import run (no watermark, no MC-1 zone). */
 export async function runEquivalenceSweep(client: Queryable, tenantId: string, at: Date, sample = 20): Promise<SweepResult> {
   const run = await lastRun(client, tenantId);
@@ -234,15 +252,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
       const batch = products.slice(i, i + PRODUCT_BATCH);
       const byProduct = await eventsByProduct(client, tenantId, input, batch, revision);
-      if (collectBoundary) {
-        for (const events of byProduct.values()) {
-          for (const event of events) {
-            for (const startMs of eventStartInstants(event, keys)) {
-              if (startMs > at.getTime() && (nextBoundaryMs === null || startMs < nextBoundaryMs)) nextBoundaryMs = startMs;
-            }
-          }
-        }
-      }
+      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, at.getTime(), nextBoundaryMs);
       for (const productId of batch) {
         const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
         for (const key of keys) {

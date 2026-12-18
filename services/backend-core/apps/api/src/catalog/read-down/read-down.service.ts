@@ -53,10 +53,11 @@ import { PG_POOL } from "../../database";
 import { anyJsonObject, decodeOpaque, encodeOpaque } from "../../common/cursor/opaque-cursor";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { recordCatalogUnpricedIssue } from "../../observability/metrics/api.metrics";
+import { overlaySellPathPrices } from "../store-resolution/sell-path-pricing.overlay";
 import {
   SELL_PATH_PRICING_PORT,
   type SellPathPricingPort,
-  type SellPathPricingState,
+  type ServedPricingAuthority,
 } from "../store-resolution/sell-path-pricing.port";
 import {
   classifyResolvedSellability,
@@ -91,7 +92,7 @@ export interface CatalogSnapshotPage {
    * under, emitted on every snapshot page (`cutover_in_progress` served as `legacy`). Optional
    * in the contract for compatibility; always present from this server. Not on delta pages.
    */
-  readonly pricingAuthority: "legacy" | "pricing";
+  readonly pricingAuthority: ServedPricingAuthority;
   /** Opaque next-page token; null on the last page. */
   readonly next_page_token: string | null;
 }
@@ -213,11 +214,11 @@ export class ReadDownService {
 
         // Resolved(store) = Tenant ⊕ Store Override (003 §6.4), paginated by
         // product_id. Over-fetch by 1 to detect a next page.
-        const resolved = await this.resolveProducts(client, tenantId, storeId, head, {
+        const scannedRows = await this.resolveProducts(client, tenantId, storeId, head, {
           afterProductId,
           limit: limit + 1,
         });
-        await this.overlayPricing(client, tenantId, storeId, state, instant, resolved);
+        const resolved = await overlaySellPathPrices(this.pricing, client, tenantId, storeId, state, instant, scannedRows);
 
         // Scan exactly the first `limit` products; the +1 over-fetch row is
         // only the next-page sentinel and is never consumed here. Continuation
@@ -358,10 +359,10 @@ export class ReadDownService {
           hasMore && last ? { xid: last.max_xid, sequence: last.max_seq } : horizon;
 
         // Re-resolve the changed products IDENTICALLY to the snapshot.
-        const resolved = await this.resolveProducts(client, tenantId, storeId, advanced, {
+        const changedRows = await this.resolveProducts(client, tenantId, storeId, advanced, {
           productIds: pageRows.map((r) => r.product_id),
         });
-        await this.overlayPricing(client, tenantId, storeId, state, instant, resolved);
+        const resolved = await overlaySellPathPrices(this.pricing, client, tenantId, storeId, state, instant, changedRows);
         const byId = new Map(resolved.map((r) => [r.product_id, r]));
         const ops = pageRows.map((ch) => this.toDeltaOp(ch, byId, { tenantId, storeId, authority: state }));
 
@@ -480,37 +481,6 @@ export class ReadDownService {
         : [tenantId, storeId, head.xid, head.sequence, null, mode.afterProductId, mode.limit],
     );
     return r.rows;
-  }
-
-  /**
-   * Pricing bundle B: under `pricing` authority, replace each row's legacy resolved price and
-   * currency with the Pricing resolver's (bulk-loaded through the port), in place, before
-   * classification. Unpriced/error resolves to a null price, so the existing classify excludes
-   * the row — fail closed, no legacy fallback. Under legacy this is a no-op and the COALESCE
-   * stands. `resolved_active` / `resolved_tax_category` are untouched either way: the store
-   * override still governs them under Pricing.
-   */
-  private async overlayPricing(
-    client: PoolClient,
-    tenantId: string,
-    storeId: string,
-    state: SellPathPricingState,
-    instant: Date,
-    rows: ResolvedRow[],
-  ): Promise<void> {
-    if (state.servedAuthority !== "pricing" || rows.length === 0) return;
-    const prices = await this.pricing.resolvePrices(client, {
-      tenantId,
-      storeId,
-      productIds: rows.map((row) => row.product_id),
-      state,
-      instant,
-    });
-    for (const row of rows) {
-      const price = prices.get(row.product_id) ?? null;
-      row.resolved_price = price?.price ?? null;
-      row.resolved_currency = price?.currencyCode ?? null;
-    }
   }
 
   /**

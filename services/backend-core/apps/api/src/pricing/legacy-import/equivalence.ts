@@ -92,7 +92,7 @@ function canonicalDecimal(amount: string): string | null {
 }
 
 /** The wire-amount verdict of one pair: `not_priced` when either side has no amount to emit or resolve. */
-export type WireAmountCheck = "not_priced" | "agrees" | "mismatch";
+type WireAmountCheck = "not_priced" | "agrees" | "mismatch";
 
 /**
  * The wire-amount check of one pair. `emittedAmount` is the amount string the read-down emits for

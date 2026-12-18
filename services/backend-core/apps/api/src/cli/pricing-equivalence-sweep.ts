@@ -53,6 +53,14 @@ export function parseSweepArgs(argv: readonly string[]): SweepArgs | null {
   return { tenantId: tenantId.toLowerCase(), sample, json: flags.has("--json") };
 }
 
+type WireAmount = Extract<SweepResult, { tenantId: string }>["wireAmount"];
+
+/** The wire-amount lines of one pass, under its label. */
+function printWireAmount(io: SweepCliIo, label: string, wire: WireAmount): void {
+  io.out(`${label}: ${wire.checked} priced pairs checked, ${wire.mismatches} mismatches`);
+  for (const s of wire.samples) io.out(`  wire_amount_mismatch: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
+}
+
 export async function runSweepCli(argv: readonly string[], io: SweepCliIo): Promise<number> {
   const args = parseSweepArgs(argv);
   if (args === null) {
@@ -71,15 +79,13 @@ export async function runSweepCli(argv: readonly string[], io: SweepCliIo): Prom
     io.out(`pairs: ${result.pairs} (${result.stores} stores + book layer in ${result.bookZone ?? "no zone"} × ${result.products} products)`);
     io.out(`equal ${c.equal} · reason_only ${c.reason_only} · import_lag ${c.import_lag} · blocked_exception ${c.blocked_exception} · unexplained ${c.unexplained}`);
     for (const s of result.samples) io.out(`  ${s.cls}: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
-    io.out(`wire amount: ${result.wireAmount.checked} priced pairs checked, ${result.wireAmount.mismatches} mismatches`);
-    for (const s of result.wireAmount.samples) io.out(`  wire_amount_mismatch: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
+    printWireAmount(io, "wire amount", result.wireAmount);
     if (result.futureBoundary !== null) {
       const f = result.futureBoundary;
       const fc = f.counts;
       io.out(`next future event boundary ${f.at}: equal ${fc.equal} · reason_only ${fc.reason_only} · import_lag ${fc.import_lag} · blocked_exception ${fc.blocked_exception} · unexplained ${fc.unexplained}`);
       for (const s of f.samples) io.out(`  ${s.cls}: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
-      io.out(`wire amount at the boundary: ${f.wireAmount.checked} priced pairs checked, ${f.wireAmount.mismatches} mismatches`);
-      for (const s of f.wireAmount.samples) io.out(`  wire_amount_mismatch: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
+      printWireAmount(io, "wire amount at the boundary", f.wireAmount);
     }
     io.out(result.cutoverReady ? "cutover classes: none" : "cutover classes present: not ready (spec 044 §5.3, §5.4)");
   }

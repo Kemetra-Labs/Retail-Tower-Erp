@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Catalog — POS Read-Down Sync API
-  version: "1.2.0-draft"
+  version: "1.1.0-draft"
   description: >
     Spec 010 POS Catalogue Read-Down Sync contract surface. The platform-side,
     READ-ONLY publication of the Resolved Sellable Store Catalogue (003 §6.4) to
@@ -93,24 +93,6 @@ info:
     validates rows strictly MUST re-pin this version BEFORE the server emits
     the field, and MUST NOT rely on it earlier. Like every row field it
     travels on snapshot rows and on `upsert` deltas.
-
-    **1.2.0-draft (RT-1485, pricing bundle B; spec 044 §6.1).**
-    `CatalogSnapshotPage` gains an OPTIONAL page-level `pricingAuthority`
-    (`legacy` | `pricing`): the authority the snapshot's prices were served
-    under, so a terminal (and support reading its diagnostics) can tell
-    whether its replica was priced by the legacy catalogue or by Pricing.
-    `cutover_in_progress` is served as `legacy`, the prices it actually
-    carries. The server emits it on EVERY snapshot page, read in the same
-    transaction as the rows; it is NOT per-row and NOT on delta pages (a
-    delta cursor served under another authority is refused
-    `snapshot_required`, so a delta page never needs to restate it).
-    Additive: the field is optional, no existing field or `required` list
-    changes, and no parameter or status code changes. Because
-    `CatalogSnapshotPage` is `additionalProperties: false`, a POS that
-    validates pages strictly MUST re-pin this version BEFORE the server
-    emits the field, and MUST NOT rely on it earlier; a POS that does not
-    know the field yet MUST ignore it (and an unknown value of it) rather
-    than reject the snapshot — it is diagnostics, never a sellability input.
 
 servers:
   - url: https://api.example.com
@@ -512,18 +494,6 @@ components:
           description: >
             The snapshot's opaque server cursor — pass as `since` to the delta
             endpoint to advance from here. Opaque; do not decode.
-        pricingAuthority:
-          type: string
-          enum: [legacy, pricing]
-          description: >
-            RT-1485 (pricing bundle B, spec 044 §6.1): the pricing authority
-            this page's prices were served under — `legacy` (the Tenant ⊕
-            Store Override catalogue price; `cutover_in_progress` is served
-            as `legacy`) or `pricing` (the Pricing resolver). Optional for
-            contract compatibility; the server emits it on every snapshot
-            page. Diagnostics only: the terminal MUST NOT branch sellability
-            on it, and an unknown value MUST NOT reject the snapshot. Not
-            present on delta pages.
         next_page_token:
           type: [string, "null"]
           description: >

@@ -51,6 +51,7 @@ import { MembershipRepository } from "../../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import type { StoreScope } from "../../context/store-scope";
 import type { ResolvedContext } from "../../context/types";
+import { priceRowsUnderAuthority } from "../store-resolution/sell-path-pricing.overlay";
 import {
   SELL_PATH_PRICING_PORT,
   type SellPathPricingPort,
@@ -323,7 +324,7 @@ export class ConsoleCatalogReadService {
         await pinOverrideStore(client, storeId);
       }
       const r = await client.query<ListRow>(listSql(status, storeId !== null), listParams(input, scope, keyset));
-      const rows = storeId === null ? r.rows : await this.overlayStoreView(client, input.tenantId, storeId, r.rows);
+      const rows = storeId === null ? r.rows : await priceRowsUnderAuthority(this.pricing, client, input.tenantId, storeId, r.rows);
       return toPage(rows, input, binding);
     });
   }
@@ -369,34 +370,6 @@ export class ConsoleCatalogReadService {
     return await this.inTenant(input, async (client) => {
       const r = await client.query<BrandRow>(BRANDS_SQL, [input.tenantId, null]);
       return r.rows.map(toBrand);
-    });
-  }
-
-  /**
-   * Pricing bundle B: the `storeView` rows priced under the tenant's authority, as the read-down
-   * prices them. Legacy returns the rows untouched; `pricing` replaces each row's resolved
-   * price/currency with the resolver's (null when unpriced/error). The authority is read once,
-   * in this transaction; a missing row throws (fail closed).
-   */
-  private async overlayStoreView(
-    client: PoolClient,
-    tenantId: string,
-    storeId: string,
-    rows: ListRow[],
-  ): Promise<ListRow[]> {
-    const instant = new Date();
-    const state = await this.pricing.readState(client, tenantId, storeId, instant);
-    if (state.servedAuthority !== "pricing" || rows.length === 0) return rows;
-    const prices = await this.pricing.resolvePrices(client, {
-      tenantId,
-      storeId,
-      productIds: rows.map((row) => row.product_id),
-      state,
-      instant,
-    });
-    return rows.map((row) => {
-      const price = prices.get(row.product_id) ?? null;
-      return { ...row, resolved_price: price?.price ?? null, resolved_currency: price?.currencyCode ?? null };
     });
   }
 

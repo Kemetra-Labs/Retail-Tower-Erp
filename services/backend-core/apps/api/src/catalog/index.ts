@@ -32,7 +32,6 @@ export {
   type SellPathPrice,
   type SellPathPricingPort,
   type SellPathPricingState,
-  type ServedPricingAuthority,
 } from "./store-resolution/sell-path-pricing.port";
 // RT-1463: the product facts of a purchase line are catalog reads, kept apart from the ERP purchase posting port.
 export { purchaseProductFacts, type PurchaseProductFacts } from "./product-lookups";

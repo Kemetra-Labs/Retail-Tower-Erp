@@ -1242,8 +1242,6 @@ export namespace CatalogReadDown {
                 items: components["schemas"]["SellableCatalogRow"][];
                 /** @description Opaque continuation token for the next page; null on the last page. All pages reflect the SAME `cursor` point. Opaque; do not decode. */
                 next_page_token: string | null;
-                /** @description RT-1485 (pricing bundle B, spec 044 §6.1): the pricing authority this page's prices were served under — `legacy` (the Tenant ⊕ Store Override catalogue price; `cutover_in_progress` is served as `legacy`) or `pricing` (the Pricing resolver). Optional for contract compatibility; the server emits it on every snapshot page. Diagnostics only: the terminal MUST NOT branch sellability on it, and an unknown value MUST NOT reject the snapshot. Not present on delta pages. */
-                pricingAuthority?: "legacy" | "pricing";
             };
             /** @description ISO-4217 alphabetic currency code (FR-005). Preserved as received. */
             CurrencyCode: string;

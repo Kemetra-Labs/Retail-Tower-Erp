@@ -464,7 +464,7 @@ describe("read-down snapshot cursor (golden)", () => {
   const LEGACY = `{"t":"${T}","s":"${S}","q":"1234567890123456789"}`;
   it("encodes the exact token, ids as given", () => {
     expect(
-      encodeCursor({ tenantId: T, storeId: S, xid: "1844674407370955161", sequence: "1234567890123456789" }),
+      encodeCursor({ tenantId: T, storeId: S, xid: "1844674407370955161", sequence: "1234567890123456789", authority: null }),
     ).toBe(tok(TEXT));
   });
   it("decodes an existing token", () => {
@@ -473,10 +473,11 @@ describe("read-down snapshot cursor (golden)", () => {
       storeId: S,
       xid: "1844674407370955161",
       sequence: "1234567890123456789",
+      authority: null,
     });
   });
   it("decodes a legacy (pre-RT-1625) token with xid null", () => {
-    expect(decodeCursor(tok(LEGACY), T, S)).toEqual({ tenantId: T, storeId: S, xid: null, sequence: "1234567890123456789" });
+    expect(decodeCursor(tok(LEGACY), T, S)).toEqual({ tenantId: T, storeId: S, xid: null, sequence: "1234567890123456789", authority: null });
   });
   it.each([
     ["not base64 JSON", "***", "malformed cursor"],

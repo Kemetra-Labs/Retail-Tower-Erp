@@ -21,6 +21,7 @@
  */
 import type { PoolClient } from "pg";
 
+import { priceRowsUnderAuthority } from "./sell-path-pricing.overlay";
 import type { SellPathPricingPort } from "./sell-path-pricing.port";
 import {
   classifyResolvedSellability,
@@ -82,33 +83,6 @@ const sellableOf = (rows: readonly ScanRow[]): SellableStoreProduct[] =>
     .filter((row) => classifyResolvedSellability(row).kind === "sellable")
     .map((row) => ({ productId: row.product_id, lowStockLevel: row.low_stock_level }));
 
-/**
- * Pricing bundle B: the scanned rows priced under the tenant's authority (see the header). The
- * authority is read once per call on the caller's client; legacy returns the rows untouched.
- */
-async function pricedRows(
-  client: PoolClient,
-  pricing: SellPathPricingPort,
-  tenantId: string,
-  storeId: string,
-  rows: ScanRow[],
-): Promise<ScanRow[]> {
-  const instant = new Date();
-  const state = await pricing.readState(client, tenantId, storeId, instant);
-  if (state.servedAuthority !== "pricing" || rows.length === 0) return rows;
-  const prices = await pricing.resolvePrices(client, {
-    tenantId,
-    storeId,
-    productIds: rows.map((row) => row.product_id),
-    state,
-    instant,
-  });
-  return rows.map((row) => {
-    const price = prices.get(row.product_id) ?? null;
-    return { ...row, resolved_price: price?.price ?? null, resolved_currency: price?.currencyCode ?? null };
-  });
-}
-
 /** Scan `limit` products after `afterProductId` (null = from the start) and keep the sellable ones. */
 export async function readStoreSellablePage(
   client: PoolClient,
@@ -118,7 +92,7 @@ export async function readStoreSellablePage(
   await pinOverrideStore(client, input.storeId);
   // Over-fetch by one: the extra row only says whether another page follows.
   const result = await client.query<ScanRow>(PAGE_SQL, [input.tenantId, input.storeId, input.afterProductId, input.limit + 1]);
-  const scanned = await pricedRows(client, pricing, input.tenantId, input.storeId, result.rows.slice(0, input.limit));
+  const scanned = await priceRowsUnderAuthority(pricing, client, input.tenantId, input.storeId, result.rows.slice(0, input.limit));
   return {
     items: sellableOf(scanned),
     lastScannedProductId: scanned.at(-1)?.product_id ?? null,
@@ -139,5 +113,5 @@ export async function readStoreSellableProducts(
   if (input.productIds.length === 0) return [];
   await pinOverrideStore(client, input.storeId);
   const result = await client.query<ScanRow>(BY_IDS_SQL, [input.tenantId, input.storeId, input.productIds]);
-  return sellableOf(await pricedRows(client, pricing, input.tenantId, input.storeId, result.rows));
+  return sellableOf(await priceRowsUnderAuthority(pricing, client, input.tenantId, input.storeId, result.rows));
 }

@@ -14,13 +14,11 @@ import type { PoolClient } from "pg";
 
 type Queryable = Pick<PoolClient, "query">;
 
-/** The authority states of `tenant_pricing_authority` (0132 `tenant_pricing_authority_state`). */
-export type PricingAuthority = "legacy" | "cutover_in_progress" | "pricing";
-
 /**
- * The tenant's authority, or null when the row is missing (fail closed). Returned as text, not
- * narrowed to {@link PricingAuthority}: a value outside the check constraint's set is corruption a
- * caller must refuse, not a state it may assume.
+ * The tenant's authority (`legacy` | `cutover_in_progress` | `pricing`, the 0132
+ * `tenant_pricing_authority_state` set), or null when the row is missing (fail closed). Returned
+ * as text, not narrowed to that set: a value outside it is corruption a caller must refuse, not
+ * a state it may assume.
  */
 export async function tenantAuthority(client: Queryable, tenantId: string): Promise<string | null> {
   const r = await client.query<{ authority: string }>(`SELECT authority FROM tenant_pricing_authority WHERE tenant_id = $1::uuid`, [tenantId]);
