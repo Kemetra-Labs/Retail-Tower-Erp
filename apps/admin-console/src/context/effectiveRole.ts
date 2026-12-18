@@ -11,7 +11,7 @@
  * The server's `active_role_code` is never rewritten: the shell labels such a user
  * "Platform admin", not "Owner".
  */
-export const PLATFORM_ADMIN_UI_ROLE = "owner";
+const PLATFORM_ADMIN_UI_ROLE = "owner";
 
 interface RoleContext {
   user?: { is_platform_admin?: boolean } | null;

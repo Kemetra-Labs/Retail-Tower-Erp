@@ -457,7 +457,7 @@ export class ErpnextReconciliationService {
   ): Promise<boolean> {
     const wh = await client.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM erpnext_warehouse_map
-        WHERE store_id = $1 AND retired_at IS NULL`,
+        WHERE store_id = $1 AND purpose = 'stock' AND retired_at IS NULL`,
       [input.storeId],
     );
     // A COUNT(*) query always returns exactly one row, so rows[0].count is never

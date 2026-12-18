@@ -75,7 +75,7 @@ export interface StockPanel {
 }
 
 /** A bound on the store walk; one page already holds 50 stores. */
-export const MAX_STORE_PAGES = 20;
+const MAX_STORE_PAGES = 20;
 
 type StoresPage = { items: StoreNegativeOnHandSummary[]; nextCursor?: string | null };
 
