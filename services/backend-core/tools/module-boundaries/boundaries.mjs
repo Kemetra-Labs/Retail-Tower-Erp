@@ -192,7 +192,9 @@ function capabilityTags(value, dirs, problems) {
     if (!CAPABILITY_FAMILIES.includes(family)) {
       problems.push(`capabilities "${dir}" family ${JSON.stringify(family)} is not one of: ${CAPABILITY_FAMILIES.join(", ")}`);
     }
-    if (typeof capability !== "string" || capability.trim() === "") problems.push(`capabilities "${dir}" needs a non-empty capability name`);
+    if (typeof capability !== "string" || capability.trim() === "" || capability.trim() !== capability) {
+      problems.push(`capabilities "${dir}" needs a non-empty capability name without surrounding spaces`);
+    }
     tags.set(dir, { family, capability });
   }
   for (const dir of [...dirs].sort()) {

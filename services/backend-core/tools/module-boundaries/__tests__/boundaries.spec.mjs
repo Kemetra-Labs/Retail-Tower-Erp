@@ -203,6 +203,7 @@ test("capabilities (RT-1857): every module directory carries one of the six fami
   assert.throws(() => full({ a: TAG("Retail"), b: TAG() }), /capabilities "a" family "Retail" is not one of: Commerce, Supply Chain/);
   assert.throws(() => full({ a: { capability: "x" }, b: TAG() }), /capabilities "a" family undefined is not one of/);
   assert.throws(() => full({ a: TAG("Finance", " "), b: TAG() }), /capabilities "a" needs a non-empty capability name/);
+  assert.throws(() => full({ a: TAG("Finance", "Sales "), b: TAG() }), /capabilities "a" needs a non-empty capability name without surrounding spaces/);
   assert.throws(() => full({ a: "Finance", b: TAG() }), /capabilities "a" family undefined/);
   // a tag naming a directory that is in no tree
   assert.throws(() => full({ a: TAG(), b: TAG(), gone: TAG() }), /capabilities "gone" is not a directory under apps\/\*\/src \(moved or removed\?\)/);
