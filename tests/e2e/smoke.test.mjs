@@ -2,8 +2,9 @@
 //
 // Scope: a POS-shaped sale capture, its idempotent replay, the 409 on a diverging replay,
 // the read side and the auth boundary, over HTTP against the ephemeral stack that
-// services/backend-core/tools/schemathesis/stack-up.sh brings up (API + Postgres + Redis, no
-// Worker, no Connector, no ERPNext, no Clerk). All payloads are synthetic and test-only.
+// services/backend-core/tools/schemathesis/stack-up.sh brings up (API + Postgres + Redis; since RT-1855
+// the job also runs the Worker, which this file does not rely on; no Connector, no ERPNext, no Clerk).
+// All payloads are synthetic and test-only.
 //
 // recordReturn is not exercised: it is gated off by default in Backend-Core (POS_RETURNS_ENABLED,
 // RT-73/RT-787), the ephemeral stack does not enable it, and changing the stack is a product change.
