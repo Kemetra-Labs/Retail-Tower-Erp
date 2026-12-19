@@ -728,7 +728,8 @@ From RTV-17 comment 20631, re-checked on `1b0c6f4e`:
 | RT-284 policy bundle | Planning Done; runtime not proven | Not needed: G4-8 interim `pricing.offline` on the manifest |
 | RT-280 Store Authority Lease | No overlap found; neither a blocker nor a waiver | None |
 
-**G4a** is met when the owner ratifies open items 1 to 3 of the spec 043 decision record (decision D1, §14.6). Item 4
+**G4a** is met when the owner ratifies open items 1 to 3 of the spec 043 decision record (decision D1, §14.6); the owner
+ratified them on 2026-12-19, so G4a is met. Item 4
 (RT-279) gates only the deferred G4-3 slices; item 5 (RT-280) is not a blocker.
 
 **Label collision.** Spec 043 §13 calls the projection builder and manifest "BC-G4-5 (PR-11)". This plan calls the
@@ -844,6 +845,9 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
 ### 14.6 Owner decisions
 
 Only two are new. Contract, migration, POS-release and runtime-window approvals stay per item, as §10 already says.
+
+**Status (2026-12-19):** the owner approved D1 and D2 as recommended. D1 ratifies the three items as written; D2 is
+the fail-closed 409, built in B6. Neither decision authorizes activation, a tenant flip, a deploy or a lab action.
 
 | ID | Decision | Blocks | Recommendation |
 |---|---|---|---|
