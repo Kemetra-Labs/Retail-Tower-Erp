@@ -27,15 +27,27 @@ export type ServedPricingAuthority = "legacy" | "pricing";
  * The tenant's sell-path pricing state at one instant: the served authority, and under `pricing`
  * the head Pricing Revision the prices resolve at plus the next future instant at which a
  * published price for the store can change without a publish (an event or Zone-membership
- * boundary), or null when none is published. The read-down cursor carries this state so a flip, a
- * publish or a passed boundary forces the till to re-baseline (`snapshot_required`) instead of
- * selling from a stale replica. Under `legacy` both are null: legacy changes travel the catalogue
- * change log as before.
+ * boundary), or null when none is published or the caller did not ask for it, and the store's
+ * live time zone the `store_local` bounds resolve in (null when the store is not live: every price
+ * is then null, fail closed). The read-down cursor carries this state so a flip, a publish, a passed
+ * boundary or a store time-zone change forces the till to re-baseline (`snapshot_required`) instead
+ * of selling from a stale replica. Under `legacy` all three are null: legacy changes travel the
+ * catalogue change log as before.
  */
 export interface SellPathPricingState {
   readonly servedAuthority: ServedPricingAuthority;
   readonly headRevision: number | null;
   readonly nextBoundaryMs: number | null;
+  readonly storeTimezone: string | null;
+}
+
+/** What {@link SellPathPricingPort.readState} computes beyond the authority, revision and zone. */
+export interface ReadStateOptions {
+  /**
+   * Also compute `nextBoundaryMs` (a scan of every visible event that can price the store). Only
+   * the read-down needs it, for its cursor; every other caller leaves it off and gets null.
+   */
+  readonly withBoundary?: boolean;
 }
 
 /** One product's Pricing price: exact decimal at `numeric(19,4)` scale, in the Book's currency. */
@@ -60,17 +72,20 @@ export interface SellPathPricingPort {
   /**
    * The tenant's {@link SellPathPricingState} for `storeId` at `instant`, read on the caller's
    * client. Throws {@link PricingAuthorityMissingError} on a missing/unknown authority row.
+   * `nextBoundaryMs` is computed only with `options.withBoundary`.
    */
   readState(
     client: Pick<PoolClient, "query">,
     tenantId: string,
     storeId: string,
     instant: Date,
+    options?: ReadStateOptions,
   ): Promise<SellPathPricingState>;
 
   /**
    * The Pricing price of each of `productIds` at the store and `instant`, resolved at the state's
-   * head revision (sell unit `each`, Store > Zone > Book). Only called under `pricing`. A product
+   * head revision in the state's store time zone (sell unit `each`, Store > Zone > Book), so a
+   * snapshot that pins its state prices every page identically. Only called under `pricing`. A product
    * the resolver leaves unpriced or in error maps to null — the caller excludes it (fail closed,
    * no legacy fallback). Every requested id is present in the map.
    */

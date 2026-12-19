@@ -8,8 +8,11 @@
  * `legacy` / `cutover_in_progress` serve legacy; `pricing` serves the resolver at the head
  * revision; a missing or unknown row throws `PricingAuthorityMissingError` (fail closed, a 500 —
  * the row always exists, 0132, so its absence is corruption, never a silent legacy serve).
+ * Under `pricing` the state carries the store's live time zone: the resolver reads `store_local`
+ * bounds in it, and the read-down cursor carries it, so a zone change re-baselines the till.
  *
- * Under `pricing` the state also carries the next future price boundary for the store: the
+ * Only with `withBoundary` (the read-down, for its cursor) the state also carries the next future
+ * price boundary for the store: the
  * earliest instant after `instant` at which a visible regular `each` event that can price this
  * store (Book scope, the default Zone or a Zone the store is or will be a member of, or this
  * Store's scope) or a visible Zone membership of the store starts or ends. Between boundaries no
@@ -20,9 +23,10 @@
  *
  * `resolvePrices` bulk-loads the Book, the store's memberships and the requested products'
  * events once (the price-inquiry loaders) and runs the pure resolver per product at
- * (`instant`, head revision). Unpriced and error resolutions map to null: the caller excludes
- * the product, with no legacy fallback. A store with no live time zone (deleted) cannot resolve
- * `store_local` bounds, so every product is null — fail closed, never a guessed zone.
+ * (`instant`, head revision) in the state's store zone. Unpriced and error resolutions map to
+ * null: the caller excludes the product, with no legacy fallback. A store with no live time zone
+ * (deleted) cannot resolve `store_local` bounds, so every product is null — fail closed, never a
+ * guessed zone.
  */
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
@@ -30,6 +34,7 @@ import type { PoolClient } from "pg";
 import {
   PricingAuthorityMissingError,
   type SellPathPrice,
+  type ReadStateOptions,
   type SellPathPricingPort,
   type SellPathPricingState,
 } from "../catalog";
@@ -53,7 +58,12 @@ type Queryable = Pick<PoolClient, "query">;
 
 const SELL_UNIT = "each";
 
-const LEGACY_STATE: SellPathPricingState = { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null };
+const LEGACY_STATE: SellPathPricingState = {
+  servedAuthority: "legacy",
+  headRevision: null,
+  nextBoundaryMs: null,
+  storeTimezone: null,
+};
 
 /** A visible event's interval bounds, as the boundary scan reads them. */
 interface BoundaryRow {
@@ -71,14 +81,18 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
     tenantId: string,
     storeId: string,
     instant: Date,
+    options: ReadStateOptions = {},
   ): Promise<SellPathPricingState> {
     const authority = await tenantAuthority(client, tenantId);
     if (authority === "legacy" || authority === "cutover_in_progress") return LEGACY_STATE;
     if (authority !== "pricing") throw new PricingAuthorityMissingError();
     const headRevision = await pricingRevisionAt(client, tenantId, undefined);
+    const storeTimezone = await liveStoreTimezone(client, tenantId, storeId);
     const nextBoundaryMs =
-      headRevision === null ? null : await this.nextBoundary(client, tenantId, storeId, headRevision, instant);
-    return { servedAuthority: "pricing", headRevision, nextBoundaryMs };
+      options.withBoundary === true && headRevision !== null && storeTimezone !== null
+        ? await this.nextBoundary(client, tenantId, storeId, storeTimezone, headRevision, instant)
+        : null;
+    return { servedAuthority: "pricing", headRevision, nextBoundaryMs, storeTimezone };
   }
 
   async resolvePrices(
@@ -97,10 +111,10 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
       throw new Error("sell-path pricing resolution requested under legacy authority");
     }
     const prices = new Map<string, SellPathPrice | null>(productIds.map((id) => [id, null]));
-    if (productIds.length === 0 || state.headRevision === null) return prices;
-    const store = await this.resolutionStore(client, tenantId, storeId);
+    if (productIds.length === 0 || state.headRevision === null || state.storeTimezone === null) return prices;
+    const store: ResolutionStore = { id: storeId, tenantId, timezone: state.storeTimezone };
     const book = await loadBook(client, tenantId);
-    if (store === null || book === null) return prices;
+    if (book === null) return prices;
     const revision = state.headRevision;
     const memberships = await loadMemberships(client, { tenantId, bookId: book.id, storeId, revision });
     const { events } = await loadEvents(client, {
@@ -129,26 +143,20 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
     return book?.currencyCode ?? null;
   }
 
-  /** The store as the resolver reads it, or null when it is not live (no usable time zone). */
-  private async resolutionStore(client: Queryable, tenantId: string, storeId: string): Promise<ResolutionStore | null> {
-    const timezone = await liveStoreTimezone(client, tenantId, storeId);
-    return timezone === null ? null : { id: storeId, tenantId, timezone };
-  }
-
   /**
-   * The next future boundary (see the header), or null when no Book, no live store zone, or no
-   * future boundary is published at the head revision.
+   * The next future boundary (see the header) for the store in its live zone `timezone`, or null
+   * when no Book or no future boundary is published at the head revision.
    */
   private async nextBoundary(
     client: Queryable,
     tenantId: string,
     storeId: string,
+    timezone: string,
     revision: number,
     instant: Date,
   ): Promise<number | null> {
-    const store = await this.resolutionStore(client, tenantId, storeId);
     const book: ResolutionPriceBook | null = await loadBook(client, tenantId);
-    if (store === null || book === null) return null;
+    if (book === null) return null;
     const memberships = await loadMemberships(client, { tenantId, bookId: book.id, storeId, revision });
     const zoneIds = [...new Set([book.defaultZoneId, ...memberships.map((m) => m.priceZoneId)])];
     const r = await client.query<BoundaryRow>(
@@ -174,8 +182,8 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
       if (row.time_basis === "store_local") {
         const from = wallClock(row.effective_from_local);
         const to = wallClock(row.effective_to_local);
-        consider(from === null ? null : localWallClockToInstant(from, store.timezone).getTime());
-        consider(to === null ? null : localWallClockToInstant(to, store.timezone).getTime());
+        consider(from === null ? null : localWallClockToInstant(from, timezone).getTime());
+        consider(to === null ? null : localWallClockToInstant(to, timezone).getTime());
       } else {
         consider(row.effective_from?.getTime() ?? null);
         consider(row.effective_to?.getTime() ?? null);

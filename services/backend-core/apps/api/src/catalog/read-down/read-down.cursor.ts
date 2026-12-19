@@ -11,10 +11,12 @@
  *
  * Pricing bundle B: a cursor also encodes the sell-path pricing state it was
  * served under (`pa`: served authority `legacy` | `pricing`; under `pricing`
- * also `pr`: the head Pricing Revision and `pb`: the next future price-boundary
- * instant, epoch ms, each possibly null). Pricing prices change without a
+ * also `pr`: the head Pricing Revision, `pb`: the next future price-boundary
+ * instant, epoch ms, and `pz`: the store time zone the `store_local` bounds
+ * resolved in, each possibly null). Pricing prices change without a
  * catalogue change-log row — an authority flip, a publish advancing the head
- * revision, a scheduled price boundary passing — so the delta read compares
+ * revision, a scheduled price boundary passing, a store time-zone change
+ * moving every `store_local` bound — so the delta read compares
  * the cursor's component with the current state and answers
  * `snapshot_required` on any mismatch, instead of leaving the till selling
  * from a replica priced by the other authority or an older revision. A cursor
@@ -91,7 +93,11 @@ function isDecimalAtMost(value: unknown, max: bigint): value is string {
 export function authorityComponent(authority: CursorAuthority): Record<string, unknown> {
   return authority.servedAuthority === "legacy"
     ? { pa: "legacy" }
-    : { pa: "pricing", pr: authority.headRevision, pb: authority.nextBoundaryMs };
+    : { pa: "pricing", pr: authority.headRevision, pb: authority.nextBoundaryMs, pz: authority.storeTimezone };
+}
+
+function isNullableZone(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && value.length > 0 && value.length <= 64);
 }
 
 function isNullableSafeIntAtLeast(value: unknown, min: number): value is number | null {
@@ -108,24 +114,29 @@ function isNullableSafeIntAtLeast(value: unknown, min: number): value is number 
 export function decodeAuthorityComponent(
   payload: Record<string, unknown>,
 ): CursorAuthority | null | undefined {
-  if (payload.pa === undefined) {
-    return payload.pr === undefined && payload.pb === undefined ? null : undefined;
-  }
+  const noPricingFields = payload.pr === undefined && payload.pb === undefined && payload.pz === undefined;
+  if (payload.pa === undefined) return noPricingFields ? null : undefined;
   if (payload.pa === "legacy") {
-    return payload.pr === undefined && payload.pb === undefined
-      ? { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null }
+    return noPricingFields
+      ? { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null }
       : undefined;
   }
   if (payload.pa !== "pricing") return undefined;
   if (!isNullableSafeIntAtLeast(payload.pr, 0) || !isNullableSafeIntAtLeast(payload.pb, 1)) return undefined;
-  return { servedAuthority: "pricing", headRevision: payload.pr, nextBoundaryMs: payload.pb };
+  // A pricing component issued before the zone was carried has no `pz`: it decodes as null (no
+  // zone), which never matches a live store's zone, so its delta read re-baselines once.
+  const pz = payload.pz === undefined ? null : payload.pz;
+  if (!isNullableZone(pz)) return undefined;
+  return { servedAuthority: "pricing", headRevision: payload.pr, nextBoundaryMs: payload.pb, storeTimezone: pz };
 }
 
 /**
  * Whether a cursor's authority component no longer matches the current state, so the replica it
  * labels cannot be advanced by deltas and must re-baseline: an authority flip either way, a
- * publish advancing the head revision, or the cursor's next price boundary having passed. A
- * pre-bundle-B cursor (no component) is legacy-served: stale only under pricing.
+ * publish advancing the head revision, a store time-zone change (every `store_local` bound moves,
+ * and with it the prices and the next boundary, with no change-log row and no new revision), or
+ * the cursor's next price boundary having passed. A pre-bundle-B cursor (no component) is
+ * legacy-served: stale only under pricing.
  */
 export function cursorAuthorityStale(
   authority: CursorAuthority | null,
@@ -136,6 +147,7 @@ export function cursorAuthorityStale(
   if (authority.servedAuthority !== current.servedAuthority) return true;
   if (authority.servedAuthority === "legacy") return false;
   if (authority.headRevision !== current.headRevision) return true;
+  if (authority.storeTimezone !== current.storeTimezone) return true;
   return authority.nextBoundaryMs !== null && nowMs >= authority.nextBoundaryMs;
 }
 

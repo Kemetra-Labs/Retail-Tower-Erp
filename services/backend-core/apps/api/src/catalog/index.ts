@@ -29,6 +29,7 @@ export { readStoreSellablePage, readStoreSellableProducts } from "./store-resolu
 export {
   PricingAuthorityMissingError,
   SELL_PATH_PRICING_PORT,
+  type ReadStateOptions,
   type SellPathPrice,
   type SellPathPricingPort,
   type SellPathPricingState,

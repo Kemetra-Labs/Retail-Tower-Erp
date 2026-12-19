@@ -437,7 +437,7 @@ describe("catalog/read-down.yaml — RT-450 row tracking (1.1.0-draft)", () => {
   const withTracking = (value: unknown) => ({ ...row, tracking: value });
 
   it("bumps the version and the note names Catalog as the source of truth and the re-pin order", () => {
-    expect(doc.info.version).toBe("1.1.0-draft");
+    expect(doc.info.version).toBe("1.2.0-draft");
     const info = infoOf(doc);
     expect(info).toContain("1.1.0-draft (RT-450; [GATED] owner authorization Jira RT-450 comment 13212, 2026-10-21");
     expect(info).toContain("Source of truth: Catalog (`catalog/tracking-profile.yaml`");

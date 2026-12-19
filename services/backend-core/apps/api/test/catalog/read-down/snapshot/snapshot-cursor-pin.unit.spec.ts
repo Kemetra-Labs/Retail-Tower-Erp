@@ -16,7 +16,7 @@ import { encodeOpaque } from "../../../../src/common/cursor/opaque-cursor";
 
 /** Pricing bundle B: a legacy-authority tenant; the resolver is never reached. */
 const legacyPricing: SellPathPricingPort = {
-  readState: async () => ({ servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null }),
+  readState: async () => ({ servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null }),
   resolvePrices: async () => {
     throw new Error("resolvePrices must not run under legacy authority");
   },

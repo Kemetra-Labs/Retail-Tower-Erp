@@ -167,8 +167,8 @@ async function seedWireTenant(): Promise<void> {
   ] as const) {
     await admin().query(
       `INSERT INTO tenant_products (id, tenant_id, name, tax_category, default_price, default_currency_code, created_by, updated_by)
-       VALUES ($1, $2, $1::text, 'standard', $3::numeric, 'OMR', $4, $4)`,
-      [product, TW, price, ACTOR],
+       VALUES ($1, $2, $5, 'standard', $3::numeric, 'OMR', $4, $4)`,
+      [product, TW, price, ACTOR, product],
     );
   }
   const cs = id("15e0b6");
