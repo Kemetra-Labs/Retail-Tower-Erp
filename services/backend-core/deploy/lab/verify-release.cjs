@@ -63,7 +63,7 @@ const DEFAULT_BRANCH = "main";
 const TAG_RE = /^backend-core\/v[0-9]+\.[0-9]+\.[0-9]+$/;
 // Only ever a current (rollback) release: published by the frozen Kemetra/Backend-Core.
 const LEGACY_TAG_RE = /^backend-core-[0-9a-f]{12}$/;
-const JIRA_RE = /^RT-[1-9]\d*$/;
+const JIRA_RE = /^RTV?-[1-9]\d*$/;
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 const SUMS_LINE_RE = /^([0-9a-f]{64}) [ *](\S+)$/;
 const LS_TREE_RE = /^\d{6} (blob|tree) ([0-9a-f]{40})\t(.+)$/;
@@ -143,7 +143,7 @@ function sha256File(file) {
 function checkInputs(ctx) {
   const problems = [];
   if (!TAG_RE.test(ctx.release ?? "")) problems.push("backend_release must be backend-core/vX.Y.Z");
-  if (!JIRA_RE.test(ctx.jiraKey ?? "")) problems.push("jira_key must be RT-<number>");
+  if (!JIRA_RE.test(ctx.jiraKey ?? "")) problems.push("jira_key must be RT-<number> or RTV-<number>");
   if (!LAB_TARGETS.includes(ctx.target)) problems.push(`target must be one of: ${LAB_TARGETS.join(", ")}`);
   if (ctx.currentRelease && !TAG_RE.test(ctx.currentRelease) && !LEGACY_TAG_RE.test(ctx.currentRelease)) {
     problems.push("current_release must be empty, backend-core/vX.Y.Z or a legacy backend-core-<12 hex>");

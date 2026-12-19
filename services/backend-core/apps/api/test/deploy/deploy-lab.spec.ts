@@ -309,6 +309,12 @@ describe("verify-release: a good release", () => {
   });
 });
 
+describe("verify-release: Jira key", () => {
+  it.each(["RT-703", "RTV-703"])("accepts %s as the authorizing issue", (jiraKey) => {
+    expect(refusalsOf(ctx({ jiraKey }))).toEqual([]);
+  });
+});
+
 describe("verify-release: refusals", () => {
   it.each([
     [{ release: "backend-core-latest" }, /backend_release must be/],
@@ -316,6 +322,8 @@ describe("verify-release: refusals", () => {
     [{ release: OLD_TAG }, /backend_release must be backend-core\/vX\.Y\.Z/],
     [{ release: "backend-core/v1.2" }, /backend_release must be/],
     [{ jiraKey: "703" }, /jira_key must be/],
+    [{ jiraKey: "RTV-0" }, /jira_key must be/],
+    [{ jiraKey: "RTVV-1" }, /jira_key must be/],
     [{ target: "lab-02" }, /target must be one of/],
     [{ currentRelease: "main" }, /current_release must be/],
     [{ currentRelease: "backend-core/v1.2.3/x" }, /current_release must be/],

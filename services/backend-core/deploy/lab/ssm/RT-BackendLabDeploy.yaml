@@ -94,7 +94,7 @@ parameters:
   JiraKey:
     type: String
     description: "Jira issue authorizing the run, RT-<number>."
-    allowedPattern: "^RT-[1-9][0-9]{0,5}$"
+    allowedPattern: "^RTV?-[1-9][0-9]{0,5}$"
     interpolationType: ENV_VAR
   BackupName:
     type: String
@@ -225,7 +225,7 @@ mainSteps:
           [[ "$API_DIGEST" =~ $DIGEST_RE ]] || stop "ApiDigest-missing-or-invalid"
           [[ "$WORKER_DIGEST" =~ $DIGEST_RE ]] || stop "WorkerDigest-missing-or-invalid"
           [[ "$MIGRATE_DIGEST" =~ $DIGEST_RE ]] || stop "MigrateDigest-missing-or-invalid"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || stop "JiraKey-missing-or-invalid"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || stop "JiraKey-missing-or-invalid"
           [[ "$BACKUP_NAME" =~ ^rtlab-([0-9a-f]{12}|v[0-9]+\.[0-9]+\.[0-9]+)-to-(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9]{8})T([0-9]{6})Z\.dump$ ]] || stop "BackupName-missing-or-invalid"
           BK_CUR="${BASH_REMATCH[1]}" BK_TGT="${BASH_REMATCH[2]}" BK_DAY="${BASH_REMATCH[3]}" BK_TIME="${BASH_REMATCH[4]}"
           [[ "$BACKUP_SHA256" =~ ^[0-9a-f]{64}$ ]] || stop "BackupSha256-missing-or-invalid"

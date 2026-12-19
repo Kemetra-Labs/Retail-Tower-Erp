@@ -99,7 +99,7 @@ jobs:
 
           [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
           [[ "$BACKEND_RELEASE" =~ ^backend-core/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "backend_release must be backend-core/vX.Y.Z"
-          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]*$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           [ "$TARGET" = "lab-01" ] || fail "target must be lab-01"
           if [ -n "$CURRENT_RELEASE" ]; then
             [[ "$CURRENT_RELEASE" =~ ^(backend-core/v[0-9]+\.[0-9]+\.[0-9]+|backend-core-[0-9a-f]{12})$ ]] \
