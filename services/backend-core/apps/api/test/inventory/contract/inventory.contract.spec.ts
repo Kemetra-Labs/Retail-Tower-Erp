@@ -1303,14 +1303,20 @@ describe("inventory/inventory.yaml — RT-451 S2 tracked-selling setting", () =>
 
   it("restricts both operations to the owner or tenant_admin and hides them behind the deployment gate", () => {
     for (const [method] of S2) {
-      expect(op(method).description).toContain("Owner or tenant_admin");
+      expect(op(method).description).toMatch(/owner or tenant_admin whose membership covers every\s+store/);
       expect(op(method).description).toContain("POS_TRACKED_SELLING_ENABLED");
     }
   });
 
   it("lets a store_manager read on/off only, with every other field null (OD-T6)", () => {
-    expect(op("get").description).toMatch(/A store_manager reads on\/off only/);
-    expect(op("put").description).not.toContain("store_manager reads");
+    expect(op("get").description).toMatch(/A store_manager \(OD-T6\)[^.]*read on\/off only/);
+    expect(op("put").description).not.toContain("store_manager");
+  });
+
+  it("RTV-10: gives a store-limited owner or tenant_admin the on/off read and refuses them the write", () => {
+    expect(op("get").description).toMatch(/owner or tenant_admin limited to specific stores[^.]*read on\/off only/);
+    expect(op("put").description).toMatch(/owner or tenant_admin limited to\s+specific stores[^.]*are a 403/);
+    for (const [method] of S2) expect(op(method).description).toMatch(/store access is\s+unresolved/);
   });
 
   it("keeps a switched-on tenant on when a precondition later fails, as a warning (OD-T7)", () => {
@@ -1381,7 +1387,7 @@ describe("inventory/inventory.yaml — RT-451 S2 tracked-selling setting", () =>
 
   it("checks authentication and role before the deployment gate, as S1 does", () => {
     for (const [method] of S2) {
-      expect(op(method).description).toMatch(/Authentication\s+\(401\) and role \(403\) are checked first/);
+      expect(op(method).description).toMatch(/Authentication\s+\(401\), role and store access \(403\) are checked\s+first/);
       expect(op(method).description).not.toContain("to every caller");
     }
   });

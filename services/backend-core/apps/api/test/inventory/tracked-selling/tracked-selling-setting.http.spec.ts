@@ -195,7 +195,7 @@ describe('the strict body and the service boundary', () => {
     gateOn();
     expect((await put({ enabled: true })).body).toEqual({ ...BODY, enabled: true });
     expect(fake.calls).toEqual([
-      { op: 'set', caller: { tenantId: TENANT, userId: USER, isPlatformAdmin: false }, enabled: true },
+      { op: 'set', caller: { tenantId: TENANT, userId: USER, isPlatformAdmin: false, allStores: true }, enabled: true },
     ]);
   });
 

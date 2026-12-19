@@ -69,8 +69,8 @@ function conforms(body: unknown): void {
   if (!validate(body)) throw new Error(`contract violation: ${JSON.stringify(validate.errors)}`);
 }
 
-const A: TrackedSellingCaller = { tenantId: TENANT_A, userId: ACTOR_A, isPlatformAdmin: false };
-const B: TrackedSellingCaller = { tenantId: TENANT_B, userId: ACTOR_B, isPlatformAdmin: false };
+const A: TrackedSellingCaller = { tenantId: TENANT_A, userId: ACTOR_A, isPlatformAdmin: false, allStores: true };
+const B: TrackedSellingCaller = { tenantId: TENANT_B, userId: ACTOR_B, isPlatformAdmin: false, allStores: true };
 
 async function counts(): Promise<Record<string, string>> {
   const r = await admin.query<Record<string, string>>(
@@ -158,6 +158,21 @@ describe('reading the switch', () => {
     await allMet.setSetting(A, true);
     role = 'store_manager';
     const body = await real.getSetting(A);
+    expect(body).toEqual({
+      enabled: true,
+      changedAt: null,
+      changedBy: null,
+      preconditionsMet: null,
+      unmetPreconditions: null,
+    });
+    conforms(body);
+  });
+
+  it('RTV-10: gives a store-limited owner the on/off value only, never the tenant-wide preconditions', async () => {
+    if (skipped()) return;
+    await allMet.setSetting(A, true);
+    role = 'owner';
+    const body = await real.getSetting({ ...A, allStores: false });
     expect(body).toEqual({
       enabled: true,
       changedAt: null,

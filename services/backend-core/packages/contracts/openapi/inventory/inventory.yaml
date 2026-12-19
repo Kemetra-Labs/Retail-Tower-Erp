@@ -1004,11 +1004,15 @@ paths:
         selling stays on (OD-T7, RT-451 comment 16217): `enabled: true` with
         `preconditionsMet: false` is the state the Console shows the owner as a
         warning. The switch never turns itself off; only an owner or
-        tenant_admin switches it off. Owner or tenant_admin read every field.
-        A store_manager reads on/off only (OD-T6): `enabled`, with
+        tenant_admin with access to every store switches it off. A platform
+        admin, and an owner or tenant_admin whose membership covers every
+        store, read every field. A store_manager (OD-T6), and since RTV-10 an
+        owner or tenant_admin limited to specific stores (the switch and its
+        preconditions are tenant-wide), read on/off only: `enabled`, with
         `changedAt`, `changedBy`, `preconditionsMet` and `unmetPreconditions`
-        null. Any other role is a 403. Authentication
-        (401) and role (403) are checked first, as for `posListTrackedLots`;
+        null. Any other role, and a caller whose store access is unresolved
+        (a bearer-token session), is a 403. Authentication (401), role and
+        store access (403) are checked first, as for `posListTrackedLots`;
         then, while the gate is off, this operation answers the non-disclosing
         404 and reads nothing.
       security:
@@ -1051,9 +1055,13 @@ paths:
         amendment of `pos-sales/sales.yaml` `captureSale` G7-9 row 4 in a
         later RT-451 slice; until it lands, `captureSale` G7-9 governs, and
         nothing captures a tracked line yet (every tracked-selling operation
-        is contract-only or behind the deployment gate). Owner or
-        tenant_admin; any other role is a 403. Authentication (401) and role
-        (403) are checked first, as for `posListTrackedLots`; then, while the
+        is contract-only or behind the deployment gate). A platform admin, or
+        an owner or tenant_admin whose membership covers every store (RTV-10:
+        the switch is tenant-wide); an owner or tenant_admin limited to
+        specific stores, any other role, and a caller whose store access is
+        unresolved are a 403, before the body is validated and before any
+        write. Authentication (401), role and store access (403) are checked
+        first, as for `posListTrackedLots`; then, while the
         deployment gate `POS_TRACKED_SELLING_ENABLED` is off, this operation
         answers the non-disclosing 404 and writes nothing.
       security:
@@ -3431,16 +3439,17 @@ components:
         changedAt:
           type: [string, "null"]
           format: date-time
-          description: When the switch last changed; null while it never changed, and for a store_manager.
+          description: When the switch last changed; null while it never changed, and for an on/off-only reader (a store_manager, or an owner or tenant_admin limited to specific stores).
         changedBy:
           type: [string, "null"]
           format: uuid
-          description: The user who last changed the switch; null while it never changed, and for a store_manager.
+          description: The user who last changed the switch; null while it never changed, and for an on/off-only reader (a store_manager, or an owner or tenant_admin limited to specific stores).
         preconditionsMet:
           type: [boolean, "null"]
           description: >
-            True exactly when `unmetPreconditions` is empty. Null only for a
-            store_manager, who reads on/off only (OD-T6).
+            True exactly when `unmetPreconditions` is empty. Null only for an
+            on/off-only reader: a store_manager (OD-T6), or an owner or
+            tenant_admin limited to specific stores (RTV-10).
         unmetPreconditions:
           type: [array, "null"]
           uniqueItems: true
@@ -3448,7 +3457,8 @@ components:
           description: >
             The preconditions that do not hold now, in the enum's order; a
             precondition the server cannot confirm is listed (fail closed).
-            Null only for a store_manager (OD-T6).
+            Null only for an on/off-only reader: a store_manager (OD-T6), or
+            an owner or tenant_admin limited to specific stores (RTV-10).
           items:
             $ref: "#/components/schemas/TrackedSellingPrecondition"
     SetTrackedSellingSettingCommand:

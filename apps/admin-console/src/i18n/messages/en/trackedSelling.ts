@@ -7,6 +7,8 @@ export const trackedSelling: MessagesOf<typeof ar> = {
   "trackedSelling.sub.manage":
     "Whether the points of sale in every store of this tenant ask for the batch of a tracked product. Switching off is always possible; switching on needs the conditions below.",
   "trackedSelling.sub.status": "View only. The tenant owner or admin changes it.",
+  "trackedSelling.sub.storeLimited":
+    "View only. An owner or admin with access to every store changes it.",
   "trackedSelling.loadingNoun": "Batch selling setting",
   "trackedSelling.loadFailed": "The batch selling setting could not be loaded.",
   "trackedSelling.sessionExpired": "Your session has ended. Sign in again.",

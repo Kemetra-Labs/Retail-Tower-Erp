@@ -14,7 +14,7 @@
  * accepted from it. A PUT of the whole value is naturally idempotent, so it takes no Idempotency-Key. The
  * service writes the audit row in the change's transaction.
  */
-import { Body, Controller, ForbiddenException, Get, Put, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 
 import { DashboardAuthGuard } from '../../auth/dashboard-auth.guard';
@@ -23,10 +23,9 @@ import { RolesGuard } from '../../auth/roles.guard';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { TenantContextGuard } from '../../context/tenant-context.guard';
 import type { TenantContextRequest } from '../../context/types';
-import { CountActivationAccessGuard } from './count-activation-access.guard';
+import { CountActivationAccessGuard, tenantWideSettingCaller } from './count-activation-access.guard';
 import {
   CountSessionsSettingService,
-  type CountSessionsCaller,
   type CountSessionsSettingBody,
 } from './count-sessions-setting.service';
 
@@ -43,7 +42,7 @@ export class CountSessionsSettingController {
   @Get('api/inventory/v1/settings/count-sessions')
   @Roles('owner', 'tenant_admin', 'store_manager', { denyAs: 403 })
   async getCountSessionsSetting(@Req() request: TenantContextRequest): Promise<CountSessionsSettingBody> {
-    return await this.setting.getSetting(caller(request));
+    return await this.setting.getSetting(tenantWideSettingCaller(request));
   }
 
   /** Switch Count Sessions on (readiness must hold) or off (refused while a session is open). */
@@ -54,17 +53,6 @@ export class CountSessionsSettingController {
     @Req() request: TenantContextRequest,
     @Body(new ZodValidationPipe(SetCountSessionsSchema)) body: SetCountSessionsDto,
   ): Promise<CountSessionsSettingBody> {
-    return await this.setting.setSetting(caller(request), body.enabled);
+    return await this.setting.setSetting(tenantWideSettingCaller(request), body.enabled);
   }
-}
-
-function caller(request: TenantContextRequest): CountSessionsCaller {
-  const tenantId = request.context?.tenantId ?? null;
-  const userId = request.context?.userId ?? null;
-  if (tenantId === null || userId === null) throw new UnauthorizedException('Unauthorized');
-  const isPlatformAdmin = request.context?.isPlatformAdmin === true;
-  const storeAccess = request.context?.storeAccess;
-  // RT-1730: unresolved store authority is no store, never tenant-wide (`ResolvedContext.storeAccess`).
-  if (!isPlatformAdmin && storeAccess === undefined) throw new ForbiddenException('Insufficient role.');
-  return { tenantId, userId, isPlatformAdmin, allStores: isPlatformAdmin || storeAccess?.kind === 'all' };
 }
