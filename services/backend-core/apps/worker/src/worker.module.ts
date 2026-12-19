@@ -160,18 +160,11 @@ import {
 import { OutboxRetentionWorker } from "./outbox/retention.worker";
 import { OutboxRetentionScheduler } from "./outbox/retention.scheduler";
 import { ReservationSweepProcessor } from "./ai-usage/reservation-sweep.processor";
-import { NoOpReservationSweepRepository, PgReservationSweepRepository } from "./ai-usage/reservation-sweep.repository";
-import { ReservationSweepScheduler } from "./ai-usage/reservation-sweep.scheduler";
+import { RESERVATION_SWEEP_PROVIDERS } from "./ai-usage/reservation-sweep.providers";
 import { ReservationSweepWorker } from "./ai-usage/reservation-sweep.worker";
-import { resolveHeartbeatTimeoutMs } from "./erp-provisioning/provisioning-sweep.config";
-import {
-  NoOpProvisioningSweepRunner,
-  PgProvisioningSweepRunner,
-  ProvisioningSweepProcessor,
-} from "./erp-provisioning/provisioning-sweep.processor";
-import { ProvisioningSweepScheduler } from "./erp-provisioning/provisioning-sweep.scheduler";
+import { ProvisioningSweepProcessor } from "./erp-provisioning/provisioning-sweep.processor";
+import { PROVISIONING_SWEEP_PROVIDERS } from "./erp-provisioning/provisioning-sweep.providers";
 import { ProvisioningSweepWorker } from "./erp-provisioning/provisioning-sweep.worker";
-import { resolveReservationSweepLookbackSeconds } from "./ai-usage/reservation-sweep.config";
 import { ReplayPurgeProcessor } from "./pos-cashier-admissions/replay-purge.processor";
 import {
   NoOpReplayPurgeRepository,
@@ -543,34 +536,6 @@ function syncFailureAlertProcessorProviderFactory(
     undefined,
     2 * resolveSyncFailureAlertIntervalMs(),
   );
-}
-
-/**
- * Factory for the `ReservationSweepProcessor` provider (RT-664, T17).
- *
- * Reuses the shared `AuditDbPool` wrapper (no second pool). On the no-DB path
- * the NoOp repository lists no tenants, so a sweep is an empty pass.
- */
-export function reservationSweepProcessorProviderFactory(wrapper: AuditDbPool): ReservationSweepProcessor {
-  const repo = poolOrNoOp(
-    wrapper.pool,
-    () => new NoOpReservationSweepRepository(),
-    (pool) => new PgReservationSweepRepository(pool),
-  );
-  return new ReservationSweepProcessor(repo, { lookbackSeconds: resolveReservationSweepLookbackSeconds() });
-}
-
-/**
- * Factory for the `ProvisioningSweepProcessor` provider (RT-1358). Reuses the
- * shared `AuditDbPool` wrapper (no second pool); the no-DB path sweeps nothing.
- */
-function provisioningSweepProcessorProviderFactory(wrapper: AuditDbPool): ProvisioningSweepProcessor {
-  const runner = poolOrNoOp(
-    wrapper.pool,
-    () => new NoOpProvisioningSweepRunner(),
-    (pool) => new PgProvisioningSweepRunner(pool),
-  );
-  return new ProvisioningSweepProcessor(runner, resolveHeartbeatTimeoutMs());
 }
 
 /** DI token for the `AuditDbPool` Nest-managed wrapper. */
@@ -946,25 +911,15 @@ export class SyncFailureAlertRoleVerifier implements OnModuleInit {
     // A repeatable job (default every 5 minutes) that releases every
     // tenant's AI usage reservations still open past their TTL (a crash
     // between reserve and commit), never charged. Same quartet shape.
-    {
-      provide: ReservationSweepProcessor,
-      useFactory: reservationSweepProcessorProviderFactory,
-      inject: [AuditDbPool],
-    },
-    ReservationSweepWorker,
-    ReservationSweepScheduler,
+    // RT-1711: its providers live next to it (ai-usage/reservation-sweep.providers.ts).
+    ...RESERVATION_SWEEP_PROVIDERS,
 
     // ── ERP provisioning sweep (RT-1358) ──────────────────────────────
     //
     // A repeatable job (default every minute): reclaims expired leases and
     // finishes or fails the requests waiting for their first heartbeat.
-    {
-      provide: ProvisioningSweepProcessor,
-      useFactory: provisioningSweepProcessorProviderFactory,
-      inject: [AuditDbPool],
-    },
-    ProvisioningSweepWorker,
-    ProvisioningSweepScheduler,
+    // RT-1711: its providers live next to it (erp-provisioning/provisioning-sweep.providers.ts).
+    ...PROVISIONING_SWEEP_PROVIDERS,
 
     // ── Outbox drainer pipeline (T581) ────────────────────────────────
     //
