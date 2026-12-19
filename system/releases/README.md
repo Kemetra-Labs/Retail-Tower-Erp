@@ -170,7 +170,7 @@ The planned ledger reports two rollback rules:
 ### 3. Dry run
 
 ```bash
-gh workflow run deploy-system-lab.yml --ref main -f manifest=system/releases/<target>.json -f current_manifest=system/releases/<live>.json -f jira_key=RT-<n> -f dry_run=true
+gh workflow run deploy-system-lab.yml --ref main -f manifest=system/releases/<target>.json -f current_manifest=system/releases/<live>.json -f jira_key=RTV-<n> -f dry_run=true
 ```
 
 `<target>` and `<live>` are the files from step 2; for a same-version run they are the same file. The artifact `deploy-system-lab-plan-<run id>` holds `ledger.json` and `summary.md`. Go on only when:

@@ -35,7 +35,7 @@ name: Deploy lab
         required: true
         type: string
       jira_key:
-        description: Jira issue authorizing this run (RT-<number>)
+        description: Jira issue authorizing this run (RTV-<number>; a legacy RT-<number> is also accepted)
         required: true
         type: string
       target:
@@ -99,7 +99,7 @@ jobs:
 
           [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
           [[ "$BACKEND_RELEASE" =~ ^backend-core/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "backend_release must be backend-core/vX.Y.Z"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]*$ ]] || fail "jira_key must be RT-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]*$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           [ "$TARGET" = "lab-01" ] || fail "target must be lab-01"
           if [ -n "$CURRENT_RELEASE" ]; then
             [[ "$CURRENT_RELEASE" =~ ^(backend-core/v[0-9]+\.[0-9]+\.[0-9]+|backend-core-[0-9a-f]{12})$ ]] \
@@ -439,7 +439,7 @@ jobs:
           [[ "$BACKEND_RELEASE" =~ ^backend-core/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "backend_release must be backend-core/vX.Y.Z"
           [[ "$CURRENT_RELEASE" =~ ^(backend-core/v[0-9]+\.[0-9]+\.[0-9]+|backend-core-[0-9a-f]{12})$ ]] \
             || fail "a live run needs current_release backend-core/vX.Y.Z or a legacy backend-core-<12 hex>"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           [ "$TARGET" = "lab-01" ] || fail "target must be lab-01"
           # The preflight bound the release tag to this commit (git tag, release metadata, attestations).
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "preflight plan does not name the release commit"

@@ -25,7 +25,7 @@ import sys
 import urllib.error
 import urllib.request
 
-KEY = re.compile(r"^RT-[1-9][0-9]{0,5}\Z")
+KEY = re.compile(r"^RTV?-[1-9][0-9]{0,5}\Z")
 CLOUD_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 USER = re.compile(r"^[^@\s:]{1,128}@[A-Za-z0-9][A-Za-z0-9.-]{0,127}\Z")
 RUN_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]{1,20}\Z")
@@ -88,7 +88,7 @@ def check(env, run_url, outcome):
     if not CLOUD_ID.match(cloud):
         raise Skip("JIRA_CLOUD_ID is not a cloud id (a UUID)")
     if not KEY.match(key):
-        raise Skip("the Jira key is not RT-<number>")
+        raise Skip("the Jira key is not RT-<number> or RTV-<number>")
     if outcome not in OUTCOMES:
         raise Skip("the job outcome is not success, failure or cancelled")
     if not RUN_URL.match(run_url):

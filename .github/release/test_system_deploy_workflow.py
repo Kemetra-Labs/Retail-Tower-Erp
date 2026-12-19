@@ -319,9 +319,10 @@ class DeploySystemLab(unittest.TestCase):
         good = {"RUN_REF": "refs/heads/main", "MANIFEST": "system/releases/lab-2026.11.0.json",
                 "CURRENT_MANIFEST": "system/releases/lab-2026.11.0.json", "JIRA_KEY": "RT-1031", "DRY_RUN": "true", "FORCE_ALL": "false"}
         self.assertEqual(run_step(guard, good).returncode, 0)
+        self.assertEqual(run_step(guard, {**good, "JIRA_KEY": "RTV-1007"}).returncode, 0)
         for key, bad in (("RUN_REF", "refs/heads/feature"), ("MANIFEST", "../system/releases/lab-2026.11.0.json"),
                          ("MANIFEST", "system/releases/lab-2026.11.0.json; id"), ("CURRENT_MANIFEST", "lab-2026.11.0.json"),
-                         ("JIRA_KEY", "RT-0"), ("DRY_RUN", "maybe"), ("FORCE_ALL", ""), ("FORCE_ALL", "yes")):
+                         ("JIRA_KEY", "RT-0"), ("JIRA_KEY", "RTV-0"), ("JIRA_KEY", "RTVV-1"), ("DRY_RUN", "maybe"), ("FORCE_ALL", ""), ("FORCE_ALL", "yes")):
             self.assertNotEqual(run_step(guard, {**good, key: bad}).returncode, 0, f"{key}={bad} passed the guard")
 
     # ---- RT-1084: the live-state record (G9), one resolved current manifest, the inflight marker
