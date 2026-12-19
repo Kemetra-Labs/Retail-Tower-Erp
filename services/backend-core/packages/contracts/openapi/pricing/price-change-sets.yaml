@@ -1730,9 +1730,11 @@ components:
         `draft` and its `version` is incremented); `preview_changed` (`previewHash` is not the stored one);
         `change_set_not_validated` (no stored preview); `price_book_missing`
         (the tenant has no retail Price Book); `pricing_authority_legacy`
-        (price authoring is not enabled for the tenant: until its legacy
-        cutover, RT-1485 and spec 044 §6.1, only tenants on the operator's
-        authoring allowlist may write Change Sets; reads stay open);
+        (price authoring is not enabled for the tenant: only a tenant whose
+        price authority is Pricing (`tenant_pricing_authority.authority =
+        'pricing'`, RT-1485 and spec 044 §6.1) may write Change Sets; a
+        `legacy` or `cutover_in_progress` tenant is refused and its reads
+        stay open);
         `idempotency_key_conflict`; `rollback_blocked` (`validate` of a
         `kind: rollback` set whose target's keys a later revision touched;
         the body is the `Error` envelope plus a top-level `blockingRevisionNos`
@@ -1752,8 +1754,8 @@ components:
       description: >
         409: `rollback_blocked` (body `RollbackBlocked`, with the revisions
         that superseded the target's rows or touched its keys),
-        `change_set_invalid_state`, `pricing_authority_legacy` (the tenant is
-        not on the authoring allowlist), `price_book_missing` or
+        `change_set_invalid_state`, `pricing_authority_legacy` (the tenant's
+        price authority is not Pricing), `price_book_missing` or
         `idempotency_key_conflict` (body `Error`). Nothing is written.
       content:
         application/json:

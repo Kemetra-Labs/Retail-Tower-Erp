@@ -1,0 +1,199 @@
+/**
+ * Pricing bundle B (spec 044 §6.1) — Pricing's implementation of the sell-path ports Catalog and
+ * Offers declare (`catalog/store-resolution/sell-path-pricing.port.ts`,
+ * `offers/offer-pack-pricing-currency.port.ts`; inverted ports, RT-1525, because Pricing already
+ * imports Catalog and Catalog already imports Offers, so neither may import Pricing).
+ *
+ * `readState` reads the tenant's authority row once per request on the caller's client:
+ * `legacy` / `cutover_in_progress` serve legacy; `pricing` serves the resolver at the head
+ * revision; a missing or unknown row throws `PricingAuthorityMissingError` (fail closed, a 500 —
+ * the row always exists, 0132, so its absence is corruption, never a silent legacy serve).
+ * Under `pricing` the state carries the store's live time zone: the resolver reads `store_local`
+ * bounds in it, and the read-down cursor carries it, so a zone change re-baselines the till.
+ *
+ * Only with `withBoundary` (the read-down, for its cursor) the state also carries the next future
+ * price boundary for the store: the
+ * earliest instant after `instant` at which a visible regular `each` event that can price this
+ * store (Book scope, the default Zone or a Zone the store is or will be a member of, or this
+ * Store's scope) or a visible Zone membership of the store starts or ends. Between boundaries no
+ * published price for the store can change without a publish, so the read-down cursor carrying
+ * this instant lets the delta read force a re-baseline exactly when a scheduled price takes
+ * effect. It is deliberately conservative (every product, active or not): an early re-baseline
+ * is harmless, a missed one sells at a stale price.
+ *
+ * `resolvePrices` bulk-loads the Book, the store's memberships and the requested products'
+ * events once (the price-inquiry loaders) and runs the pure resolver per product at
+ * (`instant`, head revision) in the state's store zone. Unpriced and error resolutions map to
+ * null: the caller excludes the product, with no legacy fallback. A store with no live time zone
+ * (deleted) cannot resolve `store_local` bounds, so every product is null — fail closed, never a
+ * guessed zone.
+ */
+import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
+
+import {
+  PricingAuthorityMissingError,
+  type SellPathPrice,
+  type ReadStateOptions,
+  type SellPathPricingPort,
+  type SellPathPricingState,
+} from "../catalog";
+import type { OfferPackPricingCurrencyPort } from "../offers";
+import { liveStoreTimezone } from "../stores";
+import {
+  loadBook,
+  loadEvents,
+  loadMemberships,
+  LOCAL_TEXT,
+  VISIBLE_AT,
+  wallClock,
+} from "./inquiry/price-inquiry.repository";
+import { tenantAuthority } from "./pricing-authority";
+import { pricingRevisionAt } from "./pricing-revision";
+import { membershipInterval, resolvePrice } from "./resolution/resolve";
+import { localWallClockToInstant } from "./resolution/store-local-time";
+import type { ResolutionPriceBook, ResolutionStore } from "./resolution/types";
+
+type Queryable = Pick<PoolClient, "query">;
+
+const SELL_UNIT = "each";
+
+const LEGACY_STATE: SellPathPricingState = {
+  servedAuthority: "legacy",
+  headRevision: null,
+  nextBoundaryMs: null,
+  storeTimezone: null,
+};
+
+/** A visible event's interval bounds, as the boundary scan reads them. */
+interface BoundaryRow {
+  time_basis: string;
+  effective_from: Date | null;
+  effective_to: Date | null;
+  effective_from_local: string | null;
+  effective_to_local: string | null;
+}
+
+@Injectable()
+export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPricingCurrencyPort {
+  async readState(
+    client: Queryable,
+    tenantId: string,
+    storeId: string,
+    instant: Date,
+    options: ReadStateOptions = {},
+  ): Promise<SellPathPricingState> {
+    const authority = await tenantAuthority(client, tenantId);
+    if (authority === "legacy" || authority === "cutover_in_progress") return LEGACY_STATE;
+    if (authority !== "pricing") throw new PricingAuthorityMissingError();
+    const headRevision = await pricingRevisionAt(client, tenantId, undefined);
+    const storeTimezone = await liveStoreTimezone(client, tenantId, storeId);
+    const nextBoundaryMs =
+      options.withBoundary === true && headRevision !== null && storeTimezone !== null
+        ? await this.nextBoundary(client, tenantId, storeId, storeTimezone, headRevision, instant)
+        : null;
+    return { servedAuthority: "pricing", headRevision, nextBoundaryMs, storeTimezone };
+  }
+
+  async resolvePrices(
+    client: Queryable,
+    input: {
+      readonly tenantId: string;
+      readonly storeId: string;
+      readonly productIds: readonly string[];
+      readonly state: SellPathPricingState;
+      readonly instant: Date;
+    },
+  ): Promise<ReadonlyMap<string, SellPathPrice | null>> {
+    const { tenantId, storeId, productIds, state, instant } = input;
+    if (state.servedAuthority !== "pricing") {
+      // A caller bug, not data: legacy rows keep their COALESCE and never reach the resolver.
+      throw new Error("sell-path pricing resolution requested under legacy authority");
+    }
+    const prices = new Map<string, SellPathPrice | null>(productIds.map((id) => [id, null]));
+    if (productIds.length === 0 || state.headRevision === null || state.storeTimezone === null) return prices;
+    const store: ResolutionStore = { id: storeId, tenantId, timezone: state.storeTimezone };
+    const book = await loadBook(client, tenantId);
+    if (book === null) return prices;
+    const revision = state.headRevision;
+    const memberships = await loadMemberships(client, { tenantId, bookId: book.id, storeId, revision });
+    const { events } = await loadEvents(client, {
+      tenantId,
+      bookId: book.id,
+      storeId,
+      productIds,
+      sellUnit: SELL_UNIT,
+      revision,
+    });
+    const data = { book, memberships, events };
+    for (const productId of productIds) {
+      const result = resolvePrice(productId, SELL_UNIT, store, instant, revision, data);
+      if (result.status === "priced") {
+        prices.set(productId, { price: result.price, currencyCode: result.currencyCode });
+      }
+    }
+    return prices;
+  }
+
+  async pricingCurrency(client: Queryable, tenantId: string): Promise<string | null | undefined> {
+    const authority = await tenantAuthority(client, tenantId);
+    if (authority === "legacy" || authority === "cutover_in_progress") return undefined;
+    if (authority !== "pricing") throw new PricingAuthorityMissingError();
+    const book = await loadBook(client, tenantId);
+    return book?.currencyCode ?? null;
+  }
+
+  /**
+   * The next future boundary (see the header) for the store in its live zone `timezone`, or null
+   * when no Book or no future boundary is published at the head revision.
+   */
+  private async nextBoundary(
+    client: Queryable,
+    tenantId: string,
+    storeId: string,
+    timezone: string,
+    revision: number,
+    instant: Date,
+  ): Promise<number | null> {
+    const book: ResolutionPriceBook | null = await loadBook(client, tenantId);
+    if (book === null) return null;
+    const memberships = await loadMemberships(client, { tenantId, bookId: book.id, storeId, revision });
+    const zoneIds = [...new Set([book.defaultZoneId, ...memberships.map((m) => m.priceZoneId)])];
+    const r = await client.query<BoundaryRow>(
+      `SELECT e.time_basis, e.effective_from, e.effective_to,
+              ${LOCAL_TEXT("e.effective_from_local")} AS effective_from_local,
+              ${LOCAL_TEXT("e.effective_to_local")} AS effective_to_local
+         FROM price_events e
+        WHERE e.tenant_id = $1::uuid AND e.price_book_id = $2::uuid
+          AND e.sell_unit = '${SELL_UNIT}' AND e.price_kind = 'regular'
+          AND (e.scope = 'book'
+               OR (e.scope = 'zone' AND e.price_zone_id = ANY($5::uuid[]))
+               OR (e.scope = 'store' AND e.store_id = $4::uuid))
+          AND ${VISIBLE_AT("e", "$3")}
+      `,
+      [tenantId, book.id, revision, storeId, zoneIds],
+    );
+    const afterMs = instant.getTime();
+    let next: number | null = null;
+    const consider = (ms: number | null): void => {
+      if (ms !== null && ms > afterMs && (next === null || ms < next)) next = ms;
+    };
+    for (const row of r.rows) {
+      if (row.time_basis === "store_local") {
+        const from = wallClock(row.effective_from_local);
+        const to = wallClock(row.effective_to_local);
+        consider(from === null ? null : localWallClockToInstant(from, timezone).getTime());
+        consider(to === null ? null : localWallClockToInstant(to, timezone).getTime());
+      } else {
+        consider(row.effective_from?.getTime() ?? null);
+        consider(row.effective_to?.getTime() ?? null);
+      }
+    }
+    for (const membership of memberships) {
+      const interval = membershipInterval(membership);
+      consider(interval.from);
+      consider(interval.to);
+    }
+    return next;
+  }
+}

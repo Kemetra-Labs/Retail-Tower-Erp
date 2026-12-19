@@ -9,10 +9,14 @@
  * TypeError that escaped as HTTP 500.
  */
 import {
+  authorityComponent,
   comparePositions,
+  decodeAuthorityComponent,
+  cursorAuthorityStale,
   decodeCursor,
   encodeCursor,
   ReadDownCursorError,
+  type CursorAuthority,
 } from "../../../src/catalog/read-down/read-down.cursor";
 
 const TENANT = "0a000000-0000-7000-8000-0000000000a1";
@@ -24,19 +28,102 @@ const token = (json: string): string => Buffer.from(json, "utf8").toString("base
 
 describe("read-down cursor codec (RT-386)", () => {
   it("round-trips a cursor position in its own scope", () => {
-    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid: "731", sequence: "42" });
+    const encoded = encodeCursor({
+      tenantId: TENANT,
+      storeId: STORE,
+      xid: "731",
+      sequence: "42",
+      authority: { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
+    });
     expect(decodeCursor(encoded, TENANT, STORE)).toEqual({
       tenantId: TENANT,
       storeId: STORE,
       xid: "731",
       sequence: "42",
+      authority: { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
     });
+  });
+
+  it("pricing bundle B: round-trips the pricing authority component (head revision + boundary)", () => {
+    const authority: CursorAuthority = {
+      servedAuthority: "pricing",
+      headRevision: 7,
+      nextBoundaryMs: 1_800_000_000_000,
+      storeTimezone: "Africa/Cairo",
+    };
+    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid: "731", sequence: "42", authority });
+    expect(decodeCursor(encoded, TENANT, STORE).authority).toEqual(authority);
+    const noBoundary = encodeCursor({
+      tenantId: TENANT,
+      storeId: STORE,
+      xid: "731",
+      sequence: "42",
+      authority: { servedAuthority: "pricing", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
+    });
+    expect(decodeCursor(noBoundary, TENANT, STORE).authority).toEqual({
+      servedAuthority: "pricing",
+      headRevision: null,
+      nextBoundaryMs: null,
+      storeTimezone: null,
+    });
+  });
+
+  it("RT-1485: a pricing component issued before the store zone was carried decodes with zone null", () => {
+    const body = token(JSON.stringify({ t: TENANT, s: STORE, x: "731", q: "42", pa: "pricing", pr: 7, pb: null }));
+    expect(decodeCursor(body, TENANT, STORE).authority).toEqual({
+      servedAuthority: "pricing",
+      headRevision: 7,
+      nextBoundaryMs: null,
+      storeTimezone: null,
+    });
+  });
+
+  it("pricing bundle B: a cursor issued before the component decodes with authority null", () => {
+    const preBundle = token(JSON.stringify({ t: TENANT, s: STORE, x: "731", q: "42" }));
+    expect(decodeCursor(preBundle, TENANT, STORE).authority).toBeNull();
+  });
+
+  it.each([
+    ["an unknown authority", { pa: "cutover_in_progress" }],
+    ["a numeric authority", { pa: 1 }],
+    ["a legacy component carrying a revision", { pa: "legacy", pr: 3 }],
+    ["a pricing component with a fractional revision", { pa: "pricing", pr: 1.5, pb: null }],
+    ["a pricing component with a negative revision", { pa: "pricing", pr: -1, pb: null }],
+    ["a pricing component missing its revision", { pa: "pricing", pb: null }],
+    ["a pricing component with a string boundary", { pa: "pricing", pr: 3, pb: "1800000000000" }],
+    ["a pricing component with a zero boundary", { pa: "pricing", pr: 3, pb: 0 }],
+    ["a revision without an authority", { pr: 3 }],
+    ["a legacy component carrying a zone", { pa: "legacy", pz: "Africa/Cairo" }],
+    ["a zone without an authority", { pz: "Africa/Cairo" }],
+    ["a pricing component with a numeric zone", { pa: "pricing", pr: 3, pb: null, pz: 2 }],
+    ["a pricing component with an empty zone", { pa: "pricing", pr: 3, pb: null, pz: "" }],
+  ])("pricing bundle B: rejects %s", (_label, component) => {
+    const body = token(JSON.stringify({ t: TENANT, s: STORE, x: "731", q: "42", ...component }));
+    expect(() => decodeCursor(body, TENANT, STORE)).toThrow(ReadDownCursorError);
+  });
+
+  it("pricing bundle B: the authority component never overwrites the page token's `a` (afterProductId)", () => {
+    // The snapshot page token spreads the component beside `a: afterProductId`; the
+    // component keys (`pa`/`pr`/`pb`) must stay distinct from it, under either authority.
+    const afterProductId = "0a000000-0000-7000-8000-0000000000d1";
+    for (const authority of [
+      { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
+      { servedAuthority: "pricing", headRevision: 7, nextBoundaryMs: 1_800_000_000_000, storeTimezone: "Africa/Cairo" },
+    ] as const) {
+      const pageTokenBody = { t: TENANT, s: STORE, a: afterProductId, x: "731", q: "42", ...authorityComponent(authority) };
+      expect(pageTokenBody.a).toBe(afterProductId);
+      expect(decodeAuthorityComponent(pageTokenBody)).toEqual(authority);
+    }
+    // A pre-bundle-B page token carries no component: authority null, `a` preserved as-is.
+    const preBundle = { t: TENANT, s: STORE, a: afterProductId, x: "731", q: "42" };
+    expect(decodeAuthorityComponent(preBundle)).toBeNull();
+    expect(preBundle.a).toBe(afterProductId);
   });
 
   it("keeps a 64-bit sequence and an unsigned 64-bit xid as the exact decimal strings", () => {
     const sequence = "9223372036854775807";
     const xid = "18446744073709551615";
-    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid, sequence });
+    const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid, sequence, authority: null });
     expect(decodeCursor(encoded, TENANT, STORE)).toMatchObject({ xid, sequence });
   });
 
@@ -47,6 +134,7 @@ describe("read-down cursor codec (RT-386)", () => {
       storeId: STORE,
       xid: null,
       sequence: "42",
+      authority: null,
     });
   });
 
@@ -112,5 +200,47 @@ describe("read-down cursor positions (RT-1625)", () => {
     expect(
       comparePositions({ xid: "18446744073709551615", sequence: "0" }, { xid: "18446744073709551614", sequence: "0" }),
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("read-down cursor authority staleness (pricing bundle B)", () => {
+  const legacy: CursorAuthority = { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null };
+  const pricing: CursorAuthority = {
+    servedAuthority: "pricing",
+    headRevision: 7,
+    nextBoundaryMs: 2_000,
+    storeTimezone: "Africa/Cairo",
+  };
+  const NOW = 1_000;
+
+  it("a pre-bundle-B cursor advances under legacy and re-baselines under pricing", () => {
+    expect(cursorAuthorityStale(null, legacy, NOW)).toBe(false);
+    expect(cursorAuthorityStale(null, pricing, NOW)).toBe(true);
+  });
+
+  it("an authority flip either way is stale; legacy under legacy never is", () => {
+    expect(cursorAuthorityStale(legacy, pricing, NOW)).toBe(true);
+    expect(cursorAuthorityStale(pricing, legacy, NOW)).toBe(true);
+    expect(cursorAuthorityStale(legacy, legacy, NOW)).toBe(false);
+  });
+
+  it("a publish advancing the head revision is stale; the same revision is not", () => {
+    expect(cursorAuthorityStale(pricing, { ...pricing, headRevision: 8 }, NOW)).toBe(true);
+    expect(cursorAuthorityStale(pricing, { ...pricing, nextBoundaryMs: 3_000 }, NOW)).toBe(false);
+  });
+
+  it("a passed price boundary is stale, at the boundary instant itself", () => {
+    expect(cursorAuthorityStale(pricing, pricing, 1_999)).toBe(false);
+    expect(cursorAuthorityStale(pricing, pricing, 2_000)).toBe(true);
+    expect(cursorAuthorityStale({ ...pricing, nextBoundaryMs: null }, pricing, 9_999)).toBe(false);
+  });
+
+  it("RT-1485: a store time-zone change is stale at the same revision, before any boundary", () => {
+    // A zone change moves every store_local bound (prices and the next boundary) with no
+    // change-log row and no new revision, so only the carried zone can detect it.
+    expect(cursorAuthorityStale(pricing, { ...pricing, storeTimezone: "Asia/Dubai" }, NOW)).toBe(true);
+    expect(cursorAuthorityStale(pricing, { ...pricing, storeTimezone: null }, NOW)).toBe(true);
+    expect(cursorAuthorityStale({ ...pricing, storeTimezone: null }, pricing, NOW)).toBe(true);
+    expect(cursorAuthorityStale(pricing, { ...pricing }, NOW)).toBe(false);
   });
 });

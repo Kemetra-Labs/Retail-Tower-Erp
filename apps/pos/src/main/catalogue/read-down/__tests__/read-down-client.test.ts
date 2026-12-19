@@ -473,3 +473,44 @@ describe('createReadDownClient — device token gating', () => {
     expect(captured).toHaveLength(0);
   });
 });
+
+describe('createReadDownClient — pricingAuthority (RT-1485, pricing bundle B)', () => {
+  const clientFor = (body: unknown) => {
+    const { fetchImpl } = captureFetch(okResponse(body));
+    return createReadDownClient({
+      baseUrl: BASE,
+      fetch: fetchImpl,
+      getDeviceToken: () => Promise.resolve(TOKEN),
+    });
+  };
+
+  it('carries a known pricingAuthority through as diagnostics', async () => {
+    const result = await clientFor({
+      items: [ROW],
+      cursor: 's1',
+      next_page_token: null,
+      pricingAuthority: 'pricing',
+    }).fetchSnapshot();
+    expect(result).toMatchObject({ kind: 'ok', pricingAuthority: 'pricing' });
+  });
+
+  it('an absent pricingAuthority (older server) is simply undefined', async () => {
+    const result = await clientFor(page([ROW], 's1')).fetchSnapshot();
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') expect(result.pricingAuthority).toBeUndefined();
+  });
+
+  it('an unknown pricingAuthority value does not poison the snapshot', async () => {
+    const result = await clientFor({
+      items: [ROW],
+      cursor: 's1',
+      next_page_token: null,
+      pricingAuthority: 'cutover_in_progress',
+    }).fetchSnapshot();
+    expect(result.kind).toBe('ok');
+    if (result.kind === 'ok') {
+      expect(result.pricingAuthority).toBeUndefined();
+      expect(result.rows).toHaveLength(1);
+    }
+  });
+});

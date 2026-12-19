@@ -16,6 +16,8 @@ const report = (over: Partial<Extract<SweepResult, { tenantId: string }>> = {}):
   products: 2,
   pairs: 4,
   counts: { equal: 4, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 },
+  wireAmount: { checked: 4, mismatches: 0, samples: [] },
+  futureBoundary: null,
   cutoverReady: true,
   samples: [],
   ...over,
@@ -80,6 +82,41 @@ describe("runSweepCli", () => {
     );
     expect(r.code).toBe(SWEEP_EXIT.blocked);
     expect(r.lines).toContain("  import_lag: store book product p1 (legacy priced, pricing priced)");
+  });
+
+  it("prints the wire-amount check and exits 4 on a wire mismatch alone", async () => {
+    const r = await cli(
+      ["run", "--tenant", TENANT],
+      report({
+        wireAmount: { checked: 4, mismatches: 1, samples: [{ store: "book", productId: "p1", legacy: "priced", pricing: "priced" }] },
+        cutoverReady: false,
+      }),
+    );
+    expect(r.code).toBe(SWEEP_EXIT.blocked);
+    expect(r.lines).toContain("wire amount: 4 priced pairs checked, 1 mismatches");
+    expect(r.lines).toContain("  wire_amount_mismatch: store book product p1 (legacy priced, pricing priced)");
+  });
+
+  it("prints the next-future-boundary pass and exits 4 when it blocks", async () => {
+    const r = await cli(
+      ["run", "--tenant", TENANT],
+      report({
+        futureBoundary: {
+          at: "2026-12-01T00:00:00.000Z",
+          pairs: 4,
+          counts: { equal: 3, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 },
+          wireAmount: { checked: 4, mismatches: 0, samples: [] },
+          cutoverReady: false,
+          samples: [{ store: "book", productId: "p2", cls: "unexplained", legacy: "priced", pricing: "priced" }],
+        },
+        cutoverReady: false,
+      }),
+    );
+    expect(r.code).toBe(SWEEP_EXIT.blocked);
+    expect(r.lines).toContain(
+      "next future event boundary 2026-12-01T00:00:00.000Z: equal 3 · reason_only 0 · import_lag 0 · blocked_exception 0 · unexplained 1",
+    );
+    expect(r.lines).toContain("wire amount at the boundary: 4 priced pairs checked, 0 mismatches");
   });
 
   it("exits 3 for a tenant never imported; --json prints the result as is", async () => {

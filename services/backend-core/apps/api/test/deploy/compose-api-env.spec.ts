@@ -43,7 +43,6 @@ import { resolveForwardTarget } from "../../src/console-telemetry/console-teleme
 import { resolvePosTelemetryTarget } from "../../src/pos-telemetry/pos-telemetry.forwarder";
 import { resolveRefKey } from "../../src/pos-telemetry/pos-telemetry.refs";
 import { resolvePilotReleaseConfig } from "../../src/pos-pilot-releases/pilot-release.config";
-import { resolvePricingAuthoringConfig } from "../../src/pricing/change-sets/price-authoring.config";
 import { resolveRedistributionAllowlist } from "../../src/inventory/redistribution-proposals/redistribution-allowlist.config";
 import { resolvePromotionOidcConfig } from "../../src/pos-pilot-releases/promotion-oidc.config";
 import { createPilotReleasePresigner } from "../../src/pos-pilot-releases/pilot-release.s3-presigner";
@@ -290,7 +289,6 @@ describe("RT-984 production compose passes every API env setting", () => {
       ["CONSOLE_SENTRY_DSN", () => resolveForwardTarget(process.env)],
       ["POS_SENTRY_DSN", () => resolvePosTelemetryTarget(process.env)],
       ["POS_TELEMETRY_REF_KEY", () => resolveRefKey(process.env)],
-      ["PRICING_AUTHORING_TENANT_ALLOWLIST", () => resolvePricingAuthoringConfig(process.env)],
       ["REDISTRIBUTION_SHADOW_TENANT_ALLOWLIST", () => resolveRedistributionAllowlist(process.env)],
       ["REDISTRIBUTION_LIVE_TENANT_ALLOWLIST", () => resolveRedistributionAllowlist(process.env)],
       ["RT_BOOKS_CUTOVER_ENABLED", () => [...admittedTenants({ ...process.env, RT_BOOKS_CUTOVER_TENANT_ALLOWLIST: ADMITTED })]],

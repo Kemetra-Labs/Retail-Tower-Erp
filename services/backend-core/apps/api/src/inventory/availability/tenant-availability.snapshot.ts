@@ -24,7 +24,7 @@
  */
 import type { PoolClient } from 'pg';
 
-import { readStoreSellablePage } from '../../catalog';
+import { readStoreSellablePage, type SellPathPricingPort } from '../../catalog';
 import type { InventoryStoreDirectory } from '../inventory-store-directory.port';
 import { composeStoreAvailabilityItem, type SnapshotFacts } from './availability.rules';
 import { readAvailabilityFactsOfPage } from './availability.snapshot.query';
@@ -90,7 +90,7 @@ const ZERO_FACTS: SnapshotFacts = { primarySellable: '0.0000', expiredTrackedSel
 export async function readTenantAvailabilitySnapshot(
   client: PoolClient,
   input: { readonly tenantId: string; readonly storeIds?: readonly string[] | undefined; readonly limits: TenantAvailabilityLimits },
-  deps: { readonly stores: InventoryStoreDirectory },
+  deps: { readonly stores: InventoryStoreDirectory; readonly pricing: SellPathPricingPort },
 ): Promise<TenantAvailabilitySnapshot> {
   const { tenantId, limits } = input;
   const requested = input.storeIds === undefined ? null : [...new Set(input.storeIds.map((id) => id.toLowerCase()))];
@@ -110,7 +110,7 @@ export async function readTenantAvailabilitySnapshot(
     client.query(`SELECT set_config('app.current_store', $1, true)`, [pinned.rows[0]?.store ?? '']);
   let result: Awaited<ReturnType<typeof readStores>>;
   try {
-    result = await readStores(client, tenantId, [...storeIds].sort(), limits.maxRows);
+    result = await readStores(client, tenantId, [...storeIds].sort(), limits.maxRows, deps.pricing);
   } catch (err) {
     // Best effort: after a database error the transaction is aborted and the restore fails too; keep the first error.
     await restore().catch(() => undefined);
@@ -128,11 +128,12 @@ async function readStores(
   tenantId: string,
   storeIds: readonly string[],
   maxRows: number,
+  pricing: SellPathPricingPort,
 ): Promise<{ readonly stores: TenantAvailabilityStore[]; readonly rows: TenantAvailabilityRow[] } | null> {
   const stores: TenantAvailabilityStore[] = [];
   const rows: TenantAvailabilityRow[] = [];
   for (const storeId of storeIds) {
-    const read = await readStore(client, tenantId, storeId, maxRows - rows.length);
+    const read = await readStore(client, tenantId, storeId, maxRows - rows.length, pricing);
     if (read === null) return null;
     stores.push({ storeId, readAt: read.readAt, rowCount: read.rows.length });
     rows.push(...read.rows);
@@ -146,12 +147,13 @@ async function readStore(
   tenantId: string,
   storeId: string,
   budget: number,
+  pricing: SellPathPricingPort,
 ): Promise<{ readonly readAt: string; readonly rows: TenantAvailabilityRow[] } | null> {
   const rows: TenantAvailabilityRow[] = [];
   let oldest: Date | null = null;
   let afterProductId: string | null = null;
   for (;;) {
-    const page = await readStoreSellablePage(client, { tenantId, storeId, afterProductId, limit: PAGE_SIZE });
+    const page = await readStoreSellablePage(client, { tenantId, storeId, afterProductId, limit: PAGE_SIZE }, pricing);
     if (rows.length + page.items.length > budget) return null;
     const facts = await readAvailabilityFactsOfPage(client, { storeId, productIds: page.items.map((p) => p.productId) });
     if (oldest === null || facts.asOf < oldest) oldest = facts.asOf;

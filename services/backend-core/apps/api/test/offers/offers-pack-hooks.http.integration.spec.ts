@@ -23,6 +23,7 @@ import { ConsoleCatalogModule } from "../../src/catalog/console-catalog/console-
 import { OffersModule } from "../../src/offers/offers.module";
 import { StoresModule } from "../../src/stores/stores.module";
 import { PricingStoreLifecycleModule } from "../../src/pricing/pricing-store-lifecycle.module";
+import { PricingSellPathModule } from "../../src/pricing/pricing-sell-path.module";
 import { idempotencyProviders } from "../_helpers/idempotency-providers";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 import { SES_ADMIN_SPEC, bootScopedApp } from "../catalog/erpnext-reconciliation/__support__/read-store-scope";
@@ -42,7 +43,7 @@ import {
   seedOffersFixture,
 } from "./__support__/offers-fixture";
 
-@Module({ imports: [OffersModule, ConsoleCatalogModule, StoresModule, PricingStoreLifecycleModule] })
+@Module({ imports: [OffersModule, ConsoleCatalogModule, StoresModule, PricingStoreLifecycleModule, PricingSellPathModule] })
 class OffersWiringModule {}
 
 let env: PgTestEnv | null = null;

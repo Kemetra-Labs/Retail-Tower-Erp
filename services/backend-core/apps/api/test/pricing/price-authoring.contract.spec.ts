@@ -298,10 +298,14 @@ describe("price-change-sets — spec 042 rules", () => {
     expect(structure["RetireZoneConflict"]!.description).toMatch(/Change Set targets it/);
   });
 
-  it("documents the authoring gate: 409 pricing_authority_legacy (RT-1484 owner decision 1, spec 044 §6.1)", () => {
+  it("documents the authoring gate: 409 pricing_authority_legacy (spec 044 §6.1, pricing bundle B)", () => {
     const responses = (docs["price-change-sets"] as unknown as { components: { responses: Record<string, { description: string }> } })
       .components.responses;
     expect(responses["Conflict"]!.description).toMatch(/`pricing_authority_legacy`/);
+    // The gate is the tenant's authority row, not an operator allowlist.
+    expect(responses["Conflict"]!.description).toMatch(/tenant_pricing_authority\.authority =\s+'pricing'/);
+    expect(responses["Conflict"]!.description).not.toMatch(/allowlist/);
+    expect(responses["RollbackConflict"]!.description).not.toMatch(/allowlist/);
   });
 
   it("approve is bound to a previewHash; reject needs a reason", () => {

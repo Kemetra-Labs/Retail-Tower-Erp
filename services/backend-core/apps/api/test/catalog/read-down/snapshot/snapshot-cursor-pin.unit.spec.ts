@@ -11,7 +11,16 @@ import type { Pool, PoolClient } from "pg";
 
 import { ReadDownCursorError, decodeCursor } from "../../../../src/catalog/read-down/read-down.cursor";
 import { ReadDownService } from "../../../../src/catalog/read-down/read-down.service";
+import type { SellPathPricingPort } from "../../../../src/catalog/store-resolution/sell-path-pricing.port";
 import { encodeOpaque } from "../../../../src/common/cursor/opaque-cursor";
+
+/** Pricing bundle B: a legacy-authority tenant; the resolver is never reached. */
+const legacyPricing: SellPathPricingPort = {
+  readState: async () => ({ servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null }),
+  resolvePrices: async () => {
+    throw new Error("resolvePrices must not run under legacy authority");
+  },
+};
 
 const TENANT = "0a000000-0000-7000-8000-000013120001";
 const STORE = "0a000000-0000-7000-8000-000013120002";
@@ -37,7 +46,7 @@ function fakePool(xmin: string): { pool: Pool; headReads: () => number } {
 describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
   it("a continuation page uses the head pinned in its page token, not the current head", async () => {
     const { pool, headReads } = fakePool("999");
-    const service = new ReadDownService(pool);
+    const service = new ReadDownService(pool, legacyPricing);
     const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, x: "77", q: "5" });
 
     const page = await service.getSnapshot(TENANT, STORE, { pageToken });
@@ -48,7 +57,7 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
 
   it("RT-1625: a first page pins the visibility horizon (xmin, 0) as its cursor", async () => {
     const { pool, headReads } = fakePool("999");
-    const service = new ReadDownService(pool);
+    const service = new ReadDownService(pool, legacyPricing);
 
     const page = await service.getSnapshot(TENANT, STORE, {});
 
@@ -58,7 +67,7 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
 
   it("RT-1625: a page token pinned before RT-1625 (sequence only) continues at the origin, so deltas replay and never skip", async () => {
     const { pool, headReads } = fakePool("999");
-    const service = new ReadDownService(pool);
+    const service = new ReadDownService(pool, legacyPricing);
     const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, q: "5" });
 
     const page = await service.getSnapshot(TENANT, STORE, { pageToken });
@@ -69,7 +78,7 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
 
   it("a page token without a pinned head (issued before the fix) still continues at the current head", async () => {
     const { pool } = fakePool("999");
-    const service = new ReadDownService(pool);
+    const service = new ReadDownService(pool, legacyPricing);
     const legacyToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER });
 
     const page = await service.getSnapshot(TENANT, STORE, { pageToken: legacyToken });
@@ -83,7 +92,7 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
     ["not digits", "12a"],
   ])("a page token whose pinned head is out of range (%s) is a cursor error, never a database error", async (_label, q) => {
     const { pool } = fakePool("999");
-    const service = new ReadDownService(pool);
+    const service = new ReadDownService(pool, legacyPricing);
     const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, q });
 
     await expect(service.getSnapshot(TENANT, STORE, { pageToken })).rejects.toBeInstanceOf(ReadDownCursorError);
@@ -95,7 +104,7 @@ describe("RT-1312 F19 snapshot cursor pinned across pages", () => {
     ["not digits", "7a"],
   ])("RT-1625: a page token whose pinned xid is out of range (%s) is a cursor error", async (_label, x) => {
     const { pool } = fakePool("999");
-    const service = new ReadDownService(pool);
+    const service = new ReadDownService(pool, legacyPricing);
     const pageToken = encodeOpaque({ t: TENANT, s: STORE, a: AFTER, x, q: "5" });
 
     await expect(service.getSnapshot(TENANT, STORE, { pageToken })).rejects.toBeInstanceOf(ReadDownCursorError);

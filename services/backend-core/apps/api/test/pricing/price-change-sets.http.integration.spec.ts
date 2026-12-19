@@ -4,15 +4,16 @@
  * holding only the production pricing grants of `pricing.grants.ts` and
  * `price-change-set-content.grants.ts`) and the real module graph (`SessionOnlyAdminGuard`,
  * `TenantContextGuard`, `RolesGuard`, the shared `IdempotencyInterceptor` over a fake Redis, the
- * real `PRICING_AUTHORING_CONFIG` factory reading `PRICING_AUTHORING_TENANT_ALLOWLIST`). Only
- * cookie authentication is faked.
+ * authoring guard reading the tenant's `tenant_pricing_authority` row). Only cookie
+ * authentication is faked.
  *
  * What this proves (`pricing/price-change-sets.yaml` 1.0.0-draft: list, create, get, update,
  * cancel):
  *   - roles: owner / tenant_admin only, reads included; store_manager and store_staff are the
  *     non-disclosing 404; a bearer is 401; a cookie write without `Origin` is 403; a write without
  *     an `Idempotency-Key` is 400;
- *   - the authoring gate: a tenant off the allowlist gets `409 pricing_authority_legacy` on every
+ *   - the authoring gate: a tenant whose price authority is not Pricing (`legacy`,
+ *     `cutover_in_progress`, or a missing row) gets `409 pricing_authority_legacy` on every
  *     write, writing nothing, while its reads stay open;
  *   - create: a draft at version 1 with its sealed item list (0123), one audit row, an idempotent
  *     replay and a key-reuse refusal; `price_book_missing` without a retail Book; 400 for a bad
@@ -40,10 +41,10 @@ import request from "supertest";
 
 import type { GrantFragment } from "../../src/auth/grant-fragment";
 import { GRANTS as CONTENT_GRANTS } from "../../src/auth/grants/price-change-set-content.grants";
+import { GRANTS as AUTHORITY_GRANTS } from "../../src/auth/grants/pricing-authority.grants";
 import { GRANTS as PRICING_GRANTS } from "../../src/auth/grants/pricing.grants";
 import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from "../../src/idempotency/idempotency.interceptor";
 import { INFLIGHT_REDIS, InProgressMarker } from "../../src/idempotency/in-progress-marker";
-import { PRICING_AUTHORING_CONFIG, type PricingAuthoringConfig } from "../../src/pricing/change-sets/price-authoring.config";
 import { PriceChangeSetsModule } from "../../src/pricing/change-sets/price-change-sets.module";
 import { seedConsoleMember } from "../_helpers/console-members";
 import { allContracts, contractDocument } from "../_helpers/openapi-contract";
@@ -132,7 +133,18 @@ let env: PgTestEnv | null = null;
 let app: INestApplication | null = null;
 let dockerSkipped = false;
 let seq = 0;
-const savedAllowlist = process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"];
+/** Flip a tenant's price authority as the superuser (the cutover writer, PR-16b, does not exist yet); null deletes the row. */
+async function setAuthority(tenantId: string, authority: "legacy" | "cutover_in_progress" | "pricing" | null): Promise<void> {
+  if (authority === null) {
+    await env!.admin.query(`DELETE FROM tenant_pricing_authority WHERE tenant_id = $1`, [tenantId]);
+    return;
+  }
+  await env!.admin.query(
+    `INSERT INTO tenant_pricing_authority (tenant_id, authority) VALUES ($1, $2)
+     ON CONFLICT (tenant_id) DO UPDATE SET authority = EXCLUDED.authority`,
+    [tenantId, authority],
+  );
+}
 
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
@@ -140,7 +152,7 @@ let schema: (name: string) => ValidateFunction;
 
 /** Production grants only: the fragment's table privileges and UPDATE columns, nothing else. */
 async function restrictToPricingGrants(admin: Pool): Promise<void> {
-  const fragments: readonly GrantFragment[] = [PRICING_GRANTS, CONTENT_GRANTS];
+  const fragments: readonly GrantFragment[] = [PRICING_GRANTS, CONTENT_GRANTS, AUTHORITY_GRANTS];
   const statements: string[] = [];
   for (const fragment of fragments) {
     const tables = new Map<string, string[]>();
@@ -298,14 +310,13 @@ beforeAll(async () => {
       useValue: new IdempotencyInterceptor(new Reflector(), store, marker as unknown as InProgressMarker),
     },
   ];
-  // The real factory reads the allowlist at boot: both tenants, one entry upper-cased.
-  process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"] = ` ${TENANT_A}, ${TENANT_B.toUpperCase()} `;
+  // Authoring is gated on the authority row (spec 044 §6.1): both tenants are on Pricing.
+  await setAuthority(TENANT_A, "pricing");
+  await setAuthority(TENANT_B, "pricing");
   app = await bootScopedApp(env, PriceChangeSetsModule, undefined, { authLookupPool: env.admin, providers });
 }, 240_000);
 
 afterAll(async () => {
-  if (savedAllowlist === undefined) delete process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"];
-  else process.env["PRICING_AUTHORING_TENANT_ALLOWLIST"] = savedAllowlist;
   if (app) await app.close();
   if (env) await stopPgEnv(env);
 }, 60_000);
@@ -380,10 +391,6 @@ async function itemLists(id: string): Promise<{ v: number; n: number }[]> {
     [id],
   );
   return r.rows;
-}
-
-function authoringConfig(): { tenantIds: Set<string> } {
-  return app!.get<PricingAuthoringConfig>(PRICING_AUTHORING_CONFIG, { strict: false }) as unknown as { tenantIds: Set<string> };
 }
 
 describe("RT-1484 price change sets over HTTP", () => {
@@ -610,12 +617,15 @@ describe("RT-1484 price change sets over HTTP", () => {
     expect((a1.body as ChangeSet).header.title).toBe("Re-scoped");
   });
 
-  it("the authoring gate: off the allowlist every write is 409 pricing_authority_legacy, reads stay open", async () => {
+  it("the authoring gate: authority not Pricing, every write is 409 pricing_authority_legacy, reads stay open", async () => {
     if (skip()) return;
-    const config = authoringConfig();
-    expect(config.tenantIds.has(TENANT_B)).toBe(true);
     const own = (await get(CS, SES_OWNER_B)).body.items[0] as Header;
-    config.tenantIds.delete(TENANT_B);
+    // legacy, then cutover_in_progress, then no authority row at all: the same refusal each time.
+    for (const authority of ["legacy", "cutover_in_progress", null] as const) {
+      await setAuthority(TENANT_B, authority);
+      refused(await post(CS, SES_OWNER_B, { kind: "standard", title: "Blocked" }), 409, "pricing_authority_legacy");
+    }
+    await setAuthority(TENANT_B, "legacy");
     try {
       const before = await countSets(TENANT_B);
       refused(await post(CS, SES_OWNER_B, { kind: "standard", title: "Blocked" }), 409, "pricing_authority_legacy");
@@ -630,7 +640,9 @@ describe("RT-1484 price change sets over HTTP", () => {
       // Tenant A is unaffected.
       expect((await post(CS, SES_OWNER_ALL, { kind: "standard", title: "A still authors" })).status).toBe(201);
     } finally {
-      config.tenantIds.add(TENANT_B);
+      await setAuthority(TENANT_B, "pricing");
     }
+    // Back on Pricing, tenant B authors again.
+    expect((await post(CS, SES_OWNER_B, { kind: "standard", title: "B authors again" })).status).toBe(201);
   });
 });

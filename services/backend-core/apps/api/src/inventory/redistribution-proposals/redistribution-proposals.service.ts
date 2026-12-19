@@ -31,7 +31,7 @@ import { runWithTenantContext } from '@data-pulse-2/db';
 import { newId, type Logger } from '@data-pulse-2/shared';
 import type { Pool, PoolClient } from 'pg';
 
-import { readStoreSellableProducts, trackingModesOfProducts } from '../../catalog';
+import { readStoreSellableProducts, SELL_PATH_PRICING_PORT, trackingModesOfProducts, type SellPathPricingPort } from '../../catalog';
 import { ROOT_LOGGER } from '../../common/logging.interceptor';
 import { MembershipRepository, callerStoreScope } from '../../context';
 import { PG_POOL } from '../../database';
@@ -177,6 +177,8 @@ export class RedistributionProposalsService {
     private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_STORE_DIRECTORY) private readonly directory: InventoryStoreDirectory,
     @Inject(REDISTRIBUTION_ALLOWLIST) private readonly allowlist: RedistributionAllowlist,
+    // Pricing bundle B: sellability prices under the tenant's pricing authority (Catalog's port).
+    @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort,
     @Optional() @Inject(ROOT_LOGGER) private readonly logger?: Logger,
   ) {}
 
@@ -233,7 +235,7 @@ export class RedistributionProposalsService {
       const snapshot = await readTenantAvailabilitySnapshot(
         client,
         { tenantId: caller.tenantId, storeIds: requested, limits: { maxStores: limits.maxStores, maxRows: limits.maxRows } },
-        { stores: this.directory },
+        { stores: this.directory, pricing: this.pricing },
       );
       if (snapshot.kind === 'refused_too_large') {
         this.logRun(caller, { status: 'refused_too_large', startedMs });
@@ -542,7 +544,7 @@ export class RedistributionProposalsService {
     const rows = new Map<string, { readonly availableToSell: string; readonly reorderLevel: string | null }>();
     for (const [storeId, ids] of productsAt) {
       if (!live.has(storeId.toLowerCase())) continue;
-      const sellable = await readStoreSellableProducts(client, { tenantId, storeId, productIds: [...ids] });
+      const sellable = await readStoreSellableProducts(client, { tenantId, storeId, productIds: [...ids] }, this.pricing);
       const facts = await readAvailabilityFactsOfPage(client, { storeId, productIds: sellable.map((p) => p.productId) });
       for (const p of sellable) {
         const item = composeStoreAvailabilityItem(p.productId, facts.byProduct.get(p.productId) ?? NO_FACTS, p.lowStockLevel);

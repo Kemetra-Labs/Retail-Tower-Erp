@@ -55,6 +55,7 @@ import { EMAIL_JOB_ENQUEUER, NoOpEmailJobEnqueuer } from "../../../src/email/ema
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from "../../../src/inventory";
 import { InventoryModule } from "../../../src/inventory/inventory.module";
 import { PlatformSupportSessionsModule } from "../../../src/platform-support-sessions/platform-support-sessions.module";
+import { PricingSellPathModule } from "../../../src/pricing/pricing-sell-path.module";
 import { REDIS_CLIENT } from "../../../src/redis";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from "../../../src/stores/store-lookups";
@@ -84,7 +85,7 @@ const countingDirectory: InventoryStoreDirectory = {
   stockHoldingStoreProfiles,
 };
 
-@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule] })
+@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, PricingSellPathModule] })
 class CountSessionsSettingHarness {}
 
 type Uuid = string;

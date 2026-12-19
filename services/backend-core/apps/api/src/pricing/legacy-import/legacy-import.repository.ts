@@ -15,6 +15,7 @@ import type { PoolClient } from "pg";
 
 import { fanOut, supersedeCompleted, type SupersededSet } from "../change-sets/price-change-set-publish";
 import { LOCAL_TEXT } from "../inquiry/price-inquiry.repository";
+import { tenantAuthority } from "../pricing-authority";
 import { earliestChangeAt, type BookEvent, type DeltaPlan } from "./legacy-import-delta";
 import type { ImportInputs } from "./legacy-import-plan";
 
@@ -40,11 +41,8 @@ export interface RetailBook {
   readonly defaultZoneId: string | null;
 }
 
-/** The tenant's authority (spec 044 §6.1), or null when the row is missing (fail closed). */
-export async function tenantAuthority(client: Queryable, tenantId: string): Promise<string | null> {
-  const r = await client.query<{ authority: string }>(`SELECT authority FROM tenant_pricing_authority WHERE tenant_id = $1::uuid`, [tenantId]);
-  return r.rows[0]?.authority ?? null;
-}
+/** The tenant's authority (spec 044 §6.1), or null when the row is missing (fail closed): `../pricing-authority`. */
+export { tenantAuthority };
 
 /** The tenant's head Pricing Revision, null before the first. */
 export async function headRevision(client: Queryable, tenantId: string): Promise<number | null> {

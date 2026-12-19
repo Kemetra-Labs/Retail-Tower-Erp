@@ -27,6 +27,15 @@
  * and the metric carry the spec's classes, but it is never produced: every row-3 value is also a §4.4
  * `not_representable` exception, and §4.4 ("every exception is a cutover blocker") is the stricter
  * rule. The overlap is recorded as a spec question for the owner.
+ *
+ * The wire-amount check (pricing bundle B) sits beside the classes: §5.2 compares at
+ * `numeric(19,4)`, but a till is charged the read-down's emitted amount string
+ * (`normalizeAmount`, the currency's natural minor precision). The two renderings use different
+ * minor-unit maps (the read-down defaults an unlisted currency to 2 digits; the resolver uses the
+ * ISO-4217 exponent), so a pair can agree at `numeric(19,4)` while the emitted string drops a
+ * significant digit (1.2340 OMR emits `1.23`). For an equal priced pair the emitted string must be the
+ * same decimal as the resolver amount, in the same currency; a mismatch blocks a cutover exactly
+ * like a blocking class.
  */
 import type { PriceResolution } from "../resolution/types";
 import { classify, type ExceptionClass } from "./legacy-import-plan";
@@ -67,6 +76,35 @@ export function classifyPair(legacy: LegacyValue, pricing: PriceResolution, lagg
   if (equal) return "equal";
   if (lagging && (exception === null || pricing.status === "priced")) return "import_lag";
   return exception === null ? "unexplained" : "blocked_exception";
+}
+
+/** A decimal amount string without trailing-zero or leading-zero noise (`8.5000` → `8.5`, `100.00` → `100`), or null when it is not a decimal. */
+function canonicalDecimal(amount: string): string | null {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(amount);
+  if (match === null) return null;
+  const intPart = match[2]!.replace(/^0+(?=\d)/, "");
+  const rawFrac = match[3] ?? "";
+  let fracEnd = rawFrac.length;
+  while (fracEnd > 0 && rawFrac[fracEnd - 1] === "0") fracEnd--;
+  const frac = rawFrac.slice(0, fracEnd);
+  const body = frac === "" ? intPart : `${intPart}.${frac}`;
+  return match[1] === "-" && body !== "0" ? `-${body}` : body;
+}
+
+/** The wire-amount verdict of one pair: `not_priced` when either side has no amount to emit or resolve. */
+type WireAmountCheck = "not_priced" | "agrees" | "mismatch";
+
+/**
+ * The wire-amount check of one pair. `emittedAmount` is the amount string the read-down emits for
+ * the legacy value (`normalizeAmount` of the legacy price in its currency; the sweep renders it,
+ * this file stays pure). A priced pair agrees only when the emitted string is the same decimal as
+ * the resolver amount and the currencies match.
+ */
+export function checkWireAmount(legacy: LegacyValue, emittedAmount: string, pricing: PriceResolution): WireAmountCheck {
+  if (legacy.status !== "priced" || pricing.status !== "priced") return "not_priced";
+  if (legacy.currencyCode !== pricing.currencyCode) return "mismatch";
+  const emitted = canonicalDecimal(emittedAmount);
+  return emitted !== null && emitted === canonicalDecimal(pricing.price) ? "agrees" : "mismatch";
 }
 
 /** The classes that block a cutover (spec 044 §5.3 "Allowed at cutover"; MC-7 step 3). */

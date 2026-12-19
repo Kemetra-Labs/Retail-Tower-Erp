@@ -6,3 +6,8 @@
  */
 export { rebuildOfferPackForCatalogChanges, rebuildOfferPackForStoreChange } from "./offer-pack.rebuild";
 export { countOffersInPackOfStore } from "./store-offer-pack";
+/** Pricing bundle B: the Offer Pack pricing-currency port Offers declares and Pricing implements (inverted port). */
+export {
+  OFFER_PACK_PRICING_CURRENCY_PORT,
+  type OfferPackPricingCurrencyPort,
+} from "./offer-pack-pricing-currency.port";

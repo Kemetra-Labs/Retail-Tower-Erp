@@ -33,6 +33,14 @@
  *   - No audit write (O-6).
  *   - RT-1334: a product's brand (`brandId` / `brandName`, the name also of a
  *     retired brand), the `brand_id` filter, and the tenant's active brands.
+ *   - Pricing bundle B (spec 044 §6.1): with a `store_id`, the `storeView`
+ *     price follows the tenant's pricing authority exactly as the read-down
+ *     does (parity): legacy serves the COALESCE, `pricing` overlays the
+ *     Pricing resolver's price (unpriced/error → null `effectivePrice`, no
+ *     legacy fallback), a missing authority row fails closed (500). The
+ *     summary `defaultPrice` and the detail's raw overrides stay the legacy
+ *     columns under either authority — they name the legacy data, not the
+ *     sell price — so under `pricing` they can differ from `storeView`.
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { runWithTenantContext } from "@data-pulse-2/db";
@@ -43,6 +51,11 @@ import { MembershipRepository } from "../../context/membership.repository";
 import { callerStoreScope, inStoreScope, scopeStoreIds } from "../../context/operator-store-scope";
 import type { StoreScope } from "../../context/store-scope";
 import type { ResolvedContext } from "../../context/types";
+import { priceRowsUnderAuthority } from "../store-resolution/sell-path-pricing.overlay";
+import {
+  SELL_PATH_PRICING_PORT,
+  type SellPathPricingPort,
+} from "../store-resolution/sell-path-pricing.port";
 import {
   pinOverrideStore,
   RESOLVED_STORE_COLUMNS_SQL,
@@ -292,6 +305,7 @@ export class ConsoleCatalogReadService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort,
   ) {}
 
   /**
@@ -310,7 +324,8 @@ export class ConsoleCatalogReadService {
         await pinOverrideStore(client, storeId);
       }
       const r = await client.query<ListRow>(listSql(status, storeId !== null), listParams(input, scope, keyset));
-      return toPage(r.rows, input, binding);
+      const rows = storeId === null ? r.rows : await priceRowsUnderAuthority(this.pricing, client, input.tenantId, storeId, r.rows);
+      return toPage(rows, input, binding);
     });
   }
 

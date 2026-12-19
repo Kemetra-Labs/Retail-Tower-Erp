@@ -72,6 +72,7 @@ interface SellableRow {
 interface SnapshotPage {
   items: SellableRow[];
   cursor: string;
+  pricingAuthority?: string;
   next_page_token: string | null;
 }
 
@@ -87,6 +88,8 @@ describe("posGetCatalogSnapshot — happy path (T030)", () => {
 
     expect(typeof body.cursor).toBe("string");
     expect(body.cursor.length).toBeGreaterThan(0);
+    // Pricing bundle B: the fixture tenant serves legacy, stated on the page.
+    expect(body.pricingAuthority).toBe("legacy");
     expect(Array.isArray(body.items)).toBe(true);
 
     const sellable = body.items.find((r) => r.product_id === F.sellableProduct);

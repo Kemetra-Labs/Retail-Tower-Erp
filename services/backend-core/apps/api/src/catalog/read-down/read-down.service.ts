@@ -27,6 +27,20 @@
  * stays invisible. All pages of one snapshot reflect the SAME cursor point
  * (FR-012).
  *
+ * Pricing bundle B (spec 044 §6.1): the tenant's pricing authority decides
+ * what the rows price from. `legacy` / `cutover_in_progress` serve the
+ * COALESCE above unchanged; `pricing` overlays the Pricing resolver's price
+ * (sell unit `each`, head revision, now) over each resolved row before
+ * classification — unpriced/error becomes a null price and the row is
+ * excluded, with NO legacy fallback — while the override still governs
+ * `is_active` / `tax_category`. A missing authority row fails the read closed
+ * (500), never legacy. The cursor carries the served pricing state, so a
+ * flip, a publish or a passed scheduled-price boundary makes the next delta
+ * read answer `snapshot_required` (see `read-down.cursor.ts`). The authority
+ * is read through Catalog's inverted sell-path pricing port (Pricing
+ * implements it; Catalog may not import Pricing, RT-1454), on this
+ * transaction's client, once per request.
+ *
  * Scope comes from the device principal ONLY (never the body) — the controller
  * passes the resolved (tenant_id, store_id); the service runs every query under
  * `runWithTenantContext` so RLS enforces tenant isolation, and an explicit
@@ -39,6 +53,12 @@ import { PG_POOL } from "../../database";
 import { anyJsonObject, decodeOpaque, encodeOpaque } from "../../common/cursor/opaque-cursor";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { recordCatalogUnpricedIssue } from "../../observability/metrics/api.metrics";
+import { overlaySellPathPrices } from "../store-resolution/sell-path-pricing.overlay";
+import {
+  SELL_PATH_PRICING_PORT,
+  type SellPathPricingPort,
+  type ServedPricingAuthority,
+} from "../store-resolution/sell-path-pricing.port";
 import {
   classifyResolvedSellability,
   pinOverrideStore,
@@ -46,10 +66,14 @@ import {
   storeOverrideJoinSql,
 } from "../store-resolution/store-product-resolution";
 import {
+  authorityComponent,
   comparePositions,
-  encodeCursor,
+  cursorAuthorityStale,
+  decodeAuthorityComponent,
   decodeCursor,
+  encodeCursor,
   ReadDownCursorError,
+  type CursorAuthority,
   type CursorPosition,
 } from "./read-down.cursor";
 import {
@@ -63,6 +87,12 @@ export interface CatalogSnapshotPage {
   readonly items: ReadonlyArray<SellableCatalogRow>;
   /** The snapshot's opaque server cursor (same across every page — FR-012). */
   readonly cursor: string;
+  /**
+   * Pricing bundle B (contract 1.2.0-draft): the authority this page's prices were served
+   * under, emitted on every snapshot page (`cutover_in_progress` served as `legacy`). Optional
+   * in the contract for compatibility; always present from this server. Not on delta pages.
+   */
+  readonly pricingAuthority: ServedPricingAuthority;
   /** Opaque next-page token; null on the last page. */
   readonly next_page_token: string | null;
 }
@@ -108,7 +138,10 @@ interface ResolvedRow {
 
 @Injectable()
 export class ReadDownService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    @Inject(SELL_PATH_PRICING_PORT) private readonly pricing: SellPathPricingPort,
+  ) {}
 
   /**
    * Resolve + page the sellable catalogue snapshot for (tenantId, storeId).
@@ -147,30 +180,50 @@ export class ReadDownService {
         // the last product_id SCANNED at this cursor point (sellable or not).
         const page = opts.pageToken ? decodePageToken(opts.pageToken, tenantId, storeId) : null;
 
+        // Pricing bundle B: the authority state, read once in this transaction. A missing
+        // authority row throws here (fail closed, never legacy) on every page. Only the first page
+        // needs the next price boundary (for the cursor it pins); a continuation pins its own.
+        const now = new Date();
+        const pinned = opts.cursorToken ? null : pinnedPricing(page);
+        const state = await this.pricing.readState(client, tenantId, storeId, now, { withBoundary: pinned === null });
+
         // Pin the snapshot cursor: reuse the caller's pinned head if continuing
         // a page set, else read the current visibility horizon (FR-011, RT-1625).
         // RT-1312 F19 (RT447-F05): the page token carries the head pinned on the
         // first page, so a catalog edit mid-walk never changes the cursor (the POS
         // rejects a walk whose cursor drifts). A token without one (issued before
         // RT-1312) continues at the current head, as before.
-        let head: CursorPosition;
-        if (opts.cursorToken) {
-          head = trustedOrOrigin(decodeCursor(opts.cursorToken, tenantId, storeId));
-        } else if (page?.sequence) {
-          head = page.xid === null ? ORIGIN : { xid: page.xid, sequence: page.sequence };
-        } else {
-          head = await readHorizon(client);
-        }
-        const cursor = encodeCursor({ tenantId, storeId, ...head });
+        // The pricing state the issued cursor labels is pinned beside the head (page token or the
+        // caller's cursor), so every page of one snapshot issues the identical cursor even if
+        // the authority flips, a publish lands or a boundary passes mid-walk.
+        const { head, pinnedAuthority } = await pinSnapshotHead(client, opts.cursorToken, page, state, tenantId, storeId);
+        // The rows price under the SAME state and instant on every page: the first page pins
+        // both in the page token, and a continuation prices under them, never under the current
+        // state. Pages of one snapshot therefore never mix two revisions, two zones or two sides
+        // of a boundary; a move mid-walk is caught by the next delta read comparing the pinned
+        // component with the current state (`snapshot_required`, a re-baseline). A page token
+        // without a pinned instant (issued before this) prices under the current state, as before.
+        const priceState: CursorAuthority = pinned?.state ?? state;
+        const pricedAt = pinned?.at ?? now;
+        const cursor = encodeCursor({ tenantId, storeId, ...head, authority: pinnedAuthority });
 
         const afterProductId = page?.afterProductId ?? null;
 
         // Resolved(store) = Tenant ⊕ Store Override (003 §6.4), paginated by
         // product_id. Over-fetch by 1 to detect a next page.
-        const resolved = await this.resolveProducts(client, tenantId, storeId, head, {
+        const scannedRows = await this.resolveProducts(client, tenantId, storeId, head, {
           afterProductId,
           limit: limit + 1,
         });
+        const resolved = await overlaySellPathPrices(
+          this.pricing,
+          client,
+          tenantId,
+          storeId,
+          priceState,
+          pricedAt,
+          scannedRows,
+        );
 
         // Scan exactly the first `limit` products; the +1 over-fetch row is
         // only the next-page sentinel and is never consumed here. Continuation
@@ -195,10 +248,17 @@ export class ReadDownService {
         const lastScanned = scanned.at(-1);
         const next_page_token =
           resolved.length > limit && lastScanned
-            ? encodePageToken({ tenantId, storeId, afterProductId: lastScanned.product_id, head })
+            ? encodePageToken({
+                tenantId,
+                storeId,
+                afterProductId: lastScanned.product_id,
+                head,
+                authority: pinnedAuthority,
+                pricedAtMs: pricedAt.getTime(),
+              })
             : null;
 
-        return { items, cursor, next_page_token };
+        return { items, cursor, pricingAuthority: priceState.servedAuthority, next_page_token };
       },
     );
   }
@@ -254,6 +314,17 @@ export class ReadDownService {
       async (client): Promise<DeltaResult> => {
         await pinOverrideStore(client, storeId);
 
+        // Pricing bundle B: a cursor served under another pricing state (flip either way, a
+        // publish advancing the head revision, a scheduled-price boundary passed) cannot be
+        // advanced — the replica's prices came from that state, and no change-log row announces
+        // the move. Re-baseline instead. A pre-bundle-B cursor is legacy-served: it advances
+        // under legacy and re-baselines under pricing. A missing authority row throws (500).
+        const instant = new Date();
+        const state = await this.pricing.readState(client, tenantId, storeId, instant, { withBoundary: true });
+        if (cursorAuthorityStale(decoded.authority, state, instant.getTime())) {
+          return { kind: "snapshot_required" };
+        }
+
         // The horizon, read BEFORE the change rows. A later statement's snapshot
         // has an xmin at least as high, so every row below this horizon is
         // committed-and-visible (or rolled back and gone) when the rows are read.
@@ -294,13 +365,14 @@ export class ReadDownService {
           hasMore && last ? { xid: last.max_xid, sequence: last.max_seq } : horizon;
 
         // Re-resolve the changed products IDENTICALLY to the snapshot.
-        const resolved = await this.resolveProducts(client, tenantId, storeId, advanced, {
+        const changedRows = await this.resolveProducts(client, tenantId, storeId, advanced, {
           productIds: pageRows.map((r) => r.product_id),
         });
+        const resolved = await overlaySellPathPrices(this.pricing, client, tenantId, storeId, state, instant, changedRows);
         const byId = new Map(resolved.map((r) => [r.product_id, r]));
-        const ops = pageRows.map((ch) => this.toDeltaOp(ch, byId, { tenantId, storeId }));
+        const ops = pageRows.map((ch) => this.toDeltaOp(ch, byId, { tenantId, storeId, authority: state }));
 
-        const cursor = encodeCursor({ tenantId, storeId, ...advanced });
+        const cursor = encodeCursor({ tenantId, storeId, ...advanced, authority: state });
         const next_page_token = hasMore ? cursor : null;
 
         return { kind: "ok", page: { ops, cursor, next_page_token } };
@@ -317,13 +389,14 @@ export class ReadDownService {
   private toDeltaOp(
     ch: { product_id: string; max_xid: string; max_seq: string },
     byId: ReadonlyMap<string, ResolvedRow>,
-    scope: { tenantId: string; storeId: string },
+    scope: { tenantId: string; storeId: string; authority: CursorAuthority },
   ): CatalogDeltaOp {
     const rowCursor = encodeCursor({
       tenantId: scope.tenantId,
       storeId: scope.storeId,
       xid: ch.max_xid,
       sequence: ch.max_seq,
+      authority: scope.authority,
     });
     const resolvedRow = byId.get(ch.product_id);
     const sellable = resolvedRow
@@ -453,6 +526,38 @@ function clampLimit(limit?: number): number {
   return Math.min(n, MAX_LIMIT);
 }
 
+/**
+ * The pricing state and instant a snapshot continuation prices under: the ones its page token
+ * pinned on the first page, or null for a first page or a token issued before they were pinned.
+ */
+function pinnedPricing(page: DecodedPageToken | null): { state: CursorAuthority; at: Date } | null {
+  if (!page?.sequence || page.authority === null || page.pricedAtMs === null) return null;
+  return { state: page.authority, at: new Date(page.pricedAtMs) };
+}
+
+/**
+ * The snapshot's head position and the pricing state its cursor labels: the caller's cursor's,
+ * else the page token's (a continuation), else the current horizon and `state` (a first page).
+ */
+async function pinSnapshotHead(
+  client: PoolClient,
+  cursorToken: string | null | undefined,
+  page: DecodedPageToken | null,
+  state: CursorAuthority,
+  tenantId: string,
+  storeId: string,
+): Promise<{ head: CursorPosition; pinnedAuthority: CursorAuthority }> {
+  if (cursorToken) {
+    const fromCursor = decodeCursor(cursorToken, tenantId, storeId);
+    return { head: trustedOrOrigin(fromCursor), pinnedAuthority: fromCursor.authority ?? state };
+  }
+  if (page?.sequence) {
+    const head = page.xid === null ? ORIGIN : { xid: page.xid, sequence: page.sequence };
+    return { head, pinnedAuthority: page.authority ?? state };
+  }
+  return { head: await readHorizon(client), pinnedAuthority: state };
+}
+
 // ---------------------------------------------------------------------------
 // Page token — opaque, scope-bound (distinct from the snapshot cursor)
 // ---------------------------------------------------------------------------
@@ -463,10 +568,41 @@ interface PageTokenPayload {
   afterProductId: string;
   /** RT-1312 F19 / RT-1625: the cursor position pinned on the first page. */
   head: CursorPosition;
+  /** Pricing bundle B: the pricing state pinned on the first page, beside the head. */
+  authority: CursorAuthority;
+  /** The instant (epoch ms) every page of the snapshot prices at, pinned on the first page. */
+  pricedAtMs: number;
 }
 
 function encodePageToken(p: PageTokenPayload): string {
-  return encodeOpaque({ t: p.tenantId, s: p.storeId, a: p.afterProductId, x: p.head.xid, q: p.head.sequence });
+  // The authority component's keys are `pa`/`pr`/`pb`, distinct from `a` (afterProductId)
+  // above, so spreading it beside the page position cannot overwrite the product id. A
+  // pre-bundle-B token has no component: decode yields authority null, `a` preserved.
+  return encodeOpaque({
+    t: p.tenantId,
+    s: p.storeId,
+    a: p.afterProductId,
+    x: p.head.xid,
+    q: p.head.sequence,
+    ...authorityComponent(p.authority),
+    pi: p.pricedAtMs,
+  });
+}
+
+interface DecodedPageToken {
+  afterProductId: string;
+  xid: string | null;
+  sequence: string | null;
+  authority: CursorAuthority | null;
+  /** The pinned pricing instant, or null for a token issued before it was pinned. */
+  pricedAtMs: number | null;
+}
+
+/** The page token's pinned pricing instant (`pi`), null when absent; a malformed one throws. */
+function decodePricedAt(value: unknown): number | null {
+  if (value === undefined) return null;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+  throw new ReadDownCursorError("malformed page_token");
 }
 
 /**
@@ -477,7 +613,7 @@ function decodePageToken(
   token: string,
   tenantId: string,
   storeId: string,
-): { afterProductId: string; xid: string | null; sequence: string | null } {
+): DecodedPageToken {
   const payload = decodeOpaque(token, anyJsonObject, () => new ReadDownCursorError("malformed page_token"));
   if (
     payload.t !== tenantId ||
@@ -494,10 +630,16 @@ function decodePageToken(
   if (payload.x !== undefined && (payload.q === undefined || !isXid8(payload.x))) {
     throw new ReadDownCursorError("malformed page_token");
   }
+  const authority = decodeAuthorityComponent(payload);
+  if (authority === undefined) {
+    throw new ReadDownCursorError("malformed page_token");
+  }
   return {
     afterProductId: payload.a,
     xid: typeof payload.x === "string" ? payload.x : null,
     sequence: payload.q ?? null,
+    authority,
+    pricedAtMs: decodePricedAt(payload.pi),
   };
 }
 

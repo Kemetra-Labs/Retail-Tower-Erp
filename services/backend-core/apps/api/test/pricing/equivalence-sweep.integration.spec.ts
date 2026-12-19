@@ -7,7 +7,9 @@
  * `blocked_exception`; a legacy change above the import watermark is `import_lag`, cleared by the
  * next delta import; legacy drift that bypassed the change log is `unexplained`; the report carries
  * ids and statuses only; the CLI wiring reads under the tenant pin in a READ ONLY transaction and
- * another tenant's pin sees nothing.
+ * another tenant's pin sees nothing. Pricing bundle B: the wire-amount check catches an emitted
+ * amount string that drops a significant digit, and the pass at the next future event boundary
+ * catches a scheduled price that already diverges from legacy; both block the cutover.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
@@ -29,6 +31,12 @@ const S_TZ = id("15e0c3");
 const P_TZ = id("15e0d5");
 const BOOK_TZ = id("15e0b1");
 const ZONE_TZ = id("15e0b2");
+const TW = id("15e0a4");
+const S_TW = id("15e0c4");
+const P_W1 = id("15e0d6");
+const P_W2 = id("15e0d7");
+const BOOK_TW = id("15e0b4");
+const ZONE_TW = id("15e0b5");
 const S_CAIRO = id("15e0c1");
 const S_LONDON = id("15e0c2");
 const P = { a: id("15e0d1"), b: id("15e0d2"), zero: id("15e0d3"), none: id("15e0d4") } as const;
@@ -143,6 +151,69 @@ async function seedZoneTenant(): Promise<void> {
   }
 }
 
+/**
+ * TW: a hand-built revision 1 in OMR (a 3-digit currency for the resolver, unlisted in the
+ * read-down's minor-unit map, which defaults to 2). P_W1 legacy 1.234 with a matching Book event:
+ * equal at numeric(19,4), but the emitted wire amount is 1.23. P_W2 legacy 20.000 with Book events
+ * 20.000 until 2026-12-01 (store_local) and 21.000 from then: equal now, divergent at the next
+ * future event boundary.
+ */
+async function seedWireTenant(): Promise<void> {
+  await admin().query(`INSERT INTO tenants (id, slug, name, default_currency_code) VALUES ($1, 'rt1485-sweep-wire', 'rt1485-sweep-wire', 'OMR')`, [TW]);
+  await admin().query(`INSERT INTO stores (id, tenant_id, code, name, timezone, is_active) VALUES ($1, $2, 'TWS', 'TWS', 'Africa/Cairo', true)`, [S_TW, TW]);
+  for (const [product, price] of [
+    [P_W1, "1.234"],
+    [P_W2, "20.000"],
+  ] as const) {
+    await admin().query(
+      `INSERT INTO tenant_products (id, tenant_id, name, tax_category, default_price, default_currency_code, created_by, updated_by)
+       VALUES ($1, $2, $5, 'standard', $3::numeric, 'OMR', $4, $4)`,
+      [product, TW, price, ACTOR, product],
+    );
+  }
+  const cs = id("15e0b6");
+  const c = await admin().connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(`SELECT set_config('app.current_tenant', $1, true), set_config('app.system_privilege', 'pricing_legacy_import', true)`, [TW]);
+    await c.query(
+      `INSERT INTO price_books (id, tenant_id, code, name, currency_code, tax_price_basis, pricing_context, is_default, created_by_user_id, correlation_id)
+       VALUES ($1, $2, 'RETAIL', 'Retail', 'OMR', 'inclusive', 'retail', true, $3, $3)`,
+      [BOOK_TW, TW, ACTOR],
+    );
+    await c.query(
+      `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id) VALUES ($1, $2, $3, 'DEFAULT', 'DEFAULT', true, $4, $4)`,
+      [ZONE_TW, TW, BOOK_TW, ACTOR],
+    );
+    await c.query(
+      `INSERT INTO change_sets (id, tenant_id, domain, kind, title, state, created_by_user_id, correlation_id) VALUES ($1, $2, 'pricing', 'legacy_import', 'seed', 'draft', $3, $3)`,
+      [cs, TW, ACTOR],
+    );
+    await c.query(
+      `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, correlation_id) VALUES (gen_random_uuid(), $1, 1, $2, 'legacy_import', $3, $3)`,
+      [TW, cs, ACTOR],
+    );
+    await c.query(`UPDATE change_sets SET state = 'published', revision_no = 1, published_by_user_id = $2, published_at = now() WHERE id = $1`, [cs, ACTOR]);
+    const insert = `INSERT INTO price_events (id, tenant_id, price_book_id, scope, product_id, price, currency_code, time_basis,
+                                              effective_from_local, effective_to_local, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+                    VALUES (gen_random_uuid(), $1, $2, 'book', $3, $4, 'OMR', 'store_local', $5, $6, 1, $7, 'legacy_import', $8, $8)`;
+    await c.query(insert, [TW, BOOK_TW, P_W1, "1.234", "2026-11-01 00:00:00", null, cs, ACTOR]);
+    await c.query(insert, [TW, BOOK_TW, P_W2, "20.000", "2026-11-01 00:00:00", "2026-12-01 00:00:00", cs, ACTOR]);
+    await c.query(insert, [TW, BOOK_TW, P_W2, "21.000", "2026-12-01 00:00:00", null, cs, ACTOR]);
+    await c.query(
+      `INSERT INTO pricing_import_runs (id, tenant_id, import_instant, change_log_sequence, revision_no, counts, created_by_user_id, correlation_id)
+       SELECT gen_random_uuid(), $1, $2, COALESCE(max(sequence), 0), 1, '{}'::jsonb, $3, $3 FROM catalog_change_log WHERE tenant_id = $1`,
+      [TW, AT, ACTOR],
+    );
+    await c.query("COMMIT");
+  } catch (err) {
+    await c.query("ROLLBACK");
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
 function report(r: SweepResult) {
   if ("refused" in r) throw new Error(`refused: ${r.refused}`);
   return r;
@@ -161,6 +232,7 @@ beforeAll(async () => {
   await applyAllUpAndCreateAppRole(env);
   await seed();
   await seedZoneTenant();
+  await seedWireTenant();
 }, 300_000);
 
 afterAll(async () => {
@@ -202,6 +274,10 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     const after = report(await sweep(later(4)));
     expect(after.headRevision).toBe(2);
     expect(after.counts).toEqual({ equal: 12, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 });
+    // Priced pairs: a, b and the fixed zero price at 2 Stores + the Book layer; the unpriced
+    // product is not wire-checked. Every import event already started, so no future boundary.
+    expect(after.wireAmount).toEqual({ checked: 9, mismatches: 0, samples: [] });
+    expect(after.futureBoundary).toBeNull();
     expect(after.cutoverReady).toBe(true);
     expect(after.samples).toEqual([]);
   });
@@ -237,6 +313,23 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     // Book layer compares the Book event (12.00) with legacy 12.00: equal.
     expect(r.counts).toEqual({ equal: 1, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 });
     expect(r.samples).toEqual([{ store: S_TZ, productId: P_TZ, cls: "unexplained", legacy: "priced", pricing: "priced" }]);
+  });
+
+  maybe("the wire-amount check and the next-future-boundary pass both block the cutover (pricing bundle B)", async () => {
+    const r = report(await sweep(later(1), TW, TW));
+    // 2 products × (1 Store + the Book layer), all equal at numeric(19,4) now.
+    expect(r.counts).toEqual({ equal: 4, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 });
+    // P_W1 emits 1.23 for a resolver amount of 1.2340 at both keys; P_W2 agrees.
+    expect(r.wireAmount.checked).toBe(4);
+    expect(r.wireAmount.mismatches).toBe(2);
+    expect(new Set(r.wireAmount.samples.map((x) => `${x.store}|${x.productId}`))).toEqual(new Set([`${S_TW}|${P_W1}`, `book|${P_W1}`]));
+    // The next future start is P_W2's 21.000 at 2026-12-01 00:00 Africa/Cairo (UTC+2 then).
+    expect(r.futureBoundary?.at).toBe("2026-11-30T22:00:00.000Z");
+    expect(r.futureBoundary?.counts).toEqual({ equal: 2, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 2 });
+    expect(r.futureBoundary?.wireAmount.mismatches).toBe(2);
+    expect(r.futureBoundary?.cutoverReady).toBe(false);
+    expect(r.cutoverReady).toBe(false);
+    expect(JSON.stringify(r)).not.toMatch(/1\.234|21\.000/);
   });
 
   maybe("another tenant's pin sees no import run (RLS)", async () => {

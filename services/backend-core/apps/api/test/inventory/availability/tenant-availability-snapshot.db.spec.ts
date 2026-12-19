@@ -27,6 +27,7 @@ import {
 } from '../../../src/inventory';
 import { readAvailability } from '../../../src/inventory/availability/availability.query';
 import { PosAvailabilityService } from '../../../src/inventory/availability/pos-availability.service';
+import { PricingSellPathAdapter } from '../../../src/pricing/pricing-sell-path.adapter';
 import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } from '../../../src/stores';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
@@ -64,6 +65,7 @@ let seq = 0;
 const skipped = (): boolean => env === null;
 const nextId = (): string => `0a000000-0000-7000-8000-${(0x159800000000 + ++seq).toString(16).padStart(12, '0')}`;
 const stores = { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles };
+const pricing = new PricingSellPathAdapter();
 
 async function asTenant<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   return await runWithTenantContext(env!.app as unknown as Pool, { tenantId, isPlatformAdmin: false }, fn);
@@ -77,7 +79,7 @@ async function snapshot(
     readTenantAvailabilitySnapshot(
       client,
       { tenantId, storeIds: opts.storeIds, limits: opts.limits ?? TENANT_AVAILABILITY_PLACEHOLDER_LIMITS },
-      { stores },
+      { stores, pricing },
     ),
   );
 }
@@ -168,7 +170,7 @@ beforeAll(async () => {
     [ACTOR_A, ACTOR_B],
   );
   primaryX = (await admin.query(`SELECT id FROM stock_locations WHERE store_id = $1 AND kind = 'primary'`, [STORE_A_X])).rows[0].id;
-  pos = new PosAvailabilityService(env.app as unknown as Pool);
+  pos = new PosAvailabilityService(env.app as unknown as Pool, pricing);
 
   for (const p of [P.wide, P.negative, P.lapsedReservation, P.storeYOnly]) await product(p);
   await product(P.expiredLot, { tracking: 'batch' });
@@ -243,7 +245,7 @@ describe('readTenantAvailabilitySnapshot: parity with the existing availability 
     const result = await asTenant(TENANT_A, async (client) => {
       await client.query(`SELECT set_config('app.current_store', '*', true)`);
       const s = ok(
-        await readTenantAvailabilitySnapshot(client, { tenantId: TENANT_A, limits: TENANT_AVAILABILITY_PLACEHOLDER_LIMITS }, { stores }),
+        await readTenantAvailabilitySnapshot(client, { tenantId: TENANT_A, limits: TENANT_AVAILABILITY_PLACEHOLDER_LIMITS }, { stores, pricing }),
       );
       const after = (await client.query(`SELECT current_setting('app.current_store', true) AS v`)).rows[0].v as string;
       return { s, after };
