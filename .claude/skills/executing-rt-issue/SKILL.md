@@ -30,7 +30,7 @@ Any mode: **`troubleshooting-windows-dev`** when a local command or test fails f
 A verification finding, a missing contract or a scope gap often already has an owner.
 
 1. Search first: `searchJiraIssuesUsingJql` with the feature words and the components involved
-   (for example `project = RT AND text ~ "release" AND text ~ "POS"`), and read linked issues.
+   (for example `project in (RTV, RT) AND text ~ "release" AND text ~ "POS"`; RT is history, so link its key from the RTV successor rather than editing it), and read linked issues.
    A Planning issue that is already Done may hold the contract you need.
 2. If one exists, point to it. Otherwise draft the new issue to OS §4A (Confluence page 6750210):
    objective, Work Mode, parent Epic, scope and exclusions, acceptance criteria, evidence contract,

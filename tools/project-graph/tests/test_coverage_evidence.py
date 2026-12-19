@@ -70,6 +70,18 @@ class CoverageEvidenceTests(unittest.TestCase):
         self.assertEqual(report.not_executed, ("RT-302",))
         self.assertEqual(report.needs_review, ())
 
+    def test_rtv_evidence_key_is_recorded_like_a_legacy_rt_key(self):
+        report = judge(GRAPH, _added(SALE), "coverage-evidence: RTV-10\ncoverage-evidence: RT-302\n")
+        self.assertEqual(report.warnings, ())
+        self.assertEqual(report.not_executed, ("RT-302", "RTV-10"))
+        self.assertEqual(report.needs_review, ())
+
+    def test_other_project_keys_still_need_review(self):
+        for line in ("RTO-5", "RTV-", "RTVV-1", "ABC-1"):
+            report = judge(GRAPH, _added(SALE), f"coverage-evidence: {line}\n")
+            self.assertTrue(report.needs_review, line)
+            self.assertEqual(report.not_executed, (), line)
+
     def test_malformed_evidence_line_needs_review_and_does_not_raise(self):
         report = judge(GRAPH, _added(SALE), "coverage-evidence: nope\n")
         self.assertTrue(report.needs_review)

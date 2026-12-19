@@ -3,7 +3,7 @@
 Reuses Graph.classify and the runners' existing discovery globs. Report mode
 prints and exits 0. A discovered test path in the diff is a signal that a
 suite changed, not proof that the new behavior is covered. `coverage-evidence:
-RT-N` records an owner for lab or hardware evidence and does not mean that
+RTV-N` (or a legacy `RT-N`) records an owner for lab or hardware evidence and does not mean that
 evidence ran.
 """
 
@@ -57,7 +57,7 @@ QUIET_GLOBS = ("apps/admin-console/src/generated/**",)
 # An added or modified test counts. Deleting one does not hide a source change.
 TEST_STATUSES = frozenset({"A", "M", "T", "R", "C"})
 EVIDENCE_LINE = re.compile(r"(?m)^[ \t]*coverage-evidence:[ \t]*(.*?)[ \t]*$")
-ISSUE_KEY = re.compile(r"^RT-\d+$")
+ISSUE_KEY = re.compile(r"^RTV?-\d+$")
 WARNING_NOTE = (
     "A test file in this diff would only show that a discovered suite changed. "
     "It is not proof the behavior is covered."
@@ -93,7 +93,7 @@ def _parse_evidence(body):
             keys.append(key)
         else:
             shown = (key or "<blank>")[:120]
-            bad.append(f"NEEDS REVIEW coverage-evidence line is not an RT issue key: {shown}")
+            bad.append(f"NEEDS REVIEW coverage-evidence line is not an RT or RTV issue key: {shown}")
     return tuple(sorted(set(keys))), tuple(bad)
 
 
