@@ -51,6 +51,17 @@ export async function headRevision(client: Queryable, tenantId: string): Promise
   return head === null ? null : Number(head);
 }
 
+/** The tenant's last import run (watermark and the recorded zones), or null before the first. */
+export async function lastImportRun(client: Queryable, tenantId: string): Promise<{ watermark: number; referenceZone: string | null } | null> {
+  const r = await client.query<{ change_log_sequence: string; reference_zone: string | null }>(
+    `SELECT change_log_sequence::text, NULLIF(counts->>'referenceZone', '') AS reference_zone FROM pricing_import_runs
+      WHERE tenant_id = $1::uuid ORDER BY import_instant DESC, created_at DESC LIMIT 1`,
+    [tenantId],
+  );
+  const row = r.rows[0];
+  return row === undefined ? null : { watermark: Number(row.change_log_sequence), referenceZone: row.reference_zone };
+}
+
 /** The latest import instant of the tenant's runs, or null before the first. */
 export async function lastImportInstant(client: Queryable, tenantId: string): Promise<Date | null> {
   const r = await client.query<{ at: Date | null }>(`SELECT max(import_instant) AS at FROM pricing_import_runs WHERE tenant_id = $1::uuid`, [tenantId]);

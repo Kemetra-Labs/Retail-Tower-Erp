@@ -37,6 +37,7 @@
  * same decimal as the resolver amount, in the same currency; a mismatch blocks a cutover exactly
  * like a blocking class.
  */
+import type { ShadowPairClass } from "../../catalog";
 import type { PriceResolution } from "../resolution/types";
 import { classify, type ExceptionClass } from "./legacy-import-plan";
 
@@ -52,7 +53,13 @@ export type LegacyValue =
       readonly source: "override" | "product";
     };
 
-export type PairClass = "equal" | "reason_only" | "import_lag" | "blocked_exception" | "unexplained";
+/** The §5.3 classes. One definition, owned by Catalog's sell-path port so the read-down shadow can carry it. */
+export type PairClass = ShadowPairClass;
+
+/** A zero count per class. */
+export function emptyPairCounts(): Record<PairClass, number> {
+  return { equal: 0, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 };
+}
 
 /** The §4.4 exception class of a legacy value (the import's own classifier), or null. */
 export function exceptionOf(v: LegacyValue): ExceptionClass | null {

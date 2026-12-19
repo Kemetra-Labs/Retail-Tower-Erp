@@ -68,6 +68,22 @@ export class PricingAuthorityMissingError extends Error {
   }
 }
 
+/**
+ * RTV-19 (spec 044 §5.1, PR-11 shadow): one row the read-down served under `legacy`, as legacy
+ * priced it before the sellable filter (the Tenant ⊕ Store Override COALESCE; null when unpriced).
+ */
+export interface ShadowRow {
+  readonly productId: string;
+  readonly price: string | null;
+  readonly currencyCode: string | null;
+}
+
+/** The spec 044 §5.3 class of one shadow-compared pair (`equal` when legacy and Pricing agree). */
+export type ShadowPairClass = "equal" | "reason_only" | "import_lag" | "blocked_exception" | "unexplained";
+
+/** Pairs compared by one shadow call, counted by class. */
+export type ShadowTally = Readonly<Record<ShadowPairClass, number>>;
+
 export interface SellPathPricingPort {
   /**
    * The tenant's {@link SellPathPricingState} for `storeId` at `instant`, read on the caller's
@@ -99,4 +115,22 @@ export interface SellPathPricingPort {
       readonly instant: Date;
     },
   ): Promise<ReadonlyMap<string, SellPathPrice | null>>;
+
+  /**
+   * RTV-19 (spec 044 §5.1–§5.3, PR-11 shadow). For a tenant on `legacy` that has been imported,
+   * resolve each row's product with the spec 041 resolver at (`instant`, head revision) in the
+   * store's live zone and classify it against the legacy price the read-down served, exactly as
+   * the equivalence sweep does. The result is never served. Null when there is nothing to compare:
+   * the tenant has no import run, or the store has no live time zone. Read-only, on the caller's
+   * client; the caller isolates it (a savepoint) so a failure here never fails the read.
+   */
+  shadowCompare(
+    client: Pick<PoolClient, "query">,
+    input: {
+      readonly tenantId: string;
+      readonly storeId: string;
+      readonly rows: readonly ShadowRow[];
+      readonly instant: Date;
+    },
+  ): Promise<ShadowTally | null>;
 }

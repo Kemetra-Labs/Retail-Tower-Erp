@@ -70,6 +70,7 @@ function movingPricing(states: SellPathPricingState[]) {
       priced.push({ state: input.state, instantMs: input.instant.getTime(), productIds: input.productIds });
       return new Map(input.productIds.map((id) => [id, { price: "2.0000", currencyCode: "EGP" }]));
     },
+    shadowCompare: async () => null,
   };
   return { port, reads, priced };
 }
