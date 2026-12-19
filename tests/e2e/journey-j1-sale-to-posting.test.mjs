@@ -155,11 +155,17 @@ describe("e2e/journey J1 stage 1: sale capture to ERP posting (ERP simulated)", 
     const probe = await call("GET", `${SALES}/00000000-0000-4000-8000-000000000000`);
     assert.equal(probe.status, 404, `API not ready or envelope rejected: ${probe.status} ${probe.text}`);
 
-    const stores = await call("GET", "/api/v1/stores", { as: "owner" });
-    assert.equal(stores.status, 200, stores.text);
-    // The operator envelope is bound to the first store stack-up.sh seeded.
-    storeId = stores.json.filter((s) => s.deleted_at === null).sort((a, b) => a.created_at.localeCompare(b.created_at))[0]?.id;
-    assert.ok(storeId, "no store seeded");
+    // The store comes from the envelope itself: a probe capture (an ad-hoc line, no product) answers with the
+    // store the envelope is bound to, so the warehouse map below lands on the store the journey sale uses.
+    // The probe sale is synthetic too; with no product it is rejected unmapped_item and never offered.
+    const probeUuid = randomUUID();
+    const probeSale = await call("POST", SALES, {
+      key: `e2e-journey-probe-${probeUuid}`,
+      body: { ...saleBody(`pos-pulse:${probeUuid}`, undefined) },
+    });
+    assert.equal(probeSale.status, 201, probeSale.text);
+    storeId = probeSale.json.storeId;
+    assert.ok(storeId, "the probe capture named no store");
 
     const createProduct = async (name) => {
       const res = await call("POST", "/api/v1/catalog/products", {
@@ -207,6 +213,7 @@ describe("e2e/journey J1 stage 1: sale capture to ERP posting (ERP simulated)", 
       body: { expires_in_days: 1 },
     });
     assert.equal(credential.status, 201, credential.text);
+    // A throwaway credential of a throwaway stack (1-day expiry, removed with `down -v`); it is never printed.
     connectorSecret = credential.json.secret;
     assert.ok(connectorSecret, "connector credential carried no secret");
   });
@@ -244,7 +251,8 @@ describe("e2e/journey J1 stage 1: sale capture to ERP posting (ERP simulated)", 
       const found = feedItemsFor(await readFeed(), sale.ref);
       return { done: found.length > 0, value: found, observed: { matching: found.length } };
     });
-    // A short settle, then read again: a duplicated effect would show as a second item.
+    // A short settle, then read again: a duplicated pending effect would show as a second item. The last test
+    // checks the feed once more, later, for the same sale.
     await sleep(1500);
     const settled = feedItemsFor(await readFeed(), sale.ref);
     assert.equal(settled.length, 1, `expected one work item for the sale, saw ${settled.length}`);
@@ -254,7 +262,7 @@ describe("e2e/journey J1 stage 1: sale capture to ERP posting (ERP simulated)", 
     assert.equal(workItem.externalId, sale.externalId);
     assert.equal(workItem.sale.storeId, storeId);
     assert.equal(Number(workItem.sale.posTotal), 20);
-    record("feed_work_item", { count: 1, kind: "sale_post", posTotal: 20 }, {
+    record("feed_work_item_pending_in_settle_window", { count: 1, kind: "sale_post", posTotal: 20 }, {
       count: settled.length,
       kind: workItem.kind,
       posTotal: Number(workItem.sale.posTotal),
@@ -345,6 +353,8 @@ describe("e2e/journey J1 stage 1: sale capture to ERP posting (ERP simulated)", 
     assert.equal(detail.erpPostingFailure?.sale?.rejectionCategory, "unmapped_item");
     const offered = feedItemsFor(await readFeed(), ref);
     assert.equal(offered.length, 0, "an unmapped sale must never be offered on the posting feed");
+    // Late duplicate guard: by now the Worker has drained twice more; the posted sale still has no pending item.
+    assert.equal(feedItemsFor(await readFeed(), sale.ref).length, 0, "a late second work item appeared for the posted sale");
     record("negative_unmapped_item", { erpPosting: "failed", category: "unmapped_item", offered: 0 }, {
       erpPosting: detail.erpPosting.sale,
       category: detail.erpPostingFailure?.sale?.rejectionCategory ?? null,
