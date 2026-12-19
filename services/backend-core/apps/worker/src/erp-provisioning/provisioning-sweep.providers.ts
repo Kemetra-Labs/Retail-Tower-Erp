@@ -8,7 +8,7 @@
  *
  * Needs from the root: `AuditDbPool` (the shared pool; no second pool) and the email module's `WORKER_FACTORY`
  * (the worker injects it). Nothing else, so the cluster can be built and tested on its own
- * (`test/erp-provisioning/provisioning-sweep.providers.spec.ts`).
+ * (`test/worker-provider-clusters.spec.ts`).
  */
 import type { Provider } from "@nestjs/common";
 
