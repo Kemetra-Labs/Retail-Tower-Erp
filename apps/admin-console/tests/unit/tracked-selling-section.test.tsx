@@ -324,12 +324,25 @@ describe("owner / tenant_admin view", () => {
     expect(await screen.findByText("Your session has ended. Sign in again.")).toBeTruthy();
   });
 
-  test("a manage read without the precondition fields is a failed read, never «all met»", async () => {
-    getSetting.mockResolvedValue(ok({ ...on, preconditionsMet: null, unmetPreconditions: null }));
+  test("RTV-10: a manage read without the precondition fields (a store-limited owner or admin) shows the state only, never «all met» and no switch", async () => {
+    getSetting.mockResolvedValue(
+      ok({
+        ...on,
+        changedAt: null,
+        changedBy: null,
+        preconditionsMet: null,
+        unmetPreconditions: null,
+      }),
+    );
     renderSection();
-    expect(await screen.findByText("The batch selling setting could not be loaded.")).toBeTruthy();
+    expect((await screen.findByTestId("tracked-selling-state")).textContent).toBe("On");
+    expect(
+      screen.getByText("View only. An owner or admin with access to every store changes it."),
+    ).toBeTruthy();
+    expect(screen.queryByText("The batch selling setting could not be loaded.")).toBeNull();
     expect(screen.queryByText("Every condition for switching on is met now.")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Switch batch selling off" })).toBeNull();
+    expect(screen.queryByTestId("tracked-selling-preconditions")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 

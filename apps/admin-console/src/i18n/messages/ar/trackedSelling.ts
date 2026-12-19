@@ -13,6 +13,7 @@ export const trackedSelling = {
   "trackedSelling.sub.manage":
     "يحدد إن كانت نقاط البيع في كل متاجر المؤسسة تطلب الدفعة للأصناف المتتبَّعة. الإيقاف متاح دائمًا، والتشغيل يتطلب استيفاء الشروط.",
   "trackedSelling.sub.status": "للعرض فقط. يغيّره المالك أو مدير المؤسسة.",
+  "trackedSelling.sub.storeLimited": "للعرض فقط. يغيّره مالك أو مدير لديه صلاحية على كل المتاجر.",
   "trackedSelling.loadingNoun": "إعداد البيع بالدفعة",
   "trackedSelling.loadFailed": "تعذّر تحميل إعداد البيع بالدفعة.",
   "trackedSelling.sessionExpired": "انتهت جلستك. سجّل الدخول مرة أخرى.",

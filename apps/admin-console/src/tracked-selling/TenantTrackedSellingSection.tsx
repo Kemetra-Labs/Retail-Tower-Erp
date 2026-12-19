@@ -323,8 +323,10 @@ function ManageView({
 
 /**
  * The manage view needs the full read. A read without the precondition fields
- * (a store_manager's shape, or a server that sent null) is never "all met": it
- * is shown as a failed read.
+ * is never "all met". Since RTV-10 the API sends that on/off-only shape to an
+ * owner or tenant_admin limited to specific stores (the switch is tenant-wide
+ * and they cannot change it), so such a read falls back to the status view:
+ * the state only, with no preconditions and no switch.
  */
 function isFullSetting(setting: TrackedSellingSetting): boolean {
   return setting.preconditionsMet !== null && setting.unmetPreconditions !== null;
@@ -343,6 +345,8 @@ function SectionBody({
   const [outcome, setOutcome] = useState<SwitchOutcome | undefined>();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const read = query.data;
+  // RTV-10: a manage-role caller limited to specific stores gets the on/off-only read.
+  const storeLimited = view === "manage" && read?.kind === "ok" && !isFullSetting(read.setting);
 
   const control: SwitchControl = {
     pending: toggle.pending,
@@ -374,7 +378,13 @@ function SectionBody({
           {t("trackedSelling.title")}
         </h2>
         <p className="content__sub">
-          {t(view === "manage" ? "trackedSelling.sub.manage" : "trackedSelling.sub.status")}
+          {t(
+            storeLimited
+              ? "trackedSelling.sub.storeLimited"
+              : view === "manage"
+                ? "trackedSelling.sub.manage"
+                : "trackedSelling.sub.status",
+          )}
         </p>
       </header>
 
@@ -384,13 +394,10 @@ function SectionBody({
       {read?.kind === "error" ? (
         <ReadFailed read={read} onRetry={() => void query.refetch()} />
       ) : null}
-      {read?.kind === "ok" && view === "manage" && !isFullSetting(read.setting) ? (
-        <ReadFailed read={{ kind: "error", status: 0 }} onRetry={() => void query.refetch()} />
-      ) : null}
       {read?.kind === "ok" && view === "manage" && isFullSetting(read.setting) ? (
         <ManageView setting={read.setting} control={control} />
       ) : null}
-      {read?.kind === "ok" && view === "status" ? (
+      {read?.kind === "ok" && (view === "status" || storeLimited) ? (
         <dl className="surface__detail">
           <div className="field-row">
             <dt className="field-row__label">{t("trackedSelling.field.state")}</dt>
