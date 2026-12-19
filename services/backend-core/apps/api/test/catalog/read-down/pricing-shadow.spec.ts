@@ -196,6 +196,7 @@ describe("RTV-19 read-down pricing shadow", () => {
 
   it("a legacy change after the import watermark is import_lag on the delta read", async () => {
     if (skip()) return;
+    await recordImport(); // its own watermark, so the test also runs alone
     const { cursor } = await snapshot();
     await h.harness!.env.admin.query(`UPDATE tenant_products SET default_price = '4.50' WHERE id = $1`, [P_LAG]);
     mismatch.mockClear();
