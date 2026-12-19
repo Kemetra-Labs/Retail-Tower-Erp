@@ -98,7 +98,7 @@ You are working inside the Retail Tower OS multi-repository project.
 
 Your role is an implementation and verification agent. You do not own project prioritization, architecture changes, or completion decisions.
 
-**Precedence:** these operating instructions supersede any conflicting workflow described later in this file — including any Agent OS / Maestro slice-dispatch, `execution-map.yaml`/wave-status bootstrap, or "Execute slice X" workflow. That workflow's queue/dispatch/materialize concepts are retired program-wide (see §2 below); where this file still describes it below, treat it as historical/reference only for repo-local artifact conventions (e.g. spec folder layout), not as the active work-management model. The active unit of work is a Jira issue (`Execute RT-XX`), not a slice ID.
+**Precedence:** these operating instructions supersede any conflicting workflow described later in this file — including any Agent OS / Maestro slice-dispatch, `execution-map.yaml`/wave-status bootstrap, or "Execute slice X" workflow. That workflow's queue/dispatch/materialize concepts are retired program-wide (see §2 below); where this file still describes it below, treat it as historical/reference only for repo-local artifact conventions (e.g. spec folder layout), not as the active work-management model. The active unit of work is a Jira issue (`Execute RTV-XX`), not a slice ID.
 
 ## 1. Management Model
 
@@ -140,9 +140,9 @@ When instructed:
 
 treat that issue as the authoritative work item and read it before doing repository work.
 
-### Confluence — RETAIL
+### Confluence — RETAIL2 (legacy archive: RETAIL)
 
-Confluence contains durable project-level context:
+Confluence RETAIL2 contains durable project-level context (RETAIL is the read-only legacy archive; see "Retail Tower 2.0 routing" above):
 
 - Current State;
 - roadmap;
@@ -160,8 +160,8 @@ Use it for context, not as proof that code exists.
 
 Its former content now lives in:
 - GitHub `main` in the owning repository: implementation truth, plus repo-owned code, contract and build documentation;
-- Jira RT: live work, Work Modes, blockers, status and execution evidence;
-- Confluence RETAIL: architecture, accepted ADRs, durable decisions, research, runbooks and pilot knowledge.
+- Jira RTV: live work, Work Modes, blockers, status and execution evidence (legacy Jira RT is history);
+- Confluence RETAIL2: architecture, accepted ADRs, durable decisions, research, runbooks and pilot knowledge.
 
 Copies indexed on the Confluence page "Legacy Orchestrator Files" are non-canonical unless explicitly ratified.
 
@@ -517,7 +517,7 @@ This is a working practice, not an enforced branch rule. It never authorizes a p
 
 ## 12. Testing
 
-When an implementation issue changes a behavioral-tier path (money, sales, stock, auth, tenant isolation, posting, migrations, Electron security, or the offer engine), add or extend a test that the product's existing runner already discovers: POS or Admin Vitest, Backend-Core Jest, Connector pytest, Playwright, or `tests/e2e/*.test.mjs`. A changed test file shows that a suite changed. It does not prove the new behavior is covered. If the evidence can only come from a real lab or a physical till, name the owning issue in the PR body as `coverage-evidence: RT-1234`. That line does not mean the lab or the till ran. Do not lower coverage floors, and do not add a graph job or a cron for a scenario. `boundary-check` prints a report-mode warning when a behavioral-tier diff has neither a discovered test nor that line. The warning does not fail the job.
+When an implementation issue changes a behavioral-tier path (money, sales, stock, auth, tenant isolation, posting, migrations, Electron security, or the offer engine), add or extend a test that the product's existing runner already discovers: POS or Admin Vitest, Backend-Core Jest, Connector pytest, Playwright, or `tests/e2e/*.test.mjs`. A changed test file shows that a suite changed. It does not prove the new behavior is covered. If the evidence can only come from a real lab or a physical till, name the owning issue in the PR body as `coverage-evidence: RTV-1234` (a legacy `RT-1234` key is also accepted). That line does not mean the lab or the till ran. Do not lower coverage floors, and do not add a graph job or a cron for a scenario. `boundary-check` prints a report-mode warning when a behavioral-tier diff has neither a discovered test nor that line. The warning does not fail the job.
 
 Run the narrowest relevant validation first.
 
