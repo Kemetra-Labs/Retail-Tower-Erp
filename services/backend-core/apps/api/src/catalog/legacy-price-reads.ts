@@ -81,16 +81,23 @@ export async function liveProductIds(client: Queryable, tenantId: string): Promi
 /**
  * RT-1485 PR-11 core (spec 044 §5.3 `import_lag`): the `(product, Store or null)` pairs a change-log row
  * above `sequence` names. A null Store is a tenant-wide row (it touches the product at every Store).
+ *
+ * With `scope` (RTV-19, the read-down shadow) only the rows that can touch one Store's listed
+ * products: that Store's rows and the tenant-wide ones, for those products. The shadow runs on the
+ * POS read path, so it never reads the whole tail since the watermark.
  */
 export async function changeLogPairsSince(
   client: Queryable,
   tenantId: string,
   sequence: number,
+  scope?: { readonly storeId: string; readonly productIds: readonly string[] },
 ): Promise<Array<{ readonly productId: string; readonly storeId: string | null }>> {
+  const scoped = scope === undefined ? "" : ` AND (store_id = $3::uuid OR store_id IS NULL) AND product_id = ANY($4::uuid[])`;
+  const params = scope === undefined ? [tenantId, sequence] : [tenantId, sequence, scope.storeId, scope.productIds];
   const r = await client.query<{ productId: string; storeId: string | null }>(
     `SELECT DISTINCT product_id::text AS "productId", store_id::text AS "storeId"
-       FROM catalog_change_log WHERE tenant_id = $1::uuid AND sequence > $2::bigint`,
-    [tenantId, sequence],
+       FROM catalog_change_log WHERE tenant_id = $1::uuid AND sequence > $2::bigint${scoped}`,
+    params,
   );
   return r.rows;
 }

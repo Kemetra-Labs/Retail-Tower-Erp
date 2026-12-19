@@ -32,8 +32,11 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 
 import {
+  changeLogPairsSince,
   PricingAuthorityMissingError,
   type SellPathPrice,
+  type ShadowRow,
+  type ShadowTally,
   type ReadStateOptions,
   type SellPathPricingPort,
   type SellPathPricingState,
@@ -48,11 +51,13 @@ import {
   VISIBLE_AT,
   wallClock,
 } from "./inquiry/price-inquiry.repository";
+import { classifyPair, emptyPairCounts, type LegacyValue } from "./legacy-import/equivalence";
+import { lastImportRun } from "./legacy-import/legacy-import.repository";
 import { tenantAuthority } from "./pricing-authority";
 import { pricingRevisionAt } from "./pricing-revision";
 import { membershipInterval, resolvePrice } from "./resolution/resolve";
 import { localWallClockToInstant } from "./resolution/store-local-time";
-import type { ResolutionPriceBook, ResolutionStore } from "./resolution/types";
+import type { PriceResolution, ResolutionPriceBook, ResolutionStore } from "./resolution/types";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -111,28 +116,80 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
       throw new Error("sell-path pricing resolution requested under legacy authority");
     }
     const prices = new Map<string, SellPathPrice | null>(productIds.map((id) => [id, null]));
-    if (productIds.length === 0 || state.headRevision === null || state.storeTimezone === null) return prices;
-    const store: ResolutionStore = { id: storeId, tenantId, timezone: state.storeTimezone };
-    const book = await loadBook(client, tenantId);
-    if (book === null) return prices;
-    const revision = state.headRevision;
-    const memberships = await loadMemberships(client, { tenantId, bookId: book.id, storeId, revision });
-    const { events } = await loadEvents(client, {
-      tenantId,
-      bookId: book.id,
-      storeId,
-      productIds,
-      sellUnit: SELL_UNIT,
-      revision,
-    });
-    const data = { book, memberships, events };
-    for (const productId of productIds) {
-      const result = resolvePrice(productId, SELL_UNIT, store, instant, revision, data);
-      if (result.status === "priced") {
-        prices.set(productId, { price: result.price, currencyCode: result.currencyCode });
-      }
+    if (state.headRevision === null || state.storeTimezone === null) return prices;
+    const resolved = await this.resolveAt(client, tenantId, storeId, state.storeTimezone, state.headRevision, productIds, instant);
+    for (const [productId, result] of resolved) {
+      if (result.status === "priced") prices.set(productId, { price: result.price, currencyCode: result.currencyCode });
     }
     return prices;
+  }
+
+  /**
+   * RTV-19 (spec 044 §5.1, PR-11 shadow): classify each served legacy row against the resolver at
+   * (`instant`, head revision) in the store's live zone, with the sweep's own rule
+   * (`classifyPair`, `import_lag` from the last import's change-log watermark). Null when there is
+   * nothing to compare: the tenant was never imported (no watermark), or the store has no live zone.
+   * Read-only; ids and counts only leave this method.
+   */
+  async shadowCompare(
+    client: Queryable,
+    input: {
+      readonly tenantId: string;
+      readonly storeId: string;
+      readonly rows: readonly ShadowRow[];
+      readonly instant: Date;
+    },
+  ): Promise<ShadowTally | null> {
+    const { tenantId, storeId, rows, instant } = input;
+    const run = await lastImportRun(client, tenantId);
+    if (run === null) return null;
+    const timezone = await liveStoreTimezone(client, tenantId, storeId);
+    if (timezone === null) return null;
+    const revision = (await pricingRevisionAt(client, tenantId, undefined)) ?? 0;
+    const productIds = rows.map((r) => r.productId);
+    const resolved = await this.resolveAt(client, tenantId, storeId, timezone, revision, productIds, instant);
+    const lag = new Set(
+      (await changeLogPairsSince(client, tenantId, run.watermark, { storeId, productIds })).map((p) => p.productId),
+    );
+    const tally = emptyPairCounts();
+    for (const row of rows) {
+      // `source` does not change the class; the read-down row does not say which legacy row priced it.
+      const legacy: LegacyValue =
+        row.price === null || row.currencyCode === null
+          ? { status: "unpriced" }
+          : { status: "priced", price: row.price, currencyCode: row.currencyCode, source: "product" };
+      tally[classifyPair(legacy, resolved.get(row.productId)!, lag.has(row.productId))]++;
+    }
+    return tally;
+  }
+
+  /** The resolver's answer per product for one store at (`instant`, `revision`) in `timezone`. */
+  private async resolveAt(
+    client: Queryable,
+    tenantId: string,
+    storeId: string,
+    timezone: string,
+    revision: number,
+    productIds: readonly string[],
+    instant: Date,
+  ): Promise<Map<string, PriceResolution>> {
+    const out = new Map<string, PriceResolution>();
+    if (productIds.length === 0) return out;
+    const book = await loadBook(client, tenantId);
+    const store: ResolutionStore = { id: storeId, tenantId, timezone };
+    // No Book: the resolver answers `unpriced(no_price_book)` for every product, as the sweep reads it.
+    const data =
+      book === null
+        ? { book, memberships: [], events: [] }
+        : {
+            book,
+            memberships: await loadMemberships(client, { tenantId, bookId: book.id, storeId, revision }),
+            events: (
+              await loadEvents(client, { tenantId, bookId: book.id, storeId, productIds, sellUnit: SELL_UNIT, revision })
+            ).events,
+          };
+    for (const productId of productIds) out.set(productId, resolvePrice(productId, SELL_UNIT, store, instant, revision, data));
+    return out;
   }
 
   async pricingCurrency(client: Queryable, tenantId: string): Promise<string | null | undefined> {

@@ -54,6 +54,7 @@ import { anyJsonObject, decodeOpaque, encodeOpaque } from "../../common/cursor/o
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { recordCatalogUnpricedIssue } from "../../observability/metrics/api.metrics";
 import { overlaySellPathPrices } from "../store-resolution/sell-path-pricing.overlay";
+import { shadowSellPathPrices } from "../store-resolution/sell-path-pricing.shadow";
 import {
   SELL_PATH_PRICING_PORT,
   type SellPathPricingPort,
@@ -224,6 +225,10 @@ export class ReadDownService {
           pricedAt,
           scannedRows,
         );
+        // RTV-19 shadow: the scanned rows as legacy served them, at `now` (legacy reads current
+        // rows, so a pinned earlier instant would compare against the wrong time). The +1
+        // sentinel is left for the next page, so no row is counted twice.
+        await shadowSellPathPrices(this.pricing, client, tenantId, storeId, priceState, now, scannedRows.slice(0, limit));
 
         // Scan exactly the first `limit` products; the +1 over-fetch row is
         // only the next-page sentinel and is never consumed here. Continuation
@@ -369,6 +374,7 @@ export class ReadDownService {
           productIds: pageRows.map((r) => r.product_id),
         });
         const resolved = await overlaySellPathPrices(this.pricing, client, tenantId, storeId, state, instant, changedRows);
+        await shadowSellPathPrices(this.pricing, client, tenantId, storeId, state, instant, changedRows);
         const byId = new Map(resolved.map((r) => [r.product_id, r]));
         const ops = pageRows.map((ch) => this.toDeltaOp(ch, byId, { tenantId, storeId, authority: state }));
 

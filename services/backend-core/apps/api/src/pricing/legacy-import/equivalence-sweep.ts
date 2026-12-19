@@ -41,9 +41,9 @@ import { loadBook, loadEvents, loadMemberships } from "../inquiry/price-inquiry.
 import { isStoreMembership, membershipInterval, resolvePrice } from "../resolution/resolve";
 import { localWallClockToInstant } from "../resolution/store-local-time";
 import type { PriceResolution, ResolutionPriceEvent, ResolutionStore, ResolutionZoneMembership } from "../resolution/types";
-import { BLOCKS_CUTOVER, checkWireAmount, classifyPair, type LegacyValue, type PairClass } from "./equivalence";
+import { BLOCKS_CUTOVER, checkWireAmount, classifyPair, emptyPairCounts, type LegacyValue, type PairClass } from "./equivalence";
 import { westernmost } from "./legacy-import-plan";
-import { headRevision } from "./legacy-import.repository";
+import { headRevision, lastImportRun } from "./legacy-import.repository";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -111,17 +111,6 @@ interface SweepReport {
 export type SweepResult = SweepReport | { readonly refused: "not_imported" };
 
 const statusOf = (r: PriceResolution): string => (r.status === "priced" ? "priced" : `${r.status}:${r.reason}`);
-
-/** The tenant's last import run (watermark and the recorded zones), or null before the first. */
-async function lastRun(client: Queryable, tenantId: string): Promise<{ watermark: number; referenceZone: string | null } | null> {
-  const r = await client.query<{ change_log_sequence: string; reference_zone: string | null }>(
-    `SELECT change_log_sequence::text, NULLIF(counts->>'referenceZone', '') AS reference_zone FROM pricing_import_runs
-      WHERE tenant_id = $1::uuid ORDER BY import_instant DESC, created_at DESC LIMIT 1`,
-    [tenantId],
-  );
-  const row = r.rows[0];
-  return row === undefined ? null : { watermark: Number(row.change_log_sequence), referenceZone: row.reference_zone };
-}
 
 /** Legacy per pair: the live override's price, else the product's, else unpriced. */
 function legacyIndex(legacy: Awaited<ReturnType<typeof readLegacyPrices>>) {
@@ -275,7 +264,7 @@ function earliestFutureStart(
 
 /** Runs the sweep at `at`. Refuses a tenant with no import run (no watermark, no MC-1 zone). */
 export async function runEquivalenceSweep(client: Queryable, tenantId: string, at: Date, sample = 20): Promise<SweepResult> {
-  const run = await lastRun(client, tenantId);
+  const run = await lastImportRun(client, tenantId);
   if (run === null) return { refused: "not_imported" };
   const input = await loadInputs(client, tenantId, at, run);
   const { book, products, bookZone } = input;
@@ -302,7 +291,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
    * visible event start strictly after `at` (the next future boundary), or null when there is none.
    */
   async function pass(passAt: Date, collectBoundary: boolean): Promise<{ report: PassReport; nextBoundary: Date | null }> {
-    const counts: Record<PairClass, number> = { equal: 0, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 };
+    const counts = emptyPairCounts();
     const samples: SweepPair[] = [];
     const wireSamples: WireAmountPair[] = [];
     let wireChecked = 0;

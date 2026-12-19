@@ -20,6 +20,7 @@ const legacyPricing: SellPathPricingPort = {
   resolvePrices: async () => {
     throw new Error("resolvePrices must not run under legacy authority");
   },
+  shadowCompare: async () => null,
 };
 
 const TENANT = "0a000000-0000-7000-8000-000013120001";

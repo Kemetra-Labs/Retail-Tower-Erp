@@ -10,6 +10,7 @@
  */
 import { minorUnitExponent } from "../../common/money/iso4217-minor-units";
 import { assertTimeZone, type ImportInputs, type LegacyImportResult } from "../../pricing";
+import { readFlags } from "../cli-flags";
 
 export const EXIT = { ok: 0, usage: 2, refused: 3 } as const;
 
@@ -44,22 +45,9 @@ function knownZone(zone: string): boolean {
   }
 }
 
-/** Flag → value (boolean flags map to ""), or null on any unknown, repeated or valueless flag. */
-function readFlags(rest: readonly string[]): Map<string, string> | null {
-  const flags = new Map<string, string>();
-  for (let i = 0; i < rest.length; i++) {
-    const flag = rest[i]!;
-    if (flags.has(flag)) return null;
-    if (BOOLEAN_FLAGS.has(flag)) flags.set(flag, "");
-    else if (VALUE_FLAGS.has(flag) && rest[i + 1] !== undefined) flags.set(flag, rest[++i]!);
-    else return null;
-  }
-  return flags;
-}
-
 export function parseArgs(argv: readonly string[]): ParsedArgs | null {
   const [command, ...rest] = argv;
-  const flags = command === "run" ? readFlags(rest) : null;
+  const flags = command === "run" ? readFlags(rest, VALUE_FLAGS, BOOLEAN_FLAGS) : null;
   if (flags === null) return null;
   const tenantId = flags.get("--tenant") ?? "";
   const actorUserId = flags.get("--actor") ?? "";

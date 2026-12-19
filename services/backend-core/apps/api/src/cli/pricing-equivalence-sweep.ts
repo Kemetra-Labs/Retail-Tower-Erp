@@ -5,10 +5,19 @@
  * It prints counts by §5.3 class, the wire-amount check, the pass at the next future event
  * boundary when one exists, whether the cutover classes are empty, and the first pairs of each
  * non-equal class (ids and statuses only, no price, no name; §XIV). It writes nothing, serves nothing
- * and switches nothing; the shadow on read-down, the nightly job and the metric are PR-11's runtime
- * half.
+ * and switches nothing. The shadow on read-down and its metric are PR-11's runtime half (RTV-19).
  *
  *   node dist/cli/pricing-equivalence-sweep.js run --tenant <uuid> [--sample <1..200>] [--json]
+ *   node dist/cli/pricing-equivalence-sweep.js nightly --tenants <uuid,uuid,...> [--sample <1..200>]
+ *
+ * `nightly` (RTV-19 A1b, spec 044 §5.1 / MC-7 step 2) sweeps each listed tenant in its own transaction
+ * under its own tenant pin and prints one JSON line per tenant: the sweep report plus
+ * `shadowWindowOk` (no class of `BLOCKS_SHADOW_WINDOW` in either pass), a refusal, or the error
+ * message. One tenant's failure never stops the others. The tenants are listed by the caller (the
+ * schedule): listing every imported tenant would need a cross-tenant read the domain role does not
+ * have (`pricing_import_runs` has a tenant-only policy, and the platform-admin allowlist only
+ * shrinks). Exit code: 1 if any tenant failed, else 4 if any blocks a cutover, else 3 if any was
+ * never imported, else 0.
  *
  * Environment: DATABASE_URL (the domain role). One REPEATABLE READ, READ ONLY transaction under the
  * tenant pin (RLS); no system privilege. Exit codes: 0 no cutover-blocking class · 1 failed · 2 usage · 3 refused (not
@@ -17,15 +26,23 @@
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { Pool, type PoolConfig } from "pg";
 
-import { runEquivalenceSweep, type SweepResult } from "../pricing";
+import { BLOCKS_SHADOW_WINDOW, runEquivalenceSweep, type SweepResult } from "../pricing";
+import { readFlags } from "./cli-flags";
 
-export const SWEEP_EXIT = { ok: 0, usage: 2, refused: 3, blocked: 4 } as const;
-export const SWEEP_USAGE = "usage: pricing-equivalence-sweep run --tenant <uuid> [--sample <1..200>] [--json]";
+export const SWEEP_EXIT = { ok: 0, failed: 1, usage: 2, refused: 3, blocked: 4 } as const;
+export const SWEEP_USAGE =
+  "usage: pricing-equivalence-sweep run --tenant <uuid> [--sample <1..200>] [--json]\n" +
+  "       pricing-equivalence-sweep nightly --tenants <uuid,uuid,...> [--sample <1..200>]";
 
 export interface SweepArgs {
   readonly tenantId: string;
   readonly sample: number;
   readonly json: boolean;
+}
+
+export interface NightlyArgs {
+  readonly tenantIds: readonly string[];
+  readonly sample: number;
 }
 
 export interface SweepCliIo {
@@ -35,22 +52,33 @@ export interface SweepCliIo {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function readSample(flags: ReadonlyMap<string, string>): number | null {
+  const text = flags.get("--sample") ?? "20";
+  const sample = /^\d{1,3}$/.test(text) ? Number(text) : 0;
+  return sample >= 1 && sample <= 200 ? sample : null;
+}
+
 export function parseSweepArgs(argv: readonly string[]): SweepArgs | null {
   const [command, ...rest] = argv;
   if (command !== "run") return null;
-  const flags = new Map<string, string>();
-  for (let i = 0; i < rest.length; i++) {
-    const flag = rest[i]!;
-    if (flags.has(flag)) return null;
-    if (flag === "--json") flags.set(flag, "");
-    else if ((flag === "--tenant" || flag === "--sample") && rest[i + 1] !== undefined) flags.set(flag, rest[++i]!);
-    else return null;
-  }
+  const flags = readFlags(rest, new Set(["--tenant", "--sample"]), new Set(["--json"]));
+  if (flags === null) return null;
   const tenantId = flags.get("--tenant") ?? "";
-  const sampleText = flags.get("--sample") ?? "20";
-  const sample = /^\d{1,3}$/.test(sampleText) ? Number(sampleText) : 0;
-  if (!UUID.test(tenantId) || sample < 1 || sample > 200) return null;
+  const sample = readSample(flags);
+  if (!UUID.test(tenantId) || sample === null) return null;
   return { tenantId: tenantId.toLowerCase(), sample, json: flags.has("--json") };
+}
+
+/** `nightly --tenants a,b,c`: distinct, lower-cased tenant ids, at least one. */
+export function parseNightlyArgs(argv: readonly string[]): NightlyArgs | null {
+  const [command, ...rest] = argv;
+  if (command !== "nightly") return null;
+  const flags = readFlags(rest, new Set(["--tenants", "--sample"]));
+  if (flags === null) return null;
+  const ids = (flags.get("--tenants") ?? "").split(",").map((id) => id.trim().toLowerCase());
+  const sample = readSample(flags);
+  if (ids.some((id) => !UUID.test(id)) || sample === null) return null;
+  return { tenantIds: [...new Set(ids)], sample };
 }
 
 type WireAmount = Extract<SweepResult, { tenantId: string }>["wireAmount"];
@@ -61,7 +89,42 @@ function printWireAmount(io: SweepCliIo, label: string, wire: WireAmount): void 
   for (const s of wire.samples) io.out(`  wire_amount_mismatch: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
 }
 
+/**
+ * RTV-19 A1b: one JSON line per tenant, each tenant swept on its own (a failure is reported and the
+ * next tenant still runs). `shadowWindowOk` is the MC-7 step 2 nightly rule: no pair of a class in
+ * `BLOCKS_SHADOW_WINDOW`, in either pass.
+ */
+async function runNightly(args: NightlyArgs, io: SweepCliIo): Promise<number> {
+  let failed = false;
+  let blocked = false;
+  let refused = false;
+  for (const tenantId of args.tenantIds) {
+    let result: SweepResult;
+    try {
+      result = await io.run({ tenantId, sample: args.sample, json: true });
+    } catch (err) {
+      failed = true;
+      io.out(JSON.stringify({ tenantId, error: err instanceof Error ? err.message : String(err) }));
+      continue;
+    }
+    if ("refused" in result) {
+      refused = true;
+      io.out(JSON.stringify({ tenantId, ...result }));
+      continue;
+    }
+    blocked ||= !result.cutoverReady;
+    const passes = result.futureBoundary === null ? [result.counts] : [result.counts, result.futureBoundary.counts];
+    const shadowWindowOk = passes.every((counts) => [...BLOCKS_SHADOW_WINDOW].every((cls) => counts[cls] === 0));
+    io.out(JSON.stringify({ ...result, shadowWindowOk }));
+  }
+  if (failed) return SWEEP_EXIT.failed;
+  if (blocked) return SWEEP_EXIT.blocked;
+  return refused ? SWEEP_EXIT.refused : SWEEP_EXIT.ok;
+}
+
 export async function runSweepCli(argv: readonly string[], io: SweepCliIo): Promise<number> {
+  const nightly = parseNightlyArgs(argv);
+  if (nightly !== null) return runNightly(nightly, io);
   const args = parseSweepArgs(argv);
   if (args === null) {
     io.out(SWEEP_USAGE);

@@ -1,7 +1,8 @@
 /**
  * RT-1485 PR-11 core — the read-only equivalence sweep CLI: argument parsing, report and exit codes.
+ * RTV-19 A1b — the `nightly` mode over a listed set of tenants.
  */
-import { parseSweepArgs, runSweepCli, SWEEP_EXIT, SWEEP_USAGE } from "../../src/cli/pricing-equivalence-sweep";
+import { parseNightlyArgs, parseSweepArgs, runSweepCli, SWEEP_EXIT, SWEEP_USAGE } from "../../src/cli/pricing-equivalence-sweep";
 import type { SweepResult } from "../../src/pricing";
 
 const TENANT = "0E000000-0000-7000-8000-000000000001";
@@ -129,5 +130,70 @@ describe("runSweepCli", () => {
 
   it("propagates a failure of the run", async () => {
     await expect(runSweepCli(["run", "--tenant", TENANT], { out: () => undefined, run: () => Promise.reject(new Error("boom")) })).rejects.toThrow("boom");
+  });
+});
+
+describe("nightly (RTV-19 A1b)", () => {
+  const T2 = "0e000000-0000-7000-8000-000000000002";
+  const T3 = "0e000000-0000-7000-8000-000000000003";
+  const t1 = TENANT.toLowerCase();
+
+  /** Runs `nightly` with one scripted answer per tenant id. */
+  async function nightly(argv: string[], answers: Record<string, SweepResult | Error>) {
+    const lines: string[] = [];
+    const calls: unknown[] = [];
+    const code = await runSweepCli(argv, {
+      out: (l) => lines.push(l),
+      run: async (a) => {
+        calls.push(a);
+        const answer = answers[a.tenantId]!;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+    return { code, calls, lines: lines.map((l) => JSON.parse(l) as Record<string, unknown>) };
+  }
+
+  it("parses a comma list of distinct, lower-cased tenants and rejects a bad one", () => {
+    expect(parseNightlyArgs(["nightly", "--tenants", `${TENANT},${T2}, ${TENANT}`])).toEqual({ tenantIds: [t1, T2], sample: 20 });
+    expect(parseNightlyArgs(["nightly", "--tenants", `${T2}`, "--sample", "5"])).toEqual({ tenantIds: [T2], sample: 5 });
+    for (const argv of [["nightly"], ["nightly", "--tenants", ""], ["nightly", "--tenants", `${T2},nope`], ["nightly", "--tenants", T2, "--json"], ["run", "--tenants", T2]]) {
+      expect(parseNightlyArgs(argv)).toBeNull();
+    }
+  });
+
+  it("sweeps every tenant, one JSON line each, with the shadow-window verdict; exits 0 when all are clean", async () => {
+    const r = await nightly(["nightly", "--tenants", `${t1},${T2}`], { [t1]: report(), [T2]: report({ tenantId: T2 }) });
+    expect(r.code).toBe(SWEEP_EXIT.ok);
+    expect(r.calls).toEqual([{ tenantId: t1, sample: 20, json: true }, { tenantId: T2, sample: 20, json: true }]);
+    expect(r.lines.map((l) => [l["tenantId"], l["shadowWindowOk"], l["cutoverReady"]])).toEqual([[t1, true, true], [T2, true, true]]);
+  });
+
+  it("an unexplained pair in either pass fails the shadow window and exits 4", async () => {
+    const atBoundary = report({
+      cutoverReady: false,
+      futureBoundary: { at: "2026-11-24T00:00:00.000Z", pairs: 4, counts: { equal: 3, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 }, wireAmount: { checked: 3, mismatches: 0, samples: [] }, cutoverReady: false, samples: [] },
+    });
+    const lagOnly = report({ tenantId: T2, cutoverReady: false, counts: { equal: 3, reason_only: 0, import_lag: 1, blocked_exception: 0, unexplained: 0 } });
+    const r = await nightly(["nightly", "--tenants", `${t1},${T2}`], { [t1]: atBoundary, [T2]: lagOnly });
+    expect(r.code).toBe(SWEEP_EXIT.blocked);
+    expect(r.lines.map((l) => l["shadowWindowOk"])).toEqual([false, true]);
+  });
+
+  it("a never-imported tenant is reported with its id and exits 3", async () => {
+    const r = await nightly(["nightly", "--tenants", `${t1},${T2}`], { [t1]: report(), [T2]: { refused: "not_imported" } });
+    expect(r.code).toBe(SWEEP_EXIT.refused);
+    expect(r.lines[1]).toEqual({ tenantId: T2, refused: "not_imported" });
+  });
+
+  it("one tenant's failure is reported, the others still run, and the exit is 1", async () => {
+    const r = await nightly(["nightly", "--tenants", `${t1},${T2},${T3}`], {
+      [t1]: report({ cutoverReady: false }),
+      [T2]: new Error("statement timeout"),
+      [T3]: report({ tenantId: T3 }),
+    });
+    expect(r.code).toBe(SWEEP_EXIT.failed);
+    expect(r.calls).toHaveLength(3);
+    expect(r.lines[1]).toEqual({ tenantId: T2, error: "statement timeout" });
   });
 });
