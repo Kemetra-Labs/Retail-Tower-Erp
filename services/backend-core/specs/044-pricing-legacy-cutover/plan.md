@@ -743,7 +743,7 @@ the cutover is separated from running it:
 | Stage | What it is | Needs | Produces |
 |---|---|---|---|
 | **S1 Build** | Code and tests on `main`: A, B, C below | The code dependencies of §14.4 only. Not PR-V1, not device rollout | Merged code and CI evidence on synthetic data. Never PR-V1 or PR-V2 evidence |
-| **S2 rt9 rehearsal** | An owner-authorized lab window | S1 deployed to the lab (C1 released at least one release earlier); PR-P1 on every active rt9 device and the 24 h readiness check; shadow deployed and live; rt9 census (PR-03E); the **pre-cutover part of §5.4 item 1**: initial import, the three delta changes, one fixture per §4.4 class shown blocked then fixed, final sweep 0 `unexplained` and 0 `blocked_exception`; exception census 0; D2 in force. C2 accepts this as the evidence for the rt9 rehearsal only; it is not a PR-V1 waiver for any other tenant | The rest of PR-V1 item 1 (cutover **and** R1 on rt9, both in-transaction sweeps passing); then rt9 cut over again for PR-V2 |
+| **S2 rt9 rehearsal** | An owner-authorized lab window | A, B1 to B4, B6 and C deployed to the lab (C1 released at least one release earlier; B5 is not needed here, see below); PR-P1 on every active rt9 device and the 24 h readiness check; shadow deployed and live; rt9 census (PR-03E); the **pre-cutover part of §5.4 item 1**: initial import, the three delta changes, one fixture per §4.4 class shown blocked then fixed, final sweep 0 `unexplained` and 0 `blocked_exception`; exception census 0; D2 in force. C2 accepts this as the evidence for the rt9 rehearsal only; it is not a PR-V1 waiver for any other tenant | The rest of PR-V1 item 1 (cutover **and** R1 on rt9, both in-transaction sweeps passing); then rt9 cut over again for PR-V2 |
 | **S3 Real-tenant activation** | The owner's separate flip decision, recorded on RTV-17 | PR-V1 items 1 and 2 (7 consecutive days incl. a weekend, counted from when A1 and the A2 projection-level check are both live); PR-V2 PASS; census and import; exception census 0; PR-P1 on every active device and the 24 h readiness check; R1 deployed; §8.4 window rules | One tenant flipped, reversibly |
 
 PR-V2 means the RTV-17 proof (POS displayed price = `sale_lines.unit_price` = ERPNext Sales Invoice rate on rt9)
@@ -800,7 +800,8 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   forces devices onto a fresh snapshot; the §5.2 projection-level check joins the shadow and the nightly sweep. Under
   `legacy`, nothing changes. **Reuse first:** the existing cursor component (`pa`) already forces `snapshot_required`
   on a flip. A2 keeps it if the §12 cursor tests (a cursor equal to the head at flip time, R1 with no catalogue change,
-  no 409 loop after a post-flip snapshot) pass with it; it adds the `authority_flip_sequence` rule only for a proven
+  a `legacy` cursor held across a cutover and R1, which `pa` alone sees as `legacy` on both sides, and no 409 loop
+  after a post-flip snapshot) pass with it; it adds the `authority_flip_sequence` rule only for a proven
   gap. Listing price-less rows changes the existing exclusion. Tests: the catalogue, ongoing-gate and cursor items of
   §12, under both authorities.
 
@@ -819,14 +820,15 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   green; then the local migration (`[GATED]`), the client and driver, stage → verify → promote, sellability under
   `pricing`, the G4-7 staleness semantics exactly as settled, `X-Pos-Pricing-Capable`, and the catalogue re-pin. The
   withdrawn-price check at tender belongs here. Acceptance: spec 043 §12.2 rows Clock, Apply, Activation, Staleness
-  and Authority, and the whole Critical row except its deferred tests (urgent fetch before the next scan, withdrawal
+  (except the sale-aggregate `stale` flag, which is part of `pricingContext` in B5) and Authority, and the whole
+  Critical row except its deferred tests (urgent fetch before the next scan, withdrawal
   mid-cart including from a skipped pair, a critical price change leaving an open-cart line at its frozen price, a
   completed sale never changed). Under `legacy`, existing sale suites unchanged.
 - **B6, interim zone guard (implements D2):** the chosen rule on the Store zone-change path, with its contract
   addition in B1. Tests: the rule under `legacy`, `cutover_in_progress` and `pricing`.
 - **B5, Health and PR-P2:** PR-12 (spec 043 §10.1 states and findings, asynchronous revalidation, capture never
   fails) and POS-G4-5 (provenance verbatim, `pricingCapture`, `pricingContext`). Acceptance: spec 043 §12.1
-  Revalidation and §12.2 Sale.
+  Revalidation and §12.2 Sale, including the sale-aggregate `stale` flag of the §12.2 Staleness row.
 
 **(C) Cutover and Recovery**
 

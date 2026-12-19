@@ -473,8 +473,8 @@ Ratifying this design (G4a) unlocks these. `[GATED]` items need their own owner 
 | **POS-G4-1** | one shared trusted clock module, generalised from the Offer Pack clock (P10), used by pricing and offers: anchor, `t_lo` / `t_hi`, states, the two sealed marks (P7), the `unverified` freeze, clock incidents | G4a, including owner ratification of the G4-5 fail-safe |
 | **POS-G4-2** `[GATED local migration]` | §10.4 tables | BC-G4-1 contract |
 | **POS-G4-3** | manifest / snapshot client and driver (poll cadence, backoff, urgent), stage → verify → promote, acks queue, contract re-pin | POS-G4-1, POS-G4-2, BC-G4-5 |
-| **POS-G4-4** | scan-time evaluation, sellability under `pricing` authority, mode enforcement, ageing/stale banner, diagnostics | POS-G4-3 |
-| **POS-G4-5** (PR-P2) | line provenance verbatim + `pricingCapture` + sale `pricingContext`; unsellable-line flag before tender for a withdrawn price. *Deferred:* critical old/new accept before tender | POS-G4-4, BC-G4-2 |
+| **POS-G4-4** | scan-time evaluation, sellability under `pricing` authority, mode enforcement, ageing/stale banner, diagnostics; unsellable-line flag before tender for a withdrawn price (moved from POS-G4-5, spec 044 §14) | POS-G4-3 |
+| **POS-G4-5** (PR-P2) | line provenance verbatim + `pricingCapture` + sale `pricingContext`. *Deferred:* critical old/new accept before tender | POS-G4-4, BC-G4-2 |
 
 PR-V2 (§12.3) closes G4b once BC-G4-5…7 and POS-G4-1…5 are on rt9. BC-G4-6 and POS-G4-5 may land after rt9 is cut over, but PR-V2, and so any real-tenant cutover, waits for them (spec 044 §14.3).
 
