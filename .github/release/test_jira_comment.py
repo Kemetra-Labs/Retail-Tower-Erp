@@ -131,7 +131,7 @@ class Failures(unittest.TestCase):
             self.assert_skipped(opener, out, text)
 
     def test_malformed_settings_skip_without_a_request(self):
-        cases = (({"JIRA_KEY": "RT-0"}, "not RT-<number>"), ({"JIRA_KEY": "RT-1; id"}, "not RT-<number>"), ({"JIRA_KEY": ""}, "not RT-<number>"),
+        cases = (({"JIRA_KEY": "RT-0"}, "not RT-<number>"), ({"JIRA_KEY": "RTV-0"}, "not RT-<number>"), ({"JIRA_KEY": "RTVV-1"}, "not RT-<number>"), ({"JIRA_KEY": "RT-1; id"}, "not RT-<number>"), ({"JIRA_KEY": ""}, "not RT-<number>"),
                  ({"JIRA_CLOUD_ID": "../evil"}, "not a cloud id"), ({"JIRA_COMMENT_USER": "not-an-email"}, "not an email"),
                  ({"JIRA_COMMENT_USER": "a:b@example.com"}, "not an email"))
         for env, text in cases:
@@ -299,6 +299,12 @@ class RealHttp(unittest.TestCase):
         self.assertIn("::notice::Jira comment 77 posted to RT-1084 (HTTP 201)", out)
         self.assertEqual(len(Handler.seen), 1)
         self.assertTrue(Handler.seen[0][1].startswith("Basic "))
+
+    def test_an_rtv_key_posts_like_a_legacy_rt_key(self):
+        Handler.mode = "created"
+        code, out = run({"JIRA_KEY": "RTV-1084"}, url=self.url)
+        self.assertEqual(code, 0)
+        self.assertIn("::notice::Jira comment 77 posted to RTV-1084 (HTTP 201)", out)
 
     def test_a_500_is_a_warning(self):
         Handler.mode = "error"

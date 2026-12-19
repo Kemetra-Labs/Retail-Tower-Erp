@@ -41,7 +41,7 @@ parameters:
   JiraKey:
     type: String
     description: "Jira issue authorizing the run, RT-<number>."
-    allowedPattern: "^RT-[1-9][0-9]{0,5}$"
+    allowedPattern: "^RTV?-[1-9][0-9]{0,5}$"
     interpolationType: ENV_VAR
 mainSteps:
   - action: aws:runShellScript
@@ -82,7 +82,7 @@ mainSteps:
           JIRA_KEY="${SSM_JiraKey:-}"
           [[ "$RELEASE_TAG" =~ ^backend-core/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "ReleaseTag-missing-or-invalid"
           [[ "$CURRENT_RELEASE" =~ ^(backend-core/v[0-9]+\.[0-9]+\.[0-9]+|backend-core-[0-9a-f]{12})$ ]] || stop "CurrentRelease-missing-or-invalid"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || stop "JiraKey-missing-or-invalid"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || stop "JiraKey-missing-or-invalid"
           echo "backup for $JIRA_KEY: $CURRENT_RELEASE -> $RELEASE_TAG"
 
           GATE=lock

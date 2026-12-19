@@ -34,7 +34,7 @@ name: Deploy POS lab
         required: true
         type: string
       jira_key:
-        description: Jira issue authorizing this run (RT-<number>)
+        description: Jira issue authorizing this run (RTV-<number>; a legacy RT-<number> is also accepted)
         required: true
         type: string
       dry_run:
@@ -78,7 +78,7 @@ jobs:
           fail() { echo "::error::$*"; exit 1; }
           [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
           [[ "$POS_RELEASE" =~ ^pos/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "pos_release must be pos/vX.Y.Z"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           case "$DRY_RUN" in true | false) ;; *) fail "dry_run must be true or false" ;; esac
 
       # Release metadata, tag commits and assets through the read-only token; no checkout, no
@@ -298,7 +298,7 @@ jobs:
           [ "$DRY_RUN" = "false" ] || fail "the live job runs only when dry_run=false"
           [ "$ENVIRONMENT_GATE" = "reviewed" ] || fail "preflight did not read back aws-lab with a required reviewer"
           [[ "$POS_RELEASE" =~ ^pos/v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "pos_release must be pos/vX.Y.Z"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           [ "$VERSION" = "${POS_RELEASE#pos/v}" ] || fail "preflight plan names another version"
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "preflight plan lacks the release commit"
           [[ "$INSTALLER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "preflight plan lacks the installer digest"

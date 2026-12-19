@@ -220,9 +220,10 @@ class DeployPosLab(unittest.TestCase):
         guard = step_script(self.text, "Guard (main only, validated inputs)")
         good = {"RUN_REF": "refs/heads/main", "POS_RELEASE": "pos/v0.1.1", "JIRA_KEY": "RT-1082", "DRY_RUN": "true"}
         self.assertEqual(run_step(guard, good).returncode, 0)
+        self.assertEqual(run_step(guard, {**good, "JIRA_KEY": "RTV-1007"}).returncode, 0)
         for key, bad in (("RUN_REF", "refs/heads/feature"), ("POS_RELEASE", "pos/v0.1"), ("POS_RELEASE", "pos-v0.1.1"),
                          ("POS_RELEASE", "pos/v0.1.1; id"), ("POS_RELEASE", "admin-console/v0.1.1"),
-                         ("JIRA_KEY", "RT-0"), ("DRY_RUN", "maybe")):
+                         ("JIRA_KEY", "RT-0"), ("JIRA_KEY", "RTV-0"), ("JIRA_KEY", "RTVV-1"), ("DRY_RUN", "maybe")):
             result = run_step(guard, {**good, key: bad})
             self.assertNotEqual(result.returncode, 0, f"{key}={bad} passed the guard")
 

@@ -39,7 +39,7 @@ const ISSUER = "https://token.actions.githubusercontent.com";
 // value suggested when the check runs from a workflow that is not one of them.
 const TRUSTED_WORKFLOW_FILES = ["deploy-lab.yml", "deploy-erp-lab.yml", "deploy-console-lab.yml", "deploy-system-lab.yml"];
 const DEFAULT_WORKFLOW_FILE = "oidc-claims-check.yml";
-const JIRA_RE = /^RT-[1-9]\d*$/;
+const JIRA_RE = /^RTV?-[1-9]\d*$/;
 const WORKFLOW_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/;
 const WORKFLOW_REF_RE = /^Kemetra-Labs\/Retail-Tower-Erp\/\.github\/workflows\/([A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml)@refs\/heads\/main$/;
 const JWT_RE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
@@ -155,7 +155,7 @@ function parseArgs(argv) {
     if (argv[i + 1] === undefined) throw new UsageError(`${key} needs a value`);
     args[key.slice(2)] = argv[i + 1];
   }
-  if (!JIRA_RE.test(args["jira-key"] ?? "")) throw new UsageError("--jira-key must be RT-<number>");
+  if (!JIRA_RE.test(args["jira-key"] ?? "")) throw new UsageError("--jira-key must be RT-<number> or RTV-<number>");
   if (!WORKFLOW_FILE_RE.test(args["workflow-file"])) throw new UsageError("--workflow-file must be a plain workflow file name");
   return args;
 }
