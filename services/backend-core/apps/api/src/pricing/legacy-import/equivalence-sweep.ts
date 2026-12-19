@@ -20,8 +20,8 @@
  *     pass at `numeric(19,4)` and charge a till a different amount;
  *   - a second pass at the next future event boundary: the earliest future `effective_from` among
  *     the visible events, each read only for the keys it can price (a Book event every key; a
- *     Zone event only the Stores of that Zone, by the default Zone or any visible membership, and
- *     never the Book-layer key; a Store event its own Store), a `store_local` bound in each such
+ *     Zone event only a Store that is in that Zone at the start instant, by its live visible
+ *     membership or else the default Zone, as the resolver reads it, and never the Book-layer key; a Store event its own Store), a `store_local` bound in each such
  *     key's zone. An event no key can price never moves the boundary. Resolved
  *     against the same legacy side. A scheduled price that already diverges from legacy blocks
  *     the flip instead of surfacing after it. Reported separately as `futureBoundary`, null when
@@ -38,7 +38,7 @@ import type { PoolClient } from "pg";
 import { changeLogPairsSince, liveProductIds, normalizeAmount, readLegacyPrices } from "../../catalog";
 import { allStoreZones } from "../../stores";
 import { loadBook, loadEvents, loadMemberships } from "../inquiry/price-inquiry.repository";
-import { resolvePrice } from "../resolution/resolve";
+import { isStoreMembership, membershipInterval, resolvePrice } from "../resolution/resolve";
 import { localWallClockToInstant } from "../resolution/store-local-time";
 import type { PriceResolution, ResolutionPriceEvent, ResolutionStore, ResolutionZoneMembership } from "../resolution/types";
 import { BLOCKS_CUTOVER, checkWireAmount, classifyPair, type LegacyValue, type PairClass } from "./equivalence";
@@ -199,66 +199,73 @@ function keyData(book: SweepInputs["book"], membershipsByStore: ReadonlyMap<stri
 }
 
 /**
- * The Price Zones whose events can price each key: for a Store, the Book's default Zone and every
- * Zone it has a visible membership in (at any instant: a membership that starts later still makes
- * the Zone's events reachable then), as the resolver's Zone step reads them; for the Book-layer
- * key, none (its check reads Book-scope events only).
+ * The Price Zone the resolver's Zone step reads for a key at an instant: the Store's one visible
+ * membership live at that instant, else the Book's default Zone. Null for the Book-layer key, a
+ * tenant with no Book, or an ambiguous membership (the resolver prices no Zone layer then).
  */
-export function zonesByKey(
+export type ZoneAt = (key: ResolutionStore, instantMs: number) => string | null;
+
+export function zoneLookup(
   book: SweepInputs["book"],
   membershipsByStore: ReadonlyMap<string | null, readonly ResolutionZoneMembership[]>,
-  keys: readonly ResolutionStore[],
-): ReadonlyMap<string, ReadonlySet<string>> {
-  const out = new Map<string, ReadonlySet<string>>();
-  for (const key of keys) {
-    if (key.id === BOOK_LAYER || book === null) {
-      out.set(key.id, new Set());
-      continue;
-    }
-    out.set(key.id, new Set([book.defaultZoneId, ...(membershipsByStore.get(key.id) ?? []).map((m) => m.priceZoneId)]));
-  }
-  return out;
+  revision: number,
+): ZoneAt {
+  return (key, instantMs) => {
+    if (key.id === BOOK_LAYER || book === null) return null;
+    const live = (membershipsByStore.get(key.id) ?? []).filter((m) => {
+      if (!isStoreMembership(m, key, book.id, revision)) return false;
+      const { from, to } = membershipInterval(m);
+      return from <= instantMs && (to === null || instantMs < to);
+    });
+    if (live.length > 1) return null;
+    return live.length === 1 ? live[0]!.priceZoneId : book.defaultZoneId;
+  };
 }
 
-/** Whether `event` can price `key`: a Book event any key, a Zone event a key in that Zone, a Store event its Store. */
-function eventReachesKey(event: ResolutionPriceEvent, key: ResolutionStore, zones: ReadonlyMap<string, ReadonlySet<string>>): boolean {
-  if (event.scope === "book") return true;
-  if (event.scope === "store") return key.id === event.storeId;
-  return event.priceZoneId !== null && (zones.get(key.id)?.has(event.priceZoneId) ?? false);
+/** The keys an event's scope can price: a Book event any key, a Zone event any Store, a Store event its Store. */
+function keysInScope(event: ResolutionPriceEvent, keys: readonly ResolutionStore[]): readonly ResolutionStore[] {
+  if (event.scope === "book") return keys;
+  if (event.scope === "store") return keys.filter((k) => k.id === event.storeId);
+  return keys.filter((k) => k.id !== BOOK_LAYER);
+}
+
+/** The event's start as an instant for `key`: `absolute` as is, `store_local` read in the key's zone. */
+function startFor(event: ResolutionPriceEvent, key: ResolutionStore): number | null {
+  if (event.timeBasis === "absolute") return event.effectiveFrom === null ? null : event.effectiveFrom.getTime();
+  return event.effectiveFromLocal === null ? null : localWallClockToInstant(event.effectiveFromLocal, key.timezone).getTime();
 }
 
 /**
- * The instants at which a visible event starts, one per zone of the keys it can price (see
- * {@link eventReachesKey}): an `absolute` bound is one instant; a `store_local` bound is read in
- * the zone of each such key, as the resolver reads it. An event no key can price has none, so a
- * Zone event for Stores outside the Zone can never pull the second pass to an instant at which
- * nothing the sweep checks changes.
+ * The instants at which a visible event starts for the keys it can price, one per distinct
+ * instant. A Zone event's start counts for a Store only when, at that very instant, the Store is
+ * in that Zone as the resolver reads it ({@link zoneLookup}): its live membership, or the default
+ * Zone when it has none. So neither a Zone the Store is not in at that instant (a default-Zone event
+ * for a Store with a membership elsewhere, or a membership outside its interval) nor the Book-layer
+ * key can pull the second pass to an instant at which nothing the sweep checks changes.
  */
-export function eventStartInstants(
-  event: ResolutionPriceEvent,
-  keys: readonly ResolutionStore[],
-  zones: ReadonlyMap<string, ReadonlySet<string>>,
-): number[] {
-  const reached = keys.filter((k) => eventReachesKey(event, k, zones));
-  if (reached.length === 0) return [];
-  if (event.timeBasis === "absolute") return event.effectiveFrom === null ? [] : [event.effectiveFrom.getTime()];
-  if (event.effectiveFromLocal === null) return [];
-  const local = event.effectiveFromLocal;
-  return [...new Set(reached.map((k) => k.timezone))].map((zone) => localWallClockToInstant(local, zone).getTime());
+export function eventStartInstants(event: ResolutionPriceEvent, keys: readonly ResolutionStore[], zoneAt: ZoneAt): number[] {
+  const out = new Set<number>();
+  for (const key of keysInScope(event, keys)) {
+    const startMs = startFor(event, key);
+    if (startMs === null) continue;
+    if (event.scope === "zone" && (event.priceZoneId === null || zoneAt(key, startMs) !== event.priceZoneId)) continue;
+    out.add(startMs);
+  }
+  return [...out];
 }
 
 /** The earliest visible event start strictly after `afterMs` among `byProduct`, folded into `current`. */
 function earliestFutureStart(
   byProduct: ReadonlyMap<string, readonly ResolutionPriceEvent[]>,
   keys: readonly ResolutionStore[],
-  zones: ReadonlyMap<string, ReadonlySet<string>>,
+  zoneAt: ZoneAt,
   afterMs: number,
   current: number | null,
 ): number | null {
   let next = current;
   for (const events of byProduct.values()) {
     for (const event of events) {
-      for (const startMs of eventStartInstants(event, keys, zones)) {
+      for (const startMs of eventStartInstants(event, keys, zoneAt)) {
         if (startMs > afterMs && (next === null || startMs < next)) next = startMs;
       }
     }
@@ -278,7 +285,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
 
   const keys: ResolutionStore[] = input.stores.map((s) => ({ id: s.id, tenantId, timezone: s.timezone }));
   if (bookZone !== null) keys.push({ id: BOOK_LAYER, tenantId, timezone: bookZone });
-  const zones = zonesByKey(book, membershipsByStore, keys);
+  const zoneAt = zoneLookup(book, membershipsByStore, revision);
   // The events of each product batch, loaded once by the first pass and reused by the second
   // (both resolve at the same head revision, so the rows are identical).
   const batches = new Map<number, Map<string, ResolutionPriceEvent[]>>();
@@ -315,7 +322,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
       const batch = products.slice(i, i + PRODUCT_BATCH);
       const byProduct = await batchEvents(i, batch);
-      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zones, at.getTime(), nextBoundaryMs);
+      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, at.getTime(), nextBoundaryMs);
       for (const productId of batch) {
         const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
         for (const key of keys) {

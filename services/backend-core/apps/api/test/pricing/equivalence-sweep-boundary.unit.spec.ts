@@ -9,7 +9,7 @@
  */
 import {
   eventStartInstants,
-  zonesByKey,
+  zoneLookup,
 } from "../../src/pricing/legacy-import/equivalence-sweep";
 import type {
   ResolutionPriceBook,
@@ -42,7 +42,7 @@ const membership = {
   publishedInRevision: 1,
   endedInRevision: null,
 } as ResolutionZoneMembership;
-const zones = zonesByKey(book, new Map([[DUBAI, [membership]]]), keys);
+const zones = zoneLookup(book, new Map([[DUBAI, [membership]]]), 1);
 
 /** A `store_local` event starting at 2026-12-01 00:00 local. */
 const localEvent = (scope: "book" | "zone" | "store", extra: Partial<ResolutionPriceEvent>): ResolutionPriceEvent =>
@@ -75,10 +75,31 @@ describe("RT-1485 sweep boundary candidates by Zone applicability", () => {
     expect(eventStartInstants(localEvent("zone", { priceZoneId: EAST_ZONE }), keys, zones)).toEqual([DUBAI_MIDNIGHT]);
   });
 
-  it("a default-Zone event reaches every Store but not the Book-layer key", () => {
-    expect(eventStartInstants(localEvent("zone", { priceZoneId: DEFAULT_ZONE }), keys, zones).sort()).toEqual(
+  it("a default-Zone event reaches only Stores with no live membership elsewhere, never the Book-layer key", () => {
+    // Dubai is in the East Zone at its 20:00 UTC start, so only Cairo's 22:00 UTC start counts.
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: DEFAULT_ZONE }), keys, zones)).toEqual([CAIRO_MIDNIGHT]);
+  });
+
+  it("checks the membership interval at each converted start", () => {
+    const from = (iso: string, to: string | null = null) =>
+      zoneLookup(book, new Map([[DUBAI, [{ ...membership, effectiveFrom: new Date(iso), effectiveTo: to === null ? null : new Date(to) }]]]), 1);
+    // The membership starts after Dubai's start: Dubai is still in the default Zone then.
+    const later = from("2026-12-15T00:00:00Z");
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: EAST_ZONE }), keys, later)).toEqual([]);
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: DEFAULT_ZONE }), keys, later).sort()).toEqual(
       [DUBAI_MIDNIGHT, CAIRO_MIDNIGHT].sort(),
     );
+    // The membership ended before Dubai's start: likewise back in the default Zone.
+    const ended = from("2026-01-01T00:00:00Z", "2026-11-01T00:00:00Z");
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: EAST_ZONE }), keys, ended)).toEqual([]);
+  });
+
+  it("ignores a membership not visible at the revision and treats an ambiguous one as no Zone", () => {
+    const unpublished = zoneLookup(book, new Map([[DUBAI, [{ ...membership, publishedInRevision: 2 }]]]), 1);
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: EAST_ZONE }), keys, unpublished)).toEqual([]);
+    const twice = zoneLookup(book, new Map([[DUBAI, [membership, { ...membership, id: "m2" }]]]), 1);
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: EAST_ZONE }), keys, twice)).toEqual([]);
+    expect(eventStartInstants(localEvent("zone", { priceZoneId: DEFAULT_ZONE }), keys, twice)).toEqual([CAIRO_MIDNIGHT]);
   });
 
   it("a Zone event no Store belongs to yields no boundary, absolute or store_local", () => {
