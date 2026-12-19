@@ -3,13 +3,13 @@ import {
   memberships,
   roles,
   storeAccess,
-  stores,
   users,
   type StoreAccessKind,
 } from "@data-pulse-2/db/schema";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { PoolClient } from "pg";
+import { findInvalidTenantStoreIds, findTenantRoleId } from "./tenant-lookups";
 import type { MembershipDetail } from "../context/membership.repository";
 
 export interface UpdateParams {
@@ -113,13 +113,7 @@ export class MembershipsRepository {
     tenantId: string,
     code: string,
   ): Promise<string | null> {
-    const db = drizzle(client);
-    const rows = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.tenantId, tenantId), eq(roles.code, code)))
-      .limit(1);
-    return rows[0]?.id ?? null;
+    return findTenantRoleId(client, tenantId, code);
   }
 
   /**
@@ -131,20 +125,7 @@ export class MembershipsRepository {
     tenantId: string,
     ids: string[],
   ): Promise<string[]> {
-    if (ids.length === 0) return [];
-    const db = drizzle(client);
-    const validRows = await db
-      .select({ id: stores.id })
-      .from(stores)
-      .where(
-        and(
-          eq(stores.tenantId, tenantId),
-          inArray(stores.id, ids),
-          isNull(stores.deletedAt),
-        ),
-      );
-    const validSet = new Set(validRows.map((r) => r.id));
-    return ids.filter((id) => !validSet.has(id));
+    return findInvalidTenantStoreIds(client, tenantId, ids);
   }
 
   /**
