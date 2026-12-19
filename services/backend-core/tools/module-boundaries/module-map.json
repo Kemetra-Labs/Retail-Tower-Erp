@@ -1,11 +1,253 @@
 {
   "version": 1,
-  "_comment": "RT-1453 / RT-1525. The ONE place that declares the Backend-Core module map: which module (a top-level directory of apps/api/src, apps/worker/src or both; same-named directories are one module) owns which database table, which modules are cross-cutting, and any extra public file. Read by check.mjs (pnpm lint:module-boundaries). A module's public surface is its index.ts and its root *.module.ts; add a file to publicFiles only as an explicit, reviewed exception. Moving a table or a module is a one-line edit here; a stale directory name fails the check. Every live table of the db migrations must be owned by exactly one module here (a new table gets its owner in the same PR as its migration), or be in sharedTables as { table, reason, approvedIn } with the owner's approval in the PR. There is no unowned list: the check fails on a migration table with no owner, and on a declared table that no migration leaves in place (dropped or renamed).",
+  "_comment": "RT-1453 / RT-1525. The ONE place that declares the Backend-Core module map: which module (a top-level directory of apps/api/src, apps/worker/src or both; same-named directories are one module) owns which database table, which modules are cross-cutting, and any extra public file. Read by check.mjs (pnpm lint:module-boundaries). A module's public surface is its index.ts and its root *.module.ts; add a file to publicFiles only as an explicit, reviewed exception. Moving a table or a module is a one-line edit here; a stale directory name fails the check. Every live table of the db migrations must be owned by exactly one module here (a new table gets its owner in the same PR as its migration), or be in sharedTables as { table, reason, approvedIn } with the owner's approval in the PR. There is no unowned list: the check fails on a migration table with no owner, and on a declared table that no migration leaves in place (dropped or renamed). RT-1857: capabilities tags every module directory (tables or not, shared included) with one of the six RT 2.0 capability families (Commerce, Supply Chain, Finance, Enterprise Management, Intelligence, Platform) and one capability name; an untagged directory, an unknown family or a stale tag fails the check.",
   "shared": [
     "common",
     "observability"
   ],
   "sharedTables": [],
+  "capabilities": {
+    "ai": {
+      "family": "Intelligence",
+      "capability": "AI gateway and skills"
+    },
+    "ai-entitlements": {
+      "family": "Intelligence",
+      "capability": "AI entitlements and usage"
+    },
+    "ai-usage": {
+      "family": "Intelligence",
+      "capability": "AI entitlements and usage"
+    },
+    "audit": {
+      "family": "Platform",
+      "capability": "Audit"
+    },
+    "auth": {
+      "family": "Platform",
+      "capability": "Auth and tenancy"
+    },
+    "books-cutover": {
+      "family": "Finance",
+      "capability": "ERP posting and reconciliation"
+    },
+    "cash-variance-policy": {
+      "family": "Commerce",
+      "capability": "Shifts and cash"
+    },
+    "cashier-suspensions": {
+      "family": "Enterprise Management",
+      "capability": "People and roles"
+    },
+    "catalog": {
+      "family": "Commerce",
+      "capability": "Catalog"
+    },
+    "cli": {
+      "family": "Platform",
+      "capability": "Operator tooling"
+    },
+    "common": {
+      "family": "Platform",
+      "capability": "Shared infrastructure"
+    },
+    "connector": {
+      "family": "Finance",
+      "capability": "ERP connection and provisioning"
+    },
+    "connector-health": {
+      "family": "Finance",
+      "capability": "ERP connection and provisioning"
+    },
+    "console-action-cap": {
+      "family": "Platform",
+      "capability": "Request guards"
+    },
+    "console-force-actions": {
+      "family": "Commerce",
+      "capability": "Shifts and cash"
+    },
+    "console-people": {
+      "family": "Enterprise Management",
+      "capability": "People and roles"
+    },
+    "console-rate-limit": {
+      "family": "Platform",
+      "capability": "Request guards"
+    },
+    "console-sales": {
+      "family": "Commerce",
+      "capability": "Sales"
+    },
+    "console-system-status": {
+      "family": "Platform",
+      "capability": "Observability and health"
+    },
+    "console-telemetry": {
+      "family": "Platform",
+      "capability": "Observability and health"
+    },
+    "context": {
+      "family": "Platform",
+      "capability": "Auth and tenancy"
+    },
+    "database": {
+      "family": "Platform",
+      "capability": "Shared infrastructure"
+    },
+    "device-health": {
+      "family": "Platform",
+      "capability": "Observability and health"
+    },
+    "devices": {
+      "family": "Enterprise Management",
+      "capability": "Devices"
+    },
+    "email": {
+      "family": "Platform",
+      "capability": "Shared infrastructure"
+    },
+    "erp-provisioning": {
+      "family": "Finance",
+      "capability": "ERP connection and provisioning"
+    },
+    "erp-sync": {
+      "family": "Finance",
+      "capability": "ERP posting and reconciliation"
+    },
+    "health": {
+      "family": "Platform",
+      "capability": "Observability and health"
+    },
+    "idempotency": {
+      "family": "Platform",
+      "capability": "Events and idempotency"
+    },
+    "inventory": {
+      "family": "Supply Chain",
+      "capability": "Inventory"
+    },
+    "memberships": {
+      "family": "Enterprise Management",
+      "capability": "People and roles"
+    },
+    "observability": {
+      "family": "Platform",
+      "capability": "Observability and health"
+    },
+    "offers": {
+      "family": "Commerce",
+      "capability": "Offers and vouchers"
+    },
+    "openapi": {
+      "family": "Platform",
+      "capability": "Shared infrastructure"
+    },
+    "outbox": {
+      "family": "Platform",
+      "capability": "Events and idempotency"
+    },
+    "platform-support-sessions": {
+      "family": "Platform",
+      "capability": "Auth and tenancy"
+    },
+    "pos-approvers": {
+      "family": "Commerce",
+      "capability": "Sales"
+    },
+    "pos-audit-events": {
+      "family": "Platform",
+      "capability": "Audit"
+    },
+    "pos-cashier-admissions": {
+      "family": "Platform",
+      "capability": "Auth and tenancy"
+    },
+    "pos-operators": {
+      "family": "Platform",
+      "capability": "Auth and tenancy"
+    },
+    "pos-pilot-releases": {
+      "family": "Platform",
+      "capability": "Releases"
+    },
+    "pos-shifts": {
+      "family": "Commerce",
+      "capability": "Shifts and cash"
+    },
+    "pos-telemetry": {
+      "family": "Platform",
+      "capability": "Observability and health"
+    },
+    "pos-terminal-pairing": {
+      "family": "Enterprise Management",
+      "capability": "Devices"
+    },
+    "preauth-rate-limit": {
+      "family": "Platform",
+      "capability": "Request guards"
+    },
+    "pricing": {
+      "family": "Commerce",
+      "capability": "Pricing"
+    },
+    "purchasing": {
+      "family": "Supply Chain",
+      "capability": "Purchasing"
+    },
+    "redis": {
+      "family": "Platform",
+      "capability": "Shared infrastructure"
+    },
+    "sales": {
+      "family": "Commerce",
+      "capability": "Sales"
+    },
+    "settlement": {
+      "family": "Finance",
+      "capability": "Payer accounts"
+    },
+    "shift-closes": {
+      "family": "Commerce",
+      "capability": "Shifts and cash"
+    },
+    "signups": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
+    "stores": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
+    "sync-failure-alert": {
+      "family": "Finance",
+      "capability": "ERP posting and reconciliation"
+    },
+    "tenant-access-entitlement": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
+    "tenant-branding": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
+    "tenant-vat-setting": {
+      "family": "Finance",
+      "capability": "Tax settings"
+    },
+    "tenants": {
+      "family": "Enterprise Management",
+      "capability": "Tenants and stores"
+    },
+    "vouchers-admin": {
+      "family": "Commerce",
+      "capability": "Offers and vouchers"
+    },
+    "vouchers-pos": {
+      "family": "Commerce",
+      "capability": "Offers and vouchers"
+    }
+  },
   "modules": {
     "ai-entitlements": {
       "tables": [

@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 
 import { listSourceFiles } from "../../import-cycles/cycles.mjs";
 import {
+  CAPABILITY_FAMILIES,
+  capabilityListing,
   compareToBaseline,
   importViolations,
   isPublicFile,
@@ -26,6 +28,7 @@ const A = "apps/api/src";
 const f = (rel) => `${A}/${rel}`;
 const w = (rel) => `apps/worker/src/${rel}`;
 const SHARED = (table) => ({ table, reason: "every module writes it", approvedIn: "RT-1" });
+const TAG = (family = "Platform", capability = "Test") => ({ family, capability });
 
 const MAP = parseModuleMap(
   {
@@ -164,7 +167,7 @@ test("parseModuleMap rejects malformed shapes, bad names, a missing publicFiles 
 });
 
 test("completeness: a migration table nobody owns fails naming its migration and module-map.json; a declared table no migration leaves fails", () => {
-  const raw = { version: 1, sharedTables: [SHARED("audit_events")], modules: { a: { tables: ["shifts", "legacy"] } } };
+  const raw = { version: 1, sharedTables: [SHARED("audit_events")], capabilities: { a: TAG() }, modules: { a: { tables: ["shifts", "legacy"] } } };
   const dirs = ["a"];
   const live = (...tables) => new Map(tables.map((t) => [t, `services/backend-core/packages/db/drizzle/0001_${t}.sql`]));
   assert.doesNotThrow(() => parseModuleMap(raw, dirs, { migrationTables: live("shifts", "audit_events", "legacy") }));
@@ -181,6 +184,55 @@ test("completeness: a migration table nobody owns fails naming its migration and
       }),
     /"legacy" is declared but no migration creates it \(renamed or dropped\?\): dropped by services\/backend-core\/packages\/db\/drizzle\/0002_x\.sql/,
   );
+});
+
+test("capabilities (RT-1857): every module directory carries one of the six families; untagged, unknown family and stale tags fail", () => {
+  const dirs = ["a", "b"];
+  const live = new Map([["t", "services/backend-core/packages/db/drizzle/0001_t.sql"]]);
+  const full = (capabilities) => parseModuleMap({ version: 1, capabilities, modules: { a: { tables: ["t"] } } }, dirs, { migrationTables: live });
+  assert.deepEqual(CAPABILITY_FAMILIES, ["Commerce", "Supply Chain", "Finance", "Enterprise Management", "Intelligence", "Platform"]);
+  const ok = full({ a: TAG("Commerce", "Sales"), b: TAG("Intelligence", "AI") });
+  assert.deepEqual(ok.capabilities.get("b"), { family: "Intelligence", capability: "AI" });
+  // untagged module (also a table-less one), and the whole section missing in the full check
+  assert.throws(() => full({ a: TAG() }), /module "b" has no capability tag\. Add capabilities\["b"\]/);
+  assert.throws(() => full(undefined), /capabilities must be an object/);
+  assert.throws(() => full(null), /capabilities must be an object/);
+  assert.throws(() => full([TAG()]), /capabilities must be an object/);
+  assert.throws(() => full({ a: null, b: [TAG()] }), /capabilities "a" family undefined[\s\S]*capabilities "b" family undefined/);
+  // a family outside the six, a missing family, an empty capability name
+  assert.throws(() => full({ a: TAG("Retail"), b: TAG() }), /capabilities "a" family "Retail" is not one of: Commerce, Supply Chain/);
+  assert.throws(() => full({ a: { capability: "x" }, b: TAG() }), /capabilities "a" family undefined is not one of/);
+  assert.throws(() => full({ a: TAG("Finance", " "), b: TAG() }), /capabilities "a" needs a non-empty capability name/);
+  assert.throws(() => full({ a: "Finance", b: TAG() }), /capabilities "a" family undefined/);
+  // a tag naming a directory that is in no tree
+  assert.throws(() => full({ a: TAG(), b: TAG(), gone: TAG() }), /capabilities "gone" is not a directory under apps\/\*\/src \(moved or removed\?\)/);
+  // without migration tables (a unit fixture) an absent section is not required, but a present one is checked
+  assert.doesNotThrow(() => parseModuleMap({ version: 1, modules: {} }, dirs));
+  assert.throws(() => parseModuleMap({ version: 1, capabilities: { a: TAG() }, modules: {} }, dirs), /module "b" has no capability tag/);
+});
+
+test("capabilityListing: families in blueprint order, capabilities and modules sorted, empty families left out", () => {
+  const tags = new Map([
+    ["zeta", TAG("Platform", "Shared")],
+    ["sales", TAG("Commerce", "Sales")],
+    ["alpha", TAG("Platform", "Shared")],
+    ["pricing", TAG("Commerce", "Pricing")],
+  ]);
+  assert.equal(
+    capabilityListing(tags),
+    "- **Commerce**\n  - Pricing: `pricing`\n  - Sales: `sales`\n- **Platform**\n  - Shared: `alpha`, `zeta`\n",
+  );
+});
+
+test("the README capability listing is the generated one (RT-1857)", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(here, "..", "..", "..");
+  const raw = JSON.parse(readFileSync(path.join(here, "..", "module-map.json"), "utf8"));
+  const map = parseModuleMap(raw, moduleDirsOf(listSourceFiles(root)));
+  const readme = readFileSync(path.join(here, "..", "README.md"), "utf8").replace(/\r\n/g, "\n"); // a CRLF checkout too
+  const between = /<!-- capability-listing:start -->\n([\s\S]*?)<!-- capability-listing:end -->/.exec(readme);
+  assert.ok(between, "README.md keeps the capability-listing markers");
+  assert.equal(between[1], capabilityListing(map.capabilities), "paste `node tools/module-boundaries/check.mjs --capabilities` into README.md");
 });
 
 test("sharedTables entries need a table, a non-empty reason and an RT approvedIn (RT-1525)", () => {
@@ -302,7 +354,12 @@ function scratchPackage(srcFiles, baseline) {
   for (const n of ["boundaries.mjs", "check.mjs"]) cpSync(path.join(TOOLS, "module-boundaries", n), path.join(mb, n));
   writeFileSync(
     path.join(mb, "module-map.json"),
-    JSON.stringify({ version: 1, shared: [], modules: { shifts: { tables: ["shifts"] }, stores: { tables: ["stores"] } } }),
+    JSON.stringify({
+      version: 1,
+      shared: [],
+      capabilities: { shifts: TAG("Commerce", "Shifts"), stores: TAG("Enterprise Management", "Stores") },
+      modules: { shifts: { tables: ["shifts"] }, stores: { tables: ["stores"] } },
+    }),
   );
   writeFileSync(path.join(mb, "baseline.json"), JSON.stringify({ version: 1, ...baseline }));
   mkdirSync(path.join(root, "packages", "db", "drizzle"), { recursive: true });
@@ -326,6 +383,9 @@ test("CLI: exit 0 on a match, 1 on a new violation, 1 on a stale line, --update 
   const bad = scratchPackage(src, { imports: [] });
   try {
     assert.equal(exact.run().status, 0);
+    const listing = exact.run("--capabilities");
+    assert.equal(listing.status, 0);
+    assert.equal(listing.stdout, "- **Commerce**\n  - Shifts: `shifts`\n- **Enterprise Management**\n  - Stores: `stores`\n");
 
     const newViolation = grown.run();
     assert.equal(newViolation.status, 1);

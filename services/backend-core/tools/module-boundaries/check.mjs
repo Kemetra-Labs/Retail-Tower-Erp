@@ -9,6 +9,9 @@
 //   node tools/module-boundaries/check.mjs            check; exit 1 on a new or a stale baseline line
 //   node tools/module-boundaries/check.mjs --update   rewrite the baseline to the current violations;
 //                                                     refuses (exit 1) while any violation is new
+//   node tools/module-boundaries/check.mjs --capabilities
+//                                                     validate the map, then print the family -> capability
+//                                                     -> modules listing (RT-1857) and exit 0
 // Wired into `pnpm lint:eslint` through `pnpm lint:module-boundaries`, so bc/fast (GitHub CI) and
 // backend-fast (CircleCI) run it. Fix a violation by asking the owning module for a port (an
 // `index.ts` export that takes the caller's PoolClient), never by adding a line to the baseline:
@@ -24,6 +27,7 @@ import { fileURLToPath } from "node:url";
 
 import { listSourceFiles } from "../import-cycles/cycles.mjs";
 import {
+  capabilityListing,
   compareToBaseline,
   importViolations,
   migrationHistory,
@@ -58,6 +62,11 @@ try {
 } catch (err) {
   console.error(`module-boundaries: ${err.message}`);
   process.exit(2);
+}
+
+if (process.argv.includes("--capabilities")) {
+  process.stdout.write(capabilityListing(map.capabilities));
+  process.exit(0);
 }
 
 const readSource = readFrom(root);

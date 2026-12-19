@@ -41,6 +41,11 @@
 // and the approving RT issue. There is no "unowned" list. A new table without an owner fails, and the
 // message names its migration; a declared table that a migration dropped or renamed fails as stale.
 //
+// CAPABILITY MAP (RT-1857, RT 2.0 C1): module-map.json `capabilities` tags every module directory with exactly
+// one of the six capability families (`CAPABILITY_FAMILIES`, owner decision D4 of RT-1854) and one capability
+// name. The full check fails on an untagged directory, a family outside the six, and a tag naming a directory
+// that is in no tree. It is a map, not a rule: it changes no import or SQL check.
+//
 // Baseline unit: a violation KEY with an OCCURRENCE COUNT: `<file> -> <target file>` for an import
 // (counted per import statement) and `<file> :: <table>` for SQL (counted per mention). The baseline
 // may only shrink: a key that is absent from it, or that occurs more often than it records, fails
@@ -158,8 +163,64 @@ export function parseModuleMap(raw, moduleDirs, opts = {}) {
       }
     }
   }
+  // RT-1857: the capability map. Checked whenever present; required in the full check (with migration tables).
+  const capabilities =
+    raw.capabilities === undefined && !opts.migrationTables ? new Map() : capabilityTags(raw.capabilities, dirs, problems);
   if (problems.length > 0) throw new Error(`module-map.json is invalid:\n  ${problems.join("\n  ")}`);
-  return { shared: new Set(shared), sharedTables: new Set(sharedTables), tableOwner: owner, publicFiles: modules };
+  return { shared: new Set(shared), sharedTables: new Set(sharedTables), tableOwner: owner, publicFiles: modules, capabilities };
+}
+
+/** RT-1857 (owner decision D4 of RT-1854): the six capability families, the only allowed tags. */
+export const CAPABILITY_FAMILIES = Object.freeze(["Commerce", "Supply Chain", "Finance", "Enterprise Management", "Intelligence", "Platform"]);
+
+/**
+ * RT-1857: `capabilities` is `{ "<module>": { family, capability } }` and must tag every module directory
+ * exactly once (an untagged directory fails, and so does a tag for a name that is a directory in no tree).
+ * Returns `Map<module, { family, capability }>`.
+ */
+function capabilityTags(value, dirs, problems) {
+  const tags = new Map();
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    problems.push(`capabilities must be an object { "<module>": { family, capability } } tagging every module under ${SRC_TREES}`);
+    return tags;
+  }
+  for (const [dir, tag] of Object.entries(value)) {
+    if (!dirs.has(dir)) problems.push(`capabilities "${dir}" is not a directory under ${SRC_TREES} (moved or removed?)`);
+    const ok = tag !== null && typeof tag === "object" && !Array.isArray(tag);
+    const family = ok ? tag.family : undefined;
+    const capability = ok ? tag.capability : undefined;
+    if (!CAPABILITY_FAMILIES.includes(family)) {
+      problems.push(`capabilities "${dir}" family ${JSON.stringify(family)} is not one of: ${CAPABILITY_FAMILIES.join(", ")}`);
+    }
+    if (typeof capability !== "string" || capability.trim() === "") problems.push(`capabilities "${dir}" needs a non-empty capability name`);
+    tags.set(dir, { family, capability });
+  }
+  for (const dir of [...dirs].sort()) {
+    if (!tags.has(dir)) {
+      problems.push(
+        `module "${dir}" has no capability tag. Add capabilities["${dir}"] = { "family": <one of ${CAPABILITY_FAMILIES.join(" | ")}>, "capability": "<name>" } to ${MODULE_MAP_PATH}.`,
+      );
+    }
+  }
+  return tags;
+}
+
+/**
+ * RT-1857: the read-only family -> capability -> modules listing, as Markdown, in the family order of
+ * `CAPABILITY_FAMILIES`, capabilities and modules sorted. The README keeps a copy that a spec pins.
+ */
+export function capabilityListing(capabilities) {
+  const lines = [];
+  for (const family of CAPABILITY_FAMILIES) {
+    const byCapability = new Map();
+    for (const [dir, tag] of capabilities) if (tag.family === family) byCapability.set(tag.capability, [...(byCapability.get(tag.capability) ?? []), dir]);
+    if (byCapability.size === 0) continue;
+    lines.push(`- **${family}**`);
+    for (const capability of [...byCapability.keys()].sort()) {
+      lines.push(`  - ${capability}: ${byCapability.get(capability).sort().map((d) => `\`${d}\``).join(", ")}`);
+    }
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 /**
