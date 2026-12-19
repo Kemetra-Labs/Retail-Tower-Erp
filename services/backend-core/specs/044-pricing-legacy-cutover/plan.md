@@ -594,9 +594,9 @@ authorization on its own issue. Mapping to the RT-282 backlog is shown.
 | **PR-05** | PR-05 `[GATED migration]` | Impl | Pricing tables per spec 041 data-model | PR-03 (this plan) | Already includes `source = legacy_import` and revision `kind = legacy_import`. **Add:** down-migration refuses when tables hold rows (R3) |
 | **PR-16a-1** | PR-16a `[GATED migration]` | Impl | `tenant_pricing_authority`, `pricing_import_runs` (import watermarks), `pricing_cutover_runs`; the freeze trigger function on `tenant_products` and `store_product_overrides`, inert while every tenant is `legacy` | PR-05 | Up/down tests, RLS matrix; down refuses per R3 (a non-`legacy` authority row or any run row) and succeeds on seeded all-`legacy` rows; trigger unit tests for every case in §6.2, including the privileged bypass: a frozen write succeeds only through `pricing_reverse_project` as `pricing_projection_writer`, and is rejected for the runtime role even if it sets any session variable |
 | **PR-16a-2** | PR-16a | Impl | Tenant bootstrap, initial and delta import job (worker + CLI), exception report | PR-16a-1, PR-09 (resolver), PR-03E | §4 behaviour; second run with no legacy change creates no revision; MC-10 input required; exception classes reported; refuses unless `authority = legacy`, or `cutover_in_progress` when called by the cutover |
-| **PR-11** | PR-11 (amended by §7) | Impl `[GATED OpenAPI]` for the catalogue bump | Shadow resolver on read-down, nightly sweep job, mismatch metric and report. Catalogue read-down additions (§7.2): `pricingAuthority`, and price-less active rows under `pricing`. The ongoing readiness gate: `X-Pos-Pricing-Capable` header and `409 pos_upgrade_required`. Delta `snapshot_required` for cursors below `authority_flip_sequence`, and snapshot cursor `max(head, authority_flip_sequence)` (§7.3) | PR-09, PR-16a-2; PR-06 (spec 043 pricing stream, G4a) | §5.2/§5.3 classification; projection-level check; contract tests for the catalogue under both authorities; POS re-pin noted |
-| **PR-V1** | PR-V1 | Verification | §5.4 evidence on rt9 and pilot | PR-11, PR-16a-2 | Thresholds of §5.4 met and attached per tenant |
-| **PR-16b** | PR-16b | Impl | Cutover CLI (§6.3, including the every-Store fan-out revision, `authority_flip_sequence` with the delta 409 rule, and the device-readiness check before and inside the flip) **and** rollback R1 (§8.2) in the same item; app-level guards in seed CLI and `StoreOverrideService`; Pricing authoring gated by `authority`; R2 startup guard | PR-16a-2, PR-11, PR-V1, PR-10, PR-06 and POS PR-P1 rolled out to every device of the tenant | Abort path leaves the tenant byte-identical; rt9 cutover → Change Set → R1 round trip passes; sale tables checksum unchanged across cutover and rollback |
+| **PR-11** | PR-11 (amended by §7) | Impl `[GATED OpenAPI]` for the catalogue bump | Shadow resolver on read-down, nightly sweep job, mismatch metric and report. Catalogue read-down additions (§7.2): `pricingAuthority`, and price-less active rows under `pricing`. The ongoing readiness gate: `X-Pos-Pricing-Capable` header and `409 pos_upgrade_required`. Delta `snapshot_required` for cursors below `authority_flip_sequence`, and snapshot cursor `max(head, authority_flip_sequence)` (§7.3) | Shadow, nightly sweep and metric: PR-09, PR-16a-2 only. Catalogue additions, readiness gate, delta rule and the projection-level check: PR-06 (spec 043 pricing stream, G4a). See §14.4 (A1, A2) | §5.2/§5.3 classification; projection-level check; contract tests for the catalogue under both authorities; POS re-pin noted |
+| **PR-V1** | PR-V1 | Verification | §5.4 evidence on rt9 and pilot | Item 1 (rt9): PR-16b **code** deployed to the lab and an owner-authorized rt9 window. Item 2 (pilot): the pilot census and import (PR-16a-2), and the PR-11 shadow, nightly sweep **and** projection-level check all live; the 7 days count from when all are running. See §14.3 | Thresholds of §5.4 met and attached per tenant |
+| **PR-16b** | PR-16b | Impl | Cutover CLI (§6.3, including the every-Store fan-out revision, `authority_flip_sequence` with the delta 409 rule, and the device-readiness check before and inside the flip) **and** rollback R1 (§8.2) in the same item; app-level guards in seed CLI and `StoreOverrideService`; Pricing authoring gated by `authority`; R2 startup guard | **To merge (code):** PR-16a-2, PR-10, PR-11, PR-06. **To run on a tenant:** PR-V1 for that tenant, POS PR-P1 on every active device of the tenant, and the other §6.3 step 1 preconditions. See §14.3 | Abort path leaves the tenant byte-identical; rt9 cutover → Change Set → R1 round trip passes; sale tables checksum unchanged across cutover and rollback |
 | **PR-16c** | new, later `[GATED migration]` | Impl | Retire legacy price columns and `price_history` (archive first); remove the v1 legacy path | Every tenant past its §8.4 window; RT-281 and RT-294 switches for the non-price columns | Not planned in detail here |
 
 PR-16b may not ship without its rollback half: a cutover with no tested way back would break §8.
@@ -682,3 +682,183 @@ The 57P01 `db-integration` infra flake (repo CLAUDE.md) applies: diagnose the vi
 | 6. Override split per OD-5 | §9 | Planned (Pricing part; RT-281 and RT-294 own the rest) |
 | Also asked by the coordinator: readers inventory, POS pin impact, test plan, slices | §2, §7, §12, §10 | Planned |
 | No code, migration or OpenAPI change | this PR | Met: docs only |
+
+## 14. Execution plan and dependency reconciliation (RTV-18, 2026-12-19)
+
+**Status: proposal for owner review.** Planning only. It decides nothing that §11, spec 043 or the owner has not
+already decided, lowers no evidence threshold, and authorizes no contract, migration, lab run, deploy or flip. Baseline
+`origin/main` @ `1b0c6f4e`. Jira: RTV-18 (Planning), a dependency of RTV-17 (Verification, the sole owner of the
+pricing verification gates).
+
+### 14.1 What `main` has and lacks
+
+From RTV-17 comment 20631, re-checked on `1b0c6f4e`:
+
+- **On `main`:** migration 0132 (`tenant_pricing_authority` seeded `legacy` with the `authority_flip_sequence` column,
+  `pricing_import_runs`, `pricing_cutover_runs`, the freeze trigger, `pricing_reverse_project` and its `NOLOGIN`
+  role); the `pricing-legacy-import` CLI; the `pricing-equivalence-sweep` CLI over `runEquivalenceSweep`; the sell path
+  branching on authority; `pricingAuthority` on read-down snapshot pages; Change Set authoring gated by authority;
+  spec 042 four-eyes approval, emergency sets included (`price-change-set-approval.ts`); the PR-07 provenance union on
+  sale lines.
+- **Already on `main` and to be reused (pricing bundle B):** the read-down cursor carries the served pricing state
+  (`pa` authority, `pr` head revision, `pb` next price boundary, `pz` store zone; `read-down.cursor.ts`). A delta read
+  answers `snapshot_required` when any of them moved: an authority flip, a publish, a boundary passing or a zone
+  change. Under `pricing`, `main` currently **excludes** active products without a current price from read-down;
+  G4-12 and §7.2 want them listed. So A2 extends existing code rather than adding a new mechanism (§14.5).
+- **Not on `main`:** the PR-11 runtime half (read-down shadow, nightly sweep, `pricing_shadow_mismatch_total`); the
+  pricing stream (no `pos-pricing` contract, no `pricing_device_revision_state`); the catalogue readiness gate
+  (`X-Pos-Pricing-Capable`, `409 pos_upgrade_required`) and the `authority_flip_sequence` delta rule; the `critical`
+  flag on Change Sets and revisions; the sale `pricingCapture` / `pricedAtUpper` / `pricingContext` fields; Pricing
+  Health and revalidation (PR-12); the PR-16b cutover CLI, R1 and the R2 guard; all POS pricing work (PR-P1, PR-P2).
+
+### 14.2 G4 and related decisions: what binds the build
+
+| Item | Status | Effect on implementation |
+|---|---|---|
+| G4-1, G4-2, G4-4, G4-8, G4-10 to G4-14 | Preliminary owner approval as selected (RT-487 c17655). Specs aligned by RT-1492 (Done) | Buildable once G4a is met |
+| G4-3 zone epochs | Approved **with change** as a gated post-pilot target. Needs RT-279 to own a reviewed time-zone history contract; none exists on `main`, and RT-279 (legacy, To Do) has no such contract | BC-G4-3b and BC-G4-8 are **deferred**. Until they ship, a Store zone change leaves the absolute instants already pre-delivered to offline devices wrong, with no pair change and no Health state reporting it. Needs the interim rule D2 (§14.6) before any tenant is cut over |
+| Spec 041 Q-3 | v1 "current zone" stands. G4-3 supersedes it only for pricing revalidation, and only once shipped | No change now |
+| G4-5 shared trusted clock | Approved with change: one clock generalised from the Offer Pack server anchor, `unverified` wall-time activation removed. The fail-safe replacement (activation frozen at `hwm_trusted` while `unverified`) is **Needs owner ratification** | **Blocks G4a**, so blocks every spec 043 item (PR-06, the pricing projection, PR-12, PR-P1, the second PR-05 migration) |
+| G4-6 | Approved, amended to follow G4-5 | Follows G4-5 |
+| G4-7 staleness | **Settled** by owner c17659, which supersedes c17655: default `allow_cached`, warning at 12 h, 24 h is the **stale threshold, not a selling cut-off**, 72 h is a configuration clamp | Build exactly this. The "24 h hard ceiling" wording in c17655, repeated in the RTV-18 description, is superseded and must not be implemented as a selling stop |
+| G4-9 critical corrections | Split. Now: `critical` flag on emergency sets, manifest `urgent`, `critical_not_applied`, `sold_before_correction`. Deferred: per-line `offlinePolicy`, open-cart old/new acceptance | Deferred items stay out of every acceptance below |
+| Missing price | A key with no valid segment at `t_lo` is unsellable, including a line already in the cart at tender (flag, explicit removal) | Safety rule. It goes in PR-P1, not PR-P2 (§14.5 B4), because it must hold from the first sale under `pricing` |
+| Emergency publish | Spec 042 Q-B3: prior independent second approval. Already enforced on `main` for emergency sets | The `critical` flag inherits it; no new approval path |
+| RT-1151 (PR-07) | Union on `main`. `pricingCapture`, `pricedAtUpper`, `pricingContext` are not | Part of the B1 contract wave |
+| RT-284 policy bundle | Planning Done; runtime not proven | Not needed: G4-8 interim `pricing.offline` on the manifest |
+| RT-280 Store Authority Lease | No overlap found; neither a blocker nor a waiver | None |
+
+**G4a** is met when the owner ratifies open items 1 to 3 of the spec 043 decision record (decision D1, §14.6); the owner
+ratified them on 2026-12-19, so G4a is met. Item 4
+(RT-279) gates only the deferred G4-3 slices; item 5 (RT-280) is not a blocker.
+
+**Label collision.** Spec 043 §13 calls the projection builder and manifest "BC-G4-5 (PR-11)". This plan calls the
+shadow and sweep "PR-11". Below, "A" is this plan's PR-11 and "B3" is spec 043's BC-G4-5. G4a gates B3, not the shadow.
+
+### 14.3 Three stages: build, rt9 rehearsal, real-tenant activation
+
+The apparent cycle (PR-16b needs PR-V1; PR-V1 item 1 needs a cutover and rollback on rt9) disappears once building
+the cutover is separated from running it:
+
+| Stage | What it is | Needs | Produces |
+|---|---|---|---|
+| **S1 Build** | Code and tests on `main`: A, B, C below | The code dependencies of §14.4 only. Not PR-V1, not device rollout | Merged code and CI evidence on synthetic data. Never PR-V1 or PR-V2 evidence |
+| **S2 rt9 rehearsal** | An owner-authorized lab window | A, B1 to B4, B6 and C deployed to the lab (C1 released at least one release earlier; B5 is not needed here, see below); PR-P1 on every active rt9 device and the 24 h readiness check; shadow deployed and live; rt9 census (PR-03E); the **pre-cutover part of §5.4 item 1**: initial import, the three delta changes, one fixture per §4.4 class shown blocked then fixed, final sweep 0 `unexplained` and 0 `blocked_exception`; exception census 0; D2 in force. C2 accepts this as the evidence for the rt9 rehearsal only; it is not a PR-V1 waiver for any other tenant | The rest of PR-V1 item 1 (cutover **and** R1 on rt9, both in-transaction sweeps passing); then rt9 cut over again for PR-V2 |
+| **S3 Real-tenant activation** | The owner's separate flip decision, recorded on RTV-17 | PR-V1 items 1 and 2 (7 consecutive days incl. a weekend, counted from when A1 and the A2 projection-level check are both live); PR-V2 PASS; census and import; exception census 0; PR-P1 on every active device and the 24 h readiness check; R1 deployed; §8.4 window rules | One tenant flipped, reversibly |
+
+PR-V2 means the RTV-17 proof (POS displayed price = `sale_lines.unit_price` = ERPNext Sales Invoice rate on rt9)
+**together with** spec 043 §12.3 scenarios 1 to 6 (G4b). Scenario 7 stays gated on RT-279. Scenarios 1 and 5 need
+B5 (Health and revalidation, PR-P2), so B5 must be on rt9 before PR-V2 can pass, and therefore before S3. B5 may land
+after rt9 is cut over. This keeps both thresholds; neither replaces the other.
+
+### 14.4 Dependency graph
+
+```text
+D1 (G4a ratified) ──► B1 contracts ─┬─► B3 BC pricing stream ─► A2 catalogue integration ─┐
+                   └► B2 migration ─┘          │                                           │
+D1 ──► B4a shared clock (POS)                   ├─► B4 POS PR-P1 ◄── B1, A2                 │
+                                                └─► B5 Health + PR-P2 ◄── B4                │
+A1 shadow + nightly + metric (ready now) ──────────────────────────────────────────────────┤
+C1 R2 startup guard (ready now) ───────────────────────────────────────────────────────────┤
+D2 (interim zone rule) ──► B6 zone guard (needs B1) ───────────────────────────────────────┤
+                                                                                C2 PR-16b + R1
+                                       S2 rt9 ◄── C2, B4 on rt9, C1 released, owner window
+                                  PR-V2 ◄── S2, B5      S3 ◄── PR-V1 (1, 2), PR-V2, owner flip
+```
+
+- **Independent now:** A1 and C1. Neither touches OpenAPI, a migration or the POS, and neither depends on G4a.
+- **Parallel after D1:** B1 with B2, and B4a (the POS clock module) with the Backend-Core work.
+- **Serialized:** B1 → B3 → A2 → C2. They share the read-down paths, the catalogue contract and one POS re-pin; one
+  contract wave (B1) keeps it to a single re-pin.
+- **Deferred, not scheduled:** BC-G4-3b and BC-G4-8 (RT-279), per-line `offlinePolicy`, open-cart old/new acceptance,
+  scheduled delta import (D2 option of §4.3), PR-16c.
+
+### 14.5 Bounded implementation scopes and evidence
+
+Common rules: TDD; the existing runners (Backend-Core Jest with `db-integration`, POS Vitest); CI green on the exact
+head; no lab, live data or credentials; synthetic evidence never counts toward PR-V1 or PR-V2.
+
+**(A) Pricing Assurance**
+
+- **A1, shadow and nightly sweep (no OpenAPI, no migration).** The resolver-level comparison only; the
+  projection-level check comes with A2, and the pilot's 7-day window starts only when both run (§14.3). Reuse `runEquivalenceSweep` and the §5.2 classifier;
+  no second engine.
+  - Under `legacy`, read-down responses are byte-identical to today (existing contract suites green). For every served
+    row of an imported tenant, the resolver result at `(now, head)` is classified (§5.2, §5.3) and never served. A
+    shadow failure never fails the read; it is counted.
+  - A nightly worker job sweeps every imported tenant over the §5.1 sweep set (all Stores, inactive ones included,
+    plus the Book-layer check), under the tenant's RLS context.
+  - Metric `pricing_shadow_mismatch_total{class}`; a per-tenant structured report with counts by class and the first
+    N pairs, ids only (§XIV). Report retention is the log pipeline. If the owner wants the reports in the database,
+    that is a gated migration and a stop point.
+  - Tests: every §5.2 row and §5.3 class, including `12.5` vs `12.5000`; an injected mismatch counted as
+    `unexplained`; a not-imported tenant skipped; tenant isolation of the job. Read-down p95 on a seeded tenant
+    measured before and after, so the shadow's cost is known.
+- **A2, catalogue integration (`[GATED OpenAPI]`, in the B1 contract wave; after B3).** Under `pricing`, active
+  products without a current price are listed and the row `price` is a nullable compatibility field; catalogue reads
+  for a `pricing` tenant require `X-Pos-Pricing-Capable: 1`, else `409 pos_upgrade_required`; every flip and R1
+  forces devices onto a fresh snapshot; the §5.2 projection-level check joins the shadow and the nightly sweep. Under
+  `legacy`, nothing changes. **Reuse first:** the existing cursor component (`pa`) already forces `snapshot_required`
+  on a flip. A2 keeps it if the §12 cursor tests (a cursor equal to the head at flip time, R1 with no catalogue change,
+  a `legacy` cursor held across a cutover and R1, which `pa` alone sees as `legacy` on both sides, and no 409 loop
+  after a post-flip snapshot) pass with it; it adds the `authority_flip_sequence` rule only for a proven
+  gap. Listing price-less rows changes the existing exclusion. Tests: the catalogue, ongoing-gate and cursor items of
+  §12, under both authorities.
+
+**(B) POS Pricing Integration** (all after D1)
+
+- **B1, contracts (`[GATED OpenAPI]`, one wave):** the `pos-pricing` document (spec 043 §10.1, without the deferred
+  fields); the A2 catalogue additions; sale `pricingCapture` with `pricedAtUpper`, and `pricingContext` (§10.2); the
+  `critical` flag on emergency sets; the D2 addition on the Store zone change. Additive only (oasdiff), one POS re-pin.
+- **B2, migration (`[GATED migration]`):** spec 043 §10.3 without `store_pricing_time_basis_epochs`; storage for the
+  interim `pricing.offline` setting. Up/down and RLS tests.
+- **B3, Backend-Core stream:** projection builder, manifest, snapshot, acks, clock incidents; `last_check_at` written
+  on every manifest read, a 304 included; the manifest serves `legacy` for every tenant until a cutover, and serves
+  `cutover_in_progress` as `legacy`; `critical` publish sets `urgent` and keeps the four-eyes rule. Acceptance: spec
+  043 §12.1 rows Contract, Projection, Auth / isolation, Acks / state and Publish lock, minus the RT-279-gated cases.
+- **B4, POS PR-P1:** B4a the shared trusted clock (POS-G4-1, the D1 fail-safe), with the existing Offer Pack tests
+  green; then the local migration (`[GATED]`), the client and driver, stage → verify → promote, sellability under
+  `pricing`, the G4-7 staleness semantics exactly as settled, `X-Pos-Pricing-Capable`, and the catalogue re-pin. The
+  withdrawn-price check at tender belongs here. Acceptance: spec 043 §12.2 rows Clock, Apply, Activation, Staleness
+  (except the sale-aggregate `stale` flag, which is part of `pricingContext` in B5) and Authority, and the whole
+  Critical row except its deferred tests (urgent fetch before the next scan, withdrawal
+  mid-cart including from a skipped pair, a critical price change leaving an open-cart line at its frozen price, a
+  completed sale never changed). Under `legacy`, existing sale suites unchanged.
+- **B6, interim zone guard (implements D2):** the chosen rule on the Store zone-change path, with its contract
+  addition in B1. Tests: the rule under `legacy`, `cutover_in_progress` and `pricing`.
+- **B5, Health and PR-P2:** PR-12 (spec 043 §10.1 states and findings, asynchronous revalidation, capture never
+  fails) and POS-G4-5 (provenance verbatim, `pricingCapture`, `pricingContext`). Acceptance: spec 043 §12.1
+  Revalidation and §12.2 Sale, including the sale-aggregate `stale` flag of the §12.2 Staleness row.
+
+**(C) Cutover and Recovery**
+
+- **C1, R2 startup guard (ready now).** The API and worker refuse to start when any `tenant_pricing_authority` row
+  is not `legacy` (`cutover_in_progress` included), unless the build declares full pricing support. Only a build that
+  contains A2 and C2 declares it. `main` already serves resolver prices under `pricing` but has no readiness gate, so
+  without this a rollback from a C2 release to an earlier one would start and serve unready devices. C1 ships at least
+  one release before any lab deploy of C2. Tests: a C1-only build refuses to start with a `pricing` or a
+  `cutover_in_progress` row and starts with all-`legacy` rows; a declaring build starts with a `pricing` row.
+- **C2, PR-16b and R1 (one PR, never split).** Operator CLI as the operator role, no OpenAPI. It writes
+  `pricing_cutover_runs` on every outcome and refuses unless the §6.3 step 1 preconditions are supplied as recorded
+  evidence references (for rt9, the S2 rehearsal evidence of §14.3). It refuses unless D2 (B6) is in force.
+  Acceptance: every cutover, R1, readiness, two-phase, re-import,
+  Store-less, inactive-Store, sale-checksum and scale item of §12 (scale at a synthetic PR-03E-sized tenant).
+
+### 14.6 Owner decisions
+
+Only two are new. Contract, migration, POS-release and runtime-window approvals stay per item, as §10 already says.
+
+**Status (2026-12-19):** the owner approved D1 and D2 as recommended. D1 ratifies the three items as written; D2 is
+the fail-closed 409, built in B6. Neither decision authorizes activation, a tenant flip, a deploy or a lab action.
+
+| ID | Decision | Blocks | Recommendation |
+|---|---|---|---|
+| **D1** | Ratify G4a: spec 043 decision-record open items 1 to 3 (the G4-5 `unverified` fail-safe with the paused indicator and the `online_only` fresh check; the interim that a critical *price change* leaves an open-cart line at its frozen price; the `pricedAtUpper` plus server-certain-bound basis for `sold_before_correction`) | All of B, hence A2, C2 and every stage after S1 | Ratify as written. Each item is fail-safe, and the alternative reopens wall-time activation |
+| **D2** | Interim rule for a Store time-zone change on a tenant that is not `legacy`, until G4-3 ships | S2 and S3 (B6 implements it; C2 checks it) | Refuse the zone change with a 409 while the tenant is not `legacy` (fail closed, one gated contract addition in B1). Alternatives: build G4-3 first, which needs an RT-279 contract that does not exist; or accept wrong instants on devices, which no Health state reports |
+
+### 14.7 Ownership in Jira RTV
+
+One RTV implementation issue per scope, each created just in time under the WIP limit: (A) Pricing Assurance, ready
+now (A1; A2 waits on B3); (B) POS Pricing Integration (B1 to B6), after D1; (C) Cutover and Recovery, C1 ready now, C2 after A2.
+RTV-17 keeps all verification: PR-03E, PR-V1, PR-V2 and the flip record. RT-1486's post-flip remainder (B5) sits in
+(B). No legacy RT issue is worked.
