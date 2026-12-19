@@ -1,6 +1,6 @@
 ---
 name: executing-rt-issue
-description: Use when asked to "Execute RT-XX" or to work any Retail Tower Jira (RT) issue end to end, when choosing which skills to use for a Planning, Implementation, Verification or Docs item, when a verification finds a defect, when proposing a follow-up RT issue, or when deciding where evidence, procedures and lessons go.
+description: Use when asked to "Execute RTV-XX" (or a legacy "Execute RT-XX") or to work any Retail Tower Jira issue (RTV, or legacy RT) end to end, when choosing which skills to use for a Planning, Implementation, Verification or Docs item, when a verification finds a defect, when proposing a follow-up RTV issue, or when deciding where evidence, procedures and lessons go.
 ---
 
 # Executing an RT issue
@@ -14,7 +14,7 @@ kind of output lives, and how to propose follow-up work without creating duplica
 
 ## Skill chain by Work Mode
 
-Read the issue's Work Mode field (`customfield_10135`) first. Then:
+Read the issue's Work Mode first: the Work Mode field (`customfield_10135`) on a legacy RT issue; on an RTV issue, the `Work Mode:` line that opens the description and the matching label (`planning`, `implementation`, `verification`, `docs`). Then:
 
 | Work Mode | Chain |
 |---|---|

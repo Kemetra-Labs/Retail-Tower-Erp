@@ -7,7 +7,7 @@ that official and shared skills cannot know. Jira: RT-1268 (first skill), RT-127
 
 | Skill | Use when | Routes to |
 |---|---|---|
-| `executing-rt-issue` | "Execute RT-XX"; choosing skills per Work Mode; proposing a follow-up issue; where evidence, procedures and lessons go | `superpowers:*`, `reviewing-pull-requests`, the skills below |
+| `executing-rt-issue` | "Execute RTV-XX" (or a legacy "Execute RT-XX"); choosing skills per Work Mode; proposing a follow-up issue; where evidence, procedures and lessons go | `superpowers:*`, `reviewing-pull-requests`, the skills below |
 | `merging-rt-pull-requests` | Push, CircleCI preflight, waiting on CI, merge, post-merge checks | `handling-git-and-prs-safely`, `triaging-pr-comments`, CircleCI `debug-failing-run` |
 | `landing-gated-changes` | `.github`, `.circleci`, `tools/project-graph`, contracts, migrations, dependencies, a new top-level folder | CircleCI `write-config`, `nestjs-drizzle-bullmq`, `api-design`, `reviewing-pull-requests` |
 | `troubleshooting-windows-dev` | A local command, install, lint or test fails on Windows or in a worktree | `driving-electron-via-cdp` |

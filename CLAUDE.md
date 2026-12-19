@@ -4,6 +4,17 @@
 
 Before creating, modifying, or reviewing any RT Jira issue, read and apply section 4A of the Retail Tower Project Operating System in Confluence. Do not proceed with issue changes that violate this contract.
 
+## Retail Tower 2.0 routing (owner decision 2026-12-19)
+
+The owner approved an administrative reset on 2026-12-19 ([RETAIL2 operating charter](https://rahmaqanater.atlassian.net/wiki/spaces/RETAIL2/pages/116817921)). It changes where work is tracked, not the code, contracts or earlier technical and safety decisions.
+
+- **Jira RTV** ([Retail Tower V-2.0](https://rahmaqanater.atlassian.net/browse/RTV-1)) is the only active execution project. The task form is `Execute RTV-XX`. No new work starts in Jira RT.
+- **Confluence RETAIL2** ([Knowledge index](https://rahmaqanater.atlassian.net/wiki/spaces/RETAIL2/pages/116654471)) holds current durable knowledge and decisions. RETAIL is a legacy archive ([archive notice](https://rahmaqanater.atlassian.net/wiki/spaces/RETAIL/pages/116719671)).
+- **Legacy RT issues** are historical references, not a work queue. Their outstanding obligations are mapped to RTV successors in [RTV-2](https://rahmaqanater.atlassian.net/browse/RTV-2). Work a legacy obligation only through its RTV successor, and keep the legacy key in the successor and in PR text for provenance.
+- **Backlog and WIP:** follow [Controlled Backlog & WIP Governance](https://rahmaqanater.atlassian.net/wiki/spaces/RETAIL2/pages/116424901): finish before starting, at most three active execution lanes, and search RTV, RT history, PRs and `main` before creating an issue.
+
+Where the sections below say Jira RT, `Execute RT-XX` or Confluence RETAIL for live work, read Jira RTV, `Execute RTV-XX` and RETAIL2. Historical records (`tools/history/`, specs, crosswalks, closed issues) keep their RT keys.
+
 ## Official First — Reuse Before Build (MANDATORY)
 
 Owner-approved gate, 2026-11. The full decision is [Confluence, Section 7 "Mandatory agent execution gate — Official First"](https://rahmaqanater.atlassian.net/wiki/spaces/RETAIL/pages/74776578); this section is the short form and does not replace it. It applies to every new or materially expanded capability (business logic, workflow, integration, infrastructure utility, service feature), in every Work Mode that designs or builds something.
@@ -34,7 +45,7 @@ Repo skills in [.claude/skills/](.claude/skills/README.md) add the Retail Tower 
 
 | Official or shared skill | RT skill to add |
 |---|---|
-| `superpowers:*` for any RT Jira issue ("Execute RT-XX") | `executing-rt-issue` |
+| `superpowers:*` for any RTV (or legacy RT) Jira issue ("Execute RTV-XX") | `executing-rt-issue` |
 | `handling-git-and-prs-safely`, `triaging-pr-comments`, CircleCI skills | `merging-rt-pull-requests` |
 | `reviewing-pull-requests`, CircleCI `write-config`, `api-design` on gated paths | `landing-gated-changes` |
 | `aws-core:*`, Datadog or Sentry skills for the lab | `operating-rt-lab` |
@@ -108,9 +119,9 @@ verify the relevant repository and remote state.
 
 Local branches, local files, previous agent reports, chat memory, Jira status, or old documentation are not proof of implementation.
 
-### Jira — Retail Tower / RT
+### Jira — Retail Tower V-2.0 / RTV
 
-Jira is the active work-management system.
+Jira RTV is the active work-management system (since 2026-12-19; Jira RT is the legacy history, see "Retail Tower 2.0 routing" above).
 
 A Jira issue is the normal unit of work.
 
@@ -125,9 +136,9 @@ Use it for:
 
 When instructed:
 
-`Execute RT-XX`
+`Execute RTV-XX` (or, for an item already in flight, a legacy `Execute RT-XX`)
 
-treat RT-XX as the authoritative work item and read it before doing repository work.
+treat that issue as the authoritative work item and read it before doing repository work.
 
 ### Confluence — RETAIL
 
