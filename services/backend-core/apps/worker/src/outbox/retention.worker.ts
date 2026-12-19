@@ -19,7 +19,7 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { OutboxRetentionProcessor } from "./retention.processor";
-import { RepeatableWorker } from "../common/repeatable-worker";
+import { RepeatableWorker, writeWorkerErrorLine } from "../common/repeatable-worker";
 import {
   type JobLike,
   type WorkerFactory,
@@ -30,7 +30,6 @@ import { QUEUE_NAMES } from "@data-pulse-2/shared";
 export const OUTBOX_RETENTION_QUEUE_NAME = QUEUE_NAMES.outboxRetention;
 
 export type { JobLike, WorkerFactory, WorkerLike } from "../email";
-export { WORKER_FACTORY } from "../email";
 export type OutboxRetentionJobHandler = (job: JobLike) => Promise<void>;
 
 @Injectable()
@@ -48,15 +47,7 @@ export class OutboxRetentionWorker extends RepeatableWorker {
   }
 
   protected onWorkerError(err: Error): void {
-    // PII-safe structured error line: ONLY error class + message text
-    // (which is operator-authored) reach stderr. No payload, no row
-    // contents. Mirrors drainer.processor.ts logError shape.
-    const line = JSON.stringify({
-      level: "error",
-      component: "outbox-retention.worker",
-      message: err.message,
-      name: err.name,
-    });
-    process.stderr.write(line + "\n");
+    // PII-safe: only the error class and message reach stderr.
+    writeWorkerErrorLine("outbox-retention.worker", err);
   }
 }

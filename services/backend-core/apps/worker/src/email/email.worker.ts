@@ -22,26 +22,14 @@
  *
  * Lifecycle
  * ---------
- *   - `start()` constructs the underlying worker via the factory,
- *     passing `DEFAULT_WORKER_OPTIONS` from shared, and subscribes to
- *     its `"error"` event for diagnostic logging only.
- *   - `close()` shuts the worker down cleanly (drains in-flight jobs).
- *     Called by Nest's `onModuleDestroy` hook, which `main.ts` triggers
- *     on SIGTERM / SIGINT.
- *
- * Idempotent: calling `start()` twice or `close()` before `start()` is
- * tolerated; the test pins both behaviours.
+ * Inherited from `RepeatableWorker` (`common/repeatable-worker.ts`): started
+ * imperatively by `main.ts`, closed by Nest's `onModuleDestroy`; `start()` and
+ * `close()` are idempotent (the spec pins both).
  */
-import {
-  Inject,
-  Injectable,
-  type OnModuleDestroy,
-} from "@nestjs/common";
-import {
-  DEFAULT_WORKER_OPTIONS,
-  type DefaultWorkerOptionsShape,
-} from "@data-pulse-2/shared/queues/queue-config";
+import { Inject, Injectable } from "@nestjs/common";
+import { type DefaultWorkerOptionsShape } from "@data-pulse-2/shared/queues/queue-config";
 import { EmailProcessor } from "./email.processor";
+import { RepeatableWorker, writeWorkerErrorLine } from "../common/repeatable-worker";
 import { QUEUE_NAMES } from "@data-pulse-2/shared";
 
 /**
@@ -105,55 +93,21 @@ export interface WorkerFactory {
 export const WORKER_FACTORY = "WORKER_FACTORY";
 
 @Injectable()
-export class EmailWorker implements OnModuleDestroy {
-  private worker: WorkerLike | null = null;
-
+export class EmailWorker extends RepeatableWorker {
   constructor(
     private readonly processor: EmailProcessor,
     @Inject(WORKER_FACTORY)
-    private readonly workerFactory: WorkerFactory,
-  ) {}
-
-  /**
-   * Constructs the BullMQ worker and starts consuming. Idempotent:
-   * a second `start()` is a no-op. The `DEFAULT_WORKER_OPTIONS` from
-   * `@data-pulse-2/shared` (concurrency, lockDuration, stalledInterval,
-   * maxStalledCount) are forwarded to the underlying worker.
-   */
-  start(): void {
-    if (this.worker !== null) return;
-    this.worker = this.workerFactory.create(
-      EMAIL_QUEUE_NAME,
-      (job) => this.processor.process(job.name, job.data),
-      DEFAULT_WORKER_OPTIONS,
-    );
-    this.worker.on("error", (err) => {
-      // Diagnostic only. The defaults read from shared own retry/DLQ.
-      // Stderr is structured-ish JSON without PII.
-      const line = JSON.stringify({
-        level: "error",
-        component: "email.worker",
-        message: err.message,
-        name: err.name,
-      });
-      process.stderr.write(line + "\n");
-    });
+    workerFactory: WorkerFactory,
+  ) {
+    super(EMAIL_QUEUE_NAME, workerFactory);
   }
 
-  /**
-   * Shuts the worker down cleanly. Idempotent: closing before start or
-   * twice in a row is tolerated.
-   */
-  async close(): Promise<void> {
-    const w = this.worker;
-    this.worker = null;
-    if (w !== null) {
-      await w.close();
-    }
+  protected handleJob(job: JobLike): Promise<void> {
+    return this.processor.process(job.name, job.data);
   }
 
-  /** Nest lifecycle hook — fires on `app.close()` from `main.ts`. */
-  async onModuleDestroy(): Promise<void> {
-    await this.close();
+  /** Diagnostic only. The defaults read from shared own retry/DLQ. */
+  protected onWorkerError(err: Error): void {
+    writeWorkerErrorLine("email.worker", err);
   }
 }
