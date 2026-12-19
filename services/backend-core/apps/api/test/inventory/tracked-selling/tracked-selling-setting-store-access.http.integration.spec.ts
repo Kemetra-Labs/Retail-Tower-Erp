@@ -49,6 +49,7 @@ import { EMAIL_JOB_ENQUEUER, NoOpEmailJobEnqueuer } from "../../../src/email/ema
 import { InventoryModule } from "../../../src/inventory/inventory.module";
 import { PlatformSupportSessionsModule } from "../../../src/platform-support-sessions/platform-support-sessions.module";
 import { TRACKED_SELLING_GATE } from "../../../src/inventory/tracked-selling/tracked-selling-gate";
+import { PricingSellPathModule } from "../../../src/pricing/pricing-sell-path.module";
 import { REDIS_CLIENT } from "../../../src/redis";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import {
@@ -66,7 +67,7 @@ class AlwaysAllowRedis implements RedisLike {
   async del(): Promise<number> { return 0; }
 }
 
-@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule] })
+@Module({ imports: [AuthModule, ContextModule, PlatformSupportSessionsModule, InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, PricingSellPathModule] })
 class TrackedSellingSettingHarness {}
 
 type Uuid = string;
