@@ -21,7 +21,6 @@
  *   - `findById`          — read one by id (RLS makes cross-tenant null)
  *   - `create`            — insert (caller mints `id`)
  *   - `update`            — PATCH (returns null if invisible/missing)
- *   - `softDelete`        — sets `deleted_at = now()`; idempotent
  *   - `findByIdForUpdate` — read one by id with the row locked (spec 038)
  *   - `describeZone`      — a zone's offset and business date now, or
  *                           null when PostgreSQL does not know it
@@ -186,28 +185,8 @@ export class StoresRepository {
   }
 
   /**
-   * Soft-delete: sets `deleted_at = now()`. Idempotent — second call
-   * on the same id is a no-op (the WHERE filter excludes already-
-   * deleted rows). Returns whether a row was actually mutated, but
-   * the controller maps to 204 either way: the contract treats
-   * DELETE as idempotent (404 only for cross-tenant / never-existed).
-   */
-  async softDelete(
-    client: PoolClient,
-    storeId: string,
-  ): Promise<boolean> {
-    const db = drizzle(client);
-    const result = await db
-      .update(stores)
-      .set({ deletedAt: sql`now()` })
-      .where(and(eq(stores.id, storeId), isNull(stores.deletedAt)));
-    return (result.rowCount ?? 0) > 0;
-  }
-
-  /**
    * RT-1439: soft-delete and return the `deleted_at` the database stamped, or `null` when no
-   * live row of the tenant matched. Same effect as `softDelete`; the deletion paths need the
-   * stamp for their audit row.
+   * live row of the tenant matched. The deletion path needs the stamp for its audit row.
    */
   async markDeleted(client: PoolClient, storeId: string): Promise<Date | null> {
     const db = drizzle(client);

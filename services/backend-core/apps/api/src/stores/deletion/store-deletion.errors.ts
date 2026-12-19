@@ -14,6 +14,7 @@ import {
 const PREVIEW_STALE = "preview_stale";
 const REAUTH_REQUIRED = "reauth_required";
 const STORE_DELETION_OWNER_ONLY = "store_deletion_owner_only";
+const STORE_DELETION_USE_CONSOLE_ENDPOINT = "store_deletion_use_console_endpoint";
 
 /** The non-disclosing 404 (a role outside the contract, another tenant's store, an unknown or deleted id). */
 export function storeNotFound(): NotFoundException {
@@ -51,5 +52,16 @@ export function storeDeletionOwnerOnly(): ForbiddenException {
   return new ForbiddenException({
     code: STORE_DELETION_OWNER_ONLY,
     message: "Only the tenant owner can delete a store.",
+  });
+}
+
+/**
+ * RTV-15 (RT-1439 residual): the legacy `softDeleteStore` is retired. Every caller is refused, so
+ * the owner-only, re-authenticated, previewed `consoleDeleteStore` is the one deletion path.
+ */
+export function storeDeletionUseConsoleEndpoint(): ForbiddenException {
+  return new ForbiddenException({
+    code: STORE_DELETION_USE_CONSOLE_ENDPOINT,
+    message: "Delete a store through POST /api/v1/stores/{store_id}/deletion.",
   });
 }

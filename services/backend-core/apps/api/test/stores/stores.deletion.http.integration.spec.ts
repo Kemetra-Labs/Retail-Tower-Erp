@@ -6,15 +6,17 @@
  *
  * What this spec proves (acceptance criteria of RT-1439):
  *   1. a store with an open shift, a non-retired device, a non-zero or unknown queue or an open
- *      Count Session is refused with the NAMED 409, on the new route AND on the legacy DELETE;
+ *      Count Session is refused with the NAMED 409;
  *      nothing is deleted, no audit row is written, no grant is spent;
- *   2. a clean store is deleted and writes exactly one `store.deleted` audit row (console and api);
+ *   2. a clean store is deleted and writes exactly one `store.deleted` audit row;
  *   3. the deletion request needs the re-authentication grant;
  *   4. a tenant_admin and another tenant's owner are refused; a platform admin is ADMITTED
  *      (RT-1462), re-entering their OWN password, and the audit row says
  *      `actor_kind: platform_admin` on behalf of the tenant and the support session;
  *   5. the preview matches what the write evaluates; a stale fingerprint is 409 `preview_stale`;
- *   + replay, the hourly cap (D9), and that the preview writes nothing.
+ *   + replay, the hourly cap (D9), and that the preview writes nothing;
+ *   6. RTV-15: the retired legacy DELETE refuses every caller (owner, tenant_admin, platform admin)
+ *      with 403 `store_deletion_use_console_endpoint`, and deletes nothing.
  */
 import "reflect-metadata";
 
@@ -52,6 +54,8 @@ const STORE = {
   manyRetired: sid(18),
   platformDelete: sid(19),
   platformDirect: sid(20),
+  legacyAdmin: sid(21),
+  legacyPlatform: sid(22),
   globex: "20000000-bbbb-4bbb-8bbb-000000000001",
 };
 const DEVICE = {
@@ -332,9 +336,9 @@ describe("consoleDeleteStore: the re-authentication grant is required (AC3)", ()
   });
 });
 
-// ===== 1. the four guards, on both paths ===================================
+// ===== 1. the four guards ===================================================
 
-describe("the four guards refuse with the named 409, on both paths (AC1)", () => {
+describe("the four guards refuse with the named 409 (AC1)", () => {
   const CASES: Array<[string, string, string, string[]]> = [
     ["an open shift", STORE.shiftOnly, "store_has_open_shift", ["store_has_open_shift"]],
     ["an active device", STORE.deviceActive, "store_has_unretired_device", ["store_has_unretired_device"]],
@@ -373,27 +377,15 @@ describe("the four guards refuse with the named 409, on both paths (AC1)", () =>
     expect(h.redis.grantKeys()).toEqual(expect.arrayContaining(liveGrants));
   });
 
-  it.each(CASES)("legacy DELETE: %s", async (_name, storeId, first, all) => {
-    if (skip()) return;
-    const admin = await h.signIn("admin");
-    const res = await h.http().delete(`/api/v1/stores/${storeId}`).set("Cookie", admin).set(SAME_ORIGIN);
-    expect(res.status).toBe(409);
-    expect(errorOf(res).code).toBe(first);
-    expect(errorOf(res).details?.blockers.map((b) => b.code)).toEqual(all);
-    expect(await deletedAt(storeId)).toBeNull();
-    expect(await auditRows(storeId)).toHaveLength(0);
-  });
-
   it("an active till PAST the preview's 500-device cap still blocks (the guards count, they do not read the capped list)", async () => {
     if (skip()) return;
     const owner = await h.signIn("owner");
-    const p = await preview(owner, STORE.manyDevices).expect(200);
-    const body = p.body as { devices: unknown[]; blockers: Array<{ code: string; count: number }>; canDelete: boolean };
+    const { previewFingerprint, reauthToken, preview: p } = await ready(owner, STORE.manyDevices);
+    const body = p as { devices: unknown[]; blockers: Array<{ code: string; count: number }>; canDelete: boolean };
     expect(body.devices).toHaveLength(500); // the list is capped, and the active till is not in it
     expect(body.canDelete).toBe(false);
     expect(body.blockers).toEqual([{ code: "store_has_unretired_device", count: 1 }]);
-    const admin = await h.signIn("admin");
-    const res = await h.http().delete(`/api/v1/stores/${STORE.manyDevices}`).set("Cookie", admin).set(SAME_ORIGIN);
+    const res = await consoleDelete(owner, STORE.manyDevices, { previewFingerprint, reauthToken });
     expect(res.status).toBe(409);
     expect(errorOf(res).code).toBe("store_has_unretired_device");
     expect(await deletedAt(STORE.manyDevices)).toBeNull();
@@ -401,36 +393,27 @@ describe("the four guards refuse with the named 409, on both paths (AC1)", () =>
 
   it("the audit records the EXACT device total, not the capped preview length (501 retired devices)", async () => {
     if (skip()) return;
-    const admin = await h.signIn("admin");
-    await h.http().delete(`/api/v1/stores/${STORE.manyRetired}`).set("Cookie", admin).set(SAME_ORIGIN).expect(204);
+    const owner = await h.signIn("owner");
+    const { previewFingerprint, reauthToken } = await ready(owner, STORE.manyRetired);
+    await consoleDelete(owner, STORE.manyRetired, { previewFingerprint, reauthToken }).expect(200);
     const rows = await auditRows(STORE.manyRetired);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.metadata).toMatchObject({ before: { device_count: 501, open_shift_count: 0 } });
   });
 
-  it("a retired device's frozen queue does not block (the legacy path deletes, and audits channel api)", async () => {
+  it("a retired device's frozen queue does not block: the store is deleted and audited", async () => {
     if (skip()) return;
-    const admin = await h.signIn("admin");
-    await h.http().delete(`/api/v1/stores/${STORE.retiredFrozen}`).set("Cookie", admin).set(SAME_ORIGIN).expect(204);
+    const owner = await h.signIn("owner");
+    const { previewFingerprint, reauthToken } = await ready(owner, STORE.retiredFrozen);
+    await consoleDelete(owner, STORE.retiredFrozen, { previewFingerprint, reauthToken }).expect(200);
     expect(await deletedAt(STORE.retiredFrozen)).not.toBeNull();
     const rows = await auditRows(STORE.retiredFrozen);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.metadata).toMatchObject({
-      channel: "api",
-      actor_role: "tenant_admin",
-      reason: null,
-      preview_fingerprint: null,
+      channel: "console",
+      actor_role: "owner",
       before: { device_count: 1, open_shift_count: 0 },
     });
-  });
-
-  it("legacy DELETE of a clean store is 204 with exactly one audit row, and a second call is 404", async () => {
-    if (skip()) return;
-    const admin = await h.signIn("admin");
-    await h.http().delete(`/api/v1/stores/${STORE.cleanLegacy}`).set("Cookie", admin).set(SAME_ORIGIN).expect(204);
-    expect(await auditRows(STORE.cleanLegacy)).toHaveLength(1);
-    await h.http().delete(`/api/v1/stores/${STORE.cleanLegacy}`).set("Cookie", admin).set(SAME_ORIGIN).expect(404);
-    expect(await auditRows(STORE.cleanLegacy)).toHaveLength(1);
   });
 
   it("a grant refused for a guard stays valid: fix the cause, and the SAME grant deletes", async () => {
@@ -709,6 +692,25 @@ describe("previewStoreDeletion (AC5)", () => {
     await preview(owner, randomUUID()).expect(404);
     await preview(owner, STORE.cleanConsole).expect(404); // deleted above
     await preview(owner, STORE.globex).expect(404);
+  });
+});
+
+// ===== RTV-15 (RT-1439 residual): the legacy DELETE bypasses owner-only and re-auth ====
+
+describe("the legacy DELETE cannot bypass the owner-only, re-authenticated deletion (RTV-15)", () => {
+  const CALLERS: Array<[string, () => Promise<string>, string]> = [
+    ["a tenant_admin", () => h.signIn("admin"), STORE.legacyAdmin],
+    ["a platform admin in a support session, holding no re-authentication grant", () => h.signInPlatformAdmin(), STORE.legacyPlatform],
+    ["the owner, even on a clean store (the Console deletion is the only path)", () => h.signIn("owner"), STORE.cleanLegacy],
+  ];
+
+  it.each(CALLERS)("%s is refused with 403: nothing is deleted and no audit row is written", async (_who, signIn, storeId) => {
+    if (skip()) return;
+    const res = await h.http().delete(`/api/v1/stores/${storeId}`).set("Cookie", await signIn()).set(SAME_ORIGIN);
+    expect(res.status).toBe(403);
+    expect(errorOf(res).code).toBe("store_deletion_use_console_endpoint");
+    expect(await deletedAt(storeId)).toBeNull();
+    expect(await auditRows(storeId)).toHaveLength(0);
   });
 });
 

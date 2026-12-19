@@ -17,11 +17,15 @@
 import "reflect-metadata";
 
 import { Module, type INestApplication } from "@nestjs/common";
+import { runWithTenantContext } from "@data-pulse-2/db";
 import request from "supertest";
 
 import { ConsoleCatalogModule } from "../../src/catalog/console-catalog/console-catalog.module";
 import { OffersModule } from "../../src/offers/offers.module";
 import { StoresModule } from "../../src/stores/stores.module";
+import { factsStoreOf, readStoreDeletionFacts } from "../../src/stores/deletion/store-deletion.facts";
+import { deleteStoreWithAudit } from "../../src/stores/deletion/store-deletion.write";
+import { StoresRepository } from "../../src/stores/stores.repository";
 import { PricingStoreLifecycleModule } from "../../src/pricing/pricing-store-lifecycle.module";
 import { PricingSellPathModule } from "../../src/pricing/pricing-sell-path.module";
 import { idempotencyProviders } from "../_helpers/idempotency-providers";
@@ -202,7 +206,17 @@ describe("the Pack follows the store list", () => {
     const storeId = (created.body as { id: string }).id;
     expect([...(await heldBy(storeId)).entries()]).toEqual([[P_RUN, all.offerId]]);
     expect((await heldBy(STORE_A_X)).get(P_HAT)).toBe(explicit.offerId);
-    expect((await call("delete", `/api/v1/stores/${storeId}`)).status).toBe(204);
+    // RTV-15: the legacy DELETE is retired. The Console deletion (`consoleDeleteStore`) needs a
+    // re-authentication grant this harness does not wire, so the test runs the deletion writer that
+    // route uses, on the app role's tenant-scoped client (RLS on).
+    await runWithTenantContext(env!.app, { tenantId: TENANT_A, isPlatformAdmin: false }, async (client) => {
+      const repo = new StoresRepository();
+      const store = await repo.findByIdForUpdate(client, storeId);
+      const facts = await readStoreDeletionFacts(client, factsStoreOf(store!), TENANT_A, { withEligibility: false });
+      await deleteStoreWithAudit(client, repo, TENANT_A, facts, {
+        channel: "console", actorUserId: null, actorRole: "owner", requestId: null, reason: "test", previewFingerprint: null,
+      });
+    });
     expect((await heldBy(storeId)).size).toBe(0);
   });
 });

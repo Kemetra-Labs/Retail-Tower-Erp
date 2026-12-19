@@ -8,8 +8,8 @@
  *     POST   /api/v1/stores              createStore       [owner|tenant_admin]
  *     GET    /api/v1/stores/{store_id}   readStore         (per access policy)
  *     PATCH  /api/v1/stores/{store_id}   updateStore       [owner|tenant_admin]
- *     DELETE /api/v1/stores/{store_id}   softDeleteStore   [owner|tenant_admin]
- *                                        (RT-1439: the four deletion guards and the `store.deleted` audit row)
+ *     DELETE /api/v1/stores/{store_id}   softDeleteStore   retired: owner|tenant_admin get 403
+ *                                        (RTV-15, always 403 `store_deletion_use_console_endpoint`)
  *     GET    /api/v1/stores/{store_id}/timezone-change-preview
  *                                         previewStoreTimezoneChange [owner|tenant_admin]
  *
@@ -90,6 +90,7 @@ import {
   type StoreUpdateInput,
   type TimezonePreviewQuery,
 } from "./dto";
+import { storeDeletionUseConsoleEndpoint } from "./deletion/store-deletion.errors";
 import type { StoreRecord } from "./stores.repository";
 import {
   StoresService,
@@ -252,16 +253,19 @@ export class StoresController {
     return toPreviewBody(preview);
   }
 
+  /**
+   * RTV-15 (RT-1439 residual): retired. It deleted without the owner-only rule, the re-authentication,
+   * the reason and the preview of `consoleDeleteStore`, so it now refuses every caller it admits
+   * with 403 `store_deletion_use_console_endpoint`. A wrong role is still the non-disclosing 404.
+   */
   @Delete(":store_id")
-  @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(RolesGuard)
   @Roles("owner", "tenant_admin")
-  async softDelete(
+  softDelete(
     @Req() request: TenantContextRequest,
-    @Param("store_id", new ParseUUIDPipe()) storeId: string,
-  ): Promise<void> {
-    const ctx = request.context;
-    if (!ctx) throw new UnauthorizedException("Unauthorized");
-    await this.storesService.softDelete(ctx, storeId, { requestId: request.requestId ?? null });
+    @Param("store_id", new ParseUUIDPipe()) _storeId: string,
+  ): never {
+    if (!request.context) throw new UnauthorizedException("Unauthorized");
+    throw storeDeletionUseConsoleEndpoint();
   }
 }

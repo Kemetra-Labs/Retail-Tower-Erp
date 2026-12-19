@@ -3,7 +3,7 @@
  * `previewStoreDeletion` and `consoleDeleteStore`.
  *
  * Both run on a tenant-scoped transaction (`runWithTenantContext`, RLS on) and evaluate the SAME
- * facts (`store-deletion.facts.ts`) the legacy `softDeleteStore` guards use. The preview is a
+ * facts (`store-deletion.facts.ts`). The preview is a
  * snapshot that writes nothing and takes no lock. The write re-decides in its own transaction,
  * with the store row locked `FOR UPDATE`, in the contract's order (`consoleDeleteStore`):
  *

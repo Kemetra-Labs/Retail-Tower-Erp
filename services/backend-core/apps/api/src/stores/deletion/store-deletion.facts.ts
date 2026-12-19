@@ -1,8 +1,8 @@
 /**
  * Store deletion facts and rules — RT-1439 (RT-1437 B2, `stores.openapi.yaml` 1.3.0-draft).
  *
- * ONE evaluator behind `previewStoreDeletion`, `consoleDeleteStore` and the legacy
- * `softDeleteStore`, so the preview states exactly what the write decides (the preview is
+ * ONE evaluator behind `previewStoreDeletion` and `consoleDeleteStore` (the legacy
+ * `softDeleteStore` is retired, RTV-15), so the preview states exactly what the write decides (the preview is
  * advisory; the write re-runs this in its own transaction). It reads, on the caller's
  * tenant-scoped client (RLS on), the facts a deletion would strand or change, derives the four
  * blockers (the contract's order) and a fingerprint of the previewed state.
@@ -28,10 +28,10 @@ import { listSpecificAccessMembersOfStore } from "../../memberships";
 import { countOffersInPackOfStore } from "../../offers";
 import { countStoreOpenShifts, listStoreOpenShifts, readStoreOpenShifts } from "../../pos-shifts";
 
-export const STORE_HAS_OPEN_SHIFT = "store_has_open_shift";
-export const STORE_HAS_UNRETIRED_DEVICE = "store_has_unretired_device";
-export const STORE_DEVICE_QUEUE_UNSYNCED = "store_device_queue_unsynced";
-export const STORE_HAS_OPEN_COUNT_SESSION = "store_has_open_count_session";
+const STORE_HAS_OPEN_SHIFT = "store_has_open_shift";
+const STORE_HAS_UNRETIRED_DEVICE = "store_has_unretired_device";
+const STORE_DEVICE_QUEUE_UNSYNCED = "store_device_queue_unsynced";
+const STORE_HAS_OPEN_COUNT_SESSION = "store_has_open_count_session";
 
 export type StoreDeletionBlockerCode =
   | typeof STORE_HAS_OPEN_SHIFT
@@ -52,9 +52,9 @@ export const STORE_DELETION_BLOCKER_MESSAGES: Readonly<Record<StoreDeletionBlock
   store_has_open_count_session: "The store has an open Count Session.",
 };
 
-export type DeviceTrustState = "active" | "revoked" | "retired";
+type DeviceTrustState = "active" | "revoked" | "retired";
 
-export interface StoreDeletionQueue {
+interface StoreDeletionQueue {
   readonly pending: number;
   readonly deadLetter: number;
   readonly held: number;
@@ -66,7 +66,7 @@ export interface StoreDeletionQueue {
  * rows than a cap must never be judged from a list: a retired till is cheap to accumulate, and an
  * active or unsynced one past the cap would otherwise be deleted with no 409.
  */
-export interface StoreDeletionCounts {
+interface StoreDeletionCounts {
   readonly openShifts: number;
   readonly unretiredDevices: number;
   /** Non-retired devices with a non-zero or unknown (no heartbeat row, or a NULL counter) sale queue. */
@@ -83,7 +83,7 @@ export interface StoreDeletionFacts {
     readonly shiftId: string;
     readonly openedAt: Date;
     readonly terminalLabel: string | null;
-    /** Null when the facts were read without eligibility (`withEligibility: false`, the write paths). */
+    /** Null when the facts were read without eligibility (`withEligibility: false`, the write path). */
     readonly forceCloseEligible: boolean | null;
   }>;
   readonly devices: ReadonlyArray<{
@@ -120,7 +120,7 @@ const MAX_MEMBERS = 500;
 export interface ReadStoreDeletionFactsOptions {
   /**
    * Judge each open shift's force-close eligibility (one stuck-verdict statement per shift). The preview
-   * states it, so it defaults to true. The write paths pass false: they refuse on the exact counts and
+   * states it, so it defaults to true. The write path passes false: it refuses on the exact counts and
    * fingerprint the shift ids only, so a verdict would be read under the store lock and discarded. The
    * guards, the counts and the fingerprint are the same either way; `forceCloseEligible` is null.
    */

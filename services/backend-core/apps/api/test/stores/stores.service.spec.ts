@@ -17,13 +17,10 @@
  *              null repo → 404; platform admin / kind='all' / token
  *              skip the access check
  *   - update → null repo → 404 (race with concurrent delete)
- *   - softDelete → lock the store FOR UPDATE → 404 if invisible; otherwise the shared deletion writer
- *                  (guards and audit are covered by stores.deletion.http.integration.spec.ts)
  *
  * Style: hand-rolled `*Like` fakes, mirroring the established repo
  * idiom from `tenants.service.spec.ts`.
  */
-import { lockStoreAuthorization } from "../../src/pos-cashier-admissions";
 import {
   ConflictException,
   NotFoundException,
@@ -40,30 +37,8 @@ import type {
 } from "../../src/stores/stores.repository";
 import { StoresService } from "../../src/stores/stores.service";
 import type { StorePricingLifecycle } from "../../src/stores";
-import { deleteStoreWithAudit } from "../../src/stores/deletion/store-deletion.write";
 
-// RT-1439: the deletion evaluator and writer have their own real-database specs
-// (stores.deletion.http.integration.spec.ts); here only the orchestration of softDelete is pinned.
-// RT-1619: the store deletion takes the cashier-admission store lock before the store row lock.
-jest.mock("../../src/pos-cashier-admissions", () => ({ lockStoreAuthorization: jest.fn(async () => undefined) }));
-jest.mock("../../src/stores/deletion/store-deletion.facts", () => ({
-  ...jest.requireActual("../../src/stores/deletion/store-deletion.facts"),
-  readStoreDeletionFacts: jest.fn(async (_client: unknown, s: { storeId: string; code: string; name: string; isActive: boolean }) => ({
-    counts: { openShifts: 0, totalDevices: 0, unretiredDevices: 0, unsyncedDevices: 0, openCountSessions: 0 },
-    store: s,
-    openShifts: [],
-    devices: [],
-    openCountSessions: [],
-    warehouseMappings: [],
-    singleStoreMembers: [],
-    offersRebuiltCount: 0,
-  })),
-}));
-jest.mock("../../src/stores/deletion/store-deletion.write", () => ({
-  deleteStoreWithAudit: jest.fn(async () => new Date("2026-11-16T22:45:00Z")),
-}));
-
-// RT-1337: store create / delete refresh the offer Pack; these unit specs run on a bare fake client.
+// RT-1337: store create refreshes the offer Pack; these unit specs run on a bare fake client.
 // RT-1484 PR-5 (spec 042 §8): Store lifecycle writes take the pricing publish lock and write the
 // bootstrap row; these unit specs run on a bare fake client, so the helpers are recorded instead.
 const mockPricingCalls: string[] = [];
@@ -476,35 +451,5 @@ describe("StoresService.update", () => {
     await expect(
       service.update(SESSION_CTX, STORE_ID, { name: "X" }),
     ).rejects.toBeInstanceOf(NotFoundException);
-  });
-});
-
-// --- softDelete -------------------------------------------------------
-
-describe("StoresService.softDelete", () => {
-  it("happy path: locks the store, then deletes it through the shared writer (api audit)", async () => {
-    repo.findByIdForUpdateResult = store();
-    await expect(
-      service.softDelete(SESSION_CTX, STORE_ID),
-    ).resolves.toBeUndefined();
-    expect(repo.findByIdForUpdateCalls).toEqual([{ storeId: STORE_ID }]);
-    // RT-1619: the cashier-admission store lock is taken for this store (before the row lock, see store-deletion.service).
-    expect(lockStoreAuthorization).toHaveBeenCalledWith(expect.anything(), TENANT_ID, STORE_ID);
-    expect(deleteStoreWithAudit).toHaveBeenCalledTimes(1);
-    expect(deleteStoreWithAudit).toHaveBeenCalledWith(
-      expect.anything(),
-      repo,
-      TENANT_ID,
-      expect.objectContaining({ store: expect.objectContaining({ storeId: STORE_ID }) }),
-      expect.objectContaining({ channel: "api", reason: null, previewFingerprint: null }),
-    );
-  });
-
-  it("invisible store (cross-tenant or already-deleted): 404, nothing deleted", async () => {
-    repo.findByIdForUpdateResult = null;
-    await expect(
-      service.softDelete(SESSION_CTX, STORE_ID),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    expect(deleteStoreWithAudit).not.toHaveBeenCalled();
   });
 });

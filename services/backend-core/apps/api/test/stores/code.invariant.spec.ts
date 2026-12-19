@@ -313,11 +313,9 @@ describe("T135-4: store code can be reused after soft-delete", () => {
       .send({ code: "RECYCLE-01", name: "Soon deleted" })
       .expect(201);
 
-    await http()
-      .delete(`/api/v1/stores/${created.body.id}`)
-      .set("Cookie", cookie)
-      .set(SAME_ORIGIN)
-      .expect(204);
+    // RTV-15: the legacy DELETE is retired and the Console deletion needs a re-authentication, so
+    // the soft delete is stamped directly; this invariant is about the partial index, not the route.
+    await pool!.query(`UPDATE stores SET deleted_at = now() WHERE id = $1`, [created.body.id]);
 
     // The partial index excludes deleted rows, so the code is now free.
     const reused = await http()

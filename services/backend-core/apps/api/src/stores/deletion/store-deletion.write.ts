@@ -1,15 +1,15 @@
 /**
- * The store deletion write — RT-1439. One function for every deletion path (`consoleDeleteStore`
- * and the legacy `softDeleteStore`), run on the caller's tenant-scoped transaction with the store
- * row already locked `FOR UPDATE` and its blockers already evaluated:
+ * The store deletion write — RT-1439. The write behind `consoleDeleteStore`, the only deletion path
+ * since RTV-15 retired the legacy `softDeleteStore`, run on the caller's tenant-scoped transaction
+ * with the store row already locked `FOR UPDATE` and its blockers already evaluated:
  *
  *   soft delete (`deleted_at = now()`) -> rebuild the offers' packs (RT-1337) -> ONE
  *   `store.deleted` audit row, in the same transaction, so a deletion and its record commit or
  *   roll back together. Irreversible (D7a): no supported operation restores the store.
  *
- * The audit metadata (`stores.openapi.yaml`, "Audit"): `channel` (`console` | `api`),
- * `actor_role`, `reason` (null on the `api` path), `preview_fingerprint` (null on the `api`
- * path), `before` (name, code, is_active, device_count, open_shift_count) and `after`
+ * The audit metadata (`stores.openapi.yaml`, "Audit"): `channel` (`console`; rows written before
+ * RTV-15 by the legacy route say `api`, with a null reason and preview fingerprint), `actor_role`,
+ * `reason`, `preview_fingerprint`, `before` (name, code, is_active, device_count, open_shift_count) and `after`
  * (deleted_at). RT-1462: a Console deletion also carries `actor_kind` and `on_behalf_of`
  * (`force-action-actor.ts`). The reason is stored here and never written to an application log.
  */
@@ -27,10 +27,10 @@ import type { StoresRepository } from "../stores.repository";
 const STORE_DELETED_ACTION = "store.deleted";
 
 export interface StoreDeletionAudit {
-  readonly channel: "console" | "api";
+  readonly channel: "console";
   readonly actorUserId: string | null;
   readonly actorRole: string | null;
-  /** The Console actor (RT-1462); absent on the `api` path. */
+  /** The Console actor (RT-1462). */
   readonly actor?: ForceActionAuditActor;
   readonly requestId: string | null;
   readonly reason: string | null;
