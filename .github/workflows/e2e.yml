@@ -6,16 +6,21 @@
 # tests/e2e/smoke.test.mjs captures a POS-shaped sale, replays it, checks the 409 on a diverging
 # replay, reads the sale back and checks the auth boundary. Payloads are synthetic and test-only.
 #
+# RT-1855 (RT 2.0 C0): the job also starts the Worker (tools/schemathesis/compose.worker.yml, the
+# Dockerfile `worker` target) and runs tests/e2e/journey-j1-sale-to-posting.test.mjs, journey J1
+# stage 1: sale capture, replay, Worker processing, the posting feed, a Connector-shaped `posted`
+# ack and the manager sales read. The suite plays the Connector; nothing calls ERPNext.
+#
 # What it is NOT (RT-714 / G5 stays independent verification): no POS Electron or packaged build,
-# no old-POS or RT-713 compatibility snapshots, no Worker or outbox drain, no Connector, no
-# ERPNext or ERP invoice leg, no real identity provider, no tenant-isolation matrix. A green
-# e2e/smoke is never G5 evidence.
+# no old-POS or RT-713 compatibility snapshots, no real Connector, no ERPNext or real ERP invoice
+# leg, no real identity provider, no tenant-isolation matrix. A green e2e/smoke is never G5 or
+# pilot evidence; the nightly real-ERPNext journey belongs to RT-1554.
 #
 # The graph is the only selector: no `paths:` filter. RT-867: the `plan` job runs the base-branch
 # evaluator and the job runs only if the graph selects it; a selected job that is skipped fails
 # the gate. PR-reachable: read-only token, no credentials, no
 # environment. The job `name:` is the graph key, a literal with no expression and no matrix.
-# timeout-minutes is 10: owner-approved ceiling (RT-851); the job measures about 2m30s.
+# timeout-minutes is 10: owner-approved ceiling (RT-851); the job measured about 2m30s before RT-1855.
 name: e2e
 
 on:
@@ -84,6 +89,9 @@ jobs:
     env:
       FUZZ_PROJECT: e2e-smoke
       API_PORT: "23100"
+      # RT-1855: the Worker override and its image, used by the start, logs and tear-down steps.
+      WORKER_IMAGE: api-fuzz-worker:local
+      COMPOSE_FILES: -f services/backend-core/tools/schemathesis/compose.yml -f services/backend-core/tools/schemathesis/compose.worker.yml
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -98,19 +106,42 @@ jobs:
           echo "FUZZ_OUT=$RUNNER_TEMP/e2e-smoke" >> "$GITHUB_ENV"
           FUZZ_OUT="$RUNNER_TEMP/e2e-smoke" bash services/backend-core/tools/schemathesis/stack-up.sh
 
-      - name: Run smoke scenarios
+      # RT-1855: the Worker drains the outbox into the same throwaway stack (no external route; see
+      # compose.worker.yml). Bounded readiness: it must log its `started` line within 60 seconds.
+      - name: Start the Worker
+        timeout-minutes: 5
+        run: |
+          docker build -q --target worker -t "$WORKER_IMAGE" services/backend-core >/dev/null
+          set -a; . "$FUZZ_OUT/stack.env"; set +a
+          export API_IMAGE=api-fuzz-api:local
+          # shellcheck disable=SC2086 # COMPOSE_FILES is a list of -f flags
+          docker compose -p "$FUZZ_PROJECT" $COMPOSE_FILES up -d --no-deps worker
+          for _ in $(seq 1 60); do
+            # shellcheck disable=SC2086
+            if docker compose -p "$FUZZ_PROJECT" $COMPOSE_FILES logs --no-color worker | grep -q '"message":"started"'; then
+              echo "Worker ready"; exit 0
+            fi
+            sleep 1
+          done
+          echo "Worker did not become ready" >&2
+          exit 1
+
+      - name: Run smoke and journey scenarios
         timeout-minutes: 5
         env:
           E2E_BASE_URL: http://127.0.0.1:23100
         run: |
-          E2E_ENVELOPE_FILE="$FUZZ_OUT/envelope-operator" node --test tests/e2e/*.test.mjs
+          E2E_ENVELOPE_FILE="$FUZZ_OUT/envelope-operator" E2E_OWNER_COOKIE_FILE="$FUZZ_OUT/cookie-owner" \
+            node --test tests/e2e/*.test.mjs
 
+      # The api and Worker logs carry identifiers only (no secrets; the throwaway credentials are masked).
       - name: Stack logs on failure
         if: failure()
         run: |
           set -a; . "$FUZZ_OUT/stack.env" 2>/dev/null || true; set +a
           export API_IMAGE=api-fuzz-api:local
-          docker compose -p "$FUZZ_PROJECT" -f services/backend-core/tools/schemathesis/compose.yml logs --no-color --tail 80 api || true
+          # shellcheck disable=SC2086
+          docker compose -p "$FUZZ_PROJECT" $COMPOSE_FILES logs --no-color --tail 80 api worker || true
 
       - name: Tear down
         if: always()
@@ -118,6 +149,7 @@ jobs:
           if [ -f "$FUZZ_OUT/stack.env" ]; then
             set -a; . "$FUZZ_OUT/stack.env"; set +a
             export API_IMAGE=api-fuzz-api:local
-            docker compose -p "$FUZZ_PROJECT" -f services/backend-core/tools/schemathesis/compose.yml down -v
+            # shellcheck disable=SC2086
+            docker compose -p "$FUZZ_PROJECT" $COMPOSE_FILES down -v
           fi
           rm -rf "$FUZZ_OUT"
