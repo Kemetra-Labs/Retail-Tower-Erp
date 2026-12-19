@@ -425,7 +425,7 @@ describe("RT-451 S6: switching tracked selling on re-heads the held tracked inte
     const pull = () => new ErpnextPostingService(pg().app).pullPostings({ tenantId: TENANT_A, since, limit: 100 });
     expect((await pull()).items.map((i) => i.workItemRef)).not.toContain(POST_A_PENDING);
 
-    await setting().setSetting({ tenantId: TENANT_A, userId: ACTOR_A, isPlatformAdmin: false }, true);
+    await setting().setSetting({ tenantId: TENANT_A, userId: ACTOR_A, isPlatformAdmin: false, allStores: true }, true);
     const item = (await pull()).items.find((i) => i.workItemRef === POST_A_PENDING);
     expect(item).toBeDefined();
     expect(line(item!, trackedLine).erpnextBatchRef).toEqual({ doctype: "Batch", name: "BATCH-S6-A" });

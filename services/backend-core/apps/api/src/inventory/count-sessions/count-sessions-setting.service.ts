@@ -28,6 +28,7 @@ import type { Pool, PoolClient } from 'pg';
 import { PG_POOL } from '../../database';
 import { MembershipRepository } from '../../context/membership.repository';
 import { INVENTORY_STORE_DIRECTORY, type InventoryStoreDirectory } from '../inventory-store-directory.port';
+import { readsTenantWideDetail, type TenantWideSettingCaller } from './count-activation-access.guard';
 import { writeAudit } from '../position-events/position-event.writer';
 import { readBarrierInputs } from './count-barrier';
 import {
@@ -50,13 +51,8 @@ export interface CountSessionsSettingBody {
   readonly unmetReadiness: Array<{ code: string; storeId: string | null; message: string; subject?: ReadinessSubject }> | null;
 }
 
-export interface CountSessionsCaller {
-  readonly tenantId: string;
-  readonly userId: string;
-  readonly isPlatformAdmin: boolean;
-  /** RT-1730: the caller's authority covers every store (a platform admin, or a membership with all-store access). */
-  readonly allStores: boolean;
-}
+/** RT-1730: `allStores` is the caller's all-store authority. */
+export type CountSessionsCaller = TenantWideSettingCaller;
 
 interface SwitchRow {
   readonly count_sessions_enabled: boolean;
@@ -161,12 +157,8 @@ export class CountSessionsSettingService {
   getSetting(caller: CountSessionsCaller): Promise<CountSessionsSettingBody> {
     return runWithTenantContext(this.pool, { tenantId: caller.tenantId, isPlatformAdmin: false }, async (client) => {
       const row = await readSwitch(client, caller.tenantId, false);
-      if (!caller.isPlatformAdmin) {
-        // RT-1730: the readiness lists every store's blockers; a store-limited caller reads on/off only.
-        if (!caller.allStores) return onOffBody(row);
-        const role = await this.memberships.findRoleCodeForUserInTenant(caller.userId, caller.tenantId, client);
-        if (role !== 'owner' && role !== 'tenant_admin') return onOffBody(row);
-      }
+      // RT-1730: the readiness lists every store's blockers; a store-limited caller reads on/off only.
+      if (!(await readsTenantWideDetail(caller, this.memberships, client))) return onOffBody(row);
       return fullBody(row, evaluateReadiness(await gatherReadinessEvidence(client, caller.tenantId, this.directory)));
     });
   }

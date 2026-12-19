@@ -40,6 +40,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { PG_POOL } from '../../database';
 import { MembershipRepository } from '../../context/membership.repository';
+import { readsTenantWideDetail, type TenantWideSettingCaller } from '../count-sessions/count-activation-access.guard';
 import { writeAudit } from '../position-events/position-event.writer';
 import {
   TrackedSellingPreconditions,
@@ -58,12 +59,8 @@ export interface TrackedSellingSettingBody {
   readonly unmetPreconditions: TrackedSellingPrecondition[] | null;
 }
 
-/** The authenticated caller of a tracked-selling operation. */
-export interface TrackedSellingCaller {
-  readonly tenantId: string;
-  readonly userId: string;
-  readonly isPlatformAdmin: boolean;
-}
+/** The authenticated caller of a tracked-selling operation; `allStores` is its all-store authority (RTV-10). */
+export type TrackedSellingCaller = TenantWideSettingCaller;
 
 interface SwitchRow {
   readonly tracked_selling_enabled: boolean;
@@ -133,18 +130,16 @@ export class TrackedSellingSettingService {
     @Inject(TrackedSellingPreconditions) private readonly preconditions: TrackedSellingPreconditions,
   ) {}
 
-  /** The tenant's switch: every field for owner / tenant_admin, on/off only for a store_manager. */
+  /** The tenant's switch: every field for an all-store owner / tenant_admin, on/off only otherwise. */
   getSetting(caller: TrackedSellingCaller): Promise<TrackedSellingSettingBody> {
     return runWithTenantContext(
       this.pool,
       { tenantId: caller.tenantId, isPlatformAdmin: false },
       async (client) => {
+        // RTV-10: the switch and its preconditions are tenant-wide; a store-limited caller reads on/off only (OD-T6).
+        const detail = await readsTenantWideDetail(caller, this.memberships, client);
         const row = await readSwitch(client, caller.tenantId, false);
-        if (!caller.isPlatformAdmin) {
-          const role = await this.memberships.findRoleCodeForUserInTenant(caller.userId, caller.tenantId, client);
-          if (role !== 'owner' && role !== 'tenant_admin') return onOffBody(row);
-        }
-        return fullBody(row, await this.preconditions.unmet(client, caller.tenantId));
+        return detail ? fullBody(row, await this.preconditions.unmet(client, caller.tenantId)) : onOffBody(row);
       },
     );
   }

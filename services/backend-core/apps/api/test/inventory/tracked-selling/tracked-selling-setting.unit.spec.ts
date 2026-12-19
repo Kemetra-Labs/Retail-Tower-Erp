@@ -9,10 +9,11 @@
  */
 import 'reflect-metadata';
 
-import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 
 import { ROLES_METADATA_KEY, type RolesMetadata } from '../../../src/auth/roles.decorator';
+import { CountActivationAccessGuard } from '../../../src/inventory/count-sessions/count-activation-access.guard';
 import { TRACKED_SELLING_GATE } from '../../../src/inventory/tracked-selling/tracked-selling-gate';
 import type { TenantContextRequest } from '../../../src/context/types';
 import {
@@ -29,12 +30,22 @@ const TENANT = '0a000000-0000-7000-8000-000000451201';
 const USER = '0a000000-0000-7000-8000-000000451202';
 const BODY = { enabled: false, changedAt: null, changedBy: null, preconditionsMet: false, unmetPreconditions: [] };
 
-function request(context: Partial<NonNullable<TenantContextRequest['context']>> | undefined): TenantContextRequest {
+type Ctx = NonNullable<TenantContextRequest['context']>;
+
+function request(context: { [K in keyof Ctx]?: Ctx[K] | undefined } | undefined): TenantContextRequest {
   return {
     context:
       context === undefined
         ? undefined
-        : { userId: USER, tenantId: TENANT, storeId: null, isPlatformAdmin: false, source: 'session', ...context },
+        : {
+            userId: USER,
+            tenantId: TENANT,
+            storeId: null,
+            isPlatformAdmin: false,
+            source: 'session',
+            storeAccess: { kind: 'all' },
+            ...context,
+          },
   } as unknown as TenantContextRequest;
 }
 
@@ -80,9 +91,41 @@ describe('TrackedSellingSettingController', () => {
     expect(await controller.getTrackedSellingSetting(request({ isPlatformAdmin: true }))).toEqual(BODY);
     expect((await controller.setTrackedSellingSetting(request({}), { enabled: true })).enabled).toBe(true);
     expect(calls).toEqual([
-      ['get', { tenantId: TENANT, userId: USER, isPlatformAdmin: true }],
-      ['set', { tenantId: TENANT, userId: USER, isPlatformAdmin: false }, true],
+      ['get', { tenantId: TENANT, userId: USER, isPlatformAdmin: true, allStores: true }],
+      ['set', { tenantId: TENANT, userId: USER, isPlatformAdmin: false, allStores: true }, true],
     ]);
+  });
+
+  it('RTV-10: hands a store-limited member to the service as not all-store, so the read is on/off only', async () => {
+    process.env[TRACKED_SELLING_GATE] = 'true';
+    const limited = { storeAccess: { kind: 'specific' as const, storeIds: ['s1'] } };
+    await controller.getTrackedSellingSetting(request(limited));
+    expect(calls).toEqual([['get', { tenantId: TENANT, userId: USER, isPlatformAdmin: false, allStores: false }]]);
+  });
+
+  it('RTV-10: refuses a caller with no resolved store authority with 403, before the gate, never tenant-wide', async () => {
+    for (const gate of [undefined, 'true']) {
+      if (gate === undefined) delete process.env[TRACKED_SELLING_GATE];
+      else process.env[TRACKED_SELLING_GATE] = gate;
+      await expect(controller.getTrackedSellingSetting(request({ storeAccess: undefined }))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(
+        controller.setTrackedSellingSetting(request({ storeAccess: undefined }), { enabled: false }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('RTV-10: a platform admin without store authority stays tenant-wide', async () => {
+    process.env[TRACKED_SELLING_GATE] = 'true';
+    await controller.getTrackedSellingSetting(request({ isPlatformAdmin: true, storeAccess: undefined }));
+    expect(calls).toEqual([['get', { tenantId: TENANT, userId: USER, isPlatformAdmin: true, allStores: true }]]);
+  });
+
+  it('RTV-10: guards the tenant-wide write with the all-store access guard (RT-1730 reuse)', () => {
+    const guards = Reflect.getMetadata('__guards__', TrackedSellingSettingController.prototype.setTrackedSellingSetting) as unknown[];
+    expect(guards).toContain(CountActivationAccessGuard);
   });
 
   it('declares the contract roles on both routes, denied as 403', () => {
