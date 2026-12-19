@@ -602,7 +602,7 @@ describe("PATCH /api/v1/stores/:store_id", () => {
 
 // ===== DELETE /api/v1/stores/:store_id ===================================
 
-describe("DELETE /api/v1/stores/:store_id (soft-delete)", () => {
+describe("DELETE /api/v1/stores/:store_id (retired, RTV-15)", () => {
   // Use a dedicated throwaway store to avoid disturbing other tests.
   let throwawayId = "";
 
@@ -633,41 +633,33 @@ describe("DELETE /api/v1/stores/:store_id (soft-delete)", () => {
       .expect(404);
   });
 
-  it("cross-tenant id: 404 (RLS hides; service probe returns 404)", async () => {
+  it("cross-tenant id: the same 403 as any id (RTV-15: the route reads no store)", async () => {
     if (maybeSkip()) return;
     const cookie = await signInWithTenant(BOB_EMAIL, BOB_PASSWORD, ACME_ID);
-    await http()
+    const res = await http()
       .delete(`/api/v1/stores/${STORE_GLOBEX_BR1}`)
       .set("Cookie", cookie)
       .set(SAME_ORIGIN)
-      .expect(404);
+      .expect(403);
+    expect(res.body.error.code).toBe("store_deletion_use_console_endpoint");
   });
 
-  it("tenant_admin: 204; second DELETE on same store: 404", async () => {
+  it("tenant_admin: 403 store_deletion_use_console_endpoint (RTV-15); the store is untouched", async () => {
     if (maybeSkip()) return;
     const cookie = await signInWithTenant(BOB_EMAIL, BOB_PASSWORD, ACME_ID);
 
-    await http()
+    const res = await http()
       .delete(`/api/v1/stores/${throwawayId}`)
       .set("Cookie", cookie)
       .set(SAME_ORIGIN)
-      .expect(204);
+      .expect(403);
+    expect(res.body.error.code).toBe("store_deletion_use_console_endpoint");
 
-    // Verify the row is soft-deleted at the DB layer.
     const dbRes = await pool!.query(
       "SELECT deleted_at FROM stores WHERE id = $1",
       [throwawayId],
     );
-    expect(dbRes.rows[0]?.deleted_at).not.toBeNull();
-
-    // Second DELETE: row is now invisible to the existsInTenant probe
-    // (deleted_at IS NULL filter), so the service returns 404 — the
-    // FR-ISO-4-consistent reading of "you can't see it".
-    await http()
-      .delete(`/api/v1/stores/${throwawayId}`)
-      .set("Cookie", cookie)
-      .set(SAME_ORIGIN)
-      .expect(404);
+    expect(dbRes.rows[0]?.deleted_at).toBeNull();
   });
 });
 
@@ -693,7 +685,7 @@ describe("RT-142 — platform admin store routes act as the selected tenant", ()
     expect(ids).not.toContain(STORE_GLOBEX_BR1);
   });
 
-  it("GET / PATCH / DELETE of another tenant's store from acme → 404, row untouched", async () => {
+  it("GET / PATCH of another tenant's store from acme → 404, DELETE → the retired route's 403 (RTV-15), row untouched", async () => {
     if (maybeSkip()) return;
     const before = await storeRow(STORE_GLOBEX_BR1);
     const cookie = await signInWithTenant(ALICE_EMAIL, ALICE_PASSWORD, ACME_ID);
@@ -705,7 +697,8 @@ describe("RT-142 — platform admin store routes act as the selected tenant", ()
       .set(SAME_ORIGIN)
       .send({ name: "renamed across tenants" })
       .expect(404);
-    await http().delete(`/api/v1/stores/${STORE_GLOBEX_BR1}`).set("Cookie", cookie).set(SAME_ORIGIN).expect(404);
+    // RTV-15: the retired DELETE refuses every admitted caller with the same 403, whatever the id.
+    await http().delete(`/api/v1/stores/${STORE_GLOBEX_BR1}`).set("Cookie", cookie).set(SAME_ORIGIN).expect(403);
 
     expect(await storeRow(STORE_GLOBEX_BR1)).toEqual(before);
   });

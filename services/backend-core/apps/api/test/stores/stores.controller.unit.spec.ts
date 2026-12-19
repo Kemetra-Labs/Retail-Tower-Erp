@@ -87,7 +87,6 @@ class FakeStoresService {
   public lastCreateArgs: { ctx: ResolvedContext; body: unknown } | null = null;
   public lastReadArgs: { ctx: ResolvedContext; storeId: string } | null = null;
   public lastUpdateArgs: { ctx: ResolvedContext; storeId: string; body: unknown } | null = null;
-  public lastSoftDeleteArgs: { ctx: ResolvedContext; storeId: string } | null = null;
 
   public listResult: StoreRecord[] = [makeRecord()];
   public createResult: StoreRecord = makeRecord();
@@ -114,9 +113,6 @@ class FakeStoresService {
     return this.updateResult;
   }
 
-  async softDelete(ctx: ResolvedContext, storeId: string): Promise<void> {
-    this.lastSoftDeleteArgs = { ctx, storeId };
-  }
 }
 
 class ScriptedAuthGuard implements CanActivate {
@@ -222,7 +218,6 @@ beforeEach(() => {
   svc.lastCreateArgs     = null;
   svc.lastReadArgs       = null;
   svc.lastUpdateArgs     = null;
-  svc.lastSoftDeleteArgs = null;
   svc.listResult   = [makeRecord()];
   svc.createResult = makeRecord();
   svc.readResult   = makeRecord();
@@ -285,7 +280,7 @@ describe("GET /api/v1/stores", () => {
     expect(svc.lastListArgs).toBeNull();
   });
 
-  it("returns 401 when TenantContextGuard rejects — service not called", async () => {
+  it("returns 401 when TenantContextGuard rejects", async () => {
     tenant.mode = "no-tenant";
     const res = await http().get("/api/v1/stores");
     expect(res.status).toBe(401);
@@ -336,7 +331,7 @@ describe("POST /api/v1/stores", () => {
     expect(svc.lastCreateArgs).toBeNull();
   });
 
-  it("returns 401 when TenantContextGuard rejects — service not called", async () => {
+  it("returns 401 when TenantContextGuard rejects", async () => {
     tenant.mode = "no-tenant";
     const res = await http().post("/api/v1/stores").send(VALID_BODY);
     expect(res.status).toBe(401);
@@ -344,7 +339,7 @@ describe("POST /api/v1/stores", () => {
     expect(svc.lastCreateArgs).toBeNull();
   });
 
-  it("returns 403 when RolesGuard rejects — service not called", async () => {
+  it("returns 403 when RolesGuard rejects", async () => {
     roles.mode = "forbid";
     const res = await http().post("/api/v1/stores").send(VALID_BODY);
     expect(res.status).toBe(403);
@@ -412,7 +407,7 @@ describe("GET /api/v1/stores/:store_id", () => {
     expect(svc.lastReadArgs).toBeNull();
   });
 
-  it("returns 401 when TenantContextGuard rejects — service not called", async () => {
+  it("returns 401 when TenantContextGuard rejects", async () => {
     tenant.mode = "no-tenant";
     const res = await http().get(`/api/v1/stores/${STORE_ID}`);
     expect(res.status).toBe(401);
@@ -427,7 +422,7 @@ describe("GET /api/v1/stores/:store_id", () => {
     expectErrorEnvelope(res.body, "unauthorized");
   });
 
-  it("returns 400 for non-UUID store_id — service not called", async () => {
+  it("returns 400 for non-UUID store_id", async () => {
     const res = await http().get(`/api/v1/stores/${NOT_A_UUID}`);
     expect(res.status).toBe(400);
     expect(svc.lastReadArgs).toBeNull();
@@ -475,7 +470,7 @@ describe("PATCH /api/v1/stores/:store_id", () => {
     expect(svc.lastUpdateArgs).toBeNull();
   });
 
-  it("returns 401 when TenantContextGuard rejects — service not called", async () => {
+  it("returns 401 when TenantContextGuard rejects", async () => {
     tenant.mode = "no-tenant";
     const res = await http().patch(`/api/v1/stores/${STORE_ID}`).send({ name: "X" });
     expect(res.status).toBe(401);
@@ -483,7 +478,7 @@ describe("PATCH /api/v1/stores/:store_id", () => {
     expect(svc.lastUpdateArgs).toBeNull();
   });
 
-  it("returns 403 when RolesGuard rejects — service not called", async () => {
+  it("returns 403 when RolesGuard rejects", async () => {
     roles.mode = "forbid";
     const res = await http().patch(`/api/v1/stores/${STORE_ID}`).send({ name: "X" });
     expect(res.status).toBe(403);
@@ -498,7 +493,7 @@ describe("PATCH /api/v1/stores/:store_id", () => {
     expectErrorEnvelope(res.body, "unauthorized");
   });
 
-  it("returns 400 for non-UUID store_id — service not called", async () => {
+  it("returns 400 for non-UUID store_id", async () => {
     const res = await http().patch(`/api/v1/stores/${NOT_A_UUID}`).send({ name: "X" });
     expect(res.status).toBe(400);
     expect(svc.lastUpdateArgs).toBeNull();
@@ -526,41 +521,31 @@ describe("PATCH /api/v1/stores/:store_id", () => {
 // ---------------------------------------------------------------------------
 
 describe("DELETE /api/v1/stores/:store_id", () => {
-  it("happy path: returns 204 with empty body", async () => {
+  it("RTV-15: an admitted caller is refused with 403 store_deletion_use_console_endpoint", async () => {
     const res = await http().delete(`/api/v1/stores/${STORE_ID}`);
-    expect(res.status).toBe(204);
-    expect(res.body).toEqual({});
+    expect(res.status).toBe(403);
+    expectErrorEnvelope(res.body, "store_deletion_use_console_endpoint");
   });
 
-  it("forwards resolved context and store_id to service.softDelete", async () => {
-    await http().delete(`/api/v1/stores/${STORE_ID}`);
-    expect(svc.lastSoftDeleteArgs).not.toBeNull();
-    expect(svc.lastSoftDeleteArgs!.ctx.tenantId).toBe(TENANT_ID);
-    expect(svc.lastSoftDeleteArgs!.storeId).toBe(STORE_ID);
-  });
-
-  it("returns 401 when AuthGuard rejects — service not called", async () => {
+  it("returns 401 when AuthGuard rejects", async () => {
     auth.mode = "reject";
     const res = await http().delete(`/api/v1/stores/${STORE_ID}`);
     expect(res.status).toBe(401);
     expectErrorEnvelope(res.body, "unauthorized");
-    expect(svc.lastSoftDeleteArgs).toBeNull();
   });
 
-  it("returns 401 when TenantContextGuard rejects — service not called", async () => {
+  it("returns 401 when TenantContextGuard rejects", async () => {
     tenant.mode = "no-tenant";
     const res = await http().delete(`/api/v1/stores/${STORE_ID}`);
     expect(res.status).toBe(401);
     expectErrorEnvelope(res.body, "unauthorized");
-    expect(svc.lastSoftDeleteArgs).toBeNull();
   });
 
-  it("returns 403 when RolesGuard rejects — service not called", async () => {
+  it("returns 403 when RolesGuard rejects", async () => {
     roles.mode = "forbid";
     const res = await http().delete(`/api/v1/stores/${STORE_ID}`);
     expect(res.status).toBe(403);
     expectErrorEnvelope(res.body, "forbidden");
-    expect(svc.lastSoftDeleteArgs).toBeNull();
   });
 
   it("returns 401 when request.context is absent despite guards passing", async () => {
@@ -570,10 +555,9 @@ describe("DELETE /api/v1/stores/:store_id", () => {
     expectErrorEnvelope(res.body, "unauthorized");
   });
 
-  it("returns 400 for non-UUID store_id — service not called", async () => {
+  it("returns 400 for non-UUID store_id", async () => {
     const res = await http().delete(`/api/v1/stores/${NOT_A_UUID}`);
     expect(res.status).toBe(400);
-    expect(svc.lastSoftDeleteArgs).toBeNull();
   });
 });
 

@@ -51,7 +51,7 @@ let _updateReturningRows: StoreRow[] = [];
 //   2. select(p).from(t).where(c).limit(1) -> Promise<StoreRow[]>   (existsInTenant / findById)
 //   3. insert(t).values(v).returning()     -> Promise<StoreRow[]>   (create)
 //   4. update(t).set(p).where(c).returning()-> Promise<StoreRow[]>  (update)
-//   5. update(t).set(p).where(c)           -> awaitable { rowCount } (softDelete)
+//   5. update(t).set(p).where(c)           -> awaitable { rowCount } (no caller since RTV-15)
 //
 // Shape 1 vs 5 (both await .where() directly) are disambiguated by _chainMode
 // captured in the closure — "select" resolves to _selectRows, "update"
@@ -70,7 +70,7 @@ function makeFakeDb() {
 
   const whereResult = {
     // Shape 1 (listInTenant, awaited directly as select) or
-    // Shape 5 (softDelete, awaited directly as update).
+    // Shape 5 (an update awaited directly; no caller since RTV-15).
     then: (
       resolve: (v: StoreRow[] | { rowCount: number | null }) => void,
       _reject?: (e: unknown) => void,
@@ -342,39 +342,6 @@ describe("StoresRepository.update", () => {
     const result = await repo.update(fakeClient, STORE_ID, { isActive: false });
 
     expect(result!.isActive).toBe(false);
-  });
-});
-
-// ===========================================================================
-// E. softDelete
-// ===========================================================================
-
-describe("StoresRepository.softDelete", () => {
-  it("E13: rowCount = 1 — returns true (row was mutated)", async () => {
-    _updateRowCount = 1;
-    const { repo, fakeClient } = buildRepo();
-
-    const result = await repo.softDelete(fakeClient, STORE_ID);
-
-    expect(result).toBe(true);
-  });
-
-  it("E14: rowCount = 0 — returns false (already deleted or not found)", async () => {
-    _updateRowCount = 0;
-    const { repo, fakeClient } = buildRepo();
-
-    const result = await repo.softDelete(fakeClient, STORE_ID);
-
-    expect(result).toBe(false);
-  });
-
-  it("E15: rowCount = null — returns false (covers the ?? 0 branch)", async () => {
-    _updateRowCount = null;
-    const { repo, fakeClient } = buildRepo();
-
-    const result = await repo.softDelete(fakeClient, STORE_ID);
-
-    expect(result).toBe(false);
   });
 });
 

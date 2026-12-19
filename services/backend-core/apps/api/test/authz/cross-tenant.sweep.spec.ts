@@ -44,9 +44,9 @@
  *                                                 passes for active-tenant A but
  *                                                 foreign store_id is invisible)
  *
- *  B-7  DELETE /api/v1/stores/:store_id         → 404 (service-layer:
- *                                                 StoresService.softDelete throws
- *                                                 NotFoundException — same)
+ *  B-7  DELETE /api/v1/stores/:store_id         retired (RTV-15): every admitted
+ *                                                 caller is 403, whatever the id; covered
+ *                                                 by stores.controller.spec.ts
  *
  *  B-8  GET    /api/v1/tenants/:id/members      → 404 (guard-layer:
  *                                                 @RolesFromParam("id",…),
@@ -99,7 +99,7 @@
  *    request.params. The reflector returns the exact metadata that
  *    @RolesFromParam / @PlatformAdminOnly would set in production.
  *
- *  GROUP 2 — Service-layer tests (B-1, B-5, B-6, B-7, B-11, B-12):
+ *  GROUP 2 — Service-layer tests (B-1, B-5, B-6, B-11, B-12):
  *    Instantiate the real controller with a jest-mocked service. The
  *    mock throws NotFoundException when given the foreign resource ID,
  *    simulating RLS making the row invisible. The controller method is
@@ -466,30 +466,6 @@ describe("T203/B-6 — PATCH /api/v1/stores/:store_id cross-tenant → 404 (serv
     const body = { name: "Injected Name" } as never;
 
     await expect(controller.update(request, STORE_B, body)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// B-7: DELETE /api/v1/stores/:store_id — service-layer NotFoundException
-// ---------------------------------------------------------------------------
-
-describe("T203/B-7 — DELETE /api/v1/stores/:store_id cross-tenant → 404 (service)", () => {
-  it("propagates NotFoundException from StoresService.softDelete when foreign store is invisible", async () => {
-    const mockService = {
-      softDelete: jest.fn().mockRejectedValue(new NotFoundException("Not Found")),
-    };
-    const controller = new StoresController(mockService as never);
-
-    const request = {
-      principal: sessionPrincipal,
-      context: ctxA,
-      headers: {},
-      params: { store_id: STORE_B },
-    } as unknown as TenantContextRequest;
-
-    await expect(controller.softDelete(request, STORE_B)).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });

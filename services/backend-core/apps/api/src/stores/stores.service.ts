@@ -55,13 +55,6 @@
  *   - persisted business dates are never rewritten (215).
  */
 import { rebuildOfferPackForStoreChange } from "../offers/offer-pack.rebuild";
-import { storeDeletionBlocked } from "./deletion/store-deletion.errors";
-import {
-  evaluateStoreDeletionBlockers,
-  factsStoreOf,
-  readStoreDeletionFacts,
-} from "./deletion/store-deletion.facts";
-import { deleteStoreWithAudit } from "./deletion/store-deletion.write";
 import {
   BadRequestException,
   ConflictException,
@@ -78,7 +71,6 @@ import {
   type TenantContext,
 } from "@data-pulse-2/db";
 import { PG_POOL } from "../database";
-import { lockStoreAuthorization } from "../pos-cashier-admissions";
 import { MembershipRepository } from "../context/membership.repository";
 import type { ResolvedContext } from "../context/types";
 import {
@@ -485,53 +477,6 @@ export class StoresService {
       });
     }
     return facts;
-  }
-
-  // ===== DELETE =====================================================
-
-  /**
-   * `DELETE /api/v1/stores/:store_id`. RolesGuard already verified `owner`/`tenant_admin`.
-   *
-   * RT-1439 (RT-1437 B2, D3): the same four guards as `consoleDeleteStore` apply here, on the
-   * same evaluator (`deletion/store-deletion.facts.ts`), so this route is no bypass of them:
-   * 409 `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced` or
-   * `store_has_open_count_session` (every guard that holds in `error.details.blockers`); and the
-   * deletion writes one `store.deleted` audit row (`channel: "api"`) in its own transaction.
-   * The store row is locked `FOR UPDATE` first, so the checks still hold when the write lands.
-   *
-   * Not idempotent: a second call on the same id is 404 (the contract's 204/404 split: 204 for
-   * "I deleted it now"; 404 for "you can't see it"). Cross-tenant ids are filtered by RLS and
-   * are the same 404. The route still has no reason, preview or re-authentication, and still
-   * admits `tenant_admin`: closing that is a contract decision (see RT-1439).
-   */
-  async softDelete(
-    ctx: ResolvedContext,
-    storeId: string,
-    meta: StoreWriteMeta = NO_REQUEST_META,
-  ): Promise<void> {
-    await this.tx(this.pool, txCtx(ctx), async (client) => {
-      // RT-1484 (spec 042 §8): the pricing publish lock first, before the store row lock.
-      await this.pricingLifecycle.lockForStoreWrite(client, ctx.tenantId as string);
-      // RT-1619: the cashier-admission store lock BEFORE the store row lock (an admit's INSERT takes FOR KEY SHARE on the row).
-      await lockStoreAuthorization(client, ctx.tenantId as string, storeId);
-      const store = await this.stores.findByIdForUpdate(client, storeId);
-      if (!store) throw notFound();
-      const facts = await readStoreDeletionFacts(client, factsStoreOf(store), store.tenantId, { withEligibility: false });
-      const blockers = evaluateStoreDeletionBlockers(facts);
-      if (blockers.length > 0) throw storeDeletionBlocked(blockers);
-      const role =
-        ctx.userId !== null && ctx.tenantId !== null
-          ? await this.memberships.findRoleCodeForUserInTenant(ctx.userId, ctx.tenantId, client)
-          : null;
-      await deleteStoreWithAudit(client, this.stores, ctx.tenantId as string, facts, {
-        channel: "api",
-        actorUserId: ctx.userId,
-        actorRole: role ?? (ctx.isPlatformAdmin ? "platform_admin" : null),
-        requestId: meta.requestId,
-        reason: null,
-        previewFingerprint: null,
-      });
-    });
   }
 }
 

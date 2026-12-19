@@ -4,10 +4,20 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Stores API
-  version: "1.5.0-draft"
+  version: "1.6.0-draft"
   description: >
     Store administration within the active tenant. Active tenant must be
     set on the session/token; otherwise endpoints return 401.
+
+
+    **1.6.0-draft (RTV-15, successor of RT-1439; `[GATED: contract]`).**
+    `softDeleteStore` is retired and marked `deprecated`: it refuses every
+    caller it admits (owner, `tenant_admin`, platform admin) with 403
+    `store_deletion_use_console_endpoint`, deletes nothing and writes no
+    audit row. It bypassed the owner-only rule, the re-authentication, the
+    typed reason and the preview of `consoleDeleteStore`, which is now the
+    only store deletion path. A wrong role is still the non-disclosing 404.
+    No shipped consumer calls it. No other change.
 
 
     **1.5.0-draft (RT-1468, `[GATED: contract]`, owner decision 2026-11-18).**
@@ -278,9 +288,16 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
     delete:
-      summary: Soft-delete the store.
+      summary: Retired (RTV-15). Use consoleDeleteStore.
+      deprecated: true
       description: >
-        Tenant-admin or owner. **From the RT-1439 runtime (RT-1444, a behaviour
+        **Retired from the RTV-15 runtime (1.6.0-draft):** every caller this
+        route admits (owner, `tenant_admin`, platform admin) is refused with
+        403 `store_deletion_use_console_endpoint`; nothing is deleted and no
+        audit row is written. Delete a store with `consoleDeleteStore`. The
+        204, 409 and 429 responses below describe the runtime before RTV-15
+        and are no longer returned.
+        Before RTV-15: Tenant-admin or owner. **From the RT-1439 runtime (RT-1444, a behaviour
         change): the four deletion guards of the contract description apply
         here too** (409 `store_has_open_shift`, `store_has_unretired_device`,
         `store_device_queue_unsynced`, `store_has_open_count_session`, with
@@ -296,9 +313,11 @@ paths:
           description: Soft-deleted.
         "403":
           description: >
-            `origin_rejected` (RT-430): the request is authenticated by the
-            `dp2_session` cookie and its `Origin` header is missing, or is
-            neither the API's own origin nor listed in `ALLOWED_ORIGINS`.
+            `store_deletion_use_console_endpoint` (RTV-15): this route is
+            retired; delete through `consoleDeleteStore`. Or `origin_rejected`
+            (RT-430): the request is authenticated by the `dp2_session` cookie
+            and its `Origin` header is missing, or is neither the API's own
+            origin nor listed in `ALLOWED_ORIGINS`.
         "404":
           description: Not found / no access.
         "409":
