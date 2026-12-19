@@ -175,9 +175,10 @@ class DeployConsoleLab(unittest.TestCase):
         good = {"RUN_REF": "refs/heads/main", "CONSOLE_RELEASE": "admin-console/v0.1.0",
                 "BACKEND_RELEASE": "backend-core/v0.3.2", "JIRA_KEY": "RT-1007", "DRY_RUN": "true"}
         self.assertEqual(run_step(guard, good).returncode, 0)
+        self.assertEqual(run_step(guard, {**good, "JIRA_KEY": "RTV-1007"}).returncode, 0)
         for key, bad in (("RUN_REF", "refs/heads/feature"), ("CONSOLE_RELEASE", "admin-console-50d8aa029177"),
                          ("CONSOLE_RELEASE", "admin-console/v0.1.0; id"), ("BACKEND_RELEASE", "backend-core-046b7f7cff53"),
-                         ("JIRA_KEY", "RT-0"), ("DRY_RUN", "maybe")):
+                         ("JIRA_KEY", "RT-0"), ("JIRA_KEY", "RTV-0"), ("JIRA_KEY", "RTVV-1"), ("DRY_RUN", "maybe")):
             result = run_step(guard, {**good, key: bad})
             self.assertNotEqual(result.returncode, 0, f"{key}={bad} passed the guard")
 

@@ -37,7 +37,7 @@ name: Deploy ERP lab
         required: true
         type: string
       jira_key:
-        description: Jira issue authorizing this run (RT-<number>)
+        description: Jira issue authorizing this run (RTV-<number>; a legacy RT-<number> is also accepted)
         required: true
         type: string
       hold:
@@ -101,7 +101,7 @@ jobs:
           [[ "$TARGET_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "target_digest must be sha256:<64 hex>"
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "target_sha must be a full 40-hex commit SHA"
           [[ "$CURRENT_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "current_sha must be a full 40-hex commit SHA"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           [ "${#CURRENT_IMAGES}" -le 1002 ] || fail "current_images is too long"
           jq -e --arg services "backend frontend websocket scheduler queue-short queue-long" '
             ($services | split(" ")) as $want
@@ -288,7 +288,7 @@ jobs:
           [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
           [ "$DRY_RUN" = "false" ] || fail "the live job runs only when dry_run=false"
           [ "$ENVIRONMENT_GATE" = "reviewed" ] || fail "preflight did not read back aws-lab with a required reviewer"
-          [[ "$JIRA_KEY" =~ ^RT-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number>"
+          [[ "$JIRA_KEY" =~ ^RTV?-[1-9][0-9]{0,5}$ ]] || fail "jira_key must be RT-<number> or RTV-<number>"
           [[ "$TARGET_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "target_digest must be sha256:<64 hex>"
           [[ "$CURRENT_TREE" =~ ^[0-9a-f]{40}$ ]] || fail "preflight plan lacks the current tree"
           [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "preflight plan lacks the Connector version"
