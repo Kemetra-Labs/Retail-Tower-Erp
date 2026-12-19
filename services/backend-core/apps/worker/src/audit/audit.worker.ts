@@ -1,7 +1,7 @@
 /**
  * AuditWorker — PR-D wiring slice.
  *
- * Thin BullMQ glue, structurally identical to `EmailWorker`. Knows two
+ * Thin BullMQ glue on the shared `RepeatableWorker` base, like `EmailWorker`. Knows two
  * things and only two things:
  *   1. The queue name (`"audit"`, mirroring `AUDIT_QUEUE_NAME` in
  *      `apps/api/src/audit/audit-queue.producer.ts`).
@@ -31,31 +31,18 @@
  *
  * Lifecycle
  * ---------
- *   - `start()` constructs the underlying worker via the factory,
- *     passing `DEFAULT_WORKER_OPTIONS` from shared, and subscribes to
- *     its `"error"` event for diagnostic logging only.
- *   - `close()` shuts the worker down cleanly (drains in-flight jobs).
- *     Called by Nest's `onModuleDestroy` hook, which `main.ts` triggers
- *     on SIGTERM / SIGINT via `app.close()`.
- *
- * Idempotent: calling `start()` twice or `close()` before `start()` is
- * tolerated; the spec pins both behaviours.
+ * Inherited from `RepeatableWorker` (`common/repeatable-worker.ts`): started
+ * imperatively by `main.ts`, closed by Nest's `onModuleDestroy`; `start()` and
+ * `close()` are idempotent (the spec pins both).
  */
-import {
-  Inject,
-  Injectable,
-  type OnModuleDestroy,
-} from "@nestjs/common";
-import {
-  DEFAULT_WORKER_OPTIONS,
-} from "@data-pulse-2/shared/queues/queue-config";
+import { Inject, Injectable } from "@nestjs/common";
 
 import { AuditFanoutProcessor } from "./audit-fanout.processor";
+import { RepeatableWorker, writeWorkerErrorLine } from "../common/repeatable-worker";
 import {
   type EmailJobHandler as JobHandler,
   type JobLike,
   type WorkerFactory,
-  type WorkerLike,
   WORKER_FACTORY,
 } from "../email";
 import { QUEUE_NAMES } from "@data-pulse-2/shared";
@@ -81,63 +68,29 @@ export const AUDIT_QUEUE_NAME = QUEUE_NAMES.audit;
  * consume the same minimal `JobLike` shape — `{ name, data }`.
  */
 export type { JobLike, WorkerFactory, WorkerLike } from "../email";
-export { WORKER_FACTORY } from "../email";
 export type AuditJobHandler = JobHandler;
 
 @Injectable()
-export class AuditWorker implements OnModuleDestroy {
-  private worker: WorkerLike | null = null;
-
+export class AuditWorker extends RepeatableWorker {
   constructor(
     private readonly processor: AuditFanoutProcessor,
     @Inject(WORKER_FACTORY)
-    private readonly workerFactory: WorkerFactory,
-  ) {}
-
-  /**
-   * Constructs the BullMQ worker and starts consuming. Idempotent:
-   * a second `start()` is a no-op. The `DEFAULT_WORKER_OPTIONS` from
-   * `@data-pulse-2/shared` (concurrency, lockDuration, stalledInterval,
-   * maxStalledCount) are forwarded to the underlying worker.
-   *
-   * The handler forwards `(job.name, job.data)` verbatim — it does NOT
-   * validate the job name. `AuditFanoutProcessor.process` owns that
-   * validation and throws `UnknownAuditJobError` on mismatch.
-   */
-  start(): void {
-    if (this.worker !== null) return;
-    this.worker = this.workerFactory.create(
-      AUDIT_QUEUE_NAME,
-      (job: JobLike) => this.processor.process(job.name, job.data),
-      DEFAULT_WORKER_OPTIONS,
-    );
-    this.worker.on("error", (err) => {
-      // Diagnostic only. The defaults read from shared own retry/DLQ.
-      // Stderr is structured-ish JSON without PII.
-      const line = JSON.stringify({
-        level: "error",
-        component: "audit.worker",
-        message: err.message,
-        name: err.name,
-      });
-      process.stderr.write(line + "\n");
-    });
+    workerFactory: WorkerFactory,
+  ) {
+    super(AUDIT_QUEUE_NAME, workerFactory);
   }
 
   /**
-   * Shuts the worker down cleanly. Idempotent: closing before start or
-   * twice in a row is tolerated.
+   * Forwards `(job.name, job.data)` verbatim — it does NOT validate the job
+   * name. `AuditFanoutProcessor.process` owns that validation and throws
+   * `UnknownAuditJobError` on mismatch.
    */
-  async close(): Promise<void> {
-    const w = this.worker;
-    this.worker = null;
-    if (w !== null) {
-      await w.close();
-    }
+  protected handleJob(job: JobLike): Promise<void> {
+    return this.processor.process(job.name, job.data);
   }
 
-  /** Nest lifecycle hook — fires on `app.close()` from `main.ts`. */
-  async onModuleDestroy(): Promise<void> {
-    await this.close();
+  /** Diagnostic only. The defaults read from shared own retry/DLQ. */
+  protected onWorkerError(err: Error): void {
+    writeWorkerErrorLine("audit.worker", err);
   }
 }

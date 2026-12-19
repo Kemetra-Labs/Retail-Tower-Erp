@@ -1,7 +1,8 @@
 /**
  * SaleWorker — 008 WIRING slice.
  *
- * Thin BullMQ glue, structurally identical to `AuditWorker` / `EmailWorker`.
+ * Thin BullMQ glue on the shared `RepeatableWorker` base, like `AuditWorker` /
+ * `EmailWorker`.
  * Knows two things and only two things:
  *   1. The queue name (`"sale-processing"`).
  *   2. How to delegate each job's envelope to the injected
@@ -45,26 +46,13 @@
  * registered handler + options with no Redis/BullMQ; production injects the
  * shared `BullMqWorkerFactory`.
  *
- * Lifecycle — self-starting (controlled divergence from AuditWorker)
- * ------------------------------------------------------------------
- *   - `onModuleInit()` calls `start()`. This is the ONE deliberate divergence
- *     from `AuditWorker`: `EmailWorker` / `AuditWorker` are started imperatively
- *     by `apps/worker/src/main.ts` (`emailWorker.start()` / `auditWorker.start()`),
- *     but `main.ts` is outside this slice's allowed files. Self-starting via
- *     `OnModuleInit` is the in-scope way to make the wiring genuinely functional
- *     (registration alone would never consume a job — Nest never calls a custom
- *     `start()`). The precedent is `OutboxDrainerRunner.onModuleInit()`, which
- *     starts its loop the same way. In dev / test the shared `WORKER_FACTORY`
- *     resolves to `NoOpWorkerFactory`, so auto-start is a harmless no-op (no
- *     Redis, no job consumption).
- *   - `start()` constructs the underlying worker via the factory, forwards
- *     `DEFAULT_WORKER_OPTIONS`, and subscribes to `"error"` for diagnostic
- *     logging only. Idempotent (second `start()` is a no-op).
- *   - `close()` shuts the worker down cleanly; tolerated before `start()` and
- *     idempotent. Wired to `onModuleDestroy`.
+ * Lifecycle
+ * ---------
+ * Inherited from `RepeatableWorker` (`common/repeatable-worker.ts`): started
+ * imperatively by `main.ts`, closed by Nest's `onModuleDestroy`; `start()` and
+ * `close()` are idempotent (the spec pins both).
  */
-import { Injectable, type OnModuleDestroy } from "@nestjs/common";
-import { DEFAULT_WORKER_OPTIONS } from "@data-pulse-2/shared/queues/queue-config";
+import { Injectable } from "@nestjs/common";
 import { UnrecoverableError } from "bullmq";
 
 import {
@@ -72,11 +60,8 @@ import {
   type SaleProcessingJob,
 } from "./sale-processing.processor";
 import { SaleProcessingQuarantinedError } from "./sale-processing-failure";
-import {
-  type JobLike,
-  type WorkerFactory,
-  type WorkerLike,
-} from "../email";
+import { RepeatableWorker, writeWorkerErrorLine } from "../common/repeatable-worker";
+import { type JobLike, type WorkerFactory } from "../email";
 import { QUEUE_NAMES } from "@data-pulse-2/shared";
 
 /**
@@ -93,80 +78,43 @@ export const SALE_PROCESSING_QUEUE_NAME = QUEUE_NAMES.saleProcessing;
  * both other workers consume.
  */
 export type { JobLike, WorkerFactory, WorkerLike } from "../email";
-export { WORKER_FACTORY } from "../email";
 
 @Injectable()
-export class SaleWorker implements OnModuleDestroy {
-  private worker: WorkerLike | null = null;
-
+export class SaleWorker extends RepeatableWorker {
   constructor(
     private readonly processor: SaleProcessingProcessor,
-    private readonly workerFactory: WorkerFactory,
-  ) {}
-
-  /**
-   * Registered but not self-started: `main.ts` calls `saleWorker.start()`
-   * imperatively, mirroring `EmailWorker` / `AuditWorker`.
-   */
-
-  /**
-   * Constructs the BullMQ worker and starts consuming. Idempotent: a second
-   * `start()` is a no-op. `DEFAULT_WORKER_OPTIONS` from `@data-pulse-2/shared`
-   * (concurrency, lockDuration, stalled-job tuning) are forwarded unchanged.
-   *
-   * The handler forwards `job.data` (the `SaleProcessingJob` envelope) to the
-   * processor and discards the returned `SaleProcessingResult` — the shared
-   * handler contract is `Promise<void>`. The processor's `assertJob` owns
-   * envelope validation and throws on a malformed id, which propagates so
-   * BullMQ can apply its retry / DLQ policy.
-   */
-  start(): void {
-    if (this.worker !== null) return;
-    this.worker = this.workerFactory.create(
-      SALE_PROCESSING_QUEUE_NAME,
-      async (job: JobLike): Promise<void> => {
-        try {
-          await this.processor.process(job.data as SaleProcessingJob);
-        } catch (err: unknown) {
-          // RT-1233: a quarantined (needs-repair) sale is not retried; the
-          // operator repairs it from the Console. Every other error propagates
-          // unchanged so BullMQ's retry / backoff applies.
-          if (err instanceof SaleProcessingQuarantinedError) {
-            throw new UnrecoverableError(err.message);
-          }
-          throw err;
-        }
-      },
-      DEFAULT_WORKER_OPTIONS,
-    );
-    this.worker.on("error", (err) => {
-      // Diagnostic only. The shared defaults own retry/DLQ. Stderr line is
-      // structured JSON carrying only the error name/message — NO sale row,
-      // line amounts, or payload (FR-042 / FR-092).
-      const line = JSON.stringify({
-        level: "error",
-        component: "sale.worker",
-        message: err.message,
-        name: err.name,
-      });
-      process.stderr.write(line + "\n");
-    });
+    workerFactory: WorkerFactory,
+  ) {
+    super(SALE_PROCESSING_QUEUE_NAME, workerFactory);
   }
 
   /**
-   * Shuts the worker down cleanly. Idempotent: closing before `start()` or
-   * twice in a row is tolerated.
+   * Forwards `job.data` (the `SaleProcessingJob` envelope) to the processor
+   * and discards the returned `SaleProcessingResult` — the shared handler
+   * contract is `Promise<void>`. The processor's `assertJob` owns envelope
+   * validation and throws on a malformed id, which propagates so BullMQ can
+   * apply its retry / DLQ policy.
    */
-  async close(): Promise<void> {
-    const w = this.worker;
-    this.worker = null;
-    if (w !== null) {
-      await w.close();
+  protected async handleJob(job: JobLike): Promise<void> {
+    try {
+      await this.processor.process(job.data as SaleProcessingJob);
+    } catch (err: unknown) {
+      // RT-1233: a quarantined (needs-repair) sale is not retried; the
+      // operator repairs it from the Console. Every other error propagates
+      // unchanged so BullMQ's retry / backoff applies.
+      if (err instanceof SaleProcessingQuarantinedError) {
+        throw new UnrecoverableError(err.message);
+      }
+      throw err;
     }
   }
 
-  /** Nest lifecycle hook — fires on `app.close()` from `main.ts`. */
-  async onModuleDestroy(): Promise<void> {
-    await this.close();
+  /**
+   * Diagnostic only. The shared defaults own retry/DLQ. The line carries only
+   * the error name/message — NO sale row, line amounts, or payload
+   * (FR-042 / FR-092).
+   */
+  protected onWorkerError(err: Error): void {
+    writeWorkerErrorLine("sale.worker", err);
   }
 }

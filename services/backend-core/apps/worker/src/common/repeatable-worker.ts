@@ -1,11 +1,13 @@
 /**
- * RT-1210 — one base for the BullMQ glue of the repeatable sweep queues.
+ * RT-1210 — one base for the BullMQ glue of every queue worker (the repeatable
+ * sweep queues and the email, audit and sale-processing queues).
  *
  * A subclass supplies the queue name, the job handler and the worker-level
  * error handler (the error label / log shape differs per queue, and a BullMQ /
  * Redis message can embed a connection string, so each handler decides what it
  * may log). Started imperatively by `bootstrap()` in main.ts; closed by Nest's
- * `onModuleDestroy` on shutdown.
+ * `onModuleDestroy` on shutdown. `start()` is a no-op when already started;
+ * `close()` is tolerated before `start()` and twice in a row.
  */
 import type { OnModuleDestroy } from "@nestjs/common";
 import { DEFAULT_WORKER_OPTIONS } from "@data-pulse-2/shared/queues/queue-config";
@@ -62,4 +64,18 @@ export function logWorkerErrorClass(
   err: unknown,
 ): void {
   logger.error({ component, errorName: errorClassName(err) }, "worker_error");
+}
+
+/**
+ * Worker `error` event as one structured stderr line: the error class and
+ * message only, never a job payload or row contents.
+ */
+export function writeWorkerErrorLine(component: string, err: Error): void {
+  const line = JSON.stringify({
+    level: "error",
+    component,
+    message: err.message,
+    name: err.name,
+  });
+  process.stderr.write(line + "\n");
 }

@@ -10,7 +10,7 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import { AuditRetentionProcessor } from "./audit-retention.processor";
-import { RepeatableWorker } from "../common/repeatable-worker";
+import { RepeatableWorker, writeWorkerErrorLine } from "../common/repeatable-worker";
 import {
   type JobLike,
   type WorkerFactory,
@@ -21,7 +21,6 @@ import { QUEUE_NAMES } from "@data-pulse-2/shared";
 export const AUDIT_RETENTION_QUEUE_NAME = QUEUE_NAMES.auditRetention;
 
 export type { JobLike, WorkerFactory, WorkerLike } from "../email";
-export { WORKER_FACTORY } from "../email";
 export type AuditRetentionJobHandler = (job: JobLike) => Promise<void>;
 
 @Injectable()
@@ -47,13 +46,7 @@ export class AuditRetentionWorker extends RepeatableWorker {
   }
 
   protected onWorkerError(err: Error): void {
-    const line = JSON.stringify({
-      level: "error",
-      component: "audit-retention.worker",
-      message: err.message,
-      name: err.name,
-    });
-    process.stderr.write(line + "\n");
+    writeWorkerErrorLine("audit-retention.worker", err);
   }
 }
 
