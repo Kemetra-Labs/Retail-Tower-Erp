@@ -164,7 +164,7 @@ const ar: Omit<OfflineCopy, keyof PanelCopy> = {
   now: (value) => `الحالي: ${value}`,
   ownSetting: "إعداد خاص بهذا المتجر",
   neverSet: "لم يُضبط من قبل.",
-  removed: "أزيل",
+  removed: "أُزيل",
   was: (next, before) => `${next} (كان ${before})`,
   save: "حفظ",
   saved: "حُفظ.",

@@ -346,6 +346,31 @@ describe("Organization > Offline prices", () => {
     expect(screen.queryByText(/Someone else changed/)).toBeNull();
   });
 
+  test("once the revision moved, a later conflict is someone else's again", async () => {
+    api.getTenantOfflineSettings
+      .mockResolvedValueOnce(ok(tenantData()))
+      .mockResolvedValue(ok(tenantData({}, R2)));
+    api.publishTenantOfflineSettings
+      .mockRejectedValueOnce(new TypeError("slow"))
+      .mockResolvedValue(refused(409, "pricing_offline_settings_changed_concurrently"));
+    mount(ORG);
+    await openSheet("Change offline prices");
+    type(/Reason/, "weekend");
+    await send();
+    expect(await screen.findByText(/has changed since/)).toBeTruthy();
+    await send();
+    expect(await screen.findByText(/Someone else changed/)).toBeTruthy();
+  });
+
+  test("a page that could not load offline reads again on reconnect", async () => {
+    api.getTenantOfflineSettings.mockRejectedValueOnce(new TypeError("offline"));
+    onlineManager.setOnline(false);
+    mount(ORG);
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load");
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("Organization setting")).toBeTruthy();
+  });
+
   test("one request for a double confirm, and none inside a rate-limit window", async () => {
     api.publishTenantOfflineSettings.mockReturnValue(new Promise(() => {}));
     mount(ORG);

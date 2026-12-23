@@ -325,7 +325,11 @@ function usePublish(p: SheetProps, kept: Kept | undefined) {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
-    const unanswered = outcome?.unanswered === true || outcome?.answer.kind === "unknown";
+    // A try with no answer can still land only while the revision it was sent over is current.
+    const unanswered =
+      outcome !== null &&
+      outcome.sent === base.revision &&
+      (outcome.unanswered || outcome.answer.kind === "unknown");
     setOutcome(null);
     const sent = base.revision;
     try {
