@@ -97,6 +97,9 @@ const STOP_ORDER = [
   // so it stops before the handle closes; after the heartbeat, whose last
   // outcome may still reach the grant seam.
   'offline grant clock tick',
+  // RTV-20 B4 — the trusted clock's once-a-minute read. It writes the sealed clock marks, once more as
+  // it stops, so it stops after every worker that can anchor the clock and before the DB handle closes.
+  'trusted clock read',
   // RT-601 — the terminal status tick (applies the monitor's recovery hold and
   // freshness window, logs transitions). It never touches the DB; stopped last.
   'terminal status tick',

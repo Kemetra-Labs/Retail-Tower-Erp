@@ -8,7 +8,6 @@ import {
   type OfferPackStore,
   type StoredOfferPack,
 } from '../offer-pack-service.js';
-import { NO_CLOCK_STORE } from '../../trusted-clock/marks.js';
 import { TrustedClock } from '../../trusted-clock/trusted-clock.js';
 
 export const P1 = '0b000000-0000-7000-8000-000000000001';
@@ -109,7 +108,8 @@ export function clockedService(store: MemoryStore = memoryStore(), wallMs?: () =
   const clock = new TrustedClock({
     monotonicMs: () => mono,
     wallMs: wallMs ?? ((): number => Date.now()),
-    store: NO_CLOCK_STORE,
+    // Offers never use a time from before a restart, so nothing is kept.
+    store: { load: () => null, save: () => undefined },
   });
   const service = createOfferPackService({ clock, store });
   return {

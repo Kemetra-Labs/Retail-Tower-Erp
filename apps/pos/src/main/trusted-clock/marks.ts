@@ -1,6 +1,6 @@
 /**
  * RTV-20 B4a (spec 043 §4.1, §4.2) — what the trusted clock keeps across a restart, and the port
- * that keeps it. The sealed SQLite store arrives with B4's gated local migration (spec 043 §10.4).
+ * that keeps it (`sealed-store.ts`, migration 0079).
  */
 
 /** A stretch without a trusted anchor. `*WallMs` values are the till's own time, possibly forged. */
@@ -53,9 +53,3 @@ export interface TrustedClockStore {
    */
   save(marks: ClockMarks, incidents: readonly ClockIncident[]): void;
 }
-
-/** Keeps nothing across a restart. Enough for offers, which never use a time from before one. */
-export const NO_CLOCK_STORE: TrustedClockStore = {
-  load: () => null,
-  save: () => undefined,
-};

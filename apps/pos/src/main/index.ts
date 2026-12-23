@@ -1219,7 +1219,7 @@ singleInstanceReady
       readSendableDeviceToken,
       operatorEnvelopeHolder, // RT-1490: the unknown-item capture's credential
     };
-    const { bootPairing } = await registerCatalogue(deviceReadDownDeps);
+    const { bootPairing } = await registerCatalogue(deviceReadDownDeps, safeStorage, powerMonitor);
     registerBranding(deviceReadDownDeps);
     registerDeviceHeartbeat({ ...deviceReadDownDeps, updateService }); // RT-1312 P1 heartbeat
 
