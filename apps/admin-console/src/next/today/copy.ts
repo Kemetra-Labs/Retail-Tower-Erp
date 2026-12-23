@@ -249,7 +249,7 @@ const ar: TodayCopy = {
   widenHint: "هذا العدد للمؤسسة كلها. اختر «كل المتاجر» لترى كل السجلات.",
   notConfirmed: (t) => ({
     title: `${t}: لم يكتمل الفحص`,
-    why: "تعذّرت قراءة جزء من البيانات، فلا يمكن تأكيد وجود مشكلة أو عدم وجودها.",
+    why: "تعذّر فحص جزء من البيانات، فلا يمكن تأكيد وجود مشكلة أو عدم وجودها.",
   }),
   unproven: {
     tills: {
@@ -560,7 +560,7 @@ const en: TodayCopy = {
   widenHint: "This number is for the whole business. Select All stores to see every record.",
   notConfirmed: (t) => ({
     title: `${t}: not fully checked`,
-    why: "Part of this could not be read, so it is not confirmed either way.",
+    why: "Part of this could not be checked, so it is not confirmed either way.",
   }),
   unproven: {
     tills: {
