@@ -36,10 +36,13 @@ const REASON_KEYS: Readonly<Record<Reason, MessageKey>> = {
   cannot_be_counted_yet: "reorder.why.reason.tracked",
   never_counted: "reorder.why.reason.neverCounted",
   refused_sale_waiting: "reorder.why.reason.refusedSale",
+  refused_sale_written_off: "reorder.why.reason.writtenOffSale",
   moved_while_counting: "reorder.why.reason.movedWhileCounting",
+  counted_with_stock_not_for_sale: "reorder.why.reason.countedWithHeld",
   sales_not_lowering_stock: "reorder.why.reason.salesOff",
   sold_before_sales_lowered_stock: "reorder.why.reason.soldBefore",
   recorded_after_the_count: "reorder.why.reason.recordedLate",
+  erpnext_change_not_imported: "reorder.why.reason.erpnextNotImported",
   sales_missing_from_stock: "reorder.why.reason.salesMissing",
 };
 
@@ -56,6 +59,8 @@ const KIND_KEYS: Readonly<Record<Kind, MessageKey>> = {
   transfer_out: "reorder.why.kind.transferOut",
   added_by_hand: "reorder.why.kind.added",
   removed_by_hand: "reorder.why.kind.removed",
+  taken_off_sale: "reorder.why.kind.takenOffSale",
+  put_back_on_sale: "reorder.why.kind.putBackOnSale",
   count_correction: "reorder.why.kind.count",
   erpnext_change: "reorder.why.kind.erpnext",
 };

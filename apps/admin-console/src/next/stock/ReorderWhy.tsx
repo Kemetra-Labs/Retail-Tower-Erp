@@ -45,9 +45,9 @@ function Trust({ why }: Readonly<{ why: ReorderExplanation }>): React.JSX.Elemen
 
 function coverText(why: ReorderExplanation): MessageKey | null {
   if (why.cover.state === "ok") return null;
-  return why.cover.state === "no_recent_sales"
-    ? "reorder.cover.noRecentSales"
-    : "reorder.why.coverNotJudged";
+  if (why.cover.state === "no_recent_sales") return "reorder.cover.noRecentSales";
+  // Trusted stock without a cover: some sales are in another unit, so they are not in the pace.
+  return why.stock.trust === "trusted" ? "reorder.why.coverUnits" : "reorder.why.coverNotJudged";
 }
 
 function Fact({
@@ -127,6 +127,9 @@ function Causes({ why }: Readonly<{ why: ReorderExplanation }>): React.JSX.Eleme
         ))}
       </ul>
       <Pace why={why} />
+      {why.pace.unitMismatchLines > 0 ? (
+        <p>{t("reorder.flag.unitMismatch", { count: why.pace.unitMismatchLines })}</p>
+      ) : null}
       {asked.events > 0 ? (
         <p>
           {t("reorder.flag.asked", {

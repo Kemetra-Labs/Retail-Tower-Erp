@@ -501,10 +501,13 @@ describe("Why is it running out? (RTV-54)", () => {
       "cannot_be_counted_yet",
       "never_counted",
       "refused_sale_waiting",
+      "refused_sale_written_off",
       "moved_while_counting",
+      "counted_with_stock_not_for_sale",
       "sales_not_lowering_stock",
       "sold_before_sales_lowered_stock",
       "recorded_after_the_count",
+      "erpnext_change_not_imported",
       "sales_missing_from_stock",
       "a_new_reason",
     ] as const;
@@ -521,6 +524,21 @@ describe("Why is it running out? (RTV-54)", () => {
       cleanup();
     }
     expect(seen.size).toBe(reasons.length);
+  });
+
+  test("sales in another unit: said beside the pace, and the missing cover is not blamed on the stock", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    whyRead.mockResolvedValue({
+      status: 200,
+      data: why({
+        cover: { state: "not_judged", daysOfCover: null },
+        pace: { ...why().pace, unitMismatchLines: 4 },
+      }),
+    });
+    mount(`/next/stock/reorder?panel=${PANEL}`);
+    expect(await screen.findByText("Not given: some sales are in another unit")).toBeTruthy();
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getByText("Lines in another unit, not counted: 4")).toBeTruthy();
   });
 
   test("missing figures are words, never a zero; no cause says so", async () => {

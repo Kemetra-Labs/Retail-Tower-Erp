@@ -91,13 +91,20 @@ export const reorder = {
     "لم يُجرد المنتج في هذا المتجر من قبل، فلم يُقارَن الرقم بما على الرف.",
   "reorder.why.reason.refusedSale":
     "توجد عملية بيع مرفوضة ما زالت تنتظر المراجعة. قد تشمل هذا المنتج، وهي غير محسوبة في الرقم.",
+  "reorder.why.reason.writtenOffSale":
+    "شُطبت عملية بيع مرفوضة تمّت بعد آخر جرد. قد تشمل هذا المنتج، وهي غير محسوبة في الرقم.",
+  "reorder.why.reason.countedWithHeld":
+    "وقت آخر جرد كان في المتجر أيضًا مخزون تالف أو محجوز من هذا المنتج. هذا الجرد يخلط بين الاثنين، فقد يكون الرقم غير صحيح.",
+  "reorder.why.reason.erpnextNotImported":
+    "تغيير في المخزون تم في ERPNext بعد آخر جرد ولم يمكن إدخاله هنا، فهو غير محسوب في الرقم.",
   "reorder.why.reason.movedWhileCounting":
     "بيع المنتج أو تحرّك أثناء جرده، فقد يكون الجرد غير دقيق.",
   "reorder.why.reason.salesOff":
     "في هذا النشاط لا تُنقص المبيعات المخزون المسجّل. حدث بيع أو مرتجع أو إلغاء للمنتج بعد آخر جرد، فقد لا يطابق الرقم ما على الرف. وأي جرد جديد يبقى صحيحًا حتى البيع التالي فقط.",
   "reorder.why.reason.soldBefore":
     "حدث بيع أو مرتجع أو إلغاء للمنتج بعد آخر جرد وقبل أن تبدأ المبيعات في إنقاص المخزون المسجّل، وهذه العمليات غير محسوبة في الرقم.",
-  "reorder.why.reason.recordedLate": "حركة حدثت قبل آخر جرد سُجّلت بعده، فقد تكون محسوبة مرتين.",
+  "reorder.why.reason.recordedLate":
+    "حركة ربما حدثت قبل آخر جرد سُجّلت بعده، أو تداخل جردان. قد تكون محسوبة مرتين في الرقم.",
   "reorder.why.reason.salesMissing":
     "عملية بيع أو مرتجع أو إلغاء واحدة على الأقل بعد آخر جرد لم تغيّر المخزون المسجّل، مثل بيع بوحدة أخرى.",
   "reorder.why.reason.other": "الخادم لا يثق بهذا الرقم.",
@@ -109,6 +116,7 @@ export const reorder = {
   "reorder.why.salesLower": "المبيعات تُنقص المخزون المسجّل",
   "reorder.why.yes": "نعم",
   "reorder.why.no": "لا",
+  "reorder.why.coverUnits": "غير معروضة: بعض المبيعات بوحدة أخرى",
   "reorder.why.coverNotJudged": "غير معروضة: المخزون غير موثوق",
 
   "reorder.why.causes": "ما الذي قد يفسّر ذلك",
@@ -131,6 +139,8 @@ export const reorder = {
   "reorder.why.kind.transferOut": "صادر إلى متجر آخر",
   "reorder.why.kind.added": "إضافة يدوية",
   "reorder.why.kind.removed": "خصم يدوي",
+  "reorder.why.kind.takenOffSale": "أُوقف بيعه (تالف أو محجوز)",
+  "reorder.why.kind.putBackOnSale": "أُعيد إلى البيع",
   "reorder.why.kind.count": "تصحيح من جرد",
   "reorder.why.kind.erpnext": "تغيير من ERPNext",
   "reorder.why.kind.other": "أخرى",

@@ -80,6 +80,12 @@ export const reorder: MessagesOf<typeof ar> = {
     "The product was never counted at this store, so the figure was never checked against the shelf.",
   "reorder.why.reason.refusedSale":
     "A sale was refused and still waits for review. It may include this product, and it is not in the figure.",
+  "reorder.why.reason.writtenOffSale":
+    "A refused sale made since the last count was written off. It may include this product, and it is not in the figure.",
+  "reorder.why.reason.countedWithHeld":
+    "When it was last counted, the store also had damaged or held stock of this product. That count mixes the two, so the figure may be wrong.",
+  "reorder.why.reason.erpnextNotImported":
+    "A stock change made in ERPNext since the last count could not be brought in, so it is not in the figure.",
   "reorder.why.reason.movedWhileCounting":
     "The product was sold or moved while it was being counted, so the count may be off.",
   "reorder.why.reason.salesOff":
@@ -87,7 +93,7 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.why.reason.soldBefore":
     "The product was sold, returned or voided after its last count, before sales began to lower the recorded stock. Those sales are not in the figure.",
   "reorder.why.reason.recordedLate":
-    "Something that happened before the last count was recorded after it, so the figure may count it twice.",
+    "Something that may have happened before the last count was recorded after it, or two counts overlapped. The figure may count it twice.",
   "reorder.why.reason.salesMissing":
     "At least one sale, return or void since the last count did not change the recorded stock, for example a sale in another unit.",
   "reorder.why.reason.other": "The server does not trust this figure.",
@@ -99,6 +105,7 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.why.salesLower": "Sales lower the recorded stock",
   "reorder.why.yes": "Yes",
   "reorder.why.no": "No",
+  "reorder.why.coverUnits": "Not given: some sales are in another unit",
   "reorder.why.coverNotJudged": "Not given: the stock can't be trusted",
 
   "reorder.why.causes": "What may explain it",
@@ -121,6 +128,8 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.why.kind.transferOut": "Sent to another store",
   "reorder.why.kind.added": "Added by hand",
   "reorder.why.kind.removed": "Taken off by hand",
+  "reorder.why.kind.takenOffSale": "Set aside as not for sale",
+  "reorder.why.kind.putBackOnSale": "Put back on sale",
   "reorder.why.kind.count": "Corrected by a count",
   "reorder.why.kind.erpnext": "Changed in ERPNext",
   "reorder.why.kind.other": "Other",
