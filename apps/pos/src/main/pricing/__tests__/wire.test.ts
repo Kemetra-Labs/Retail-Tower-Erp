@@ -14,9 +14,10 @@ import {
 } from '../wire.js';
 import { PRODUCT_A, wireSegment, type WireEntry } from './pricing-server.js';
 
+/** A byte-identical copy of Backend-Core's vectors (`contracts/check` compares them). */
 const VECTORS = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../../../../../../services/backend-core/packages/contracts/fixtures/pos-pricing/content-hash-vectors.json',
+  'content-hash-vectors.json',
 );
 const { vectors } = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
   vectors: {
