@@ -154,8 +154,10 @@ export function mayBelongToCount(movement: LateMovement, cutAt: Date, lastCountA
  * stamped rightly; a report near its arrival corrects the stamp; otherwise the sale is late only when both the stamp and
  * the corrected stamp say so. A till with no known clock is taken at its word.
  *
- * A new sale that a slow till stamped before the cut is NOT late: this book is right and only ERPNext, which absorbed the
+ * A new sale that a slow till stamped before the cut is not late: this book is right and only ERPNext, which absorbed the
  * sale into the count, is too high. A finding would offer to correct the wrong book; reconciliation shows it (RTV-57).
+ * Known limit: that holds while the till still reports the clock error. Once its clock is set right, the latest report no
+ * longer explains the stamp, and the sale reads as a late one.
  */
 export function belongsToCount(movement: LateMovement, lastCountAt: Date): boolean {
   const { sale, clock } = movement;
