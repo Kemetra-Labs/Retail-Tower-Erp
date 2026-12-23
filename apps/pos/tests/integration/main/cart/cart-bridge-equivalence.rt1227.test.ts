@@ -119,15 +119,16 @@ const logger = {
   child: vi.fn(),
 } as unknown as Logger;
 
-/** Every row of every table, in table-name then rowid order. */
+/** Every row of every table, in table-name then rowid order (key order for a table without rowids). */
 function dumpTables(db: SqlJsDatabase): Record<string, unknown[]> {
   const names = db.exec(
-    `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`,
+    `SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`,
   )[0];
   const out: Record<string, unknown[]> = {};
-  for (const [name] of names?.values ?? []) {
+  for (const [name, ddl] of names?.values ?? []) {
     const table = String(name);
-    const res = db.exec(`SELECT * FROM "${table}" ORDER BY rowid`)[0];
+    const order = /WITHOUT ROWID/i.test(String(ddl)) ? '' : ' ORDER BY rowid';
+    const res = db.exec(`SELECT * FROM "${table}"${order}`)[0];
     if (res === undefined) continue;
     out[table] = res.values.map((row) =>
       Object.fromEntries(res.columns.map((col, i) => [col, row[i]])),

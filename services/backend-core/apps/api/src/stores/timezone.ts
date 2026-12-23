@@ -48,6 +48,8 @@ export const INVALID_TIMEZONE = "invalid_timezone";
 export const TIMEZONE_CHANGED_CONCURRENTLY = "timezone_changed_concurrently";
 /** Contract `error.code` (and preview blocker) for an open shift at the store. */
 export const STORE_HAS_OPEN_SHIFT = "store_has_open_shift";
+/** Contract `error.code` when the tenant's price authority is not `legacy` (RTV-20 B6). */
+export const PRICING_AUTHORITY_BLOCKS_TIMEZONE_CHANGE = "pricing_authority_blocks_timezone_change";
 
 /** Audit action for a committed zone change. */
 export const STORE_TIMEZONE_CHANGED_ACTION = "store.timezone.changed";

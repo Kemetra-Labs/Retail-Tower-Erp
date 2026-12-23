@@ -22,6 +22,7 @@ import { createBackendClient } from '../../../src/main/operator/backend-client.j
 import { createBrandingClient } from '../../../src/main/branding/branding-client.js';
 import { createPolicyClient } from '../../../src/main/cash-variance-policy/policy-client.js';
 import { createOfferPackClient } from '../../../src/main/offers/offer-pack-client.js';
+import { createPricingStreamClient } from '../../../src/main/pricing/pricing-stream-client.js';
 import { createAuditSyncClient } from '../../../src/main/audit/audit-sync-client.js';
 import type { AuditEvent } from '../../../src/shared/audit/event-shape.js';
 import { createCashierAdmissionClient } from '../../../src/main/operator/cashier-admission-client.js';
@@ -251,6 +252,11 @@ const POLICY_MODULE = 'src/main/cash-variance-policy/policy-client.ts';
 const offerPackClient = (fetch: FetchLike): ReturnType<typeof createOfferPackClient> =>
   createOfferPackClient({ baseUrl: BASE_URL, fetch });
 const OFFER_PACK_MODULE = 'src/main/offers/offer-pack-client.ts';
+const pricingStreamClient = (fetch: FetchLike): ReturnType<typeof createPricingStreamClient> =>
+  createPricingStreamClient({ baseUrl: BASE_URL, fetch });
+const PRICING_STREAM_MODULE = 'src/main/pricing/pricing-stream-client.ts';
+const PRICING_STREAM_WIRING =
+  'bootstrap/pricing-stream.ts worker (switched off in this build): `readDeviceToken` = createSendableDeviceTokenReader';
 const unknownItemCaptureClient = (
   fetch: FetchLike,
 ): ReturnType<typeof createUnknownItemCaptureClient> =>
@@ -408,6 +414,8 @@ export const CLIENT_MODULES: readonly ClientModule[] = [
   { module: POLICY_MODULE, fetchCallSites: 0, surface: policyClient },
   // RT-1339: the store's Offer Pack read-down (device token, ETag / 304, on the shared transport).
   { module: OFFER_PACK_MODULE, fetchCallSites: 0, surface: offerPackClient },
+  // RTV-20 B4: the store price list (device token, ETag / 304, on the shared transport).
+  { module: PRICING_STREAM_MODULE, fetchCallSites: 0, surface: pricingStreamClient },
   // RT-1231: the D-2 audit upload (device attestation in the body, on the shared transport).
   { module: AUDIT_SYNC_MODULE, fetchCallSites: 0, surface: auditSyncClient },
   // RT-1209: on the shared transport. The one fetch site is a pass-through that keeps the response
@@ -915,6 +923,23 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
     wiring:
       'bootstrap/offers.ts worker: `readDeviceToken` = createSendableDeviceTokenReader (paired only; never once revoked, RT-215)',
     invoke: (fetch) => offerPackClient(fetch).read(SENTINEL.device, null),
+  },
+  {
+    id: 'pricingStreamClient.manifest',
+    module: PRICING_STREAM_MODULE,
+    method: 'get',
+    pathTemplate: '/api/pos/v1/pricing/manifest',
+    wiring: PRICING_STREAM_WIRING,
+    invoke: (fetch) => pricingStreamClient(fetch).manifest(SENTINEL.device, null),
+  },
+  {
+    id: 'pricingStreamClient.snapshot',
+    module: PRICING_STREAM_MODULE,
+    method: 'get',
+    pathTemplate: '/api/pos/v1/pricing/snapshot',
+    wiring: PRICING_STREAM_WIRING,
+    invoke: (fetch) =>
+      pricingStreamClient(fetch).snapshot(SENTINEL.device, { revision: 1, epoch: 0 }, null),
   },
   {
     id: 'saleHistoryClient.list',

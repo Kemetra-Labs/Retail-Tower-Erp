@@ -11,7 +11,12 @@ export { Auditable, annotateAudit } from "./auditable.decorator";
  * run after `SessionOnlyAdminGuard`. A host module lists it in `providers` and imports `ContextModule`.
  */
 export { PlatformAdminGuard } from "./platform-admin.guard";
-export { insertAuditRowInTransaction, insertAuditRowsInTransaction, readLatestAuditMetadataWithKey } from "./audit-row.writer";
+export {
+  insertAuditRowInTransaction,
+  insertAuditRowsInTransaction,
+  insertPlatformAuditRowInTransaction,
+  readLatestAuditMetadataWithKey,
+} from "./audit-row.writer";
 export type { TransactionalAuditRow } from "./audit-row.writer";
 /**
  * RT-1539: a route that must emit its audit event only on SOME 200 outcomes (the Manager Sales answer,

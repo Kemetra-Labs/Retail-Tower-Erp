@@ -50,6 +50,14 @@ export interface TenantRecord {
   readonly deletedAt: Date | null;
 }
 
+/** The tenant row by id, unless it is soft-deleted. */
+function selectLive(client: PoolClient, tenantId: string) {
+  return drizzle(client)
+    .select()
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), isNull(tenants.deletedAt)));
+}
+
 function toRecord(row: TenantRow): TenantRecord {
   return {
     id: row.id,
@@ -169,12 +177,20 @@ export class TenantsRepository {
     client: PoolClient,
     tenantId: string,
   ): Promise<TenantRecord | null> {
-    const db = drizzle(client);
-    const rows = await db
-      .select()
-      .from(tenants)
-      .where(and(eq(tenants.id, tenantId), isNull(tenants.deletedAt)))
-      .limit(1);
+    const rows = await selectLive(client, tenantId).limit(1);
+    return rows[0] ? toRecord(rows[0]) : null;
+  }
+
+  /**
+   * RTV-48: read a live tenant and lock its row until the transaction ends, so the values an audit
+   * row reports as "before" are the ones the following write replaces. `NO KEY UPDATE` is the lock
+   * that write takes anyway; it does not block the foreign-key checks of concurrent inserts.
+   */
+  async lockLive(
+    client: PoolClient,
+    tenantId: string,
+  ): Promise<TenantRecord | null> {
+    const rows = await selectLive(client, tenantId).for("no key update");
     return rows[0] ? toRecord(rows[0]) : null;
   }
 

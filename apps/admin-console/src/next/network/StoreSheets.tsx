@@ -72,6 +72,15 @@ function failureOf(errors: StoreFormErrors, editing: boolean): WriteNotice | und
   return errors.banner ? noticeOf(errors.banner, editing) : undefined;
 }
 
+/**
+ * The zone sheet's own rule: "close the open shift" is dropped once the fresh preview says the pricing
+ * blocks the change, because closing it would not help (RTV-20 B6). The impact then says why.
+ */
+function zoneFailureOf(errors: StoreFormErrors, pricingBlocked: boolean): WriteNotice | undefined {
+  const openShift = errors.banner?.messageKey === "stores.errors.storeHasOpenShift";
+  return pricingBlocked && openShift ? undefined : failureOf(errors, true);
+}
+
 /** The status toggle and a name or zone save never run at the same time (classic rule). */
 function useStatusBusy(storeId: string | undefined): boolean {
   return useIsMutating({ mutationKey: storeStatusMutationKey(storeId ?? "") }) > 0;
@@ -145,12 +154,35 @@ function Zone({ zone }: Readonly<{ zone: string }>) {
 }
 
 /**
+ * What stands in the way, or that nothing does. The pricing block replaces the open-shift line: nobody
+ * should close a shift for a change that would still be refused (RTV-20 B6).
+ */
+function ImpactBlock({
+  open,
+  pricingBlocked,
+}: Readonly<{ open: number; pricingBlocked: boolean }>) {
+  const t = useT();
+  if (pricingBlocked) {
+    return <li className="d-net-impact-block">{t("stores.timezone.impact.pricingBlocked")}</li>;
+  }
+  return (
+    <li className={open > 0 ? "d-net-impact-block" : undefined}>
+      {open > 0
+        ? t("stores.timezone.impact.openShifts", { count: open })
+        : t("stores.timezone.impact.noOpenShifts")}
+    </li>
+  );
+}
+
+/**
  * The impact facts (classic `TimezoneImpact`). The business dates are plain `YYYY-MM-DD` strings,
  * shown as they are: parsing them as instants would move them a day in some zones.
  */
-function ImpactFacts({ preview }: Readonly<{ preview: StoreTimezoneChangePreview }>) {
+function ImpactFacts({
+  preview,
+  pricingBlocked,
+}: Readonly<{ preview: StoreTimezoneChangePreview; pricingBlocked: boolean }>) {
   const t = useT();
-  const open = preview.open_shift_count;
   return (
     <ul className="d-net-impact">
       <li>
@@ -169,11 +201,7 @@ function ImpactFacts({ preview }: Readonly<{ preview: StoreTimezoneChangePreview
               date: <bdi dir="ltr">{preview.business_date_current}</bdi>,
             })}
       </li>
-      <li className={open > 0 ? "d-net-impact-block" : undefined}>
-        {open > 0
-          ? t("stores.timezone.impact.openShifts", { count: open })
-          : t("stores.timezone.impact.noOpenShifts")}
-      </li>
+      <ImpactBlock open={preview.open_shift_count} pricingBlocked={pricingBlocked} />
       <li className="d-muted">{t("stores.timezone.impact.history")}</li>
     </ul>
   );
@@ -198,7 +226,7 @@ function ImpactBody({ change, busy }: Readonly<{ change: TimezoneChange; busy: b
   if (change.noOp) return <p>{t("stores.timezone.impact.noChange")}</p>;
   return (
     <>
-      <ImpactFacts preview={result.preview} />
+      <ImpactFacts preview={result.preview} pricingBlocked={change.pricingBlocked} />
       {change.blocked ? null : (
         <Check
           label={t("stores.timezone.impact.review")}
@@ -672,7 +700,7 @@ export function EditStoreSheet(p: Readonly<EditProps>): React.JSX.Element {
  * Change a store's time zone (`?panel=store-timezone`). The preview is read fresh for each zone and
  * never from cache; the three fields travel together, only once the review box is ticked on that
  * preview. When the zone moved under the person (`timezone_changed_concurrently`) or a shift opened
- * (`store_has_open_shift`), the store is read again, the preview dropped and the review asked again.
+ * (`store_has_open_shift`) or the pricing blocks it (RTV-20 B6), the store is read again, the preview dropped and the review asked again.
  */
 export function ZoneSheet(p: Readonly<EditProps>): React.JSX.Element {
   const { c, store } = p;
@@ -713,7 +741,7 @@ export function ZoneSheet(p: Readonly<EditProps>): React.JSX.Element {
       initialFocus="select"
       submitLabel={c.zoneSave}
       submitDisabled={w.blocked || !ready || errors.scopeLost}
-      notice={failureOf(errors, true)}
+      notice={zoneFailureOf(errors, change.pricingBlocked)}
       onSubmit={onSubmit}
     >
       <ZoneSelect

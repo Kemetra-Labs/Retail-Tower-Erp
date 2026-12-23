@@ -130,6 +130,28 @@ test.describe("VNext store writes (owner)", () => {
     ]);
   });
 
+  test("the pricing block explains itself and offers no review (RTV-20 B6)", async ({
+    page,
+    appLocale,
+  }) => {
+    const writes = await mockWrites(page);
+    await page.route(/\/api\/v1\/stores\/[^/?]+\/timezone-change-preview/, (r) =>
+      r.fulfill(json({ ...PREVIEW, pricing_authority_blocks_change: true, can_apply: false })),
+    );
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`${BASE}/stores/${S1}?panel=store-timezone`);
+      const sheet = page.getByRole("dialog");
+      await sheet.locator("select").selectOption("Asia/Riyadh");
+      await expect(sheet.locator(".d-net-impact-block")).toContainText("Retail Tower");
+      await expect(sheet.getByRole("checkbox")).toHaveCount(0);
+      await expect(sheet.locator("button[type=submit]")).toBeDisabled();
+      await expectNoAxeViolations(page, `zone sheet, pricing block, ${width} ${appLocale}`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/zone-block-${appLocale}-${width}.png` });
+    }
+    expect(writes).toEqual([]);
+  });
+
   test("suspend asks first, naming the store", async ({ page }) => {
     const writes = await mockWrites(page);
     await page.goto(`${BASE}/stores/${S2}`);

@@ -166,6 +166,20 @@ describe("mapRf2Error: store time zone codes (RT-477 / RT-401)", () => {
     if (r.kind === "banner") expect(r.requestId).toBe("req-tz");
   });
 
+  test("409 pricing_authority_blocks_timezone_change -> a banner that does not offer a retry", () => {
+    const r = mapRf2Error({
+      status: 409,
+      error: coded("pricing_authority_blocks_timezone_change"),
+      context: "store",
+    });
+    expect(r).toEqual({
+      kind: "banner",
+      messageKey: "stores.errors.timezonePricingBlocked",
+      requestId: "req-tz",
+      retryable: false,
+    });
+  });
+
   test("any other 409 on a store stays the inline code conflict", () => {
     const r = mapRf2Error({ status: 409, error: coded("store_code_conflict"), context: "store" });
     expect(r.kind).toBe("conflict");

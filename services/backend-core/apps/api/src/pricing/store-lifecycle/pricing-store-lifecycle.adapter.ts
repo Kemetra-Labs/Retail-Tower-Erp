@@ -11,11 +11,14 @@
  *     created or (re)activated after revisions were published, so its applied revision starts at the
  *     head. No row when the tenant has no revision yet; an existing row is kept (the primary key makes
  *     it idempotent). 0121's insert trigger accepts a row that names the tenant's head.
+ *   - `blocksZoneChange` (RTV-20 B6, spec 044 decision D2): every authority but `legacy` blocks, a missing or
+ *     unknown one included (fail closed).
  */
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 
 import type { StorePricingBootstrap, StorePricingLifecycle } from "../../stores";
+import { tenantAuthority } from "../pricing-authority";
 import { lockPricingPublish } from "../pricing-publish-lock";
 
 @Injectable()
@@ -33,5 +36,9 @@ export class PricingStoreLifecycleAdapter implements StorePricingLifecycle {
      ON CONFLICT (tenant_id, store_id, revision_no) DO NOTHING`,
       [input.tenantId, input.storeId, input.actorUserId, input.correlationId],
     );
+  }
+
+  async blocksZoneChange(client: Pick<PoolClient, "query">, tenantId: string): Promise<boolean> {
+    return (await tenantAuthority(client, tenantId)) !== "legacy";
   }
 }

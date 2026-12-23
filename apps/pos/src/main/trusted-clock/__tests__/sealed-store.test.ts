@@ -161,6 +161,10 @@ describe('the sealed marks', () => {
     sealAvailable = false;
     const store = openStore();
     expect(() => store.load()).toThrow();
+    expect(warn).toHaveBeenCalledWith(
+      { operation: 'load', code: 'NO_SEAL' },
+      'trusted_clock:store_failed',
+    );
     expect(() => {
       store.save(NO_FLOOR, []);
     }).toThrow();
@@ -174,7 +178,10 @@ describe('the sealed marks', () => {
     expect(() => store.load()).toThrow();
     expect(() => store.load()).toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith({ operation: 'load' }, 'trusted_clock:store_failed');
+    expect(warn).toHaveBeenCalledWith(
+      { operation: 'load', code: undefined },
+      'trusted_clock:store_failed',
+    );
     db.run('ALTER TABLE away RENAME TO trusted_clock_marks');
     expect(store.load()).toBeNull();
     db.run('ALTER TABLE trusted_clock_marks RENAME TO away');
