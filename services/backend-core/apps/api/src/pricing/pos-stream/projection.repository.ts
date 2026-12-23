@@ -13,7 +13,7 @@ import { keyProjector, type ProjectedKey, type ProjectionContext } from "./proje
 
 /** Event rows taken from the cursor at once: each batch holds the event loop while it is decoded. */
 const FETCH_ROWS = 1_000;
-/** The longest a projection holds the event loop before other requests get a turn. */
+/** After this long a projection gives other requests a turn, before its next key. */
 const MAX_TURN_MS = 20;
 
 /** What names one projection: the pair, its floor, and the zone its local bounds are read in. */
@@ -67,8 +67,8 @@ async function* storeEvents(client: PoolClient, ctx: ProjectionContext, after: P
 
 /**
  * Every key after `after` that has an event this Store can use, projected, in wire order; one with
- * no segment left has a null `entry`. Stop iterating at any key. Other requests get a turn at least
- * every `MAX_TURN_MS`. Once per transaction: the cursor has a fixed name.
+ * no segment left has a null `entry`. Stop iterating at any key. Other requests get a turn
+ * between keys, every `MAX_TURN_MS`. Once per transaction: the cursor has a fixed name.
  */
 export async function* projectKeys(client: PoolClient, key: ProjectionKey, after: PriceKey | null): AsyncGenerator<ProjectedKey> {
   const ctx = await loadProjectionContext(client, key);

@@ -218,6 +218,7 @@ const row = (over: Partial<ChangeSetRow> = {}): ChangeSetRow => ({
   state: "draft",
   version: 1,
   validated_at_revision: null,
+  critical: false,
   preview_hash: null,
   sensitive: null,
   sensitivity_reasons: [],
