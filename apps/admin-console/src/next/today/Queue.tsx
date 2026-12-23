@@ -273,6 +273,7 @@ export function Queue({
           ) : null}
         </div>
       )}
+      {model.stockJudged && !model.loading ? <p className="d-today-foot">{c.stockNote}</p> : null}
     </Panel>
   );
 }

@@ -420,6 +420,20 @@ describe("Overview panels (RT-559, spec 009)", () => {
     expect(screen.queryByText(/Cairo Festival City/)).toBeNull();
   });
 
+  test("RTV-39: the classic page still stops at the active store, mapped or not", async () => {
+    activeContext.mockReturnValue(ctx("owner", { id: A, name: "Cairo Festival City" }));
+    listErpnextNegativeOnHandStores.mockImplementation(() =>
+      ok({
+        items: [summary(A, "Cairo Festival City", "no_warehouse_mapping", 0)],
+        nextCursor: "p2",
+      }),
+    );
+    renderOverview();
+    const stock = await findRow(stockLabel("Cairo Festival City"));
+    expect(within(stock).getByText("Negative items: Unknown")).toBeTruthy();
+    expect(listErpnextNegativeOnHandStores).toHaveBeenCalledTimes(1);
+  });
+
   test("tenant-wide, the stock rows list every store the API returns across pages", async () => {
     activeContext.mockReturnValue(ctx("owner"));
     listErpnextNegativeOnHandStores.mockImplementation((q: { cursor?: string }) =>

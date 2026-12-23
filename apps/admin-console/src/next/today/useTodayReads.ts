@@ -4,7 +4,6 @@ import { pageCount } from "@/attention/overviewLogic";
 import {
   type DevicesToday,
   type Found,
-  type LowStockFound,
   type OpenShiftsToday,
   systemStatusKey,
   useDeviceHealth,
@@ -12,6 +11,7 @@ import {
   useLowStockFound,
   useOpenShifts,
   useQuarantineFound,
+  useRunoutFound,
   useSystemStatus,
   useUnknownFound,
   useVarianceFound,
@@ -19,6 +19,7 @@ import {
 import { useGlanceSummary, useRecentSales } from "@/attention/useGlancePanels";
 import {
   type OverviewSession,
+  type StockPanel,
   useOverviewSession,
   useReadinessPanel,
   useStockPanel,
@@ -69,11 +70,12 @@ function readingOf<T>(
 const foundMap = (f: Found) => ({ count: f.count, storeIds: f.storeIds, partial: f.partial });
 
 /**
- * RT-1810 R1 (DESIGN.md §13.7.3): the reorder row exists only when reorder levels are configured.
+ * RT-1810 R1 (DESIGN.md §13.7.3): the reorder row exists only when reorder levels are configured,
+ * and (RTV-39) the running-out row only when the business keeps stock records.
  * Not configured leaves the row out (Stock › Low stock says what to set up); nothing judgeable
  * stays an unknown dash; loading, hidden and a failed read keep their own states.
  */
-export function lowReadingOf(state: PanelState<LowStockFound>): Reading {
+export function lowReadingOf(state: PanelState<Found & { configured: boolean }>): Reading {
   if (state.status === "ready" && !state.data.configured) return { status: "hidden" };
   return readingOf(state, foundMap);
 }
@@ -130,6 +132,21 @@ function stockFound(
   return { count, storeIds: hits.map((s) => s.storeId) };
 }
 
+/**
+ * RTV-39: no row when no store has an ERPNext warehouse (a setup state, like reorder levels). Only
+ * a member of every store can prove that: the server lists the others just their own stores.
+ */
+export function stockReadingOf(state: PanelState<StockPanel>, access: Ctx["access"]): Reading {
+  if (state.status === "ready" && state.data.noneMapped && access === "all")
+    return { status: "hidden" };
+  return readingOf(state, (s) => {
+    const f = stockFound(s.stores);
+    if (!s.truncated || f.count.kind === "unproven") return f;
+    const n = f.count.kind === "none" ? 0 : f.count.count;
+    return { ...f, count: pageCount(n, "more") };
+  });
+}
+
 export interface TodayReads {
   session: OverviewSession;
   ctx: Ctx;
@@ -173,10 +190,11 @@ export function useTodayReads(): TodayReads {
   const variance = useVarianceFound(session, nowMs);
   const unknown = useUnknownFound(session);
   const low = useLowStockFound(session);
+  const runout = useRunoutFound(session);
   const quarantine = useQuarantineFound(session);
   const forced = useForceClosedFound(session, nowMs, FORCE_CLOSED_AUDIT_READ_ENABLED);
   const openShifts = useOpenShifts(session, access);
-  const stock = useStockPanel(session);
+  const stock = useStockPanel(session, true);
   const devices = useDeviceHealth(session, canReadDevices(session.role));
   const recent = useRecentSales(session, nowMs);
   const system = useSystemStatus(session);
@@ -194,13 +212,9 @@ export function useTodayReads(): TodayReads {
     stale: readingOf(openShifts, (os) => openShiftsFound(os, session.activeStoreId)),
     variance: readingOf(variance.state, foundMap),
     unknown: readingOf(unknown, foundMap),
-    stockdiff: readingOf(stock, (s) => {
-      const f = stockFound(s.stores);
-      if (!s.truncated || f.count.kind === "unproven") return f;
-      const n = f.count.kind === "none" ? 0 : f.count.count;
-      return { ...f, count: pageCount(n, "more") };
-    }),
+    stockdiff: stockReadingOf(stock, access),
     forced: readingOf(forced, foundMap),
+    runout: lowReadingOf(runout),
     low: lowReadingOf(low),
     // The panel is `hidden` while the switch is on, readiness is met or the read is refused.
     counts: readingOf(counts, (n) => ({ count: n, storeIds: [] })),
@@ -210,6 +224,7 @@ export function useTodayReads(): TodayReads {
   if (variance.state.status === "ready") found.variance = variance.state.data;
   if (unknown.status === "ready") found.unknown = unknown.data;
   if (low.status === "ready") found.low = low.data;
+  if (runout.status === "ready") found.runout = runout.data;
   if (devices.status === "ready") found.tills = tillsFound(devices.data);
   if (forced.status === "ready") found.forced = forced.data;
 

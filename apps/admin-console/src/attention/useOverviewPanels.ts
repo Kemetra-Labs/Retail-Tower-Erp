@@ -72,6 +72,11 @@ export interface StockPanel {
   stores: StoreNegativeOnHandSummary[];
   /** The page cap was reached before the last page: some stores are not listed. */
   truncated: boolean;
+  /**
+   * RTV-39: every store the member can read was seen and none has an ERPNext warehouse, so ERPNext
+   * stock is not set up. False while that is not proven.
+   */
+  noneMapped: boolean;
 }
 
 /** A bound on the store walk; one page already holds 50 stores. */
@@ -102,10 +107,13 @@ type WalkEnd = "more" | "last" | "cap";
 
 function readyStores(
   stores: StoreNegativeOnHandSummary[],
-  truncated = false,
+  facts: Pick<StockPanel, "truncated" | "noneMapped">,
 ): PanelRead<StockPanel> {
-  return { kind: "ready", data: { stores, truncated } };
+  return { kind: "ready", data: { stores, ...facts } };
 }
+
+const isMapped = (s: StoreNegativeOnHandSummary): boolean =>
+  s.snapshot.status !== "no_warehouse_mapping";
 
 /**
  * What the stores read so far prove, or null to keep walking. With an active
@@ -117,35 +125,48 @@ function walkOutcome(
   activeStoreId: string | null,
   end: WalkEnd,
 ): PanelRead<StockPanel> | null {
-  if (!activeStoreId) return end === "more" ? null : readyStores(stores, end === "cap");
+  const noneMapped = end === "last" && stores.length > 0 && !stores.some(isMapped);
+  if (!activeStoreId) {
+    return end === "more" ? null : readyStores(stores, { truncated: end === "cap", noneMapped });
+  }
   const found = stores.filter((s) => s.storeId === activeStoreId);
-  if (found.length > 0) return readyStores(found);
+  if (found.length > 0) return readyStores(found, { truncated: false, noneMapped });
   return end === "more" ? null : { kind: "hidden" };
 }
 
 /**
  * The one walk §5.2 allows: following `nextCursor` to list stores (each count is
- * per store, so nothing is summed across pages).
+ * per store, so nothing is summed across pages). `proveMapping` (Today, RTV-39): a found active
+ * store with no warehouse does not end the walk until another store has one or the list ends; a
+ * later page that fails leaves the row found, with nothing proven about the other stores.
  */
-async function readStockStores(activeStoreId: string | null): Promise<PanelRead<StockPanel>> {
+async function readStockStores(
+  activeStoreId: string | null,
+  proveMapping: boolean,
+): Promise<PanelRead<StockPanel>> {
+  let found: PanelRead<StockPanel> | null = null;
   const stores: StoreNegativeOnHandSummary[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_STORE_PAGES; page++) {
     const read = readResult(await listErpnextNegativeOnHandStores({ cursor }), storesPage);
-    if (read.kind !== "ready") return read;
+    if (read.kind !== "ready") return found ?? read;
     stores.push(...read.data.items);
     cursor = read.data.nextCursor ?? undefined;
     const outcome = walkOutcome(stores, activeStoreId, cursor ? "more" : "last");
-    if (outcome) return outcome;
+    if (outcome && !(proveMapping && cursor && !stores.some(isMapped))) return outcome;
+    found = outcome;
   }
   return walkOutcome(stores, activeStoreId, "cap") ?? { kind: "hidden" };
 }
 
-export function useStockPanel(session: OverviewSession): PanelState<StockPanel> {
+export function useStockPanel(
+  session: OverviewSession,
+  proveMapping = false,
+): PanelState<StockPanel> {
   return usePanelQuery({
-    key: overviewKey("stock", session),
+    key: overviewKey(proveMapping ? "today-stock" : "stock", session),
     gate: roleGate(canReadStockDiscrepancies(session.role)),
-    read: () => readStockStores(session.activeStoreId),
+    read: () => readStockStores(session.activeStoreId, proveMapping),
   });
 }
 

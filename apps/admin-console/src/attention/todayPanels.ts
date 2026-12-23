@@ -17,6 +17,15 @@ import { listAuditEvents } from "@/lib/client";
 import { type DeviceHealthView, consoleListDeviceHealth } from "@/lib/device-health-queries";
 import { consoleGetOpenShiftsSummary } from "@/lib/force-action-queries";
 import { type LowStockItem, consoleListLowStock } from "@/lib/low-stock-queries";
+import {
+  type ReorderSuggestion,
+  consoleListReorderSuggestions,
+} from "@/lib/reorder-suggestions-queries";
+import {
+  buildReorderQuery,
+  canReadReorderSuggestions,
+  isZeroQuantity,
+} from "@/lib/reorderSuggestionsLogic";
 import { consoleListQuarantinedSales } from "@/lib/sale-quarantine-queries";
 import { consoleListShiftCloses } from "@/lib/shift-close-queries";
 import { type ConsoleSystemStatus, consoleGetSystemStatus } from "@/lib/system-status-queries";
@@ -156,6 +165,77 @@ export function useLowStockFound(session: OverviewSession): PanelState<LowStockF
     key: overviewKey("today-low-stock", session),
     gate: roleGate(canReadLowStock(session.role)),
     read: async () => readResult(await consoleListLowStock(storeQuery(session)), lowStockFoundOf),
+  });
+}
+
+/**
+ * RTV-39: "soon" on Today, in days of cover. A starting choice (the business's own delivery times
+ * are not recorded anywhere); the row opens Stock › Reorder at the same target.
+ */
+export const RUNOUT_DAYS = 7;
+
+/** The contract's largest page: the list is served shortest cover first. */
+const REORDER_PAGE = 100;
+
+export interface RunoutFound extends Found {
+  /**
+   * False when no item on the page has a stock record. Items without one are listed last, so none
+   * has a level to judge: stock is not kept here, and there is nothing to say.
+   */
+  configured: boolean;
+}
+
+/**
+ * The server could not measure this item: no stock level, or no usable sales (a store with no
+ * covered day yet, or sales in another unit). Never read as fine, unless it is already short.
+ */
+const isUnjudged = (r: ReorderSuggestion): boolean =>
+  r.coverState === "unknown" || (!isShort(r) && (r.coveredDays === 0 || r.unitMismatchLines > 0));
+
+const isShort = (r: ReorderSuggestion): boolean =>
+  r.coverState === "ok" && r.daysOfCover !== null && Number(r.daysOfCover) < RUNOUT_DAYS;
+
+/**
+ * The items that will run out within `RUNOUT_DAYS`, by the server's own figures: its cover is
+ * shorter, and at that target it still suggests a reorder (so incoming stock does not cover it).
+ * The order is by cover, so a page that reaches a row past the limit has listed every short item
+ * (cover is served to one decimal, so 6.95 reads as 7.0 and is left out). What it leaves out can only be unmeasured: the page's own note says those
+ * are not judged, because past 100 items a row for them would never go away.
+ */
+export function runoutFoundOf(data: unknown): RunoutFound | undefined {
+  const list = data as { rows?: unknown; nextCursor?: unknown } | undefined;
+  if (!Array.isArray(list?.rows)) return undefined;
+  const rows = (list.rows as ReorderSuggestion[]).filter((r) => r.storeStatus === "active");
+  const more = typeof list.nextCursor === "string";
+  const hits = rows.filter(
+    (r) => isShort(r) && r.suggestedQuantity !== null && !isZeroQuantity(r.suggestedQuantity),
+  );
+  // Any row counts here, an inactive store's too: the order is over all of them.
+  const cut = more && (list.rows as ReorderSuggestion[]).every(isShort);
+  const unjudged = rows.some(isUnjudged);
+  const open = cut || (hits.length === 0 && unjudged);
+  return {
+    count: pageCount(hits.length, open ? "more" : null),
+    storeIds: [...new Set(hits.map((r) => r.storeId))],
+    sample: sampleOf(hits),
+    partial: cut || unjudged,
+    configured: rows.length === 0 || rows.some((r) => r.sellableOnHand !== null),
+  };
+}
+
+/** Items running out soon: one page of the reorder read, on load, scope change and Refresh only. */
+export function useRunoutFound(session: OverviewSession): PanelState<RunoutFound> {
+  return usePanelQuery({
+    key: overviewKey("today-runout", session),
+    gate: roleGate(canReadReorderSuggestions(session.role)),
+    read: async () =>
+      readResult(
+        await consoleListReorderSuggestions({
+          ...buildReorderQuery(RUNOUT_DAYS, session.activeStoreId),
+          limit: REORDER_PAGE,
+        }),
+        runoutFoundOf,
+      ),
   });
 }
 
