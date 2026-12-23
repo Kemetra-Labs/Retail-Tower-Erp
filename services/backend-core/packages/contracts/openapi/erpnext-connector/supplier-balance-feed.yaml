@@ -505,7 +505,11 @@ components:
         `validation_error` (400): an unknown key or `outcome`, a malformed
         amount or key, a zero amount, a document or supplier listed twice, a currency other
         than the request's, a `tenant_id` or other server-owned field, or more
-        rows than `maxRows`. Nothing is recorded.
+        rows than `maxRows`. Nothing is recorded. A well-formed `DocumentKey`
+        or `supplierRef` that Backend-Core does not know is NOT an error, so
+        one stray document cannot stop every reading: it changes no invoice or
+        return, and its amount shows in the supplier's "Other items in
+        ERPNext".
       content:
         application/json:
           schema:

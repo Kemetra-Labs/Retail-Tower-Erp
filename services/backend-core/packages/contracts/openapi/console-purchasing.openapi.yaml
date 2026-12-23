@@ -206,8 +206,8 @@ info:
         is `balance.availableAmount`: ERPNext's figure less every payment
         ERPNext had not settled when the reading was requested. Above it is
         422 `over_allocated`. While an invoice is being updated, or has a
-        return ERPNext has not confirmed, it is 422 `invoice_updating` or
-        `invoice_blocked_by_return`. An invoice ERPNext refused or cancelled,
+        return that the reading does not count for certain, it is 422
+        `invoice_updating` or `invoice_blocked_by_return`. An invoice ERPNext refused or cancelled,
         one that owes nothing, and, once posting is on, one recorded before
         the books started is 422 `invoice_not_payable`. The Connector still
         makes the last check.
@@ -222,9 +222,9 @@ info:
         `credit_not_available`. When a supplier has unused credit that a
         payment does not use, the client asks the person to confirm; the
         server does not refuse. Credits are for documents in ERPNext only.
-      * **Posting switched off.** A payment of, or a return against, a
-        document that is already in ERPNext is 422 `posting_off`, because
-        ERPNext would never hear of it.
+      * **Posting switched off.** A payment of, a return against, or an
+        invoice for a document that is already in ERPNext is 422
+        `posting_off`, because ERPNext would never hear of it.
       * **A payment ERPNext refused** no longer lowers what is owed, and
         stays visible on its invoice as `balance.paidNotInErpnextAmount`, so
         nobody pays the supplier twice.
@@ -1724,8 +1724,9 @@ components:
             - $ref: "#/components/schemas/NonNegativeAmount"
             - type: "null"
           description: >
-            The most a payment may allocate: `owedAmount` less the payments
-            ERPNext had not settled at the reading, never below zero. `0`
+            The most a payment may allocate: `owedAmount` less every payment
+            that had no final outcome when the reading was requested, also
+            one posted since, never below zero. `0`
             while a return blocks the invoice, while posting is switched off
             for an invoice that is in ERPNext, and once posting is on for one
             recorded before the books started. For a `before_books_start`
@@ -1742,7 +1743,7 @@ components:
           description: >
             Payments recorded here that ERPNext refused: the supplier may have
             this money although ERPNext still shows it as owed. A payment that
-            needs reconciliation lowers `owedAmount` until a reading requested
+            needs reconciliation lowers `availableAmount` until a reading requested
             after its outcome; from that reading on it is counted here, because
             ERPNext's figure may or may not include it.
         blockingReturns:
@@ -1751,8 +1752,10 @@ components:
           items:
             $ref: "#/components/schemas/ReturnReference"
           description: >
-            Returns against this invoice that ERPNext has not confirmed. While
-            there is one the invoice cannot be paid. Always empty for a
+            Returns against this invoice that the reading does not count for
+            certain: waiting to be posted, refused, or posted after the
+            reading was requested (`posted`; the next reading clears it).
+            While there is one the invoice cannot be paid. Always empty for a
             `before_books_start` invoice, whose returns never go to ERPNext.
     ReturnReference:
       type: object
@@ -1760,7 +1763,8 @@ components:
       required: [returnId, storeId, businessDate, postingStatus]
       description: >
         Enough to find a return and to say what to do: wait while it is
-        `pending` or `failed` (retried), get help when it is `rejected`.
+        `pending` or `failed` (retried), wait for a new reading when it is
+        `posted`, get help when it is `rejected`.
       properties:
         returnId:
           type: string
@@ -1788,7 +1792,9 @@ components:
         availableAmount:
           $ref: "#/components/schemas/PositiveAmount"
           description: >
-            ERPNext's unused credit less what waiting payments use.
+            ERPNext's unused credit less what is used by every payment that
+            had no final outcome when the reading was requested, also one
+            posted since.
     SupplierBalance:
       type: object
       additionalProperties: false
