@@ -144,7 +144,7 @@ it("a grant opens the four Asks for that shop only, a revoke closes them at once
 it("every Ask closes by itself at the end date", async () => {
   if (skip()) return;
   const t = await newTenant(env!.admin);
-  const until = inFuture(3_000);
+  const until = inFuture(8_000);
   await grant(t, until);
   expect(await gates(t)).toEqual(all("open"));
   await new Promise((r) => setTimeout(r, Date.parse(until) - Date.now() + 250));
@@ -154,10 +154,26 @@ it("every Ask closes by itself at the end date", async () => {
   expect((await cli(t, "show")).body).toMatchObject({ inForce: false, state: "trial" });
 });
 
+it("refuses to replace a plan that has overrides, so an Ask disabled for the shop is not turned back on", async () => {
+  if (skip()) return;
+  const t = await newTenant(env!.admin);
+  const featureId = managerOpsFeature.featureId;
+  await platformEntitlementGrants(env!.app).publishRevision({ actorUserId: PLATFORM_ADMIN, requestId: null }, t.tenantId, {
+    expectedVersion: 0,
+    state: "trial",
+    ...AI_PLAN,
+    effectiveUntil: inFuture(DAY),
+    overrides: [{ featureId, action: "disable", reason: "not for this shop" }],
+    reason: "rtv62 override",
+  });
+  expect(await grant(t, inFuture(2 * DAY))).toMatchObject({ code: EXIT.refused, body: { reason: "has_overrides" } });
+  expect(await gates(t)).toEqual({ ...all("open"), [featureId]: "not_entitled" });
+});
+
 it("a revoke also stops a grant that was scheduled for later", async () => {
   if (skip()) return;
   const t = await newTenant(env!.admin);
-  const start = Date.now() + 1_500;
+  const start = Date.now() + 6_000;
   await platformEntitlementGrants(env!.app).publishRevision({ actorUserId: PLATFORM_ADMIN, requestId: null }, t.tenantId, {
     expectedVersion: 0,
     state: "trial",

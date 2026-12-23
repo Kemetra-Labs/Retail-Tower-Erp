@@ -5,7 +5,8 @@
  *   - A grant is a trial on `ai_preview@2` (migration 0166) with an end date, so it lapses by itself. The end
  *     date is an instant with a zone, at most 92 days ahead.
  *   - A revoke publishes state `none`, effective at once. It closes whatever plan is in force, and a grant
- *     scheduled for later, because the newest revision wins.
+ *     scheduled for later, because the newest revision wins. It does not trust this machine's clock to skip
+ *     the write: a plan past its end date is still revoked, because the Asks go by the database's clock.
  *   - The owner's opt-outs are a separate record: a grant never turns an opted-out feature back on.
  *   - Repeating a command that already took effect writes nothing. `--dry-run` never writes.
  *
@@ -73,6 +74,8 @@ export function parseArgs(argv: readonly string[]): ParsedArgs | null {
   const flags = readFlags(rest, new Set(valued), new Set(bare));
   // Every valued flag of the command is required.
   if (flags === null || valued.some((f) => !flags.has(f))) return null;
+  // A forgotten value must not swallow the next flag: `--reason --dry-run` would write for real.
+  if ([...flags.values()].some((v) => v.startsWith("--"))) return null;
   const tenantId = flags.get("--tenant")!;
   const actorUserId = flags.get("--actor")!;
   const reason = (flags.get("--reason") ?? "").trim();
@@ -91,12 +94,15 @@ export function parseArgs(argv: readonly string[]): ParsedArgs | null {
 /** The end date as a canonical instant, or null when it is malformed, not in the future or too far ahead. */
 function endDate(raw: string, now: Date): string | null {
   const day = INSTANT.exec(raw)?.[1];
-  // `Date.parse` rolls 30 February over to March: the calendar day must survive a round trip.
-  if (day === undefined || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
   const at = Date.parse(raw);
+  // `Date.parse` rolls 30 February over to March: the calendar day must survive a round trip.
+  if (day === undefined || Number.isNaN(at) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) return null;
   const ahead = at - now.getTime();
   return ahead > 0 && ahead <= MAX_GRANT_DAYS * DAY_MS ? new Date(at).toISOString() : null;
 }
+
+/** States that open nothing at any time. */
+const CLOSED_STATES: ReadonlySet<string> = new Set(["none", "expired", "cancelled"]);
 
 /** The revision that opens a plan now, or null. */
 function planInForce(current: CurrentRevision, now: Date): NonNullable<CurrentRevision["effective"]> | null {
@@ -123,6 +129,7 @@ function show(current: CurrentRevision, now: Date): Outcome {
     planCode: e?.planCode ?? null,
     catalogVersion: e?.catalogVersion ?? null,
     effectiveUntil: e?.effectiveUntil?.toISOString() ?? null,
+    overrideCount: e?.overrideCount ?? 0,
     entitlementVersion: current.headVersion,
   };
 }
@@ -132,6 +139,8 @@ async function grant(session: AiPlanSession, args: ParsedArgs, at: { current: Cu
   if (hasScheduledChange(current)) return refused("scheduled_change");
   const inForce = planInForce(current, now);
   if (inForce !== null && inForce.planCode !== AI_PLAN.planCode) return refused("other_plan_in_force");
+  // A new revision would drop them, and turn a feature disabled for this shop back on.
+  if ((current.effective?.overrideCount ?? 0) > 0) return refused("has_overrides");
   const same = inForce?.catalogVersion === AI_PLAN.catalogVersion && inForce.state === "trial";
   if (same && inForce.effectiveUntil?.toISOString() === effectiveUntil) {
     return { outcome: "already_in_force", entitlementVersion: inForce.version, ...AI_PLAN, effectiveUntil };
@@ -147,11 +156,11 @@ async function grant(session: AiPlanSession, args: ParsedArgs, at: { current: Cu
   return { outcome: "granted", ...published, ...AI_PLAN, effectiveUntil };
 }
 
-async function revoke(session: AiPlanSession, args: ParsedArgs, at: { current: CurrentRevision; now: Date }): Promise<Outcome> {
-  if (planInForce(at.current, at.now) === null && !hasScheduledChange(at.current)) return { outcome: "already_off" };
+async function revoke(session: AiPlanSession, args: ParsedArgs, current: CurrentRevision): Promise<Outcome> {
+  if (CLOSED_STATES.has(current.effective?.state ?? "none") && !hasScheduledChange(current)) return { outcome: "already_off" };
   if (args.dryRun) return { outcome: "would_revoke" };
   const published = await session.publish({
-    expectedVersion: at.current.headVersion,
+    expectedVersion: current.headVersion,
     state: "none",
     planCode: null,
     catalogVersion: null,
@@ -182,7 +191,7 @@ export async function runAiPlanCli(argv: readonly string[], io: AiPlanIo): Promi
     const tenant = await session.tenant();
     if (tenant === null) return finish(refused("unknown_tenant"));
     if (args.command === "show") return finish(show(current, now), tenant.name);
-    if (args.command === "revoke") return finish(await revoke(session, args, { current, now }), tenant.name);
+    if (args.command === "revoke") return finish(await revoke(session, args, current), tenant.name);
     if (tenant.status !== "active") return finish(refused("tenant_not_active"), tenant.name);
     return finish(await grant(session, args, { current, now, effectiveUntil }), tenant.name);
   } finally {

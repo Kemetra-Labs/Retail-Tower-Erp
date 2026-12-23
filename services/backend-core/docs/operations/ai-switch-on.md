@@ -62,11 +62,13 @@ records stay.
 |---|---|
 | `end_date` | Not an instant with a zone, already past, or more than 92 days ahead |
 | `unknown_tenant` | No such shop, or it is deleted |
-| `tenant_not_active` | The shop is suspended |
+| `tenant_not_active` | The shop is not active (suspended or still pending) |
 | `other_plan_in_force` | The shop has another AI plan. Decide with the owner; `revoke` closes it first |
+| `has_overrides` | The plan has settings for single Asks that a new grant would drop. Decide with the owner; `revoke` clears them |
 | `scheduled_change` | A change is scheduled for later. Look with `show`; `revoke` cancels it |
 
 Exit 1 with "only a platform admin may change AI entitlements" means `--actor` is not a platform admin. Exit 1 with
-"the entitlement changed since it was read" means someone else changed it at the same moment: run `show`, then decide.
+"the entitlement changed since it was read" means someone else changed it at the same moment: run `show`, then decide. After any other exit 1 the change may or
+may not have been saved: run `show`, or run the same line again, which never applies it twice.
 
 After a grant, migration `0166` can't be rolled back (its down refuses). To undo a grant, revoke it.

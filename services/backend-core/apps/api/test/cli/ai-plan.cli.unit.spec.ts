@@ -21,6 +21,7 @@ const trial = (over: Partial<Effective> = {}): Effective => ({
   state: "trial",
   ...AI_PLAN,
   effectiveUntil: new Date(UNTIL),
+  overrideCount: 0,
   ...over,
 });
 
@@ -50,6 +51,8 @@ describe("parseArgs", () => {
     ["a reason over 500 characters", ["revoke", ...IDS, "--reason", "x".repeat(501)]],
     ["an end date on a revoke", [...REVOKE, "--until", UNTIL]],
     ["a reason on a show", ["show", ...IDS, "--reason", "look"]],
+    ["a grant whose forgotten reason would swallow --dry-run", ["grant", ...IDS, "--until", UNTIL, "--reason", "--dry-run"]],
+    ["a revoke whose forgotten reason would swallow --dry-run", ["revoke", ...IDS, "--reason", "--dry-run"]],
     ["a repeated flag", [...REVOKE, "--reason", "again"]],
   ])("refuses %s", async (_why, argv) => {
     expect(parseArgs(argv)).toBeNull();
@@ -64,6 +67,9 @@ describe("the end date, checked before any connection", () => {
     ["a date without a time and zone", "2027-01-19"],
     ["a time without a zone", "2027-01-19T22:00:00"],
     ["a day that does not exist", "2027-02-30T22:00:00Z"],
+    ["a month that does not exist", "2027-13-01T00:00:00Z"],
+    ["a day past the end of January", "2027-01-32T00:00:00Z"],
+    ["an hour that does not exist", "2027-01-19T25:00:00Z"],
     ["now", NOW.toISOString()],
     ["the past", "2027-01-04T09:00:00Z"],
     ["more than 92 days ahead", "2027-04-07T09:00:01Z"],
@@ -121,6 +127,7 @@ describe("grant", () => {
     ["an unknown shop", [undefined, null], "unknown_tenant"],
     ["a suspended shop", [undefined, { name: "Shop A", status: "suspended" }], "tenant_not_active"],
     ["another plan in force", [{ headVersion: 1, effective: trial({ planCode: "ai_paid", catalogVersion: 1, state: "active", effectiveUntil: null }) }], "other_plan_in_force"],
+    ["a shop with overrides, which a new grant would drop", [{ headVersion: 3, effective: trial({ overrideCount: 1 }) }], "has_overrides"],
     ["a change that is scheduled for later", [{ headVersion: 4, effective: trial() }], "scheduled_change"],
   ])("refuses %s and writes nothing", async (_why, args, reason) => {
     const t = setup(...args);
@@ -136,6 +143,7 @@ describe("revoke", () => {
     ["a grant in force", { headVersion: 3, effective: trial() }],
     ["any other plan in force", { headVersion: 3, effective: trial({ planCode: "ai_paid", state: "active", effectiveUntil: null }) }],
     ["a scheduled grant, before it starts", { headVersion: 1, effective: null }],
+    ["a plan past its end date by this clock (the database's may be behind)", { headVersion: 3, effective: trial({ effectiveUntil: NOW }) }],
     ["a grant of a suspended shop", { headVersion: 3, effective: trial() }, "suspended"],
   ])("closes %s at once with state none", async (_why, current, status = "active") => {
     const t = setup(current, { name: "Shop A", status });
@@ -154,7 +162,7 @@ describe("revoke", () => {
   it.each<[string, CurrentRevision]>([
     ["never granted", { headVersion: 0, effective: null }],
     ["already revoked", { headVersion: 4, effective: trial({ version: 4, state: "none", planCode: null, catalogVersion: null, effectiveUntil: null }) }],
-    ["already ended", { headVersion: 3, effective: trial({ effectiveUntil: NOW }) }],
+    ["cancelled", { headVersion: 3, effective: trial({ state: "cancelled" }) }],
   ])("writes nothing when the plan is %s", async (_why, current) => {
     const t = setup(current);
     expect(await t.run(REVOKE)).toBe(EXIT.ok);
