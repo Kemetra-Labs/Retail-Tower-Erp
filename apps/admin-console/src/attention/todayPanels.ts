@@ -198,8 +198,8 @@ const isShort = (r: ReorderSuggestion): boolean =>
 /**
  * The items that will run out within `RUNOUT_DAYS`, by the server's own figures: its cover is
  * shorter, and at that target it still suggests a reorder (so incoming stock does not cover it).
- * The order is by cover (served to one decimal), so a page that reaches a row past the limit has
- * listed every short item. What it leaves out can only be unmeasured: the page's own note says those
+ * The order is by cover, so a page that reaches a row past the limit has listed every short item
+ * (cover is served to one decimal, so 6.95 reads as 7.0 and is left out). What it leaves out can only be unmeasured: the page's own note says those
  * are not judged, because past 100 items a row for them would never go away.
  */
 export function runoutFoundOf(data: unknown): RunoutFound | undefined {

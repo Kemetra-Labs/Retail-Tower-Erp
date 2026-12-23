@@ -264,7 +264,7 @@ const ar: TodayCopy = {
   unproven: {
     runout: {
       title: "أيام التغطية غير معروفة لكل الأصناف",
-      why: "بعض الأصناف بلا سجل مخزون أو رصيدها دون الصفر أو لا يوجد لها سجل مبيعات صالح بعد، أو القائمة أطول مما تقرؤه هذه الصفحة.",
+      why: "بعض الأصناف بلا سجل مخزون أو رصيدها دون الصفر أو لا يوجد لها سجل مبيعات صالح بعد أو بيعت بوحدة أخرى، أو القائمة أطول مما تقرؤه هذه الصفحة.",
     },
     tills: {
       title: "لم تُفحص كل أجهزة الكاشير",
@@ -590,7 +590,7 @@ const en: TodayCopy = {
   unproven: {
     runout: {
       title: "Days of cover are not known for every item",
-      why: "Some items have no stock record, a stock below zero or no usable sales history yet, or the list is longer than this page reads.",
+      why: "Some items have no stock record, a stock below zero, no usable sales history yet or sales in another unit, or the list is longer than this page reads.",
     },
     tills: {
       title: "Not every till was checked",
