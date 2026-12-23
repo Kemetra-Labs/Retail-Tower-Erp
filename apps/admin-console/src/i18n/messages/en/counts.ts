@@ -145,7 +145,7 @@ export const counts: MessagesOf<typeof ar> = {
   // --- Review ----------------------------------------------------------------------------
   "counts.review.title": "Variance review",
   "counts.review.sub":
-    "Variance is counted minus expected at the cut. Figures are as the server sent them.",
+    "Variance is counted minus expected at the cut. Figures are as the server sent them. A product's first count can include sales made before sales started to reduce stock here, so a shortage alone does not mean goods are missing.",
   "counts.review.caption": "Count variances by product",
   "counts.review.col.product": "Product",
   "counts.review.col.expected": "Expected at the cut",
@@ -215,12 +215,18 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.late.empty": "No findings.",
   "counts.late.loadMore": "Load more findings",
 
-  "counts.cut.devices": "POS devices blocking the cut",
-  "counts.cut.warehouses": "ERPNext warehouses blocking the cut",
+  "counts.cut.devices": "POS devices blocking the count",
+  "counts.cut.warehouses": "ERPNext warehouses blocking the count",
   "counts.cut.device.no_heartbeat": "The device has sent no health report",
   "counts.cut.device.stale_heartbeat": "The device's last report is older than the cut request",
   "counts.cut.device.queue_unknown": "The device did not report its sale queue",
-  "counts.cut.device.queue_pending": "The device's queue holds a pending, failed or held sale",
+  "counts.cut.device.queue_pending":
+    "The device still has something to send, or a sale it could not send is still open",
+  "counts.cut.refusedSales.act":
+    "If the device has synced, a sale it could not send must be recorded or closed first.",
+  "counts.cut.refusedSales.link": "Open sales the till could not send",
+  "counts.cut.refusedSales.ask":
+    "If the device has synced, a sale it could not send must be recorded or closed first. Ask an owner or a tenant admin to do it.",
   "counts.cut.warehouse.import_not_past_cut": "No stock import has completed since the cut request",
   "counts.error.ownerOnly": "Only the tenant owner can read or change this setting.",
 
@@ -251,7 +257,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.error.scopeInUse":
     "At least one product is already in another live count session of the store. The session was not opened.",
   "counts.error.cutBlocked":
-    "The Count Cut is not ready yet: not every POS device of the store has synced, or the ERPNext import has not caught up. No cut was recorded. Try again after syncing.",
+    "The count cannot go on yet: not every POS device of the store has synced, a sale a till could not send is still open, or the ERPNext import has not caught up. Nothing changed. Clear the cause, then try again.",
   "counts.error.approverConflict":
     "Whoever took part in counting or submitting cannot approve, unless the tenant owner enabled the small-shop exception. The count was not approved. Ask another person to approve it.",
   "counts.error.notAcknowledged":
