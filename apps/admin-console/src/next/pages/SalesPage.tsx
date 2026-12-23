@@ -204,6 +204,16 @@ export default function SalesPage(): React.JSX.Element {
     ] as const
   ).filter(([id]) => access[id]);
   const askOn = view === "day" || view === "stores";
+  // RTV-56: By day carries the shift Ask under the sales Ask; no empty card when neither is given.
+  const shiftAsk = view === "day" ? adapter.shiftAsk : undefined;
+  const askSlot = shiftAsk ? (
+    <>
+      {adapter.salesAsk}
+      {shiftAsk}
+    </>
+  ) : (
+    adapter.salesAsk
+  );
   const storeName = adapter.scope.storeName;
 
   return (
@@ -257,7 +267,9 @@ export default function SalesPage(): React.JSX.Element {
               />
             ) : null}
           </div>
-          {askOn ? <AskSlot slot={adapter.salesAsk} label={c.askSlotLabel} /> : null}
+          {askOn ? (
+            <AskSlot slot={askSlot} label={shiftAsk ? c.askSalesAndShiftsLabel : c.askSlotLabel} />
+          ) : null}
         </div>
       </div>
     </>
