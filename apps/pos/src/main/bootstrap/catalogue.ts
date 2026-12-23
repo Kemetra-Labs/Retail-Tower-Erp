@@ -24,6 +24,7 @@ import { registerAvailability } from './availability.js';
 import { registerInventorySafety } from './inventory-safety.js';
 import { registerTrackedLines } from './tracked-lines.js';
 import { registerOffers } from './offers.js';
+import { registerPricingStream } from './pricing-stream.js';
 import { registerTrustedClock, type TrustedClockWiringDeps } from './trusted-clock.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
 import { registerLostDemandCapture } from './lost-demand-capture.js';
@@ -205,6 +206,8 @@ export async function registerCatalogue(
   }
   // RT-1339 — the store's Offer Pack read-down rides the same deps (RT-893: `index.ts` may not grow).
   registerOffers(deps);
+  // RTV-20 B4: the store price list. Switched off in this build, so it sends nothing.
+  registerPricingStream(deps);
   // RT-1578 — the store-availability cache and its `availability:*` bridge (spec 013), same deps.
   registerAvailability(deps);
   // RT-454 S2 — the inventory safety feed (holds, Safety Revision, tracked-selling gate), same deps.

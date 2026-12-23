@@ -59,6 +59,9 @@ vi.mock('../offers.js', () => ({
     m.calls.push('registerOffers');
   }),
 }));
+// RTV-20 B4: the price list download has its own test (`pricing-stream.test.ts`).
+const registerPricingStream = vi.hoisted(() => vi.fn());
+vi.mock('../pricing-stream.js', () => ({ registerPricingStream }));
 // RTV-20 B4: the trusted clock wiring has its own test (`trusted-clock.test.ts`).
 const registerTrustedClock = vi.hoisted(() => vi.fn());
 vi.mock('../trusted-clock.js', () => ({ registerTrustedClock }));
@@ -266,6 +269,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       'driver.start',
       'registerOffers',
     ]);
+    expect(registerPricingStream).toHaveBeenCalledWith(h.deps);
     expect(registerTrustedClock).toHaveBeenCalledWith(
       expect.objectContaining({
         db: h.db,
