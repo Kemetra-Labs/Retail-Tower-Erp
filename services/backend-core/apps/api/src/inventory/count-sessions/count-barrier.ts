@@ -20,7 +20,7 @@
  *     `queue_unknown`; a gap is `queue_pending` (the existing reason codes, so
  *     the contract change stays additive);
  * and (RTV-33) NO sale of the store is `open` in the sale quarantine: once a till has uploaded a refused or held sale it
- * leaves it out of its counts, so only Backend-Core knows the goods left without a stock effect. The device that uploaded
+ * leaves it out of its counts, so only Backend-Core knows the goods may have left without a stock effect. The device that uploaded
  * it is named (`queue_pending`), also when it is revoked, retired or expired by now;
  * and EVERY mapped warehouse of the store (an active `stock` mapping, the ones the
  * import runs on) has a latest completed

@@ -476,7 +476,7 @@ export class CountSessionsService {
         throw new ConflictException({
           code: 'count_cut_barrier_not_met',
           message:
-            'The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused sale waits for repair.',
+            'The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine.',
           details: { devices: verdict.devices, warehouses: verdict.warehouses },
         });
       }

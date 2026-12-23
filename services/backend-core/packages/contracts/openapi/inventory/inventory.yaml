@@ -8,10 +8,12 @@ info:
     `count_cut_barrier_not_met` while a refused or held sale of the store is
     `open` in the sale quarantine (`sale-sync-ops/sale-sync-ops.yaml`). The
     till stops reporting such a sale once it has uploaded it, so its goods
-    have left the shelf with no stock effect and nothing else blocks the cut.
+    may have left the shelf with no stock effect and nothing else blocks the
+    cut. An item whose sale is in fact already captured also blocks until it
+    is resolved.
     The device that uploaded it is listed with the existing reason
     `queue_pending`, also when that device is revoked, retired or expired. A
-    repair or a write-off (owner or tenant_admin) clears it. No schema shape,
+    successful repair or a write-off (owner or tenant_admin) clears it. No schema shape,
     status or operation changes; only descriptions change.
     **1.26.0-draft (RTV-23, behaviour change; [GATED: contract]).**
     `createStockMovement` now refuses an `outbound` whose `reason` is missing
@@ -5778,7 +5780,7 @@ components:
           example:
             error:
               code: count_cut_barrier_not_met
-              message: "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused sale waits for repair."
+              message: "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine."
               details:
                 devices: [{ deviceId: 0198a0c4-0000-7000-8000-0000000000d1, reason: queue_pending }]
                 warehouses: [{ warehouseRef: Stores - RT, reason: import_not_past_cut }]

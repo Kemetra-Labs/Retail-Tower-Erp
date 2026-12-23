@@ -884,23 +884,24 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
     expect((await service.takeCut(as(COUNTER), STORE_A_X, await openSession())).state).toBe('cut_taken');
   });
 
-  it('reads the quarantine after the heartbeats: a sale uploaded in between is seen', async () => {
+  it('still refuses when the upload and the beat that drops the sale land between the two reads', async () => {
     if (skipped()) return;
-    let itemsRead = 0;
-    // The upload commits after the heartbeats were read and before the quarantine is.
+    // The till still counts the sale. Right after the quarantine read, the upload commits and a clean beat follows it:
+    // reading the quarantine first would then miss the sale in both places.
+    await admin.query(`UPDATE device_health SET sale_queue_dead_letter = 1 WHERE device_id = $1`, [device]);
     const racing = new CountSessionsService(
       env!.app as unknown as Pool,
       { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository,
       {
         devicesWithOpenItems: async (client, tenantId, storeId) => {
-          itemsRead += 1;
+          const seen = await inventoryOpenQuarantine.devicesWithOpenItems(client, tenantId, storeId);
           await quarantine('racing');
-          return inventoryOpenQuarantine.devicesWithOpenItems(client, tenantId, storeId);
+          await admin.query(`UPDATE device_health SET sale_queue_dead_letter = 0 WHERE device_id = $1`, [device]);
+          return seen;
         },
       },
     );
     expect(await blockedDevices(await openSession(), racing)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
-    expect(itemsRead).toBe(1);
   });
 });
 
