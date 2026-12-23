@@ -205,6 +205,7 @@ async function setup(): Promise<{
   const proc = new FakeProcess();
   const stderr = new FakeStderr();
   const result = await bootstrap({
+    checkPricingAuthority: async () => undefined,
     createContext: async () =>
       ctx as unknown as INestApplicationContext,
     process: proc,
@@ -220,6 +221,38 @@ async function setup(): Promise<{
     triggerShutdown: result.triggerShutdown,
   };
 }
+
+describe("bootstrap — pricing startup guard (RTV-21)", () => {
+  it("never creates the context when the guard refuses", async () => {
+    const createContext = jest.fn();
+    await expect(
+      bootstrap({
+        checkPricingAuthority: async () => {
+          throw new Error("pricing startup guard: refused");
+        },
+        createContext,
+        process: new FakeProcess(),
+        stderr: new FakeStderr(),
+      }),
+    ).rejects.toThrow("pricing startup guard: refused");
+    expect(createContext).not.toHaveBeenCalled();
+  });
+
+  it("runs the real check on DATABASE_URL by default (an unreachable database refuses the start)", async () => {
+    const original = process.env["DATABASE_URL"];
+    process.env["DATABASE_URL"] = "postgres://nobody@127.0.0.1:1/none";
+    const createContext = jest.fn();
+    try {
+      await expect(
+        bootstrap({ createContext, process: new FakeProcess(), stderr: new FakeStderr() }),
+      ).rejects.toThrow(/pricing startup guard: could not read/);
+    } finally {
+      if (original === undefined) delete process.env["DATABASE_URL"];
+      else process.env["DATABASE_URL"] = original;
+    }
+    expect(createContext).not.toHaveBeenCalled();
+  });
+});
 
 describe("bootstrap — happy path", () => {
   it("creates the context, resolves EmailWorker, calls start()", async () => {
@@ -325,6 +358,7 @@ describe("bootstrap — happy path", () => {
     const proc = new FakeProcess();
     const stderr = new FakeStderr();
     const result = await bootstrap({
+      checkPricingAuthority: async () => undefined,
       createContext: async () =>
         ctx as unknown as INestApplicationContext,
       process: proc,
@@ -407,6 +441,7 @@ describe("bootstrap — shutdown sequence", () => {
     const proc = new FakeProcess();
     const stderr = new FakeStderr();
     await bootstrap({
+      checkPricingAuthority: async () => undefined,
       createContext: async () =>
         ctx as unknown as INestApplicationContext,
       process: proc,

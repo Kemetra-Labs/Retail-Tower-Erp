@@ -6,7 +6,7 @@
  *   - `cashier_admission_requests` (0035) has tenant-only policies and NO
  *     platform-admin branch, so a platform-admin DELETE would see no row.
  *   - `listTenantIds` is therefore the ONLY platform-admin read (the shared
- *     `listAllTenantIds`, tenants/all-tenant-ids.ts since RT-1525 (common/ before)). It reads
+ *     `listAllTenantIds`, through the tenants port). It reads
  *     tenant ids, nothing else, through the `tenants` policy's
  *     is_platform_admin branch (the RT-179 stock sweep's boundary). Every
  *     tenant is listed, whatever its status: a suspended or deleted tenant's

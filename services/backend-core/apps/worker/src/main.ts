@@ -7,10 +7,11 @@
  *
  * Lifecycle
  * ---------
- *   1. `NestFactory.createApplicationContext(WorkerModule)`
- *   2. `app.get(EmailWorker).start()`
- *   3. install `SIGTERM` / `SIGINT` handlers
- *   4. on signal: `await app.close()` (which fires `EmailWorker.onModuleDestroy`)
+ *   1. the pricing startup guard (RTV-21): refuse to start on a tenant this build cannot serve
+ *   2. `NestFactory.createApplicationContext(WorkerModule)`
+ *   3. `app.get(EmailWorker).start()`
+ *   4. install `SIGTERM` / `SIGINT` handlers
+ *   5. on signal: `await app.close()` (which fires `EmailWorker.onModuleDestroy`)
  *      then `process.exit(0)`
  *
  * Test seam
@@ -39,6 +40,7 @@ import {
   Logger,
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { assertPricingAuthoritySupported } from "@data-pulse-2/db";
 import { shutdownOtel } from "@data-pulse-2/shared";
 
 import { EmailWorker } from "./email/email.worker";
@@ -80,6 +82,8 @@ export interface StderrLike {
 export interface BootstrapDeps {
   /** Builds the Nest application context. Defaults to `NestFactory.createApplicationContext`. */
   readonly createContext?: () => Promise<INestApplicationContext>;
+  /** The pricing startup guard (RTV-21). Defaults to the real check on `DATABASE_URL`. */
+  readonly checkPricingAuthority?: () => Promise<unknown>;
   /** Process for signal handling + exit. Defaults to the real `process`. */
   readonly process?: ProcessLike;
   /** Stderr sink for diagnostic logs. Defaults to `process.stderr`. */
@@ -131,6 +135,8 @@ export async function bootstrap(
   const createContext =
     deps.createContext ??
     (() => NestFactory.createApplicationContext(WorkerModule, { bufferLogs: false }));
+  const checkPricingAuthority =
+    deps.checkPricingAuthority ?? (() => assertPricingAuthoritySupported(process.env["DATABASE_URL"]));
   const proc: ProcessLike = deps.process ?? process;
   const stderr: StderrLike = deps.stderr ?? process.stderr;
 
@@ -147,6 +153,10 @@ export async function bootstrap(
     metricsPort: String(metricsPort),
     metricsHost,
   });
+
+  // RTV-21 (spec 044 R2): before the context, because its init hooks already start the outbox
+  // drainer and register repeatable jobs.
+  await checkPricingAuthority();
 
   const app = await createContext();
   const emailWorker = app.get(EmailWorker);
