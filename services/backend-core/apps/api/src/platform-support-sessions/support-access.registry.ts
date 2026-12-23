@@ -141,6 +141,7 @@ const VIEW: Handlers = {
   TrackingResolutionController: ["listTrackingResolutionQueue"],
   UnknownItemsController: ["tenantAdminInspectUnknownItem", "tenantAdminListUnknownItems"],
   VouchersAdminController: ["get", "list"],
+  WriteOffApprovalsController: ["getWriteOffLimit", "getWriteOffRequest", "listWriteOffRequests"],
 };
 
 const REPAIR_TILLS: Handlers = {
@@ -289,6 +290,13 @@ const NEVER: Handlers = {
   TrackingResolutionController: ["bindTrackingResolution"],
   UnknownItemsController: ["tenantAdminBulkDismissUnknownItems", "tenantAdminDismissUnknownItem"],
   VouchersAdminController: ["cancel", "issue"],
+  WriteOffApprovalsController: [
+    "approveWriteOffRequest",
+    "cancelWriteOffRequest",
+    "createWriteOffRequest",
+    "rejectWriteOffRequest",
+    "setWriteOffLimit",
+  ],
 };
 
 const BY_CLASS: Readonly<Record<SupportAccessClass, Handlers>> = {
