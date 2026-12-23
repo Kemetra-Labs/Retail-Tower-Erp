@@ -26,6 +26,9 @@
  *   - an already captured provenance with the same facts resolves the item
  *     (`already-captured`, no second sale); other facts (409) and a provenance
  *     captured in another store (404 `not_found`) keep it open for write-off;
+ *   - a body carrying `deviceSeq` (RTV-22) is stored under the till's own `payload_hash`: the till's
+ *     resend of the repaired sale (the real `SalesController.captureSale`) replays it (200, no second
+ *     sale), and a sale the till had already captured resolves the item as `already-captured`;
  *   - the membership store scope bounds the repair: an item of an ungranted,
  *     deleted or foreign store, or none at all, is the identical 404 and
  *     writes nothing; an item that is not open is 409 with nothing changed;
@@ -41,6 +44,8 @@ import request from "supertest";
 
 import type { AuditJobPayload } from "../../../src/audit/audit-job.types";
 import { saleFactsDigest } from "../../../src/sales/quarantine/quarantine-facts";
+import { SalesController } from "../../../src/sales/sales.controller";
+import { SalesService } from "../../../src/sales/sales.service";
 import { SaleQuarantineOpsService } from "../../../src/sales/sale-sync-ops/sale-quarantine-ops.service";
 import { SaleQuarantineRepairService } from "../../../src/sales/sale-sync-ops/sale-quarantine-repair.service";
 import { SaleSyncOpsModule } from "../../../src/sales/sale-sync-ops/sale-sync-ops.module";
@@ -141,6 +146,8 @@ const SEEDS: readonly Seed[] = [
   { n: 19 }, // scope and request-shape cases: never repaired
   { n: 20, body: captureBody(ext(20), { occurredAt: "0000-01-01T00:00:00.000Z" }) }, // a date Postgres refuses
   { n: 21, body: captureBody(ext(21), { operatorUserId: USER_CASHIER, occurredAt: "0000-01-01T00:00:00.000Z" }) }, // the same, with a cashier
+  { n: 22, body: captureBody(ext(22), { deviceSeq: 22 }) }, // repaired, then resent by the till
+  { n: 23, body: captureBody(ext(23), { deviceSeq: 23 }) }, // captured by the till, then repaired
 ];
 const Q = (n: number): string => id(n);
 
@@ -331,6 +338,24 @@ function repair(ref: string, session: string, key: string | null = nextKey()): r
   return key === null ? req : req.set("Idempotency-Key", key);
 }
 
+/** The till's own capture of `body`: the real controller and service over the app pool (its guards are not under test). */
+async function tillCapture(body: Record<string, unknown>): Promise<{ status: number; replayed: boolean; saleRef: string }> {
+  const controller = new SalesController(new SalesService(env!.app, saleErpAdapter), undefined as never);
+  let status = 0;
+  let replayed = false;
+  const res = {
+    status: (code: number) => {
+      status = code;
+    },
+    setHeader: (name: string, value: string) => {
+      replayed ||= name === "Idempotent-Replayed" && value === "true";
+    },
+  };
+  const req = { context: { tenantId: TENANT_A, storeId: STORE_A_X, userId: USER_OWNER_SPEC }, posDeviceId: DEVICE_X };
+  const sale = await controller.captureSale(req as never, body as never, res as never);
+  return { status, replayed, saleRef: sale.saleRef };
+}
+
 const UNTOUCHED = { state: "open", resolved_at: null, sale_id: null, repair_count: 0, last_repair_outcome: null };
 
 describe("RT-1312 consoleRepairQuarantinedSale: a repair captures the sale", () => {
@@ -410,6 +435,31 @@ describe("RT-1312 consoleRepairQuarantinedSale: a repair captures the sale", () 
     expect(lost[0]!.reason).toBeInstanceOf(RepairConflictError);
     expect(await salesOf(env!.admin, ext(18))).toHaveLength(1);
     expect((await itemState(env!.admin, Q(18))).repair_count).toBe(1);
+  });
+});
+
+describe("RTV-22 consoleRepairQuarantinedSale: a body carrying deviceSeq keeps the till's payload_hash", () => {
+  it("the till's resend of a repaired sale replays that sale: 200, no second sale", async () => {
+    if (skip()) return;
+    const body = captureBody(ext(22), { deviceSeq: 22 });
+    const repaired = await repair(Q(22), SES_OWNER_SPEC).expect(200);
+    expect(repaired.body.state).toBe("captured");
+    const resend = await tillCapture(body);
+    expect(resend).toEqual({ status: 200, replayed: true, saleRef: repaired.body.saleRef });
+    expect(await salesOf(env!.admin, ext(22))).toHaveLength(1);
+  });
+
+  it("repairing a sale the till had already captured resolves as already-captured, with no second sale", async () => {
+    if (skip()) return;
+    const till = await tillCapture(captureBody(ext(23), { deviceSeq: 23 }));
+    expect(till).toMatchObject({ status: 201, replayed: false });
+    const res = await repair(Q(23), SES_OWNER_SPEC).expect(200);
+    expect(res.body).toMatchObject({
+      state: "already-captured",
+      saleRef: till.saleRef,
+      lastRepair: { outcome: "already-captured", httpStatus: null, errorCode: null },
+    });
+    expect(await salesOf(env!.admin, ext(23))).toHaveLength(1);
   });
 });
 
