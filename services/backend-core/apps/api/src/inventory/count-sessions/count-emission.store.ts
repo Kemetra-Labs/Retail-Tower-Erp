@@ -3,14 +3,15 @@
  * (DC-2: the effects and their ERP intents are written together), after the corrections:
  *
  *   1. read the confirmed ERP item map of the approved lines and the store's active `stock` warehouse;
- *   2. `planEmission`: non-zero variance, no refusal, mapped, chunks of at most 100 in product order;
+ *   2. `planEmission`: non-zero variance or something ERPNext misses (RTV-32), no refusal, mapped, chunks of at
+ *      most 100 in product order;
  *   3. insert one `erpnext_posting_status` row per chunk (`kind = 'inventory_count'`, frozen cut + 1 µs,
  *      provenance `count:<sessionId>[:<chunk>]`) and its frozen `count_posting_lines`;
- *   4. link each line's correction effects to their chunk (`not_posted -> pending`).
+ *   4. link each line's correction effects, and the hand effects it settles, to their chunk (`-> pending`).
  *
  * Idempotent three ways: the caller holds the session row lock and the session is `approved` only once;
  * `UNIQUE (tenant, session, chunk)` plus `ON CONFLICT DO NOTHING` makes a replayed insert a no-op; and the
- * effect link only moves `not_posted` effects and refuses a count that does not match. The caller took the
+ * effect link only moves effects no other work item is posting and refuses a count that does not match. The caller took the
  * tenant's feed sequence lock BEFORE the session lock (the same order as `ackOutcome`), so the commit order
  * of new chunks is their sequence order and the connector's cursor can never skip one.
  */
@@ -26,6 +27,7 @@ import {
   type EmissionCandidate,
   type EmissionPlan,
 } from './count-emission';
+import { isOwed } from './count-repair';
 import { CountRuleError } from './count-session.rules';
 import type { BuiltLine, SessionRow } from './count-session.store';
 
@@ -95,7 +97,8 @@ async function candidatesOf(
     stockingUnit: b.body.stockingUnit,
     refusalCode: b.body.refusal?.code ?? null,
     erpnextItemRef: refs.get(b.body.productId) ?? null,
-    correctionEffectIds: byProduct.get(b.body.productId) ?? [],
+    effectIds: [...(byProduct.get(b.body.productId) ?? []), ...b.owed.handEffectIds],
+    owedToErp: isOwed(b.owed),
   }));
 }
 
@@ -178,7 +181,7 @@ async function insertChunk(
        VALUES ($1, $2, $3, $4, $5, $6, $7::numeric(19,4), $8)`,
       [intentId, session.tenant_id, seq + 1, l.productId, l.erpnextItemRef, l.warehouseRef, l.countedQuantity, l.unit],
     );
-    await linkEffects(client, intentId, l.correctionEffectIds);
+    await linkEffects(client, intentId, l.effectIds);
   }
   return intentId;
 }
@@ -193,18 +196,20 @@ async function existingChunkId(client: PoolClient, session: SessionRow, chunkNo:
   return id;
 }
 
-/** `not_posted -> pending` for the line's effects. Refuses (rolls back) if any is not a fresh `not_posted` effect. */
+/**
+ * `-> pending` for the effects the line settles: its own corrections and hand effects (`not_posted`), and what an older
+ * count left `rejected` or `reconciliation_required`, which this count takes over (its old document reference is dropped).
+ * Refuses (rolls back) if any moved since it was read. A line sent only for an open divergence has no effect to link.
+ */
 async function linkEffects(client: PoolClient, intentId: string, effectIds: readonly string[]): Promise<void> {
-  if (effectIds.length === 0) {
-    throw new CountRuleError('count_line_without_effect', 'A line to post has no correction effect.');
-  }
+  if (effectIds.length === 0) return;
   const r = await client.query(
     `UPDATE inventory_effect_integration
-        SET state = 'pending', posting_status_id = $1, updated_at = now()
-      WHERE effect_id = ANY($2::uuid[]) AND state = 'not_posted'`,
+        SET state = 'pending', posting_status_id = $1, erp_document_ref = NULL, state_reason = NULL, updated_at = now()
+      WHERE effect_id = ANY($2::uuid[]) AND state IN ('not_posted', 'rejected', 'reconciliation_required')`,
     [intentId, effectIds],
   );
   if ((r.rowCount ?? 0) !== effectIds.length) {
-    throw new CountRuleError('count_effect_not_postable', 'A correction effect of the count is not in the not_posted state.');
+    throw new CountRuleError('count_effect_not_postable', 'Another posting took a stock movement of this count meanwhile. Retry the approval.');
   }
 }

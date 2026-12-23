@@ -21,6 +21,11 @@
  *     (RT-332: a dead-lettered intent upgraded once an ERP document is known)
  *   repair_re_post            rejected                   pending
  *
+ * Three moves are made outside this table, by an approved count (RTV-32, `count-emission.store.ts`,
+ * `count-posting-ack.ts`): not_posted, or rejected / reconciliation_required under an older count,
+ * -> pending under the new count's intent; and pending -> not_posted when ERPNext answered "no
+ * change" while an earlier movement is still on its way.
+ *
  * A signal that finds the effect already in the state it would move to is a
  * no-op (the O-3 duplicate-ack echo; a concurrent repair). Every other pairing
  * is illegal and refused: confirmed is final under a different outcome (the

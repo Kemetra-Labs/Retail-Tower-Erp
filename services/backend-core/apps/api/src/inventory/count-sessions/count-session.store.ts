@@ -6,6 +6,7 @@
  * `CountLateEventFinding`, `CountObservation`).
  */
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { hasHeldErpStock } from '@data-pulse-2/db';
 import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
@@ -13,9 +14,11 @@ import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-qua
 import type { InventoryCountSales } from '../count-sales.port';
 import { judgeProduct, lastCounts, lateForApproved, productsWithLateUnrecordedSales } from './count-judgement';
 import type { CountJudgement, CountWindow } from './count-order';
+import { NOTHING_OWED, readOwedToErp, type OwedToErp } from './count-repair';
 import {
   COUNT_VARIANCE_FLAGS,
   SKIPPED_REFUSAL,
+  raisesErpStock,
   lineQuantities,
   lateAssessment,
   refusalFor,
@@ -25,15 +28,6 @@ import {
   type CountVarianceFlag,
   type PositionQuantity,
 } from './count-session.rules';
-
-export const LIVE_STATES: readonly CountSessionState[] = [
-  'open',
-  'cut_taken',
-  'submitted',
-  'approved',
-  'posting',
-  'needs_attention',
-];
 
 export interface SessionRow {
   id: string;
@@ -350,7 +344,7 @@ async function expectedPositions(
 
 const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
   count_up_without_valuation_history:
-    'The counted quantity is above expected for an item with no stock or valuation history; it cannot post.',
+    "The count would raise ERPNext's stock of an item with no stock or valuation history; it cannot post.",
   count_line_unmapped: 'The product is not mapped to an ERP item; it cannot post.',
   count_line_uom_mismatch:
     'The counted unit differs from the product stocking unit; it cannot post.',
@@ -398,7 +392,7 @@ async function externalFlags(
   return flags;
 }
 
-/** ERP has seen stock for the product at the store: some effect is confirmed or ERP-external. */
+/** ERP has seen stock for the product at the store: some effect is confirmed or ERP-external, or ERPNext reported a balance. */
 async function hasValuationHistory(
   client: PoolClient,
   storeId: string,
@@ -411,7 +405,7 @@ async function hasValuationHistory(
       WHERE m.store_id = $1 AND m.tenant_product_ref = $2 AND ei.state IN ('confirmed', 'external')`,
     [storeId, productId],
   );
-  return Number(r.rows[0]?.n ?? '0') > 0;
+  return Number(r.rows[0]?.n ?? '0') > 0 || (await hasHeldErpStock(client, storeId, productId));
 }
 
 export interface BuiltLine {
@@ -424,6 +418,8 @@ export interface BuiltLine {
   readonly erpCountedQuantity: string;
   /** RTV-37: stock moved during the count and the order is not certain, whatever other refusal the line shows. */
   readonly movementUnclear: boolean;
+  /** RTV-32: what ERPNext misses for the product, and this line settles; nothing once approved (it is linked then). */
+  readonly owed: OwedToErp;
 }
 
 /** The first and last count in use of a product, or null when it has none. */
@@ -472,12 +468,18 @@ export async function buildLine(
   const ordered = COUNT_VARIANCE_FLAGS.filter((f) => flags.has(f));
   // Once approved, the stored verdict stands: a till's clock report changes, the approved line does not.
   const movementUnclear = row.refusal_code === SKIPPED_REFUSAL || (session.approved_at === null && judged.unclear);
-  const refusalCode = refusalFor({
-    flags: ordered,
-    varianceQuantity: q.varianceQuantity,
-    hasValuationHistory: await hasValuationHistory(client, session.store_id, productId),
-    movementUnclear,
-  });
+  const owed = cutAt && session.approved_at === null ? await readOwedToErp(client, { ...session, cut_at: cutAt }, productId) : NOTHING_OWED;
+  // Once approved, the stored verdict stands: the hand movements it was judged with are linked to the work item by then.
+  const change = { varianceQuantity: q.varianceQuantity, erpIncrease: sumQuantities([q.varianceQuantity, owed.handQuantity], 'erpIncrease') };
+  const refusalCode =
+    session.approved_at !== null
+      ? row.refusal_code
+      : refusalFor({
+          flags: ordered,
+          ...change,
+          hasValuationHistory: !raisesErpStock(change) || (await hasValuationHistory(client, session.store_id, productId)),
+          movementUnclear,
+        });
   const acknowledgementRequired = ordered.some(
     (f) => f === 'divergence' || f === 'stale_snapshot' || f === 'pending',
   );
@@ -488,6 +490,7 @@ export async function buildLine(
     observed,
     expected,
     movementUnclear,
+    owed,
     erpCountedQuantity: formatQuantity(parseQuantity(q.countedTotal) - judged.erpAfterCut),
     body: {
       productId,

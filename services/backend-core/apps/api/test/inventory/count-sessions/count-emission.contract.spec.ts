@@ -42,7 +42,8 @@ const cand = (n: number): EmissionCandidate => ({
   stockingUnit: 'Nos',
   refusalCode: null,
   erpnextItemRef: `ITEM-${n}`,
-  correctionEffectIds: [`e${n}`],
+  effectIds: [`e${n}`],
+  owedToErp: false,
 });
 
 function workItem(chunkLines: number, total = 1, chunk = 1): Record<string, unknown> {

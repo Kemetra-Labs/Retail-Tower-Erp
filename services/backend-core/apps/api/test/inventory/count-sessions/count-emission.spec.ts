@@ -27,7 +27,8 @@ const cand = (n: number, over: Partial<EmissionCandidate> = {}): EmissionCandida
   stockingUnit: 'Box',
   refusalCode: null,
   erpnextItemRef: `ITEM-${n}`,
-  correctionEffectIds: [`e-${n}`],
+  effectIds: [`e-${n}`],
+  owedToErp: false,
   ...over,
 });
 
@@ -49,6 +50,13 @@ describe('planEmission', () => {
       { productId: pid(3), reason: 'refused' },
       { productId: pid(4), reason: 'unmapped' },
     ]);
+  });
+
+  it('sends a line with no variance when ERPNext misses something, but never a refused or unmapped one (RTV-32)', () => {
+    const owed = { varianceQuantity: '0.0000', owedToErp: true };
+    const plan = planEmission([cand(1, owed), cand(2, { ...owed, refusalCode: 'count_line_movement_unclear' }), cand(3, { ...owed, erpnextItemRef: null })], 'W');
+    expect(plan.chunks.flat().map((l) => [l.productId, l.countedQuantity])).toEqual([[pid(1), '7.0000']]);
+    expect(plan.skipped.map((s) => s.reason)).toEqual(['refused', 'unmapped']);
   });
 
   it('sends the ABSOLUTE counted target, never the Retail variance', () => {
@@ -84,8 +92,8 @@ describe('planEmission', () => {
   });
 
   it('keeps the correction effects of each line for the effect-to-intent link', () => {
-    const [line] = planEmission([cand(1, { correctionEffectIds: ['a', 'b'] })], 'W').chunks[0]!;
-    expect(line!.correctionEffectIds).toEqual(['a', 'b']);
+    const [line] = planEmission([cand(1, { effectIds: ['a', 'b'] })], 'W').chunks[0]!;
+    expect(line!.effectIds).toEqual(['a', 'b']);
   });
 });
 

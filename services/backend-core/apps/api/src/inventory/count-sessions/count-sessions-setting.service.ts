@@ -38,6 +38,7 @@ import {
   type ReadinessSubject,
   type UnmetReadiness,
 } from './count-readiness';
+import { unfinishedCountSessionIds } from './count-session-unfinished';
 
 const AUDIT_ACTION = 'inventory.count_sessions.update';
 const AUDIT_TARGET_TYPE = 'tenant_inventory_settings';
@@ -59,9 +60,6 @@ interface SwitchRow {
   readonly count_sessions_changed_at: Date | null;
   readonly count_sessions_changed_by: string | null;
 }
-
-/** Sessions that are not finished: switching the feature off while one exists is refused. */
-export const OPEN_COUNT_SESSION_STATES = ['open', 'cut_taken', 'submitted', 'approved', 'posting', 'needs_attention'];
 
 async function readSwitch(client: PoolClient, tenantId: string, forUpdate: boolean): Promise<SwitchRow | undefined> {
   const r = await client.query<SwitchRow>(
@@ -214,11 +212,7 @@ export class CountSessionsSettingService {
   }
 
   private async assertNoOpenSession(client: PoolClient, tenantId: string): Promise<void> {
-    const r = await client.query<{ n: string }>(
-      `SELECT count(*)::text AS n FROM count_sessions WHERE tenant_id = $1 AND state = ANY($2::text[])`,
-      [tenantId, OPEN_COUNT_SESSION_STATES],
-    );
-    if (Number(r.rows[0]?.n ?? '0') > 0) {
+    if ((await unfinishedCountSessionIds(client, { tenantId })).length > 0) {
       throw new ConflictException({
         code: 'count_sessions_open',
         message: 'Count Sessions cannot be switched off while a session is open.',

@@ -67,6 +67,23 @@ export async function lockLateEvent(client: PoolClient, tenantId: string, lateEf
   );
 }
 
+/**
+ * RTV-32: a later count of the same product settles what the late event left wrong, so compensating the old session as
+ * well would correct it twice. A later session that was approved with the product refused wrote nothing for it. Takes the lock `createSession` takes, so a session opened at the same moment is seen.
+ */
+export async function hasLaterCountOf(client: PoolClient, session: SessionFacts, productId: string): Promise<boolean> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('count_sessions:' || $1::text, 0))`, [session.store_id]);
+  const r = await client.query<{ later: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM count_sessions s JOIN count_session_lines l ON l.session_id = s.id
+        WHERE s.store_id = $1 AND s.id <> $2 AND s.state <> 'cancelled' AND l.tenant_product_ref = $3
+          AND NOT (s.approved_at IS NOT NULL AND l.refusal_code IS NOT NULL)
+          AND s.opened_at > (SELECT opened_at FROM count_sessions WHERE id = $2)) AS later`,
+    [session.store_id, session.id, productId],
+  );
+  return r.rows[0]?.later === true;
+}
+
 export async function findCompensation(
   client: PoolClient,
   tenantId: string,
