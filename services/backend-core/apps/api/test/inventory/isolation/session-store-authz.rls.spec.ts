@@ -22,6 +22,8 @@
  */
 import "reflect-metadata";
 
+import { randomUUID } from "node:crypto";
+
 import { hashPassword } from "@data-pulse-2/auth";
 import { createLogger } from "@data-pulse-2/shared";
 import { INestApplication } from "@nestjs/common";
@@ -31,6 +33,7 @@ import { Pool } from "pg";
 import request from "supertest";
 
 import { AuthModule } from "../../../src/auth/auth.module";
+import { AuthTokenRepository } from "../../../src/auth/auth-token.repository";
 import { AUTH_LOOKUP_POOL, PG_POOL } from "../../../src/database";
 import { EMAIL_JOB_ENQUEUER, NoOpEmailJobEnqueuer } from "../../../src/email/email-job.enqueuer";
 import { GlobalExceptionFilter } from "../../../src/common/exception.filter";
@@ -295,5 +298,94 @@ describe("RT-61 inventory authorization for cookie sessions (NOBYPASSRLS role, r
     const refused = await post(await sessionFor(STAFF_EMAIL)).expect(403);
     expect(JSON.stringify(refused.body)).toContain("sensitive_move_forbidden");
     await post(await sessionFor(OWNER_EMAIL)).expect(201);
+  });
+});
+
+describe("RTV-34 inventory store access for bearer tokens (NOBYPASSRLS role)", () => {
+  const LOCATION = "77777777-aaaa-4aaa-8aaa-616161616161";
+  let unbound: string;
+  let boundToA: string;
+
+  /** A `dashboard_api` token of the store-A-only manager, optionally bound to a store. */
+  async function issueToken(storeId: string | null): Promise<string> {
+    const raw = `rtv34-${randomUUID()}-${randomUUID()}`;
+    await new AuthTokenRepository(env!.admin).issue(raw, {
+      id: randomUUID(),
+      tenantId: TENANT,
+      userId: STAFF_ID,
+      storeId,
+      scope: "dashboard_api",
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    return raw;
+  }
+
+  beforeAll(async () => {
+    if (dockerSkipped) return;
+    unbound = await issueToken(null);
+    boundToA = await issueToken(STORE_A);
+  });
+
+  type Call = readonly [method: "get" | "post", path: string, body?: Record<string, unknown>];
+  /**
+   * One call per route family that shares the store check. The count-session list and the relocation would be a
+   * 404 for another reason here; `inventory-store-access.unit.spec.ts` covers the shared check itself.
+   */
+  const callsFor = (store: string): readonly Call[] => {
+    const base = `/api/inventory/v1/stores/${store}`;
+    const line = { tenantProductRef: PRODUCT, stockingUnit: "each" };
+    return [
+      ["get", `/api/inventory/v1/on-hand/${store}/${PRODUCT}`],
+      ["get", `${base}/movements`],
+      ["get", `${base}/locations`],
+      ["get", `${base}/count-sessions`],
+      ["post", `${base}/movements`, { ...line, movementType: "outbound", quantity: "-1", reason: "store use" }],
+      ["post", `${base}/counts`, { ...line, countedQuantity: "3" }],
+      ["post", `${base}/status-moves`, { ...line, quantity: "1", fromStatus: "sellable", toStatus: "damaged", reasonCode: "damage" }],
+      ["post", `${base}/relocations`, { ...line, quantity: "1", fromLocationId: LOCATION, toLocationId: PRODUCT }],
+    ];
+  };
+
+  async function statuses(token: string, calls: readonly Call[]): Promise<Array<{ path: string; status: number }>> {
+    const out = [];
+    for (const [method, path, body] of calls) {
+      let req = http()[method](path).set("Authorization", `Bearer ${token}`);
+      if (method === "post") req = req.set("Idempotency-Key", idemKey()).send(body);
+      out.push({ path: `${method} ${path}`, status: (await req).status });
+    }
+    return out;
+  }
+
+  const written = async (): Promise<unknown> =>
+    (
+      await env!.admin.query(
+        `SELECT (SELECT count(*)::int FROM stock_movements WHERE tenant_id = $1) AS movements,
+                (SELECT count(*)::int FROM stock_counts    WHERE tenant_id = $1) AS counts,
+                (SELECT count(*)::int FROM audit_events    WHERE tenant_id = $1 AND action LIKE 'inventory.%') AS audits`,
+        [TENANT],
+      )
+    ).rows[0];
+
+  it("a token with no store of its own reaches no store: every route is a 404 and nothing is written", async () => {
+    if (dockerSkipped) return;
+    const before = await written();
+    for (const store of [STORE_A, STORE_B]) {
+      const calls = callsFor(store);
+      expect(await statuses(unbound, calls)).toEqual(calls.map(([m, path]) => ({ path: `${m} ${path}`, status: 404 })));
+    }
+    expect(await written()).toEqual(before);
+  });
+
+  it("a token bound to a store works there and gets a 404 in another store", async () => {
+    if (dockerSkipped) return;
+    const own = await statuses(boundToA, callsFor(STORE_A).slice(0, 3));
+    expect(own.map((r) => r.status)).toEqual([200, 200, 200]);
+    const posted = await statuses(boundToA, [callsFor(STORE_A)[4]!]);
+    expect(posted[0]!.status).toBe(201);
+
+    const before = await written();
+    const other = await statuses(boundToA, callsFor(STORE_B));
+    expect(new Set(other.map((r) => r.status))).toEqual(new Set([404]));
+    expect(await written()).toEqual(before);
   });
 });

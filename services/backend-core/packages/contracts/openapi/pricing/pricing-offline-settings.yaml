@@ -12,8 +12,8 @@ info:
     source and this API is retired in a later version.
 
 
-    **Posture.** `1.0.0-draft`, `[GATED]` contract-first. Every operation is
-    `x-runtime-status: contract-only`. The storage is migration 0163
+    **Posture.** `1.0.0-draft`, `[GATED: contract]`. Backend-Core serves every
+    operation, so none carries `x-runtime-status`. The storage is migration 0163
     (`pricing_offline_policy_revisions`). The settings matter only to a tenant
     whose pricing authority is `pricing`; a `legacy` tenant may set them in
     advance.
@@ -91,6 +91,22 @@ info:
     pricing_offline_settings_changed_concurrently` and nothing is written.
 
 
+    **Retrying a publish.** A same-key retry of a published change is answered
+    from the stored response, after check (2) and before the path id, the body
+    rules, the tenant and the Store are checked: it replays the `201` even if
+    the Store was deleted or left the caller's scope since. When a publish
+    commits but its response could not be stored, the same key answers `425`
+    for as long as its claim lives, up to 72 h. So after a lost answer or a
+    `425` that does not clear, the Console reads the level again and compares
+    `latestRevisionId` with the `expectedRevisionId` it sent. Equal: nothing
+    was published, so it sends the change again with a new key and the same
+    `expectedRevisionId`; if the first request was still running, only one of
+    the two is published and the other is `409`. Different: something was
+    published, perhaps this very change. The Console then shows the current
+    settings and lets the person decide; it never sends the old change again
+    by itself, because that could undo someone else's.
+
+
     **Audit.** Each publish writes one `audit_events` row in the same
     transaction, `pricing.offline_settings.changed`, with the actor, the
     tenant, the Store of an override, the old and new value, the `reason` and
@@ -115,9 +131,6 @@ paths:
     get:
       summary: Read the tenant's offline pricing settings.
       operationId: consoleGetTenantPricingOfflineSettings
-      x-runtime-status: contract-only
-      x-runtime-note: >-
-        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
       tags: [pricing-offline-settings-console]
       security:
         - cookieAuth: []
@@ -149,9 +162,6 @@ paths:
     post:
       summary: Publish new tenant offline pricing settings.
       operationId: consolePublishTenantPricingOfflineSettings
-      x-runtime-status: contract-only
-      x-runtime-note: >-
-        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
       x-idempotency: required
       tags: [pricing-offline-settings-console]
       security:
@@ -213,9 +223,6 @@ paths:
     get:
       summary: Read a Store's effective offline pricing settings and its override.
       operationId: consoleGetStorePricingOfflineSettings
-      x-runtime-status: contract-only
-      x-runtime-note: >-
-        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
       tags: [pricing-offline-settings-console]
       security:
         - cookieAuth: []
@@ -247,9 +254,6 @@ paths:
     post:
       summary: Set or clear the Store override.
       operationId: consolePublishStorePricingOfflineSettingsOverride
-      x-runtime-status: contract-only
-      x-runtime-note: >-
-        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
       x-idempotency: required
       tags: [pricing-offline-settings-console]
       security:
@@ -790,7 +794,8 @@ components:
       description: >
         409, `error.code` one of:
         `pricing_offline_settings_changed_concurrently` (`expectedRevisionId`
-        is not the level's latest revision; reload and retry);
+        is not the level's latest revision; reload, and let the person review
+        before publishing again);
         `idempotency_key_conflict` (the same `Idempotency-Key` with a different
         body). Nothing is written.
       content:
@@ -820,9 +825,10 @@ components:
     IdempotencyInProgress:
       description: >
         425 `idempotency_in_progress`: the first request with this
-        `Idempotency-Key` is still being processed. Retry after `Retry-After`
-        seconds with the same key and body. Nothing is written by this
-        request.
+        `Idempotency-Key` is still being processed, or it was published but its
+        response could not be stored. Retry after `Retry-After` seconds with
+        the same key and body; if the `425` does not clear, follow "Retrying a
+        publish" above. Nothing is written by this request.
       headers:
         Retry-After:
           $ref: "#/components/headers/RetryAfterInProgress"

@@ -121,7 +121,9 @@ export class ConfigurableContextGuard implements CanActivate {
       tenantId: this.tenantId,
       storeId: this.storeId,
       isPlatformAdmin: false,
-      source: 'token',
+      // A tenant-wide member's session (RTV-34): the bound store, when set, still narrows it.
+      source: 'session',
+      storeAccess: { kind: 'all' },
     };
     if (this.userId) req.principal = { userId: this.userId };
     return true;
