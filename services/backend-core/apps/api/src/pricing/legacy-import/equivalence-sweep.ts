@@ -34,7 +34,7 @@
  * and statuses only (no price, no name; §XIV).
  *
  * RTV-19 A2 adds the projection-level check of §5.2 to both passes (`projection-check.ts`): an equal
- * priced pair of an operating Store must also be in the pricing projection that Store's tills would receive.
+ * pair of an operating Store must also agree with the pricing projection that Store's tills would receive.
  * Reported separately as `projection`; a mismatch blocks a cutover and fails the shadow window. The
  * Book layer has no projection.
  */
@@ -66,7 +66,7 @@ interface SweepPair {
   readonly pricing: string;
 }
 
-/** One priced pair that failed the wire-amount or the projection check (ids and statuses only). */
+/** One equal pair that failed the wire-amount or the projection check (ids and statuses only). */
 interface CheckedPair {
   readonly store: string;
   readonly productId: string;
@@ -74,7 +74,7 @@ interface CheckedPair {
   readonly pricing: string;
 }
 
-/** The wire-amount or the projection check of one pass: priced pairs checked, mismatches, and the first samples. */
+/** The wire-amount check (priced pairs) or the projection check (every equal pair) of one pass: pairs checked, mismatches, and the first samples. */
 interface CheckReport {
   readonly checked: number;
   readonly mismatches: number;
@@ -334,12 +334,11 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     // Both checks only where amounts agree: a divergent pair already blocks via its class, and
     // counting it here too would double-report the divergence as a rendering defect.
     const tallyChecks = (key: ResolutionStore, productId: string, legacy: LegacyValue, pricing: PriceResolution, events: readonly ResolutionPriceEvent[]): void => {
-      const emitted = legacy.status === "priced" ? normalizeAmount(legacy.price, legacy.currencyCode) : "";
-      const wire = checkWireAmount(legacy, emitted, pricing);
-      if (wire === "not_priced" || legacy.status !== "priced") return;
-      wireAmount.add(wire === "agrees", key.id, productId, legacy, pricing);
       const inProjection = projections.get(key.id);
       if (inProjection !== undefined) projection.add(inProjection(legacy, productId, events, passAt), key.id, productId, legacy, pricing);
+      const emitted = legacy.status === "priced" ? normalizeAmount(legacy.price, legacy.currencyCode) : "";
+      const wire = checkWireAmount(legacy, emitted, pricing);
+      if (wire !== "not_priced") wireAmount.add(wire === "agrees", key.id, productId, legacy, pricing);
     };
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
       const batch = products.slice(i, i + PRODUCT_BATCH);

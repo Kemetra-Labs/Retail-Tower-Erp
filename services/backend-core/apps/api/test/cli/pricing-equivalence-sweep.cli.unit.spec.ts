@@ -95,7 +95,7 @@ describe("runSweepCli", () => {
       }),
     );
     expect(r.code).toBe(SWEEP_EXIT.blocked);
-    expect(r.lines).toContain("wire amount: 4 priced pairs checked, 1 mismatches");
+    expect(r.lines).toContain("wire amount: 4 pairs checked, 1 mismatches");
     expect(r.lines).toContain("  wire_amount_mismatch: store book product p1 (legacy priced, pricing priced)");
   });
 
@@ -108,7 +108,7 @@ describe("runSweepCli", () => {
       }),
     );
     expect(r.code).toBe(SWEEP_EXIT.blocked);
-    expect(r.lines).toContain("projection: 2 priced pairs checked, 1 mismatches");
+    expect(r.lines).toContain("projection: 2 pairs checked, 1 mismatches");
     expect(r.lines).toContain("  projection_mismatch: store s1 product p1 (legacy priced, pricing priced)");
   });
 
@@ -132,8 +132,8 @@ describe("runSweepCli", () => {
     expect(r.lines).toContain(
       "next future event boundary 2026-12-01T00:00:00.000Z: equal 3 · reason_only 0 · import_lag 0 · blocked_exception 0 · unexplained 1",
     );
-    expect(r.lines).toContain("wire amount at the boundary: 4 priced pairs checked, 0 mismatches");
-    expect(r.lines).toContain("projection at the boundary: 2 priced pairs checked, 0 mismatches");
+    expect(r.lines).toContain("wire amount at the boundary: 4 pairs checked, 0 mismatches");
+    expect(r.lines).toContain("projection at the boundary: 2 pairs checked, 0 mismatches");
   });
 
   it("exits 3 for a tenant never imported; --json prints the result as is", async () => {

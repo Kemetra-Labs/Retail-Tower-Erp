@@ -85,7 +85,7 @@ type CheckReport = Extract<SweepResult, { tenantId: string }>["wireAmount"];
 
 /** The lines of one check of one pass, under its label; `mismatch` names each sample. */
 function printCheck(io: SweepCliIo, label: string, mismatch: string, check: CheckReport): void {
-  io.out(`${label}: ${check.checked} priced pairs checked, ${check.mismatches} mismatches`);
+  io.out(`${label}: ${check.checked} pairs checked, ${check.mismatches} mismatches`);
   for (const s of check.samples) io.out(`  ${mismatch}: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
 }
 

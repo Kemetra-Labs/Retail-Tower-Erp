@@ -128,7 +128,7 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
    * (`instant`, head revision) in the store's live zone, with the sweep's own rule
    * (`classifyPair`, `import_lag` from the last import's change-log watermark). Null when there is
    * nothing to compare: the tenant was never imported (no watermark), or the store has no live zone.
-   * RTV-19 A2: an equal priced pair of an operating store must also be in its projection
+   * RTV-19 A2: an equal pair of an operating store must also agree with its projection
    * (`projection-check.ts`), else it is `unexplained`.
    * Read-only; ids and counts only leave this method.
    */
@@ -168,9 +168,8 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
           ? { status: "unpriced" }
           : { status: "priced", price: row.price, currencyCode: row.currencyCode, source: "product" };
       const cls = classifyPair(legacy, resolved.get(row.productId)!, lag.has(row.productId));
-      const missing =
-        cls === "equal" && legacy.status === "priced" && !inProjection(legacy, row.productId, eventsOf.get(row.productId)!, instant);
-      tally[missing ? "unexplained" : cls]++;
+      const differs = cls === "equal" && !inProjection(legacy, row.productId, eventsOf.get(row.productId)!, instant);
+      tally[differs ? "unexplained" : cls]++;
     }
     return tally;
   }

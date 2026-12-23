@@ -298,7 +298,7 @@ const _catalogUnpricedIssue: Counter = meter.createCounter(
   "catalog_unpriced_issue_rate",
   {
     description:
-      "Products excluded from the read-down sellable stream because the resolved price is missing / has no currency / is non-representable in the currency minor unit (010 R5/R6, FR-041/044). Unlabeled — the excluded product is recorded on the reconciliation backlog, not in metric labels (no product/price/PII).",
+      "Products without a usable price on the read-down because the resolved price is missing / has no currency / is non-representable in the currency minor unit (010 R5/R6, FR-041/044). Unlabeled — the excluded product is recorded on the reconciliation backlog, not in metric labels (no product/price/PII).",
   },
 );
 
@@ -619,9 +619,9 @@ export function recordInventorySaleEffectSkipped(eventType: SaleEffectEvent, rea
  * Emission site: ReadDownService snapshot/delta resolution, once per product
  * excluded from the sellable stream for a PRICE-related reason (missing price /
  * missing currency / non-representable). Under `pricing` (RTV-19 A2) a price-less
- * product is listed, not excluded, and only one the resolver answered with an
- * error is counted. Unlabeled — the product goes
- * to the reconciliation backlog, not metric labels. This is a SIGNAL on a
+ * product is listed, not excluded, and only one a data defect keeps from being
+ * priced is counted (a resolver error, an unrepresentable price, no Book,
+ * revision or store zone). Unlabeled — the product goes to the reconciliation backlog, not metric labels. This is a SIGNAL on a
  * read path: emission MUST NOT alter the response (the row is simply absent).
  */
 export function recordCatalogUnpricedIssue(): void {

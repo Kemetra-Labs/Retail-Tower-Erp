@@ -290,8 +290,10 @@ For a pair `(store, product)`, legacy and Pricing are **equivalent** iff:
 `is_active`, `tax_category`, `name` and aliases are not compared: they do not come from Pricing (OD-5).
 A second, **projection-level** check compares, for every pair legacy serves, the Pricing projection segment that
 contains `now` (spec 043 §5.1) with the legacy row: amount as the same decimal string, currency, and sellability. This
-catches formatting drift such as `12.5` vs `12.5000`. Products that are active but have no current price are expected
-to differ *by design* after cutover (G4-12, §7.2), so they are not compared here.
+catches formatting drift such as `12.5` vs `12.5000`. Products that are active but have no current price are listed
+*by design* after cutover (G4-12, §7.2), so their catalogue rows are not compared here. (RTV-19 A2: the check runs for
+operating Stores at each Store's own revision, and an unpriced pair must have no segment, so a Store that missed the end
+of a price is caught.)
 
 ### 5.3 Mismatch classes
 

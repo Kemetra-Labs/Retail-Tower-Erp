@@ -231,6 +231,7 @@ describe("RTV-19 read-down pricing shadow", () => {
   it("RTV-19 A2: a store that missed the revision ending its own price is unexplained", async () => {
     if (skip()) return;
     const storeEvent = "0a000000-0000-7000-8000-0000b1a2e001";
+    const oldZone = "0a000000-0000-7000-8000-0000b1a2e002";
     await withReplica(async (query) => {
       // Revision 2 ended this store's 11.00 and never reached it: the head says 10.00, its tills still say 11.00.
       await query(
@@ -244,14 +245,28 @@ describe("RTV-19 read-down pricing shadow", () => {
          VALUES ($1, $2, $3, 'store', $4, $5, '11.00', 'EGP', 'absolute', '2020-01-01T00:00:00Z', 'superseded', 1, 2, $6, 'legacy_import', $7, $7)`,
         [storeEvent, TENANT, BOOK, STORE, P_EQUAL, CS1, ACTOR],
       );
+      // It also ended the store's membership of a Zone that prices P_LAG at 5.00.
+      await query(
+        `INSERT INTO price_zone_memberships (id, tenant_id, price_book_id, price_zone_id, store_id, effective_from, state, published_in_revision, ended_in_revision,
+                                             created_by_user_id, correlation_id)
+         VALUES ($1, $2, $3, $1, $4, '2020-01-01T00:00:00Z', 'superseded', 1, 2, $5, $5)`,
+        [oldZone, TENANT, BOOK, STORE, ACTOR],
+      );
+      await query(
+        `INSERT INTO price_events (id, tenant_id, price_book_id, scope, price_zone_id, product_id, price, currency_code, time_basis, effective_from,
+                                   published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+         VALUES ($1, $2, $3, 'zone', $1, $4, '5.00', 'EGP', 'absolute', '2020-01-01T00:00:00Z', 1, $5, 'legacy_import', $6, $6)`,
+        [oldZone, TENANT, BOOK, P_LAG, CS1, ACTOR],
+      );
     });
     try {
       await snapshot();
-      expect(recorded()).toEqual({ unexplained: 2, blocked_exception: 1 });
+      expect(recorded()).toEqual({ unexplained: 3, blocked_exception: 1 });
       expect(failure).not.toHaveBeenCalled();
     } finally {
       await withReplica(async (query) => {
-        await query(`DELETE FROM price_events WHERE id = $1`, [storeEvent]);
+        await query(`DELETE FROM price_events WHERE id = ANY($1::uuid[])`, [[storeEvent, oldZone]]);
+        await query(`DELETE FROM price_zone_memberships WHERE id = $1`, [oldZone]);
         await query(`DELETE FROM pricing_revisions WHERE tenant_id = $1 AND revision_no = 2`, [TENANT]);
       });
     }

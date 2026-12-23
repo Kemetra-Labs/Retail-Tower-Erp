@@ -78,6 +78,14 @@ describe("projection-level check", () => {
     expect(projectionCheck(STORE, { ...current, revision: 2 }, BOOK, [])(legacy("12.5000"), PRODUCT, newer, CHANGE)).toBe(true);
   });
 
+  it("a product legacy leaves unpriced must have no price now; a scheduled one is fine", () => {
+    const unpriced: LegacyValue = { status: "unpriced" };
+    expect(check(unpriced, PRODUCT, [], CHANGE)).toBe(true);
+    expect(check(unpriced, PRODUCT, [event({})], CHANGE)).toBe(false);
+    expect(check(unpriced, PRODUCT, [event({ effectiveFrom: CHANGE })], FLOOR)).toBe(true);
+    expect(projectionCheck(STORE, null, BOOK, [])(unpriced, PRODUCT, [event({})], CHANGE)).toBe(true);
+  });
+
   it("no price, no Book or a Store no revision reached: an empty projection", () => {
     expect(check(legacy("12.5000"), PRODUCT, [], CHANGE)).toBe(false);
     expect(projectionCheck(STORE, null, BOOK, [])(legacy("12.5000"), PRODUCT, [event({})], CHANGE)).toBe(false);

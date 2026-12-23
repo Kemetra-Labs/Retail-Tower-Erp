@@ -283,9 +283,9 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     // Priced pairs: a, b and the fixed zero price at 2 Stores + the Book layer; the unpriced
     // product is not wire-checked. Every import event already started, so no future boundary.
     expect(after.wireAmount).toEqual({ checked: 9, mismatches: 0, samples: [] });
-    // RTV-19 A2: the active Store's priced pairs, read from its projection. No revision reaches the
+    // RTV-19 A2: the active Store's pairs, the unpriced one included, read from its projection. No revision reaches the
     // inactive one until it is reactivated, so it is not checked and does not block.
-    expect(after.projection).toEqual({ checked: 3, mismatches: 0, samples: [] });
+    expect(after.projection).toEqual({ checked: 4, mismatches: 0, samples: [] });
     expect(after.futureBoundary).toBeNull();
     expect(after.cutoverReady).toBe(true);
     expect(after.samples).toEqual([]);
@@ -312,7 +312,7 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     // Still on revision 1: revision 2 replaced the prices of b and zero, so its tills would hold neither.
     const behind = await missing(2);
     expect(behind.counts).toMatchObject({ equal: 12, unexplained: 0 });
-    expect(behind.projection.checked).toBe(3);
+    expect(behind.projection.checked).toBe(4);
     expect(new Set(behind.projection.samples.map((x) => `${x.store}|${x.productId}`))).toEqual(new Set([`${S_CAIRO}|${P.b}`, `${S_CAIRO}|${P.zero}`]));
     expect(behind.cutoverReady).toBe(false);
     // Never reached at all: nothing it is served can be in a projection.
@@ -408,12 +408,43 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     await replica(`UPDATE store_product_overrides SET price = 9.75 WHERE tenant_id = $1 AND product_id = $2`, [T, P.a]);
     await admin().query(`UPDATE store_product_overrides SET retired_at = now() WHERE tenant_id = $1 AND product_id = $2`, [T, P.a]);
     await runImport(later(7));
-    expect(report(await sweep(later(8)))).toMatchObject({ headRevision: 3, cutoverReady: true, projection: { checked: 3, mismatches: 0 } });
+    expect(report(await sweep(later(8)))).toMatchObject({ headRevision: 3, cutoverReady: true, projection: { checked: 4, mismatches: 0 } });
+
+    // More that revision 3 ended: Cairo's Zone membership (b at 8.00 there), its own price of the product
+    // legacy leaves unpriced, and a price scheduled for 2030. The head ignores all three.
+    const zone = id("15e0b9");
+    await replica(
+      `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id)
+       SELECT $2, $1, b.id, 'EAST', 'East', false, $3, $3 FROM price_books b WHERE b.tenant_id = $1`,
+      [T, zone, ACTOR],
+    );
+    await replica(
+      `INSERT INTO price_zone_memberships (id, tenant_id, price_book_id, price_zone_id, store_id, effective_from, state, published_in_revision, ended_in_revision,
+                                           created_by_user_id, correlation_id)
+       SELECT gen_random_uuid(), $1, b.id, $2, $3, '2026-11-01T00:00:00Z', 'superseded', 2, 3, $4, $4 FROM price_books b WHERE b.tenant_id = $1`,
+      [T, zone, S_CAIRO, ACTOR],
+    );
+    for (const [scope, zoneId, store, product, price, from, ended] of [
+      ["zone", zone, null, P.b, "8.00", "2026-11-01T00:00:00Z", null],
+      ["store", null, S_CAIRO, P.none, "3.25", "2026-11-01T00:00:00Z", 3],
+      ["store", null, S_CAIRO, P.zero, "2.00", "2030-01-01T00:00:00Z", 3],
+    ] as const) {
+      await replica(
+        `INSERT INTO price_events (id, tenant_id, price_book_id, scope, price_zone_id, store_id, product_id, price, currency_code, time_basis, effective_from,
+                                   state, published_in_revision, ended_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+         SELECT gen_random_uuid(), $1, b.id, $2, $3, $4, $5, $6, 'EGP', 'absolute', $7, CASE WHEN $8::int IS NULL THEN 'active' ELSE 'superseded' END, 2, $8::int, gen_random_uuid(), 'legacy_import', $9, $9
+           FROM price_books b WHERE b.tenant_id = $1`,
+        [T, scope, zoneId, store, product, price, from, ended, ACTOR],
+      );
+    }
+    expect(report(await sweep(later(8)))).toMatchObject({ cutoverReady: true, projection: { checked: 4, mismatches: 0 }, futureBoundary: null });
 
     await replica(`DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND revision_no = 3`, [T, S_CAIRO]);
     const r = report(await sweep(later(8)));
     expect(r.counts).toMatchObject({ equal: 12, unexplained: 0 });
-    expect(r.projection).toEqual({ checked: 3, mismatches: 1, samples: [{ store: S_CAIRO, productId: P.a, legacy: "priced", pricing: "priced" }] });
+    expect(r.projection).toMatchObject({ checked: 4, mismatches: 3 });
+    expect(new Set(r.projection.samples.map((x) => x.productId))).toEqual(new Set([P.a, P.b, P.none]));
+    expect(r.futureBoundary).toBeNull();
     expect(r.cutoverReady).toBe(false);
   });
 

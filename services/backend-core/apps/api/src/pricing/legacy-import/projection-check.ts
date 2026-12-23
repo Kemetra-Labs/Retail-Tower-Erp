@@ -1,6 +1,7 @@
 /**
- * RTV-19 A2 — the projection-level check (spec 044 §5.2): for a pair legacy serves, does the pricing
- * projection a till of that Store would receive carry the legacy price at the instant?
+ * RTV-19 A2 — the projection-level check (spec 044 §5.2): does the pricing projection a till of a
+ * Store would receive carry the legacy price at the instant, or none for a product legacy leaves
+ * unpriced (a price left behind there would let the till sell it)?
  *
  * The resolver-level comparison (`equivalence.ts`) reads the resolver at the tenant's head. A till
  * reads something else: its Store's own revision, the newest one the fan-out recorded for it, cut
@@ -14,6 +15,9 @@
  * A Store behind the head still holds what a later revision ended, so the caller loads the rows visible
  * at any revision from the oldest one compared ({@link oldestRevision}) to the head; the projector and
  * the resolver each keep the rows of their own revision.
+ *
+ * It reads one instant: a change scheduled in a lagging Store's projection and since cancelled at the
+ * head is seen only once it starts.
  *
  * It answers yes or no only: no price leaves it.
  */
@@ -63,9 +67,9 @@ export function oldestRevision(reached: ReadonlyMap<string, StoreRevision | null
   return oldest;
 }
 
-/** Whether the projection of one key at an instant carries `legacy`. */
+/** Whether the projection of one key at an instant agrees with `legacy`. */
 type ProjectionCheck = (
-  legacy: Extract<LegacyValue, { status: "priced" }>,
+  legacy: LegacyValue,
   productId: string,
   events: readonly ResolutionPriceEvent[],
   at: Date,
@@ -78,7 +82,7 @@ export function projectionCheck(
   book: ResolutionPriceBook | null,
   memberships: readonly ResolutionZoneMembership[],
 ): ProjectionCheck {
-  if (current === null || book === null) return () => false;
+  if (current === null || book === null) return (legacy) => legacy.status === "unpriced";
   const project = keyProjector({ store, revision: current.revision, floorMs: current.floorMs, book, memberships });
   return (legacy, productId, events, at) => {
     // The projection says nothing before its floor: an instant read just before the publish is the floor's.
@@ -86,6 +90,7 @@ export function projectionCheck(
     const segment = project(productId, "each", events).entry?.segments.find(
       (s) => Date.parse(s.from) <= atMs && (s.to === null || atMs < Date.parse(s.to)),
     );
+    if (legacy.status === "unpriced") return segment === undefined;
     return segment !== undefined && segment.amount === legacy.price && segment.currencyCode === legacy.currencyCode;
   };
 }
