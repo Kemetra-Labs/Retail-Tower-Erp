@@ -5,6 +5,7 @@
  * references are frozen; null when the document or a frozen reference is missing (not visible, or not frozen).
  */
 import type { PurchaseFeedPort, PurchasePostingKind, PurchasePostingSource } from '../erp-sync';
+import { CURRENCY_SCALE, atScale } from './purchasing.money';
 import {
   goodsReceiptExternalId,
   purchaseInvoiceBody,
@@ -105,6 +106,16 @@ async function invoiceSource(client: Q, id: string): Promise<PurchasePostingSour
   );
 }
 
+/**
+ * RTV-42: a payment's amounts as the posting feed carries them. They are stored at six fractional digits and the
+ * contract allows four; a payment is recorded for posting only in whole currency units and cents (`checkPosted`).
+ */
+const posted = (amount: string): string => {
+  const value = atScale(amount, CURRENCY_SCALE);
+  if (value === null) throw new Error('A supplier payment amount has more decimals than its currency.');
+  return value;
+};
+
 async function paymentSource(client: Q, id: string): Promise<PurchasePostingSource | null> {
   const head = await loadPayment(client, id);
   if (head === null) return null;
@@ -121,14 +132,14 @@ async function paymentSource(client: Q, id: string): Promise<PurchasePostingSour
       reference: head.reference,
       recordedAt: head.recorded_at,
       currencyCode: head.currency_code,
-      amount: head.amount,
+      amount: posted(head.amount),
       allocations: allocations.map((a) => ({
         invoiceExternalId: supplierInvoiceExternalId(a.invoice_id),
-        amount: a.amount,
+        amount: posted(a.amount),
       })),
       credits: credits.map((c) => ({
         returnExternalId: supplierReturnExternalId(c.return_id),
-        amount: c.amount,
+        amount: posted(c.amount),
       })),
     }),
   );

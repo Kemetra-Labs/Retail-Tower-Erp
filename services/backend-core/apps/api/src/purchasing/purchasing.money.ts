@@ -32,6 +32,13 @@ export function fromScaled(value: bigint, scale: number): string {
   return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`;
 }
 
+/** The same amount at a smaller scale, or null when that would lose a digit. */
+export function atScale(value: string, scale: number): string | null {
+  const kept = value.replace(/0+$/, '').replace(/\.$/, '');
+  const scaled = toScaled(value.includes('.') ? kept : value, scale);
+  return scaled === null ? null : fromScaled(scaled, scale);
+}
+
 /** quantity (scale 4) x unit cost (scale 6), rounded half up to the currency scale (2). Both inputs are >= 0. */
 export function lineCostOf(quantity: bigint, unitCost: bigint): bigint {
   const product = quantity * unitCost; // scale 10

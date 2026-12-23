@@ -339,7 +339,7 @@ describe('purchase documents on the posting feed', () => {
       'supplierPayment'
     ]!;
     expect(payBody['allocations']).toEqual([
-      { invoiceExternalId: `supplier_invoice:${invoiceId}`, amount: '4.000000' },
+      { invoiceExternalId: `supplier_invoice:${invoiceId}`, amount: '4.00' },
     ]);
     const retBody = (items[1] as unknown as Record<string, Record<string, unknown>>)[
       'purchaseReturn'

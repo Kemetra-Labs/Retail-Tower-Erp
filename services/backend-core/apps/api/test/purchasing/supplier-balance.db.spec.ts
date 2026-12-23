@@ -43,6 +43,7 @@ import { SupplierInvoiceService, type CreateInvoiceInput } from '../../src/purch
 import { SupplierPaymentService, type CreatePaymentInput } from '../../src/purchasing/supplier-payments.service';
 import { SupplierReturnService } from '../../src/purchasing/supplier-returns.service';
 import { startPgEnvOrSkip } from '../_helpers/device-module-app';
+import { workItemValidator } from '../_helpers/posting-feed-validator';
 import { stopPgEnv, type PgTestEnv } from '../_helpers/postgres-container';
 import { PRODUCT_A_ACTIVE, STORE_A_X, TENANT_A, TENANT_B, seedCatalogIsolationFixture } from '../catalog/__support__/isolation-harness';
 
@@ -535,7 +536,12 @@ describe('RTV-42 supplier credit', () => {
     const { items } = await pull();
     const item = items.find((i) => i.externalId === supplierPaymentExternalId(first['paymentId'] as string))!;
     const body = (item as unknown as { supplierPayment: Record<string, unknown> }).supplierPayment;
-    expect(body['credits']).toEqual([{ returnExternalId: credit, amount: '19.950000' }]);
+    expect(body['credits']).toEqual([{ returnExternalId: credit, amount: '19.95' }]);
+    expect(body).toMatchObject({ amount: '20.00', allocations: [{ amount: '39.95' }] });
+    // What the Connector is offered is what the contract allows.
+    const validate = workItemValidator();
+    validate(item);
+    expect(validate.errors ?? []).toEqual([]);
     expect(purchasePayloadHash(body)).toBe(item.payloadHash);
 
     await ack(supplierPaymentExternalId(first['paymentId'] as string), 'posted');
@@ -555,6 +561,9 @@ describe('RTV-42 supplier credit', () => {
     const b = await bill(true);
     await read({ open: { [b.key]: '119.70', [supplierReturnExternalId(returnId)]: '-19.95' } });
     expect(await refusalOf(pay(b, '10', [{ returnId, amount: '5' }], '10'))).toMatchObject({ status: 400, code: 'validation_error' });
+    // ERPNext would round these, and they would no longer add up.
+    expect(await refusalOf(pay(b, '10.005'))).toMatchObject({ status: 400, code: 'validation_error' });
+    expect(await refusalOf(pay(b, '10', [{ returnId, amount: '5.001' }], '15.001'))).toMatchObject({ status: 400, code: 'validation_error' });
     expect(
       await refusalOf(
         pay(

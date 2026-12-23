@@ -493,8 +493,8 @@ describe('RT-1691 supplier payments', () => {
       reference: 'TRX-9',
       recordedAt: p['recordedAt'] as string,
       currencyCode: p['currencyCode'] as string,
-      amount: '7.500000',
-      allocations: [{ invoiceExternalId: supplierInvoiceExternalId(invoiceId), amount: '7.500000' }],
+      amount: '7.50',
+      allocations: [{ invoiceExternalId: supplierInvoiceExternalId(invoiceId), amount: '7.50' }],
     });
     expect(intent.payload_hash).toBe(purchasePayloadHash(rebuilt));
   });

@@ -21,7 +21,7 @@ import { z } from 'zod';
 import type { StoreScope } from '../context';
 import { requestSupplierBalanceReading, supplierBalanceReadingState, type SupplierBalanceReadingState } from '../erp-sync';
 import { tenantCurrencyCode } from '../tenants';
-import { COST_SCALE, fromScaled, toScaled } from './purchasing.money';
+import { COST_SCALE, CURRENCY_SCALE, atScale, fromScaled, toScaled } from './purchasing.money';
 import {
   PurchasingBase,
   badToken,
@@ -91,6 +91,12 @@ function checkPaymentShape(input: CreatePaymentInput): PaymentParts {
   return { allocations, credits };
 }
 
+/** ERPNext keeps money in the currency's decimals: an amount with more would be rounded there and no longer add up. */
+function checkPosted(amount: string, { allocations, credits }: PaymentParts): void {
+  const amounts = [amount, ...allocations.map((a) => a.amount), ...credits.map((c) => c.amount)];
+  if (amounts.some((a) => atScale(a, CURRENCY_SCALE) === null)) throw invalid(`A payment sent to ERPNext has at most ${CURRENCY_SCALE} decimal places in each amount.`);
+}
+
 @Injectable()
 export class SupplierPaymentService extends PurchasingBase {
   private async bodies(client: PoolClient, rows: readonly PaymentRow[]): Promise<Body[]> {
@@ -157,6 +163,7 @@ export class SupplierPaymentService extends PurchasingBase {
   private record(caller: PurchasingCaller, input: CreatePaymentInput, { allocations, credits }: PaymentParts): Promise<Body> {
     const store = input.storeId?.toLowerCase() ?? null;
     return this.recordDocument(caller, async (client, on) => {
+      if (on) checkPosted(input.amount, { allocations, credits });
       const { scope } = await this.access(client, caller);
       const supplier = await loadSupplier(client, input.supplierId);
       if (supplier === null) throw notFound();
