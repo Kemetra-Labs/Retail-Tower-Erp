@@ -29,6 +29,7 @@ import type { StorePricingLifecycle } from "../../src/stores";
 // RT-1484 PR-5 (spec 042 §8): Store lifecycle writes take the pricing publish lock and write the
 // bootstrap row; these unit specs run on a bare fake client, so the helpers are recorded instead.
 const mockPricingCalls: string[] = [];
+let mockZoneChangeBlocked = false;
 // RT-1525: the stores port `StorePricingLifecycle`, injected (Pricing's adapter in production).
 const mockPricingLifecycle: StorePricingLifecycle = {
   lockForStoreWrite: async () => {
@@ -37,6 +38,7 @@ const mockPricingLifecycle: StorePricingLifecycle = {
   bootstrapStore: async () => {
     mockPricingCalls.push("bootstrap");
   },
+  blocksZoneChange: async () => mockZoneChangeBlocked,
 };
 
 jest.mock("../../src/offers/offer-pack.rebuild", () => ({
@@ -146,6 +148,10 @@ function makeService(repo: FakeRepo): StoresService {
   );
 }
 
+afterEach(() => {
+  mockZoneChangeBlocked = false;
+});
+
 const CAIRO_CHANGE = { timezone: "Africa/Cairo", expectedCurrentTimezone: "UTC" };
 
 describe("StoresService.update — time zone change", () => {
@@ -228,6 +234,24 @@ describe("StoresService.update — time zone change", () => {
     expect(repo.audits).toHaveLength(0);
   });
 
+  it("409 pricing_authority_blocks_timezone_change off `legacy`, after every other check; nothing written", async () => {
+    mockZoneChangeBlocked = true;
+    const codeOf = async (repo: FakeRepo, change: typeof CAIRO_CHANGE) => {
+      const err = await makeService(repo).update(CTX, STORE_ID, { name: "New" }, change).catch((e: unknown) => e);
+      expect(repo.updates).toHaveLength(0);
+      expect(repo.audits).toHaveLength(0);
+      return ((err as ConflictException).getResponse() as { code: string }).code;
+    };
+    expect(await codeOf(new FakeRepo(), CAIRO_CHANGE)).toBe("pricing_authority_blocks_timezone_change");
+    expect(await codeOf(new FakeRepo(), { ...CAIRO_CHANGE, expectedCurrentTimezone: "Europe/London" })).toBe(
+      "timezone_changed_concurrently",
+    );
+    expect(await codeOf(new FakeRepo(), { ...CAIRO_CHANGE, timezone: "Europe/Atlantis" })).toBe("invalid_timezone");
+    const open = new FakeRepo();
+    open.openShifts = 1;
+    expect(await codeOf(open, CAIRO_CHANGE)).toBe("store_has_open_shift");
+  });
+
   it("a no-op zone with nothing else returns the row untouched, even with an open shift", async () => {
     const repo = new FakeRepo();
     repo.current = store({ timezone: "Africa/Cairo" });
@@ -306,6 +330,7 @@ describe("StoresService.previewTimezoneChange", () => {
       businessDateChangesNow: true,
       openShiftCount: 0,
       blockers: [],
+      pricingAuthorityBlocksChange: false,
       canApply: true,
       caveats: ["offline_shifts_not_visible", "uncaptured_sales_use_new_zone"],
     });
@@ -320,6 +345,22 @@ describe("StoresService.previewTimezoneChange", () => {
     expect(preview.blockers).toEqual([{ code: "store_has_open_shift", count: 2 }]);
     expect(preview.businessDateChangesNow).toBe(false);
     expect(preview.canApply).toBe(false);
+  });
+
+  it("the price authority blocks a real change beside an open shift, never a no-op", async () => {
+    mockZoneChangeBlocked = true;
+    const repo = new FakeRepo();
+    const alone = await makeService(repo).previewTimezoneChange(CTX, STORE_ID, "Africa/Cairo");
+    expect(alone).toMatchObject({ pricingAuthorityBlocksChange: true, blockers: [], canApply: false });
+    repo.openShifts = 1;
+    const both = await makeService(repo).previewTimezoneChange(CTX, STORE_ID, "Africa/Cairo");
+    expect(both).toMatchObject({
+      pricingAuthorityBlocksChange: true,
+      blockers: [{ code: "store_has_open_shift", count: 1 }],
+      canApply: false,
+    });
+    const noOp = await makeService(repo).previewTimezoneChange(CTX, STORE_ID, "UTC");
+    expect(noOp).toMatchObject({ noOp: true, pricingAuthorityBlocksChange: false, canApply: false });
   });
 
   it("the current zone is a no-op and cannot apply", async () => {

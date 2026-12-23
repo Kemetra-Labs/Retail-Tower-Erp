@@ -71,6 +71,18 @@ describe("PricingStoreLifecycleAdapter (RT-1525)", () => {
     expect(calls[0]!.params).toEqual([TENANT, STORE, ACTOR, CORRELATION]);
   });
 
+  it.each([
+    ["legacy", false],
+    ["cutover_in_progress", true],
+    ["pricing", true],
+    ["something_new", true],
+    [null, true],
+  ])("blocksZoneChange for authority %s is %s (RTV-20 B6; a missing row fails closed)", async (authority, blocked) => {
+    const client = { query: jest.fn(async () => ({ rows: authority === null ? [] : [{ authority }] })) };
+    expect(await new PricingStoreLifecycleAdapter().blocksZoneChange(client as never, TENANT)).toBe(blocked);
+    expect(client.query).toHaveBeenCalledWith(expect.stringContaining("FROM tenant_pricing_authority"), [TENANT]);
+  });
+
   it("PricingStoreLifecycleModule binds STORE_PRICING_LIFECYCLE to the adapter", async () => {
     const moduleRef = await Test.createTestingModule({ imports: [PricingStoreLifecycleModule] }).compile();
     const port = moduleRef.get<StorePricingLifecycle>(STORE_PRICING_LIFECYCLE);

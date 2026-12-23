@@ -647,6 +647,77 @@ describe("time zone", () => {
     );
   });
 
+  test("the pricing block shows its reason, not an open shift to close, and offers no review", async () => {
+    preview.mockResolvedValue(
+      ok(
+        zonePreview({
+          open_shift_count: 1,
+          blockers: [{ code: "store_has_open_shift", count: 1 }],
+          pricing_authority_blocks_change: true,
+          can_apply: false,
+        }),
+      ),
+    );
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);
+    fireEvent.change(within(dialog()).getByRole("combobox"), { target: { value: "Asia/Riyadh" } });
+    await within(dialog()).findByText(/contact Retail Tower support/);
+    expect(within(dialog()).queryByText(/1 shift is open/)).toBeNull();
+    expect(within(dialog()).queryByRole("checkbox")).toBeNull();
+    const submit = within(dialog()).getByRole("button", { name: "Change time zone" });
+    expect(submit).toHaveProperty("disabled", true);
+  });
+
+  test("the pricing flag alone blocks; false offers the review as before", async () => {
+    preview.mockResolvedValue(ok(zonePreview({ pricing_authority_blocks_change: true })));
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);
+    const pick = (z: string) =>
+      fireEvent.change(within(dialog()).getByRole("combobox"), { target: { value: z } });
+    pick("Asia/Riyadh");
+    await within(dialog()).findByText(/contact Retail Tower support/);
+    expect(within(dialog()).queryByRole("checkbox")).toBeNull();
+    preview.mockResolvedValue(ok(zonePreview({ pricing_authority_blocks_change: false })));
+    pick("Africa/Cairo");
+    pick("Asia/Riyadh");
+    expect(await within(dialog()).findByRole("checkbox")).toBeTruthy();
+    expect(within(dialog()).queryByText(/contact Retail Tower support/)).toBeNull();
+  });
+
+  test("a switch after the preview: the refusal is explained and the review withdrawn", async () => {
+    updateStore.mockResolvedValue(fail(409, "pricing_authority_blocks_timezone_change"));
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);
+    fireEvent.change(within(dialog()).getByRole("combobox"), { target: { value: "Asia/Riyadh" } });
+    fireEvent.click(await within(dialog()).findByRole("checkbox"));
+    preview.mockResolvedValue(
+      ok(zonePreview({ now: "2026-12-11T10:01:00Z", pricing_authority_blocks_change: true })),
+    );
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Change time zone" }));
+    const alert = await within(dialog()).findByRole("alert");
+    expect(alert.textContent).toContain("The time zone wasn't changed");
+    await waitFor(() => expect(within(dialog()).queryByRole("checkbox")).toBeNull());
+    expect(updateStore).toHaveBeenCalledTimes(1);
+  });
+
+  test("a shift and a switch after the preview: nobody is told to close the shift", async () => {
+    updateStore.mockResolvedValue(fail(409, "store_has_open_shift"));
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);
+    fireEvent.change(within(dialog()).getByRole("combobox"), { target: { value: "Asia/Riyadh" } });
+    fireEvent.click(await within(dialog()).findByRole("checkbox"));
+    preview.mockResolvedValue(
+      ok(
+        zonePreview({
+          now: "2026-12-11T10:01:00Z",
+          open_shift_count: 1,
+          blockers: [{ code: "store_has_open_shift", count: 1 }],
+          pricing_authority_blocks_change: true,
+        }),
+      ),
+    );
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Change time zone" }));
+    await within(dialog()).findByText(/contact Retail Tower support/);
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+    expect(updateStore).toHaveBeenCalledTimes(1);
+  });
+
   test("a draft brought back by Back can still return to the store's own zone", async () => {
     const router = mount(`/next/network/stores/${S1}`);
     fireEvent.click(await screen.findByRole("button", { name: "Change time zone" }));

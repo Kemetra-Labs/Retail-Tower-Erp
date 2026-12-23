@@ -286,6 +286,14 @@ export const PIN_FILE_PATH = "contracts/backend-core/PIN" as const;
  * `pnpm generate:client --repin 6e3ffc9...`. All composed sources are
  * byte-identical to 24cc15f; only the commit changed. The pin no longer names
  * a release commit.
+ *
+ * Re-pin to main for RTV-20 B6 (2026-12-23): bumped 89a98769 -> 6a1bf5c5 for the
+ * optional `pricing_authority_blocks_change` of the store time zone preview
+ * (`stores.openapi.yaml` 1.7.0-draft). Two composed sources moved, both additive:
+ *   - `stores.openapi.yaml`: that field, and `softDeleteStore` marked deprecated
+ *     (RTV-15; the Console does not call it).
+ *   - `inventory/inventory.yaml` 1.28.0: descriptions only, for rules the server
+ *     already applies (RTV-10, RTV-23, RTV-29, RTV-33).
  */
 export const BACKEND_CORE_PIN: ContractsPin = parsePin(
   readFileSync(resolve(repoRoot, PIN_FILE_PATH), "utf8"),
