@@ -71,6 +71,12 @@ import {
   type MembershipDetail,
 } from "../context/membership.repository";
 import {
+  auditTenantCreated,
+  auditTenantDeleted,
+  auditTenantUpdated,
+  changeActor,
+} from "./tenants.audit";
+import {
   TenantsRepository,
   type TenantRecord,
 } from "./tenants.repository";
@@ -148,20 +154,19 @@ export class TenantsService {
    *   2. Seed default tenant-scoped roles (owner / tenant_admin /
    *      store_manager / store_staff). All 4 rows + tenant row commit
    *      in one transaction.
+   *   3. Write the `tenant.created` audit row (RTV-48).
    *
    * Slug uniqueness is enforced by the DB partial unique index
    * `tenants_slug_active_uidx` on `lower(slug)` where
    * `deleted_at IS NULL`. A duplicate raises `23505` which we map to
    * `ConflictException` (409).
-   *
-   * Note: `principal` is accepted for symmetry with the other methods
-   * and for future audit-emit hooks; the current implementation does
-   * not branch on it.
    */
   async create(
-    _principal: Principal,
+    principal: Principal,
     input: { slug: string; name: string },
+    requestId: string | null,
   ): Promise<TenantRecord> {
+    const by = changeActor(principal, requestId);
     const tenantId = newId();
     try {
       return await this.tx(
@@ -174,6 +179,7 @@ export class TenantsService {
             name: input.name,
           });
           await this.tenants.seedDefaultRoles(client, tenantId);
+          await auditTenantCreated(client, tenant, by);
           return tenant;
         },
       );
@@ -247,15 +253,18 @@ export class TenantsService {
    * to their tenant). Removing this would leave the tenant-member path
    * unable to satisfy the `tenants` UPDATE policy.
    *
-   * The `if (!row) throw notFound()` after the UPDATE handles a
-   * narrow race: a concurrent soft-delete between the guard's
-   * membership check and this UPDATE.
+   * The `notFound()` on the lock handles a narrow race: a concurrent
+   * soft-delete between the guard's membership check and this UPDATE.
+   * A change of name or status writes one `tenant.updated` audit row in
+   * the same transaction (RTV-48).
    */
   async update(
     principal: Principal,
     tenantId: string,
     next: { name?: string | undefined; status?: "active" | "suspended" | undefined },
+    requestId: string | null,
   ): Promise<TenantRecord> {
+    const by = changeActor(principal, requestId);
     const userId = await this.resolveActingUserId(principal);
     const isAdmin = await this.isPlatformAdmin(principal, userId);
 
@@ -273,8 +282,11 @@ export class TenantsService {
       this.pool,
       { tenantId, isPlatformAdmin: isAdmin },
       async (client) => {
+        const before = await this.tenants.lockLive(client, tenantId);
+        if (!before) throw notFound();
         const row = await this.tenants.update(client, tenantId, next);
         if (!row) throw notFound();
+        await auditTenantUpdated(client, before, row, by);
         return row;
       },
     );
@@ -287,20 +299,26 @@ export class TenantsService {
    * `@PlatformAdminOnly()` on the controller. Returns void; controller
    * maps to 204.
    *
-   * `principal` is accepted for symmetry / future audit hooks.
+   * The delete writes one platform-scoped `tenant.deleted` audit row in the
+   * same transaction (RTV-48); a repeat delete writes nothing.
    */
   async softDelete(
-    _principal: Principal,
+    principal: Principal,
     tenantId: string,
+    requestId: string | null,
   ): Promise<void> {
+    const by = changeActor(principal, requestId);
     await this.tx(
       this.pool,
       { tenantId, isPlatformAdmin: true },
       async (client) => {
-        const deleted = await this.tenants.softDelete(client, tenantId);
+        const tenant = await this.tenants.lockLive(client, tenantId);
+        if (!tenant) return;
+        await this.tenants.softDelete(client, tenantId);
         // RT-1619 (D1, D2): a deleted tenant's live cashier admissions end in this same transaction.
         // Only when this call deleted it: a repeat delete is a no-op and ends nothing.
-        if (deleted) await endAdmissionsForTenant(client, { tenantId, actorUserId: null, requestId: null });
+        await endAdmissionsForTenant(client, { tenantId, actorUserId: null, requestId: null });
+        await auditTenantDeleted(client, tenant, by);
       },
     );
   }

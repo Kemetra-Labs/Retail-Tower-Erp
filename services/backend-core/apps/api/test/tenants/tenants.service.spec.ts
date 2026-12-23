@@ -22,7 +22,7 @@
  *   - read as regular user with no role  → 404
  *   - read as user-less token            → 404
  *   - update: admin path returns the row
- *   - update: 404 if UPDATE returns null (race with concurrent delete)
+ *   - update: 404 if the tenant is gone at the lock (race with concurrent delete)
  *   - update: non-admin caller may rename when reached (the guard
  *     filters ineligible callers) but may not change `status`:
  *     that is platform-admin only (owner decision 2026-12-09)
@@ -56,8 +56,8 @@ import type {
 import { TenantsService } from "../../src/tenants/tenants.service";
 
 /**
- * Passthrough runner — fabricates a fake `PoolClient` (an empty
- * object) and invokes the work function with it. The repository
+ * Passthrough runner — fabricates a fake `PoolClient` (it only
+ * answers the audit INSERT) and invokes the work function with it. The repository
  * fakes ignore the client argument, so this is sufficient to drive
  * the service's orchestration without a real Postgres pool.
  */
@@ -66,11 +66,12 @@ const passthroughTx = jest.fn(
     _pool: Pool,
     _ctx: TenantContext,
     work: (client: PoolClient) => Promise<T>,
-  ): Promise<T> => work({} as PoolClient),
+  ): Promise<T> => work({ query: async () => ({ rows: [], rowCount: 1 }) } as unknown as PoolClient),
 );
 
 // --- IDs --------------------------------------------------------------
 
+const REQUEST_ID = "0a000000-0000-7000-8000-0000000000e5";
 const USER_ID = "0a000000-0000-7000-8000-00000000aa01";
 const SESSION_ID = "0a000000-0000-7000-8000-0000000000a1";
 const TENANT_ID = "0a000000-0000-7000-8000-0000000000b2";
@@ -83,6 +84,7 @@ class FakeTenantsRepository {
   listAllResult: TenantRecord[] = [];
   findByIdAdminResult: TenantRecord | null = null;
   findByIdResult: TenantRecord | null = null;
+  lockLiveResult: TenantRecord | null = tenant();
   updateResult: TenantRecord | null = null;
   createResult: TenantRecord | null = null;
   softDeleteResult = true;
@@ -117,6 +119,9 @@ class FakeTenantsRepository {
   async findById(_client: unknown, tenantId: string): Promise<TenantRecord | null> {
     this.findByIdCalls.push({ tenantId });
     return this.findByIdResult;
+  }
+  async lockLive(_client: unknown, _tenantId: string): Promise<TenantRecord | null> {
+    return this.lockLiveResult;
   }
   async create(
     _client: unknown,
@@ -282,7 +287,7 @@ describe("TenantsService.create", () => {
     const out = await service.create(SESSION_PRINCIPAL, {
       slug: "acme",
       name: "Acme",
-    });
+    }, REQUEST_ID);
     expect(out.slug).toBe("acme");
     expect(repo.createCalls).toHaveLength(1);
     // Same tenantId is forwarded to seedDefaultRoles → atomicity
@@ -312,7 +317,7 @@ describe("TenantsService.create", () => {
       service.create(SESSION_PRINCIPAL, {
         slug: "acme",
         name: "Acme",
-      }),
+      }, REQUEST_ID),
     ).rejects.toThrow(/Slug already in use/);
   });
 
@@ -324,7 +329,7 @@ describe("TenantsService.create", () => {
       service.create(SESSION_PRINCIPAL, {
         slug: "acme",
         name: "Acme",
-      }),
+      }, REQUEST_ID),
     ).rejects.toThrow("transport blew up");
   });
 });
@@ -379,23 +384,23 @@ describe("TenantsService.update", () => {
   // Authz (no-membership / wrong-role rejection) is owned by RolesGuard
   // and covered in roles.guard.spec.ts. The tests below pin only the
   // data-path / orchestration logic — picking the RLS context based on
-  // platform-admin status, the UPDATE→null race, and the row passthrough.
+  // platform-admin status, the concurrent-delete race, and the row passthrough.
 
   it("admin path: updates and returns the row", async () => {
     memberships.isPlatformAdminResult = true;
     repo.updateResult = tenant({ name: "New Name" });
     const out = await service.update(SESSION_PRINCIPAL, TENANT_ID, {
       name: "New Name",
-    });
+    }, REQUEST_ID);
     expect(out.name).toBe("New Name");
     expect(repo.updateCalls).toHaveLength(1);
   });
 
-  it("admin path: 404 if update returns null (concurrent delete race)", async () => {
+  it("admin path: 404 if the tenant is gone at the lock (concurrent delete race)", async () => {
     memberships.isPlatformAdminResult = true;
-    repo.updateResult = null;
+    repo.lockLiveResult = null;
     await expect(
-      service.update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" }),
+      service.update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" }, REQUEST_ID),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -406,7 +411,7 @@ describe("TenantsService.update", () => {
     // `isPlatformAdmin: false` so RLS scopes the UPDATE to the active tenant.
     memberships.isPlatformAdminResult = false;
     repo.updateResult = tenant({ name: "New" });
-    const out = await service.update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" });
+    const out = await service.update(SESSION_PRINCIPAL, TENANT_ID, { name: "New" }, REQUEST_ID);
     expect(out.name).toBe("New");
     expect(repo.updateCalls[0]?.next).toEqual({ name: "New" });
   });
@@ -414,7 +419,7 @@ describe("TenantsService.update", () => {
   it("non-admin path: a status change is refused with 403 and nothing is written", async () => {
     memberships.isPlatformAdminResult = false;
     const err = await service
-      .update(SESSION_PRINCIPAL, TENANT_ID, { status: "suspended" })
+      .update(SESSION_PRINCIPAL, TENANT_ID, { status: "suspended" }, REQUEST_ID)
       .catch((e: unknown) => e);
     expect((err as { getStatus?: () => number }).getStatus?.()).toBe(403);
     expect(repo.updateCalls).toHaveLength(0);
@@ -429,7 +434,7 @@ describe("TenantsService.softDelete", () => {
   // admins reach this method.
   it("invokes repo softDelete and returns void", async () => {
     await expect(
-      service.softDelete(SESSION_PRINCIPAL, TENANT_ID),
+      service.softDelete(SESSION_PRINCIPAL, TENANT_ID, REQUEST_ID),
     ).resolves.toBeUndefined();
     expect(repo.softDeleteCalls).toEqual([{ tenantId: TENANT_ID }]);
   });
@@ -439,13 +444,12 @@ describe("TenantsService.softDelete", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const ports = require("../../src/pos-cashier-admissions") as { endAdmissionsForTenant: jest.Mock };
     ports.endAdmissionsForTenant.mockClear();
-    await service.softDelete(SESSION_PRINCIPAL, TENANT_ID);
+    await service.softDelete(SESSION_PRINCIPAL, TENANT_ID, REQUEST_ID);
     expect(ports.endAdmissionsForTenant).toHaveBeenCalledTimes(1);
     expect(ports.endAdmissionsForTenant.mock.calls[0]![1]).toEqual({ tenantId: TENANT_ID, actorUserId: null, requestId: null });
     ports.endAdmissionsForTenant.mockClear();
-    repo.softDeleteResult = false; // a repeat delete is a no-op and ends nothing
-    await service.softDelete(SESSION_PRINCIPAL, TENANT_ID);
+    repo.lockLiveResult = null; // a repeat delete is a no-op and ends nothing
+    await service.softDelete(SESSION_PRINCIPAL, TENANT_ID, REQUEST_ID);
     expect(ports.endAdmissionsForTenant).not.toHaveBeenCalled();
-    repo.softDeleteResult = true;
   });
 });
