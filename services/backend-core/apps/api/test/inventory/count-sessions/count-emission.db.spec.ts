@@ -26,6 +26,7 @@ import { liveAndNamedStores, stockHoldingStoreIds, stockHoldingStoreProfiles } f
 import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { CountSessionsSettingService } from '../../../src/inventory/count-sessions/count-sessions-setting.service';
 import { StockCountService } from '../../../src/inventory/stock-count.service';
+import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -159,7 +160,7 @@ beforeAll(async () => {
     [STORE_A_X],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  counts = new CountSessionsService(env.app as unknown as Pool, memberships);
+  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine);
   setting = new CountSessionsSettingService(env.app as unknown as Pool, memberships, {
     liveAndNamedStores,
     stockHoldingStoreIds,

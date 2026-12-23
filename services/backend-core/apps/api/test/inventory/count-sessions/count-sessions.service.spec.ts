@@ -13,7 +13,8 @@
  *      records its reason and marks the session; a non-owner cannot enable it;
  *   6. approval writes the corrections once (replay and concurrent calls) and no
  *      posting artefact exists afterwards;
- *   7. the barrier refuses a cut while a till's sale queue is not drained.
+ *   7. the barrier refuses a cut while a till's sale queue is not drained, or (RTV-33) while a sale of the store is
+ *      open in the sale quarantine.
  *
  * Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
@@ -27,6 +28,7 @@ import {
   CountSessionsService,
   type CountCaller,
 } from '../../../src/inventory/count-sessions/count-sessions.service';
+import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -34,6 +36,8 @@ import {
   PRODUCT_A_ACTIVE,
   PRODUCT_A_RETIRED,
   STORE_A_X,
+  STORE_A_Y,
+  STORE_B_X,
   TENANT_A,
   TENANT_B,
   ACTOR_B,
@@ -164,7 +168,7 @@ beforeAll(async () => {
     [STORE_A_X],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  service = new CountSessionsService(env.app as unknown as Pool, memberships);
+  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine);
 }, 240_000);
 
 afterAll(async () => {
@@ -763,6 +767,140 @@ describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
     expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
+  });
+});
+
+describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
+  const device = '0a000000-0000-7000-8000-00000000de04';
+  const saleId = '0a000000-0000-7000-8000-00000000fa00';
+  const FIXTURE = 'rtv-33-';
+
+  /** A till the barrier accepts: fresh heartbeat, every queue empty, a complete sequence window. */
+  async function drainedTill(): Promise<void> {
+    await admin.query(
+      `INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('ae', 32), 'hex'))`,
+      [device, TENANT_A, STORE_A_X],
+    );
+    await admin.query(
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                  void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
+                                  device_seq_floor, device_seq_last_issued)
+       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
+      [device, TENANT_A],
+    );
+  }
+
+  /** A sale the till uploaded after a final refusal; from then on its heartbeat no longer counts it. */
+  async function quarantine(
+    ref: string,
+    at: { readonly tenantId: string; readonly storeId: string; readonly deviceId: string } = {
+      tenantId: TENANT_A,
+      storeId: STORE_A_X,
+      deviceId: device,
+    },
+  ): Promise<void> {
+    await admin.query(
+      `INSERT INTO sale_quarantine_items
+         (id, tenant_id, store_id, device_id, source_system, external_id, idempotency_key, reason_kind,
+          till_http_status, till_recorded_at, sale_body, facts_digest)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'pos', $4, 'rtv-33-idempotency-key', 'refused', 422, now(), '{}'::jsonb, repeat('a', 64))`,
+      [at.tenantId, at.storeId, at.deviceId, `${FIXTURE}${ref}`],
+    );
+  }
+
+  /** Close the item as a repair (which links the captured sale) or a write-off does. */
+  async function resolve(ref: string, state: 'captured' | 'already-captured' | 'written-off'): Promise<void> {
+    const captured = state !== 'written-off';
+    if (captured) {
+      await admin.query(
+        `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, business_date,
+                            source_system, external_id, payload_hash, created_by)
+         VALUES ($1, $2, $3, 'EGP', 0, now(), current_date, 'pos', $4, repeat('0', 64), $5)`,
+        [saleId, TENANT_A, STORE_A_X, `${FIXTURE}${ref}`, COUNTER],
+      );
+    }
+    await admin.query(
+      `UPDATE sale_quarantine_items SET state = $2, resolved_at = now(), sale_id = $3, write_off_note = $4 WHERE external_id = $1`,
+      [`${FIXTURE}${ref}`, state, captured ? saleId : null, captured ? null : 'test'],
+    );
+  }
+
+  const blockedDevices = async (sessionId: string, svc = service): Promise<unknown> => {
+    const refused = await svc.takeCut(as(COUNTER), STORE_A_X, sessionId).catch((e: ConflictException) => e);
+    expect(refused).toBeInstanceOf(ConflictException);
+    const body = (refused as ConflictException).getResponse() as { code: string; details: { devices: unknown[] } };
+    expect(body.code).toBe('count_cut_barrier_not_met');
+    return body.details.devices;
+  };
+
+  beforeEach(async () => {
+    if (!skipped()) await drainedTill();
+  });
+
+  afterEach(async () => {
+    if (skipped()) return;
+    await admin.query(`DELETE FROM sale_quarantine_items WHERE external_id LIKE $1`, [`${FIXTURE}%`]);
+    await admin.query(`DELETE FROM sales WHERE id = $1`, [saleId]);
+    await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
+    await admin.query(`DELETE FROM devices WHERE token_hash IN (decode(repeat('ae', 32), 'hex'), decode(repeat('af', 32), 'hex'))`);
+  });
+
+  it('refuses the cut while refused sales of the store wait for repair, naming the till that uploaded them once', async () => {
+    if (skipped()) return;
+    await quarantine('one');
+    await quarantine('two');
+    const id = await openSession();
+    expect(await blockedDevices(id)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+  });
+
+  it.each(['captured', 'already-captured', 'written-off'] as const)('allows the cut once the item is %s', async (state) => {
+    if (skipped()) return;
+    await quarantine('one');
+    const id = await openSession();
+    expect(await blockedDevices(id)).toHaveLength(1);
+    await resolve('one', state);
+    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+  });
+
+  it('still refuses when the till that uploaded the sale is revoked, though the store has no live till left', async () => {
+    if (skipped()) return;
+    await quarantine('one');
+    await admin.query(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [device]);
+    expect(await blockedDevices(await openSession())).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+  });
+
+  it.each([
+    ['another store', { tenantId: TENANT_A, storeId: STORE_A_Y }],
+    ['another tenant', { tenantId: TENANT_B, storeId: STORE_B_X }],
+  ])('ignores an open item of %s', async (_name, other) => {
+    if (skipped()) return;
+    const deviceId = '0a000000-0000-7000-8000-00000000de05';
+    await admin.query(
+      `INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('af', 32), 'hex'))`,
+      [deviceId, other.tenantId, other.storeId],
+    );
+    await quarantine('elsewhere', { ...other, deviceId });
+    expect((await service.takeCut(as(COUNTER), STORE_A_X, await openSession())).state).toBe('cut_taken');
+  });
+
+  it('reads the quarantine after the heartbeats: a sale uploaded in between is seen', async () => {
+    if (skipped()) return;
+    let itemsRead = 0;
+    // The upload commits after the heartbeats were read and before the quarantine is.
+    const racing = new CountSessionsService(
+      env!.app as unknown as Pool,
+      { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository,
+      {
+        devicesWithOpenItems: async (client, tenantId, storeId) => {
+          itemsRead += 1;
+          await quarantine('racing');
+          return inventoryOpenQuarantine.devicesWithOpenItems(client, tenantId, storeId);
+        },
+      },
+    );
+    expect(await blockedDevices(await openSession(), racing)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    expect(itemsRead).toBe(1);
   });
 });
 

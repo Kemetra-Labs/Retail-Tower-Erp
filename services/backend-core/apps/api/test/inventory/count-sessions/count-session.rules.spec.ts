@@ -200,7 +200,7 @@ describe('Count Cut barrier', () => {
   });
 
   it('allows the cut when every device is drained and every warehouse imported past the cut', () => {
-    expect(evaluateBarrier(cutAt, [healthy('d1')], [wh('W1', '2026-11-16T10:00:05Z')])).toEqual({
+    expect(evaluateBarrier(cutAt, [healthy('d1')], [wh('W1', '2026-11-16T10:00:05Z')], [])).toEqual({
       allowed: true,
       devices: [],
       warehouses: [],
@@ -218,6 +218,7 @@ describe('Count Cut barrier', () => {
         healthy('held', { held: 1 }),
         healthy('null-counts', { pending: null, deadLetter: null, held: null }),
       ],
+      [],
       [],
     );
     expect(verdict.allowed).toBe(false);
@@ -244,6 +245,7 @@ describe('Count Cut barrier', () => {
         healthy('unknown-wins', { pending: 4, voidPending: null, voidHeld: null }),
       ],
       [],
+      [],
     );
     expect(verdict.allowed).toBe(false);
     expect(verdict.devices).toEqual([
@@ -268,6 +270,7 @@ describe('Count Cut barrier', () => {
         healthy('stale-wins', { seqRecorded: 0, lastSeenAt: new Date('2026-11-16T09:00:00Z') }),
       ],
       [],
+      [],
     );
     expect(verdict.allowed).toBe(false);
     expect(verdict.devices).toEqual([
@@ -282,6 +285,7 @@ describe('Count Cut barrier', () => {
       cutAt,
       [healthy('d1')],
       [wh('never', null), wh('old', '2026-11-16T09:59:59Z'), wh('fresh', '2026-11-16T10:00:00Z')],
+      [],
     );
     expect(verdict.allowed).toBe(false);
     expect(verdict.warehouses).toEqual([
@@ -289,7 +293,21 @@ describe('Count Cut barrier', () => {
       { warehouseRef: 'old', reason: 'import_not_past_cut' },
     ]);
   });
+  it('blocks a device with an open quarantined sale, once, keeping an earlier reason (RTV-33)', () => {
+    const verdict = evaluateBarrier(
+      cutAt,
+      [healthy('ok'), healthy('uploader'), healthy('stale', { lastSeenAt: new Date('2026-11-16T09:59:59Z') })],
+      [],
+      ['no-longer-live', 'stale', 'uploader'],
+    );
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.devices).toEqual([
+      { deviceId: 'stale', reason: 'stale_heartbeat' },
+      { deviceId: 'no-longer-live', reason: 'queue_pending' },
+      { deviceId: 'uploader', reason: 'queue_pending' },
+    ]);
+  });
   it('allows a store with no live device and no mapped warehouse (nothing to wait for)', () => {
-    expect(evaluateBarrier(cutAt, [], []).allowed).toBe(true);
+    expect(evaluateBarrier(cutAt, [], [], []).allowed).toBe(true);
   });
 });

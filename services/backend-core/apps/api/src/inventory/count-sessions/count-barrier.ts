@@ -19,6 +19,9 @@
  *     missing seq is an event Backend-Core never settled. No window reported is
  *     `queue_unknown`; a gap is `queue_pending` (the existing reason codes, so
  *     the contract change stays additive);
+ * and (RTV-33) NO sale of the store is `open` in the sale quarantine: once a till has uploaded a refused or held sale it
+ * leaves it out of its counts, so only Backend-Core knows the goods left without a stock effect. The device that uploaded
+ * it is named (`queue_pending`), also when it is revoked, retired or expired by now;
  * and EVERY mapped warehouse of the store (an active `stock` mapping, the ones the
  * import runs on) has a latest completed
  * `erp_stock_import_runs` run whose `ended_at` is at or after the cut request
@@ -30,6 +33,7 @@
 import type { PoolClient } from 'pg';
 
 import { countRecordedDeviceSeqs } from '../../device-health';
+import type { InventoryOpenQuarantine } from '../count-open-quarantine.port';
 
 export interface BarrierDevice {
   readonly deviceId: string;
@@ -98,16 +102,27 @@ function deviceReason(cutRequestedAt: Date, d: BarrierDevice): DeviceBlockReason
   return null;
 }
 
-/** PURE: decide the barrier from what the database reported. */
+/**
+ * PURE: decide the barrier from what the database reported. `quarantineDeviceIds` are the devices with an open
+ * quarantined sale (RTV-33); a device already blocked keeps its first reason, so each device is named once.
+ */
 export function evaluateBarrier(
   cutRequestedAt: Date,
   devices: readonly BarrierDevice[],
   warehouses: readonly BarrierWarehouse[],
+  quarantineDeviceIds: readonly string[],
 ): BarrierVerdict {
-  const blockedDevices = devices.flatMap((d) => {
+  const blockedByReport = devices.flatMap((d) => {
     const reason = deviceReason(cutRequestedAt, d);
     return reason === null ? [] : [{ deviceId: d.deviceId, reason }];
   });
+  const reported = new Set(blockedByReport.map((d) => d.deviceId));
+  const blockedDevices = [
+    ...blockedByReport,
+    ...quarantineDeviceIds
+      .filter((deviceId) => !reported.has(deviceId))
+      .map((deviceId) => ({ deviceId, reason: 'queue_pending' as const })),
+  ];
   const blockedWarehouses = warehouses
     .filter(
       (w) =>
@@ -142,14 +157,22 @@ export interface BarrierInputs {
   readonly warehouses: readonly BarrierWarehouse[];
 }
 
-/** Read the barrier's inputs for one store on the tenant-context client. */
+/**
+ * Read the barrier's inputs for one store on the tenant-context client.
+ *
+ * RTV-33: the quarantine is read AFTER the heartbeats, never before. The till stops counting a sale only in a beat sent
+ * after its upload committed, and every statement here sees the latest commits (READ COMMITTED), so a beat that no longer
+ * counts the sale implies the item is visible to the later read. The other order could miss both.
+ */
 export async function readBarrier(
   client: PoolClient,
-  storeId: string,
+  store: { readonly tenantId: string; readonly storeId: string },
   cutRequestedAt: Date,
+  quarantine: InventoryOpenQuarantine,
 ): Promise<BarrierVerdict> {
-  const inputs = await readBarrierInputs(client, storeId);
-  return evaluateBarrier(cutRequestedAt, inputs.devices, inputs.warehouses);
+  const inputs = await readBarrierInputs(client, store.storeId);
+  const quarantineDeviceIds = await quarantine.devicesWithOpenItems(client, store.tenantId, store.storeId);
+  return evaluateBarrier(cutRequestedAt, inputs.devices, inputs.warehouses, quarantineDeviceIds);
 }
 
 /** The devices and mapped warehouses a store's barrier is decided from (RT-1423 readiness reads them too). */

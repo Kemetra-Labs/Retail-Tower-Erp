@@ -33,6 +33,7 @@ import { TransferErpPortModule } from '../../../src/erp-sync/erpnext-posting/tra
 import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from '../../../src/idempotency/idempotency.interceptor';
 import { INFLIGHT_REDIS, InProgressMarker } from '../../../src/idempotency/in-progress-marker';
 import { InventoryModule } from '../../../src/inventory/inventory.module';
+import { InventoryOpenQuarantineModule } from '../../../src/sales/inventory-open-quarantine.module';
 import { InventoryStoreDirectoryModule } from '../../../src/stores/inventory-store-directory.module';
 import { seedConsoleMember } from '../../_helpers/console-members';
 import { allContracts, contractDocument } from '../../_helpers/openapi-contract';
@@ -69,7 +70,7 @@ const SES_OWNER_C = c('160000c1');
 const B_PROPOSAL = b('160000d1');
 const ACTOR = a('160000e1');
 
-@Module({ imports: [InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule] })
+@Module({ imports: [InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule] })
 class RedistributionHttpHarness {}
 
 class FakeRedis {

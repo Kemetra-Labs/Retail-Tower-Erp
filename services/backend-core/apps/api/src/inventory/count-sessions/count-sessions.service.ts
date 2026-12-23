@@ -37,6 +37,7 @@ import {
 } from '../inventory-write.helpers';
 import { MOVEMENT_COLUMNS } from '../inventory.types';
 import { writeAudit } from '../position-events/position-event.writer';
+import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import { readBarrier } from './count-barrier';
 import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
@@ -128,6 +129,7 @@ export class CountSessionsService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
+    @Inject(INVENTORY_OPEN_QUARANTINE) private readonly quarantine: InventoryOpenQuarantine,
   ) {}
 
   private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -469,12 +471,12 @@ export class CountSessionsService {
       ).rows[0]!;
       const requested = cutRow.t;
       const snapshot = cutRow.snap;
-      const verdict = await readBarrier(client, storeId, requested);
+      const verdict = await readBarrier(client, { tenantId: caller.tenantId, storeId }, requested, this.quarantine);
       if (!verdict.allowed) {
         throw new ConflictException({
           code: 'count_cut_barrier_not_met',
           message:
-            'The Count Cut cannot be taken yet: a device or an ERP stock import is not ready.',
+            'The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused sale waits for repair.',
           details: { devices: verdict.devices, warehouses: verdict.warehouses },
         });
       }
