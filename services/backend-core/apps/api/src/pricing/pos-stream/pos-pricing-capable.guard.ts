@@ -4,16 +4,15 @@
  * A guard, listed after `PosDeviceAuthGuard`: guards run before pipes, so the answer comes after the
  * `401` and before any `400`, and nothing is recorded about a build that cannot use the stream.
  */
-import { type CanActivate, ConflictException, type ExecutionContext, Injectable } from "@nestjs/common";
+import { type CanActivate, type ExecutionContext, Injectable } from "@nestjs/common";
 import type { Request } from "express";
+
+import { isPosPricingCapable, PosUpgradeRequiredException } from "../../common/pos-pricing-capable";
 
 @Injectable()
 export class PosPricingCapableGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    if (context.switchToHttp().getRequest<Request>().headers["x-pos-pricing-capable"] === "1") return true;
-    throw new ConflictException({
-      code: "pos_upgrade_required",
-      message: "This POS version cannot use the pricing stream. Update the POS.",
-    });
+    if (isPosPricingCapable(context.switchToHttp().getRequest<Request>().headers)) return true;
+    throw new PosUpgradeRequiredException();
   }
 }

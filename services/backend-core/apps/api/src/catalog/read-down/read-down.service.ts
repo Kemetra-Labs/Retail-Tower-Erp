@@ -31,15 +31,21 @@
  * what the rows price from. `legacy` / `cutover_in_progress` serve the
  * COALESCE above unchanged; `pricing` overlays the Pricing resolver's price
  * (sell unit `each`, head revision, now) over each resolved row before
- * classification — unpriced/error becomes a null price and the row is
- * excluded, with NO legacy fallback — while the override still governs
- * `is_active` / `tax_category`. A missing authority row fails the read closed
+ * classification — unpriced/error becomes a null price, with NO legacy
+ * fallback — while the override still governs `is_active` / `tax_category`. A missing authority row fails the read closed
  * (500), never legacy. The cursor carries the served pricing state, so a
  * flip, a publish or a passed scheduled-price boundary makes the next delta
  * read answer `snapshot_required` (see `read-down.cursor.ts`). The authority
  * is read through Catalog's inverted sell-path pricing port (Pricing
  * implements it; Catalog may not import Pricing, RT-1454), on this
  * transaction's client, once per request.
+ *
+ * RTV-19 A2 (spec 044 §7.2, §7.3; contract 1.3.0-draft), under `pricing` only:
+ *   - an active product without a current price is LISTED, in `unpriced_items` or
+ *     as a delta `unpriced_row`, so a scheduled price can reach the till before it starts;
+ *   - a device that does not send `X-Pos-Pricing-Capable: 1` is refused with
+ *     `409 pos_upgrade_required` before anything else is computed or compared.
+ * Under `legacy` neither applies and the response is unchanged.
  *
  * Scope comes from the device principal ONLY (never the body) — the controller
  * passes the resolved (tenant_id, store_id); the service runs every query under
@@ -51,9 +57,10 @@ import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
 import { anyJsonObject, decodeOpaque, encodeOpaque } from "../../common/cursor/opaque-cursor";
+import { PosUpgradeRequiredException } from "../../common/pos-pricing-capable";
 import { runWithTenantContext } from "@data-pulse-2/db";
 import { recordCatalogUnpricedIssue } from "../../observability/metrics/api.metrics";
-import { overlaySellPathPrices } from "../store-resolution/sell-path-pricing.overlay";
+import { overlaySellPathPrices, type PricingStatus } from "../store-resolution/sell-path-pricing.overlay";
 import { shadowSellPathPrices } from "../store-resolution/sell-path-pricing.shadow";
 import {
   SELL_PATH_PRICING_PORT,
@@ -79,13 +86,18 @@ import {
 } from "./read-down.cursor";
 import {
   toSellableRow,
+  toUnpricedRow,
   type ResolvedCatalogRow,
+  type ResolvedUnpricedRow,
   type SellableCatalogRow,
+  type UnpricedCatalogRow,
 } from "./read-down.toBody";
 
 /** One page of the resolved sellable catalogue (contract CatalogSnapshotPage). */
 export interface CatalogSnapshotPage {
   readonly items: ReadonlyArray<SellableCatalogRow>;
+  /** RTV-19 A2: active products without a current price; on every page priced under `pricing`, absent under `legacy`. */
+  readonly unpriced_items?: ReadonlyArray<UnpricedCatalogRow>;
   /** The snapshot's opaque server cursor (same across every page — FR-012). */
   readonly cursor: string;
   /**
@@ -99,11 +111,12 @@ export interface CatalogSnapshotPage {
 }
 
 /** One ordered delta op (contract CatalogDeltaOp). */
-export interface CatalogDeltaOp {
+interface CatalogDeltaOp {
   readonly op: "upsert" | "remove_from_sellable";
   readonly product_id: string;
-  /** Present for `upsert`; omitted for `remove_from_sellable`. */
+  /** An `upsert` carries exactly one of `row` and `unpriced_row` (`pricing` only); `remove_from_sellable` neither. */
   readonly row?: SellableCatalogRow;
+  readonly unpriced_row?: UnpricedCatalogRow;
   readonly row_cursor: string;
 }
 
@@ -135,7 +148,15 @@ interface ResolvedRow {
   resolved_active: boolean;
   retired_at: Date | null;
   row_sequence: string | null;
+  /** What Pricing answered (`overlaySellPathPrices`); absent under `legacy`. */
+  pricing_status?: PricingStatus;
 }
+
+/** How a resolved row is served: priced, listed without a price, or left out. */
+type ListedRow =
+  | { readonly kind: "sellable"; readonly row: ResolvedCatalogRow }
+  | { readonly kind: "unpriced"; readonly row: ResolvedUnpricedRow }
+  | { readonly kind: "excluded" };
 
 @Injectable()
 export class ReadDownService {
@@ -159,9 +180,12 @@ export class ReadDownService {
       limit?: number | undefined;
       pageToken?: string | null | undefined;
       cursorToken?: string | null | undefined;
+      /** The device sent `X-Pos-Pricing-Capable: 1`. Required under `pricing`. */
+      pricingCapable?: boolean;
     } = {},
   ): Promise<CatalogSnapshotPage> {
     const limit = clampLimit(opts.limit);
+    const pricingCapable = opts.pricingCapable ?? false;
 
     return await runWithTenantContext(
       this.pool,
@@ -183,10 +207,16 @@ export class ReadDownService {
 
         // Pricing bundle B: the authority state, read once in this transaction. A missing
         // authority row throws here (fail closed, never legacy) on every page. Only the first page
-        // needs the next price boundary (for the cursor it pins); a continuation pins its own.
+        // needs the next price boundary (for the cursor it pins); a continuation pins its own,
+        // and a device about to be refused does not pay for the scan.
         const now = new Date();
         const pinned = opts.cursorToken ? null : pinnedPricing(page);
-        const state = await this.pricing.readState(client, tenantId, storeId, now, { withBoundary: pinned === null });
+        const state = await this.pricing.readState(client, tenantId, storeId, now, {
+          withBoundary: pricingCapable && pinned === null,
+        });
+        // The pinned state too: a continuation of a `pricing` walk still lists price-less rows
+        // after a rollback to `legacy`.
+        requirePricingCapable(pricingCapable, state, page?.authority);
 
         // Pin the snapshot cursor: reuse the caller's pinned head if continuing
         // a page set, else read the current visibility horizon (FR-011, RT-1625).
@@ -227,8 +257,11 @@ export class ReadDownService {
         );
         // RTV-19 shadow: the scanned rows as legacy served them, at `now` (legacy reads current
         // rows, so a pinned earlier instant would compare against the wrong time). The +1
-        // sentinel is left for the next page, so no row is counted twice.
-        await shadowSellPathPrices(this.pricing, client, tenantId, storeId, priceState, now, scannedRows.slice(0, limit));
+        // sentinel is left for the next page, so no row is counted twice. A `legacy` walk that
+        // outlives the cutover is not compared: Pricing moves on without the legacy columns.
+        if (state.servedAuthority === "legacy") {
+          await shadowSellPathPrices(this.pricing, client, tenantId, storeId, priceState, now, scannedRows.slice(0, limit));
+        }
 
         // Scan exactly the first `limit` products; the +1 over-fetch row is
         // only the next-page sentinel and is never consumed here. Continuation
@@ -238,15 +271,11 @@ export class ReadDownService {
         // can never end the snapshot before later sellable ones.
         const scanned = resolved.slice(0, limit);
         const items: SellableCatalogRow[] = [];
+        const unpriced: UnpricedCatalogRow[] = [];
         for (const row of scanned) {
-          const sellable = this.classifySellable(row);
-          if (sellable.kind === "excluded") {
-            // R5/R6 — absent from the stream + recorded as an unpriced issue.
-            // (NEVER on the sellable stream, NEVER to a cashier — FR-043/044.)
-            if (sellable.priceRelated) recordCatalogUnpricedIssue();
-            continue;
-          }
-          items.push(toSellableRow(sellable.row, cursor));
+          const listed = listRow(row);
+          if (listed.kind === "sellable") items.push(toSellableRow(listed.row, cursor));
+          else if (listed.kind === "unpriced") unpriced.push(toUnpricedRow(listed.row, cursor));
         }
 
         // A next page exists iff the over-fetch returned a row beyond the scan.
@@ -263,7 +292,13 @@ export class ReadDownService {
               })
             : null;
 
-        return { items, cursor, pricingAuthority: priceState.servedAuthority, next_page_token };
+        return {
+          items,
+          ...(priceState.servedAuthority === "pricing" ? { unpriced_items: unpriced } : {}),
+          cursor,
+          pricingAuthority: priceState.servedAuthority,
+          next_page_token,
+        };
       },
     );
   }
@@ -287,8 +322,8 @@ export class ReadDownService {
    * to get the changed product_ids after C (the stored `op` is ADVISORY — a
    * change-signal, NOT the wire verdict — data-model §3/§4). For each changed
    * product it RE-RESOLVES Tenant ⊕ Override at read time and DERIVES the wire
-   * op from CURRENT sellability: sellable → `upsert` + the resolved row, not →
-   * `remove_from_sellable`. This is what makes override-masking a harmless
+   * op from CURRENT sellability: sellable → `upsert` + the resolved row, active but
+   * price-less under `pricing` → `upsert` + `unpriced_row`, else → `remove_from_sellable`. This is what makes override-masking a harmless
    * idempotent re-upsert (FR-021) and correctly handles override DELETE (reverts
    * to a still-sellable tenant base → upsert) / override deactivate (→ remove).
    *
@@ -299,19 +334,20 @@ export class ReadDownService {
    * different database), cannot be trusted → re-baseline directive. Nothing is
    * pruned from the change log yet; a future retention job must refuse cursors
    * below the position it pruned to. Foreign-scope cursor → ReadDownCursorError
-   * (the controller maps it to a non-disclosing 404, FR-024).
+   * (the controller maps it to a non-disclosing 404, FR-024). `pos_upgrade_required`
+   * (RTV-19 A2) is answered before any `snapshot_required`: a till that cannot take the
+   * snapshot must not be told to fetch one.
    */
   async getDeltas(
     tenantId: string,
     storeId: string,
     sinceToken: string,
-    opts: { limit?: number | undefined } = {},
+    opts: { limit?: number | undefined; pricingCapable?: boolean } = {},
   ): Promise<DeltaResult> {
     const limit = clampLimit(opts.limit);
+    const pricingCapable = opts.pricingCapable ?? false;
     // Decode + scope-validate the opaque since cursor (throws on foreign scope).
     const decoded = decodeCursor(sinceToken, tenantId, storeId);
-    if (decoded.xid === null) return { kind: "snapshot_required" };
-    const since: CursorPosition = { xid: decoded.xid, sequence: decoded.sequence };
 
     return await runWithTenantContext(
       this.pool,
@@ -325,7 +361,10 @@ export class ReadDownService {
         // the move. Re-baseline instead. A pre-bundle-B cursor is legacy-served: it advances
         // under legacy and re-baselines under pricing. A missing authority row throws (500).
         const instant = new Date();
-        const state = await this.pricing.readState(client, tenantId, storeId, instant, { withBoundary: true });
+        const state = await this.pricing.readState(client, tenantId, storeId, instant, { withBoundary: pricingCapable });
+        requirePricingCapable(pricingCapable, state);
+        if (decoded.xid === null) return { kind: "snapshot_required" };
+        const since: CursorPosition = { xid: decoded.xid, sequence: decoded.sequence };
         if (cursorAuthorityStale(decoded.authority, state, instant.getTime())) {
           return { kind: "snapshot_required" };
         }
@@ -376,7 +415,7 @@ export class ReadDownService {
         const resolved = await overlaySellPathPrices(this.pricing, client, tenantId, storeId, state, instant, changedRows);
         await shadowSellPathPrices(this.pricing, client, tenantId, storeId, state, instant, changedRows);
         const byId = new Map(resolved.map((r) => [r.product_id, r]));
-        const ops = pageRows.map((ch) => this.toDeltaOp(ch, byId, { tenantId, storeId, authority: state }));
+        const ops = pageRows.map((ch) => toDeltaOp(ch, byId, { tenantId, storeId, authority: state }));
 
         const cursor = encodeCursor({ tenantId, storeId, ...advanced, authority: state });
         const next_page_token = hasMore ? cursor : null;
@@ -384,46 +423,6 @@ export class ReadDownService {
         return { kind: "ok", page: { ops, cursor, next_page_token } };
       },
     );
-  }
-
-  /**
-   * One changed product → its advisory delta op: an upsert when it is still
-   * sellable, else a tombstone (retired / deactivated / unpriced / hard-deleted;
-   * the consumer drops it by product_id). A product deleted entirely is not in
-   * `byId`, so it classifies as excluded.
-   */
-  private toDeltaOp(
-    ch: { product_id: string; max_xid: string; max_seq: string },
-    byId: ReadonlyMap<string, ResolvedRow>,
-    scope: { tenantId: string; storeId: string; authority: CursorAuthority },
-  ): CatalogDeltaOp {
-    const rowCursor = encodeCursor({
-      tenantId: scope.tenantId,
-      storeId: scope.storeId,
-      xid: ch.max_xid,
-      sequence: ch.max_seq,
-      authority: scope.authority,
-    });
-    const resolvedRow = byId.get(ch.product_id);
-    const sellable = resolvedRow
-      ? this.classifySellable(resolvedRow)
-      : ({ kind: "excluded", priceRelated: false } as const);
-    if (sellable.kind === "sellable") {
-      return {
-        op: "upsert",
-        product_id: ch.product_id,
-        row: toSellableRow(sellable.row, rowCursor),
-        row_cursor: rowCursor,
-      };
-    }
-    if (sellable.kind === "excluded" && sellable.priceRelated) {
-      recordCatalogUnpricedIssue();
-    }
-    return {
-      op: "remove_from_sellable",
-      product_id: ch.product_id,
-      row_cursor: rowCursor,
-    };
   }
 
   /**
@@ -494,35 +493,72 @@ export class ReadDownService {
     );
     return r.rows;
   }
+}
 
-  /**
-   * Classify a resolved row as sellable or excluded (R5). Excluded rows carry
-   * a `priceRelated` flag so the caller only counts price/currency/representable
-   * issues toward the unpriced-issue signal (a retired/inactive row is excluded
-   * but is not an "unpriced issue").
-   */
-  private classifySellable(
-    row: ResolvedRow,
-  ):
-    | { kind: "sellable"; row: ResolvedCatalogRow }
-    | { kind: "excluded"; priceRelated: boolean } {
-    // RT-1577: the one predicate, shared with the POS availability snapshot.
-    const verdict = classifyResolvedSellability(row);
-    if (verdict.kind === "excluded") return verdict;
+/**
+ * How a resolved row is served (R5). Under `legacy` a row that is active but unpriced or not
+ * representable is left out and counted as an unpriced issue (R6: never on the sellable stream,
+ * FR-043/044). Under `pricing` it is listed without a price, which is ordinary (a scheduled price)
+ * unless the resolver failed: that is a data defect and is still counted.
+ */
+function listRow(row: ResolvedRow): ListedRow {
+  // RT-1577: the one predicate, shared with the POS availability snapshot.
+  const verdict = classifyResolvedSellability(row);
+  const base: ResolvedUnpricedRow = {
+    product_id: row.product_id,
+    sku: row.sku ?? row.product_id,
+    name: row.name,
+    aliases: row.aliases ?? [],
+    tax_category: row.resolved_tax_category,
+    row_sequence: row.row_sequence,
+  };
+  if (verdict.kind === "sellable") {
     return {
       kind: "sellable",
-      row: {
-        product_id: row.product_id,
-        sku: row.sku ?? row.product_id,
-        name: row.name,
-        aliases: row.aliases ?? [],
-        amount: row.resolved_price as string,
-        currency_code: row.resolved_currency as string,
-        tax_category: row.resolved_tax_category,
-        row_sequence: row.row_sequence,
-      },
+      row: { ...base, amount: row.resolved_price as string, currency_code: row.resolved_currency as string },
     };
   }
+  if (!verdict.priceRelated) return { kind: "excluded" }; // retired / deactivated
+  if (row.pricing_status !== "unpriced") recordCatalogUnpricedIssue();
+  return row.pricing_status === undefined ? { kind: "excluded" } : { kind: "unpriced", row: base };
+}
+
+/** Refuse a device without the pricing capability when any of `states` is `pricing` (spec 044 §7.3). */
+function requirePricingCapable(capable: boolean, ...states: ReadonlyArray<CursorAuthority | null | undefined>): void {
+  if (!capable && states.some((state) => state?.servedAuthority === "pricing")) throw new PosUpgradeRequiredException();
+}
+
+/**
+ * One changed product → its advisory delta op: an upsert when it is still
+ * listed, else a tombstone (retired / deactivated / hard-deleted, or unpriced
+ * under `legacy`; the consumer drops it by product_id). A product deleted
+ * entirely is not in `byId`, so it is left out.
+ */
+function toDeltaOp(
+  ch: { product_id: string; max_xid: string; max_seq: string },
+  byId: ReadonlyMap<string, ResolvedRow>,
+  scope: { tenantId: string; storeId: string; authority: CursorAuthority },
+): CatalogDeltaOp {
+  const rowCursor = encodeCursor({
+    tenantId: scope.tenantId,
+    storeId: scope.storeId,
+    xid: ch.max_xid,
+    sequence: ch.max_seq,
+    authority: scope.authority,
+  });
+  const resolvedRow = byId.get(ch.product_id);
+  const listed: ListedRow = resolvedRow ? listRow(resolvedRow) : { kind: "excluded" };
+  if (listed.kind === "excluded") {
+    return { op: "remove_from_sellable", product_id: ch.product_id, row_cursor: rowCursor };
+  }
+  return {
+    op: "upsert",
+    product_id: ch.product_id,
+    ...(listed.kind === "sellable"
+      ? { row: toSellableRow(listed.row, rowCursor) }
+      : { unpriced_row: toUnpricedRow(listed.row, rowCursor) }),
+    row_cursor: rowCursor,
+  };
 }
 
 function clampLimit(limit?: number): number {

@@ -33,12 +33,17 @@ export type ServedPricingAuthority = "legacy" | "pricing";
  * boundary or a store time-zone change forces the till to re-baseline (`snapshot_required`) instead
  * of selling from a stale replica. Under `legacy` all three are null: legacy changes travel the
  * catalogue change log as before.
+ *
+ * `flipSequence` is set under either authority: the authority row's `authority_flip_sequence`
+ * (decimal string), new at every cutover and rollback, null before the first. It tells apart two
+ * periods under the same authority (spec 044 §7.3).
  */
 export interface SellPathPricingState {
   readonly servedAuthority: ServedPricingAuthority;
   readonly headRevision: number | null;
   readonly nextBoundaryMs: number | null;
   readonly storeTimezone: string | null;
+  readonly flipSequence: string | null;
 }
 
 /** What {@link SellPathPricingPort.readState} computes beyond the authority, revision and zone. */
@@ -102,8 +107,9 @@ export interface SellPathPricingPort {
    * The Pricing price of each of `productIds` at the store and `instant`, resolved at the state's
    * head revision in the state's store time zone (sell unit `each`, Store > Zone > Book), so a
    * snapshot that pins its state prices every page identically. Only called under `pricing`. A product
-   * the resolver leaves unpriced or in error maps to null — the caller excludes it (fail closed,
-   * no legacy fallback). Every requested id is present in the map.
+   * the resolver leaves unpriced maps to null and one it answers with an error (a data defect) to
+   * `error`: neither has a price (fail closed, no legacy fallback). Every requested id is present
+   * in the map.
    */
   resolvePrices(
     client: Pick<PoolClient, "query">,
@@ -114,13 +120,14 @@ export interface SellPathPricingPort {
       readonly state: SellPathPricingState;
       readonly instant: Date;
     },
-  ): Promise<ReadonlyMap<string, SellPathPrice | null>>;
+  ): Promise<ReadonlyMap<string, SellPathPrice | "error" | null>>;
 
   /**
    * RTV-19 (spec 044 §5.1–§5.3, PR-11 shadow). For a tenant on `legacy` that has been imported,
    * resolve each row's product with the spec 041 resolver at (`instant`, head revision) in the
    * store's live zone and classify it against the legacy price the read-down served, exactly as
-   * the equivalence sweep does. The result is never served. Null when there is nothing to compare:
+   * the equivalence sweep does. An equal priced pair whose pricing projection, what a till would
+   * receive, does not carry the same price is `unexplained` (§5.2). The result is never served. Null when there is nothing to compare:
    * the tenant has no import run, or the store has no live time zone. Read-only, on the caller's
    * client; the caller isolates it (a savepoint) so a failure here never fails the read.
    */

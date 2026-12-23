@@ -550,7 +550,7 @@ describe("RT-730 console catalog — storeView", () => {
       // A product Pricing leaves unpriced shows no effective price, never its legacy one.
       expect(views.get(P_JUICE)?.effectivePrice).toBeNull();
       // Parity: the read-down serves the same Pricing price for the same store.
-      const snapshot = await new ReadDownService(env!.app, new PricingSellPathAdapter()).getSnapshot(TENANT_A, STORE_A_X, { limit: 1000 });
+      const snapshot = await new ReadDownService(env!.app, new PricingSellPathAdapter()).getSnapshot(TENANT_A, STORE_A_X, { limit: 1000, pricingCapable: true });
       const row = snapshot.items.find((r) => r.product_id === P_WATER);
       expect(row?.price).toEqual({ amount: "12.34", currency_code: "EGP" });
       expect(snapshot.items.some((r) => r.product_id === P_JUICE)).toBe(false);

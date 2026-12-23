@@ -23,8 +23,8 @@
  *
  * `resolvePrices` bulk-loads the Book, the store's memberships and the requested products'
  * events once (the price-inquiry loaders) and runs the pure resolver per product at
- * (`instant`, head revision) in the state's store zone. Unpriced and error resolutions map to
- * null: the caller excludes the product, with no legacy fallback. A store with no live time zone
+ * (`instant`, head revision) in the state's store zone. An unpriced resolution maps to null and an
+ * error to `error`: neither has a price, with no legacy fallback. A store with no live time zone
  * (deleted) cannot resolve `store_local` bounds, so every product is null — fail closed, never a
  * guessed zone.
  */
@@ -53,22 +53,16 @@ import {
 } from "./inquiry/price-inquiry.repository";
 import { classifyPair, emptyPairCounts, type LegacyValue } from "./legacy-import/equivalence";
 import { lastImportRun } from "./legacy-import/legacy-import.repository";
-import { tenantAuthority } from "./pricing-authority";
+import { projectionCheck, storeRevisions } from "./legacy-import/projection-check";
+import { tenantAuthority, tenantAuthorityState } from "./pricing-authority";
 import { pricingRevisionAt } from "./pricing-revision";
 import { membershipInterval, resolvePrice } from "./resolution/resolve";
 import { localWallClockToInstant } from "./resolution/store-local-time";
-import type { PriceResolution, ResolutionPriceBook, ResolutionStore } from "./resolution/types";
+import type { PriceResolution, ResolutionData, ResolutionPriceBook, ResolutionPriceEvent, ResolutionStore } from "./resolution/types";
 
 type Queryable = Pick<PoolClient, "query">;
 
 const SELL_UNIT = "each";
-
-const LEGACY_STATE: SellPathPricingState = {
-  servedAuthority: "legacy",
-  headRevision: null,
-  nextBoundaryMs: null,
-  storeTimezone: null,
-};
 
 /** A visible event's interval bounds, as the boundary scan reads them. */
 interface BoundaryRow {
@@ -88,8 +82,12 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
     instant: Date,
     options: ReadStateOptions = {},
   ): Promise<SellPathPricingState> {
-    const authority = await tenantAuthority(client, tenantId);
-    if (authority === "legacy" || authority === "cutover_in_progress") return LEGACY_STATE;
+    const row = await tenantAuthorityState(client, tenantId);
+    if (row === null) throw new PricingAuthorityMissingError();
+    const { authority, flipSequence } = row;
+    if (authority === "legacy" || authority === "cutover_in_progress") {
+      return { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence };
+    }
     if (authority !== "pricing") throw new PricingAuthorityMissingError();
     const headRevision = await pricingRevisionAt(client, tenantId, undefined);
     const storeTimezone = await liveStoreTimezone(client, tenantId, storeId);
@@ -97,7 +95,7 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
       options.withBoundary === true && headRevision !== null && storeTimezone !== null
         ? await this.nextBoundary(client, tenantId, storeId, storeTimezone, headRevision, instant)
         : null;
-    return { servedAuthority: "pricing", headRevision, nextBoundaryMs, storeTimezone };
+    return { servedAuthority: "pricing", headRevision, nextBoundaryMs, storeTimezone, flipSequence };
   }
 
   async resolvePrices(
@@ -109,16 +107,17 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
       readonly state: SellPathPricingState;
       readonly instant: Date;
     },
-  ): Promise<ReadonlyMap<string, SellPathPrice | null>> {
+  ): Promise<ReadonlyMap<string, SellPathPrice | "error" | null>> {
     const { tenantId, storeId, productIds, state, instant } = input;
     if (state.servedAuthority !== "pricing") {
       // A caller bug, not data: legacy rows keep their COALESCE and never reach the resolver.
       throw new Error("sell-path pricing resolution requested under legacy authority");
     }
-    const prices = new Map<string, SellPathPrice | null>(productIds.map((id) => [id, null]));
+    const prices = new Map<string, SellPathPrice | "error" | null>(productIds.map((id) => [id, null]));
     if (state.headRevision === null || state.storeTimezone === null) return prices;
-    const resolved = await this.resolveAt(client, tenantId, storeId, state.storeTimezone, state.headRevision, productIds, instant);
+    const { resolved } = await this.resolveAt(client, tenantId, storeId, state.storeTimezone, state.headRevision, productIds, instant);
     for (const [productId, result] of resolved) {
+      if (result.status === "error") prices.set(productId, "error");
       if (result.status === "priced") prices.set(productId, { price: result.price, currencyCode: result.currencyCode });
     }
     return prices;
@@ -129,6 +128,8 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
    * (`instant`, head revision) in the store's live zone, with the sweep's own rule
    * (`classifyPair`, `import_lag` from the last import's change-log watermark). Null when there is
    * nothing to compare: the tenant was never imported (no watermark), or the store has no live zone.
+   * RTV-19 A2: an equal priced pair of an operating store must also be in its projection
+   * (`projection-check.ts`), else it is `unexplained`.
    * Read-only; ids and counts only leave this method.
    */
   async shadowCompare(
@@ -147,7 +148,12 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
     if (timezone === null) return null;
     const revision = (await pricingRevisionAt(client, tenantId, undefined)) ?? 0;
     const productIds = rows.map((r) => r.productId);
-    const resolved = await this.resolveAt(client, tenantId, storeId, timezone, revision, productIds, instant);
+    const { resolved, data } = await this.resolveAt(client, tenantId, storeId, timezone, revision, productIds, instant);
+    const current = (await storeRevisions(client, tenantId, [storeId], revision)).get(storeId);
+    const inProjection =
+      current === undefined ? () => true : projectionCheck({ id: storeId, tenantId, timezone }, current, data.book, data.memberships);
+    const eventsOf = new Map<string, ResolutionPriceEvent[]>(productIds.map((productId) => [productId, []]));
+    for (const event of data.events) eventsOf.get(event.productId)?.push(event);
     const lag = new Set(
       (await changeLogPairsSince(client, tenantId, run.watermark, { storeId, productIds })).map((p) => p.productId),
     );
@@ -158,12 +164,15 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
         row.price === null || row.currencyCode === null
           ? { status: "unpriced" }
           : { status: "priced", price: row.price, currencyCode: row.currencyCode, source: "product" };
-      tally[classifyPair(legacy, resolved.get(row.productId)!, lag.has(row.productId))]++;
+      const cls = classifyPair(legacy, resolved.get(row.productId)!, lag.has(row.productId));
+      const missing =
+        cls === "equal" && legacy.status === "priced" && !inProjection(legacy, row.productId, eventsOf.get(row.productId)!, instant);
+      tally[missing ? "unexplained" : cls]++;
     }
     return tally;
   }
 
-  /** The resolver's answer per product for one store at (`instant`, `revision`) in `timezone`. */
+  /** The resolver's answer per product for one store at (`instant`, `revision`) in `timezone`, and the data it read. */
   private async resolveAt(
     client: Queryable,
     tenantId: string,
@@ -172,13 +181,13 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
     revision: number,
     productIds: readonly string[],
     instant: Date,
-  ): Promise<Map<string, PriceResolution>> {
-    const out = new Map<string, PriceResolution>();
-    if (productIds.length === 0) return out;
+  ): Promise<{ resolved: Map<string, PriceResolution>; data: ResolutionData }> {
+    const resolved = new Map<string, PriceResolution>();
+    if (productIds.length === 0) return { resolved, data: { book: null, memberships: [], events: [] } };
     const book = await loadBook(client, tenantId);
     const store: ResolutionStore = { id: storeId, tenantId, timezone };
     // No Book: the resolver answers `unpriced(no_price_book)` for every product, as the sweep reads it.
-    const data =
+    const data: ResolutionData =
       book === null
         ? { book, memberships: [], events: [] }
         : {
@@ -188,8 +197,8 @@ export class PricingSellPathAdapter implements SellPathPricingPort, OfferPackPri
               await loadEvents(client, { tenantId, bookId: book.id, storeId, productIds, sellUnit: SELL_UNIT, revision })
             ).events,
           };
-    for (const productId of productIds) out.set(productId, resolvePrice(productId, SELL_UNIT, store, instant, revision, data));
-    return out;
+    for (const productId of productIds) resolved.set(productId, resolvePrice(productId, SELL_UNIT, store, instant, revision, data));
+    return { resolved, data };
   }
 
   async pricingCurrency(client: Queryable, tenantId: string): Promise<string | null | undefined> {

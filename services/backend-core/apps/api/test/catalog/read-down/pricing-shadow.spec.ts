@@ -11,6 +11,8 @@
  *     class on `pricing_shadow_mismatch_total`: a same-price row is equal, a different price is
  *     `unexplained`, a zero legacy price is `blocked_exception`;
  *   - a legacy change after the import watermark turns its row into `import_lag`, on the delta read;
+ *   - RTV-19 A2: an equal pair missing from the store's pricing projection (the revision never
+ *     reached the store) is `unexplained`;
  *   - the served prices are legacy's, unchanged by the shadow;
  *   - a tenant that was never imported, or one served by `pricing`, records nothing;
  *   - a shadow that fails in SQL (aborting the statement) leaves the read's transaction usable:
@@ -83,7 +85,7 @@ async function setAuthority(authority: "legacy" | "pricing"): Promise<void> {
 }
 
 async function snapshot(): Promise<SnapshotPage> {
-  const res = await h.harness!.http().get("/api/pos/v1/catalog/snapshot");
+  const res = await h.harness!.http().get("/api/pos/v1/catalog/snapshot").set("X-Pos-Pricing-Capable", "1");
   expect(res.status).toBe(200);
   return res.body as SnapshotPage;
 }
@@ -139,6 +141,10 @@ beforeAll(async () => {
       `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, correlation_id)
        VALUES (gen_random_uuid(), $1, 1, $2, 'legacy_import', $3, $3)`,
       [TENANT, CS1, ACTOR],
+    );
+    await query(
+      `INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`,
+      [TENANT, STORE, ACTOR],
     );
     const event = `INSERT INTO price_events (id, tenant_id, price_book_id, scope, store_id, product_id, price, currency_code, time_basis,
                                              effective_from, effective_to, state, published_in_revision, change_set_id, source, created_by_user_id, correlation_id)
@@ -206,6 +212,20 @@ describe("RTV-19 read-down pricing shadow", () => {
     expect(priceOf(page, P_DIFF)).toBe("7.00");
     expect(recorded()).toEqual({ unexplained: 1, blocked_exception: 1 });
     expect(failure).not.toHaveBeenCalled();
+  });
+
+  it("RTV-19 A2: an equal price the store's tills would not receive is unexplained", async () => {
+    if (skip()) return;
+    const fanOut = (sql: string) => withReplica(async (query) => void (await query(sql, [TENANT, STORE, ACTOR])));
+    await fanOut(`DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND $3::uuid IS NOT NULL`);
+    try {
+      expect(priceOf(await snapshot(), P_EQUAL)).toBe("10.00");
+      // P_DIFF as before, plus the two equal products, P_EQUAL and P_LAG.
+      expect(recorded()).toEqual({ unexplained: 3, blocked_exception: 1 });
+      expect(failure).not.toHaveBeenCalled();
+    } finally {
+      await fanOut(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`);
+    }
   });
 
   it("a legacy change after the import watermark is import_lag on the delta read", async () => {

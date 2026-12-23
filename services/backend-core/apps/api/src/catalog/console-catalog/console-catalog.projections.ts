@@ -4,7 +4,8 @@
  * (§IV): no `created_by` / `updated_by`, no ERP mapping. Money is the stored
  * exact decimal string ({@link storedAmount}); timestamps are RFC 3339 UTC.
  */
-import { storedAmount, type ResolvedStoreColumns } from "../store-resolution/store-product-resolution";
+import { storedAmount } from "../read-down/read-down.toBody";
+import type { ResolvedStoreColumns } from "../store-resolution/store-product-resolution";
 
 export type ProductStatus = "active" | "inactive" | "retired";
 export type TrackingMode = "none" | "batch" | "serial";

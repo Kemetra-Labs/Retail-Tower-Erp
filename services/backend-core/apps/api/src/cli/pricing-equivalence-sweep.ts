@@ -81,18 +81,18 @@ export function parseNightlyArgs(argv: readonly string[]): NightlyArgs | null {
   return { tenantIds: [...new Set(ids)], sample };
 }
 
-type WireAmount = Extract<SweepResult, { tenantId: string }>["wireAmount"];
+type CheckReport = Extract<SweepResult, { tenantId: string }>["wireAmount"];
 
-/** The wire-amount lines of one pass, under its label. */
-function printWireAmount(io: SweepCliIo, label: string, wire: WireAmount): void {
-  io.out(`${label}: ${wire.checked} priced pairs checked, ${wire.mismatches} mismatches`);
-  for (const s of wire.samples) io.out(`  wire_amount_mismatch: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
+/** The lines of one check of one pass, under its label; `mismatch` names each sample. */
+function printCheck(io: SweepCliIo, label: string, mismatch: string, check: CheckReport): void {
+  io.out(`${label}: ${check.checked} priced pairs checked, ${check.mismatches} mismatches`);
+  for (const s of check.samples) io.out(`  ${mismatch}: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
 }
 
 /**
  * RTV-19 A1b: one JSON line per tenant, each tenant swept on its own (a failure is reported and the
  * next tenant still runs). `shadowWindowOk` is the MC-7 step 2 nightly rule: no pair of a class in
- * `BLOCKS_SHADOW_WINDOW`, in either pass.
+ * `BLOCKS_SHADOW_WINDOW` and no projection mismatch (§5.2), in either pass.
  */
 async function runNightly(args: NightlyArgs, io: SweepCliIo): Promise<number> {
   let failed = false;
@@ -113,8 +113,10 @@ async function runNightly(args: NightlyArgs, io: SweepCliIo): Promise<number> {
       continue;
     }
     blocked ||= !result.cutoverReady;
-    const passes = result.futureBoundary === null ? [result.counts] : [result.counts, result.futureBoundary.counts];
-    const shadowWindowOk = passes.every((counts) => [...BLOCKS_SHADOW_WINDOW].every((cls) => counts[cls] === 0));
+    const passes = result.futureBoundary === null ? [result] : [result, result.futureBoundary];
+    const shadowWindowOk = passes.every(
+      (pass) => pass.projection.mismatches === 0 && [...BLOCKS_SHADOW_WINDOW].every((cls) => pass.counts[cls] === 0),
+    );
     io.out(JSON.stringify({ ...result, shadowWindowOk }));
   }
   if (failed) return SWEEP_EXIT.failed;
@@ -142,13 +144,15 @@ export async function runSweepCli(argv: readonly string[], io: SweepCliIo): Prom
     io.out(`pairs: ${result.pairs} (${result.stores} stores + book layer in ${result.bookZone ?? "no zone"} × ${result.products} products)`);
     io.out(`equal ${c.equal} · reason_only ${c.reason_only} · import_lag ${c.import_lag} · blocked_exception ${c.blocked_exception} · unexplained ${c.unexplained}`);
     for (const s of result.samples) io.out(`  ${s.cls}: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
-    printWireAmount(io, "wire amount", result.wireAmount);
+    printCheck(io, "wire amount", "wire_amount_mismatch", result.wireAmount);
+    printCheck(io, "projection", "projection_mismatch", result.projection);
     if (result.futureBoundary !== null) {
       const f = result.futureBoundary;
       const fc = f.counts;
       io.out(`next future event boundary ${f.at}: equal ${fc.equal} · reason_only ${fc.reason_only} · import_lag ${fc.import_lag} · blocked_exception ${fc.blocked_exception} · unexplained ${fc.unexplained}`);
       for (const s of f.samples) io.out(`  ${s.cls}: store ${s.store} product ${s.productId} (legacy ${s.legacy}, pricing ${s.pricing})`);
-      printWireAmount(io, "wire amount at the boundary", f.wireAmount);
+      printCheck(io, "wire amount at the boundary", "wire_amount_mismatch", f.wireAmount);
+      printCheck(io, "projection at the boundary", "projection_mismatch", f.projection);
     }
     io.out(result.cutoverReady ? "cutover classes: none" : "cutover classes present: not ready (spec 044 §5.3, §5.4)");
   }

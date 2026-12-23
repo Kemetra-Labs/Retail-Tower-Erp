@@ -23,6 +23,9 @@
  * has no user, so the device is the only actor the row can name.
  *
  * READ-ONLY — GET only, no write surface.
+ *
+ * `X-Pos-Pricing-Capable: 1` (RTV-19 A2): read here, decided in the service, because only a tenant
+ * on `pricing` requires it (`409 pos_upgrade_required`).
  */
 import {
   ConflictException,
@@ -38,6 +41,7 @@ import {
 import { annotateAudit, Auditable } from "../../audit/auditable.decorator";
 import { PosDeviceAuthGuard } from "../../auth/pos-device-auth.guard";
 import { DeviceBearer, ReportsBuildIdentity } from "../../auth/route-auth";
+import { isPosPricingCapable } from "../../common/pos-pricing-capable";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe";
 import type { TenantContextRequest } from "../../context/types";
 import {
@@ -99,6 +103,7 @@ export class ReadDownController {
       return await this.readDown.getSnapshot(ctx.tenantId, ctx.storeId, {
         limit,
         pageToken: pageToken ?? null,
+        pricingCapable: isPosPricingCapable(request.headers),
       });
     } catch (err) {
       if (err instanceof ReadDownCursorError) {
@@ -139,7 +144,7 @@ export class ReadDownController {
         ctx.tenantId,
         ctx.storeId,
         since,
-        { limit },
+        { limit, pricingCapable: isPosPricingCapable(request.headers) },
       );
       if (result.kind === "snapshot_required") {
         // Stale/unservable cursor → 409 re-baseline directive (FR-023).

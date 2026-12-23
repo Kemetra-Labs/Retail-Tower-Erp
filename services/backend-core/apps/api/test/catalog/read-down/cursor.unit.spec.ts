@@ -33,14 +33,14 @@ describe("read-down cursor codec (RT-386)", () => {
       storeId: STORE,
       xid: "731",
       sequence: "42",
-      authority: { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
+      authority: { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null },
     });
     expect(decodeCursor(encoded, TENANT, STORE)).toEqual({
       tenantId: TENANT,
       storeId: STORE,
       xid: "731",
       sequence: "42",
-      authority: { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
+      authority: { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null },
     });
   });
 
@@ -50,6 +50,7 @@ describe("read-down cursor codec (RT-386)", () => {
       headRevision: 7,
       nextBoundaryMs: 1_800_000_000_000,
       storeTimezone: "Africa/Cairo",
+      flipSequence: null,
     };
     const encoded = encodeCursor({ tenantId: TENANT, storeId: STORE, xid: "731", sequence: "42", authority });
     expect(decodeCursor(encoded, TENANT, STORE).authority).toEqual(authority);
@@ -58,13 +59,14 @@ describe("read-down cursor codec (RT-386)", () => {
       storeId: STORE,
       xid: "731",
       sequence: "42",
-      authority: { servedAuthority: "pricing", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
+      authority: { servedAuthority: "pricing", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null },
     });
     expect(decodeCursor(noBoundary, TENANT, STORE).authority).toEqual({
       servedAuthority: "pricing",
       headRevision: null,
       nextBoundaryMs: null,
       storeTimezone: null,
+      flipSequence: null,
     });
   });
 
@@ -75,6 +77,7 @@ describe("read-down cursor codec (RT-386)", () => {
       headRevision: 7,
       nextBoundaryMs: null,
       storeTimezone: null,
+      flipSequence: null,
     });
   });
 
@@ -97,9 +100,26 @@ describe("read-down cursor codec (RT-386)", () => {
     ["a zone without an authority", { pz: "Africa/Cairo" }],
     ["a pricing component with a numeric zone", { pa: "pricing", pr: 3, pb: null, pz: 2 }],
     ["a pricing component with an empty zone", { pa: "pricing", pr: 3, pb: null, pz: "" }],
+    ["a flip sequence without an authority", { pf: "12" }],
+    ["a numeric flip sequence", { pa: "legacy", pf: 12 }],
+    ["a null flip sequence", { pa: "legacy", pf: null }],
+    ["a negative flip sequence", { pa: "legacy", pf: "-1" }],
+    ["a flip sequence above bigint", { pa: "pricing", pr: 3, pb: null, pf: "9223372036854775808" }],
   ])("pricing bundle B: rejects %s", (_label, component) => {
     const body = token(JSON.stringify({ t: TENANT, s: STORE, x: "731", q: "42", ...component }));
     expect(() => decodeCursor(body, TENANT, STORE)).toThrow(ReadDownCursorError);
+  });
+
+  it("RTV-19 A2: carries the flip sequence under either authority, and no key at all before the first flip", () => {
+    const legacy: CursorAuthority = { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null };
+    // Byte-identical to the component issued before the flip sequence existed.
+    expect(JSON.stringify(authorityComponent(legacy))).toBe('{"pa":"legacy"}');
+    const pricing: CursorAuthority = { servedAuthority: "pricing", headRevision: 7, nextBoundaryMs: null, storeTimezone: "Africa/Cairo", flipSequence: null };
+    expect(JSON.stringify(authorityComponent(pricing))).toBe('{"pa":"pricing","pr":7,"pb":null,"pz":"Africa/Cairo"}');
+    for (const authority of [legacy, pricing]) {
+      const flipped = { ...authority, flipSequence: "9223372036854775807" };
+      expect(decodeAuthorityComponent(authorityComponent(flipped))).toEqual(flipped);
+    }
   });
 
   it("pricing bundle B: the authority component never overwrites the page token's `a` (afterProductId)", () => {
@@ -107,8 +127,8 @@ describe("read-down cursor codec (RT-386)", () => {
     // component keys (`pa`/`pr`/`pb`) must stay distinct from it, under either authority.
     const afterProductId = "0a000000-0000-7000-8000-0000000000d1";
     for (const authority of [
-      { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null },
-      { servedAuthority: "pricing", headRevision: 7, nextBoundaryMs: 1_800_000_000_000, storeTimezone: "Africa/Cairo" },
+      { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null },
+      { servedAuthority: "pricing", headRevision: 7, nextBoundaryMs: 1_800_000_000_000, storeTimezone: "Africa/Cairo", flipSequence: null },
     ] as const) {
       const pageTokenBody = { t: TENANT, s: STORE, a: afterProductId, x: "731", q: "42", ...authorityComponent(authority) };
       expect(pageTokenBody.a).toBe(afterProductId);
@@ -204,12 +224,13 @@ describe("read-down cursor positions (RT-1625)", () => {
 });
 
 describe("read-down cursor authority staleness (pricing bundle B)", () => {
-  const legacy: CursorAuthority = { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null };
+  const legacy: CursorAuthority = { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null };
   const pricing: CursorAuthority = {
     servedAuthority: "pricing",
     headRevision: 7,
     nextBoundaryMs: 2_000,
     storeTimezone: "Africa/Cairo",
+    flipSequence: null,
   };
   const NOW = 1_000;
 
@@ -233,6 +254,18 @@ describe("read-down cursor authority staleness (pricing bundle B)", () => {
     expect(cursorAuthorityStale(pricing, pricing, 1_999)).toBe(false);
     expect(cursorAuthorityStale(pricing, pricing, 2_000)).toBe(true);
     expect(cursorAuthorityStale({ ...pricing, nextBoundaryMs: null }, pricing, 9_999)).toBe(false);
+  });
+
+  it("RTV-19 A2: a different flip sequence is stale even under the same authority", () => {
+    const back = { ...legacy, flipSequence: "20" }; // cutover, then R1
+    expect(cursorAuthorityStale(legacy, back, NOW)).toBe(true);
+    expect(cursorAuthorityStale(null, back, NOW)).toBe(true);
+    expect(cursorAuthorityStale({ ...legacy, flipSequence: "10" }, back, NOW)).toBe(true);
+    // Ahead of the current one (another or restored database): not trusted either.
+    expect(cursorAuthorityStale({ ...legacy, flipSequence: "30" }, back, NOW)).toBe(true);
+    expect(cursorAuthorityStale({ ...pricing, flipSequence: "10" }, { ...pricing, flipSequence: "20" }, NOW)).toBe(true);
+    // A cursor issued after the flip advances: no 409 loop.
+    expect(cursorAuthorityStale(back, back, NOW)).toBe(false);
   });
 
   it("RT-1485: a store time-zone change is stale at the same revision, before any boundary", () => {

@@ -13,7 +13,8 @@
  */
 import type { PoolClient } from "pg";
 
-import { isRepresentable, normalizeAmount } from "../read-down/read-down.toBody";
+import { isRepresentable } from "../read-down/read-down.toBody";
+import type { PricingStatus } from "./sell-path-pricing.overlay";
 
 /** A `$n` placeholder, optionally cast to uuid: the only store reference the fragments accept. */
 const PLACEHOLDER = /^\$\d{1,2}(::uuid)?$/;
@@ -57,31 +58,13 @@ export async function pinOverrideStore(client: PoolClient, storeId: string): Pro
   await client.query("SELECT set_config('app.current_store', $1, true)", [storeId]);
 }
 
-/** Drop trailing `0`s with a linear scan (a `/0+$/` regex backtracks quadratically, S8786). */
-function stripTrailingZeros(digits: string): string {
-  let end = digits.length;
-  while (end > 0 && digits[end - 1] === "0") end--;
-  return digits.slice(0, end);
-}
-
-/**
- * A stored `numeric(19,4)::text` amount on the wire, never rounded: at the
- * currency's natural minor precision when representable (exactly the
- * read-down's rendering), else with its significant fraction digits only
- * (`9.9990` EGP → `9.999`).
- */
-export function storedAmount(amount: string, currencyCode: string): string {
-  if (isRepresentable(amount, currencyCode)) return normalizeAmount(amount, currencyCode);
-  const dot = amount.indexOf(".");
-  return `${amount.slice(0, dot)}.${stripTrailingZeros(amount.slice(dot + 1))}`;
-}
-
 /** The resolved columns {@link classifyResolvedSellability} reads. */
 interface SellabilityInput {
   readonly resolved_price: string | null;
   readonly resolved_currency: string | null;
   readonly resolved_active: boolean;
   readonly retired_at: Date | null;
+  readonly pricing_status?: PricingStatus;
 }
 
 /**
@@ -89,6 +72,9 @@ interface SellabilityInput {
  * priced, with a currency, and representable in that currency's minor unit. An excluded row carries `priceRelated`, so the
  * caller counts only price, currency and representability issues as an unpriced-issue signal (a retired or deactivated row
  * is excluded but is not an unpriced issue).
+ *
+ * A row Pricing priced is representable already: the resolver checks the currency's real minor unit, and
+ * `isRepresentable` reads a shorter list that knows no OMR, for example. So the check is for legacy prices only.
  *
  * The one predicate behind the catalogue read-down and the POS availability snapshot (RT-1577), so both serve the same
  * product set.
@@ -102,7 +88,7 @@ export function classifyResolvedSellability(
     // only if the row was otherwise active: an inactive unpriced row is excluded for activity, not price.
     return { kind: "excluded", priceRelated: active };
   }
-  if (!isRepresentable(row.resolved_price, row.resolved_currency)) {
+  if (row.pricing_status === undefined && !isRepresentable(row.resolved_price, row.resolved_currency)) {
     return { kind: "excluded", priceRelated: true }; // non_representable
   }
   if (!active) return { kind: "excluded", priceRelated: false }; // retired / deactivated

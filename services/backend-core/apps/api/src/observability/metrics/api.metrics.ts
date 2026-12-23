@@ -618,7 +618,9 @@ export function recordInventorySaleEffectSkipped(eventType: SaleEffectEvent, rea
  * Increment catalog_unpriced_issue_rate (010 R6 / FR-070).
  * Emission site: ReadDownService snapshot/delta resolution, once per product
  * excluded from the sellable stream for a PRICE-related reason (missing price /
- * missing currency / non-representable). Unlabeled — the excluded product goes
+ * missing currency / non-representable). Under `pricing` (RTV-19 A2) a price-less
+ * product is listed, not excluded, and only one the resolver answered with an
+ * error is counted. Unlabeled — the product goes
  * to the reconciliation backlog, not metric labels. This is a SIGNAL on a
  * read path: emission MUST NOT alter the response (the row is simply absent).
  */

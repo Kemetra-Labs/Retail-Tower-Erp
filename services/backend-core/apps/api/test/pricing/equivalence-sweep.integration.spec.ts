@@ -137,6 +137,7 @@ async function seedZoneTenant(): Promise<void> {
                     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, 'EGP', 'store_local', '2026-11-01 00:00:00', 1, $7, 'legacy_import', $8, $8)`;
     await c.query(insert, [TZ, BOOK_TZ, "book", null, P_TZ, "12.00", cs, ACTOR]);
     await c.query(insert, [TZ, BOOK_TZ, "zone", ZONE_TZ, P_TZ, "10.00", cs, ACTOR]);
+    await c.query(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`, [TZ, S_TZ, ACTOR]);
     await c.query(
       `INSERT INTO pricing_import_runs (id, tenant_id, import_instant, change_log_sequence, revision_no, counts, created_by_user_id, correlation_id)
        SELECT gen_random_uuid(), $1, $2, COALESCE(max(sequence), 0), 1, '{}'::jsonb, $3, $3 FROM catalog_change_log WHERE tenant_id = $1`,
@@ -200,11 +201,15 @@ async function seedWireTenant(): Promise<void> {
     await c.query(insert, [TW, BOOK_TW, P_W1, "1.234", "2026-11-01 00:00:00", null, cs, ACTOR]);
     await c.query(insert, [TW, BOOK_TW, P_W2, "20.000", "2026-11-01 00:00:00", "2026-12-01 00:00:00", cs, ACTOR]);
     await c.query(insert, [TW, BOOK_TW, P_W2, "21.000", "2026-12-01 00:00:00", null, cs, ACTOR]);
+    await c.query(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`, [TW, S_TW, ACTOR]);
     await c.query(
       `INSERT INTO pricing_import_runs (id, tenant_id, import_instant, change_log_sequence, revision_no, counts, created_by_user_id, correlation_id)
        SELECT gen_random_uuid(), $1, $2, COALESCE(max(sequence), 0), 1, '{}'::jsonb, $3, $3 FROM catalog_change_log WHERE tenant_id = $1`,
       [TW, AT, ACTOR],
     );
+    // Published at AT, before the scheduled change: a projection starts at its publish instant.
+    await c.query("SET LOCAL session_replication_role = replica");
+    await c.query(`UPDATE pricing_revisions SET published_at = $2 WHERE tenant_id = $1`, [TW, AT]);
     await c.query("COMMIT");
   } catch (err) {
     await c.query("ROLLBACK");
@@ -277,9 +282,46 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     // Priced pairs: a, b and the fixed zero price at 2 Stores + the Book layer; the unpriced
     // product is not wire-checked. Every import event already started, so no future boundary.
     expect(after.wireAmount).toEqual({ checked: 9, mismatches: 0, samples: [] });
+    // RTV-19 A2: the active Store's priced pairs, read from its projection. No revision reaches the
+    // inactive one until it is reactivated, so it is not checked and does not block.
+    expect(after.projection).toEqual({ checked: 3, mismatches: 0, samples: [] });
     expect(after.futureBoundary).toBeNull();
     expect(after.cutoverReady).toBe(true);
     expect(after.samples).toEqual([]);
+  });
+
+  maybe("RTV-19 A2: a Store a revision never reached fails the projection check alone, and blocks the cutover", async () => {
+    const replica = async (sql: string): Promise<void> => {
+      const c = await admin().connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        await c.query(sql, [T, S_CAIRO, ACTOR]);
+        await c.query("COMMIT");
+      } finally {
+        c.release();
+      }
+    };
+    const reached = await admin().query<{ n: string }>(`SELECT revision_no::text AS n FROM pricing_revision_stores WHERE store_id = $1 ORDER BY revision_no`, [S_CAIRO]);
+    expect(reached.rows.map((r) => r.n)).toEqual(["1", "2"]);
+    const missing = async (revision: number) => {
+      await replica(`DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND $3::uuid IS NOT NULL AND revision_no >= ${revision}`);
+      return report(await sweep(later(4)));
+    };
+    // Still on revision 1: revision 2 replaced the prices of b and zero, so its tills would hold neither.
+    const behind = await missing(2);
+    expect(behind.counts).toMatchObject({ equal: 12, unexplained: 0 });
+    expect(behind.projection.checked).toBe(3);
+    expect(new Set(behind.projection.samples.map((x) => `${x.store}|${x.productId}`))).toEqual(new Set([`${S_CAIRO}|${P.b}`, `${S_CAIRO}|${P.zero}`]));
+    expect(behind.cutoverReady).toBe(false);
+    // Never reached at all: nothing it is served can be in a projection.
+    const never = await missing(1);
+    expect(never.projection.mismatches).toBe(3);
+    expect(JSON.stringify(never)).not.toMatch(/9\.75|10\.50/);
+    for (const revision of [1, 2]) {
+      await replica(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, ${revision}, $3, $3)`);
+    }
+    expect(report(await sweep(later(4))).cutoverReady).toBe(true);
   });
 
   maybe("a run that waited behind a later one imports at that run's instant: no rewrite, no revision", async () => {
@@ -327,6 +369,8 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(r.futureBoundary?.at).toBe("2026-11-30T22:00:00.000Z");
     expect(r.futureBoundary?.counts).toEqual({ equal: 2, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 2 });
     expect(r.futureBoundary?.wireAmount.mismatches).toBe(2);
+    // The projection carries both prices now; at the boundary only P_W1 is still an equal pair.
+    expect([r.projection, r.futureBoundary?.projection]).toEqual([{ checked: 2, mismatches: 0, samples: [] }, { checked: 1, mismatches: 0, samples: [] }]);
     expect(r.futureBoundary?.cutoverReady).toBe(false);
     expect(r.cutoverReady).toBe(false);
     expect(JSON.stringify(r)).not.toMatch(/1\.234|21\.000/);
