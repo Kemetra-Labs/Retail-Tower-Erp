@@ -697,6 +697,27 @@ describe("time zone", () => {
     expect(updateStore).toHaveBeenCalledTimes(1);
   });
 
+  test("a shift and a switch after the preview: nobody is told to close the shift", async () => {
+    updateStore.mockResolvedValue(fail(409, "store_has_open_shift"));
+    await linkedSheet(`/next/network/stores/${S1}?panel=store-timezone`);
+    fireEvent.change(within(dialog()).getByRole("combobox"), { target: { value: "Asia/Riyadh" } });
+    fireEvent.click(await within(dialog()).findByRole("checkbox"));
+    preview.mockResolvedValue(
+      ok(
+        zonePreview({
+          now: "2026-12-11T10:01:00Z",
+          open_shift_count: 1,
+          blockers: [{ code: "store_has_open_shift", count: 1 }],
+          pricing_authority_blocks_change: true,
+        }),
+      ),
+    );
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Change time zone" }));
+    await within(dialog()).findByText(/contact Retail Tower support/);
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+    expect(updateStore).toHaveBeenCalledTimes(1);
+  });
+
   test("a draft brought back by Back can still return to the store's own zone", async () => {
     const router = mount(`/next/network/stores/${S1}`);
     fireEvent.click(await screen.findByRole("button", { name: "Change time zone" }));

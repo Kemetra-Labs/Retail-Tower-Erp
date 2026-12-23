@@ -72,6 +72,15 @@ function failureOf(errors: StoreFormErrors, editing: boolean): WriteNotice | und
   return errors.banner ? noticeOf(errors.banner, editing) : undefined;
 }
 
+/**
+ * The zone sheet's own rule: "close the open shift" is dropped once the fresh preview says the pricing
+ * blocks the change, because closing it would not help (RTV-20 B6). The impact then says why.
+ */
+function zoneFailureOf(errors: StoreFormErrors, pricingBlocked: boolean): WriteNotice | undefined {
+  const openShift = errors.banner?.messageKey === "stores.errors.storeHasOpenShift";
+  return pricingBlocked && openShift ? undefined : failureOf(errors, true);
+}
+
 /** The status toggle and a name or zone save never run at the same time (classic rule). */
 function useStatusBusy(storeId: string | undefined): boolean {
   return useIsMutating({ mutationKey: storeStatusMutationKey(storeId ?? "") }) > 0;
@@ -145,10 +154,6 @@ function Zone({ zone }: Readonly<{ zone: string }>) {
 }
 
 /**
- * The impact facts (classic `TimezoneImpact`). The business dates are plain `YYYY-MM-DD` strings,
- * shown as they are: parsing them as instants would move them a day in some zones.
- */
-/**
  * What stands in the way, or that nothing does. The pricing block replaces the open-shift line: nobody
  * should close a shift for a change that would still be refused (RTV-20 B6).
  */
@@ -169,6 +174,10 @@ function ImpactBlock({
   );
 }
 
+/**
+ * The impact facts (classic `TimezoneImpact`). The business dates are plain `YYYY-MM-DD` strings,
+ * shown as they are: parsing them as instants would move them a day in some zones.
+ */
 function ImpactFacts({
   preview,
   pricingBlocked,
@@ -732,7 +741,7 @@ export function ZoneSheet(p: Readonly<EditProps>): React.JSX.Element {
       initialFocus="select"
       submitLabel={c.zoneSave}
       submitDisabled={w.blocked || !ready || errors.scopeLost}
-      notice={failureOf(errors, true)}
+      notice={zoneFailureOf(errors, change.pricingBlocked)}
       onSubmit={onSubmit}
     >
       <ZoneSelect
