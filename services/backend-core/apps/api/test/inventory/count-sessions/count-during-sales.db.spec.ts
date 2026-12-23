@@ -526,7 +526,14 @@ describe('what arrives after submit', () => {
     expect((await lineOf(id)).refusal).toBeNull();
   });
 
-  it.each([true, false])('before approval: a late sale from a fast till stays skipped when the till reports again (recorded: %s)', async (recorded) => {
+  it.each([
+    ['the same clock', true, 5],
+    ['the same clock', false, 5],
+    ['a corrected clock', true, 0],
+    ['a corrected clock', false, 0],
+    ['no clock', true, null],
+    ['no clock', false, null],
+  ])('before approval: a late sale from a fast till stays skipped when the till next reports %s (recorded: %s)', async (_name, recorded, next) => {
     if (skipped()) return;
     const id = await openAndCut();
     await count(id, '7');
@@ -535,7 +542,7 @@ describe('what arrives after submit', () => {
     await sale({ occurred: COUNT - 4, received: 1, recorded });
     await tillReports(0, 5);
     expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
-    await tillReports(-60, 5);
+    await tillReports(-60, next);
     expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
     expect((await approve(id)).state).toBe('confirmed');
     expect(await erpQuantities(id)).toEqual([]);

@@ -532,9 +532,23 @@ async function lastCountsOfPosted(client: PoolClient, session: SessionRow): Prom
   return new Map([...(await lastCounts(client, session))].filter(([product]) => !refused.has(product)));
 }
 
+/**
+ * Keep a skip once it was seen, until a recount clears it. Only the till's latest clock report is stored, so the next
+ * report (a corrected clock, or none) can hide what made the product uncertain, and the approval would then count it.
+ */
+export async function keepSkips(client: PoolClient, session: SessionRow, products: readonly string[]): Promise<void> {
+  if (session.state !== 'submitted' || products.length === 0) return;
+  await client.query(
+    `UPDATE count_session_lines SET refusal_code = $3, updated_at = now()
+      WHERE session_id = $1 AND tenant_product_ref = ANY($2::uuid[]) AND refusal_code IS DISTINCT FROM $3`,
+    [session.id, products, SKIPPED_REFUSAL],
+  );
+}
+
 /** The session's lines for review and approval, with a sale that arrived since submit and wrote no movement taken in. */
 export async function loadReviewLines(client: PoolClient, sales: InventoryCountSales, session: SessionRow): Promise<LineRow[]> {
   const [lines, late] = [await loadLines(client, session.id), await productsWithLateUnrecordedSales(client, sales, session)];
+  await keepSkips(client, session, [...late]);
   return lines.map((l) => (late.has(l.tenant_product_ref) ? { ...l, refusal_code: SKIPPED_REFUSAL } : l));
 }
 

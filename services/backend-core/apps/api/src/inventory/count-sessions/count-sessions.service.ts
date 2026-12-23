@@ -64,6 +64,7 @@ import {
   buildLine,
   counterIds,
   findingBody,
+  keepSkips,
   loadLines,
   loadReviewLines,
   loadSession,
@@ -358,6 +359,7 @@ export class CountSessionsService {
       let nextCursor: string | null = null;
       for (const row of all) {
         const built = await buildLine(client, this.sales, session, row);
+        if (built.movementUnclear) await keepSkips(client, session, [row.tenant_product_ref]);
         if (flagged !== null && built.body.flags.length > 0 !== flagged) continue;
         if (items.length === limit) {
           nextCursor = encodeCountCursor(binding, { a: items[items.length - 1]!.productId, b: '' });

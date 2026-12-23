@@ -51,10 +51,13 @@ function saleOrder(sale: CountSaleFacts, window: CountWindow, clock: TillClock |
 /**
  * Where ERPNext puts a sale relative to the count document, which posts at the cut. ERPNext posts a sale at its
  * `occurredAt`, capped at the moment it is posted. A sale stamped after the cut that arrived before it (a fast till clock)
- * may be capped to either side, so nobody can tell.
+ * may be capped to either side, so nobody can tell. Nor can they for the first millisecond after the cut: the document
+ * posts one microsecond after it, and ERPNext orders equal times by which was saved first.
  */
 function erpSideOfCut(sale: CountSaleFacts, cutAt: Date): SaleOrder {
-  if (sale.occurredAt.getTime() <= cutAt.getTime()) return 'before';
+  const sinceCut = sale.occurredAt.getTime() - cutAt.getTime();
+  if (sinceCut <= 0) return 'before';
+  if (sinceCut === 1) return 'unclear';
   return sale.receivedAt.getTime() > cutAt.getTime() ? 'after' : 'unclear';
 }
 
@@ -122,8 +125,9 @@ const reportSpeaksFor = (sale: CountSaleFacts, clock: TillClock): boolean =>
 
 /**
  * Before approval, for a movement that arrived after submit: MAY it belong to the counted period? Nothing is posted yet and
- * a skipped product only costs a recount, so a doubt is enough: unless a report near its arrival corrects the stamp, the
- * stamp or the corrected stamp alone makes the sale late.
+ * a skipped product only costs a recount, so a doubt about the till's clock is enough: unless a report near its arrival corrects the stamp, the
+ * stamp or the corrected stamp alone makes the sale late. A sale with no payment time is taken at its `occurredAt`: to
+ * skip every such sale would leave a shop whose till sends no payment times unable to count what it sells.
  */
 export function mayBelongToCount(movement: LateMovement, lastCountAt: Date): boolean {
   const { sale, clock } = movement;

@@ -45,6 +45,8 @@ describe('judgeCount', () => {
     const erp = (m: CountMovement): bigint => judgeCount(CUT, window, [m]).erpAfterCut;
     expect(erp(moved(sale(300, 290)))).toBe(-20000n);
     expect(erp(moved(sale(300, 0)))).toBe(0n); // stamped at the cut: ERPNext takes it off first
+    expect(judgeCount(CUT, window, [moved(sale(300, 0.001))]).unclear).toBe(true); // may equal the document's own time
+    expect(erp(moved(sale(300, 0.002)))).toBe(-20000n);
     expect(erp(moved(sale(800, 790)))).toBe(0n); // after the count: not counted in at all
   });
 
