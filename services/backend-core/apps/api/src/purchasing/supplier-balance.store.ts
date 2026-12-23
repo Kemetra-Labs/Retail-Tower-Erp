@@ -135,7 +135,7 @@ const INVOICE_BALANCE_SQL = `
                WHEN 'owed' THEN greatest(f.figure, 0)
                WHEN 'nothing_owed' THEN 0 END AS owed) o`;
 
-export type InvoiceBalanceState = 'before_books_start' | 'owed' | 'nothing_owed' | 'updating' | 'not_read' | 'refused' | 'cancelled';
+type InvoiceBalanceState = 'before_books_start' | 'owed' | 'nothing_owed' | 'updating' | 'not_read' | 'refused' | 'cancelled';
 export type InvoicePayment = 'unpaid' | 'partly_paid' | 'paid';
 
 /** Contract `ReturnReference`, with the stored posting status. */

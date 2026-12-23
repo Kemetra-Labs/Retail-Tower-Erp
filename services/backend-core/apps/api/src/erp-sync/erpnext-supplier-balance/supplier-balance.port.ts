@@ -11,7 +11,7 @@ import type { PoolClient } from "pg";
 type Queryable = Pick<PoolClient, "query">;
 
 /** How old a reading may be to pay against it. */
-export const SUPPLIER_BALANCE_MAX_AGE_SECONDS = 15 * 60;
+const SUPPLIER_BALANCE_MAX_AGE_SECONDS = 15 * 60;
 /** How long a request waits for its report. The Connector asks about once a minute. */
 const REQUEST_TTL_SECONDS = 5 * 60;
 /** The contract's ceiling of rows in one reading. */
@@ -30,7 +30,7 @@ export const supplierBalanceDocumentsRelationSql = (alias: string): string => `e
 export const supplierBalanceTotalsRelationSql = (alias: string): string => `erpnext_supplier_balance_totals ${alias}`;
 
 /** Why there is no reading to pay against (contract `BalanceUnavailableReason`). */
-export type SupplierBalanceProblem =
+type SupplierBalanceProblem =
   | "never_read"
   | "too_old"
   | "reading_in_progress"

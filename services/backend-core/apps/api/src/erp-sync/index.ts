@@ -44,6 +44,5 @@ export {
   supplierBalanceReadingRelationSql,
   supplierBalanceReadingState,
   supplierBalanceTotalsRelationSql,
-  type SupplierBalanceProblem,
   type SupplierBalanceReadingState,
 } from "./erpnext-supplier-balance/supplier-balance.port";
