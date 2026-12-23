@@ -14,6 +14,11 @@ import type { PoolClient } from "pg";
 import { PricingAuthorityMissingError, type SellPathPrice, type SellPathPricingPort } from "./sell-path-pricing.port";
 import { pinOverrideStore, RESOLVED_STORE_COLUMNS_SQL, storeOverrideJoinSql } from "./store-product-resolution";
 
+/** A price that a data defect hides is as unknown as a missing one. */
+function knownPrice(price: SellPathPrice | "error" | null | undefined): SellPathPrice | null {
+  return price === undefined || price === "error" ? null : price;
+}
+
 export async function readStoreProductPrices(
   client: PoolClient,
   pricing: SellPathPricingPort,
@@ -27,7 +32,8 @@ export async function readStoreProductPrices(
   try {
     const state = await pricing.readState(client, tenantId, storeId, instant);
     if (state.servedAuthority === "pricing") {
-      return await pricing.resolvePrices(client, { tenantId, storeId, productIds, state, instant });
+      const prices = await pricing.resolvePrices(client, { tenantId, storeId, productIds, state, instant });
+      return new Map(productIds.map((id) => [id, knownPrice(prices.get(id))]));
     }
   } catch (err) {
     if (err instanceof PricingAuthorityMissingError) return unpriced;

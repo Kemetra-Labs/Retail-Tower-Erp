@@ -93,6 +93,8 @@ const REQUEST_COLUMNS = `r.id::text AS id, r.store_id::text AS "storeId", ${STAT
 /**
  * Why line `l` of request `r` is blocked, or null. "After the request" follows commits, not clocks: what the request's
  * snapshot does not show came after it, and a cut whose snapshot shows the request's transaction came after the request.
+ * The shelf is counted some time after the cut (RTV-37), so a request recorded between the cut and the approval may name a
+ * loss that the count already saw, with or without a correction. Only a line that was skipped or refused is clear of that.
  */
 const BLOCK_SQL = `CASE
   WHEN l.tenant_product_ref IS NULL THEN NULL
@@ -105,6 +107,11 @@ const BLOCK_SQL = `CASE
      WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND l.tenant_product_ref = ANY(s.scope_product_ids)
        AND s.state <> 'cancelled' AND s.cut_snapshot IS NOT NULL
        AND pg_visible_in_snapshot(r.writer_xid, s.cut_snapshot)) THEN 'counted'
+  WHEN EXISTS (
+    SELECT 1 FROM count_sessions s
+      JOIN count_session_lines c ON c.session_id = s.id AND c.tenant_product_ref = l.tenant_product_ref
+     WHERE s.tenant_id = r.tenant_id AND s.store_id = r.store_id AND s.state <> 'cancelled'
+       AND s.approved_at >= r.created_at AND c.refusal_code IS NULL) THEN 'counted'
   WHEN EXISTS (
     SELECT 1 FROM stock_counts c
      WHERE c.tenant_id = r.tenant_id AND c.store_id = r.store_id AND c.tenant_product_ref = l.tenant_product_ref

@@ -417,6 +417,32 @@ describe('what happened after the request', () => {
     await cut('cancelled', `, cancelled_by = opened_by, cancelled_at = now(), cancel_reason = 'x'`);
     expect(await blocksOf(request.id)).toEqual([]);
   });
+
+  it.each([
+    ['blocks it, also when the count found no difference', null, [{ lineNo: 1, cause: 'counted' }]],
+    ['leaves it alone when the product was skipped', 'count_line_movement_unclear', []],
+  ])('a Count Session approved after a request that was recorded during the count %s', async (_name, refusal, blocks) => {
+    const product = await t.product();
+    const session = randomUUID();
+    await t.db.query(
+      `INSERT INTO count_sessions (id, tenant_id, store_id, scope_product_ids, opened_by, state, cut_at, cut_watermark, cut_taken_by, cut_snapshot)
+       VALUES ($1, $2, $3, ARRAY[$4::uuid], $5, 'cut_taken', now(), 'w', $5, pg_current_snapshot())`,
+      [session, TENANT_A, STORE_A_X, product, OWNER.userId],
+    );
+    const request = await created(MANAGER, [t.line(product)]);
+    expect(request.blocks).toEqual([{ lineNo: 1, cause: 'count_in_progress' }]);
+    await t.db.query(
+      `INSERT INTO count_session_lines (session_id, tenant_id, store_id, tenant_product_ref, refusal_code) VALUES ($1, $2, $3, $4, $5)`,
+      [session, TENANT_A, STORE_A_X, product, refusal],
+    );
+    await t.db.query(
+      `UPDATE count_sessions SET state = 'confirmed', submitted_by = opened_by, submitted_at = now(), approved_by = opened_by,
+              approved_at = now(), approval_policy = 'strict_separation', self_approved = false WHERE id = $1`,
+      [session],
+    );
+    expect(await blocksOf(request.id)).toEqual(blocks);
+    expect((await t.approve(OWNER, request.id)).status).toBe(blocks.length === 0 ? 200 : 409);
+  });
 });
 
 describe('overlaps', () => {
