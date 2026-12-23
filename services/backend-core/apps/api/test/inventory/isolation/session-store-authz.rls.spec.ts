@@ -273,4 +273,26 @@ describe("RT-61 inventory authorization for cookie sessions (NOBYPASSRLS role, r
       .send({ movementType: "inbound", quantity: "1", stockingUnit: "each", tenantProductRef: PRODUCT })
       .expect(201);
   });
+
+  it("RTV-29: stock on hold leaves for an owner, and is a typed 403 for a store_manager of that store", async () => {
+    if (dockerSkipped) return;
+    const body = {
+      movementType: "outbound",
+      quantity: "-1",
+      stockingUnit: "each",
+      tenantProductRef: PRODUCT,
+      reason: "write-off:damaged",
+      inventoryStatus: "recall_hold",
+    };
+    const post = (cookie: string) =>
+      http()
+        .post(`/api/inventory/v1/stores/${STORE_A}/movements`)
+        .set("Cookie", cookie)
+        .set(SAME_ORIGIN)
+        .set("Idempotency-Key", idemKey())
+        .send(body);
+    const refused = await post(await sessionFor(STAFF_EMAIL)).expect(403);
+    expect(JSON.stringify(refused.body)).toContain("sensitive_move_forbidden");
+    await post(await sessionFor(OWNER_EMAIL)).expect(201);
+  });
 });

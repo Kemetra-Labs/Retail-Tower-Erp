@@ -236,6 +236,7 @@ export class InventoryController {
       tenantId: ctx.tenantId as string,
       storeId,
       userId: ctx.userId as string,
+      isPlatformAdmin: ctx.isPlatformAdmin,
       movementType: body.movementType,
       quantity: body.quantity,
       stockingUnit: body.stockingUnit,

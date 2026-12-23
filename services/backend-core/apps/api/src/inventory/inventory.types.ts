@@ -23,6 +23,8 @@ export interface CreateStockMovementInput {
   readonly storeId: string;
   /** Resolved from the principal — never the body. */
   readonly userId: string;
+  /** Resolved from the principal — never the body. Omitted means false (RTV-29). */
+  readonly isPlatformAdmin?: boolean | undefined;
   readonly movementType: ManualMovementType;
   /** SIGNED exact-decimal quantity string, in `stockingUnit`. */
   readonly quantity: string;
