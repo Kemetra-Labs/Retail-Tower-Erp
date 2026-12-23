@@ -122,10 +122,9 @@ info:
     published, the pricing manifest (`pricing/pos-pricing.yaml`) is `urgent`
     for the Stores it reaches, so an online till fetches it before its next
     scan. Three optional fields: `critical` on the create and update requests
-    and on `PriceChangeSetHeader`. CONTRACT ONLY until RTV-20 B3: the strict
-    request bodies refuse the field with `400` and the header does not carry
-    it. It changes no approval rule: a critical set is an emergency set, so an
-    independent second person still approves it before publication. It is
+    and on `PriceChangeSetHeader`. The runtime is RTV-20 slice B3. It changes
+    no approval rule: a critical set is an emergency set, so an independent
+    second person still approves it before publication. It is
     recorded on the published revision and in the audit row. Additive.
 
 servers:
@@ -1188,8 +1187,8 @@ components:
             RTV-20. `true` only with `kind: emergency`; with `standard` it is
             `400 validation_error`. The server enforces this rule; the schema
             does not state it, because tightening this body's schema would
-            count as a breaking change. Accepted from the RTV-20 B3 runtime.
-            See the 1.1.0-draft note.
+            count as a breaking change. See the 1.1.0-draft
+            note.
         items:
           type: array
           maxItems: 500
@@ -1225,7 +1224,7 @@ components:
             RTV-20. Replaces the flag; absent leaves it unchanged. `true` on a
             set that is not `kind: emergency` is `409
             change_set_invalid_state`. Like any edit, it returns a `validated`
-            set to `draft`. Accepted from the RTV-20 B3 runtime.
+            set to `draft`.
         items:
           type: array
           maxItems: 500
@@ -1379,8 +1378,7 @@ components:
           type: boolean
           description: >
             RTV-20. The set is a critical correction. Always false unless
-            `kind` is `emergency`. Sent from the RTV-20 B3 runtime; absent
-            means false.
+            `kind` is `emergency`. Absent means false.
         revisionNo:
           type: [integer, "null"]
           format: int64

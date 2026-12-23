@@ -49,6 +49,24 @@ function boundaries(
   return [...points].sort((x, y) => x - y);
 }
 
+/**
+ * A window wider than every boundary of the key by 1 ms at each end (RTV-20 B3), or null when the
+ * key has none and so never has a price. Over it, `resolveTimeline` returns every segment the key
+ * ever has, and the last one ends at `toMs` only because the window does: it is open-ended.
+ */
+export function wholeWindow(
+  productId: string,
+  sellUnit: string,
+  store: ResolutionStore,
+  asOfRevision: number,
+  data: ResolutionData,
+): { readonly fromMs: number; readonly toMs: number } | null {
+  const points = boundaries(productId, sellUnit, store, asOfRevision, data);
+  const first = points[0];
+  const last = points[points.length - 1];
+  return first === undefined || last === undefined ? null : { fromMs: first - 1, toMs: last + 1 };
+}
+
 /** Two resolutions are the same when every field is, whatever the key order. */
 const sameResolution = (x: PriceResolution, y: PriceResolution): boolean => isDeepStrictEqual(x, y);
 

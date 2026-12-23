@@ -202,6 +202,11 @@ describe("route auth markers are enforced at the route (RT-129 / A9)", () => {
       "PosApproversController.checkEligibility",
       // RT-1577: the POS store-availability snapshot (device bearer only).
       "PosAvailabilityController.getStoreAvailability",
+      // RTV-20 B3: the pricing stream (device bearer only).
+      "PosPricingController.acknowledge",
+      "PosPricingController.manifest",
+      "PosPricingController.reportIncidents",
+      "PosPricingController.snapshot",
       // RT-1252: the POS device telemetry tunnel and its config (device bearer only).
       "PosTelemetryController.config",
       "PosTelemetryController.forwardEnvelope",

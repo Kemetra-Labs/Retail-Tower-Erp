@@ -148,6 +148,7 @@ export const CreatePriceChangeSetBodySchema = z
     kind: z.enum(["standard", "emergency"]),
     title: Title,
     reason: Reason.optional(),
+    critical: z.boolean().optional(),
     items: Items.optional(),
   })
   .strict()
@@ -155,14 +156,23 @@ export const CreatePriceChangeSetBodySchema = z
     if (body.kind === "emergency" && body.reason === undefined) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["reason"], message: "is required for an emergency set" });
     }
+    if (body.critical === true && body.kind !== "emergency") {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["critical"], message: "may be true only for an emergency set" });
+    }
   });
 export type CreatePriceChangeSetBody = z.infer<typeof CreatePriceChangeSetBodySchema>;
 
 export const UpdatePriceChangeSetBodySchema = z
-  .object({ expectedVersion: Version, title: Title.optional(), reason: Reason.optional(), items: Items.optional() })
+  .object({
+    expectedVersion: Version,
+    title: Title.optional(),
+    reason: Reason.optional(),
+    critical: z.boolean().optional(),
+    items: Items.optional(),
+  })
   .strict()
-  .refine((b) => b.title !== undefined || b.reason !== undefined || b.items !== undefined, {
-    message: "must change title, reason or items",
+  .refine((b) => b.title !== undefined || b.reason !== undefined || b.critical !== undefined || b.items !== undefined, {
+    message: "must change title, reason, critical or items",
   });
 export type UpdatePriceChangeSetBody = z.infer<typeof UpdatePriceChangeSetBodySchema>;
 

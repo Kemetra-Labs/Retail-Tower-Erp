@@ -88,6 +88,7 @@ import {
   writeValidation,
 } from "./price-change-set-validation.repository";
 import {
+  CHANGE_SET_COLUMNS,
   decodeChangeSetListCursor,
   encodeChangeSetListCursor,
   PriceChangeSetConflictError,
@@ -135,21 +136,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const EDITABLE: readonly ChangeSetState[] = ["draft", "validated"];
 /** States a cancel may start from (contract: before publish). */
 const CANCELLABLE: readonly ChangeSetState[] = ["draft", "validated", "pending_approval", "approved"];
-
-const CHANGE_SET_COLUMNS = `c.id::text AS id, c.kind, c.title, c.reason, c.state, c.version,
-       c.validated_at_revision::text AS validated_at_revision, c.preview_hash, c.sensitive, c.sensitivity_reasons,
-       c.revision_no::text AS revision_no, c.rolls_back_change_set_id::text AS rolls_back_change_set_id,
-       (SELECT r.id::text FROM change_sets r
-         WHERE r.tenant_id = c.tenant_id AND r.rolls_back_change_set_id = c.id AND r.revision_no IS NOT NULL
-         LIMIT 1) AS rolled_back_by_change_set_id,
-       c.created_by_user_id::text AS created_by_user_id, c.created_at,
-       c.submitted_by_user_id::text AS submitted_by_user_id, c.submitted_at,
-       c.approved_by_user_id::text AS approved_by_user_id, c.approved_at,
-       c.published_by_user_id::text AS published_by_user_id, c.published_at,
-       c.cancelled_by_user_id::text AS cancelled_by_user_id, c.cancelled_at,
-       c.rejected_by_user_id::text AS rejected_by_user_id, c.rejected_at, c.rejection_reason,
-       NULL::text AS publication_status,
-       to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_key`;
 
 /** The request id when it is a UUID (the audit row's `request_id` is uuid), else null. */
 function uuidRequestId(input: ChangeSetWriteInput): string | null {
@@ -215,6 +201,7 @@ interface LockedSet {
   readonly previewHash: string | null;
   readonly reasonPresent: boolean;
   readonly sensitive: boolean | null;
+  readonly critical: boolean;
   readonly validatedAtRevision: number | null;
   readonly createdBy: string;
   readonly submittedBy: string | null;
@@ -293,9 +280,9 @@ export class PriceChangeSetsService {
       const id = newId();
       const correlationId = correlationOf(input);
       await client.query(
-        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, reason, created_by_user_id, correlation_id)
-         VALUES ($1, $2, 'pricing', $3, $4, $5, $6, $7)`,
-        [id, input.tenantId, body.kind, body.title, body.reason ?? null, input.actorUserId, correlationId],
+        `INSERT INTO change_sets (id, tenant_id, domain, kind, title, reason, critical, created_by_user_id, correlation_id)
+         VALUES ($1, $2, 'pricing', $3, $4, $5, $6, $7, $8)`,
+        [id, input.tenantId, body.kind, body.title, body.reason ?? null, body.critical ?? false, input.actorUserId, correlationId],
       );
       const items = body.items ?? [];
       await this.writeItemList(client, input, id, 1, items, correlationId);
@@ -303,6 +290,7 @@ export class PriceChangeSetsService {
       await this.audit(client, input, "created", id, {
         kind: body.kind,
         version: 1,
+        critical: body.critical ?? false,
         reason_present: body.reason !== undefined,
         item_count: items.length,
       });
@@ -322,15 +310,16 @@ export class PriceChangeSetsService {
       }
       // A rollback set's items are generated from its target (spec 042 §8).
       if (set.kind === "rollback" && body.items !== undefined) throw new PriceChangeSetConflictError("change_set_invalid_state");
+      if (body.critical === true && set.kind !== "emergency") throw new PriceChangeSetConflictError("change_set_invalid_state");
       const version = set.version + 1;
       await client.query(
         `UPDATE change_sets
             SET version = $3, state = 'draft',
-                title = COALESCE($4, title), reason = COALESCE($5, reason),
+                title = COALESCE($4, title), reason = COALESCE($5, reason), critical = COALESCE($6, critical),
                 validated_at_revision = NULL, preview_hash = NULL, target_store_set_hash = NULL,
                 sensitive = NULL, sensitivity_reasons = '{}'
           WHERE tenant_id = $1::uuid AND id = $2::uuid`,
-        [input.tenantId, id, version, body.title ?? null, body.reason ?? null],
+        [input.tenantId, id, version, body.title ?? null, body.reason ?? null, body.critical ?? null],
       );
       if (body.items !== undefined) {
         await this.writeItemList(client, input, id, version, body.items, correlationOf(input));
@@ -344,6 +333,7 @@ export class PriceChangeSetsService {
         item_count: body.items?.length ?? null,
         title_changed: body.title !== undefined,
         reason_changed: body.reason !== undefined,
+        critical: body.critical ?? set.critical,
         reason_present: set.reasonPresent || body.reason !== undefined,
       });
       return this.bodyOf(client, input.tenantId, id);
@@ -906,6 +896,7 @@ export class PriceChangeSetsService {
       version: set.version,
       previous_state: set.state,
       preview_hash: set.previewHash,
+      critical: set.critical,
       reason_present: set.reasonPresent,
       earliest_effective_at: set.earliestEffectiveAt,
     };
@@ -929,6 +920,7 @@ export class PriceChangeSetsService {
       preview_hash: string | null;
       reason_present: boolean;
       sensitive: boolean | null;
+      critical: boolean;
       validated_at_revision: string | null;
       created_by: string;
       submitted_by: string | null;
@@ -936,7 +928,7 @@ export class PriceChangeSetsService {
       earliest: string | null;
       rolls_back: string | null;
     }>(
-      `SELECT kind, state, version, preview_hash, reason IS NOT NULL AS reason_present, sensitive,
+      `SELECT kind, state, version, preview_hash, reason IS NOT NULL AS reason_present, sensitive, critical,
               rolls_back_change_set_id::text AS rolls_back,
               validated_at_revision::text AS validated_at_revision, created_by_user_id::text AS created_by,
               submitted_by_user_id::text AS submitted_by, approved_by_user_id::text AS approved_by,
@@ -958,6 +950,7 @@ export class PriceChangeSetsService {
       previewHash: row.preview_hash,
       reasonPresent: row.reason_present,
       sensitive: row.sensitive,
+      critical: row.critical,
       validatedAtRevision: row.validated_at_revision === null ? null : Number(row.validated_at_revision),
       createdBy: row.created_by,
       submittedBy: row.submitted_by,
