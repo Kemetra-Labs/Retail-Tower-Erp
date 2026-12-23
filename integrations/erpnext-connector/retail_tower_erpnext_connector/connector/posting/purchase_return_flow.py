@@ -159,7 +159,8 @@ def settled_total(history: InvoiceReturns, qty_by_row: dict[str, str], grand_tot
 			return None
 	left = -(Decimal(history.grand_total) + sum(map(Decimal, history.debit_notes), Decimal(0)))
 	difference = abs(left - Decimal(grand_total))
-	limit = _CENT * (len(history.debit_notes) + 1) * (history.rows + 1)  # one cent per row and VAT, per note
+	# a cent per invoice row, and per valued row and VAT of each note (free goods add none to a note)
+	limit = _CENT * (history.rows + (len(history.debit_notes) + 1) * (len(history.billed) + 1))
 	return str(left) if left < 0 and 0 < difference <= limit else None
 
 
@@ -167,7 +168,8 @@ def debit_note_problem(name: str, against: str, effect: DebitNoteEffect) -> str 
 	"""The debit note's own ledger row, not a balance: balances move, so a replay could not check them."""
 	want = name if effect.kept_as_credit else against
 	if effect.against != (want,):
-		return f"the debit note is booked against {', '.join(effect.against) or 'nothing'}, expected {want}"
+		booked = ", ".join(v or "nothing" for v in effect.against) or "nothing"
+		return f"the debit note is booked against {booked}, expected {want}"
 	return None
 
 
@@ -291,7 +293,7 @@ def _resolved(
 	"""The plan. When an earlier attempt already returned the goods, a refusal reconciles that document instead:
 	Backend-Core is never told that nothing was posted."""
 	key = (work_item.source_system, work_item.external_id)
-	gone = [d.name for d in port.existing_documents(PURCHASE_RECEIPT, *key) if d.docstatus == 1]
+	gone = [d.name for d in port.existing_documents(PURCHASE_RECEIPT, *key) if d.docstatus != 0]
 	if gone:
 		acker.created = ErpnextDocumentRef(doctype=PURCHASE_RECEIPT, name=gone[0])
 	try:
@@ -300,7 +302,7 @@ def _resolved(
 		if acker.created is None:
 			raise
 		return acker.reconcile(
-			acker.created, f"{gone[0]} is posted, the rest is refused: {exc.code}: {exc.message}"
+			acker.created, f"{gone[0]} exists, this attempt is refused: {exc.code}: {exc.message}"
 		)
 
 

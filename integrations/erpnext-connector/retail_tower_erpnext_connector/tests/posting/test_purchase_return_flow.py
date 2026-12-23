@@ -294,13 +294,15 @@ class TestDebitNote:
 		assert outcome == "reconciliation_required"
 		assert client.last["documentRef"]["name"] == _PR_RET
 
-	def test_a_replay_refused_after_the_goods_left_is_reconciled_on_the_goods_return(self):
+	@pytest.mark.parametrize("docstatus", [1, 2], ids=["submitted", "cancelled by hand"])
+	def test_a_replay_refused_after_the_goods_left_is_reconciled_on_the_goods_return(self, docstatus):
 		port = _ReturnPort()
-		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET, return_against=_PR)]
+		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET, docstatus, return_against=_PR)]
 		port.by_key[(pif.PURCHASE_INVOICE, f"supplier_invoice:{INVOICE}")] = [_doc(_PI, 2)]
 		outcome, client = _run(port, _item(invoice=True))
 		assert outcome == "reconciliation_required" and port.made == []
 		assert client.last["documentRef"]["name"] == _PR_RET
+		assert "return_not_allowed" in client.last["reason"]["message"]
 		assert "cancelled" in client.last["reason"]["message"]
 
 
@@ -316,7 +318,8 @@ class TestTheReturnComesOffItsInvoice:
 		assert _run(port, _item(invoice=True))[0] == "posted"
 
 	@pytest.mark.parametrize(
-		"effect", [(False, (_PI_RET,)), (True, (_PI,)), (False, ("ACC-PINV-OTHER",)), (False, ())]
+		"effect",
+		[(False, (_PI_RET,)), (True, (_PI,)), (False, ("ACC-PINV-OTHER",)), (False, ()), (False, ("", _PI))],
 	)
 	def test_a_ledger_row_against_the_wrong_document_is_reconciled(self, effect):
 		port = _ReturnPort()
@@ -341,6 +344,8 @@ class TestTheReturnComesOffItsInvoice:
 			(("119.70", 2, {"pi-row-1": "2", "pi-row-2": "1"}, {}, ()), "-19.95", None),
 			# three free rows beside it: the invoice was accepted within a cent per row
 			(("119.74", 4, {"pi-row-1": "2"}, {}, ()), "-119.70", "-119.74"),
+			# free rows add no rounding to a note, however many notes there are
+			(("119.70", 11, {"pi-row-1": "2"}, {"pi-row-1": "0"}, ("-58.85",)), "-60.62", None),
 			# a price change made in ERPNext is not rounding
 			(("119.70", 1, {"pi-row-1": "2"}, {}, ("-30.00",)), "-119.70", None),
 			(("119.70", 1, {"pi-row-1": "2"}, {}, ("-119.70",)), "-19.95", None),  # nothing is left to settle
