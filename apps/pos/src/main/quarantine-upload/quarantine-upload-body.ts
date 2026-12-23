@@ -16,6 +16,10 @@
  * sale is never sent under a different identity). Such a sale stays counted in
  * the heartbeat.
  *
+ * RTV-51: the body also carries the `deviceSeq` the sale's refused request carried, if any. A sale
+ * refused before Backend-Core's sale handler never had it recorded there, and the upload is the
+ * last time the till sends anything about that sale.
+ *
  * The reason is the till's claim (decision: Backend-Core does not trust it).
  * `httpStatus` is only ever a status the till is certain of: the dead-letter
  * reasons `payload_divergence` (set only by a capture 409) and
@@ -75,6 +79,8 @@ interface BuildQuarantineUploadInput {
     'tendersSince' | 'receiptSince' | 'tenderRefsSince'
   >;
   readonly resolvedRoles: ResolvedDiscountRoles;
+  /** RTV-51: the number the sale's request carried (`sentDeviceSeq`); undefined = none. */
+  readonly deviceSeq?: number | undefined;
   /** ISO instant; the `tillRecordedAt` of a held sale (it has no recorded hold time). */
   readonly now: string;
   readonly currencyCode?: string;
@@ -142,6 +148,7 @@ function wireBodyOf(
       ...(route.kind === 'device'
         ? toCashierWireBody(payload, currency, route.operatorUserId)
         : toWireBody(payload, currency)),
+      ...(input.deviceSeq === undefined ? {} : { deviceSeq: input.deviceSeq }),
     };
     return { externalId: payload.externalId, sourceSystem: payload.sourceSystem, body };
   } catch {

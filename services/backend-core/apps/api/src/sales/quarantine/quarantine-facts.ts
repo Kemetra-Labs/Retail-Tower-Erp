@@ -8,6 +8,7 @@
  * a field that is missing or malformed gives `null`, never a refused upload.
  */
 import { sha256CanonicalHex } from "../../common/hashing/payload-hash";
+import { DeviceSeqFieldSchema } from "../dto/device-seq.dto";
 
 /**
  * The fields `captureSale` leaves out of `payload_hash` (RT-1206; the
@@ -90,6 +91,12 @@ export function containsNul(value: unknown): boolean {
     }
   }
   return false;
+}
+
+/** RTV-51: the body's `deviceSeq`, or null when it is absent or not a valid number. */
+export function deviceSeqOf(body: Readonly<Record<string, unknown>>): number | null {
+  const parsed = DeviceSeqFieldSchema.safeParse(body.deviceSeq);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Decision C5: what an operator needs to identify the sale; each field null when absent or malformed. */

@@ -24,6 +24,7 @@ import {
   deviceSeqToSend,
   openDeviceSeqGate,
   readDeviceSeqWindow,
+  sentDeviceSeq,
 } from '../device-seq.js';
 import { createSaleQueueReader } from '../heartbeat-facts.js';
 
@@ -201,6 +202,51 @@ describe.each(['envelope', 'device'] as const)('the sale request body (%s path)'
   });
 });
 
+describe('RTV-51: the number a quarantined sale carries', () => {
+  it.each([400, 409, 403])('is the one its refused request carried (%i)', async (status) => {
+    migrate();
+    openDeviceSeqGate(db, 'term-1', AT);
+    enqueueSale('sale-1');
+    const sent = await drain({ path: 'device', status });
+    expect(createSaleSyncStateRepo(db).read('sale-1')?.sync_status).toBe('dead_letter');
+    expect(sentDeviceSeq(db, 'sale', 'sale-1')).toBe(seqOf(sent[0]));
+    expect(sentDeviceSeq(db, 'sale', 'sale-1')).toBe(1);
+    // Also after the gate closed or moved: it is a fact about the request that was sent.
+    closeDeviceSeqGate(db, 'term-1');
+    expect(sentDeviceSeq(db, 'sale', 'sale-1')).toBe(1);
+  });
+
+  it('is absent when the request carried none, or the sale was never sent', async () => {
+    migrate();
+    enqueueSale('sale-1'); // the gate is closed
+    await drain({ status: 400 });
+    enqueueSale('sale-2');
+    expect(sentDeviceSeq(db, 'sale', 'sale-1')).toBeUndefined();
+    expect(sentDeviceSeq(db, 'sale', 'sale-2')).toBeUndefined();
+  });
+
+  it('is absent for a sale an older build recorded as numbered but sent without its number', () => {
+    migrate(CUTOFF_MIGRATION);
+    openDeviceSeqGate(db, 'term-1', AT);
+    enqueueSale('sale-1');
+    recordOldBuildSend('sale-1');
+    migrate();
+    expect(sentDeviceSeq(db, 'sale', 'sale-1')).toBeUndefined();
+  });
+
+  it('throws when it cannot be read, so the upload waits instead of losing the number', () => {
+    migrate();
+    enqueueSale('sale-1');
+    const failing = {
+      prepare: (text: string) => {
+        if (text.includes('FROM device_seq_sends')) throw new Error('disk I/O error');
+        return db.prepare(text);
+      },
+    };
+    expect(() => sentDeviceSeq(failing, 'sale', 'sale-1')).toThrow(DeviceSeqHeldError);
+  });
+});
+
 describe('a till upgraded from a build that dropped the numbers', () => {
   /** Two sales captured without their numbers: the window (0, 2] can never be complete. */
   async function upgradeWithLostNumbers(): Promise<void> {
@@ -258,14 +304,12 @@ describe('a till upgraded from a build that dropped the numbers', () => {
     expect(queue()?.pending).toBe(0);
   });
 
-  it('an old sale in the quarantine keeps its gap: the queue counts no longer show it', async () => {
+  it('RTV-51: an old sale uploaded to the quarantine no longer holds the window, repaired or not', async () => {
+    // Backend-Core keeps the cut closed while the item is open (RTV-33); a repair or a write-off
+    // there never changes this till's upload row, so the row must not hold the window.
     await upgradeWithLostNumbers();
     setQuarantine('sale-2', 'uploaded');
     expect(queue()).toMatchObject({ pending: 0, deadLetter: 0 });
-    expect(window()).toEqual({ pairingFloor: 0, lastIssued: 2 });
-    // A gate that opens later starts above it, as RT-1636 always did.
-    closeDeviceSeqGate(db, 'term-1');
-    openDeviceSeqGate(db, 'term-1', AT);
     expect(window()).toEqual({ pairingFloor: 2, lastIssued: 2 });
   });
 
