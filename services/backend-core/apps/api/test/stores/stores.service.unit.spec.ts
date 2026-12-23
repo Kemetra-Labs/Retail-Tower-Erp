@@ -511,11 +511,11 @@ describe("StoresService.read", () => {
     expect(storesRepo.findById).toHaveBeenCalledWith(fakeClient, STORE_ID);
   });
 
-  it("RE7: token caller (source='token') — skips stage 1, findById called directly", async () => {
+  it("RE7: token bound to the store — no membership lookup, findById called", async () => {
     const { service, storesRepo, membershipsRepo } = buildService();
     const row = makeStoreRecord();
     storesRepo.findById.mockResolvedValue(row);
-    const ctx = makeCtx({ source: "token" });
+    const ctx = makeCtx({ source: "token", storeId: STORE_ID });
 
     const result = await service.read(ctx, STORE_ID);
 

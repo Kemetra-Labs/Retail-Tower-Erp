@@ -39,6 +39,7 @@ import { Pool } from "pg";
 import request from "supertest";
 
 import { AuthModule } from "../../src/auth/auth.module";
+import { AuthTokenRepository } from "../../src/auth/auth-token.repository";
 import { REDIS_CLIENT } from "../../src/redis";
 import { AUTH_LOOKUP_POOL, PG_POOL } from "../../src/database";
 import {
@@ -487,6 +488,29 @@ describe("GET /api/v1/stores/:store_id", () => {
       .set("Cookie", cookie)
       .set(SAME_ORIGIN)
       .expect(404);
+  });
+
+  it("a token reaches only the store it is bound to, as Carol's own access does: 404 elsewhere (RTV-52)", async () => {
+    if (maybeSkip()) return;
+    const read = async (boundTo: string | null, storeId: string): Promise<number> => {
+      const raw = `rtv52-${newId()}-${newId()}`;
+      await new AuthTokenRepository(env!.admin).issue(raw, {
+        id: newId(),
+        tenantId: ACME_ID,
+        userId: CAROL_ID,
+        storeId: boundTo,
+        scope: "dashboard_api",
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+      const res = await http().get(`/api/v1/stores/${storeId}`).set("Authorization", `Bearer ${raw}`);
+      return res.status;
+    };
+    expect({
+      ownStore: await read(STORE_ACME_BR1, STORE_ACME_BR1),
+      otherStore: await read(STORE_ACME_BR1, STORE_ACME_BR2),
+      noStore: await read(null, STORE_ACME_BR2),
+      otherTenant: await read(null, STORE_GLOBEX_BR1),
+    }).toEqual({ ownStore: 200, otherStore: 404, noStore: 404, otherTenant: 404 });
   });
 
   it("cross-tenant id: 404 (RLS)", async () => {

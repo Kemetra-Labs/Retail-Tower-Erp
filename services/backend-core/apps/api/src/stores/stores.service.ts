@@ -259,7 +259,9 @@ export class StoresService {
    *
    *   1. **Store-access policy** — for `kind='specific'` members, the
    *      caller must have an explicit `store_access` row. Platform
-   *      admins and `kind='all'` members skip this. Failure is 404.
+   *      admins and `kind='all'` members skip this. A bearer token
+   *      reaches only the store it is bound to (RTV-52, the rule
+   *      RTV-34 gave inventory). Failure is 404.
    *
    *   2. **RLS-scoped lookup** — `findById` runs inside
    *      `runWithTenantContext`, so cross-tenant ids return null
@@ -276,6 +278,7 @@ export class StoresService {
     storeId: string,
   ): Promise<StoreRecord> {
     if (!ctx.tenantId) throw notFound();
+    if (ctx.source !== "session" && ctx.storeId !== storeId) throw notFound();
 
     // Both stages run inside ONE `runWithTenantContext` with the
     // caller's resolved tenant context. That satisfies RLS on
@@ -285,9 +288,9 @@ export class StoresService {
     // transaction also gives the access check and the row read a
     // consistent snapshot.
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
-      // Stage 1: store-access policy for non-admin, non-token callers.
-      // Token principals don't have memberships in this slice — we let
-      // them through to RLS. Platform-admin sessions skip the check.
+      // Stage 1: store-access policy for non-admin sessions. A token was
+      // checked against its bound store above; platform-admin sessions
+      // skip the check.
       if (!ctx.isPlatformAdmin && ctx.source === "session" && ctx.userId) {
         const membership = await this.memberships.findActiveMembership(
           ctx.userId,
