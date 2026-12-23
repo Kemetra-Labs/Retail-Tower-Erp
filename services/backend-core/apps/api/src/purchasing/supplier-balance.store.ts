@@ -160,7 +160,8 @@ export interface InvoiceBalanceRow {
   readonly blocking: readonly StoredReturnReference[];
 }
 
-const money = (expression: string): string => `(${expression})::numeric(19,6)::text`;
+/** Wide enough for every balance the feed accepts. */
+const money = (expression: string): string => `(${expression})::numeric(27,6)::text`;
 
 /** invoiceId -> its balance, for the invoices among `ids`. */
 export async function invoiceBalances(client: Q, ids: readonly string[]): Promise<Map<string, InvoiceBalanceRow>> {

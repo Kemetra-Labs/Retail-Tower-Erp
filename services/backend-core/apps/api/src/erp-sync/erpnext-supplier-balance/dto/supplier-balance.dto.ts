@@ -10,12 +10,13 @@ const MAX_ROWS = 10_000;
 
 const NonZeroAmount = z.string().regex(/^(?!-?0+(?:\.0+)?$)-?[0-9]{1,18}(\.[0-9]{1,9})?$/);
 const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
-/** An instant in UTC, so the database can hold it whatever offset it came with; year 0 and impossible offsets are refused. */
+/** An instant in UTC, so the database can hold it whatever offset it came with; year 0, past year 9999 and impossible offsets are refused. */
+const END_OF_TIME = Date.UTC(10_000, 0, 1);
 const Instant = z
   .string()
   .max(64)
   .datetime({ offset: true })
-  .refine((v) => Date.parse(v) > 0, "not a valid instant")
+  .refine((v) => Date.parse(v) > 0 && Date.parse(v) < END_OF_TIME, "not a valid instant")
   .transform((v) => new Date(v).toISOString());
 const text = (max: number) => z.string().min(1).max(max).refine((v) => !v.includes("\u0000"), "holds a NUL character");
 

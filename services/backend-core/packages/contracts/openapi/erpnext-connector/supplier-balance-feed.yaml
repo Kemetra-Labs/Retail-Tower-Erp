@@ -354,8 +354,8 @@ components:
           type: string
           format: date-time
           description: >
-            Connector clock when the snapshot was opened. Preserved as
-            received; never used to decide the age of the reading.
+            Connector clock when the snapshot was opened. Kept in UTC to the
+            millisecond; never used to decide the age of the reading.
         openDocuments:
           type: array
           maxItems: 10000
@@ -446,7 +446,7 @@ components:
         observedAt:
           type: string
           format: date-time
-          description: Connector clock; preserved as received, never a security clock.
+          description: Connector clock, kept in UTC to the millisecond; never a security clock.
     RecordedSupplierBalanceReport:
       type: object
       additionalProperties: false

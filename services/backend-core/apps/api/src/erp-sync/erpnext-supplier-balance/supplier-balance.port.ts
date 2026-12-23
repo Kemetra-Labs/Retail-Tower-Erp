@@ -46,7 +46,10 @@ export interface SupplierBalanceReadingState {
   readonly requestedAt: string | null;
 }
 
-/** The state of the tenant's reading: how old it is, whether a new one is awaited, and what is wrong. */
+/**
+ * The state of the tenant's reading: how old it is, whether a new one is awaited, and what is wrong. Its age is taken
+ * when it is asked, not when the transaction began: a payment may have waited for a lock in between.
+ */
 export async function supplierBalanceReadingState(client: Queryable): Promise<SupplierBalanceReadingState> {
   const r = await client.query<{
     reading_at: Date | null;
@@ -56,7 +59,7 @@ export async function supplierBalanceReadingState(client: Queryable): Promise<Su
     last_failure: string | null;
   }>(
     `SELECT cur.requested_at AS reading_at,
-            COALESCE(cur.requested_at >= now() - make_interval(secs => $1), false) AS usable,
+            COALESCE(cur.requested_at >= clock_timestamp() - make_interval(secs => $1), false) AS usable,
             opn.requested_at AS awaited_at, fin.status AS last_status, fin.failure_code AS last_failure
        FROM (SELECT 1) one
        LEFT JOIN LATERAL (SELECT requested_at FROM erpnext_supplier_balance_requests WHERE is_current) cur ON true

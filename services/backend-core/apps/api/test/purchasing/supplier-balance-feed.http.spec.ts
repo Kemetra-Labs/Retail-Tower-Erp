@@ -267,6 +267,7 @@ describe('RTV-42 supplier balance feed', () => {
       completed({ openDocuments: [{ ...open, externalId: `goods_receipt:${INVOICE}` }] }),
       completed({ suppliers: [1, 2].map(() => ({ supplierRef: SUPPLIER, ledgerBalance: '1' })) }),
       completed({ readAt: '0000-01-01T00:00:00Z' }),
+      completed({ readAt: '9999-12-31T23:00:00-05:00' }),
       completed({ readAt: '2026-12-23T12:00:00+99:99' }),
       completed({ openDocuments: [{ ...open, documentName: 'PINV\u0000' }] }),
       failed('something_else'),
