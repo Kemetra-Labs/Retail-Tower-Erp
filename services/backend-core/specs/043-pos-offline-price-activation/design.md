@@ -385,7 +385,7 @@ Also in PR-06 (Console-facing, moved there by RT-282): the **distribution-status
 | Item | Addition |
 |---|---|
 | PR-07 `[GATED]` sales | line-level `pricingCapture` (including `pricedAtUpper`) and sale-level aggregate `pricingContext` (§9.1), optional and additive, frozen on capture. The line union is unchanged |
-| PR-11 / PR-16b catalogue read-down | under `pricing` authority the snapshot includes active products **without** a current price (§5.2). Rows keep `price` as a compatibility field. Legacy rows gain the `origin: "legacy"` provenance (already planned in PR-11) |
+| PR-11 / PR-16b catalogue read-down | under `pricing` authority the snapshot includes active products **without** a current price (§5.2), in `unpriced_items` / `unpriced_row` (RTV-20 B1). Rows keep `price` as a compatibility field. Legacy rows gain the `origin: "legacy"` provenance (already planned in PR-11) |
 | PR-04 change-set contract (spec 042) | `critical` on emergency sets. *Deferred:* per-line `offlinePolicy` |
 | Tenant settings (interim, retired into RT-284) | `pricing.offline` (the §7.2 values) and `pricing.preDeliveryWarnLead` |
 

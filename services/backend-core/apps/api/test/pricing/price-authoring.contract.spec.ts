@@ -155,10 +155,10 @@ function info(contract: Op["contract"]): string {
 }
 
 describe("pricing authoring contracts — operations (RT-1151 PR-04)", () => {
-  it("both are OpenAPI 3.1 at 1.0.0-draft", () => {
-    for (const contract of ["price-structure", "price-change-sets"] as const) {
+  it("both are OpenAPI 3.1, price-structure at 1.0.0-draft and price-change-sets at 1.1.0-draft (RTV-20)", () => {
+    for (const [contract, version] of [["price-structure", "1.0.0-draft"], ["price-change-sets", "1.1.0-draft"]] as const) {
       expect(docs[contract].openapi).toBe("3.1.0");
-      expect((docs[contract] as unknown as { info: { version: string } }).info.version).toBe("1.0.0-draft");
+      expect((docs[contract] as unknown as { info: { version: string } }).info.version).toBe(version);
     }
   });
 

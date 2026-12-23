@@ -462,8 +462,11 @@ Two additive changes, required by spec 043 §5.2:
 - the snapshot response gains **`pricingAuthority`** (`legacy` | `pricing`). The device uses it for the staged switch
   (§7.3);
 - under `pricing` authority the snapshot includes **active products without a current price**, so products with only
-  a future price can be pre-delivered (G4-12). For those rows the row `price` becomes nullable. PR-11 makes that
-  contract decision. Under `pricing` the row price is a compatibility field only, and POS ignores it for selling.
+  a future price can be pre-delivered (G4-12). **Contract decision (RTV-20 B1, read-down 1.3.0-draft):** they travel in
+  separate optional fields, `unpriced_items` on the snapshot page and `unpriced_row` on a delta `upsert`, and the row
+  `price` stays required. Making `price` nullable, as first proposed here, is a breaking response change (oasdiff
+  `response-property-became-nullable`) that the consumer PIN check cannot acknowledge. Under `pricing` the row price is
+  a compatibility field only, and POS ignores it for selling.
 
 Both changes are one contract bump with a POS re-pin (OD-6 evidence). Under `legacy` authority the rows stay as they
 are today, so the bump is safe to ship before any cutover.
@@ -795,8 +798,8 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
     `unexplained`; a not-imported tenant skipped; tenant isolation of the job. Read-down p95 on a seeded tenant
     measured before and after, so the shadow's cost is known.
 - **A2, catalogue integration (`[GATED OpenAPI]`, in the B1 contract wave; after B3).** Under `pricing`, active
-  products without a current price are listed and the row `price` is a nullable compatibility field; catalogue reads
-  for a `pricing` tenant require `X-Pos-Pricing-Capable: 1`, else `409 pos_upgrade_required`; every flip and R1
+  products without a current price are listed in `unpriced_items` / `unpriced_row` (§7.2) and the row `price` is a
+  compatibility field; catalogue reads for a `pricing` tenant require `X-Pos-Pricing-Capable: 1`, else `409 pos_upgrade_required`; every flip and R1
   forces devices onto a fresh snapshot; the §5.2 projection-level check joins the shadow and the nightly sweep. Under
   `legacy`, nothing changes. **Reuse first:** the existing cursor component (`pa`) already forces `snapshot_required`
   on a flip. A2 keeps it if the §12 cursor tests (a cursor equal to the head at flip time, R1 with no catalogue change,
@@ -809,7 +812,11 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
 
 - **B1, contracts (`[GATED OpenAPI]`, one wave):** the `pos-pricing` document (spec 043 §10.1, without the deferred
   fields); the A2 catalogue additions; sale `pricingCapture` with `pricedAtUpper`, and `pricingContext` (§10.2); the
-  `critical` flag on emergency sets; the D2 addition on the Store zone change. Additive only (oasdiff), one POS re-pin.
+  `critical` flag on emergency sets; the D2 addition on the Store zone change. Additive only (oasdiff), one POS re-pin,
+  which follows the merge (a PIN names a commit on `main`) and belongs to B4. **Not in the wave:** the Console
+  distribution-status and Pricing Health reads (B5); a Console contract for the interim `pricing.offline` settings,
+  which needs an owner before S3; the `origin: "legacy"` provenance on read-down rows (spec 043 §10.2), which would
+  cost a later re-pin.
 - **B2, migration (`[GATED migration]`):** spec 043 §10.3 without `store_pricing_time_basis_epochs`; storage for the
   interim `pricing.offline` setting. Up/down and RLS tests.
 - **B3, Backend-Core stream:** projection builder, manifest, snapshot, acks, clock incidents; `last_check_at` written
@@ -825,9 +832,11 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   mid-cart including from a skipped pair, a critical price change leaving an open-cart line at its frozen price, a
   completed sale never changed). Under `legacy`, existing sale suites unchanged.
 - **B6, interim zone guard (implements D2):** the chosen rule on the Store zone-change path, with its contract
-  addition in B1. Tests: the rule under `legacy`, `cutover_in_progress` and `pricing`.
-- **B5, Health and PR-P2:** PR-12 (spec 043 §10.1 states and findings, asynchronous revalidation, capture never
-  fails) and POS-G4-5 (provenance verbatim, `pricingCapture`, `pricingContext`). Acceptance: spec 043 §12.1
+  addition in B1. Tests: the rule under `legacy`, `cutover_in_progress` and `pricing`. Admin-Console must read the
+  preview's `pricing_authority_blocks_change` (today `useTimezoneChange.ts` reads only `blockers`) and show the new 409.
+- **B5, Health and PR-P2 (`[GATED OpenAPI]` for the Console reads):** PR-12 (spec 043 §10.1 states and findings, asynchronous revalidation, capture never
+  fails) and POS-G4-5 (provenance verbatim, `pricingCapture`, `pricingContext`). The runtime leaves both
+  capture fields out of `payload_hash` in capture, the quarantine comparison and the quarantine repair. Acceptance: spec 043 §12.1
   Revalidation and §12.2 Sale, including the sale-aggregate `stale` flag of the §12.2 Staleness row.
 
 **(C) Cutover and Recovery**

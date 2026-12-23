@@ -4,10 +4,23 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Stores API
-  version: "1.6.0-draft"
+  version: "1.7.0-draft"
   description: >
     Store administration within the active tenant. Active tenant must be
     set on the session/token; otherwise endpoints return 401.
+
+
+    **1.7.0-draft (RTV-20 slice B1, spec 044 decision D2; `[GATED:
+    contract]`).** While the tenant's pricing authority is not `legacy`
+    (`cutover_in_progress` included), `updateStore` refuses a time zone change
+    with 409 `pricing_authority_blocks_timezone_change`: tills hold prices
+    with absolute start times, and a zone change would make those wrong with
+    nothing to report it. The rule is interim, until RT-279 ships a time-zone
+    history contract. `StoreTimezoneChangePreview` gains the OPTIONAL
+    `pricing_authority_blocks_change`; it is a field and not a new
+    `blockers` code because that enum is closed for existing clients.
+    CONTRACT ONLY until RTV-20 B6. Every tenant is on `legacy` today, so
+    nothing changes for them. Additive.
 
 
     **1.6.0-draft (RTV-15, successor of RT-1439; `[GATED: contract]`).**
@@ -244,7 +257,9 @@ paths:
         `store.timezone.changed` audit event in that transaction. Business
         dates already persisted on sales, returns and shifts are never
         rewritten (decision 215). Setting `timezone` to its current value is
-        a no-op for the zone and is not blocked by an open shift.
+        a no-op for the zone and is not blocked by an open shift. From the
+        RTV-20 B6 runtime, a zone change is also refused while the tenant's
+        pricing authority is not `legacy`; the current zone stays a no-op.
       operationId: updateStore
       requestBody:
         required: true
@@ -279,8 +294,11 @@ paths:
         "409":
           description: >
             `timezone_changed_concurrently` (`expected_current_timezone` is
-            stale) or `store_has_open_shift` (a shift at this store is open).
-            Nothing is written.
+            stale), `store_has_open_shift` (a shift at this store is open) or,
+            from the RTV-20 B6 runtime,
+            `pricing_authority_blocks_timezone_change` (the tenant's pricing
+            authority is not `legacy`; retrying does not help). Checked in
+            that order. Nothing is written.
           content:
             application/json:
               schema:
@@ -958,7 +976,17 @@ components:
               count: { type: integer, minimum: 1 }
         can_apply:
           type: boolean
-          description: "`no_op` is false and `blockers` is empty."
+          description: >
+            `no_op` is false, `blockers` is empty and
+            `pricing_authority_blocks_change` is not true.
+        pricing_authority_blocks_change:
+          type: boolean
+          description: >
+            RTV-20. True when `no_op` is false and the tenant's pricing
+            authority is not `legacy`: `updateStore` would answer 409
+            `pricing_authority_blocks_timezone_change`. False otherwise. A
+            client shows it like a blocker. Sent from the RTV-20 B6 runtime;
+            absent means false.
         caveats:
           type: array
           description: >
@@ -983,8 +1011,9 @@ components:
               type: string
               description: >
                 Stable machine-readable code. This contract adds
-                `invalid_timezone`, `timezone_changed_concurrently` and
-                `store_has_open_shift`.
+                `invalid_timezone`, `timezone_changed_concurrently`,
+                `store_has_open_shift` and
+                `pricing_authority_blocks_timezone_change`.
             message: { type: string }
             request_id: { type: string, format: uuid }
   headers:

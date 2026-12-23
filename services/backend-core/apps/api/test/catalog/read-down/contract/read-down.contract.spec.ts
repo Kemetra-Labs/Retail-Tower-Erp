@@ -300,7 +300,7 @@ describe("catalog/read-down.yaml — cursor + pagination", () => {
     expect(delta?.properties ?? {}).not.toHaveProperty("pricingAuthority");
     const row = readDownDoc.components?.schemas?.["SellableCatalogRow"];
     expect(row?.properties ?? {}).not.toHaveProperty("pricingAuthority");
-    expect(readDownDoc.info?.version).toBe("1.2.0-draft");
+    expect(readDownDoc.info?.version).toBe("1.3.0-draft");
   });
 
   it("locks the per-row token name as `row_cursor` (analyze I2/R-5)", () => {
