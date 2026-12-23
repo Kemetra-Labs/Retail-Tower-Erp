@@ -126,6 +126,8 @@ export interface ChangeSetRow {
   preview_hash: string | null;
   sensitive: boolean | null;
   sensitivity_reasons: string[];
+  /** RTV-20 B3 (0163): an emergency set whose revision tills fetch before their next scan. */
+  critical: boolean;
   revision_no: string | null;
   rolls_back_change_set_id: string | null;
   rolled_back_by_change_set_id: string | null;
@@ -148,6 +150,22 @@ export interface ChangeSetRow {
   created_key: string;
 }
 
+/** The select list of a `ChangeSetRow`, from `change_sets c`. */
+export const CHANGE_SET_COLUMNS = `c.id::text AS id, c.kind, c.title, c.reason, c.state, c.version,
+       c.validated_at_revision::text AS validated_at_revision, c.preview_hash, c.sensitive, c.sensitivity_reasons, c.critical,
+       c.revision_no::text AS revision_no, c.rolls_back_change_set_id::text AS rolls_back_change_set_id,
+       (SELECT r.id::text FROM change_sets r
+         WHERE r.tenant_id = c.tenant_id AND r.rolls_back_change_set_id = c.id AND r.revision_no IS NOT NULL
+         LIMIT 1) AS rolled_back_by_change_set_id,
+       c.created_by_user_id::text AS created_by_user_id, c.created_at,
+       c.submitted_by_user_id::text AS submitted_by_user_id, c.submitted_at,
+       c.approved_by_user_id::text AS approved_by_user_id, c.approved_at,
+       c.published_by_user_id::text AS published_by_user_id, c.published_at,
+       c.cancelled_by_user_id::text AS cancelled_by_user_id, c.cancelled_at,
+       c.rejected_by_user_id::text AS rejected_by_user_id, c.rejected_at, c.rejection_reason,
+       NULL::text AS publication_status,
+       to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_key`;
+
 interface ActorBody {
   readonly userId: string;
   readonly at: string;
@@ -165,6 +183,7 @@ export interface PriceChangeSetHeaderBody {
   readonly previewHash: string | null;
   readonly sensitive: boolean | null;
   readonly sensitivityReasons: readonly string[];
+  readonly critical: boolean;
   readonly revisionNo: number | null;
   readonly rollsBackChangeSetId: string | null;
   readonly rolledBackByChangeSetId: string | null;
@@ -219,6 +238,7 @@ export function toHeaderBody(row: ChangeSetRow): PriceChangeSetHeaderBody {
     previewHash: row.preview_hash,
     sensitive: row.sensitive,
     sensitivityReasons: row.sensitivity_reasons,
+    critical: row.critical,
     revisionNo: toNumber(row.revision_no),
     rollsBackChangeSetId: row.rolls_back_change_set_id,
     rolledBackByChangeSetId: row.rolled_back_by_change_set_id,

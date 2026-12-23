@@ -1,10 +1,10 @@
 /**
- * RTV-20 slice B1 — the POS pricing contract wave. `[GATED: contract]`,
- * contract only. Structural plus AJV 2020-12 fixtures; no app boot, no HTTP.
+ * RTV-20 slice B1 — the POS pricing contract wave. `[GATED: contract]`;
+ * B3 serves it. Structural plus AJV 2020-12 fixtures; no app boot, no HTTP.
  *
  * Pins:
  *   1. `pricing/pos-pricing.yaml` 1.0.0-draft: the four device operations, all
- *      contract-only, the capability header, the error set, the ETag rules;
+ *      implemented, the capability header, the error set, the ETag rules;
  *   2. the manifest, snapshot, ack and incident shapes, and the deferred
  *      fields being absent;
  *   3. the pinned `contentHash` against the golden vectors;
@@ -98,13 +98,13 @@ const MANIFEST = {
 };
 
 describe("pricing/pos-pricing.yaml — operations (RTV-20 B1)", () => {
-  it("is OpenAPI 3.1 at 1.0.0-draft and declares exactly the four operations, all contract-only", () => {
+  it("is OpenAPI 3.1 at 1.0.0-draft and declares exactly the four operations, none contract-only", () => {
     expect(docs[POS]!.openapi).toBe("3.1.0");
     expect(infoOf(POS).version).toBe("1.0.0-draft");
     const declared = Object.entries(docs[POS]!.paths ?? {}).flatMap(([path, item]) =>
-      Object.entries(item).map(([method, op]) => `${method} ${path} ${op.operationId} ${op["x-runtime-status"]}`),
+      Object.entries(item).map(([method, op]) => `${method} ${path} ${op.operationId} ${op["x-runtime-status"] ?? "implemented"}`),
     );
-    expect(declared.sort()).toEqual(OPERATIONS.map((o) => `${o.method} ${o.path} ${o.id} contract-only`).sort());
+    expect(declared.sort()).toEqual(OPERATIONS.map((o) => `${o.method} ${o.path} ${o.id} implemented`).sort());
     const others = operationIdsExcept(contracts, POS);
     for (const { id } of OPERATIONS) expect(others.has(id)).toBe(false);
   });

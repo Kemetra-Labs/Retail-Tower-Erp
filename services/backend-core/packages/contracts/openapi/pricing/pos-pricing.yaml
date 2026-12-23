@@ -12,10 +12,10 @@ info:
     and §14.5 B1).
 
 
-    **Posture.** `1.0.0-draft`, `[GATED: contract]`, CONTRACT ONLY: every
-    operation is `x-runtime-status: contract-only`. The runtime is RTV-20 B3,
-    after the B2 migration; the till is B4. No tenant is on `pricing`
-    authority because of this document.
+    **Posture.** `1.0.0-draft`, `[GATED: contract]`. RTV-20 slice B3 serves
+    every operation, so none carries `x-runtime-status`; the wire shapes are
+    those of B1. The till is B4. No tenant is on `pricing` authority because
+    of this document.
 
 
     **The unit of apply (§5.1).** The till applies one whole **store pricing
@@ -25,7 +25,9 @@ info:
     same rows for the whole life of the pair. (For a tenant on `legacy`, a
     Store time zone change can still move local bounds within a pair, so a
     server cache keyed by the pair alone is wrong there. The cutover publishes
-    a new revision, so a till never starts selling from such a projection.)
+    a new revision, so a till starts selling from a new pair. After a rollback
+    to `legacy`, a till that has not switched back yet can still sell from the
+    pair it last applied, which does not follow a zone change made meanwhile.)
     Pairs are ordered by `storeRevision`, then `timeBasisEpoch`, and
     only rise; a till refuses a pair lower than the one it applied
     (`downgrade`). `timeBasisEpoch` is `0` for every Store until RT-279 ships
@@ -86,7 +88,19 @@ info:
     does, so the projection and a later revalidation agree at every instant.
     A segment whose truncated `from` equals its truncated `to` is dropped,
     and the floor is applied, before `entryCount` and `contentHash` are
-    computed. A key left with no segment is not an entry.
+    computed. A key left with no segment is not an entry. An instant after
+    `9999-12-31T23:59:59.999Z` (a local time near the end of year 9999) has no
+    form here: such a `to` is served as null, and a segment that would start
+    after it is dropped.
+
+
+    **Amounts.** Backend-Core serves `amount` with four fractional digits
+    (`12.5000`), the form `pricing/price-inquiry.yaml` uses. A till must not
+    rely on the number of digits.
+
+
+    **Gaps.** A stretch with no price, or one Backend-Core cannot resolve to
+    exactly one price, is never served: it is a gap.
 
 
     **Not here.** `GET /api/pos/v1/pricing/deltas` is a reserved path (spec
@@ -113,16 +127,13 @@ servers:
 
 tags:
   - name: pos-pricing
-    description: The till's pricing stream (spec 043). Contract only until RTV-20 B3.
+    description: The till's pricing stream (spec 043).
 
 paths:
   /api/pos/v1/pricing/manifest:
     get:
       summary: Read which pricing projection this device's Store is on.
       operationId: posGetPricingManifest
-      x-runtime-status: contract-only
-      x-runtime-note: >
-        RTV-20 B1: contract only. No route is registered until RTV-20 B3.
       tags: [pos-pricing]
       security:
         - device: []
@@ -153,8 +164,9 @@ paths:
 
         **ETag rules.** The tag covers `storeRevision`, `timeBasisEpoch`,
         `authority` and `freshness.policyRevisionId`, and nothing else, so
-        `serverTime` and `urgent` never change it. It is opaque to the till;
-        Backend-Core can recover the pair from it. `If-None-Match` takes one
+        `serverTime` and `urgent` never change it. It is also bound to the
+        Store, so another Store's tag is never recognised. It is opaque to the
+        till; Backend-Core can recover the pair from it. `If-None-Match` takes one
         tag, strong or `W/`, compared weakly (a proxy may weaken a tag). `*`
         and a list are `400`: they do not name one applied pair. A well-formed
         tag this server does not recognise, or no header, means nothing is
@@ -203,9 +215,6 @@ paths:
     get:
       summary: Page through the Store's pricing projection at one pair.
       operationId: posGetPricingSnapshot
-      x-runtime-status: contract-only
-      x-runtime-note: >
-        RTV-20 B1: contract only. No route is registered until RTV-20 B3.
       tags: [pos-pricing]
       security:
         - device: []
@@ -286,9 +295,6 @@ paths:
     post:
       summary: Report that the device received, applied or failed to apply a pair.
       operationId: posReportPricingAck
-      x-runtime-status: contract-only
-      x-runtime-note: >
-        RTV-20 B1: contract only. No route is registered until RTV-20 B3.
       tags: [pos-pricing]
       security:
         - device: []
@@ -338,9 +344,6 @@ paths:
     post:
       summary: Report clock problems the device found when it re-anchored.
       operationId: posReportPricingClockIncidents
-      x-runtime-status: contract-only
-      x-runtime-note: >
-        RTV-20 B1: contract only. No route is registered until RTV-20 B3.
       tags: [pos-pricing]
       security:
         - device: []

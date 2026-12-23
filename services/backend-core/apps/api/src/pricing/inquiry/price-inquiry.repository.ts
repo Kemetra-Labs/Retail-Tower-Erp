@@ -57,7 +57,7 @@ interface MembershipRow {
   ended_in_revision: string | null;
 }
 
-interface EventRow {
+export interface EventRow {
   id: string;
   tenant_id: string;
   price_book_id: string;
@@ -80,6 +80,35 @@ interface EventRow {
 
 export const wallClock = (text: string | null): Date | null => (text === null ? null : new Date(`${text}Z`));
 const revisionNo = (text: string | null): number | null => (text === null ? null : Number(text));
+
+/** The columns `toEvent` reads, for alias `e`. */
+export const SELECT_EVENT = `SELECT e.id::text AS id, e.tenant_id::text AS tenant_id, e.price_book_id::text AS price_book_id, e.scope,
+            e.price_zone_id::text AS price_zone_id, e.store_id::text AS store_id, e.product_id::text AS product_id,
+            e.sell_unit, e.price_kind, e.price::text AS price, e.time_basis, e.effective_from, e.effective_to,
+            ${LOCAL_TEXT("e.effective_from_local")} AS effective_from_local,
+            ${LOCAL_TEXT("e.effective_to_local")} AS effective_to_local,
+            e.published_in_revision::text AS published_in_revision, e.ended_in_revision::text AS ended_in_revision,
+            e.change_set_id::text AS change_set_id`;
+
+export const toEvent = (row: EventRow): ResolutionPriceEvent => ({
+  id: row.id,
+  tenantId: row.tenant_id,
+  priceBookId: row.price_book_id,
+  scope: row.scope,
+  priceZoneId: row.price_zone_id,
+  storeId: row.store_id,
+  productId: row.product_id,
+  sellUnit: row.sell_unit,
+  priceKind: row.price_kind,
+  price: row.price,
+  timeBasis: row.time_basis,
+  effectiveFrom: row.effective_from,
+  effectiveTo: row.effective_to,
+  effectiveFromLocal: wallClock(row.effective_from_local),
+  effectiveToLocal: wallClock(row.effective_to_local),
+  publishedInRevision: Number(row.published_in_revision),
+  endedInRevision: revisionNo(row.ended_in_revision),
+});
 
 /** The tenant's retail Book with its default Zone (v1: at most one, never retired), or null. */
 export async function loadBook(client: Queryable, tenantId: string): Promise<ResolutionPriceBook | null> {
@@ -146,13 +175,7 @@ export async function loadEvents(
   },
 ): Promise<{ events: ResolutionPriceEvent[]; changeSetOf: Map<string, string> }> {
   const r = await client.query<EventRow>(
-    `SELECT e.id::text AS id, e.tenant_id::text AS tenant_id, e.price_book_id::text AS price_book_id, e.scope,
-            e.price_zone_id::text AS price_zone_id, e.store_id::text AS store_id, e.product_id::text AS product_id,
-            e.sell_unit, e.price_kind, e.price::text AS price, e.time_basis, e.effective_from, e.effective_to,
-            ${LOCAL_TEXT("e.effective_from_local")} AS effective_from_local,
-            ${LOCAL_TEXT("e.effective_to_local")} AS effective_to_local,
-            e.published_in_revision::text AS published_in_revision, e.ended_in_revision::text AS ended_in_revision,
-            e.change_set_id::text AS change_set_id
+    `${SELECT_EVENT}
        FROM price_events e
       WHERE e.tenant_id = $1::uuid AND e.price_book_id = $2::uuid AND e.product_id = ANY($3::uuid[])
         AND e.sell_unit = $4 AND e.price_kind = 'regular'
@@ -162,29 +185,8 @@ export async function loadEvents(
     [key.tenantId, key.bookId, key.productIds, key.sellUnit, key.storeId, key.revision],
   );
   const changeSetOf = new Map<string, string>();
-  const events = r.rows.map((row): ResolutionPriceEvent => {
-    changeSetOf.set(row.id, row.change_set_id);
-    return {
-      id: row.id,
-      tenantId: row.tenant_id,
-      priceBookId: row.price_book_id,
-      scope: row.scope,
-      priceZoneId: row.price_zone_id,
-      storeId: row.store_id,
-      productId: row.product_id,
-      sellUnit: row.sell_unit,
-      priceKind: row.price_kind,
-      price: row.price,
-      timeBasis: row.time_basis,
-      effectiveFrom: row.effective_from,
-      effectiveTo: row.effective_to,
-      effectiveFromLocal: wallClock(row.effective_from_local),
-      effectiveToLocal: wallClock(row.effective_to_local),
-      publishedInRevision: Number(row.published_in_revision),
-      endedInRevision: revisionNo(row.ended_in_revision),
-    };
-  });
-  return { events, changeSetOf };
+  for (const row of r.rows) changeSetOf.set(row.id, row.change_set_id);
+  return { events: r.rows.map(toEvent), changeSetOf };
 }
 
 /**
