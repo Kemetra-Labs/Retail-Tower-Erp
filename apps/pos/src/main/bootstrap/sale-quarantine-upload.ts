@@ -22,6 +22,7 @@
 import type { Logger } from 'pino';
 import { AUDIT_SYNC_BACKOFF_POLICY, scheduleAuditSync } from '../audit/schedule-audit-sync.js';
 import type { DatabaseHandle } from '../db/client.js';
+import { sentDeviceSeq } from '../device-health/device-seq.js';
 import type { FetchLike } from '../http/transport.js';
 import type { PairingStore } from '../pairing/store.js';
 import {
@@ -116,6 +117,7 @@ export function startSaleQuarantineUpload(
       sellingUsers.resolve([sale], sale.terminal_id).get(sale.sale_id) ?? { kind: 'hold' },
     rolesOf: (sale) =>
       saleHasLineDiscount(sale) ? readResolvedRoles(db, sale.sale_id) : NO_RESOLVED_ROLES,
+    deviceSeqOf: (saleId) => sentDeviceSeq(db, 'sale', saleId),
     cutoffs,
     now: () => new Date(),
     isStopped: () => stopped,

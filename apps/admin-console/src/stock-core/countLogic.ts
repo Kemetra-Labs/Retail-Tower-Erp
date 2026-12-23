@@ -294,6 +294,18 @@ export function deviceReasonKey(reason: string): MessageKey {
   return keyOf(DEVICE_REASON_KEYS, reason, "counts.value.unknown");
 }
 
+/** A blocking till may have a refused sale open in the sale quarantine (RTV-33 reuses this reason). */
+export function mayHoldRefusedSale(devices: readonly { reason: string }[]): boolean {
+  return devices.some((d) => d.reason === "queue_pending");
+}
+
+/** Who may open, record or close a refused sale: the sale sync-ops roles. */
+const REFUSED_SALES_ROLES: readonly string[] = ["owner", "tenant_admin"];
+
+export function canOpenRefusedSales(role: string | null | undefined): boolean {
+  return REFUSED_SALES_ROLES.includes(role ?? "");
+}
+
 export function warehouseReasonKey(reason: string): MessageKey {
   return reason === "import_not_past_cut"
     ? "counts.cut.warehouse.import_not_past_cut"

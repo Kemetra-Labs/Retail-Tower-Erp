@@ -23,6 +23,7 @@ const OTHER_STORE = "0190f000-0000-7000-8000-0000000007a2";
 const SESSION = "0190f000-0000-7000-8000-0000000008a1";
 const NEW_SESSION = "0190f000-0000-7000-8000-0000000008a2";
 const P1 = "0190f000-0000-7000-8000-0000000009a1";
+const AR_SUBMIT = "إرسال الجرد للمراجعة";
 const P2 = "0190f000-0000-7000-8000-0000000009a2";
 const P3 = "0190f000-0000-7000-8000-0000000009a3";
 const LOC = "0190f000-0000-7000-8000-0000000007d1";
@@ -591,6 +592,52 @@ describe("cut, submit and cancel (RT-1753)", () => {
     await waitFor(() => expect(document.activeElement?.id).toBe("d-count-capture-h"));
   });
 
+  test.each([
+    ["en", "owner", "must be recorded or closed first", "Open sales the till could not send"],
+    [
+      "en",
+      "tenant_admin",
+      "must be recorded or closed first",
+      "Open sales the till could not send",
+    ],
+    ["en", "store_manager", "Ask an owner or a tenant admin", null],
+    ["ar", "owner", "تسجيل البيع الذي تعذّر إرساله", "افتح المبيعات التي تعذّر إرسالها من الجهاز"],
+    [
+      "ar",
+      "tenant_admin",
+      "تسجيل البيع الذي تعذّر إرساله",
+      "افتح المبيعات التي تعذّر إرسالها من الجهاز",
+    ],
+    ["ar", "store_manager", "اطلب ذلك من المالك أو مدير المؤسسة", null],
+  ] as const)(
+    "a refused sale says what to do (RTV-38): %s, %s",
+    async (locale, who, text, link) => {
+      setLocale(locale);
+      role = who;
+      count.submitCountSession.mockResolvedValue({
+        status: 409,
+        error: {
+          error: {
+            code: "count_cut_barrier_not_met",
+            message: "server words",
+            request_id: REQUEST_ID,
+            details: { devices: [{ deviceId: STORE, reason: "queue_pending" }], warehouses: [] },
+          },
+        },
+      });
+      count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
+      mount(SESSION_PATH);
+      const name = locale === "en" ? "Submit for review" : AR_SUBMIT;
+      fireEvent.click(await screen.findByRole("button", { name }));
+      fireEvent.click(within(alertDialog()).getByRole("button", { name }));
+      const hint = await screen.findByTestId("count-refused-sales");
+      expect(hint.textContent).toContain(text);
+      const anchor = within(hint).queryByRole("link");
+      expect(anchor?.textContent ?? null).toBe(link);
+      expect(anchor?.getAttribute("href") ?? null).toBe(link && "/next/books/refused");
+    },
+  );
+
   test("a submit that is not ready lists the blockers the server named", async () => {
     count.submitCountSession.mockResolvedValue({
       status: 409,
@@ -614,6 +661,7 @@ describe("cut, submit and cancel (RT-1753)", () => {
     fireEvent.click(within(alertDialog()).getByRole("button", { name: "Submit for review" }));
     const blockers = await screen.findByTestId("count-blockers");
     expect(within(blockers).getByText(/is not settled yet/)).toBeTruthy();
+    expect(within(blockers).getByText(/a sale it could not send is still open/)).toBeTruthy();
     expect(screen.getByText(/Your counts are kept/)).toBeTruthy();
     expect(screen.getByText(REQUEST_ID)).toBeTruthy();
   });
@@ -776,6 +824,17 @@ describe("variance review, recount and approve (RT-1754)", () => {
   beforeEach(() => {
     count.getCountSession.mockResolvedValue(ok(submitted()));
     count.listCountVarianceLines.mockResolvedValue(page([flagged(P1), line(P2)]));
+  });
+
+  test.each([
+    ["en", "a shortage alone does not mean goods are missing"],
+    ["ar", "النقص وحده لا يعني أن بضاعة مفقودة"],
+  ] as const)("a first count is not proof of missing goods (RTV-38): %s", async (locale, text) => {
+    setLocale(locale);
+    count.getCountSession.mockResolvedValue(ok(session({ state: "submitted", cut: CUT })));
+    count.listCountVarianceLines.mockResolvedValue(page([line(P1)]));
+    mount(SESSION_PATH);
+    expect(await screen.findByText(new RegExp(text))).toBeTruthy();
   });
 
   test("shows each line as the server sent it; approve waits for every flagged line's review", async () => {

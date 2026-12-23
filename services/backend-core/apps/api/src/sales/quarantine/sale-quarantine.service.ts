@@ -16,6 +16,14 @@
  * The upload never reads `sales`: a provenance already captured centrally is
  * still accepted, and the Console repair resolves it.
  *
+ * RTV-51: an accepted upload also records the body's `deviceSeq` for the
+ * uploading till, in the same transaction as the item. A sale refused before the
+ * sale handler (body validation 400, idempotency 409, device-path 403) was never
+ * settled there, and its missing number kept the Count Cut closed until a
+ * re-pairing. The cut still waits for the sale itself: an `open` item blocks it
+ * (RTV-33). A number issued under an earlier pairing is not this device's and is
+ * not recorded; a conflict stores nothing and records nothing.
+ *
  * `previousTerminalId` must be a device of the uploading device's tenant AND
  * store, revoked or not (the earlier pairing usually is): else 400, before
  * anything is stored. The composite FK enforces the same; checking first keeps
@@ -27,8 +35,9 @@ import { newId } from "@data-pulse-2/shared";
 import type { Pool, PoolClient } from "pg";
 
 import { PG_POOL } from "../../database";
+import { recordDeviceEventSeq } from "../../device-health";
 import type { DeviceScope } from "../../pos-cashier-admissions/device-scope";
-import { saleFactsDigest, summaryOf } from "./quarantine-facts";
+import { deviceSeqOf, saleFactsDigest, summaryOf } from "./quarantine-facts";
 import type { QuarantineReceipt, QuarantineSaleUpload } from "./quarantine-upload.dto";
 
 export type QuarantineUploadResult = { readonly created: boolean; readonly receipt: QuarantineReceipt };
@@ -78,10 +87,30 @@ export class SaleQuarantineService {
     const digest = saleFactsDigest(upload.saleBody);
     if (digest === null) throw quarantineValidationError();
     const outcome = await runWithTenantContext(this.pool, { tenantId: scope.tenantId, isPlatformAdmin: false }, (client) =>
-      this.store(client, scope, upload, digest),
+      this.storeAndSettleSeq(client, scope, upload, digest),
     );
     if (outcome.kind === "conflict") throw quarantineConflictError();
     return { created: outcome.kind === "created", receipt: receiptOf(outcome.item) };
+  }
+
+  private async storeAndSettleSeq(
+    client: PoolClient,
+    scope: DeviceScope,
+    upload: QuarantineSaleUpload,
+    digest: string,
+  ): Promise<Outcome> {
+    const outcome = await this.store(client, scope, upload, digest);
+    const deviceSeq = deviceSeqOf(upload.saleBody);
+    const ownSeq = deviceSeq !== null && (upload.previousTerminalId ?? null) === null;
+    if (outcome.kind !== "conflict" && ownSeq) {
+      await recordDeviceEventSeq(client, {
+        tenantId: scope.tenantId,
+        deviceId: scope.deviceId,
+        deviceSeq,
+        kind: "sale",
+      });
+    }
+    return outcome;
   }
 
   private async store(

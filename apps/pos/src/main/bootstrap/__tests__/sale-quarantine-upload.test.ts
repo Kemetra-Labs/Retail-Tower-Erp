@@ -175,6 +175,21 @@ describe('RT-1312 Phase 3(c) — startSaleQuarantineUpload', () => {
     off.stop();
   });
 
+  it("RTV-51: uploads the number the sale's refused request carried, and none for a sale sent without one", async () => {
+    const t = setup();
+    t.strand('s1');
+    t.strand('s2');
+    t.db.run(
+      `INSERT INTO device_seq_sends (event_kind, event_id, device_seq, decided_at)
+       SELECT event_kind, event_id, CASE event_id WHEN 's1' THEN device_seq END, '2026-11-19T08:00:00.000Z'
+         FROM device_event_seqs WHERE event_kind = 'sale'`,
+    );
+    await vi.advanceTimersByTimeAsync(PASS_MS);
+    const numbers = new Map(t.sent.map((u) => [u.externalId, u.saleBody['deviceSeq']]));
+    expect([...numbers.values()]).toEqual([1, undefined]);
+    t.stop();
+  });
+
   it('does nothing while unpaired', async () => {
     const t = setup({ terminalId: null });
     t.strand('s1');

@@ -19,7 +19,9 @@
  *     another store, another tenant or none at all is a 400, nothing stored;
  *   - the closed body and the reason rules are 400s with nothing stored;
  *   - a body the capture rules would refuse is still stored (not validated);
- *   - the upload never reads `sales` (an already captured provenance is accepted).
+ *   - the upload never reads `sales` (an already captured provenance is accepted);
+ *   - RTV-51: the sale's `deviceSeq` is recorded for the uploading till with the item, so a sale refused before the
+ *     sale handler leaves no gap in the till's sequence window.
  *
  * Docker policy: HARD failure unless MIGRATION_TEST_ALLOW_SKIP=1.
  */
@@ -130,6 +132,7 @@ async function items(admin: Pool): Promise<ItemRow[]> {
 beforeEach(async () => {
   if (h.skipped()) return;
   await h.env().admin.query(`DELETE FROM sale_quarantine_items`);
+  await h.env().admin.query(`DELETE FROM device_event_seqs`);
 });
 
 describe("RT-1312 quarantine upload: authentication", () => {
@@ -325,5 +328,55 @@ describe("RT-1312 quarantine upload: the closed body and the reason rules", () =
     if (h.skipped()) return;
     const { sourceSystem: _s, externalId: _e, ...bare } = SALE_BODY;
     expect((await upload(DEV_A1A, { ...UPLOAD, saleBody: bare })).status).toBe(201);
+  });
+});
+
+describe("RTV-51 quarantine upload: the sale's device sequence number", () => {
+  const numbered = (deviceSeq: unknown): object => ({ ...UPLOAD, saleBody: { ...SALE_BODY, deviceSeq } });
+  const seqs = async (): Promise<unknown[]> =>
+    (
+      await h
+        .env()
+        .admin.query(`SELECT tenant_id, device_id, device_seq::int AS seq, event_kind FROM device_event_seqs ORDER BY device_id`)
+    ).rows;
+  const OWN = { tenant_id: TENANT_A, device_id: DEV_A1A.id, seq: 7, event_kind: "sale" };
+
+  it("records it for the uploading till, once, and keeps the item open", async () => {
+    if (h.skipped()) return;
+    expect((await upload(DEV_A1A, numbered(7))).status).toBe(201);
+    expect(await seqs()).toEqual([OWN]);
+    expect((await upload(DEV_A1A, numbered(7))).status).toBe(200);
+    expect(await seqs()).toEqual([OWN]);
+    expect((await items(h.env().admin)).map((i) => i.state)).toEqual(["open"]);
+  });
+
+  it("records it on a repeat of an item first uploaded without it", async () => {
+    if (h.skipped()) return;
+    expect((await upload(DEV_A1A, UPLOAD)).status).toBe(201);
+    expect(await seqs()).toEqual([]);
+    expect((await upload(DEV_A1A, numbered(7))).status).toBe(200);
+    expect(await seqs()).toEqual([OWN]);
+  });
+
+  it("does not record a number that belongs to an earlier pairing", async () => {
+    if (h.skipped()) return;
+    const res = await upload(DEV_A1A, { ...numbered(7), previousTerminalId: DEV_REVOKED.id });
+    expect(res.status).toBe(201);
+    expect(await seqs()).toEqual([]);
+  });
+
+  it("records nothing when the upload is refused as a conflict: that sale is not stored", async () => {
+    if (h.skipped()) return;
+    expect((await upload(DEV_A1A, UPLOAD)).status).toBe(201);
+    const other = { ...UPLOAD, saleBody: { ...SALE_BODY, posTotal: "999.00", deviceSeq: 7 } };
+    expect((await upload(DEV_A1A, other)).status).toBe(409);
+    expect((await upload(DEV_A2A, numbered(8))).status).toBe(409);
+    expect(await seqs()).toEqual([]);
+  });
+
+  it.each([0, -1, 1.5, "7", null, 2 ** 53])("stores the sale and records nothing for the malformed number %p", async (bad) => {
+    if (h.skipped()) return;
+    expect((await upload(DEV_A1A, numbered(bad))).status).toBe(201);
+    expect(await seqs()).toEqual([]);
   });
 });

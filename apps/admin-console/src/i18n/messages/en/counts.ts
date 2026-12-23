@@ -146,7 +146,7 @@ export const counts: MessagesOf<typeof ar> = {
   // --- Review ----------------------------------------------------------------------------
   "counts.review.title": "Variance review",
   "counts.review.sub":
-    "Expected is the quantity at the Count Cut, less what was sold before the product was counted. Variance is counted minus expected. Figures are as the server sent them.",
+    "Expected is the quantity at the Count Cut, less what was sold before the product was counted. Variance is counted minus expected. Figures are as the server sent them. A product's first count can include sales made before sales started to reduce stock here, so a shortage alone does not mean goods are missing.",
   "counts.review.caption": "Count variances by product",
   "counts.review.col.product": "Product",
   "counts.review.col.expected": "Expected when counted",
@@ -231,7 +231,12 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.cut.device.queue_unknown":
     "The device's report is incomplete: its queues, event sequence or clock is missing",
   "counts.cut.device.queue_pending":
-    "A sale, void or return of this device is not settled yet, or a refused sale waits for an owner or administrator",
+    "A sale, void or return of this device is not settled yet, or a sale it could not send is still open",
+  "counts.cut.refusedSales.act":
+    "If the device has synced, a sale it could not send must be recorded or closed first.",
+  "counts.cut.refusedSales.link": "Open sales the till could not send",
+  "counts.cut.refusedSales.ask":
+    "If the device has synced, a sale it could not send must be recorded or closed first. Ask an owner or a tenant admin to do it.",
   "counts.cut.warehouse.import_not_past_cut": "No completed stock import covers the last count yet",
   "counts.error.ownerOnly": "Only the tenant owner can read or change this setting.",
 
@@ -262,7 +267,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.error.scopeInUse":
     "At least one product is already in another live count session of the store. The session was not opened.",
   "counts.error.cutBlocked":
-    "The count cannot be submitted yet: a POS device of the store still has to report or send its sales, or the ERPNext import has not caught up. Your counts are kept. Try again in a few minutes; if it is still blocked, resolve what is listed.",
+    "The count cannot be submitted yet: a POS device of the store still has to report or send its sales, a sale a till could not send is still open, or the ERPNext import has not caught up. Your counts are kept. Try again in a few minutes; if it is still blocked, resolve what is listed.",
   "counts.error.approverConflict":
     "Whoever took part in counting or submitting cannot approve, unless the tenant owner enabled the small-shop exception. The count was not approved. Ask another person to approve it.",
   "counts.error.notAcknowledged":

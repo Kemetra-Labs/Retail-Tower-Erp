@@ -13,6 +13,7 @@ import type { CountSessionsReadinessBoundary } from "@/lib/count-session-queries
 import { usePeopleNames } from "@/lib/usePeopleNames";
 import { ScopeMismatchBanner } from "@/shell/ScopeMismatchBanner";
 import { useSignOut } from "@/shell/useSignOut";
+import { RefusedSalesHint } from "@/stock-core/RefusedSalesHint";
 import { subjectKey, subjectLinkOf } from "@/stock-core/activationDetails";
 import {
   type CountOutcome,
@@ -62,6 +63,7 @@ function Blockers({
   details,
 }: Readonly<{ details: NonNullable<Extract<CountOutcome, { kind: "rejected" }>["blockers"]> }>) {
   const t = useT();
+  const { role } = useInventoryScope();
   return (
     <div className="counts__blockers" data-testid="count-blockers">
       {details.devices.length > 0 ? (
@@ -74,6 +76,7 @@ function Blockers({
               </li>
             ))}
           </ul>
+          <RefusedSalesHint devices={details.devices} role={role} />
         </>
       ) : null}
       {details.warehouses.length > 0 ? (

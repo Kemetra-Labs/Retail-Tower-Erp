@@ -60,6 +60,7 @@ import { resetRateLimit } from "@/lib/rate-limit";
 const STORE = "0190f000-0000-7000-8000-0000000007a1";
 const SESSION = "0190f000-0000-7000-8000-0000000008a1";
 const P1 = "0190f000-0000-7000-8000-0000000009a1";
+const AR_SUBMIT = "إرسال الجرد للمراجعة";
 const P2 = "0190f000-0000-7000-8000-0000000009a2";
 const P3 = "0190f000-0000-7000-8000-0000000009a3";
 const LOC = "0190f000-0000-7000-8000-0000000007d1";
@@ -493,27 +494,77 @@ describe("blind capture, Count Cut and submit (RT-1425)", () => {
 describe("Count Cut blockers, not-enabled state and the owner setting (RT-1425)", () => {
   const DEVICE = "0190f000-0000-7000-8000-0000000000d1";
 
-  test("a submit refusal lists the blocking devices and warehouses with their reasons", async () => {
-    count.submitCountSession.mockResolvedValue({
-      status: 409,
+  const blockedBy = (reason: string) => ({
+    status: 409,
+    error: {
       error: {
-        error: {
-          code: "count_cut_barrier_not_met",
-          message: "server words",
-          request_id: REQUEST_ID,
-          details: {
-            devices: [{ deviceId: DEVICE, reason: "queue_pending" }],
-            warehouses: [{ warehouseRef: "Stores - RT", reason: "import_not_past_cut" }],
-          },
+        code: "count_cut_barrier_not_met",
+        message: "server words",
+        request_id: REQUEST_ID,
+        details: {
+          devices: [{ deviceId: DEVICE, reason }],
+          warehouses: [{ warehouseRef: "Stores - RT", reason: "import_not_past_cut" }],
         },
       },
-    });
+    },
+  });
+
+  test.each([
+    ["en", "owner", "must be recorded or closed first", "Open sales the till could not send"],
+    [
+      "en",
+      "tenant_admin",
+      "must be recorded or closed first",
+      "Open sales the till could not send",
+    ],
+    ["en", "store_manager", "Ask an owner or a tenant admin", null],
+    ["ar", "owner", "تسجيل البيع الذي تعذّر إرساله", "افتح المبيعات التي تعذّر إرسالها من الجهاز"],
+    [
+      "ar",
+      "tenant_admin",
+      "تسجيل البيع الذي تعذّر إرساله",
+      "افتح المبيعات التي تعذّر إرسالها من الجهاز",
+    ],
+    ["ar", "store_manager", "اطلب ذلك من المالك أو مدير المؤسسة", null],
+  ] as const)(
+    "a refused sale says what to do (RTV-38): %s, %s",
+    async (locale, role, text, link) => {
+      setLocale(locale);
+      activeContext.mockReturnValue(ctx(role));
+      count.submitCountSession.mockResolvedValue(blockedBy("queue_pending"));
+      count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
+      renderDetail();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: locale === "en" ? "Submit for review" : AR_SUBMIT,
+        }),
+      );
+      const hint = await screen.findByTestId("count-refused-sales");
+      expect(hint.textContent).toContain(text);
+      const anchor = within(hint).queryByRole("link");
+      expect(anchor?.textContent ?? null).toBe(link);
+      expect(anchor?.getAttribute("href") ?? null).toBe(link && "/next/books/refused");
+    },
+  );
+
+  test("a till that only has not reported gets no refused-sale advice (RTV-38)", async () => {
+    count.submitCountSession.mockResolvedValue(blockedBy("stale_heartbeat"));
+    count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for review" }));
+    await screen.findByTestId("count-blockers");
+    expect(screen.queryByTestId("count-refused-sales")).toBeNull();
+  });
+
+  test("a submit refusal lists the blocking devices and warehouses with their reasons", async () => {
+    count.submitCountSession.mockResolvedValue(blockedBy("queue_pending"));
     count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
     renderDetail();
     fireEvent.click(await screen.findByRole("button", { name: "Submit for review" }));
     const blockers = await screen.findByTestId("count-blockers");
     expect(blockers.textContent).toContain(DEVICE);
     expect(blockers.textContent).toContain("is not settled yet");
+    expect(blockers.textContent).toContain("a sale it could not send is still open");
     expect(blockers.textContent).toContain("Stores - RT");
     expect(blockers.textContent).toContain("No completed stock import covers the last count yet");
     expect(screen.getByTestId("count-outcome").textContent).toContain("Your counts are kept");
@@ -536,6 +587,17 @@ describe("Count Cut blockers, not-enabled state and the owner setting (RT-1425)"
 describe("variance review and approval (RT-1425)", () => {
   const submitted = () =>
     session({ state: "submitted", cut: CUT, counterIds: ["other"], submittedBy: "other" });
+
+  test.each([
+    ["en", "a shortage alone does not mean goods are missing"],
+    ["ar", "النقص وحده لا يعني أن بضاعة مفقودة"],
+  ] as const)("a first count is not proof of missing goods (RTV-38): %s", async (locale, text) => {
+    setLocale(locale);
+    count.getCountSession.mockResolvedValue(ok(submitted()));
+    count.listCountVarianceLines.mockResolvedValue(page([line(P1)]));
+    renderDetail();
+    expect(await screen.findByText(new RegExp(text))).toBeTruthy();
+  });
 
   test("shows the exact expected, counted and variance with flags and per-position counts", async () => {
     count.getCountSession.mockResolvedValue(ok(submitted()));
