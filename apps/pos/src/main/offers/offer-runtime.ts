@@ -19,15 +19,13 @@ import {
 import { NO_OFFER_PACK_STORE } from './offer-pack-file-store.js';
 import { planPromotions } from './promotion-plan.js';
 import { DEFAULT_CURRENCY_CODE } from '../sales-sync/create-sale-sync-client.js';
+import { processMonotonicMs, trustedClock } from '../trusted-clock/runtime.js';
 import { NO_PROMOTIONS, type PlanLine, type PromotionPreview } from '../../shared/offers/types.js';
 
 let boundStore: OfferPackStore = NO_OFFER_PACK_STORE;
 
-/** The monotonic clock of the process: never the wall clock, never adjusted by the OS. */
-const monotonicMs = (): number => performance.now();
-
 const service: OfferPackService = createOfferPackService({
-  monotonicMs,
+  clock: trustedClock,
   store: {
     load: () => boundStore.load(),
     save: (entry) => {
@@ -44,7 +42,7 @@ export function offerPackService(): OfferPackService {
 }
 
 export function offerMonotonicMs(): number {
-  return monotonicMs();
+  return processMonotonicMs();
 }
 
 export function bindOfferPackStore(store: OfferPackStore): void {

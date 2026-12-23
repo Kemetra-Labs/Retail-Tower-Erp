@@ -29,8 +29,12 @@
  * polls every few minutes, so two missed polls mean it cannot prove it reaches
  * Backend-Core, and the offer is skipped (fail safe).
  *
- * Pure with injected clocks and store; never throws.
+ * The readings come from the till's one trusted clock (`trusted-clock/`, RTV-20 B4a), which
+ * pricing shares. Offers judge only their own last reading: the clock's states do not apply here.
+ *
+ * Pure with injected clock and store; never throws.
  */
+import type { ServerReading, TrustedClock } from '../trusted-clock/trusted-clock.js';
 import { readOfferPack, instantMsOf, type OfferPack } from './offer-pack.js';
 
 /** A successful read within this long counts as "online" for an `online_only` offer. */
@@ -82,20 +86,8 @@ export interface OfferPackStore {
 }
 
 export interface OfferPackServiceDeps {
-  /** A monotonic millisecond clock (`performance.now()`), never the wall clock. */
-  readonly monotonicMs: () => number;
-  /** The wall clock (`Date.now`), read only to refuse a Pack after a sleep; default `Date.now`. */
-  readonly wallMs?: () => number;
+  readonly clock: Pick<TrustedClock, 'observe' | 'elapsedSince' | 'wallAheadSince'>;
   readonly store: OfferPackStore;
-}
-
-interface Anchor {
-  readonly serverMs: number;
-  /** The monotonic reading at the request start: freshness and "now" count from here. */
-  readonly monoMs: number;
-  /** Both clocks when the answer was applied: the wall-clock sanity check counts from here. */
-  readonly monoAtApplyMs: number;
-  readonly wallAtApplyMs: number;
 }
 
 export interface OfferPackService {
@@ -124,17 +116,12 @@ export interface OfferPackService {
 export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackService {
   let pack: OfferPack | null = null;
   let etag: string | null = null;
-  let anchor: Anchor | null = null;
+  let anchor: ServerReading | null = null;
   /**
-   * The last anchor's server time and monotonic reading, kept when the anchor is dropped: trusted
-   * time keeps moving on from it, so a replay is still refused while the Pack is unproven or gone.
+   * The last anchor, kept when it is dropped: trusted time keeps moving on from it, so a replay
+   * is still refused while the Pack is unproven or gone.
    */
-  let floor: Pick<Anchor, 'serverMs' | 'monoMs'> | null = null;
-  const wallMs = deps.wallMs ?? ((): number => Date.now());
-
-  function anchorAt(serverMs: number, monoMs: number): Anchor {
-    return { serverMs, monoMs, monoAtApplyMs: deps.monotonicMs(), wallAtApplyMs: wallMs() };
-  }
+  let floor: ServerReading | null = null;
 
   /**
    * The latest server time this process can vouch for: the server time of the held anchor (fresh or
@@ -142,7 +129,7 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
    */
   function trustedFloorMs(): number | null {
     const from = anchor ?? floor;
-    return from === null ? null : from.serverMs + Math.max(0, deps.monotonicMs() - from.monoMs);
+    return from === null ? null : from.serverMs + Math.max(0, deps.clock.elapsedSince(from));
   }
 
   /** True when `serverMs` is a replay: earlier than the trusted floor by more than the tolerance. */
@@ -153,7 +140,7 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
 
   /** Drop the anchor, keeping it as the replay floor. */
   function dropAnchor(): void {
-    if (anchor !== null) floor = { serverMs: anchor.serverMs, monoMs: anchor.monoMs };
+    if (anchor !== null) floor = anchor;
     anchor = null;
   }
 
@@ -166,12 +153,11 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
   function currentView(): OfferPackView {
     if (pack === null) return { kind: 'none' };
     if (anchor === null) return { kind: 'unproven', pack };
-    const elapsed = deps.monotonicMs() - anchor.monoMs;
-    const wallAhead = wallMs() - anchor.wallAtApplyMs - (deps.monotonicMs() - anchor.monoAtApplyMs);
+    const elapsed = deps.clock.elapsedSince(anchor);
     if (
       elapsed < 0 ||
       elapsed >= pack.freshnessWindowHours * 3_600_000 ||
-      wallAhead > WALL_CLOCK_JUMP_TOLERANCE_MS
+      deps.clock.wallAheadSince(anchor) > WALL_CLOCK_JUMP_TOLERANCE_MS
     ) {
       return { kind: 'stale', pack };
     }
@@ -215,10 +201,12 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
       // The contract says `X-Server-Time` equals the body's `issuedAt`: both are required, and equal.
       // A refused 200 means the server has moved on from what is held: it is no longer proven current.
       if (read === null || !isEntityTag(nextEtag) || headerMs !== read.issuedAtMs) return demote();
+      // The clock sees a replay too: it may mean that the clock's own anchor is the wrong one.
+      const { reading } = deps.clock.observe(read.issuedAtMs, monoAtStartMs);
       if (isReplay(read.issuedAtMs)) return demote();
       pack = read;
       etag = nextEtag;
-      anchor = anchorAt(read.issuedAtMs, monoAtStartMs);
+      anchor = reading;
       deps.store.save({ tenantId, etag: nextEtag, body });
       return true;
     },
@@ -226,8 +214,9 @@ export function createOfferPackService(deps: OfferPackServiceDeps): OfferPackSer
     applyNotModified({ serverTime, monoAtStartMs }) {
       const serverMs = serverTime === null ? null : instantMsOf(serverTime);
       if (pack === null || serverMs === null) return false;
+      const { reading } = deps.clock.observe(serverMs, monoAtStartMs);
       if (isReplay(serverMs)) return demote();
-      anchor = anchorAt(serverMs, monoAtStartMs);
+      anchor = reading;
       return true;
     },
 
