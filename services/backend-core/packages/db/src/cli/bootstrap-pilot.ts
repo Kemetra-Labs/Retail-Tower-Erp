@@ -12,7 +12,11 @@
  *   2. roles (× 4)            — default tenant-scoped roles
  *                               (owner / tenant_admin / store_manager / store_staff),
  *                               byte-identical to `seedDefaultRoles`.
- *   3. stores                 — the pilot store (the binding `store_id`).
+ *   3. stores                 — the pilot store (the binding `store_id`), on the
+ *                               time zone given in PILOT_STORE_TIMEZONE. It is
+ *                               required (RTV-45): the column default is `UTC`,
+ *                               which starts a Cairo business day at 02:00 or
+ *                               03:00.
  *   4. users                  — the OPERATOR's local user (the bridge column
  *                               also carries the provider subject until RT-799
  *                               drops it).
@@ -59,7 +63,10 @@
  * Reads `DATABASE_URL` (same as migrate.ts). Idempotent: re-running is a no-op
  * once the rows exist (existence-guarded). The operator user is found through
  * its link first, then through the bridge column (a pilot seeded before RT-797
- * has no link row; the re-run adds it). Prints the minted IDs as JSON.
+ * has no link row; the re-run adds it). A re-run never changes the zone of a
+ * store that exists (that is the stores API's reviewed change): it reports the
+ * store's own zone and warns when it is not the one given. Prints the minted IDs
+ * as JSON.
  *
  * Usage:
  *   OPERATOR_PROVIDER_KEY=<adapter provider key> \
@@ -67,11 +74,12 @@
  *   OPERATOR_PROVIDER_SUBJECT=<provider user id> \
  *   PILOT_TENANT_SLUG=pilot PILOT_TENANT_NAME="Pilot Tenant" \
  *   PILOT_STORE_CODE=main PILOT_STORE_NAME="Main Store" \
+ *   PILOT_STORE_TIMEZONE=<IANA name, for example Africa/Cairo> \
  *   PILOT_OPERATOR_EMAIL=operator@pilot.test \
  *   node dist/cli/bootstrap-pilot.js
  *
  * Exit codes: 0 success · 1 SQL/runtime error · 2 DATABASE_URL missing ·
- *             4 OPERATOR_PROVIDER_* missing or malformed.
+ *             4 OPERATOR_PROVIDER_* or PILOT_STORE_TIMEZONE missing or not valid.
  */
 import { randomUUID } from 'node:crypto';
 import { Client, type ClientBase } from 'pg';
@@ -98,6 +106,14 @@ const OPERATOR_ROLE_CODE = 'store_manager';
 const PROVIDER_KEY_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 const ISSUER_URL_RE = /^https:\/\/\S{1,500}$/;
 
+/**
+ * The stores API's `IanaTimezone` pattern (`stores.openapi.yaml`, pinned by the
+ * spec): `UTC` or a canonical IANA Area/Location name. PostgreSQL would also
+ * accept `EET` or `UTC+2`, the last with an inverted sign.
+ */
+export const STORE_TIMEZONE_RE =
+  /^(UTC|(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)(\/[A-Za-z0-9_+-]+){1,2})$/;
+
 /** The operator's identity at the provider: one `external_identity_links` row. */
 interface OperatorIdentity {
   providerKey: string;
@@ -111,12 +127,15 @@ export interface PilotConfig {
   tenantName: string;
   storeCode: string;
   storeName: string;
+  storeTimezone: string;
   operatorEmail: string;
 }
 
 export interface MintedIds {
   tenant_id: string;
   store_id: string;
+  /** The store's own zone, which a re-run leaves as it is. */
+  store_timezone: string;
   operator_user_id: string;
   operator_membership_id: string;
   operator_role_id: string;
@@ -130,13 +149,13 @@ export interface MintedIds {
   operator_link_active: boolean;
 }
 
-/** A missing or malformed operator identity input (exit 4). */
+/** A missing or not valid input (exit 4). */
 export class PilotConfigError extends Error {}
 
 function requireEnv(env: NodeJS.ProcessEnv, name: string, shape: RegExp, hint: string): string {
   const value = (env[name] ?? '').trim();
   // Never echo the value: it may be an id typed into the wrong variable.
-  if (!shape.test(value)) throw new PilotConfigError(`${name} is required — ${hint}`);
+  if (!shape.test(value)) throw new PilotConfigError(`${name} is missing or not valid — ${hint}`);
   return value;
 }
 
@@ -156,8 +175,27 @@ export function readConfig(env: NodeJS.ProcessEnv): PilotConfig {
     tenantName: env['PILOT_TENANT_NAME'] ?? 'Pilot Tenant',
     storeCode: env['PILOT_STORE_CODE'] ?? 'main',
     storeName: env['PILOT_STORE_NAME'] ?? 'Main Store',
+    storeTimezone: requireEnv(
+      env,
+      'PILOT_STORE_TIMEZONE',
+      STORE_TIMEZONE_RE,
+      "the store's IANA time zone, for example Africa/Cairo (it sets the business day; there is no default)",
+    ),
     operatorEmail: env['PILOT_OPERATOR_EMAIL'] ?? 'operator@pilot.test',
   };
+}
+
+/**
+ * PostgreSQL computes every business date, so it must know the zone. The shape
+ * check cannot tell a misspelt city from a real one.
+ */
+async function requireKnownTimezone(client: ClientBase, timezone: string): Promise<void> {
+  const known = await client.query('SELECT 1 FROM pg_timezone_names WHERE name = $1', [timezone]);
+  if (known.rows.length === 0) {
+    throw new PilotConfigError(
+      'PILOT_STORE_TIMEZONE is not a time zone PostgreSQL knows; use an IANA name such as Africa/Cairo',
+    );
+  }
 }
 
 /** Set the tenant-context GUCs for this transaction (mirrors runWithTenantContext). */
@@ -268,6 +306,7 @@ async function ensureOperatorLink(
 }
 
 export async function seed(client: ClientBase, cfg: PilotConfig): Promise<MintedIds> {
+  await requireKnownTimezone(client, cfg.storeTimezone);
   // Resolve-or-create the tenant first (idempotent on slug). `tenants` has
   // FORCE RLS, so the lookup runs under the same platform-admin elevation as
   // the tenant INSERT below; with no GUC a non-superuser re-run sees no tenant
@@ -312,17 +351,18 @@ export async function seed(client: ClientBase, cfg: PilotConfig): Promise<Minted
   }
 
   // Store (idempotent on (tenant_id, lower(code))).
-  const existingStore = await client.query<{ id: string }>(
-    'SELECT id FROM stores WHERE tenant_id = $1 AND lower(code) = lower($2) AND deleted_at IS NULL',
+  const existingStore = await client.query<{ id: string; timezone: string }>(
+    'SELECT id, timezone FROM stores WHERE tenant_id = $1 AND lower(code) = lower($2) AND deleted_at IS NULL',
     [tenantId, cfg.storeCode],
   );
   const storeId = existingStore.rows[0]?.id ?? randomUUID();
   if (!existingStore.rows[0]) {
-    await client.query('INSERT INTO stores (id, tenant_id, code, name) VALUES ($1, $2, $3, $4)', [
+    await client.query('INSERT INTO stores (id, tenant_id, code, name, timezone) VALUES ($1, $2, $3, $4, $5)', [
       storeId,
       tenantId,
       cfg.storeCode,
       cfg.storeName,
+      cfg.storeTimezone,
     ]);
   }
 
@@ -358,6 +398,7 @@ export async function seed(client: ClientBase, cfg: PilotConfig): Promise<Minted
   return {
     tenant_id: tenantId,
     store_id: storeId,
+    store_timezone: existingStore.rows[0]?.timezone ?? cfg.storeTimezone,
     operator_user_id: operatorUserId,
     operator_membership_id: membershipId,
     operator_role_id: operatorRoleId,
@@ -397,6 +438,12 @@ async function main(): Promise<void> {
             'is not active; bootstrap does not change identity-link status.',
         );
       }
+      if (ids.store_timezone !== cfg.storeTimezone) {
+        console.error(
+          `bootstrap-pilot: WARNING — the store already exists on time zone ${ids.store_timezone}, not ` +
+            `${cfg.storeTimezone}; it was left as it is. Change it in the store settings, which review the effect.`,
+        );
+      }
       console.log(
         '\nNEXT (runtime / separate): (1) pair a terminal to this tenant/store ' +
           '(device token); (2) operator signs in via the POS app to obtain the ' +
@@ -416,6 +463,6 @@ if (require.main === module) {
   main().catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`bootstrap-pilot: ${message}`);
-    process.exit(1);
+    process.exit(err instanceof PilotConfigError ? 4 : 1);
   });
 }
