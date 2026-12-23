@@ -10,11 +10,16 @@ import { newId } from '@data-pulse-2/shared';
 import type { PoolClient } from 'pg';
 
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
+import type { InventoryCountSales } from '../count-sales.port';
+import { lateForApproved, judgeProduct } from './count-judgement';
+import type { CountJudgement, CountWindow } from './count-order';
 import {
   COUNT_VARIANCE_FLAGS,
+  SKIPPED_REFUSAL,
   lineQuantities,
   lateAssessment,
   refusalFor,
+  sumQuantities,
   type CountRefusalCode,
   type CountSessionState,
   type CountVarianceFlag,
@@ -46,6 +51,8 @@ export interface SessionRow {
   cut_taken_by: string | null;
   submitted_by: string | null;
   submitted_at: Date | null;
+  /** RTV-37: `pg_current_snapshot()` at submit, as text; null while not submitted, or submitted before 0164. */
+  submit_snapshot: string | null;
   approved_by: string | null;
   approved_at: Date | null;
   approval_policy: 'strict_separation' | 'small_merchant_exception' | null;
@@ -190,7 +197,7 @@ export async function assertCountSessionsEnabled(client: PoolClient, tenantId: s
 }
 
 const SESSION_COLUMNS = `id, tenant_id, store_id, state, scope_product_ids, note, opened_by, opened_at, cut_at,
-  cut_snapshot::text AS cut_snapshot, cut_watermark, cut_taken_by, submitted_by, submitted_at, approved_by, approved_at, approval_policy, self_approved,
+  cut_snapshot::text AS cut_snapshot, cut_watermark, cut_taken_by, submitted_by, submitted_at, submit_snapshot::text AS submit_snapshot, approved_by, approved_at, approval_policy, self_approved,
   cancelled_by, cancelled_at, cancel_reason, updated_at`;
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
@@ -285,10 +292,10 @@ interface EffectiveObservation extends PositionQuantity {
   readonly countedAt: Date;
 }
 
-/** The latest observation of each position after the line's last reset. */
+/** The latest observation of each position after the line's last reset. RTV-37: one saved before the cut never counts. */
 async function effectiveObservations(
   client: PoolClient,
-  sessionId: string,
+  session: SessionRow,
   productId: string,
   resetAfterSeq: string,
 ): Promise<EffectiveObservation[]> {
@@ -303,9 +310,10 @@ async function effectiveObservations(
     `SELECT DISTINCT ON (location_id, inventory_status)
             location_id, inventory_status, counted_quantity::text AS counted_quantity, stocking_unit, counted_by, counted_at
        FROM count_observations
-      WHERE session_id = $1 AND tenant_product_ref = $2 AND seq > $3::bigint
+      WHERE session_id = $1 AND tenant_product_ref = $2 AND seq > $3::bigint AND ($4::timestamptz IS NULL OR counted_at > $4::timestamptz)
       ORDER BY location_id, inventory_status, seq DESC`,
-    [sessionId, productId, resetAfterSeq],
+    // A session approved before RTV-37 may hold counts made before its cut; it keeps showing what was approved.
+    [session.id, productId, resetAfterSeq, session.approved_at === null ? (session.cut_at ?? 'infinity') : null],
   );
   return r.rows.map((o) => ({
     locationId: o.location_id,
@@ -346,6 +354,8 @@ const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
   count_line_unmapped: 'The product is not mapped to an ERP item; it cannot post.',
   count_line_uom_mismatch:
     'The counted unit differs from the product stocking unit; it cannot post.',
+  count_line_movement_unclear:
+    'Stock of the product moved while it was being counted and the order is not certain; count it again.',
 };
 
 /** Flags the existing reconciliation and integration data already know for a product of the store. */
@@ -408,29 +418,65 @@ export interface BuiltLine {
   readonly body: VarianceLineBody;
   readonly row: LineRow;
   readonly observed: EffectiveObservation[];
+  /** Frozen at the cut, plus the sales made before the count (RTV-37). */
   readonly expected: PositionQuantity[];
+  /** What the ERP document must carry: the counted quantity as of the cut (`CountJudgement.erpAfterCut`). */
+  readonly erpCountedQuantity: string;
+  /** RTV-37: stock moved during the count and the order is not certain, whatever other refusal the line shows. */
+  readonly movementUnclear: boolean;
+}
+
+/** The first and last count in use of a product, or null when it has none. */
+function windowOf(observed: readonly EffectiveObservation[]): CountWindow | null {
+  if (observed.length === 0) return null;
+  const times = observed.map((o) => o.countedAt.getTime());
+  return { firstCountAt: new Date(Math.min(...times)), lastCountAt: new Date(Math.max(...times)) };
+}
+
+const NOTHING_MOVED: CountJudgement = { unclear: false, included: [], erpAfterCut: 0n };
+
+/** Add the sales made before the count to the quantity frozen at the cut, position by position. */
+function withIncluded(frozen: readonly PositionQuantity[], judged: CountJudgement): PositionQuantity[] {
+  const byPosition = new Map(frozen.map((p) => [`${p.locationId}|${p.inventoryStatus}`, { ...p }]));
+  for (const m of judged.included) {
+    const key = `${m.locationId}|${m.inventoryStatus}`;
+    const at = byPosition.get(key) ?? { locationId: m.locationId, inventoryStatus: m.inventoryStatus, quantity: '0' };
+    byPosition.set(key, { ...at, quantity: formatQuantity(parseQuantity(at.quantity) + m.quantity) });
+  }
+  return [...byPosition.values()];
 }
 
 export async function buildLine(
   client: PoolClient,
+  sales: InventoryCountSales,
   session: SessionRow,
   row: LineRow,
 ): Promise<BuiltLine> {
   const productId = row.tenant_product_ref;
-  const observed = await effectiveObservations(client, session.id, productId, row.reset_after_seq);
-  const expected = await expectedPositions(client, session.id, productId);
+  const observed = await effectiveObservations(client, session, productId, row.reset_after_seq);
+  const window = windowOf(observed);
+  const { cut_at: cutAt } = session;
+  const approvedBefore0164 = session.approved_at !== null && session.submit_snapshot === null;
+  const judged =
+    window && cutAt && !approvedBefore0164
+      ? await judgeProduct(client, sales, { ...session, cut_at: cutAt }, productId, window)
+      : NOTHING_MOVED;
+  const expected = withIncluded(await expectedPositions(client, session.id, productId), judged);
   const q = lineQuantities(
-    row.expected_total ?? '0.0000',
+    sumQuantities(expected.map((e) => e.quantity), 'expectedQuantity'),
     observed.map((o) => o.quantity),
   );
   const flags = await externalFlags(client, session.store_id, productId);
   const unit = row.stocking_unit ?? observed[0]?.stockingUnit ?? '';
   if (observed.some((o) => o.stockingUnit !== unit)) flags.add('uom_mismatch');
   const ordered = COUNT_VARIANCE_FLAGS.filter((f) => flags.has(f));
+  // Once approved, the stored verdict stands: a till's clock report changes, the approved line does not.
+  const movementUnclear = row.refusal_code === SKIPPED_REFUSAL || (session.approved_at === null && judged.unclear);
   const refusalCode = refusalFor({
     flags: ordered,
     varianceQuantity: q.varianceQuantity,
     hasValuationHistory: await hasValuationHistory(client, session.store_id, productId),
+    movementUnclear,
   });
   const acknowledgementRequired = ordered.some(
     (f) => f === 'divergence' || f === 'stale_snapshot' || f === 'pending',
@@ -441,6 +487,8 @@ export async function buildLine(
     row,
     observed,
     expected,
+    movementUnclear,
+    erpCountedQuantity: formatQuantity(parseQuantity(q.countedTotal) - judged.erpAfterCut),
     body: {
       productId,
       lineVersion: String(row.line_version),
@@ -475,60 +523,48 @@ export interface ScanOutcome {
   readonly session: SessionRow;
 }
 
-/**
- * Find effects the session's frozen expected quantity cannot contain: not
- * visible in the cut snapshot (RT-1634: the writer had not committed when the
- * cut was taken, including a writer that STARTED before the cut, whose
- * `received_at` is earlier than `cut_at`), but stamped at or before it. A
- * session cut before 0146 has no snapshot and keeps the `received_at > cut_at`
- * rule. A POS effect is stamped by its
- * `occurred_at`; an ERP-origin effect by the ERP stamp Backend-Core recorded
- * (`erp_confirmed_at` = the ledger row's `creation`, 0042 / RT-1288). Each is
- * recorded once per (session, effect). Before approval the affected lines are
- * invalidated (their observations are set aside, the line version moves) and a
- * submitted session returns to `cut_taken`; after approval the session becomes
- * `needs_attention`. Never moves stock.
- */
-/** Sessions with a cut whose frozen expected quantity a late pre-cut event can still contradict. */
+/** The states after approval: the count is written, so a movement it is wrong about needs a person. */
 const AFTER_APPROVAL_STATES: readonly CountSessionState[] = ['approved', 'posting', 'confirmed', 'needs_attention'];
-const SCANNED_STATES: readonly CountSessionState[] = ['cut_taken', 'submitted', ...AFTER_APPROVAL_STATES];
 
+/** The last count of each product the approval wrote. A refused or skipped line wrote nothing, so nothing contradicts it. */
+async function lastCountsOfPosted(client: PoolClient, session: SessionRow): Promise<Map<string, Date>> {
+  const r = await client.query<{ product: string; last_count: Date }>(
+    `SELECT l.tenant_product_ref AS product, max(o.counted_at) AS last_count
+       FROM count_session_lines l
+       JOIN count_observations o
+         ON o.session_id = l.session_id AND o.tenant_product_ref = l.tenant_product_ref AND o.seq > l.reset_after_seq
+      WHERE l.session_id = $1 AND l.refusal_code IS NULL
+      GROUP BY l.tenant_product_ref`,
+    [session.id],
+  );
+  return new Map(r.rows.map((x) => [x.product, x.last_count]));
+}
+
+/**
+ * RTV-37: after approval, find each movement that arrived after submit but belongs to the counted period (up to the
+ * product's last count, not only up to the cut). The approved count is wrong about it: it was written off once by the
+ * count and again by the movement. Each is recorded once per (session, effect) and the session becomes `needs_attention`.
+ * Never moves stock.
+ *
+ * Before approval nothing is recorded and no count is thrown away: `buildLine` judges every movement on each read, and
+ * takes it into account or marks the line as skipped.
+ *
+ * A session submitted before 0164 has no submit snapshot; it keeps the rule it was approved under (known at the cut,
+ * stamped up to the cut).
+ */
 export async function scanLateEvents(
   client: PoolClient,
+  sales: InventoryCountSales,
   session: SessionRow,
 ): Promise<ScanOutcome> {
-  if (!session.cut_at || !SCANNED_STATES.includes(session.state)) {
-    return { inserted: 0, session };
-  }
-  const found = await client.query<{
-    id: string;
-    tenant_product_ref: string;
-    quantity: string;
-    event_type: string | null;
-    event_ref_id: string | null;
-    source_system: string | null;
-    external_id: string | null;
-    origin: string;
-    stamp: Date;
-  }>(
-    `SELECT m.id, m.tenant_product_ref, m.quantity::text AS quantity, m.event_type, m.event_ref_id::text AS event_ref_id,
-            m.source_system, m.external_id, m.origin,
-            CASE WHEN m.origin = 'erp_external' THEN COALESCE(ei.erp_confirmed_at, m.occurred_at) ELSE m.occurred_at END AS stamp
-       FROM stock_movements m
-       LEFT JOIN inventory_effect_integration ei ON ei.effect_id = m.id
-      WHERE m.store_id = $1 AND m.tenant_product_ref = ANY($2::uuid[])
-        AND (CASE WHEN $5::pg_snapshot IS NULL THEN m.received_at > $3::timestamptz
-                  ELSE NOT pg_visible_in_snapshot(m.writer_xid, $5::pg_snapshot) END)
-        AND m.movement_type <> 'count_correction'
-        AND (CASE WHEN m.origin = 'erp_external' THEN COALESCE(ei.erp_confirmed_at, m.occurred_at) ELSE m.occurred_at END) <= $3::timestamptz
-        AND NOT EXISTS (SELECT 1 FROM count_late_event_findings f WHERE f.session_id = $4 AND f.effect_id = m.id)
-      ORDER BY m.received_at, m.id`,
-    [session.store_id, session.scope_product_ids, session.cut_at, session.id, session.cut_snapshot],
-  );
-  if (found.rows.length === 0) return { inserted: 0, session };
+  if (!session.cut_at || !AFTER_APPROVAL_STATES.includes(session.state)) return { inserted: 0, session };
+  const { cut_at: cutAt } = session;
+  const posted = await lastCountsOfPosted(client, session);
+  const until = session.submit_snapshot === null ? new Map([...posted.keys()].map((p) => [p, cutAt])) : posted;
+  const found = await lateForApproved(client, sales, session, until);
+  if (found.length === 0) return { inserted: 0, session };
 
-  const affected = new Set<string>();
-  for (const e of found.rows) {
+  for (const { row: e } of found) {
     const a = lateAssessment(e.quantity);
     await client.query(
       `INSERT INTO count_late_event_findings
@@ -554,39 +590,17 @@ export async function scanLateEvents(
         session.state,
       ],
     );
-    affected.add(e.tenant_product_ref);
   }
 
-  if (AFTER_APPROVAL_STATES.includes(session.state)) {
-    // G6-4: after approval the finding is a Health finding with its availability and selling-risk assessment;
-    // the session needs attention (a `posting` or `confirmed` one too: its chunks keep their own acks).
-    if (session.state !== 'needs_attention') {
-      await client.query(
-        `UPDATE count_sessions SET state = 'needs_attention', updated_at = now() WHERE id = $1`,
-        [session.id],
-      );
-    }
-  } else {
-    // Before approval: set the affected lines' observations aside and return them to review.
-    await client.query(
-      `UPDATE count_session_lines l
-          SET reset_after_seq = COALESCE((SELECT max(o.seq) FROM count_observations o
-                                           WHERE o.session_id = l.session_id AND o.tenant_product_ref = l.tenant_product_ref), 0),
-              line_version = l.line_version + 1,
-              acknowledged_by = NULL, acknowledged_at = NULL, acknowledged_version = NULL, acknowledgement_note = NULL,
-              updated_at = now()
-        WHERE l.session_id = $1 AND l.tenant_product_ref = ANY($2::uuid[])`,
-      [session.id, [...affected]],
-    );
-    if (session.state === 'submitted') {
-      await client.query(
-        `UPDATE count_sessions SET state = 'cut_taken', submitted_by = NULL, submitted_at = NULL, updated_at = now() WHERE id = $1`,
-        [session.id],
-      );
-    }
+  // G6-4: a Health finding with its availability and selling-risk assessment. A `posting` or `confirmed` session needs
+  // attention too; its chunks keep their own acks.
+  if (session.state !== 'needs_attention') {
+    await client.query(`UPDATE count_sessions SET state = 'needs_attention', updated_at = now() WHERE id = $1`, [
+      session.id,
+    ]);
   }
   const reread = await loadSession(client, session.store_id, session.id, false);
-  return { inserted: found.rows.length, session: reread ?? session };
+  return { inserted: found.length, session: reread ?? session };
 }
 
 export function findingBody(r: {

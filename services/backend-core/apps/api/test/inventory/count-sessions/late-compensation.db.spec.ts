@@ -27,6 +27,7 @@ import { CountSessionsService, type CountCaller } from '../../../src/inventory/c
 import { COMPENSATION_ROLES } from '../../../src/inventory/count-sessions/late-compensation.rules';
 import { CountLateCompensationService } from '../../../src/inventory/count-sessions/late-compensation.service';
 import * as compensationStore from '../../../src/inventory/count-sessions/late-compensation.store';
+import { inventoryCountSales } from '../../../src/sales/count-sales';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
@@ -193,17 +194,17 @@ async function seedSalePosting(): Promise<string> {
   return r.rows[0].id as string;
 }
 
-/** open -> observe -> cut -> submit -> approve -> chunk acked posted -> a late event -> its finding. */
+/** open -> cut -> observe -> submit -> approve -> chunk acked posted -> a late event -> its finding. */
 async function scenario(o: Options = {}): Promise<Scenario> {
   const counted = o.counted ?? '7';
   const lateQty = o.lateQty ?? '-2';
   const lateKind = o.lateKind ?? 'pos_sale';
   await seedHistory(PRODUCT_A_ACTIVE, '10');
   const sessionId = (await counts.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], 'test')).id;
+  await counts.takeCut(as(COUNTER), STORE_A_X, sessionId);
   await counts.recordObservations(as(COUNTER), STORE_A_X, sessionId, [
     { productId: PRODUCT_A_ACTIVE, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: counted, stockingUnit: 'each' },
   ]);
-  await counts.takeCut(as(COUNTER), STORE_A_X, sessionId);
   await counts.submit(as(COUNTER), STORE_A_X, sessionId);
   const lines = await counts.listVarianceLines(as(COUNTER), STORE_A_X, sessionId, null, null, 50);
   const acks = lines.items
@@ -353,8 +354,8 @@ beforeAll(async () => {
   );
   await admin.query(
     `INSERT INTO erp_stock_import_runs
-       (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status, settle_seconds, overlap_seconds, ended_at)
-     SELECT gen_random_uuid(), tenant_id, store_id, id, erpnext_warehouse_ref, 'completed', 0, 0, now() + interval '10 years'
+       (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status, settle_seconds, overlap_seconds, started_at, ended_at)
+     SELECT gen_random_uuid(), tenant_id, store_id, id, erpnext_warehouse_ref, 'completed', 0, 0, now() + interval '10 years', now() + interval '10 years'
        FROM erpnext_warehouse_map WHERE store_id = $1 AND purpose = 'stock' AND retired_at IS NULL`,
     [STORE_A_X],
   );
@@ -387,7 +388,7 @@ beforeAll(async () => {
     [TENANT_A, COUNTER],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine);
+  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
   compensation = new CountLateCompensationService(env.app as unknown as Pool, memberships);
   posting = new ErpnextPostingService(env.app as unknown as Pool);
 }, 240_000);

@@ -1,0 +1,115 @@
+/**
+ * What happened before a count and what happened after it — Jira RTV-37 (decision B: selling goes on during a count).
+ * PURE: no I/O.
+ *
+ * A count is taken some time after the Count Cut, and the shop keeps selling in between. A sale made between the two is
+ * already missing from the shelf when the person counts, so the expected quantity must include it; a sale made after the
+ * count must not be included. When the order is not CERTAIN the product is `unclear`: its line is skipped
+ * (`count_line_movement_unclear`) and nothing is written for it. The rules never guess.
+ *
+ * Order is judged per PRODUCT, not per place: every sale is booked on the primary location, wherever the item was taken.
+ *
+ * Two clocks: `receivedAt` and the counts are the server's; `occurredAt` and `paidAt` are the till's.
+ */
+import type { CountSaleFacts } from '../count-sales.port';
+
+/** A count is saved some time after the person looked, so a sale must have ARRIVED this long before it to be "before". */
+const BEFORE_COUNT_MARGIN_MS = 90_000;
+/** A sale must have been paid this long after the last count, plus the till's clock error, to be "after". */
+const AFTER_COUNT_MARGIN_MS = 30_000;
+
+/** The product's first and last count in use (server clock). A place with no count uses the same two times. */
+export interface CountWindow {
+  readonly firstCountAt: Date;
+  readonly lastCountAt: Date;
+}
+
+/** Server clock minus till clock at the till's latest report; null = the till reported no clock. */
+export type ClockOffsetMs = number | null;
+
+type SaleOrder = 'before' | 'after' | 'unclear';
+
+function saleOrder(sale: CountSaleFacts, window: CountWindow, clockOffsetMs: ClockOffsetMs): SaleOrder {
+  if (sale.receivedAt.getTime() <= window.firstCountAt.getTime() - BEFORE_COUNT_MARGIN_MS) return 'before';
+  if (sale.paidAt === null || clockOffsetMs === null) return 'unclear';
+  const surelyAfter = window.lastCountAt.getTime() + AFTER_COUNT_MARGIN_MS + Math.abs(clockOffsetMs);
+  const arrivedAfter = sale.receivedAt.getTime() > window.lastCountAt.getTime();
+  return arrivedAfter && sale.paidAt.getTime() > surelyAfter ? 'after' : 'unclear';
+}
+
+/**
+ * Where ERPNext puts a sale relative to the count document, which posts at the cut. ERPNext posts a sale at its
+ * `occurredAt`, capped at the moment it is posted. A sale stamped after the cut that arrived before it (a fast till clock)
+ * may be capped to either side, so nobody can tell.
+ */
+function erpSideOfCut(sale: CountSaleFacts, cutAt: Date): SaleOrder {
+  if (sale.occurredAt.getTime() <= cutAt.getTime()) return 'before';
+  return sale.receivedAt.getTime() > cutAt.getTime() ? 'after' : 'unclear';
+}
+
+/** A movement of the product that is not part of the quantity frozen at the cut, or is but may post after it in ERPNext. */
+export interface CountMovement {
+  readonly id: string;
+  readonly quantity: bigint;
+  readonly locationId: string;
+  readonly inventoryStatus: string;
+  /** Part of the frozen expected quantity (visible in the cut snapshot). */
+  readonly inCut: boolean;
+  /** The sale it belongs to; null for every other movement, and for a sale whose facts are missing. */
+  readonly sale: CountSaleFacts | null;
+  readonly clockOffsetMs: ClockOffsetMs;
+}
+
+export interface CountJudgement {
+  readonly unclear: boolean;
+  /** Sales after the cut and certainly before the count: they join the frozen expected quantity. */
+  readonly included: readonly CountMovement[];
+  /**
+   * Signed sum of the counted-in sales ERPNext places AFTER the count document. ERPNext applies them itself, so its
+   * document must carry the counted quantity minus this sum.
+   */
+  readonly erpAfterCut: bigint;
+}
+
+export function judgeCount(
+  cutAt: Date,
+  window: CountWindow,
+  movements: readonly CountMovement[],
+  onUnappliedSale: boolean,
+): CountJudgement {
+  let unclear = onUnappliedSale;
+  let erpAfterCut = 0n;
+  const included: CountMovement[] = [];
+  for (const m of movements) {
+    // Anything but a sale after the cut (a receipt, transfer, hand movement, void, return, another correction).
+    if (m.sale === null) {
+      unclear = true;
+      continue;
+    }
+    const order = m.inCut ? 'before' : saleOrder(m.sale, window, m.clockOffsetMs);
+    if (order === 'after') continue;
+    const erp = erpSideOfCut(m.sale, cutAt);
+    if (order === 'unclear' || erp === 'unclear') {
+      unclear = true;
+      continue;
+    }
+    if (!m.inCut) included.push(m);
+    if (erp === 'after') erpAfterCut += m.quantity;
+  }
+  return { unclear, included, erpAfterCut };
+}
+
+/**
+ * A movement that arrived after submit: does it belong to the counted period, so that the submitted count is wrong about
+ * it? Submit was allowed only once every till had reported, after the last count, that nothing was left to send, so a
+ * later sale is normally a new one. One that was still paid before the last count (a sale a till finished after a power
+ * cut, or a till that reported wrongly) is not. A till with no known clock or payment time is taken at its word.
+ */
+export function belongsToCount(
+  movement: { readonly stamp: Date; readonly sale: CountSaleFacts | null; readonly clockOffsetMs: ClockOffsetMs },
+  lastCountAt: Date,
+): boolean {
+  if (movement.sale === null) return movement.stamp.getTime() <= lastCountAt.getTime();
+  const paid = (movement.sale.paidAt ?? movement.sale.occurredAt).getTime() + (movement.clockOffsetMs ?? 0);
+  return paid <= lastCountAt.getTime();
+}

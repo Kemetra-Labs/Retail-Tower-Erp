@@ -23,7 +23,7 @@ const goodStore = (over: Partial<StoreEvidence> = {}): StoreEvidence => ({
   storeId: STORE,
   hasStockWarehouse: true,
   devices: [{ deviceId: 'd1', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0 }],
-  warehouses: [{ warehouseMapId: 'w1', erpnextWarehouseRef: 'Stores - RT', lastCompletedEndedAt: NOW }],
+  warehouses: [{ warehouseMapId: 'w1', erpnextWarehouseRef: 'Stores - RT', importedUntil: NOW }],
   ...over,
 });
 
@@ -63,7 +63,7 @@ describe('evaluateReadiness', () => {
   it.each([
     ['a device never seen', { devices: [{ deviceId: 'd', hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null, ...VRN }] }],
     ['a device with unknown queue counters', { devices: [{ deviceId: 'd', hasHealthRow: true, lastSeenAt: NOW, pending: null, deadLetter: 0, held: 0, ...VR0 }] }],
-    ['a mapped warehouse with no completed import', { warehouses: [{ warehouseMapId: 'w', erpnextWarehouseRef: 'X', lastCompletedEndedAt: null }] }],
+    ['a mapped warehouse with no completed import', { warehouses: [{ warehouseMapId: 'w', erpnextWarehouseRef: 'X', importedUntil: null }] }],
   ])('the barrier is unprovable for %s', (_name, over) => {
     const [u] = evaluateReadiness(ready({ stores: [goodStore(over as Partial<StoreEvidence>)] }));
     expect(u).toMatchObject({ code: 'store_barrier_unprovable', storeId: STORE });
@@ -77,9 +77,9 @@ describe('evaluateReadiness', () => {
         { deviceId: 'd3', hasHealthRow: true, lastSeenAt: NOW, pending: 0, deadLetter: 0, held: 0, ...VR0 },
       ],
       warehouses: [
-        { warehouseMapId: 'w1', erpnextWarehouseRef: 'A', lastCompletedEndedAt: null },
-        { warehouseMapId: 'w2', erpnextWarehouseRef: 'B', lastCompletedEndedAt: NOW },
-        { warehouseMapId: 'w3', erpnextWarehouseRef: 'C', lastCompletedEndedAt: null },
+        { warehouseMapId: 'w1', erpnextWarehouseRef: 'A', importedUntil: null },
+        { warehouseMapId: 'w2', erpnextWarehouseRef: 'B', importedUntil: NOW },
+        { warehouseMapId: 'w3', erpnextWarehouseRef: 'C', importedUntil: null },
       ],
     });
     const barrier = evaluateReadiness(ready({ stores: [many] }));

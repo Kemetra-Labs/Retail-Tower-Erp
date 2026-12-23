@@ -1,15 +1,30 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.30.0-draft"
+  version: "1.31.0-draft"
   description: >
+    **1.31.0-draft (RTV-37, behaviour change; [GATED: contract]).** A shop keeps
+    selling while it counts. `takeCountCut` no longer waits for the tills and
+    the ERP import: `submitCountSession` does, up to the LAST COUNT, with the
+    same 409 `count_cut_barrier_not_met` and the same `error.details`.
+    `recordCountObservations` is allowed only in `cut_taken` (409
+    `count_session_not_in_state` before the cut), and a count saved before the
+    cut is never used. `CountVarianceLine.expectedQuantity` is the quantity
+    frozen at the cut plus the sales made between the cut and the count. When
+    the order of a sale and a count is not certain, or stock moved in any
+    other way, the line carries `count_line_movement_unclear`: nothing is
+    written for it, it does not hold the session, and the product can be
+    counted again in a new session at once. A late event is now judged up to
+    the last count and is recorded only after approval; before approval no
+    count is thrown away. A session submitted under the earlier rules needs a
+    recount before approval. No schema shape or operation changes; the submit
+    409 names the envelope that carries `details`.
     **1.30.0-draft (RTV-37, one new response value; [GATED: contract]).**
     `CountLineRefusal.code` lists `count_line_movement_unclear`: stock of the
     product moved while it was being counted and the order is not certain, so
     the line is skipped instead of guessed and the rest of the session
     proceeds. A client treats an unknown refusal code as "this line cannot
-    post". No response carries the value until the count behaviour that sets
-    it lands (RTV-37). No other schema, status or operation changes.
+    post". 1.31.0-draft sets it. No other schema, status or operation changes.
     **1.29.0-draft (RTV-35, additive field and behaviour change;
     [GATED: contract]).** `CreateStockMovementCommand` gains the optional
     `trackingIdentityId`, the batch being moved. A product tracked by batch
@@ -2378,7 +2393,7 @@ paths:
         inventory status) of the store. A later observation of the same
         `(productId, locationId, inventoryStatus)` replaces the earlier one;
         every observation keeps its counter and time. The session must be
-        `open` or `cut_taken`, else 409 `count_session_not_in_state`. A product
+        `cut_taken` (RTV-37: count only after the cut), else 409 `count_session_not_in_state`. A product
         outside the session's scope or a location that is not an active
         location of the path store is 400; a tracked product is 409
         `count_tracked_product_refused`. V1 counts a whole product, so a
@@ -2433,13 +2448,9 @@ paths:
         RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session
         from `open` to `cut_taken`: records the Count Cut, a frozen watermark
         (not a timestamp), and freezes the expected quantity per product at the
-        cut. Expected counts only effects recorded before the cut. The cut is
-        refused with 409 `count_cut_barrier_not_met` until the barrier holds:
-        the store's POS devices are drained, no refused or held sale of the
-        store is `open` in the sale quarantine (RTV-33), and the bucket's ERP
-        import has read past the cut; nothing is written. The refusal lists what blocks in
-        `error.details` (`CountCutBarrierDetails`: each device with a reason,
-        each warehouse with a reason). A session not `open` is 409
+        cut from the effects recorded before it. The cut is taken at once: the
+        tills and the ERP import are proven at `submitCountSession` (RTV-37),
+        so selling goes on. Count only after the cut. A session not `open` is 409
         `count_session_not_in_state`. Owner, tenant_admin or store_manager (a
         store_manager only in its store scope). Idempotent via the
         `Idempotency-Key` header.
@@ -2470,10 +2481,21 @@ paths:
       summary: Submit the captured counts for review.
       description: >
         RT-1419 (decisions 830, 831). Moves the session from `cut_taken` to
-        `submitted`. Variance is counted minus expected at the cut, per product,
-        computed from the observations (the sum of the product's positions).
-        Every product in the scope must have at least one observation, else
-        400. A product whose counted total (the sum of its positions) or whose
+        `submitted`. Variance is counted minus expected, per product, computed
+        from the observations (the sum of the product's positions); expected is
+        the quantity frozen at the cut plus the sales made before the count.
+        Every product in the scope must have at least one observation saved
+        after the cut, else 400. The submit is refused with 409
+        `count_cut_barrier_not_met` until everything up to the last count is
+        known (RTV-37): every live POS device reported at least a minute after
+        it with nothing left to send, no refused or held sale of the store is
+        `open` in the sale quarantine (RTV-33), and the bucket's ERP import has
+        read past it. Nothing is written and the counts are kept; the refusal
+        lists what blocks in `error.details` (`CountCutBarrierDetails`: each
+        device with a reason, each warehouse with a reason). A line whose order
+        with a movement is not certain is refused with
+        `count_line_movement_unclear`; that reason stays until a recount of the
+        product is requested. A product whose counted total (the sum of its positions) or whose
         variance cannot be represented as a `NonNegativeDecimalQuantity` or
         `DecimalQuantity` (15 integer digits) is refused with 400
         `validation_error` and nothing is written; no line is ever returned
@@ -2500,7 +2522,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/CountSessionConflict" }
+        "409": { $ref: "#/components/responses/CountCutConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
@@ -2570,8 +2592,8 @@ paths:
       description: >
         RT-1419 (decision 832). Moves a `submitted` session back to
         `cut_taken` and clears the observations of the listed products, which
-        must be in the scope. The Count Cut, and the expected quantity frozen at
-        it, are unchanged; the reviewer's `reason` is recorded and audited.
+        must be in the scope, and any `count_line_movement_unclear` they carry. The
+        Count Cut, and the expected quantity frozen at it, are unchanged; the reviewer's `reason` is recorded and audited.
         Observations of the other products are kept. A session not `submitted`
         is 409 `count_session_not_in_state`. Owner, tenant_admin or
         store_manager (a store_manager only in its store scope). Idempotent via
@@ -2622,7 +2644,7 @@ paths:
         in `acknowledgements`, else 409 `count_flagged_line_not_acknowledged`
         and nothing is written. Each acknowledgement names the `lineVersion` the
         reviewer saw (`CountVarianceLine.lineVersion`); if the line changed
-        since (a recount, or a late pre-cut event that invalidated it, G6-4)
+        since (a recount)
         the approval is refused with 409 `count_line_version_stale` and nothing
         is written, so a stale acknowledgement never approves a changed line. A line with an `unmapped` or `uom_mismatch` flag
         cannot post and cannot be acknowledged into posting; a count-up line
@@ -2735,11 +2757,12 @@ paths:
       tags: [inventory]
       summary: List the late pre-cut event findings of a Count Session.
       description: >
-        RT-1419 (decision 835; G6-4). A late pre-cut event is a POS sale or an
-        ERP-origin voucher whose ERP stamp is at or before the Count Cut and
-        which Backend-Core learned after the cut. Before approval it
-        invalidates the affected lines and returns them to review; after
-        approval it is recorded as a finding with an availability and
+        RT-1419 (decision 835; G6-4). A late event is one Backend-Core
+        learned after the submit and which belongs to the counted period: a
+        POS sale paid at or before the product's last count, or any other
+        event whose stamp is at or before it (RTV-37; before it, the Count
+        Cut). Before approval nothing is recorded: the affected line is refused
+        with `count_line_movement_unclear`. After approval it is recorded as a finding with an availability and
         selling-risk assessment and no automatic stock movement, and the
         session moves to `needs_attention`. This lists those findings, oldest
         first, in keyset pages ordered by `detectedAt, id`. Resolving a finding
@@ -4894,8 +4917,8 @@ components:
       required: [watermark, cutAt, takenBy]
       description: >
         The Count Cut (decision 824): a frozen watermark over the recorded
-        effects, not a timestamp. Expected quantity counts only effects
-        recorded before it.
+        effects, not a timestamp. The frozen expected quantity counts only
+        effects recorded before it.
       properties:
         watermark:
           type: string
@@ -5082,8 +5105,8 @@ components:
             item with no stock or valuation history; Retail never supplies a
             valuation rate. `count_line_movement_unclear` (RTV-37): stock of
             the product moved while it was being counted and the order is not
-            certain, so nothing is written for it; count it again. No response
-            carries this value yet.
+            certain, so nothing is written for it; count it again, here or in a
+            new session. It does not hold the session.
         message: { type: string }
     CountLineAcknowledgement:
       type: object
@@ -5468,7 +5491,8 @@ components:
           enum: [no_heartbeat, stale_heartbeat, queue_unknown, queue_pending]
           description: >
             `no_heartbeat`: no health report from the till. `stale_heartbeat`:
-            its last report is before the cut request. `queue_unknown`: it did
+            its last report is not at least a minute after the last count
+            (RTV-37). `queue_unknown`: it did
             not report its sale queue, or (RT-1635) its void or return queue,
             or (RT-1636) its event sequence window.
             `queue_pending`: its sale queue holds a pending, dead-letter or held
@@ -5490,13 +5514,13 @@ components:
         reason:
           type: string
           enum: [import_not_past_cut]
-          description: No completed ERP stock import ended after the cut request.
+          description: No completed ERP stock import has read every row created up to the last count (RTV-37).
     CountCutBarrierDetails:
       type: object
       additionalProperties: false
       required: [devices, warehouses]
       description: >
-        RT-1420 — what blocks the Count Cut: the live devices that are not
+        RT-1420 — what blocks the submit (RTV-37; before it, the Count Cut): the live devices that are not
         ready, the devices (live or not) that uploaded a sale still `open` in
         the sale quarantine (RTV-33), and the mapped warehouses that are not
         ready. Each device is listed once. At least one list is non-empty on a
@@ -5514,7 +5538,7 @@ components:
       type: object
       required: [error]
       description: >
-        The canonical error envelope (`Error`) of the Count Cut 409, with the
+        The canonical error envelope (`Error`) of the Count Cut and submit 409, with the
         envelope optional `details` carrying the blockers. `details` is present
         for `count_cut_barrier_not_met` and absent for the other 409 codes.
       properties:
@@ -5776,15 +5800,15 @@ components:
         a product is tracked (batch or serial); tracked counting is not
         available in V1 (G6-3). `count_scope_in_use`: a product is already in
         the scope of another live session of the store. `count_cut_barrier_not_met`:
-        the Count Cut barrier does not hold yet (devices not drained, a refused
+        at submit, the barrier does not hold yet (devices not drained, a refused
         or held sale still `open` in the sale quarantine, or the ERP import has
-        not read past the cut). `count_approver_conflict`: the
+        not read past the last count). `count_approver_conflict`: the
         approver is a counter or the submitter and the tenant's audited
         small-merchant exception does not apply (G6-10).
         `count_flagged_line_not_acknowledged`: a flagged line needs an
         acknowledgement (G6-2). `count_line_version_stale`: an
         acknowledgement's `lineVersion` no longer matches the line, which
-        changed after review (a recount or a late pre-cut event). `idempotency_key_conflict`: the
+        changed after review (a recount). `idempotency_key_conflict`: the
         `Idempotency-Key` was already used for a different command. Nothing is
         written. `compensation_link_invalid`, `compensation_erp_evidence_missing`,
         `compensation_erp_order_unproven`, `compensation_not_explainable`,
@@ -5858,7 +5882,7 @@ components:
           example:
             error:
               code: count_cut_barrier_not_met
-              message: "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine."
+              message: "The count cannot be submitted yet: a device or an ERP stock import has not reported since the last count, or a refused or held sale is still open in the sale quarantine. The counts are kept."
               details:
                 devices: [{ deviceId: 0198a0c4-0000-7000-8000-0000000000d1, reason: queue_pending }]
                 warehouses: [{ warehouseRef: Stores - RT, reason: import_not_past_cut }]

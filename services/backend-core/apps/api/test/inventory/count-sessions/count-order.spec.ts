@@ -1,0 +1,70 @@
+/** Jira RTV-37 — the pure rules that order sales and counts (`count-order.ts`), at their exact limits. */
+import type { CountSaleFacts } from '../../../src/inventory/count-sales.port';
+import { belongsToCount, judgeCount, type CountMovement } from '../../../src/inventory/count-sessions/count-order';
+
+const at = (seconds: number): Date => new Date(Date.UTC(2026, 11, 23, 10, 0, 0) + seconds * 1000);
+const CUT = at(0);
+/** Two places of the product counted a minute apart. */
+const window = { firstCountAt: at(600), lastCountAt: at(660) };
+
+const sale = (received: number, occurred: number, paid: number | null = occurred): CountSaleFacts => ({
+  saleId: 's', receivedAt: at(received), occurredAt: at(occurred), paidAt: paid === null ? null : at(paid), deviceId: 'd',
+});
+const moved = (facts: CountSaleFacts | null, over: Partial<CountMovement> = {}): CountMovement => ({
+  id: 'm', quantity: -20000n, locationId: 'l', inventoryStatus: 'sellable', inCut: false, sale: facts, clockOffsetMs: 0, ...over,
+});
+/** What the rules make of one movement: `in` = expected includes it. */
+function verdict(m: CountMovement): 'in' | 'out' | 'unclear' {
+  const j = judgeCount(CUT, window, [m], false);
+  if (j.unclear) return 'unclear';
+  return j.included.length === 1 ? 'in' : 'out';
+}
+
+describe('judgeCount', () => {
+  it.each([
+    ['arrived 90 s before the first count', moved(sale(510, 500)), 'in'],
+    ['arrived 89 s before the first count', moved(sale(511, 500)), 'unclear'],
+    ['arrived between the two counts', moved(sale(630, 620)), 'unclear'],
+    ['paid 30 s after the last count', moved(sale(700, 690)), 'unclear'],
+    ['paid 31 s after the last count', moved(sale(700, 691)), 'out'],
+    ['paid later than the clock error allows for', moved(sale(800, 711), { clockOffsetMs: 20_000 }), 'out'],
+    ['paid within the clock error, till behind', moved(sale(800, 710), { clockOffsetMs: 20_000 }), 'unclear'],
+    ['paid within the clock error, till ahead', moved(sale(800, 710), { clockOffsetMs: -20_000 }), 'unclear'],
+    ['stamped after the count but arrived before it', moved(sale(655, 900)), 'unclear'],
+    ['with no known clock', moved(sale(800, 790), { clockOffsetMs: null }), 'unclear'],
+    ['with no payment time', moved(sale(800, 790, null)), 'unclear'],
+    ['arrived long before the count, clock and payment time unknown', moved(sale(300, 290, null), { clockOffsetMs: null }), 'in'],
+    ['any movement that is not a sale', moved(null), 'unclear'],
+  ])('a sale %s', (_name, movement, expected) => {
+    expect(verdict(movement)).toBe(expected);
+  });
+
+  it('adds back only what ERPNext takes off after the count document', () => {
+    const erp = (m: CountMovement): bigint => judgeCount(CUT, window, [m], false).erpAfterCut;
+    expect(erp(moved(sale(300, 290)))).toBe(-20000n);
+    expect(erp(moved(sale(300, 0)))).toBe(0n); // stamped at the cut: ERPNext takes it off first
+    expect(erp(moved(sale(800, 790)))).toBe(0n); // after the count: not counted in at all
+  });
+
+  it('a sale frozen at the cut but stamped after it is never included twice, and its side in ERPNext is unknown', () => {
+    const j = judgeCount(CUT, window, [moved(sale(-60, 60), { inCut: true })], false);
+    expect(j).toMatchObject({ unclear: true, included: [] });
+  });
+
+  it('a product on a sale with no movement yet is unclear', () => {
+    expect(judgeCount(CUT, window, [], true).unclear).toBe(true);
+    expect(judgeCount(CUT, window, [], false)).toEqual({ unclear: false, included: [], erpAfterCut: 0n });
+  });
+});
+
+describe('belongsToCount', () => {
+  const last = at(660);
+  it('judges a sale by its payment time in server time, and anything else by its stamp', () => {
+    expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 660), clockOffsetMs: 0 }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 661), clockOffsetMs: 0 }, last)).toBe(false);
+    expect(belongsToCount({ stamp: at(700), sale: sale(910, 700), clockOffsetMs: -60_000 }, last)).toBe(true); // till a minute fast
+    expect(belongsToCount({ stamp: at(650), sale: sale(910, 650, null), clockOffsetMs: null }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(660), sale: null, clockOffsetMs: null }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(661), sale: null, clockOffsetMs: null }, last)).toBe(false);
+  });
+});

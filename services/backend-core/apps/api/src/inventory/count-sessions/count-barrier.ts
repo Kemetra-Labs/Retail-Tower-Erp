@@ -1,12 +1,16 @@
 /**
- * Count Cut barrier — Jira RT-1420 (RT-292 Gate 6, decisions 824-826), as
+ * Count barrier — Jira RT-1420 (RT-292 Gate 6, decisions 824-826), as
  * decided by the captain from a read-only survey of `main` (2026-11-16).
  *
- * The cut is allowed only when EVERY device of the store that is not revoked,
+ * RTV-37 (decision 2026-12-23): it guards the SUBMIT, not the cut, and proves everything up to the LAST COUNT. At the cut
+ * no till can have reported after it yet, so a store with a live till could almost never start a count. And a sale made
+ * between the cut and a count matters just as much as one made before the cut.
+ *
+ * The submit is allowed only when EVERY device of the store that is not revoked,
  * retired or expired (read from `devices`, never from `device_health`) shows
  * all of:
  *   - a `device_health` row;
- *   - `last_seen_at` (server clock) at or after the cut request time;
+ *   - `last_seen_at` (server clock) at least `REPORT_MARGIN_MS` after the last count;
  *   - `sale_queue_pending`, `sale_queue_dead_letter` and `sale_queue_held` all
  *     non-NULL and all 0 (migration 0090, RT-1312; not in the Drizzle schema);
  *   - `void_queue_pending`, `void_queue_held`, `return_queue_pending` and
@@ -23,9 +27,8 @@
  * leaves it out of its counts, so only Backend-Core knows the goods may have left without a stock effect. The device that uploaded
  * it is named (`queue_pending`), also when it is revoked, retired or expired by now;
  * and EVERY mapped warehouse of the store (an active `stock` mapping, the ones the
- * import runs on) has a latest completed
- * `erp_stock_import_runs` run whose `ended_at` is at or after the cut request
- * time. No other signal is used.
+ * import runs on) has a completed `erp_stock_import_runs` run that read every ERP row created up to the last count
+ * (`importedUntil`). No other signal is used.
  *
  * RESIDUAL GAP (accepted in RT-1636): a paired, authenticated till could still
  * under-report `last_issued`. Everything it did report is checked by the server.
@@ -72,8 +75,11 @@ function queueCounts(d: BarrierDevice): ReadonlyArray<number | null> {
 export interface BarrierWarehouse {
   readonly warehouseMapId: string;
   readonly erpnextWarehouseRef: string;
-  /** `ended_at` of the warehouse's latest completed import run, or null when none. */
-  readonly lastCompletedEndedAt: Date | null;
+  /**
+   * RTV-37: every ERP row created up to this instant is imported; null = no completed run. A run does not read the rows of
+   * its last `settle_seconds`, so this is the latest `started_at - settle_seconds`, never the run's end.
+   */
+  readonly importedUntil: Date | null;
 }
 
 type DeviceBlockReason =
@@ -92,10 +98,16 @@ export interface BarrierVerdict {
   }>;
 }
 
-/** The first reason a device blocks the cut, or null when it is drained and current. */
-function deviceReason(cutRequestedAt: Date, d: BarrierDevice): DeviceBlockReason | null {
+/**
+ * RTV-37: a till reads its queues a little before the server stamps its report, so the report must come this long after
+ * the last count to speak for it.
+ */
+const REPORT_MARGIN_MS = 60_000;
+
+/** The first reason a device blocks the submit, or null when it is drained and current. */
+function deviceReason(lastCountAt: Date, d: BarrierDevice): DeviceBlockReason | null {
   if (!d.hasHealthRow || d.lastSeenAt === null) return 'no_heartbeat';
-  if (d.lastSeenAt.getTime() < cutRequestedAt.getTime()) return 'stale_heartbeat';
+  if (d.lastSeenAt.getTime() < lastCountAt.getTime() + REPORT_MARGIN_MS) return 'stale_heartbeat';
   const counts = queueCounts(d);
   if (counts.some((n) => n === null) || seqUnknown(d)) return 'queue_unknown';
   if (counts.some((n) => n !== 0) || seqMissing(d) > 0) return 'queue_pending';
@@ -107,13 +119,13 @@ function deviceReason(cutRequestedAt: Date, d: BarrierDevice): DeviceBlockReason
  * quarantined sale (RTV-33); a device already blocked keeps its first reason, so each device is named once.
  */
 export function evaluateBarrier(
-  cutRequestedAt: Date,
+  lastCountAt: Date,
   devices: readonly BarrierDevice[],
   warehouses: readonly BarrierWarehouse[],
   quarantineDeviceIds: readonly string[],
 ): BarrierVerdict {
   const blockedByReport = devices.flatMap((d) => {
-    const reason = deviceReason(cutRequestedAt, d);
+    const reason = deviceReason(lastCountAt, d);
     return reason === null ? [] : [{ deviceId: d.deviceId, reason }];
   });
   const reported = new Set(blockedByReport.map((d) => d.deviceId));
@@ -126,8 +138,7 @@ export function evaluateBarrier(
   const blockedWarehouses = warehouses
     .filter(
       (w) =>
-        w.lastCompletedEndedAt === null ||
-        w.lastCompletedEndedAt.getTime() < cutRequestedAt.getTime(),
+        w.importedUntil === null || w.importedUntil.getTime() < lastCountAt.getTime(),
     )
     .map((w) => ({ warehouseRef: w.erpnextWarehouseRef, reason: 'import_not_past_cut' as const }));
   return {
@@ -167,12 +178,12 @@ export interface BarrierInputs {
 export async function readBarrier(
   client: PoolClient,
   store: { readonly tenantId: string; readonly storeId: string },
-  cutRequestedAt: Date,
+  lastCountAt: Date,
   quarantine: InventoryOpenQuarantine,
 ): Promise<BarrierVerdict> {
   const inputs = await readBarrierInputs(client, store.storeId);
   const quarantineDeviceIds = await quarantine.devicesWithOpenItems(client, store.tenantId, store.storeId);
-  return evaluateBarrier(cutRequestedAt, inputs.devices, inputs.warehouses, quarantineDeviceIds);
+  return evaluateBarrier(lastCountAt, inputs.devices, inputs.warehouses, quarantineDeviceIds);
 }
 
 /** The devices and mapped warehouses a store's barrier is decided from (RT-1423 readiness reads them too). */
@@ -199,12 +210,11 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
       ORDER BY d.id`,
     [storeId],
   );
-  const warehouses = await client.query<{ id: string; ref: string; ended_at: Date | null }>(
+  const warehouses = await client.query<{ id: string; ref: string; imported_until: Date | null }>(
     `SELECT m.id, m.erpnext_warehouse_ref AS ref,
-            (SELECT r.ended_at
+            (SELECT max(r.started_at - make_interval(secs => r.settle_seconds))
                FROM erp_stock_import_runs r
-              WHERE r.warehouse_map_id = m.id AND r.status = 'completed' AND r.ended_at IS NOT NULL
-              ORDER BY r.ended_at DESC LIMIT 1) AS ended_at
+              WHERE r.warehouse_map_id = m.id AND r.status = 'completed' AND r.ended_at IS NOT NULL) AS imported_until
        FROM erpnext_warehouse_map m
       WHERE m.store_id = $1 AND m.purpose = 'stock' AND m.retired_at IS NULL
       ORDER BY m.id`,
@@ -236,7 +246,7 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
     warehouses: warehouses.rows.map((r) => ({
       warehouseMapId: r.id,
       erpnextWarehouseRef: r.ref,
-      lastCompletedEndedAt: r.ended_at,
+      importedUntil: r.imported_until,
     })),
   };
 }

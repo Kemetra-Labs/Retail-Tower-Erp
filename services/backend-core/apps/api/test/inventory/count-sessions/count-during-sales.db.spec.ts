@@ -1,0 +1,461 @@
+/**
+ * Jira RTV-37 — counting while the shop sells, against real Postgres (Testcontainers, every migration, the NOBYPASSRLS
+ * `app_test` role). Every timestamp is one a real shop could produce: the tests move the past, never the future.
+ *
+ *   1. a store with a live till can take the cut and, once the till reported after the last count, submit;
+ *   2. a sale between the cut and the count is expected, written off once, and ERPNext gets the quantity as of the cut;
+ *   3. an uncertain order skips the product: nothing is written, the session does not hang, the product is free again;
+ *   4. what arrives after submit is judged up to the last count, before and after approval.
+ *
+ * Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
+ */
+import 'reflect-metadata';
+
+import { Pool } from 'pg';
+
+import type { MembershipRepository } from '../../../src/context/membership.repository';
+import { ErpnextPostingService } from '../../../src/erp-sync/erpnext-posting/erpnext-posting.service';
+import { CountSessionsService, type CountCaller } from '../../../src/inventory/count-sessions/count-sessions.service';
+import type { VarianceLineBody } from '../../../src/inventory/count-sessions/count-session.store';
+import { inventoryCountSales } from '../../../src/sales/count-sales';
+import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
+import {
+  ACTOR_A,
+  PRODUCT_A_ACTIVE,
+  PRODUCT_A_RETIRED,
+  STORE_A_X,
+  TENANT_A,
+  seedCatalogIsolationFixture,
+} from '../../catalog/__support__/isolation-harness';
+import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
+import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
+
+const COUNTER = ACTOR_A;
+const APPROVER = '0a000000-0000-7000-8000-00000000c0a1';
+const TILL = '0a000000-0000-7000-8000-00000000d371';
+const P = PRODUCT_A_ACTIVE;
+const OTHER = PRODUCT_A_RETIRED;
+/** The timeline of every test, in minutes ago: cut, then a sale, then the count, then the till's report (now). */
+const CUT = 30;
+const COUNT = 10;
+
+let env: PgTestEnv | null = null;
+let admin: Pool;
+let service: CountSessionsService;
+let posting: ErpnextPostingService;
+let primaryLocation = '';
+let uid = 0;
+
+const as = (userId: string): CountCaller => ({ tenantId: TENANT_A, userId });
+const skipped = (): boolean => env === null;
+const nextId = (): string => `0a000000-0000-7000-8000-${(0x370000000 + ++uid).toString(16).padStart(12, '0')}`;
+const ago = (minutes: number): Date => new Date(Date.now() - minutes * 60_000);
+
+async function code(p: Promise<unknown>): Promise<string> {
+  try {
+    await p;
+  } catch (e) {
+    const r = (e as { getResponse?: () => unknown }).getResponse?.();
+    return (r as { code?: string } | undefined)?.code ?? (e as Error).constructor.name;
+  }
+  return 'ok';
+}
+
+async function movement(o: { product?: string; quantity: string; at: Date; saleId?: string; receivedAt?: Date }): Promise<string> {
+  const id = nextId();
+  await admin.query(
+    `INSERT INTO stock_movements
+       (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, received_at,
+        created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status)
+     VALUES ($1, $2, $3, $4, $5::numeric(19,4), 'each', $6, $7, $8, $9, $10, $11, $12, $13, 'sellable')`,
+    [
+      id, TENANT_A, STORE_A_X, o.saleId ? 'outbound' : 'inbound', o.quantity, o.product ?? P, o.at, o.receivedAt ?? o.at, COUNTER,
+      o.saleId ? 'retail' : 'erp_external', o.saleId ? 'sale' : 'erp_procurement_receipt', o.saleId ?? id, primaryLocation,
+    ],
+  );
+  if (!o.saleId) {
+    await admin.query(
+      `INSERT INTO inventory_effect_integration (effect_id, tenant_id, state, erp_confirmed_at) VALUES ($1, $2, 'external', $3)`,
+      [id, TENANT_A, o.at],
+    );
+  }
+  return id;
+}
+
+interface Sale {
+  /** Till clock. */
+  readonly occurred: number;
+  readonly received?: number;
+  /** Till clock; null = the sale carries no payment time. */
+  readonly paid?: number | null;
+  readonly processed?: boolean;
+  readonly quantity?: string;
+}
+
+/** A sale as Backend-Core stores it (times in minutes ago), with its stock movement once processed. */
+async function sale(s: Sale): Promise<string> {
+  const id = nextId();
+  const paid = s.paid === undefined ? s.occurred : s.paid;
+  const received = ago(s.received ?? s.occurred);
+  const processed = s.processed ?? true;
+  await admin.query(
+    `INSERT INTO sales (id, tenant_id, store_id, device_id, currency_code, pos_total, occurred_at, received_at, processed_at, business_date,
+                        source_system, external_id, payload_hash, created_by, receipt_sale_number, receipt_terminal_label,
+                        receipt_settled_at, receipt_branch_name, receipt_branch_address, receipt_tax_registration_id)
+     VALUES ($1, $2, $3, $4, 'EGP', 0, $5, $6, $7, current_date, 'pos', $11, repeat('0', 64), $8, $9, $9, $10, $9, $9, $9)`,
+    [id, TENANT_A, STORE_A_X, TILL, ago(s.occurred), received, processed ? received : null, COUNTER, paid === null ? null : 'x', paid === null ? null : ago(paid), id],
+  );
+  if (processed) await movement({ quantity: s.quantity ?? '-2', at: ago(s.occurred), receivedAt: received, saleId: id });
+  else {
+    await admin.query(
+      `INSERT INTO sale_lines (id, tenant_id, store_id, sale_id, tenant_product_ref, line_name, quantity, unit, unit_price, line_amount, currency_code)
+       VALUES ($1, $2, $3, $4, $5, 'x', 2, 'each', 0, 0, 'EGP')`,
+      [nextId(), TENANT_A, STORE_A_X, id, P],
+    );
+  }
+  return id;
+}
+
+/** The till's latest report: `clockFastBy` minutes ahead of the server. */
+async function tillReports(minutesAgo = 0, clockFastBy: number | null = 0): Promise<void> {
+  await admin.query(
+    `UPDATE device_health SET last_seen_at = $2, source_clock_at = $3 WHERE device_id = $1`,
+    [TILL, ago(minutesAgo), clockFastBy === null ? null : ago(minutesAgo - clockFastBy)],
+  );
+}
+
+async function openAndCut(products: string[] = [P]): Promise<string> {
+  const id = (await service.createSession(as(COUNTER), STORE_A_X, products, null)).id;
+  await service.takeCut(as(COUNTER), STORE_A_X, id);
+  await admin.query(`UPDATE count_sessions SET cut_at = $2 WHERE id = $1`, [id, ago(CUT)]);
+  return id;
+}
+
+async function count(sessionId: string, quantity: string, product = P, minutesAgo = COUNT): Promise<void> {
+  await service.recordObservations(as(COUNTER), STORE_A_X, sessionId, [
+    { productId: product, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: quantity, stockingUnit: 'each' },
+  ]);
+  await admin.query(
+    `UPDATE count_observations SET counted_at = $2 WHERE session_id = $1 AND seq = (SELECT max(seq) FROM count_observations WHERE session_id = $1)`,
+    [sessionId, ago(minutesAgo)],
+  );
+}
+
+const submit = (id: string) => service.submit(as(COUNTER), STORE_A_X, id);
+const lineOf = async (id: string, product = P): Promise<VarianceLineBody> =>
+  (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items.find((l) => l.productId === product)!;
+
+async function approve(id: string) {
+  const lines = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items;
+  const acks = lines.filter((l) => l.acknowledgementRequired).map((l) => ({ productId: l.productId, lineVersion: l.lineVersion, note: null }));
+  return service.approve(as(APPROVER), STORE_A_X, id, acks);
+}
+
+const onHand = async (product = P): Promise<number> =>
+  Number((await admin.query(`SELECT COALESCE(sum(quantity), 0) AS q FROM stock_movements WHERE store_id = $1 AND tenant_product_ref = $2`, [STORE_A_X, product])).rows[0].q);
+
+const erpQuantities = async (id: string): Promise<number[]> =>
+  (
+    await admin.query(
+      `SELECT l.counted_quantity AS q FROM count_posting_lines l JOIN erpnext_posting_status s ON s.id = l.intent_id WHERE s.count_session_id = $1`,
+      [id],
+    )
+  ).rows.map((r) => Number(r.q));
+
+const findings = async (id: string) => (await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50)).items;
+
+async function clean(): Promise<void> {
+  await admin.query(`DELETE FROM count_posting_lines`);
+  await admin.query(`DELETE FROM inventory_effect_integration WHERE effect_id IN (SELECT id FROM stock_movements WHERE store_id = $1)`, [STORE_A_X]);
+  await admin.query(`DELETE FROM erpnext_posting_status WHERE store_id = $1`, [STORE_A_X]);
+  for (const t of ['count_late_event_findings', 'count_observations', 'count_session_expected', 'count_session_lines', 'count_sessions']) {
+    await admin.query(`DELETE FROM ${t}`);
+  }
+  await admin.query(`DELETE FROM stock_movements WHERE store_id = $1`, [STORE_A_X]);
+  await admin.query(`DELETE FROM sale_lines WHERE store_id = $1`, [STORE_A_X]);
+  await admin.query(`DELETE FROM sales WHERE store_id = $1`, [STORE_A_X]);
+}
+
+beforeAll(async () => {
+  env = await startPgEnvOrSkip('RTV-37 counting during sales');
+  if (env === null) return;
+  admin = new Pool({ connectionString: env.adminUri });
+  await seedCatalogIsolationFixture(env);
+  await admin.query(
+    `INSERT INTO users (id, email, password_hash) VALUES ($1, 'cd-counter@fixture.invalid', NULL), ($2, 'cd-approver@fixture.invalid', NULL)
+     ON CONFLICT DO NOTHING`,
+    [COUNTER, APPROVER],
+  );
+  primaryLocation = (await admin.query(`SELECT id FROM stock_locations WHERE store_id = $1 AND kind = 'primary'`, [STORE_A_X])).rows[0].id;
+  for (const p of [P, OTHER]) {
+    await admin.query(
+      `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+       VALUES (gen_random_uuid(), $1, $2, $4, 'confirmed', 'manual', $3, now()) ON CONFLICT DO NOTHING`,
+      [TENANT_A, p, COUNTER, `ITEM-${p}`],
+    );
+  }
+  await admin.query(
+    `INSERT INTO erpnext_warehouse_map (id, tenant_id, store_id, purpose, erpnext_warehouse_ref)
+     VALUES (gen_random_uuid(), $1, $2, 'stock', 'Stores - CD') ON CONFLICT DO NOTHING`,
+    [TENANT_A, STORE_A_X],
+  );
+  await admin.query(
+    `INSERT INTO tenant_inventory_settings (tenant_id, count_sessions_enabled, updated_by) VALUES ($1, true, $2)
+     ON CONFLICT (tenant_id) DO UPDATE SET count_sessions_enabled = true`,
+    [TENANT_A, COUNTER],
+  );
+  await admin.query(`INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('37', 32), 'hex'))`, [TILL, TENANT_A, STORE_A_X]);
+  await admin.query(
+    `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+                                void_queue_pending, void_queue_held, return_queue_pending, return_queue_held, device_seq_floor, device_seq_last_issued)
+     VALUES ($1, $2, now(), 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
+    [TILL, TENANT_A],
+  );
+  const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
+  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
+  posting = new ErpnextPostingService(env.app as unknown as Pool);
+}, 240_000);
+
+afterAll(async () => {
+  if (admin) await admin.end().catch(() => undefined);
+  if (env) await stopPgEnv(env);
+}, 60_000);
+
+beforeEach(async () => {
+  if (skipped()) return;
+  await clean();
+  await admin.query(`DELETE FROM erp_stock_import_runs WHERE store_id = $1`, [STORE_A_X]);
+  await importRun(1);
+  await tillReports();
+  await movement({ quantity: '10', at: new Date('2026-01-01T00:00:00Z') });
+});
+
+/** A completed import run that started `startedAgo` minutes ago and leaves out rows younger than `settleSeconds`. */
+async function importRun(startedAgo: number, settleSeconds = 0): Promise<void> {
+  await admin.query(
+    `INSERT INTO erp_stock_import_runs
+       (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status, settle_seconds, overlap_seconds, started_at, ended_at)
+     SELECT gen_random_uuid(), tenant_id, store_id, id, erpnext_warehouse_ref, 'completed', $2, 0, $3, now()
+       FROM erpnext_warehouse_map WHERE store_id = $1 AND purpose = 'stock' AND retired_at IS NULL`,
+    [STORE_A_X, settleSeconds, ago(startedAgo)],
+  );
+}
+
+describe('the tills and the import are proven at submit, not at the cut', () => {
+  it('takes the cut with a live till that last reported before it, and submits once it reported after the last count', async () => {
+    if (skipped()) return;
+    await tillReports(1);
+    const id = await openAndCut();
+    await tillReports(COUNT);
+    await count(id, '10');
+    const refused = await submit(id).catch((e: { getResponse(): unknown }) => e.getResponse());
+    expect(refused).toMatchObject({ code: 'count_cut_barrier_not_met', details: { devices: [{ deviceId: TILL, reason: 'stale_heartbeat' }] } });
+    await tillReports(0);
+    expect((await submit(id)).state).toBe('submitted');
+  });
+
+  it('does not trust an import run that ended after the last count but left out the rows of its settle window', async () => {
+    if (skipped()) return;
+    await admin.query(`DELETE FROM erp_stock_import_runs WHERE store_id = $1`, [STORE_A_X]);
+    await importRun(5, 600); // read rows created up to 15 minutes ago; the count is 10 minutes old
+    const id = await openAndCut();
+    await count(id, '10');
+    const refused = await submit(id).catch((e: { getResponse(): unknown }) => e.getResponse());
+    expect(refused).toMatchObject({ details: { warehouses: [{ reason: 'import_not_past_cut' }] } });
+    await importRun(1, 60);
+    expect((await submit(id)).state).toBe('submitted');
+  });
+
+  it('refuses a count before the cut, and does not use one saved before it by the earlier version', async () => {
+    if (skipped()) return;
+    const id = (await service.createSession(as(COUNTER), STORE_A_X, [P], null)).id;
+    expect(await code(count(id, '10'))).toBe('count_session_not_in_state');
+    await service.cancel(as(COUNTER), STORE_A_X, id, 'x');
+    const old = await openAndCut();
+    await count(old, '10', P, CUT + 5);
+    expect(await code(submit(old))).toBe('BadRequestException');
+  });
+});
+
+describe('a sale between the cut and the count', () => {
+  it('is expected, so nothing is written off twice', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await sale({ occurred: 20 });
+    await count(id, '8');
+    await submit(id);
+    expect(await lineOf(id)).toMatchObject({ expectedQuantity: '8.0000', varianceQuantity: '0.0000', refusal: null });
+    await approve(id);
+    expect(await onHand()).toBe(8);
+  });
+
+  it('corrects only the real difference and sends ERPNext the quantity as of the cut', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await sale({ occurred: 20 });
+    await count(id, '7');
+    await submit(id);
+    await approve(id);
+    expect(await onHand()).toBe(7);
+    // The count posts at the cut and ERPNext takes the sale of 2 off after it: 9 - 2 = 7.
+    expect(await erpQuantities(id)).toEqual([9]);
+    expect(await findings(id)).toHaveLength(0);
+  });
+
+  it('that was made before the cut but reached Backend-Core after it is expected too, and ERPNext takes it off before the count', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await sale({ occurred: CUT + 5, received: 20 });
+    await count(id, '7');
+    await submit(id);
+    await approve(id);
+    expect(await onHand()).toBe(7);
+    expect(await erpQuantities(id)).toEqual([7]);
+  });
+});
+
+describe('a sale after the count', () => {
+  it('is not expected', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '9');
+    await sale({ occurred: 5 });
+    await submit(id);
+    expect(await lineOf(id)).toMatchObject({ expectedQuantity: '10.0000', varianceQuantity: '-1.0000', refusal: null });
+    await approve(id);
+    expect(await onHand()).toBe(7); // 9 counted, 2 sold afterwards
+    expect(await erpQuantities(id)).toEqual([9]);
+    expect(await findings(id)).toHaveLength(0);
+  });
+});
+
+describe('an uncertain order skips the product', () => {
+  const unclear = { code: 'count_line_movement_unclear' };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['a sale received a minute before the count', () => sale({ occurred: COUNT + 1 })],
+    ['a sale paid before the count that arrived after it', () => sale({ occurred: COUNT + 1, received: 5 })],
+    ['a sale finished after the count but paid before it', () => sale({ occurred: 5, paid: COUNT + 2 })],
+    ['a later sale with no payment time', () => sale({ occurred: 5, paid: null })],
+    ['a captured sale the worker has not processed', () => sale({ occurred: 20, processed: false })],
+    ['a receipt from ERPNext', () => movement({ quantity: '5', at: ago(20) })],
+  ])('%s', async (_name, happens) => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '7');
+    await happens();
+    await submit(id);
+    expect((await lineOf(id)).refusal).toMatchObject(unclear);
+  });
+
+  it.each([
+    ['whose till reports no clock', null],
+    ['whose till clock is ten minutes fast', 10],
+  ])('a later sale %s', async (_name, fastBy) => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '7');
+    await sale({ occurred: 5 });
+    await tillReports(0, fastBy);
+    await submit(id);
+    expect((await lineOf(id)).refusal).toMatchObject(unclear);
+  });
+
+  it('a sale counted at the cut that a fast till stamped after it', async () => {
+    if (skipped()) return;
+    await sale({ occurred: CUT - 5, received: CUT + 5 });
+    const id = await openAndCut();
+    await count(id, '7');
+    await submit(id);
+    expect((await lineOf(id)).refusal).toMatchObject(unclear);
+  });
+
+  it('writes nothing, does not hold the session, and leaves the product free to be counted again', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await sale({ occurred: COUNT + 1 });
+    await count(id, '7');
+    await submit(id);
+    expect((await approve(id)).state).toBe('confirmed');
+    expect(await onHand()).toBe(8);
+    expect(await erpQuantities(id)).toEqual([]);
+    expect((await lineOf(id)).refusal).toMatchObject(unclear);
+    expect(await code(service.createSession(as(COUNTER), STORE_A_X, [P], null))).toBe('ok');
+  });
+
+  it('lets the rest of the session post and confirm, and keeps those products locked until then', async () => {
+    if (skipped()) return;
+    await movement({ product: OTHER, quantity: '4', at: new Date('2026-01-01T00:00:00Z') });
+    const id = await openAndCut([P, OTHER]);
+    await sale({ occurred: COUNT + 1 });
+    await count(id, '7');
+    await count(id, '3', OTHER);
+    await submit(id);
+    expect((await approve(id)).state).toBe('posting');
+    expect(await onHand(OTHER)).toBe(3);
+    expect(await code(service.createSession(as(COUNTER), STORE_A_X, [OTHER], null))).toBe('count_scope_in_use');
+    const chunk = (await admin.query(`SELECT id FROM erpnext_posting_status WHERE count_session_id = $1`, [id])).rows[0].id as string;
+    await posting.ackOutcome({
+      tenantId: TENANT_A,
+      workItemRef: chunk,
+      outcome: 'posted',
+      documentRef: { doctype: 'Stock Reconciliation', name: 'MAT-RECO-37' },
+      lines: [{ lineSeq: 1, result: 'adjusted', verifiedQtyAfter: '3.0000', refusal: null }],
+    } as never);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('confirmed');
+  });
+
+  it('a recount of the product clears the skip', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await sale({ occurred: COUNT + 1 });
+    await count(id, '8');
+    await submit(id);
+    await service.requestRecount(as(APPROVER), STORE_A_X, id, [P], 'sold while counting');
+    await count(id, '8', P, 3);
+    await submit(id);
+    expect(await lineOf(id)).toMatchObject({ expectedQuantity: '8.0000', varianceQuantity: '0.0000', refusal: null });
+  });
+});
+
+describe('what arrives after submit', () => {
+  it('before approval: a sale paid before the count skips the line; a newer sale does not', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '8');
+    await submit(id);
+    await sale({ occurred: 1 });
+    expect((await lineOf(id)).refusal).toBeNull();
+    await sale({ occurred: 1, paid: 20 });
+    expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
+    await approve(id);
+    expect(await onHand()).toBe(6); // 10 - 2 - 2: the count wrote nothing
+    expect(await findings(id)).toHaveLength(0);
+  });
+
+  it('after approval: a sale made between the cut and the count is a finding; a newer sale is not; the line does not change', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '8');
+    await submit(id);
+    await approve(id);
+    const approved = await lineOf(id);
+    await sale({ occurred: 1 });
+    expect(await findings(id)).toHaveLength(0);
+    await sale({ occurred: 20, received: 1 });
+    expect(await findings(id)).toMatchObject([{ assessment: 'understated', quantity: '2.0000' }]);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('needs_attention');
+    await tillReports(0, null);
+    expect(await lineOf(id)).toEqual(approved);
+  });
+
+  it('a session submitted under the earlier rules cannot be approved without a recount', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '8');
+    await submit(id);
+    await admin.query(`UPDATE count_sessions SET submit_snapshot = NULL WHERE id = $1`, [id]);
+    expect(await code(service.approve(as(APPROVER), STORE_A_X, id, []))).toBe('count_session_not_in_state');
+    expect((await service.requestRecount(as(APPROVER), STORE_A_X, id, [P], 'again')).state).toBe('cut_taken');
+  });
+});

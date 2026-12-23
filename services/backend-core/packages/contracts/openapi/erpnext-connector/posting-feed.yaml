@@ -2292,7 +2292,9 @@ components:
           pattern: '^[0-9]{1,13}(\.[0-9]{1,6})?$'
           description: >
             The ABSOLUTE counted quantity, summed over the observed positions
-            (G6-1), a non-negative exact decimal in the base stock UOM (never a
+            (G6-1), as of the Count Cut the document posts at: a sale made
+            between the cut and the count is added back, because ERPNext takes
+            it off itself (RTV-37). A non-negative exact decimal in the base stock UOM (never a
             float; at most 13 integer and 6 fractional digits). Zero is a valid
             count.
         unit:

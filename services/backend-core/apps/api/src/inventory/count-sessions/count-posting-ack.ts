@@ -14,7 +14,8 @@
  *   - a no-op effect is `confirmed` with NO document (the reason `count_verified_noop`, allowed by the 0116
  *     CHECK): never a fabricated document reference.
  *   - the session moves `posting -> confirmed` only when every chunk is posted or a verified no-op with no
- *     rejected line and no line was refused at approval, and `posting -> needs_attention` as soon as any
+ *     rejected line and no line was refused at approval (a line skipped because its stock moved during the count,
+ *     RTV-37, does not hold the session), and `posting -> needs_attention` as soon as any
  *     chunk is dead-lettered or reconciled, or any line is rejected or refused. No ERP document is ever
  *     cancelled or edited to hide a mismatch.
  */
@@ -28,6 +29,7 @@ import {
   type LineResult,
   type SessionOutcome,
 } from './count-emission';
+import { SKIPPED_REFUSAL } from './count-session.rules';
 
 export interface AckLine {
   readonly lineSeq: number;
@@ -192,8 +194,8 @@ export async function recomputeCountSession(client: PoolClient, intentId: string
     [sessionId],
   );
   const refused = await client.query<{ n: string }>(
-    `SELECT count(*)::text AS n FROM count_session_lines WHERE session_id = $1 AND refusal_code IS NOT NULL`,
-    [sessionId],
+    `SELECT count(*)::text AS n FROM count_session_lines WHERE session_id = $1 AND refusal_code <> $2`,
+    [sessionId, SKIPPED_REFUSAL],
   );
   const results: ChunkResult[] = chunks.rows.map((c) => ({ status: c.status, hasRejectedLine: c.has_rejected }));
   const outcome = sessionOutcome(results, Number(refused.rows[0]?.n ?? '0') > 0);

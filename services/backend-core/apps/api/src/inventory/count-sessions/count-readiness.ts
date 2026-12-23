@@ -117,7 +117,7 @@ function barrierProblems(s: StoreEvidence): BarrierProblem[] {
     }
   }
   for (const w of s.warehouses) {
-    if (w.lastCompletedEndedAt === null) {
+    if (w.importedUntil === null) {
       out.push({
         message: `warehouse ${w.erpnextWarehouseRef} has no completed ERP stock import`,
         subject: { warehouseRef: w.erpnextWarehouseRef },
