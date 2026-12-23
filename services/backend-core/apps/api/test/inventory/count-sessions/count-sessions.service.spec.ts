@@ -861,6 +861,7 @@ describe('the barrier at submit: open sale-quarantine items (RTV-33)', () => {
     await admin.query(`DELETE FROM sale_quarantine_items WHERE external_id LIKE $1`, [`${FIXTURE}%`]);
     await admin.query(`DELETE FROM sales WHERE id = $1`, [saleId]);
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
+    await admin.query(`DELETE FROM device_event_seqs WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE token_hash IN (decode(repeat('ae', 32), 'hex'), decode(repeat('af', 32), 'hex'))`);
   });
 
@@ -898,11 +899,10 @@ describe('the barrier at submit: open sale-quarantine items (RTV-33)', () => {
         saleBody: { sourceSystem: 'pos', externalId, deviceSeq: 1 },
       },
     );
-    const id = await openSession();
+    const id = await counted();
     expect(await blockedDevices(id)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
     await resolve('numbered', 'written-off');
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
-    await admin.query(`DELETE FROM device_event_seqs WHERE device_id = $1`, [device]);
+    expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
   });
 
   it('still refuses when the till that uploaded the sale is revoked, though the store has no live till left', async () => {
