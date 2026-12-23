@@ -5667,8 +5667,8 @@ components:
         `serial_movement_not_supported`, the product is tracked by serial
         number; `tracking_identity_held`, the batch is on hold or was
         recalled, and the movement is in another status than `quality_hold` or
-        `recall_hold` and does not match what the batch has there. Nothing is
-        written.
+        `recall_hold` and does not match what the batch has there (once a
+        recall is released, stock may be added again). Nothing is written.
       content:
         application/json:
           schema:
