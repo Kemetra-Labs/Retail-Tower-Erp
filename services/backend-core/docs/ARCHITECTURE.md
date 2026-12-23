@@ -184,7 +184,8 @@ sequenceDiagram
 
 The outbox carries facts that must not be lost, such as a captured sale. Some consumers, such as ERP
 posting, do their database work directly instead of adding a job. Other work reaches the worker as a
-direct queue job (email, and audit unless it is configured to use the outbox) or on a schedule. The queue names are in
+direct queue job (email) or on a schedule. Audit events use the outbox by default in production and a
+direct queue job elsewhere; `OUTBOX_AUDIT_ENABLED` overrides that default. The queue names are in
 `packages/shared/src/queues/queue.config.ts`:
 
 | Work | Queues |
