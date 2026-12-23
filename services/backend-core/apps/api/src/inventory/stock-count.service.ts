@@ -26,6 +26,7 @@ import {
   recordNotPosted,
   resolvePosition,
 } from './inventory-write.helpers';
+import { assertCountableProduct } from './tracked-product.guard';
 
 const AUDIT_ACTION_COUNT_RECORD = 'inventory.count.record';
 const AUDIT_TARGET_TYPE_COUNT = 'stock_count';
@@ -88,6 +89,8 @@ export class StockCountService {
           storeIds: [input.storeId],
           tenantProductRef: input.tenantProductRef,
         });
+        // RTV-35: one correction for the whole product cannot say which batch differs.
+        await assertCountableProduct(client, input.tenantId, input.tenantProductRef);
         // ---- Established-unit check (FR-022) ------------------------------
         await assertUnitMatchesEstablished(
           client,

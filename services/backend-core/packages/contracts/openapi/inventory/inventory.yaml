@@ -1,8 +1,22 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.28.0-draft"
+  version: "1.29.0-draft"
   description: >
+    **1.29.0-draft (RTV-35, additive field and behaviour change;
+    [GATED: contract]).** `CreateStockMovementCommand` gains the optional
+    `trackingIdentityId`, the batch being moved. A product tracked by batch
+    now needs it (409 `tracking_identity_required`), and a product tracked by
+    serial number is refused (409 `serial_movement_not_supported`). A batch
+    that is not one of the product's, or a batch on an untracked product or on
+    a movement with no product, is a 400 `validation_error`. For a batch
+    under an active hold, a movement in a status other than `quality_hold` or
+    `recall_hold` may only bring the batch's quantity at that location and
+    status closer to zero; for a batch whose recall was released, only stock
+    it has there can leave. Anything else is a 409 `tracking_identity_held`.
+    `recordStockCount` now refuses a tracked product with the 409
+    `count_tracked_product_refused` that Count Sessions already answer.
+    Untracked products are unchanged.
     **1.28.0-draft (RTV-33, behaviour change; [GATED: contract]).**
     `takeCountCut` is now also refused with the existing 409
     `count_cut_barrier_not_met` while a refused or held sale of the store is
@@ -553,7 +567,10 @@ paths:
         `recall_hold` (`outbound`, or a negative `adjustment`) is limited to
         owner and tenant_admin (or a platform-admin session): a store_manager
         gets `403 sensitive_move_forbidden` and nothing is recorded (since
-        1.27.0, RTV-29). A movement MAY carry `saleId` / `saleLineId` /
+        1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`,
+        a product tracked by serial number is refused, and held stock of a
+        batch leaves only through the hold's status (since 1.29.0, RTV-35).
+        A movement MAY carry `saleId` / `saleLineId` /
         `terminalEventRef` as provenance only (FR-032/025). Negative resulting
         on-hand is allowed and flagged, never rejected (FR-024). The `storeId`
         is the PATH-scoped selection target, authorized server-side against the
@@ -583,7 +600,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/IdempotencyConflict" }
+        "409": { $ref: "#/components/responses/StockMovementConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
     get:
@@ -788,7 +805,10 @@ paths:
         unchanged while the tenant has NOT activated Count Sessions (the
         default). Once the tenant has (`setCountSessionsSetting`), it answers
         the typed 409 `count_sessions_active` and writes nothing: the tenant
-        counts through Count Sessions, so there is one count writer.
+        counts through Count Sessions, so there is one count writer. A tracked
+        product (batch or serial) is refused with 409
+        `count_tracked_product_refused` and nothing is recorded (since 1.29.0,
+        RTV-35).
       security:
         - cookieAuth: []
       parameters:
@@ -811,7 +831,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ForbiddenOrOriginRejected" }
         "404": { $ref: "#/components/responses/NotFoundOrCrossTenant" }
-        "409": { $ref: "#/components/responses/IdempotencyConflict" }
+        "409": { $ref: "#/components/responses/RecordStockCountConflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "5XX": { $ref: "#/components/responses/SystemFailure" }
 
@@ -3173,6 +3193,14 @@ components:
             RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`. Taking stock out of
             `quality_hold` or `recall_hold` needs owner or tenant_admin,
             or a platform-admin session (RTV-29).
+        trackingIdentityId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            RTV-35: the batch being moved. Required for a product tracked by
+            batch, and it must be one of that product's batches. Null or
+            omitted for an untracked product and for a movement with no
+            product.
     RecordStockCountCommand:
       type: object
       additionalProperties: false
@@ -3275,8 +3303,9 @@ components:
           format: uuid
           description: >
             RT-448 (RT-50 G7-2): the tracking identity (batch / serial) of the
-            movement's own product. Null for an untracked product, and for every
-            movement written by this version (tracked selling is not active).
+            movement's own product. Null for an untracked product, and for a
+            movement recorded before its writer named one (a manual movement of
+            a batch product names it since 1.29.0, RTV-35).
     InventoryReasonCode:
       type: string
       enum: [damage, expiry, quality_hold, recall, inspection_restock, inspection_damage, hold_release, correction]
@@ -5626,6 +5655,30 @@ components:
     IdempotencyConflict:
       description: >
         409 — an `Idempotency-Key` replay with a DIFFERENT body (FR-030).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    StockMovementConflict:
+      description: >
+        409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030), or one
+        of the RTV-35 refusals: `tracking_identity_required`, the product is
+        tracked by batch and the movement names no batch;
+        `serial_movement_not_supported`, the product is tracked by serial
+        number; `tracking_identity_held`, the batch is on hold or was
+        recalled, and the movement is in another status than `quality_hold` or
+        `recall_hold` and does not match what the batch has there (once a
+        recall is released, stock may be added again). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RecordStockCountConflict:
+      description: >
+        409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030);
+        `count_sessions_active`, the tenant counts through Count Sessions; or
+        `count_tracked_product_refused`, the product is tracked by batch or
+        serial number (RTV-35). Nothing is written.
       content:
         application/json:
           schema:

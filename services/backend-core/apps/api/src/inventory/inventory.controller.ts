@@ -111,6 +111,8 @@ const CreateStockMovementSchema = z
     // primary location and `sellable`.
     stockLocationId: z.string().uuid().optional(),
     inventoryStatus: z.enum(INVENTORY_STATUSES).optional(),
+    // RTV-35: the batch being moved, for a product tracked by batch.
+    trackingIdentityId: z.string().uuid().nullable().optional(),
   })
   .strict();
 type CreateStockMovementDto = z.infer<typeof CreateStockMovementSchema>;
@@ -248,6 +250,7 @@ export class InventoryController {
       terminalEventRef: body.terminalEventRef ?? null,
       stockLocationId: body.stockLocationId ?? null,
       inventoryStatus: body.inventoryStatus ?? null,
+      trackingIdentityId: body.trackingIdentityId ?? null,
     });
   }
 
