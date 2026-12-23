@@ -208,3 +208,7 @@
 [data-ui="vnext"] .d-sales-cashier .d-btn {
   min-block-size: var(--d-size-touch);
 }
+/* RTV-56: two Ask panels can share the card (sales, then shifts). */
+[data-ui="vnext"] .d-sales-ask > * + * {
+  margin-block-start: var(--d-6);
+}

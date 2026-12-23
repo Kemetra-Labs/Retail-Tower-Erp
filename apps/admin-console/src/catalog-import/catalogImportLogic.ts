@@ -1,3 +1,4 @@
+import type { MessageKey } from "@/i18n";
 /**
  * RT-1509 (spec 049 S7): the pure rules of the import workspace. No client, no React.
  *
@@ -7,7 +8,7 @@
  * review resolutions offered for a row (G4: the contract has no `allowedActions`); the server stays
  * authoritative and a `422 resolution_not_allowed` is handled.
  */
-import type { MessageKey } from "@/i18n";
+import { CATALOG_IMPORT_ISSUE_CODES } from "@/lib/catalog-import-issue-codes";
 import type {
   CatalogImportBatch,
   CatalogImportPreview,
@@ -147,33 +148,7 @@ export function statusTone(status: RowStatus): "ok" | "warn" | "danger" | "mute"
 
 // --- Row issues and server errors ----------------------------------------------
 
-const ISSUE_CODES: readonly RowIssueCode[] = [
-  "required_field_missing",
-  "value_invalid",
-  "identifier_numeric_cell",
-  "identifier_formula_cell",
-  "identifier_non_ascii_digits",
-  "identifier_invisible_char",
-  "formula_without_value",
-  "duplicate_in_file",
-  "category_not_found",
-  "product_retired",
-  "already_exists",
-  "not_found",
-  "ambiguous",
-  "no_identifier",
-  "sku_mismatch",
-  "store_scoped_conflict",
-  "possible_duplicate",
-  "gtin_check_digit",
-  "tax_category_unused",
-  "store_scoped_same_product",
-  "deactivates_product",
-  "price_not_imported",
-  "whitespace_trimmed",
-  "formula_cached_value",
-  "brand_created",
-];
+const ISSUE_CODES: readonly RowIssueCode[] = CATALOG_IMPORT_ISSUE_CODES;
 
 /** The catalog key of a row issue; an unknown code gets the fallback line (never the wire text). */
 export function issueKey(code: string): MessageKey {

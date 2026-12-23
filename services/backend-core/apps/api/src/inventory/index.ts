@@ -90,6 +90,7 @@ export {
  * inventory). Sales provides `INVENTORY_OPEN_QUARANTINE` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count-open-quarantine.port";
+export { INVENTORY_COUNT_SALES, type InventoryCountSales } from "./count-sales.port";
 /**
  * RTV-54: the ERPNext stock rows that wrote no movement here, and posting dates, read by the stock trust rule, as an inverted
  * port (erp-sync imports inventory). erp-sync provides `INVENTORY_ERP_STOCK_GAPS` from a `@Global()` module that only `app.module.ts` imports.

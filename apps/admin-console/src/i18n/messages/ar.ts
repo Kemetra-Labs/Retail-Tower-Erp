@@ -1,3 +1,4 @@
+import { aiManagerCatalog } from "./ar/aiManagerCatalog";
 import { aiManagerOps } from "./ar/aiManagerOps";
 /**
  * The Arabic catalog: the authoritative key set (RT-266 plan §3.2). One flat
@@ -90,6 +91,7 @@ export const AR_MODULES = {
   redistribution,
   aiPlan,
   aiManagerSales,
+  aiManagerCatalog,
   aiManagerOps,
   aiManagerShift,
   branding,
@@ -145,6 +147,7 @@ export const ar = {
   ...redistribution,
   ...aiPlan,
   ...aiManagerSales,
+  ...aiManagerCatalog,
   ...aiManagerOps,
   ...aiManagerShift,
   ...branding,

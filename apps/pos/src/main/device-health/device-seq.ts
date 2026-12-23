@@ -267,25 +267,28 @@ export function deviceSeqToSend(
 }
 
 /**
- * RTV-24: the window's floor above the sale numbers an older build dropped. Those sales no longer
- * need a number to be seen: an unsent one is in the heartbeat's queue counts, which keep the cut
- * closed. One uploaded to the quarantine is NOT (the counts leave it out, and it may still move
- * stock when it is repaired), so while the window holds one, the floor and its gap stay. The CROSS
- * JOIN makes SQLite start from the few quarantine rows, not from every sale number on each poll.
+ * RTV-51: the seq an event's request already carried, for the quarantine upload of a refused sale
+ * (Backend-Core since RTV-51 records it with the item, so a sale refused before its sale handler
+ * leaves no gap).
+ * Undefined when it was never sent, or was sent without a number. It decides nothing and does not
+ * depend on the gate. Throws {@link DeviceSeqHeldError} when unreadable: the upload waits.
+ */
+export function sentDeviceSeq(db: Db, kind: DeviceEventKind, eventId: string): number | undefined {
+  if (isUnnumberedOldSale(db, kind, eventId)) return undefined;
+  return readDecision(db, kind, eventId) ?? undefined;
+}
+
+/**
+ * RTV-24: the window's floor above the sale numbers an older build dropped. Those sales do not need
+ * a number to be seen: an unsent, refused or held one is in the heartbeat's queue counts, and one
+ * uploaded to the quarantine keeps the cut closed on Backend-Core while its item is open (RTV-33,
+ * so that Backend-Core must be deployed before this build).
+ * RTV-51: an uploaded sale therefore never holds the floor down. This till does not learn of the
+ * item's repair, so holding it would keep the cut closed until the till is paired again.
  */
 function floorAboveDroppedSales(db: Db, gateFloor: number): number | null {
   try {
-    const cutoff = readSaleCutoff(db);
-    if (cutoff <= gateFloor) return gateFloor;
-    const quarantined = (
-      db.prepare(
-        `SELECT 1 AS found FROM sale_quarantine_upload AS q
-           CROSS JOIN device_event_seqs AS e ON e.event_kind = 'sale' AND e.event_id = q.sale_id
-          WHERE e.device_seq > ? AND e.device_seq <= ?
-            AND q.state = 'uploaded' LIMIT 1`,
-      ) as GetStatement<{ found: unknown }>
-    ).get(gateFloor, cutoff);
-    return quarantined === undefined ? cutoff : gateFloor;
+    return Math.max(gateFloor, readSaleCutoff(db));
   } catch {
     return null;
   }

@@ -29,7 +29,9 @@ export type CountSessionState = (typeof COUNT_SESSION_STATES)[number];
 export type CountCommand = 'observe' | 'cut' | 'submit' | 'recount' | 'approve' | 'cancel';
 
 const ALLOWED_FROM: Readonly<Record<CountCommand, readonly CountSessionState[]>> = {
-  observe: ['open', 'cut_taken'],
+  // RTV-37: only after the cut. A count made before it already misses the sales made before the cut, which the frozen
+  // expected quantity then takes off a second time.
+  observe: ['cut_taken'],
   cut: ['open'],
   submit: ['cut_taken'],
   recount: ['submitted'],
@@ -124,7 +126,7 @@ export interface PositionQuantity extends PositionKey {
 
 /**
  * The Retail correction per position (G6-1, decision 833): counted minus
- * expected at that position, for every position that was observed or held
+ * expected at that position (RTV-37: with the sales made before the count), for every position that was observed or held
  * stock at the cut. A position left out of the count is counted as 0. The
  * deltas sum to the product's variance. Zero deltas write nothing.
  */
@@ -177,7 +179,13 @@ export function needsAcknowledgement(flags: readonly CountVarianceFlag[]): boole
 }
 
 export type CountRefusalCode =
-  'count_up_without_valuation_history' | 'count_line_unmapped' | 'count_line_uom_mismatch';
+  | 'count_up_without_valuation_history'
+  | 'count_line_unmapped'
+  | 'count_line_uom_mismatch'
+  | 'count_line_movement_unclear';
+
+/** RTV-37: the refusal of a line that was skipped, not wrong: it can be counted again, and it never holds the session. */
+export const SKIPPED_REFUSAL: CountRefusalCode = 'count_line_movement_unclear';
 
 /**
  * A line that cannot post (the rest proceeds). Unmapped and UOM mismatch cannot
@@ -189,9 +197,12 @@ export function refusalFor(input: {
   readonly flags: readonly CountVarianceFlag[];
   readonly varianceQuantity: string;
   readonly hasValuationHistory: boolean;
+  /** RTV-37: stock of the product moved during the count and the order is not certain. */
+  readonly movementUnclear: boolean;
 }): CountRefusalCode | null {
   if (input.flags.includes('unmapped')) return 'count_line_unmapped';
   if (input.flags.includes('uom_mismatch')) return 'count_line_uom_mismatch';
+  if (input.movementUnclear) return 'count_line_movement_unclear';
   if (parseQuantity(input.varianceQuantity) > 0n && !input.hasValuationHistory) {
     return 'count_up_without_valuation_history';
   }

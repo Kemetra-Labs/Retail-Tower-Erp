@@ -125,6 +125,11 @@ export interface QuarantineUploaderDeps {
   /** The sale's own route: its cashier (device), the envelope, or hold. */
   readonly routeOf: (sale: SaleRow) => SaleRoute;
   readonly rolesOf: (sale: SaleRow) => ResolvedDiscountRoles;
+  /**
+   * RTV-51: the number the sale's request carried (`sentDeviceSeq`), or undefined for none. A throw
+   * parks the sale as `unreadable`: uploaded without its number, it would leave a gap for good.
+   */
+  readonly deviceSeqOf?: (saleId: string) => number | undefined;
   /** The cutoffs the capture drain builds with (the rebuilt body must match it). */
   readonly cutoffs: Pick<
     BuildCapturePayloadOptions,
@@ -188,6 +193,12 @@ export function createQuarantineUploader(deps: QuarantineUploaderDeps): Quaranti
   ): QuarantineUploadBody | null {
     const sale = deps.loadSale(candidate.saleId);
     if (sale === null) return skip(candidate, scope, nowIso, 'unreadable');
+    let deviceSeq: number | undefined;
+    try {
+      deviceSeq = deps.deviceSeqOf?.(candidate.saleId);
+    } catch {
+      return skip(candidate, scope, nowIso, 'unreadable');
+    }
     const built = buildQuarantineUpload({
       sale,
       source: candidate.source,
@@ -195,6 +206,7 @@ export function createQuarantineUploader(deps: QuarantineUploaderDeps): Quaranti
       currentTerminalId: scope.terminalId,
       cutoffs: deps.cutoffs,
       resolvedRoles: deps.rolesOf(sale),
+      deviceSeq,
       now: nowIso,
     });
     return built.kind === 'skip' ? skip(candidate, scope, nowIso, built.reason) : built.upload;
