@@ -46,7 +46,7 @@ CREATE TABLE erpnext_supplier_balance_requests (
   expires_at       TIMESTAMPTZ  NOT NULL,
   -- The Connector's first pull.
   pulled_at        TIMESTAMPTZ,
-  -- The report. `reported_at` is this clock; `observed_at` is the Connector's, kept as received.
+  -- The report. `reported_at` is this clock; `observed_at` is the Connector's, to the millisecond.
   reported_at      TIMESTAMPTZ,
   observed_at      TIMESTAMPTZ,
   failure_code     TEXT,
