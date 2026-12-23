@@ -1,6 +1,8 @@
 import { setImmediate } from 'node:timers/promises';
+import { AUDIT_SYNC_BACKOFF_POLICY, scheduleAuditSync } from '../audit/schedule-audit-sync.js';
 import { createPricingStreamClient } from '../pricing/pricing-stream-client.js';
-import { ProjectionStore } from '../pricing/projection-store.js';
+import { ProjectionStore, type PairingScope } from '../pricing/projection-store.js';
+import { PricingReportSender } from '../pricing/report-sender.js';
 import { PricingStreamDriver } from '../pricing/stream-driver.js';
 import { processMonotonicMs, trustedClock } from '../trusted-clock/runtime.js';
 import type { BrandingDeps } from './branding.js';
@@ -19,6 +21,9 @@ import { resolveApiBaseUrl } from './env.js';
  */
 const PRICING_STREAM_READY = false;
 
+/** The acks and clock incidents: evidence, so a short wait costs nothing. */
+const REPORT_INTERVAL_MS = 30_000;
+
 type PricingStreamDeps = Pick<
   BrandingDeps,
   | 'db'
@@ -29,7 +34,7 @@ type PricingStreamDeps = Pick<
   | 'readSendableDeviceToken'
 >;
 
-/** RTV-20 B4 (spec 043 §5) — the paired-only worker that keeps the till's price list current. */
+/** RTV-20 B4 (spec 043 §5) — the paired-only workers that keep the till's price list current and report on it. */
 export function registerPricingStream(
   deps: PricingStreamDeps,
   ready: boolean = PRICING_STREAM_READY,
@@ -39,10 +44,11 @@ export function registerPricingStream(
     baseUrl: resolveApiBaseUrl(),
     fetch: deps.backendFetch,
   });
+  const currentScope = (): PairingScope | null => ProjectionStore.currentScope(deps.db);
   deps.pairedWorkersLatch.register('pricing stream', () => {
     const driver = new PricingStreamDriver({
       client,
-      currentScope: () => ProjectionStore.currentScope(deps.db),
+      currentScope,
       openStore: (scope, pause) => new ProjectionStore({ db: deps.db, pause }, scope),
       pause: () => setImmediate(),
       readDeviceToken: deps.readSendableDeviceToken,
@@ -54,5 +60,27 @@ export function registerPricingStream(
       driver.stop();
     });
     void driver.requestTick();
+
+    let reportsStopped = false;
+    const sender = new PricingReportSender({
+      db: deps.db,
+      client,
+      currentScope,
+      readDeviceToken: deps.readSendableDeviceToken,
+      isStopped: () => reportsStopped,
+      logger: deps.mainLogger,
+    });
+    deps.workerRegistry.register(
+      'pricing reports interval',
+      scheduleAuditSync({
+        flush: () => sender.flush(),
+        latchStopped: () => {
+          reportsStopped = true;
+        },
+        intervalMs: REPORT_INTERVAL_MS,
+        backoff: AUDIT_SYNC_BACKOFF_POLICY,
+        logger: deps.mainLogger,
+      }),
+    );
   });
 }

@@ -62,6 +62,8 @@ const STOP_ORDER = [
   // RTV-20 B4 — the price list download (served interval, backoff). It writes the DB in small steps, so it
   // stops with the other read-down workers, before the DB closes.
   'pricing stream',
+  // Its acks and clock incidents (30 s, backoff). It deletes the rows it sent.
+  'pricing reports interval',
   'sale-sync interval',
   // RT-1231 — the audit upload (D-2 privileged events). It writes the audit
   // sync state, so it stops with the sale-sync interval, before the DB closes.

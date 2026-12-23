@@ -942,6 +942,39 @@ export const CLIENT_CALLS: readonly ClientCall[] = [
       pricingStreamClient(fetch).snapshot(SENTINEL.device, { revision: 1, epoch: 0 }, null),
   },
   {
+    id: 'pricingStreamClient.ack',
+    module: PRICING_STREAM_MODULE,
+    method: 'post',
+    pathTemplate: '/api/pos/v1/pricing/acks',
+    wiring: PRICING_STREAM_WIRING,
+    invoke: (fetch) =>
+      pricingStreamClient(fetch).ack(SENTINEL.device, {
+        status: 'applied',
+        storeRevision: 1,
+        timeBasisEpoch: 0,
+        clockState: 'anchored',
+        deviceAppliedAt: '2026-12-23T20:00:00.000Z',
+      }),
+  },
+  {
+    id: 'pricingStreamClient.clockIncidents',
+    module: PRICING_STREAM_MODULE,
+    method: 'post',
+    pathTemplate: '/api/pos/v1/pricing/clock-incidents',
+    wiring: PRICING_STREAM_WIRING,
+    invoke: (fetch) =>
+      pricingStreamClient(fetch).clockIncidents(SENTINEL.device, [
+        {
+          kind: 'ran_ahead',
+          untrustedEpisode: 1,
+          byMs: 60_000,
+          trustedFloor: '2026-12-23T20:00:00.000Z',
+          from: '2026-12-23T21:00:00.000Z',
+          anchoredAt: '2026-12-23T20:30:00.000Z',
+        },
+      ]),
+  },
+  {
     id: 'saleHistoryClient.list',
     module: SALE_HISTORY_MODULE,
     method: 'get',
