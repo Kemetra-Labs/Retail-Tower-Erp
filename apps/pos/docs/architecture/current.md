@@ -79,7 +79,7 @@ The main lifecycle concerns are factored out into `src/main/app/`:
 | `single-instance.ts` | The one-process-per-terminal lock and the second-launch focus (RT-203) |
 
 The wiring of each feature (offers, returns, shift, trusted clock and so on) lives in its own file under
-`src/main/bootstrap/`, called from the root.
+`src/main/bootstrap/`, called from the root directly or through another bootstrap file.
 
 ### Single instance per terminal — load-bearing
 
@@ -208,13 +208,15 @@ not re-print.
 
 `src/main/trusted-clock/` holds the till's one trusted clock (RTV-20). Trusted time is the server time of
 a Backend-Core answer plus the time elapsed since on a monotonic clock. The Windows clock is never a
-source of trusted time; it is used only to detect problems.
+source of trusted time; it is used only to detect problems and to make data look older, never newer.
 
 - **States:** `anchored` (a server reading in this process), `unverified` (none since the process started
   or Windows resumed) and `suspect` (the Windows clock moved unexpectedly). Outside `anchored`, the
   trusted time stays frozen at the last trusted instant.
 - **Restarts:** its marks are sealed in the till database (migration 0079) and re-read at start.
-- **Users today:** offers. Offline pricing is planned to use it and does not yet.
+- **Users today:** offers, which use only their own last server reading plus the monotonic time since; the
+  states and the frozen instant do not apply to them. Offline pricing is planned to use those and does
+  not yet.
 
 ### Offers
 
@@ -227,8 +229,9 @@ lines. With no usable pack, the customer pays the regular price.
 
 ## 5. Network legs
 
-All business traffic goes only to Data-Pulse-2. The one other destination is the identity provider, for
-operator password sign-in (`src/main/operator/descope-client.ts`).
+All business traffic goes only to Data-Pulse-2. The other destinations are the identity provider,
+for operator password sign-in (`src/main/operator/descope-client.ts`), the configured update origin
+(section 4) and, in lab and dev builds configured for it, the error-reporting service.
 
 | Leg | Direction | Driver (under `src/main/`) |
 |:--|:--|:--|
@@ -239,8 +242,9 @@ operator password sign-in (`src/main/operator/descope-client.ts`).
 | **Live requests** | both | `operator/`, `sale-history/`, `tracked-lines/`, `payments/voucher-authority-client/` |
 | **Terminal** | both | `pairing/`, `device-token-rotation/`, `device-health/`, `terminal-status/`, `observability/` |
 
-The complete list of clients and routes is `tests/contract/backend-core/client-registry.ts`. A contract
-test fails when a module calls the network without being registered there.
+The complete list of Backend-Core clients and routes is
+`tests/contract/backend-core/client-registry.ts`. A contract test fails when a module calls `fetch`
+without being registered there.
 
 **The enqueue/drain split is intentional.** `src/main/sync-outbox/` is written by 008's finalize
 transaction (enqueue-only); `src/main/sales-sync/` is 011's drain engine. They are deliberately

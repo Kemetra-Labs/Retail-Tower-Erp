@@ -4,8 +4,8 @@ Backend-Core is the backend-first implementation of **Retail Tower OS** — the
 command layer for multi-branch retail operations. It owns the API, worker runtime, contracts, database
 schema, and shared platform primitives. It is one of four products in this monorepo: the POS
 (`apps/pos`), the Admin Console (`apps/admin-console`) and the ERPNext Connector
-(`integrations/erpnext-connector`) are separate products that reach it only through its OpenAPI
-contracts. The repository-wide rules are in the root [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+(`integrations/erpnext-connector`) are separate products that call it only through its OpenAPI
+contracts (the POS also builds the Offer Engine package from source). The repository-wide rules are in the root [ARCHITECTURE.md](../../../ARCHITECTURE.md).
 
 ![Data Pulse architecture](assets/architecture-isometric.svg)
 
@@ -33,7 +33,7 @@ For the full-screen interactive view, open the
 It renders the same backend-first platform as a Three.js control surface backed
 by [topology JSON](architecture/retail-tower-live-map.json).
 
-The image and the live map predate the monorepo and still show the clients as
+The system map image and the live map predate the monorepo and still show the clients as
 future or external. Where they differ, the Mermaid diagram below is current.
 
 > **Reviewable Mermaid source** — technical diagram kept for diffability and
@@ -182,8 +182,9 @@ sequenceDiagram
   Worker-->>Redis: complete or fail job
 ```
 
-The outbox carries facts that must not be lost, such as a captured sale. Other work reaches the worker
-as a direct queue job (email) or on a schedule. The queue names are in
+The outbox carries facts that must not be lost, such as a captured sale. Some consumers, such as ERP
+posting, do their database work directly instead of adding a job. Other work reaches the worker as a
+direct queue job (email, and audit unless it is configured to use the outbox) or on a schedule. The queue names are in
 `packages/shared/src/queues/queue.config.ts`:
 
 | Work | Queues |
