@@ -201,7 +201,10 @@ declares full pricing support. So once a tenant has left `legacy`, never roll th
 images back to a release without that support: return every such tenant to
 `legacy` first, with the newer release's rollback (§8.2 R1). An automatic image
 revert, the lab workflow's included, that skips this leaves both services down on
-purpose. If that happens, start the newer release again.
+purpose. If that happens, start the newer release again. Only releases that
+contain the guard are protected: an older image starts without any check. So the
+guard ships in at least one release before the cutover tooling (spec 044 §14.5 C2)
+reaches the lab.
 
 Step 2 needs a `psql` client on the deploy host. It reads the connection from
 `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` and `PGSSLMODE` in

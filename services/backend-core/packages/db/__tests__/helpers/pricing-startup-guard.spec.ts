@@ -38,6 +38,17 @@ const appUrl = (database = "test"): string =>
 const setAuthority = (tenantId: string, authority: string): Promise<unknown> =>
   pg().admin.query(`UPDATE tenant_pricing_authority SET authority = $2 WHERE tenant_id = $1`, [tenantId, authority]);
 
+async function expectRefusalWithoutGrant(): Promise<void> {
+  await pg().admin.query(`REVOKE SELECT ON tenant_pricing_authority FROM ${APP_ROLE_NAME}`);
+  try {
+    await expect(assertPricingAuthoritySupported(appUrl())).rejects.toThrow(
+      /permission denied.*pricing-authority-domain-grants\.sql/,
+    );
+  } finally {
+    await pg().admin.query(`GRANT SELECT ON tenant_pricing_authority TO ${APP_ROLE_NAME}`);
+  }
+}
+
 beforeAll(async () => {
   try {
     env = await startPgEnv();
@@ -64,6 +75,11 @@ describe("against a migrated database", () => {
   it("starts on a fresh install with no tenants", async () => {
     if (skip()) return;
     await expect(assertPricingAuthoritySupported(appUrl())).resolves.toEqual({ outcome: "checked", tenants: 0 });
+  });
+
+  it("refuses without the table grant even when there are no tenants", async () => {
+    if (skip()) return;
+    await expectRefusalWithoutGrant();
   });
 
   describe("with tenants", () => {
@@ -120,24 +136,24 @@ describe("against a migrated database", () => {
 
     it("refuses, naming the grant script, when the role may not read the table", async () => {
       if (skip()) return;
-      await pg().admin.query(`REVOKE SELECT ON tenant_pricing_authority FROM ${APP_ROLE_NAME}`);
-      try {
-        await expect(assertPricingAuthoritySupported(appUrl())).rejects.toThrow(
-          /permission denied.*pricing-authority-domain-grants\.sql/,
-        );
-      } finally {
-        await pg().admin.query(`GRANT SELECT ON tenant_pricing_authority TO ${APP_ROLE_NAME}`);
-      }
+      await expectRefusalWithoutGrant();
     });
 
     it("leaves no connection behind", async () => {
       if (skip()) return;
       await assertPricingAuthoritySupported(appUrl());
-      const r = await pg().admin.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1 AND state IS NOT NULL`,
-        [APP_ROLE_NAME],
-      );
-      expect(r.rows[0]?.n).toBe(0);
+      // `pool.end()` can resolve just before Postgres removes the backend.
+      const deadline = Date.now() + 5_000;
+      let open: number | undefined;
+      do {
+        const r = await pg().admin.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1`,
+          [APP_ROLE_NAME],
+        );
+        open = r.rows[0]?.n;
+        if (open !== 0) await new Promise((resolve) => setTimeout(resolve, 50));
+      } while (open !== 0 && Date.now() < deadline);
+      expect(open).toBe(0);
     });
   });
 });

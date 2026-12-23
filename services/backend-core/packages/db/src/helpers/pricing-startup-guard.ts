@@ -83,6 +83,8 @@ async function readAuthorities(databaseUrl: string): Promise<Map<string, string>
   // An idle connection that drops emits `error` on the pool; the next query reports it.
   pool.on("error", () => undefined);
   try {
+    // The table must exist and be readable even when there is no tenant to check yet.
+    await pool.query(`SELECT 1 FROM tenant_pricing_authority LIMIT 1`);
     const authorities = new Map<string, string>();
     for (const tenantId of await listAllTenantIds(pool)) {
       const row = await runWithTenantContext(pool, { tenantId, isPlatformAdmin: false }, async (client) => {
