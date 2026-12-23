@@ -348,6 +348,8 @@ interface CaptureSaleWireBody {
   tenders?: CaptureSaleTenderWire[];
   /** RT-540 (`sales.yaml` 1.9.0-draft): only when the payload carries a receipt snapshot. */
   receipt?: CaptureSaleReceiptWire;
+  /** RT-1636 / RTV-24: only when the payload carries one (`deviceSeqToSend` decides it once). */
+  deviceSeq?: number;
 }
 
 /** The DP-2 `CaptureSaleReceipt` wire shape (RT-537). `changeGiven` is an exact-decimal string. */
@@ -411,6 +413,7 @@ export function toWireBody(payload: CaptureSalePayload, currencyCode: string): C
     })),
     ...(tenders === undefined ? {} : { tenders }),
     ...(receipt === undefined ? {} : { receipt }),
+    ...(payload.deviceSeq === undefined ? {} : { deviceSeq: payload.deviceSeq }),
   };
 }
 
