@@ -195,21 +195,19 @@ class FrappeCountPort:
 		booked = Decimal(
 			str(get_stock_value_difference(item_code, warehouse, stamp.posting_date, stamp.posting_time))
 		)
-		return LedgerBalance(quantity, rate, value, round(booked, 6), self._recalculating(item_code, stamp))
+		return LedgerBalance(quantity, rate, value, round(booked, 6), self._recalculating(stamp))
 
-	def _recalculating(self, item_code: str, stamp: SiteStamp) -> bool:
-		"""An unfinished repost that can still change this Item's cost at the stamp. ERPNext's own
-		``check_pending_reposting`` covers the whole company and leaves out failed reposts."""
-		return any(
-			not (r["based_on"] == "Item and Warehouse" and r["item_code"] != item_code)
-			for r in frappe.get_all(
+	def _recalculating(self, stamp: SiteStamp) -> bool:
+		"""An unfinished repost up to the stamp. Any Item's counts: a repost of one Item can reprice another (a
+		repack). ERPNext's own ``check_pending_reposting`` leaves out failed reposts."""
+		return bool(
+			frappe.db.exists(
 				"Repost Item Valuation",
-				filters={
+				{
 					"docstatus": 1,
 					"status": ["in", ["Queued", "In Progress", "Failed"]],
 					"posting_date": ["<=", stamp.posting_date],
 				},
-				fields=["based_on", "item_code"],
 			)
 		)
 

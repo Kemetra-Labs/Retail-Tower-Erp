@@ -99,7 +99,7 @@ class LedgerBalance:
 	valuation_rate: Decimal = Decimal(0)
 	stock_value: Decimal = Decimal(0)
 	booked_value: Decimal = Decimal(0)  # the sum of every value movement up to the stamp
-	recalculating: bool = False  # a repost of this Item is waiting or failed, so its rate may be stale
+	recalculating: bool = False  # a repost is waiting or failed, so the rate may be stale
 
 	@property
 	def held_at_zero_cost(self) -> bool:
@@ -260,7 +260,7 @@ def cost_refusal(line: CountPostingLine, balance: LedgerBalance) -> CountRefusal
 		return None
 	return refusal(
 		"no_valuation_history",
-		f"ERPNext has no cost for {line.item_code!r} at {line.warehouse!r}, so its count cannot post now",
+		f"ERPNext has no cost for {line.item_code!r} at {line.warehouse!r}, or is still recalculating costs",
 		line.line_seq,
 	)
 

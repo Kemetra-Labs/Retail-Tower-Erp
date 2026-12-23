@@ -435,3 +435,42 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 		outcome, ack = self._count(2, (FREE, "14"), business_date="2026-06-11")
 		self.assertEqual(outcome, "posted", ack)
 		self.assertEqual(self._bin(FREE)[:2], (Decimal(14), Decimal(112)))  # 15 at 8, now 14
+
+	def test_a_waiting_recalculation_of_another_item_also_blocks_a_zero(self):
+		"""Free stock repacked from another item: a back-dated paid receipt of that item reprices both, but ERPNext
+		queues a repost for the other item only."""
+		self._open((ITEM, "10", "0"))
+		repack = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"stock_entry_type": "Repack",
+				"company": self.company,
+				"set_posting_time": 1,
+				"posting_date": "2026-06-03",
+				"posting_time": "08:00:00",
+				"items": [
+					{
+						"item_code": ITEM,
+						"qty": 10,
+						"s_warehouse": self.warehouse,
+						"allow_zero_valuation_rate": 1,
+					},
+					{
+						"item_code": FREE,
+						"qty": 10,
+						"t_warehouse": self.warehouse,
+						"is_finished_item": 1,
+						"allow_zero_valuation_rate": 1,
+					},
+				],
+			}
+		)
+		repack.insert(ignore_permissions=True)
+		repack.submit()
+		self.assertEqual(self._bin(FREE)[:2], (Decimal(10), Decimal(0)))
+		with mock.patch.dict(frappe.flags, {"dont_execute_stock_reposts": True}):
+			self._receive(10, 12, "2026-06-02")
+		self.assertFalse(frappe.db.exists("Repost Item Valuation", {"item_code": FREE}))
+		outcome, ack = self._count(1, (FREE, "9"))
+		self.assertEqual(outcome, "permanently_rejected", ack)
+		self.assertEqual(ack["lines"][0]["refusal"]["code"], "no_valuation_history")
