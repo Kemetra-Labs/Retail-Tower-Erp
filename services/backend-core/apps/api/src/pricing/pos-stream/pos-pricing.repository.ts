@@ -1,6 +1,6 @@
 /**
  * RTV-20 B3 — the POS pricing stream's own reads and writes (0121 revisions, 0132 authority, 0163
- * settings, device state and clock incidents), on the caller's client in its tenant transaction,
+ * device state and clock incidents), on the caller's client in its tenant transaction,
  * with an explicit `tenant_id` predicate on every statement.
  */
 import type { PoolClient } from "pg";
@@ -15,27 +15,6 @@ export interface DeviceScope {
   readonly storeId: string;
   readonly deviceId: string;
 }
-
-export interface OfflinePolicy {
-  readonly offlineMode: string;
-  readonly maxStalenessSeconds: number;
-  readonly warnAfterSeconds: number;
-  readonly onlineWindowSeconds: number;
-  readonly pollIntervalSeconds: number;
-  readonly policySource: "system" | "tenant" | "store";
-  readonly policyRevisionId: string | null;
-}
-
-/** Spec 043 §7.2, v1 defaults. */
-const SYSTEM_POLICY: OfflinePolicy = {
-  offlineMode: "allow_cached",
-  maxStalenessSeconds: 86_400,
-  warnAfterSeconds: 43_200,
-  onlineWindowSeconds: 360,
-  pollIntervalSeconds: 300,
-  policySource: "system",
-  policyRevisionId: null,
-};
 
 export interface StoreHead {
   readonly timezone: string;
@@ -72,40 +51,6 @@ export async function storeHadRevision(client: PoolClient, scope: DeviceScope, r
     [scope.tenantId, scope.storeId, revision],
   );
   return r.rows.length > 0;
-}
-
-/** The offline pricing settings in effect: the Store's latest unless it was cleared, else the tenant's, else the defaults. */
-export async function offlinePolicy(client: PoolClient, scope: DeviceScope): Promise<OfflinePolicy> {
-  const r = await client.query<{
-    id: string;
-    scope: "tenant" | "store";
-    kind: "set" | "clear";
-    offline_mode: string;
-    max_staleness_seconds: number;
-    warn_after_seconds: number;
-    online_window_seconds: number;
-    poll_interval_seconds: number;
-  }>(
-    `SELECT DISTINCT ON (p.scope) p.id::text AS id, p.scope, p.kind, p.offline_mode, p.max_staleness_seconds,
-            p.warn_after_seconds, p.online_window_seconds, p.poll_interval_seconds
-       FROM pricing_offline_policy_revisions p
-      WHERE p.tenant_id = $1::uuid AND (p.scope = 'tenant' OR p.store_id = $2::uuid)
-      ORDER BY p.scope, p.created_at DESC, p.id DESC`,
-    [scope.tenantId, scope.storeId],
-  );
-  const winner = (["store", "tenant"] as const)
-    .map((level) => r.rows.find((row) => row.scope === level))
-    .find((row) => row !== undefined && row.kind === "set");
-  if (winner === undefined) return SYSTEM_POLICY;
-  return {
-    offlineMode: winner.offline_mode,
-    maxStalenessSeconds: winner.max_staleness_seconds,
-    warnAfterSeconds: winner.warn_after_seconds,
-    onlineWindowSeconds: winner.online_window_seconds,
-    pollIntervalSeconds: winner.poll_interval_seconds,
-    policySource: winner.scope,
-    policyRevisionId: winner.id,
-  };
 }
 
 /**
