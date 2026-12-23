@@ -32,6 +32,7 @@ from .count_flow import (
 	CountTransient,
 	ExistingCount,
 	ItemFacts,
+	LedgerBalance,
 	LineReadBack,
 	SiteStamp,
 )
@@ -174,7 +175,7 @@ class FrappeCountPort:
 		return rows[0]["content"] if rows else None
 
 	@_reads
-	def balance_at(self, item_code: str, warehouse: str, stamp: SiteStamp) -> Decimal:
+	def balance_at(self, item_code: str, warehouse: str, stamp: SiteStamp) -> LedgerBalance:
 		from erpnext.stock.stock_ledger import get_previous_sle
 
 		sle = get_previous_sle(
@@ -185,7 +186,11 @@ class FrappeCountPort:
 				"posting_time": stamp.posting_time,
 			}
 		)
-		return Decimal(str((sle or {}).get("qty_after_transaction") or 0))
+		quantity, rate, value = (
+			Decimal(str((sle or {}).get(field) or 0))
+			for field in ("qty_after_transaction", "valuation_rate", "stock_value")
+		)
+		return LedgerBalance(quantity, rate, value)
 
 	def submit(self, payload: dict) -> str:
 		"""Insert and submit one Stock Reconciliation as a unit; any failure rolls it back (RT-48 style)."""

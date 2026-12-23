@@ -11,7 +11,8 @@ the Connector's own work items (``frappe_glue.post_work_item``, as the poller se
 * opening stock, then a count increase: the extra units enter at the opening price against the Company's stock
   adjustment account, never against Temporary Opening, and the next sale is still costed at the opening price;
 * the same after the opening stock was sold out;
-* an Item opened at a confirmed zero cost sells at zero cost.
+* an Item opened at a confirmed zero cost sells at zero cost, and its count posts at zero cost in one document with
+  ordinary Items; a line whose cost ERPNext does not know is refused alone (RTV-49).
 
 Isolation as in ``test_vat_posting_db``: the test transaction with ``frappe.db.commit`` patched to a no-op, rolled
 back in cleanup. Runs only on a bench (``bench --site <site> run-tests``); without a connected site it skips.
@@ -352,3 +353,41 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 		self.assertEqual(self._gl(ack["documentRef"]["name"])[self.adjustment], Decimal("-25"))
 		self.assertEqual(self._bin(ITEM), (Decimal(2), Decimal("25"), Decimal("12.5")))
 		self._assert_only_the_opening_moved_temporary_opening("37.5")
+
+	def test_a_count_of_an_item_opened_at_zero_cost_posts_and_does_not_stop_the_other_items(self):
+		"""RTV-49: up, down and to zero, always in one document with an ordinary item."""
+		for number, (counted, ordinary) in enumerate((("12", "42"), ("8", "41"), ("0", "40")), start=1):
+			if number == 1:
+				self._open((FREE, "10", "0"), (ITEM, "40", "12.5"))
+			outcome, ack = self._count(
+				number, (FREE, counted), (ITEM, ordinary), business_date=f"2026-06-1{number}"
+			)
+			self.assertEqual(outcome, "posted", ack)
+			self.assertEqual([line["result"] for line in ack["lines"]], ["adjusted", "adjusted"])
+			self.assertEqual(self._bin(FREE)[:2], (Decimal(counted), Decimal(0)))
+			self.assertEqual(self._bin(ITEM)[:2], (Decimal(ordinary), Decimal(ordinary) * Decimal("12.5")))
+		self._assert_only_the_opening_moved_temporary_opening("500")
+
+	def test_a_count_line_without_a_known_cost_is_refused_alone(self):
+		"""The free stock is sold out, so ERPNext no longer holds any at zero: that line alone is refused."""
+		self._open((FREE, "2", "0"), (ITEM, "40", "12.5"))
+		self._sell(1, FREE, "2")
+		outcome, ack = self._count(1, (FREE, "3"), (ITEM, "42"))
+		self.assertEqual(outcome, "posted", ack)
+		refused, posted = ack["lines"]
+		self.assertEqual(
+			(refused["result"], refused["refusal"]["code"]), ("rejected", "no_valuation_history")
+		)
+		self.assertEqual(posted["result"], "adjusted")
+		self.assertEqual(self._bin(FREE)[0], Decimal(0))
+		self.assertEqual(self._bin(ITEM)[:2], (Decimal(42), Decimal("525")))
+		again, ack2 = self._count(1, (FREE, "3"), (ITEM, "42"))
+		self.assertEqual((again, ack2), (outcome, ack))
+
+	def test_oversold_free_stock_can_be_counted_to_zero(self):
+		frappe.db.set_single_value("Stock Settings", "allow_negative_stock", 1)
+		self._open((FREE, "2", "0"))
+		self._sell(1, FREE, "3")
+		outcome, ack = self._count(1, (FREE, "0"))
+		self.assertEqual(outcome, "posted", ack)
+		self.assertEqual(self._bin(FREE)[:2], (Decimal(0), Decimal(0)))

@@ -18,9 +18,10 @@ What the leg guarantees (RT-292 comments 17219/17223/17224, Confluence 78938114 
     created. A submitted match is echoed; an in-flight Draft is never resubmitted (``failed_transient``);
     a failed Draft, a cancelled document, several documents or a mismatching document is
     ``reconciliation_required`` and is never re-posted or edited (fail closed);
-  - tracked (Batch / serial) Items, a UOM other than the Item's stock UOM, an unknown Item and a
-    count-up of an Item with no stock history are refused per line with a typed refusal, and the
-    other lines still post (G6-2);
+  - tracked (Batch / serial) Items, a UOM other than the Item's stock UOM, an unknown Item, a
+    count-up of an Item with no stock history and an Item whose cost ERPNext does not know are refused
+    per line with a typed refusal, and the other lines still post (G6-2);
+  - a zero cost is accepted only for stock ERPNext itself holds at zero (RTV-49), never for a missing one;
   - lines already at their target are a verified no-op: no document, an explicit ``verified_noop``
     ack with the per-line evidence, never a fabricated ``documentRef``;
   - after the write the Stock Ledger ``qty_after`` of every posted row must equal the target and the
@@ -91,6 +92,21 @@ class ItemFacts:
 
 
 @dataclass(frozen=True)
+class LedgerBalance:
+	"""What the Stock Ledger holds for one Item and Warehouse at the count stamp."""
+
+	quantity: Decimal = Decimal(0)
+	valuation_rate: Decimal = Decimal(0)
+	stock_value: Decimal = Decimal(0)
+
+	@property
+	def held_at_zero_cost(self) -> bool:
+		"""There is stock, and ERPNext values it at exactly zero (free goods). ERPNext refuses to take stock in
+		at an unknown cost, so this is never a missing one; with nothing left on hand it cannot be told."""
+		return self.quantity > 0 and self.valuation_rate == 0 and self.stock_value == 0
+
+
+@dataclass(frozen=True)
 class ExistingCount:
 	"""One Stock Reconciliation found by provenance (Draft, submitted or cancelled)."""
 
@@ -133,7 +149,7 @@ class CountErpPort(Protocol):
 
 	def existing_documents(self, source_system: str, external_id: str) -> list[ExistingCount]: ...
 
-	def balance_at(self, item_code: str, warehouse: str, stamp: SiteStamp) -> Decimal: ...
+	def balance_at(self, item_code: str, warehouse: str, stamp: SiteStamp) -> LedgerBalance: ...
 
 	def submit(self, payload: dict) -> str: ...
 
@@ -229,16 +245,38 @@ def history_refusal(line: CountPostingLine, facts: ItemFacts, balance: Decimal) 
 	return None
 
 
+def cost_refusal(line: CountPostingLine, balance: LedgerBalance) -> CountRefusal | None:
+	"""A count that leaves stock needs a cost: the ledger's own rate, or stock it holds at zero (RTV-49).
+
+	ERPNext refuses the WHOLE document for one row without a cost, so the line is refused here alone."""
+	if Decimal(line.counted_quantity) == 0 or balance.valuation_rate > 0 or balance.held_at_zero_cost:
+		return None
+	return refusal(
+		"no_valuation_history",
+		f"ERPNext has no cost for {line.item_code!r} at {line.warehouse!r}, so its count cannot post",
+		line.line_seq,
+	)
+
+
+def _reconciliation_row(line: CountPostingLine, zero_cost: bool) -> dict:
+	# A count to zero is sent as the number 0: ERPNext asks for a cost when it sees the text "0".
+	quantity = 0 if Decimal(line.counted_quantity) == 0 else line.counted_quantity
+	row = {"item_code": line.item_code, "warehouse": line.warehouse, "qty": quantity}
+	return {**row, "allow_zero_valuation_rate": 1} if zero_cost else row
+
+
 def build_stock_reconciliation(
 	count: CountPosting,
 	lines: list[CountPostingLine],
 	stamp: SiteStamp,
 	*,
+	zero_cost: frozenset[int],
 	company: str,
 	source_system: str,
 	external_id: str,
 ) -> dict:
-	"""The native Stock Reconciliation payload. There is deliberately no valuation rate."""
+	"""The native Stock Reconciliation payload. There is deliberately no valuation rate; the ``lineSeq`` in
+	``zero_cost`` are the rows whose stock ERPNext already holds at zero."""
 	return {
 		"doctype": STOCK_RECONCILIATION,
 		"purpose": STOCK_RECONCILIATION,
@@ -248,10 +286,7 @@ def build_stock_reconciliation(
 		"posting_time": stamp.posting_time,
 		"rt_source_system": source_system,
 		"rt_external_id": external_id,
-		"items": [
-			{"item_code": line.item_code, "warehouse": line.warehouse, "qty": line.counted_quantity}
-			for line in lines
-		],
+		"items": [_reconciliation_row(line, line.line_seq in zero_cost) for line in lines],
 	}
 
 
@@ -395,6 +430,7 @@ class _Plan:
 	to_post: list[CountPostingLine]
 	noop: list[CountPostingLine]
 	refused: dict[int, CountRefusal]
+	zero_cost: frozenset[int] = frozenset()  # lineSeq of the lines whose stock ERPNext holds at zero cost
 
 
 def _rejected_outcomes(plan: _Plan) -> list[CountLineOutcome]:
@@ -428,6 +464,7 @@ def _plan_lines(
 	to_post: list[CountPostingLine] = []
 	noop: list[CountPostingLine] = []
 	refused: dict[int, CountRefusal] = {}
+	zero_cost: set[int] = set()
 	warehouse_problems = {
 		w: port.warehouse_problem(w, company) for w in sorted({x.warehouse for x in count.lines})
 	}
@@ -440,12 +477,19 @@ def _plan_lines(
 		)
 		if problem is None:
 			balance = port.balance_at(line.item_code, line.warehouse, stamp)
-			problem = history_refusal(line, facts[line.item_code], balance)
-			if problem is None:
-				(noop if Decimal(line.counted_quantity) == balance else to_post).append(line)
+			if Decimal(line.counted_quantity) == balance.quantity:
+				noop.append(line)
+				continue
+			problem = history_refusal(line, facts[line.item_code], balance.quantity) or cost_refusal(
+				line, balance
+			)
 		if problem is not None:
 			refused[line.line_seq] = problem
-	return _Plan(to_post=to_post, noop=noop, refused=refused)
+			continue
+		to_post.append(line)
+		if balance.held_at_zero_cost:
+			zero_cost.add(line.line_seq)
+	return _Plan(to_post=to_post, noop=noop, refused=refused, zero_cost=frozenset(zero_cost))
 
 
 def _all_refused(acker: _Acker, plan: _Plan) -> str:
@@ -569,14 +613,34 @@ def _echo(
 
 
 def _echo_outcomes(plan: _Plan, posted_keys: set[tuple[str, str]]) -> tuple[CountLineOutcome, ...]:
-	"""A replay's lines match the first run's: rows in the document are adjusted, the rest were no-ops."""
-	in_doc = [line for line in [*plan.to_post, *plan.noop] if (line.item_code, line.warehouse) in posted_keys]
-	rest = [
-		line for line in [*plan.to_post, *plan.noop] if (line.item_code, line.warehouse) not in posted_keys
+	"""A replay's lines match the first run's: rows in the document are adjusted, lines at their target were
+	no-ops. A line that is in neither state (refused by the first run, acceptable now) is never reported as
+	counted: it stays refused, and a new count settles it."""
+
+	def in_doc(line: CountPostingLine) -> bool:
+		return (line.item_code, line.warehouse) in posted_keys
+
+	adjusted = [
+		CountLineOutcome(line.line_seq, "adjusted", line.counted_quantity)
+		for line in [*plan.to_post, *plan.noop]
+		if in_doc(line)
 	]
-	adjusted = [CountLineOutcome(line.line_seq, "adjusted", line.counted_quantity) for line in in_doc]
-	noops = [CountLineOutcome(line.line_seq, "verified_noop", line.counted_quantity) for line in rest]
-	return tuple(sorted([*adjusted, *noops, *_rejected_outcomes(plan)], key=lambda o: o.line_seq))
+	noops = [
+		CountLineOutcome(line.line_seq, "verified_noop", line.counted_quantity)
+		for line in plan.noop
+		if not in_doc(line)
+	]
+	left_out = {
+		line.line_seq: refusal(
+			"provenance_conflict",
+			f"the posted document does not hold {line.item_code!r}; count it again",
+			line.line_seq,
+		)
+		for line in plan.to_post
+		if not in_doc(line)
+	}
+	refused = _rejected_outcomes(_Plan([], [], {**plan.refused, **left_out}))
+	return tuple(sorted([*adjusted, *noops, *refused], key=lambda o: o.line_seq))
 
 
 def _record(store: IdempotencyStore, work_item: PostingWorkItem, ref: ErpnextDocumentRef) -> None:
@@ -598,6 +662,7 @@ def _create(
 		count,
 		plan.to_post,
 		stamp,
+		zero_cost=plan.zero_cost,
 		company=company,
 		source_system=work_item.source_system,
 		external_id=work_item.external_id,
