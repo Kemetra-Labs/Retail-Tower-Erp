@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { Skeleton } from "../ui";
-import type { TodayCopy } from "./copy";
+import { type TodayCopy, rowCopyOf } from "./copy";
 import { fmtInt } from "./format";
 import { Panel, Sev } from "./parts";
 import type { QueueModel, QueueRow, SourceId, Tier } from "./queue";
@@ -22,10 +22,6 @@ interface QueueProps {
 
 export const rowLinkId = (id: SourceId): string => `d-today-link-${id}`;
 
-function whyOf(c: TodayCopy, id: SourceId, staleMinutes: number | null): string {
-  return id === "stale" && staleMinutes !== null ? c.staleWhy(staleMinutes) : c.source[id].why;
-}
-
 function CountCell({ c, row }: Readonly<{ c: TodayCopy; row: QueueRow }>): React.JSX.Element {
   if (row.n === undefined) {
     return (
@@ -40,7 +36,7 @@ function CountCell({ c, row }: Readonly<{ c: TodayCopy; row: QueueRow }>): React
         {fmtInt(row.n)}
         {row.plus ? "+" : ""}
       </b>
-      <small>{c.unit(row.def.unit, row.plus ? 3 : row.n)}</small>
+      <small>{c.unit(row.unit, row.plus ? 3 : row.n)}</small>
     </span>
   );
 }
@@ -82,7 +78,7 @@ function Row({
   staleMinutes: number | null;
 }>): React.JSX.Element {
   const { def } = row;
-  const copy = c.source[def.id];
+  const copy = rowCopyOf(c, row, staleMinutes);
   if (row.state === "error") {
     return (
       <li className="d-today-row d-today-row--err">
@@ -117,13 +113,14 @@ function Row({
   ];
   return (
     <li className={cls.filter(Boolean).join(" ")} data-sel={selected ? "" : undefined}>
-      <Sev tier={def.tier} small={kind !== "lead"} soft={kind === "lead" && def.tier === "crit"} />
+      <Sev tier={row.tier} small={kind !== "lead"} soft={kind === "lead" && row.tier === "crit"} />
       <div>
         <SelectLink id={def.id} selected={selected}>
           {copy.title}
         </SelectLink>
         <div className="w">
-          {whyOf(c, def.id, staleMinutes)}
+          {copy.why}
+          {row.signal ? <span className="wp">{c.wholeBusiness}</span> : null}
           {def.period === "now" ? null : <span className="wp">{c.period[def.period]}</span>}
         </div>
         {kind === "dim" ? (

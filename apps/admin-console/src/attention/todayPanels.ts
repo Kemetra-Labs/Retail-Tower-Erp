@@ -7,7 +7,8 @@
  *   as the legacy ledger, but they also keep which stores the page's rows name, for the per-store
  *   "issue types" column;
  * - the two readers the legacy Overview never made: the open-shifts summary and device health;
- * - the quarantined sales (sales a till could not send) and the ERPNext connection chip.
+ * - the quarantined sales (sales a till could not send) and the system status (RTV-27: the whole
+ *   body, for the ERPNext chip and the system rows of "Needs you").
  *
  * A 403/404 omits the element (`hidden`); a failure is an error with its request id, never zero.
  */
@@ -18,7 +19,7 @@ import { consoleGetOpenShiftsSummary } from "@/lib/force-action-queries";
 import { type LowStockItem, consoleListLowStock } from "@/lib/low-stock-queries";
 import { consoleListQuarantinedSales } from "@/lib/sale-quarantine-queries";
 import { consoleListShiftCloses } from "@/lib/shift-close-queries";
-import { consoleGetSystemStatus } from "@/lib/system-status-queries";
+import { type ConsoleSystemStatus, consoleGetSystemStatus } from "@/lib/system-status-queries";
 import { listUnknownItems } from "@/lib/unknown-items-queries";
 import { FORCE_CLOSED_ACTION, forceClosedRows, windowStart } from "./forceClosedLogic";
 import {
@@ -212,9 +213,13 @@ export function useForceClosedFound(
 
 export interface OpenShiftsToday {
   /** Stores with at least one open shift, with their counts. */
-  stores: { storeId: string; open: number; stale: number }[];
+  stores: { storeId: string; open: number; stuck: number }[];
   open: number;
-  stale: number;
+  /**
+   * RTV-27: open longer than the threshold with nobody signed in (`eligibleShiftCount`, what a
+   * Console force close would accept). Never `staleShiftCount`: that counts live shifts too.
+   */
+  stuck: number;
   /** The server's threshold, interpolated in copy; never typed. */
   staleThresholdMinutes: number;
   /** A cap left something out: the counts are lower bounds. */
@@ -224,21 +229,21 @@ export interface OpenShiftsToday {
 const count = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
 
-function openShiftsOf(data: unknown): OpenShiftsToday | undefined {
+export function openShiftsOf(data: unknown): OpenShiftsToday | undefined {
   const d = data as Record<string, unknown> | null | undefined;
   const open = count(d?.openShiftCount);
-  const stale = count(d?.staleShiftCount);
+  const stuck = count(d?.eligibleShiftCount);
   const threshold = count(d?.staleThresholdMinutes);
-  if (!Array.isArray(d?.stores) || open === undefined || stale === undefined) return undefined;
+  if (!Array.isArray(d?.stores) || open === undefined || stuck === undefined) return undefined;
   if (threshold === undefined || typeof d.truncated !== "boolean") return undefined;
   const stores: OpenShiftsToday["stores"] = [];
   for (const s of d.stores as Record<string, unknown>[]) {
     const o = count(s?.openShiftCount);
-    const st = count(s?.staleShiftCount);
+    const st = count(s?.eligibleShiftCount);
     if (typeof s?.storeId !== "string" || o === undefined || st === undefined) return undefined;
-    stores.push({ storeId: s.storeId, open: o, stale: st });
+    stores.push({ storeId: s.storeId, open: o, stuck: st });
   }
-  return { stores, open, stale, staleThresholdMinutes: threshold, truncated: d.truncated };
+  return { stores, open, stuck, staleThresholdMinutes: threshold, truncated: d.truncated };
 }
 
 /** Tenant-wide; the scope narrows it on the client. Not called unless the gate passes. */
@@ -271,7 +276,8 @@ function devicesOf(data: unknown): DevicesToday | undefined {
   };
 }
 
-const DEVICE_PAGE = 50;
+/** The API maximum: "no silent till" is proven only when every till fits on the page (RTV-27). */
+const DEVICE_PAGE = 200;
 
 /** One page of active tills' health; owner, tenant admin and store manager (the API's roles). */
 export function useDeviceHealth(
@@ -293,22 +299,20 @@ export function useDeviceHealth(
   });
 }
 
-export type ErpChip = "ok" | "degraded" | "down" | "unknown";
-
-function erpChipOf(data: unknown): ErpChip | undefined {
-  const comp = (data as { components?: { erpConnector?: { state?: unknown } } } | undefined)
-    ?.components?.erpConnector;
-  if (!comp) return undefined;
-  const state = comp.state;
-  return state === "ok" || state === "degraded" || state === "down" ? state : "unknown";
+function systemStatusOf(data: unknown): ConsoleSystemStatus | undefined {
+  const body = data as ConsoleSystemStatus | undefined;
+  return typeof body?.components === "object" && body.components !== null ? body : undefined;
 }
 
-/** The ERPNext connection chip (system detail). */
-export function useErpChip(session: OverviewSession): PanelState<ErpChip> {
+export const systemStatusKey = (session: OverviewSession): readonly unknown[] =>
+  overviewKey("today-system-status", session);
+
+/** The tenant's system status (system detail: owner and tenant admin; others never call it). */
+export function useSystemStatus(session: OverviewSession): PanelState<ConsoleSystemStatus> {
   const gate: PanelGate = roleGate(canSeeSystemDetail(session.role));
   return usePanelQuery({
-    key: overviewKey("today-erp-chip", session),
+    key: systemStatusKey(session),
     gate,
-    read: async () => readResult(await consoleGetSystemStatus(), erpChipOf),
+    read: async () => readResult(await consoleGetSystemStatus(), systemStatusOf),
   });
 }

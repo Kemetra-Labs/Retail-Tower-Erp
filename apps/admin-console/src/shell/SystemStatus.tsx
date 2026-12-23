@@ -15,9 +15,6 @@
 import { useActiveContextValue } from "@/context/ActiveContextProvider";
 import { formatDateTime, formatDuration, useT } from "@/i18n";
 import { consoleGetSystemStatus } from "@/lib/system-status-queries";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
-import { Link } from "react-router";
 import {
   COMPONENT_LABEL,
   STALE_AFTER_MS,
@@ -27,7 +24,10 @@ import {
   isStale,
   statusView,
   unknownView,
-} from "./systemStatusLogic";
+} from "@/lib/systemStatusLogic";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
+import { Link } from "react-router";
 
 class StatusReadError extends Error {
   constructor(readonly status: number) {
