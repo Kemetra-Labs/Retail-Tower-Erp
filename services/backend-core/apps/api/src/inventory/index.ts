@@ -88,6 +88,7 @@ export {
  * inventory). Sales provides `INVENTORY_OPEN_QUARANTINE` from a `@Global()` module that only `app.module.ts` imports.
  */
 export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count-open-quarantine.port";
+export { INVENTORY_COUNT_SALES, type InventoryCountSales } from "./count-sales.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

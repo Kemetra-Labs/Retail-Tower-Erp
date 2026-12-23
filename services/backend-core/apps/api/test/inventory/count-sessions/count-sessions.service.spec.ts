@@ -7,13 +7,13 @@
  *   1. dark by default; cross-tenant access is refused; a tracked product is refused;
  *   2. every lifecycle transition, illegal ones, and recount;
  *   3. variance uses effects recorded before the cut only;
- *   4. a late pre-cut event invalidates exactly the affected line before approval,
+ *   4. a late pre-cut event skips exactly the affected line before approval (RTV-37),
  *      and raises a finding with no stock movement after it (POS and ERP-origin);
  *   5. the approval policy: counter and submitter refused; the owner-only exception
  *      records its reason and marks the session; a non-owner cannot enable it;
  *   6. approval writes the corrections once (replay and concurrent calls) and no
  *      posting artefact exists afterwards;
- *   7. the barrier refuses a cut while a till's sale queue is not drained, or (RTV-33) while a sale of the store is
+ *   7. the barrier refuses a submit (RTV-37; before it, the cut) while a till's sale queue is not drained, or (RTV-33) while a sale of the store is
  *      open in the sale quarantine.
  *
  * Docker policy: hard failure unless MIGRATION_TEST_ALLOW_SKIP=1.
@@ -28,6 +28,7 @@ import {
   CountSessionsService,
   type CountCaller,
 } from '../../../src/inventory/count-sessions/count-sessions.service';
+import { inventoryCountSales } from '../../../src/sales/count-sales';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
@@ -116,11 +117,17 @@ async function observe(sessionId: string, product: string, quantity: string, use
   ]);
 }
 
-/** open -> observe -> cut -> submit, returning the session id. */
-async function submitted(product = PRODUCT_A_ACTIVE, quantity = '7'): Promise<string> {
+/** open -> cut -> observe, returning the session id: everything counted, ready to submit. */
+async function counted(product = PRODUCT_A_ACTIVE, quantity = '7'): Promise<string> {
   const id = await openSession([product]);
-  await observe(id, product, quantity);
   await service.takeCut(as(COUNTER), STORE_A_X, id);
+  await observe(id, product, quantity);
+  return id;
+}
+
+/** ... -> submit. */
+async function submitted(product = PRODUCT_A_ACTIVE, quantity = '7'): Promise<string> {
+  const id = await counted(product, quantity);
   await service.submit(as(COUNTER), STORE_A_X, id);
   return id;
 }
@@ -162,13 +169,13 @@ beforeAll(async () => {
   );
   await admin.query(
     `INSERT INTO erp_stock_import_runs
-       (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status, settle_seconds, overlap_seconds, ended_at)
-     SELECT gen_random_uuid(), tenant_id, store_id, id, erpnext_warehouse_ref, 'completed', 0, 0, now() + interval '10 years'
+       (id, tenant_id, store_id, warehouse_map_id, erpnext_warehouse_ref, status, settle_seconds, overlap_seconds, started_at, ended_at)
+     SELECT gen_random_uuid(), tenant_id, store_id, id, erpnext_warehouse_ref, 'completed', 0, 0, now() + interval '10 years', now() + interval '10 years'
        FROM erpnext_warehouse_map WHERE store_id = $1 AND purpose = 'stock' AND retired_at IS NULL`,
     [STORE_A_X],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine);
+  service = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine, inventoryCountSales);
 }, 240_000);
 
 afterAll(async () => {
@@ -328,8 +335,8 @@ describe('lifecycle (AC2)', () => {
     const id = await openSession();
     expect(await code(service.submit(as(COUNTER), STORE_A_X, id))).toBe('count_session_not_in_state');
     expect(await code(service.approve(as(APPROVER), STORE_A_X, id, []))).toBe('count_session_not_in_state');
-    await observe(id, PRODUCT_A_ACTIVE, '7');
     expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    await observe(id, PRODUCT_A_ACTIVE, '7');
     expect(await code(service.takeCut(as(COUNTER), STORE_A_X, id))).toBe('count_session_not_in_state');
     expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
     expect(await code(service.recordObservations(as(COUNTER), STORE_A_X, id, [
@@ -378,8 +385,8 @@ describe('variance at the cut (AC3)', () => {
     if (skipped()) return;
     await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     const id = await openSession();
-    await observe(id, PRODUCT_A_ACTIVE, '7');
     await service.takeCut(as(COUNTER), STORE_A_X, id);
+    await observe(id, PRODUCT_A_ACTIVE, '7');
     await seedEffect(PRODUCT_A_ACTIVE, '5'); // received and occurred after the cut
     await service.submit(as(COUNTER), STORE_A_X, id);
     const line = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
@@ -390,11 +397,10 @@ describe('variance at the cut (AC3)', () => {
 });
 
 describe('a writer that straddles the cut (RT-1634)', () => {
-  it('is not counted at the cut and is found as a late event once it commits', async () => {
+  it('is not counted at the cut, and the line knows about it once it commits (RTV-37: it is judged, not guessed)', async () => {
     if (skipped()) return;
     await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     const id = await openSession();
-    await observe(id, PRODUCT_A_ACTIVE, '7');
     // A sale of 2 whose transaction starts BEFORE the cut (received_at and occurred_at = its start)...
     const writer = await admin.connect();
     try {
@@ -415,14 +421,11 @@ describe('a writer that straddles the cut (RT-1634)', () => {
       [id, STORE_A_X, PRODUCT_A_ACTIVE],
     );
     expect(received.rows[0]!.before).toBe(true); // the case the received_at rule missed
-    const session = await service.getSession(as(COUNTER), STORE_A_X, id);
-    expect(session.lateEventFindingCount).toBe(1);
-    const findings = await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50);
-    expect(findings.items[0]).toMatchObject({ productId: PRODUCT_A_ACTIVE, assessment: 'understated', quantity: '2.0000' });
-    await observe(id, PRODUCT_A_ACTIVE, '7'); // the finding set the line's observation aside (G6-4)
+    await observe(id, PRODUCT_A_ACTIVE, '7');
     await service.submit(as(COUNTER), STORE_A_X, id);
     const line = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
-    expect(line.expectedQuantity).toBe('10.0000'); // frozen at the cut: the straddling sale is not in it
+    expect(line.expectedQuantity).toBe('10.0000'); // frozen at the cut: the straddling movement is not in it
+    expect(line.refusal?.code).toBe('count_line_movement_unclear'); // not a sale whose order is known: never guessed
   });
 
   it('counts a writer that committed before the cut and raises no finding for it', async () => {
@@ -430,8 +433,8 @@ describe('a writer that straddles the cut (RT-1634)', () => {
     await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     await seedEffect(PRODUCT_A_ACTIVE, '-2');
     const id = await openSession();
-    await observe(id, PRODUCT_A_ACTIVE, '8');
     await service.takeCut(as(COUNTER), STORE_A_X, id);
+    await observe(id, PRODUCT_A_ACTIVE, '8');
     const session = await service.getSession(as(COUNTER), STORE_A_X, id);
     expect(session.lateEventFindingCount).toBe(0);
     await service.submit(as(COUNTER), STORE_A_X, id);
@@ -443,41 +446,55 @@ describe('a writer that straddles the cut (RT-1634)', () => {
     if (skipped()) return;
     await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     const id = await openSession();
-    await observe(id, PRODUCT_A_ACTIVE, '7');
     await service.takeCut(as(COUNTER), STORE_A_X, id);
+    await observe(id, PRODUCT_A_ACTIVE, '7');
     await admin.query(`UPDATE count_sessions SET cut_snapshot = NULL WHERE id = $1`, [id]);
     await seedEffect(PRODUCT_A_ACTIVE, '-2', { occurredAt: '2020-01-02T00:00:00Z' });
+    await service.submit(as(COUNTER), STORE_A_X, id);
+    const line = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
+    expect(line.expectedQuantity).toBe('10.0000');
+    expect(line.refusal?.code).toBe('count_line_movement_unclear'); // the 10 is known by received_at, the -2 is not
+  });
+
+  it('keeps the earlier late-event rule for a session approved before 0164 (no submit snapshot)', async () => {
+    if (skipped()) return;
+    await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
+    const id = await submitted();
+    await service.approve(as(APPROVER), STORE_A_X, id, await acks(id));
+    const approved = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]!;
+    await admin.query(`UPDATE count_sessions SET submit_snapshot = NULL WHERE id = $1`, [id]);
+    await admin.query(`UPDATE count_observations SET counted_at = '2020-01-02T00:00:00Z' WHERE session_id = $1`, [id]); // counted before its cut
+    await seedEffect(PRODUCT_A_ACTIVE, '-1'); // after the cut
+    await seedEffect(PRODUCT_A_ACTIVE, '-2', { occurredAt: '2020-01-03T00:00:00Z' });
     const findings = await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50);
-    expect(findings.items).toHaveLength(1);
+    expect(findings.items.map((f) => f.quantity)).toEqual(['2.0000']);
+    expect((await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items[0]).toMatchObject({
+      countedQuantity: approved.countedQuantity,
+      expectedQuantity: approved.expectedQuantity,
+    });
   });
 });
 
 describe('late pre-cut events (AC4)', () => {
-  it('before approval invalidates exactly the affected line and returns the session to review (POS)', async () => {
+  it('before approval skips exactly the affected line and throws no count away (POS)', async () => {
     if (skipped()) return;
     await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     await seedEffect(PRODUCT_A_RETIRED, '4', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     const id = await openSession([PRODUCT_A_ACTIVE, PRODUCT_A_RETIRED]);
+    await service.takeCut(as(COUNTER), STORE_A_X, id);
     await observe(id, PRODUCT_A_ACTIVE, '7');
     await observe(id, PRODUCT_A_RETIRED, '4');
-    await service.takeCut(as(COUNTER), STORE_A_X, id);
     await service.submit(as(COUNTER), STORE_A_X, id);
     const reviewed = await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50);
     const versions = Object.fromEntries(reviewed.items.map((l) => [l.productId, l.lineVersion]));
     // A sale of 2 made before the cut reaches Backend-Core after it.
     await seedEffect(PRODUCT_A_ACTIVE, '-2', { occurredAt: '2020-01-02T00:00:00Z' });
     const session = await service.getSession(as(COUNTER), STORE_A_X, id);
-    expect(session.state).toBe('cut_taken');
-    expect(session.lateEventFindingCount).toBe(1);
-    const findings = await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50);
-    expect(findings.items[0]).toMatchObject({ productId: PRODUCT_A_ACTIVE, assessment: 'understated', quantity: '2.0000', oversellRisk: false });
-    await observe(id, PRODUCT_A_ACTIVE, '7');
-    await service.submit(as(COUNTER), STORE_A_X, id);
-    const again = Object.fromEntries(
-      (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items.map((l) => [l.productId, l.lineVersion]),
-    );
-    expect(Number(again[PRODUCT_A_ACTIVE])).toBeGreaterThan(Number(versions[PRODUCT_A_ACTIVE]));
-    expect(again[PRODUCT_A_RETIRED]).toBe(versions[PRODUCT_A_RETIRED]);
+    expect(session).toMatchObject({ state: 'submitted', lateEventFindingCount: 0 });
+    const again = (await service.listVarianceLines(as(COUNTER), STORE_A_X, id, null, null, 50)).items;
+    expect(Object.fromEntries(again.map((l) => [l.productId, l.lineVersion]))).toEqual(versions);
+    expect(again.find((l) => l.productId === PRODUCT_A_ACTIVE)!.refusal?.code).toBe('count_line_movement_unclear');
+    expect(again.find((l) => l.productId === PRODUCT_A_RETIRED)!.refusal).toBeNull();
   });
 
   it('after approval raises a finding, moves the session to needs_attention and moves no stock (POS)', async () => {
@@ -500,6 +517,7 @@ describe('late pre-cut events (AC4)', () => {
     if (skipped()) return;
     await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, receivedAt: '2020-01-01T00:00:00Z', occurredAt: '2020-01-01T00:00:00Z' });
     const id = await submitted();
+    await service.approve(as(APPROVER), STORE_A_X, id, await acks(id));
     await seedEffect(PRODUCT_A_ACTIVE, '6', { erpOrigin: true, confirmed: true, occurredAt: '2020-01-02T00:00:00Z' });
     const findings = await service.listLateEventFindings(as(COUNTER), STORE_A_X, id, null, 50);
     expect(findings.items).toHaveLength(1);
@@ -604,8 +622,8 @@ describe('approval writes the corrections once (AC6)', () => {
   });
 });
 
-describe('Count Cut barrier (AC7)', () => {
-  it('refuses the cut while a till has a pending sale, naming the device, and allows it once drained', async () => {
+describe('the barrier at submit (AC7)', () => {
+  it('refuses the submit while a till has a pending sale, naming the device, and allows it once drained', async () => {
     if (skipped()) return;
     const device = '0a000000-0000-7000-8000-00000000de01';
     await admin.query(
@@ -614,28 +632,28 @@ describe('Count Cut barrier (AC7)', () => {
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0, 0, 0)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET sale_queue_pending = 2, last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
-    const id = await openSession();
-    const refused = await service.takeCut(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
+    const id = await counted();
+    const refused = await service.submit(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
     expect(refused).toBeInstanceOf(ConflictException);
     expect((refused as ConflictException).getResponse()).toMatchObject({
       code: 'count_cut_barrier_not_met',
       details: { devices: [{ deviceId: device, reason: 'queue_pending' }], warehouses: [] },
     });
-    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
     await admin.query(`UPDATE device_health SET sale_queue_pending = 0 WHERE device_id = $1`, [device]);
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
   });
 
-  it('RT-1635: refuses the cut while a till has an unsettled void or return, and while it does not report those queues', async () => {
+  it('RT-1635: refuses the submit while a till has an unsettled void or return, and while it does not report those queues', async () => {
     if (skipped()) return;
     const device = '0a000000-0000-7000-8000-00000000de02';
     await admin.query(
@@ -646,15 +664,15 @@ describe('Count Cut barrier (AC7)', () => {
     // An older POS: it reports its sale queue (empty) but no void or return queue (its RT-1636
     // sequence window is reported empty, so only the void and return queues are under test).
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
-    const id = await openSession();
+    const id = await counted();
     const blockedWith = async (): Promise<unknown> => {
-      const refused = await service.takeCut(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
+      const refused = await service.submit(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
       expect(refused).toBeInstanceOf(ConflictException);
       const body = (refused as ConflictException).getResponse() as { code: string; details: { devices: unknown[] } };
       expect(body.code).toBe('count_cut_barrier_not_met');
@@ -671,15 +689,15 @@ describe('Count Cut barrier (AC7)', () => {
     expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
     await setQueues(0, 0, 0, 1);
     expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
-    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
     await setQueues(0, 0, 0, 0);
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
   });
 });
 
-describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
+describe('the barrier at submit: the per-device event sequence (RT-1636)', () => {
   const device = '0a000000-0000-7000-8000-00000000de03';
   const recordSeq = (seq: number, kind = 'sale'): Promise<unknown> =>
     admin.query(
@@ -694,7 +712,7 @@ describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
       last,
     ]);
 
-  it('refuses the cut on a sequence gap or an unreported sequence, ignores replays, and allows it once complete', async () => {
+  it('refuses the submit on a sequence gap or an unreported sequence, ignores replays, and allows it once complete', async () => {
     if (skipped()) return;
     await admin.query(
       `INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('ad', 32), 'hex'))
@@ -703,15 +721,15 @@ describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
     );
     // Every queue empty and fresh: only the sequence decides. An older POS reports no window.
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
-    const id = await openSession();
+    const id = await counted();
     const blockedWith = async (): Promise<unknown> => {
-      const refused = await service.takeCut(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
+      const refused = await service.submit(as(COUNTER), STORE_A_X, id).catch((e: ConflictException) => e);
       expect(refused).toBeInstanceOf(ConflictException);
       const body = (refused as ConflictException).getResponse() as { code: string; details: { devices: unknown[] } };
       expect(body.code).toBe('count_cut_barrier_not_met');
@@ -737,11 +755,11 @@ describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
     );
     expect(dupes.rows[0]!.n).toBe('1');
     expect(await blockedWith()).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
-    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
 
     // The missing event lands (e.g. a refused void, which is settled too): the window is complete.
     await recordSeq(103, 'void');
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
 
     await admin.query(`DELETE FROM device_event_seqs WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
@@ -756,21 +774,21 @@ describe('Count Cut barrier: the per-device event sequence (RT-1636)', () => {
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 42, 42)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 42, 42)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
-    const id = await openSession();
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    const id = await counted();
+    expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
     await admin.query(`DELETE FROM device_health WHERE device_id = $1`, [device]);
     await admin.query(`DELETE FROM devices WHERE id = $1`, [device]);
   });
 });
 
-describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
+describe('the barrier at submit: open sale-quarantine items (RTV-33)', () => {
   const device = '0a000000-0000-7000-8000-00000000de04';
   const saleId = '0a000000-0000-7000-8000-00000000fa00';
   const FIXTURE = 'rtv-33-';
@@ -782,10 +800,10 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
       [device, TENANT_A],
     );
   }
@@ -826,7 +844,7 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
   }
 
   const blockedDevices = async (sessionId: string, svc = service): Promise<unknown> => {
-    const refused = await svc.takeCut(as(COUNTER), STORE_A_X, sessionId).catch((e: ConflictException) => e);
+    const refused = await svc.submit(as(COUNTER), STORE_A_X, sessionId).catch((e: ConflictException) => e);
     expect(refused).toBeInstanceOf(ConflictException);
     const body = (refused as ConflictException).getResponse() as { code: string; details: { devices: unknown[] } };
     expect(body.code).toBe('count_cut_barrier_not_met');
@@ -845,29 +863,29 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
     await admin.query(`DELETE FROM devices WHERE token_hash IN (decode(repeat('ae', 32), 'hex'), decode(repeat('af', 32), 'hex'))`);
   });
 
-  it('refuses the cut while refused sales of the store wait for repair, naming the till that uploaded them once', async () => {
+  it('refuses the submit while refused sales of the store wait for repair, naming the till that uploaded them once', async () => {
     if (skipped()) return;
     await quarantine('one');
     await quarantine('two');
-    const id = await openSession();
+    const id = await counted();
     expect(await blockedDevices(id)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
-    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('open');
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
   });
 
-  it.each(['captured', 'already-captured', 'written-off'] as const)('allows the cut once the item is %s', async (state) => {
+  it.each(['captured', 'already-captured', 'written-off'] as const)('allows the submit once the item is %s', async (state) => {
     if (skipped()) return;
     await quarantine('one');
-    const id = await openSession();
+    const id = await counted();
     expect(await blockedDevices(id)).toHaveLength(1);
     await resolve('one', state);
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    expect((await service.submit(as(COUNTER), STORE_A_X, id)).state).toBe('submitted');
   });
 
   it('still refuses when the till that uploaded the sale is revoked, though the store has no live till left', async () => {
     if (skipped()) return;
     await quarantine('one');
     await admin.query(`UPDATE devices SET revoked_at = now() WHERE id = $1`, [device]);
-    expect(await blockedDevices(await openSession())).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    expect(await blockedDevices(await counted())).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
   });
 
   it.each([
@@ -881,7 +899,7 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
       [deviceId, other.tenantId, other.storeId],
     );
     await quarantine('elsewhere', { ...other, deviceId });
-    expect((await service.takeCut(as(COUNTER), STORE_A_X, await openSession())).state).toBe('cut_taken');
+    expect((await service.submit(as(COUNTER), STORE_A_X, await counted())).state).toBe('submitted');
   });
 
   it('still refuses when the upload and the beat that drops the sale land between the two reads', async () => {
@@ -900,8 +918,9 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
           return seen;
         },
       },
+      inventoryCountSales,
     );
-    expect(await blockedDevices(await openSession(), racing)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    expect(await blockedDevices(await counted(), racing)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
   });
 });
 
@@ -909,6 +928,7 @@ describe('guards', () => {
   it('rejects an observation outside the scope and an unknown location', async () => {
     if (skipped()) return;
     const id = await openSession();
+    await service.takeCut(as(COUNTER), STORE_A_X, id);
     expect(await code(service.recordObservations(as(COUNTER), STORE_A_X, id, [
       { productId: PRODUCT_A_RETIRED, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: '1', stockingUnit: 'each' },
     ]))).toBe(BadRequestException.name);
@@ -917,5 +937,22 @@ describe('guards', () => {
     ]))).toBe(BadRequestException.name);
     expect(ForbiddenException).toBeDefined();
     expect(NotFoundException).toBeDefined();
+  });
+});
+
+describe('RTV-37: a refused line releases its product', () => {
+  it('a product whose line was refused at approval can be counted again in a new session', async () => {
+    if (skipped()) return;
+    await seedEffect(PRODUCT_A_ACTIVE, '10', { confirmed: true, erpOrigin: true });
+    const id = await openSession();
+    await service.takeCut(as(COUNTER), STORE_A_X, id);
+    await service.recordObservations(as(COUNTER), STORE_A_X, id, [
+      { productId: PRODUCT_A_ACTIVE, locationId: primaryLocation, inventoryStatus: 'sellable', countedQuantity: '9', stockingUnit: 'box' },
+    ]);
+    await service.submit(as(COUNTER), STORE_A_X, id);
+    const done = await service.approve(as(APPROVER), STORE_A_X, id, []);
+    expect(done.state).toBe('needs_attention');
+    expect(await corrections(id)).toBe(0);
+    expect(await code(service.createSession(as(COUNTER), STORE_A_X, [PRODUCT_A_ACTIVE], null))).toBe('ok');
   });
 });

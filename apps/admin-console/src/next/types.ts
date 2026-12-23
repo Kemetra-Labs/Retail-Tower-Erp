@@ -78,6 +78,16 @@ export interface VNextAdapter {
    * mount renders nothing. Optional: without it the view shows no card.
    */
   readonly booksAsk?: (filter: { storeId: string; valid: boolean }) => ReactNode;
+  /**
+   * RTV-56: the catalog quality Ask panel for the Products workspace (Catalog and Unmatched
+   * barcodes), built by composition. Shown inside a slot that hides when the mount renders nothing.
+   */
+  readonly catalogAsk?: ReactNode;
+  /**
+   * RTV-56: the Shift & Cash Ask panel for the Sales workspace (By day), built by composition so
+   * `src/next` never imports `@/shift-closes`. It shares the Sales Ask card.
+   */
+  readonly shiftAsk?: ReactNode;
   /** Wraps the routed surface (support-session expiry replaces the body). */
   readonly renderSurface: (surface: ReactNode) => ReactNode;
 }

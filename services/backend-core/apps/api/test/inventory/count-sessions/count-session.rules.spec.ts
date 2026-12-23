@@ -38,7 +38,6 @@ describe('lifecycle', () => {
     ['open', 'cancel', 'cancelled'],
     ['cut_taken', 'cancel', 'cancelled'],
     ['submitted', 'cancel', 'cancelled'],
-    ['open', 'observe', 'open'],
     ['cut_taken', 'observe', 'cut_taken'],
   ];
   it.each(legal)('%s --%s--> %s', (from, command, to) => {
@@ -117,13 +116,21 @@ describe('flags and refusals (G6-2)', () => {
     expect(needsAcknowledgement([])).toBe(false);
   });
   it('refuses unmapped and UOM-mismatch lines, which cannot be acknowledged into posting', () => {
-    expect(refusalFor({ flags: ['unmapped'], varianceQuantity: '-1.0000', hasValuationHistory: true })).toBe('count_line_unmapped');
-    expect(refusalFor({ flags: ['uom_mismatch'], varianceQuantity: '0.0000', hasValuationHistory: true })).toBe('count_line_uom_mismatch');
+    expect(refusalFor({ flags: ['unmapped'], varianceQuantity: '-1.0000', hasValuationHistory: true, movementUnclear: false })).toBe('count_line_unmapped');
+    expect(refusalFor({ flags: ['uom_mismatch'], varianceQuantity: '0.0000', hasValuationHistory: true, movementUnclear: false })).toBe('count_line_uom_mismatch');
   });
   it('refuses a count-up with no valuation history, but not a count-down or a count-up with history', () => {
-    expect(refusalFor({ flags: [], varianceQuantity: '2.0000', hasValuationHistory: false })).toBe('count_up_without_valuation_history');
-    expect(refusalFor({ flags: [], varianceQuantity: '-2.0000', hasValuationHistory: false })).toBeNull();
-    expect(refusalFor({ flags: [], varianceQuantity: '2.0000', hasValuationHistory: true })).toBeNull();
+    expect(refusalFor({ flags: [], varianceQuantity: '2.0000', hasValuationHistory: false, movementUnclear: false })).toBe('count_up_without_valuation_history');
+    expect(refusalFor({ flags: [], varianceQuantity: '-2.0000', hasValuationHistory: false, movementUnclear: false })).toBeNull();
+    expect(refusalFor({ flags: [], varianceQuantity: '2.0000', hasValuationHistory: true, movementUnclear: false })).toBeNull();
+  });
+});
+
+describe('RTV-37: a line whose stock moved during the count', () => {
+  it('is refused, but a line that cannot post at all keeps its own reason', () => {
+    const base = { varianceQuantity: '2.0000', hasValuationHistory: false, movementUnclear: true };
+    expect(refusalFor({ ...base, flags: [] })).toBe('count_line_movement_unclear');
+    expect(refusalFor({ ...base, flags: ['unmapped'] })).toBe('count_line_unmapped');
   });
 });
 
@@ -175,12 +182,13 @@ describe('late pre-cut assessment (G6-4)', () => {
   });
 });
 
-describe('Count Cut barrier', () => {
-  const cutAt = new Date('2026-11-16T10:00:00Z');
+describe('the barrier at submit', () => {
+  const lastCountAt = new Date('2026-11-16T10:00:00Z');
   const healthy = (id: string, over: Partial<BarrierDevice> = {}): BarrierDevice => ({
     deviceId: id,
     hasHealthRow: true,
-    lastSeenAt: new Date('2026-11-16T10:00:01Z'),
+    lastSeenAt: new Date('2026-11-16T10:01:00Z'),
+    clockReported: true,
     pending: 0,
     deadLetter: 0,
     held: 0,
@@ -196,11 +204,11 @@ describe('Count Cut barrier', () => {
   const wh = (ref: string, endedAt: string | null) => ({
     warehouseMapId: `m-${ref}`,
     erpnextWarehouseRef: ref,
-    lastCompletedEndedAt: endedAt ? new Date(endedAt) : null,
+    importedUntil: endedAt ? new Date(endedAt) : null,
   });
 
-  it('allows the cut when every device is drained and every warehouse imported past the cut', () => {
-    expect(evaluateBarrier(cutAt, [healthy('d1')], [wh('W1', '2026-11-16T10:00:05Z')], [])).toEqual({
+  it('allows the submit when every device is drained and every warehouse imported past the last count', () => {
+    expect(evaluateBarrier(lastCountAt, [healthy('d1')], [wh('W1', '2026-11-16T10:00:05Z')], [])).toEqual({
       allowed: true,
       devices: [],
       warehouses: [],
@@ -208,15 +216,16 @@ describe('Count Cut barrier', () => {
   });
   it('blocks a device with no health row, a stale beat, a pending, dead-letter or held sale, or a NULL count', () => {
     const verdict = evaluateBarrier(
-      cutAt,
+      lastCountAt,
       [
         healthy('ok'),
         healthy('no-health', { hasHealthRow: false, lastSeenAt: null, pending: null, deadLetter: null, held: null, voidPending: null, voidHeld: null, returnPending: null, returnHeld: null }),
-        healthy('stale', { lastSeenAt: new Date('2026-11-16T09:59:59Z') }),
+        healthy('stale', { lastSeenAt: new Date('2026-11-16T10:00:59Z') }), // under a minute after the last count
         healthy('pending', { pending: 1 }),
         healthy('dead', { deadLetter: 2 }),
         healthy('held', { held: 1 }),
         healthy('null-counts', { pending: null, deadLetter: null, held: null }),
+        healthy('no-clock', { clockReported: false }),
       ],
       [],
       [],
@@ -229,11 +238,12 @@ describe('Count Cut barrier', () => {
       { deviceId: 'dead', reason: 'queue_pending' },
       { deviceId: 'held', reason: 'queue_pending' },
       { deviceId: 'null-counts', reason: 'queue_unknown' },
+      { deviceId: 'no-clock', reason: 'queue_unknown' },
     ]);
   });
   it('blocks a device with an unsettled void or return, or one that does not report those queues (RT-1635)', () => {
     const verdict = evaluateBarrier(
-      cutAt,
+      lastCountAt,
       [
         healthy('ok'),
         healthy('void-pending', { voidPending: 1 }),
@@ -260,7 +270,7 @@ describe('Count Cut barrier', () => {
   });
   it('blocks a device whose event sequence has a gap, or that reports no sequence (RT-1636)', () => {
     const verdict = evaluateBarrier(
-      cutAt,
+      lastCountAt,
       [
         healthy('ok'),
         healthy('no-events-yet', { seqFloor: 7, seqLastIssued: 7, seqRecorded: 0 }),
@@ -280,9 +290,9 @@ describe('Count Cut barrier', () => {
       { deviceId: 'stale-wins', reason: 'stale_heartbeat' },
     ]);
   });
-  it('blocks a warehouse with no completed run or one that ended before the cut request', () => {
+  it('blocks a warehouse with no completed run or one that did not read up to the last count', () => {
     const verdict = evaluateBarrier(
-      cutAt,
+      lastCountAt,
       [healthy('d1')],
       [wh('never', null), wh('old', '2026-11-16T09:59:59Z'), wh('fresh', '2026-11-16T10:00:00Z')],
       [],
@@ -295,7 +305,7 @@ describe('Count Cut barrier', () => {
   });
   it('blocks a device with an open quarantined sale, once, keeping an earlier reason (RTV-33)', () => {
     const verdict = evaluateBarrier(
-      cutAt,
+      lastCountAt,
       [healthy('ok'), healthy('uploader'), healthy('stale', { lastSeenAt: new Date('2026-11-16T09:59:59Z') })],
       [],
       ['no-longer-live', 'stale', 'uploader'],
@@ -308,6 +318,6 @@ describe('Count Cut barrier', () => {
     ]);
   });
   it('allows a store with no live device and no mapped warehouse (nothing to wait for)', () => {
-    expect(evaluateBarrier(cutAt, [], [], []).allowed).toBe(true);
+    expect(evaluateBarrier(lastCountAt, [], [], []).allowed).toBe(true);
   });
 });

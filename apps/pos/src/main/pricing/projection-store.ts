@@ -64,7 +64,7 @@ interface ReportClock {
 
 const STEP_ROWS = 2_000;
 
-const SCOPE_IS = 'tenant_id = ? AND branch_id = ? AND terminal_id = ? AND paired_at = ?';
+export const SCOPE_IS = 'tenant_id = ? AND branch_id = ? AND terminal_id = ? AND paired_at = ?';
 const SELECT_SCOPE =
   'SELECT tenant_id, branch_id, terminal_id, paired_at FROM terminal_assignment WHERE id = 1';
 const SEGMENT_COLUMNS =
@@ -88,7 +88,7 @@ const QUEUE_ACK = `INSERT OR REPLACE INTO pricing_ack_queue
   (tenant_id, branch_id, terminal_id, paired_at, status, store_revision, time_basis_epoch,
    failure_code, applied_at_ms, clock_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-interface Statement {
+export interface Statement {
   get(...params: unknown[]): unknown;
   all(...params: unknown[]): unknown[];
   run(...params: unknown[]): { readonly changes: number };
@@ -121,14 +121,14 @@ function segmentOf(row: SegmentRow): PricingSegment {
   } as PricingSegment;
 }
 
-const paramsOf = (s: PairingScope): readonly unknown[] => [
+export const paramsOf = (s: PairingScope): readonly unknown[] => [
   s.tenant_id,
   s.branch_id,
   s.terminal_id,
   s.paired_at,
 ];
 
-const sameScope = (a: PairingScope, b: PairingScope): boolean =>
+export const sameScope = (a: PairingScope, b: PairingScope): boolean =>
   a.tenant_id === b.tenant_id &&
   a.branch_id === b.branch_id &&
   a.terminal_id === b.terminal_id &&

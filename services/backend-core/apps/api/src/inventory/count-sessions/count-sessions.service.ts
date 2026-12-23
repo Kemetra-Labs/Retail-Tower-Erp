@@ -37,8 +37,9 @@ import {
 } from '../inventory-write.helpers';
 import { MOVEMENT_COLUMNS } from '../inventory.types';
 import { writeAudit } from '../position-events/position-event.writer';
+import { INVENTORY_COUNT_SALES, type InventoryCountSales } from '../count-sales.port';
 import { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from '../count-open-quarantine.port';
-import { readBarrier } from './count-barrier';
+import { assertReportedPastCounts, assertSubmittedUnderPresentRules, storeSubmission } from './count-submit';
 import { compensationBody } from './late-compensation.service';
 import { listCompensations } from './late-compensation.store';
 import { sessionOutcome } from './count-emission';
@@ -50,6 +51,7 @@ import {
 } from './count-session.cursor';
 import {
   CountRuleError,
+  SKIPPED_REFUSAL,
   approvalOutcome,
   checkAcknowledgements,
   nextState,
@@ -62,7 +64,9 @@ import {
   buildLine,
   counterIds,
   findingBody,
+  keepSkips,
   loadLines,
+  loadReviewLines,
   loadSession,
   scanLateEvents,
   scopeConflict,
@@ -130,6 +134,7 @@ export class CountSessionsService {
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(MembershipRepository) private readonly memberships: MembershipRepository,
     @Inject(INVENTORY_OPEN_QUARANTINE) private readonly quarantine: InventoryOpenQuarantine,
+    @Inject(INVENTORY_COUNT_SALES) private readonly sales: InventoryCountSales,
   ) {}
 
   private async tx<T>(caller: CountCaller, fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -169,7 +174,7 @@ export class CountSessionsService {
     sessionId: string,
   ): Promise<SessionRow> {
     const row = await this.lockedSession(client, storeId, sessionId);
-    return (await scanLateEvents(client, row)).session;
+    return (await scanLateEvents(client, this.sales, row)).session;
   }
 
   private async bodyOf(
@@ -249,7 +254,13 @@ export class CountSessionsService {
         [storeId],
       );
       const clash = await client.query(
-        `SELECT 1 FROM count_sessions WHERE store_id = $1 AND state = ANY($2::text[]) AND scope_product_ids && $3::uuid[] LIMIT 1`,
+        // RTV-37: an approved session wrote nothing for a refused line, so that product is free to be counted again.
+        `SELECT 1
+           FROM count_sessions s
+           JOIN count_session_lines l ON l.session_id = s.id
+          WHERE s.store_id = $1 AND s.state = ANY($2::text[]) AND l.tenant_product_ref = ANY($3::uuid[])
+            AND (s.approved_at IS NULL OR l.refusal_code IS NULL)
+          LIMIT 1`,
         [storeId, LIVE_STATES, ids],
       );
       if (clash.rows.length > 0) throw scopeConflict();
@@ -341,13 +352,14 @@ export class CountSessionsService {
         });
       }
       const after = cursor ? decodeCountCursor(cursor, binding) : null;
-      const all = (await loadLines(client, sessionId)).filter(
+      const all = (await loadReviewLines(client, this.sales, session)).filter(
         (l) => !after || l.tenant_product_ref > after.a,
       );
       const items: VarianceLineBody[] = [];
       let nextCursor: string | null = null;
       for (const row of all) {
-        const built = await buildLine(client, session, row);
+        const built = await buildLine(client, this.sales, session, row);
+        if (built.movementUnclear) await keepSkips(client, session, [row.tenant_product_ref]);
         if (flagged !== null && built.body.flags.length > 0 !== flagged) continue;
         if (items.length === limit) {
           nextCursor = encodeCountCursor(binding, { a: items[items.length - 1]!.productId, b: '' });
@@ -459,7 +471,7 @@ export class CountSessionsService {
     return this.tx(caller, async (client) => {
       const session = await this.lockedSession(client, storeId, sessionId);
       nextState(session.state, 'cut');
-      // One timestamp is both the request time the barrier is judged against and the cut. The snapshot taken
+      // RTV-37: the cut is taken at once; the tills and the ERP import are proven at submit. The snapshot taken
       // in the same statement decides what the cut counts (RT-1634): a movement is expected-at-cut only when
       // its writer had committed by then. `received_at` is the writer's transaction START, so a writer that
       // straddles the cut is neither counted here nor (by `received_at`) seen as late; by the snapshot it is
@@ -471,15 +483,6 @@ export class CountSessionsService {
       ).rows[0]!;
       const requested = cutRow.t;
       const snapshot = cutRow.snap;
-      const verdict = await readBarrier(client, { tenantId: caller.tenantId, storeId }, requested, this.quarantine);
-      if (!verdict.allowed) {
-        throw new ConflictException({
-          code: 'count_cut_barrier_not_met',
-          message:
-            'The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine.',
-          details: { devices: verdict.devices, warehouses: verdict.warehouses },
-        });
-      }
       const effects = await client.query<{ n: string; last_id: string | null }>(
         `SELECT count(*)::text AS n, max(id::text) AS last_id FROM stock_movements
           WHERE store_id = $1 AND pg_visible_in_snapshot(writer_xid, $2::pg_snapshot)`,
@@ -526,10 +529,11 @@ export class CountSessionsService {
       nextState(session.state, 'submit');
       const lines = await loadLines(client, sessionId);
       const built: BuiltLine[] = [];
-      for (const l of lines) built.push(await buildLine(client, session, l)); // refuses an out-of-range total (400)
+      for (const l of lines) built.push(await buildLine(client, this.sales, session, l)); // refuses an out-of-range total (400)
       if (built.some((b) => b.observed.length === 0)) {
-        throw new BadRequestException('Every product of the scope needs at least one observation.');
+        throw new BadRequestException('Every product of the scope needs at least one observation saved after the Count Cut.');
       }
+      await assertReportedPastCounts(client, { tenantId: caller.tenantId, storeId }, built, this.quarantine);
       // A product with no stock history takes the unit of its observations.
       await client.query(
         `UPDATE count_session_lines l
@@ -539,11 +543,8 @@ export class CountSessionsService {
           WHERE l.session_id = $1 AND l.stocking_unit IS NULL`,
         [sessionId],
       );
-      await client.query(
-        `UPDATE count_sessions SET state = 'submitted', submitted_by = $2, submitted_at = now(), updated_at = now() WHERE id = $1`,
-        [sessionId, caller.userId],
-      );
-      await audit(client, caller, 'submit', sessionId, { storeId, lines: lines.length });
+      const skippedLines = await storeSubmission(client, this.sales, { ...session, cut_at: session.cut_at! }, lines, caller.userId);
+      await audit(client, caller, 'submit', sessionId, { storeId, lines: lines.length, skippedLines });
       return await this.bodyOf(client, storeId, sessionId);
     });
   }
@@ -565,14 +566,14 @@ export class CountSessionsService {
         `UPDATE count_session_lines l
             SET reset_after_seq = COALESCE((SELECT max(o.seq) FROM count_observations o
                                              WHERE o.session_id = l.session_id AND o.tenant_product_ref = l.tenant_product_ref), 0),
-                line_version = l.line_version + 1,
+                line_version = l.line_version + 1, refusal_code = NULL,
                 acknowledged_by = NULL, acknowledged_at = NULL, acknowledged_version = NULL, acknowledgement_note = NULL,
                 updated_at = now()
           WHERE l.session_id = $1 AND l.tenant_product_ref = ANY($2::uuid[])`,
         [sessionId, [...new Set(productIds)]],
       );
       await client.query(
-        `UPDATE count_sessions SET state = 'cut_taken', submitted_by = NULL, submitted_at = NULL, updated_at = now() WHERE id = $1`,
+        `UPDATE count_sessions SET state = 'cut_taken', submitted_by = NULL, submitted_at = NULL, submit_snapshot = NULL, updated_at = now() WHERE id = $1`,
         [sessionId],
       );
       await audit(client, caller, 'recount', sessionId, {
@@ -596,13 +597,14 @@ export class CountSessionsService {
   ): Promise<CountSessionBody> {
     return this.command(caller, storeId, sessionId, async (client, session) => {
       nextState(session.state, 'approve');
+      assertSubmittedUnderPresentRules(session);
       const inScope = new Set(session.scope_product_ids);
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
         throw new BadRequestException('An acknowledged product is outside the session scope.');
       }
-      const lines = await loadLines(client, sessionId);
+      const lines = await loadReviewLines(client, this.sales, session);
       const built: BuiltLine[] = [];
-      for (const l of lines) built.push(await buildLine(client, session, l));
+      for (const l of lines) built.push(await buildLine(client, this.sales, session, l));
       checkAcknowledgements(
         built.map((b) => ({
           productId: b.body.productId,
@@ -666,7 +668,7 @@ export class CountSessionsService {
         [sessionId, caller.userId, outcome.policy, outcome.selfApproved, reason],
       );
       const emission = await emitCountChunks(client, { ...session, state: 'approved' }, built);
-      const refusedLines = built.filter((b) => b.body.refusal !== null).length;
+      const refusedLines = built.filter((b) => b.body.refusal !== null && b.body.refusal.code !== SKIPPED_REFUSAL).length;
       // A refused line needs attention at once (sessionOutcome), whether or not other lines posted; the chunks
       // that exist stay pending and are acknowledged normally.
       const finalState = emission.chunks > 0 && refusedLines === 0 ? 'posting' : sessionOutcome([], refusedLines > 0);

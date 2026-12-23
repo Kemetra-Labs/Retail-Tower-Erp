@@ -91,7 +91,7 @@ async function candidatesOf(
   return built.map((b) => ({
     productId: b.body.productId,
     varianceQuantity: b.body.varianceQuantity,
-    countedQuantity: b.body.countedQuantity,
+    countedQuantity: b.erpCountedQuantity,
     stockingUnit: b.body.stockingUnit,
     refusalCode: b.body.refusal?.code ?? null,
     erpnextItemRef: refs.get(b.body.productId) ?? null,

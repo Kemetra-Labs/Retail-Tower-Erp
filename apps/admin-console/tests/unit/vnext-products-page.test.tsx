@@ -190,6 +190,7 @@ function adapter(allowed: string[]): VNextAdapter {
     banners: null,
     renderSurface: (s) => s,
     salesAsk: null,
+    catalogAsk: <p data-testid="catalog-ask">Ask</p>,
   };
 }
 
@@ -253,6 +254,16 @@ beforeEach(() => {
   retireCodeWrite.mockReset();
 });
 afterEach(cleanup);
+
+describe("RTV-56 the catalog Ask slot", () => {
+  test("sits above the product list, and not on the brands view", async () => {
+    mount("/next/products");
+    expect(screen.getByTestId("catalog-ask")).toBeTruthy();
+    cleanup();
+    mount("/next/products/brands");
+    expect(screen.queryByTestId("catalog-ask")).toBeNull();
+  });
+});
 
 describe("AC1 requests", () => {
   test("default: status active, limit 50, no store_id, no search", async () => {
