@@ -1182,7 +1182,7 @@ export namespace CatalogReadDown {
             };
             /**
              * Get ordered sellable-stream changes after a cursor.
-             * @description Return ordered, idempotent, gap-detectable `upsert` / `remove_from_sellable` changes after the supplied opaque `since` cursor, for the device principal's `(tenant_id, store_id)`, with an advanced cursor reaching the current resolved state. The stream unions the store's own events with tenant-wide events server-side (R9) — the per-tenant sequence is sparse per store and that is correct; completeness is server-guaranteed, NOT consumer-verified by contiguity (FR-022). Re-requesting the same `since` cursor yields the same logical change set (idempotent replay, FR-021). A cursor older than the retained change-log horizon → `snapshot_required` (FR-023). A cursor presented under a foreign scope → non-disclosing refusal (FR-024).
+             * @description Return ordered, idempotent, gap-detectable `upsert` / `remove_from_sellable` changes after the supplied opaque `since` cursor, for the device principal's `(tenant_id, store_id)`, with an advanced cursor reaching the current resolved state. The stream unions the store's own events with tenant-wide events server-side (R9) — the per-tenant sequence is sparse per store and that is correct; completeness is server-guaranteed, NOT consumer-verified by contiguity (FR-022). Re-requesting the same `since` cursor yields the same logical change set (idempotent replay, FR-021). A cursor older than the retained change-log horizon → `snapshot_required` (FR-023). A cursor presented under a foreign scope → non-disclosing refusal (FR-024). For a tenant on `pricing` authority, from the RTV-20 A2 runtime: `X-Pos-Pricing-Capable: 1` is required, and an `upsert` of an active product without a current price carries `unpriced_row` instead of `row` (see the 1.3.0-draft note).
              */
             get: operations["posGetCatalogDeltas"];
             put?: never;
@@ -1202,7 +1202,7 @@ export namespace CatalogReadDown {
             };
             /**
              * Get the full resolved sellable store catalogue at a server cursor.
-             * @description Return the full Resolved Sellable Store Catalogue (Tenant ⊕ Store Override, sellable-filtered) for the authenticated device principal's `(tenant_id, store_id)` at a server-issued opaque cursor. Cursor-paginated via `next_page_token`; every page reflects the SAME consistent cursor point (FR-012). Unpriced / missing-currency / non-representable products are absent (R5) and recorded to the unpriced-issue signal + backlog (R6). The resolved row is an explicit `toBody()` projection — never a raw DB entity (§IV). Scope is taken from the device principal ONLY; a supplied `branch_id` mismatching the token scope is refused non-disclosingly (FR-002/003/004); an unresolved store context returns `store_context_required` (FR-005).
+             * @description Return the full Resolved Sellable Store Catalogue (Tenant ⊕ Store Override, sellable-filtered) for the authenticated device principal's `(tenant_id, store_id)` at a server-issued opaque cursor. Cursor-paginated via `next_page_token`; every page reflects the SAME consistent cursor point (FR-012). Unpriced / missing-currency / non-representable products are absent (R5) and recorded to the unpriced-issue signal + backlog (R6). The resolved row is an explicit `toBody()` projection — never a raw DB entity (§IV). Scope is taken from the device principal ONLY; a supplied `branch_id` mismatching the token scope is refused non-disclosingly (FR-002/003/004); an unresolved store context returns `store_context_required` (FR-005). For a tenant on `pricing` authority, from the RTV-20 A2 runtime: `X-Pos-Pricing-Capable: 1` is required and `unpriced_items` lists the active products without a current price (see the 1.3.0-draft note).
              */
             get: operations["posGetCatalogSnapshot"];
             put?: never;
@@ -1217,7 +1217,7 @@ export namespace CatalogReadDown {
     export type webhooks = Record<string, never>;
     export interface components {
         schemas: {
-            /** @description One ordered change. `row` is present for `upsert` and omitted for `remove_from_sellable` (the consumer drops the product by `product_id`). */
+            /** @description One ordered change. `row` is present for `upsert` and omitted for `remove_from_sellable` (the consumer drops the product by `product_id`). RTV-20: for a capable device of a tenant on `pricing`, an `upsert` carries exactly one of `row` and `unpriced_row`; the till treats an `upsert` with neither or with both as malformed. An `unpriced_row` replaces a priced row the till holds, and the reverse. */
             CatalogDeltaOp: {
                 /** @enum {string} */
                 op: "upsert" | "remove_from_sellable";
@@ -1226,6 +1226,7 @@ export namespace CatalogReadDown {
                 row?: components["schemas"]["SellableCatalogRow"];
                 /** @description Opaque advanced cursor after this op (the canonical per-row token). Clients MUST treat as opaque. */
                 row_cursor: string;
+                unpriced_row?: components["schemas"]["UnpricedCatalogRow"];
             };
             /** @description A page of ordered sellable-stream changes after the supplied `since` cursor, with the advanced server cursor. */
             CatalogDeltaPage: {
@@ -1242,6 +1243,13 @@ export namespace CatalogReadDown {
                 items: components["schemas"]["SellableCatalogRow"][];
                 /** @description Opaque continuation token for the next page; null on the last page. All pages reflect the SAME `cursor` point. Opaque; do not decode. */
                 next_page_token: string | null;
+                /**
+                 * @description RT-1485 (pricing bundle B, spec 044 §6.1): the pricing authority this page's prices were served under — `legacy` (the Tenant ⊕ Store Override catalogue price; `cutover_in_progress` is served as `legacy`) or `pricing` (the Pricing resolver). Optional for contract compatibility; the server emits it on every snapshot page. A build that sends `X-Pos-Pricing-Capable` uses the value of the snapshot it promoted to complete the staged authority switch (spec 044 §7.3, RTV-20); for any other build it is diagnostics only. The terminal MUST NOT branch the sellability of a row on it, and an unknown value MUST NOT reject the snapshot. Not present on delta pages.
+                 * @enum {string}
+                 */
+                pricingAuthority?: "legacy" | "pricing";
+                /** @description RTV-20 (spec 044 §7.2). Active products without a current price. Only for a capable device of a tenant on `pricing`; absent otherwise. A product is in `items` or here, never in both within one snapshot. `limit` bounds the two lists together, and a page may have an empty `items`. */
+                unpriced_items?: components["schemas"]["UnpricedCatalogRow"][];
             };
             /** @description ISO-4217 alphabetic currency code (FR-005). Preserved as received. */
             CurrencyCode: string;
@@ -1250,7 +1258,7 @@ export namespace CatalogReadDown {
             /** @description Canonical error envelope, identical to the shared shape in `auth.openapi.yaml` / `outbox.openapi.yaml` (used verbatim — no extra fields, no `details`). Cross-tenant / out-of-scope / cross-store refusals are non-disclosing (§II/§XII) — they never enumerate the underlying cause. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable error code. Closed set on this surface: validation_error | store_context_required | snapshot_required | not_found | system_failure (plus the generic 401 refusal). */
+                    /** @description Stable machine-readable error code. Closed set on this surface: validation_error | store_context_required | snapshot_required | pos_upgrade_required (RTV-20) | not_found | system_failure (plus the generic 401 refusal). */
                     code: string;
                     /** @description Human-readable summary. No sensitive data, no cause enumeration. */
                     message: string;
@@ -1298,6 +1306,27 @@ export namespace CatalogReadDown {
                  */
                 mode: "none" | "batch" | "serial";
             };
+            /** @description RTV-20 (spec 043 §5.2, spec 044 §7.2). An active product with no current price: a `SellableCatalogRow` without `price`. The till keeps it so that a future price can start offline, and sells it only while a segment of its applied pricing projection (`pricing/pos-pricing.yaml`) is in effect. Never sent for a tenant on `legacy`. */
+            UnpricedCatalogRow: {
+                /** @description Always true (the field is explicit for consumer clarity). */
+                active: boolean;
+                /** @description As `SellableCatalogRow.aliases`. */
+                aliases: string[];
+                /** @description As `SellableCatalogRow.name`. */
+                name: string;
+                /**
+                 * Format: uuid
+                 * @description Stable product identity — the consumer's resolver key.
+                 */
+                product_id: string;
+                /** @description Opaque per-row change cursor (≤ the response cursor). */
+                row_cursor: string;
+                /** @description As `SellableCatalogRow.sku`. */
+                sku: string;
+                /** @description Resolved tax category (tenant ⊕ override). */
+                tax_category: string;
+                tracking?: components["schemas"]["SellableRowTracking"];
+            };
         };
         responses: {
             /** @description `not_found` — non-disclosing 404-class for a cross-tenant / cross-store / scope-mismatch read or a foreign-scope cursor (FR-002/003/004/024). Identical for cross-tenant, out-of-scope, and genuinely-absent scope, with NO existence leak via any response or error shape (§II/§XII, SI). */
@@ -1309,7 +1338,16 @@ export namespace CatalogReadDown {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description `snapshot_required` (409) — the supplied `since` cursor is older than the retained change-log horizon (or otherwise unservable). The consumer MUST re-baseline via `posGetCatalogSnapshot` (FR-023). Deterministic. */
+            /** @description `pos_upgrade_required` (409, RTV-20, spec 044 §7.3) — the tenant is on `pricing` authority and the request has no `X-Pos-Pricing-Capable: 1`. The till keeps its last promoted catalogue and retries only at its normal interval: the read succeeds again after an upgrade, or once the tenant is back on `legacy`. Never sent for a tenant on `legacy`, and not before the RTV-20 A2 runtime. */
+            PosUpgradeRequired: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `snapshot_required` (409) — the supplied `since` cursor is older than the retained change-log horizon (or otherwise unservable). The consumer MUST re-baseline via `posGetCatalogSnapshot` (FR-023). Deterministic. Or `pos_upgrade_required` (RTV-20, checked first): see `PosUpgradeRequired`. The consumer branches on `error.code`. */
             SnapshotRequired: {
                 headers: {
                     [name: string]: unknown;
@@ -1359,6 +1397,8 @@ export namespace CatalogReadDown {
             PosBuildCommit: string;
             /** @description RT-719. The Backend-Core commit in the build's `contracts/backend-core/PIN` (the `commit` line): exactly 40 characters of `[0-9a-f]`. Optional. Ignored without a valid `X-POS-Build-Commit`. See "Build identity report (RT-719)" in `pos-terminal-pairing.openapi.yaml`. */
             PosContractPin: string;
+            /** @description RTV-20 (spec 044 §7.3). Sent as `1` by a build that implements the pricing stream (`pricing/pos-pricing.yaml`), the staged authority switch and the price-less rows of this contract. Ignored for a tenant on `legacy`. For a tenant on `pricing`, missing or any other value is `409 pos_upgrade_required`, never `400`. */
+            PosPricingCapable: "1";
             /** @description The opaque `cursor` returned by a prior snapshot or delta page (both page schemas expose the advanced server cursor as `cursor`). Treated as opaque — clients MUST NOT decode or construct it. Scope-bound: a cursor presented under a foreign scope is refused non-disclosingly (FR-024); a cursor older than the retained horizon returns `snapshot_required` (FR-023). */
             Since: string;
         };
@@ -1392,6 +1432,8 @@ export namespace CatalogReadDown {
                     "X-POS-Build-Commit"?: components["parameters"]["PosBuildCommit"];
                     /** @description RT-719. The Backend-Core commit in the build's `contracts/backend-core/PIN` (the `commit` line): exactly 40 characters of `[0-9a-f]`. Optional. Ignored without a valid `X-POS-Build-Commit`. See "Build identity report (RT-719)" in `pos-terminal-pairing.openapi.yaml`. */
                     "X-POS-Contract-Pin"?: components["parameters"]["PosContractPin"];
+                    /** @description RTV-20 (spec 044 §7.3). Sent as `1` by a build that implements the pricing stream (`pricing/pos-pricing.yaml`), the staged authority switch and the price-less rows of this contract. Ignored for a tenant on `legacy`. For a tenant on `pricing`, missing or any other value is `409 pos_upgrade_required`, never `400`. */
+                    "X-Pos-Pricing-Capable"?: components["parameters"]["PosPricingCapable"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1433,6 +1475,8 @@ export namespace CatalogReadDown {
                     "X-POS-Build-Commit"?: components["parameters"]["PosBuildCommit"];
                     /** @description RT-719. The Backend-Core commit in the build's `contracts/backend-core/PIN` (the `commit` line): exactly 40 characters of `[0-9a-f]`. Optional. Ignored without a valid `X-POS-Build-Commit`. See "Build identity report (RT-719)" in `pos-terminal-pairing.openapi.yaml`. */
                     "X-POS-Contract-Pin"?: components["parameters"]["PosContractPin"];
+                    /** @description RTV-20 (spec 044 §7.3). Sent as `1` by a build that implements the pricing stream (`pricing/pos-pricing.yaml`), the staged authority switch and the price-less rows of this contract. Ignored for a tenant on `legacy`. For a tenant on `pricing`, missing or any other value is `409 pos_upgrade_required`, never `400`. */
+                    "X-Pos-Pricing-Capable"?: components["parameters"]["PosPricingCapable"];
                 };
                 path?: never;
                 cookie?: never;
@@ -1453,6 +1497,7 @@ export namespace CatalogReadDown {
                 400: components["responses"]["ValidationFailure"];
                 401: components["responses"]["Unauthorized"];
                 404: components["responses"]["NotFound"];
+                409: components["responses"]["PosUpgradeRequired"];
                 500: components["responses"]["SystemFailure"];
             };
         };
@@ -6242,7 +6287,7 @@ export namespace PosSalesSales {
             /**
              * Capture a completed POS sale as an immutable fact.
              * @description Create the immutable `sales` header + frozen `sale_lines` snapshot from a completed POS sale. The authenticated principal supplies `tenant_id` and `store_id` (spec 002); body-supplied tenant / store / created_by / received_at / business_date / processed_at / mismatch_flag are rejected (FR-061). POS-reported totals are preserved verbatim (FR-030); the SaaS computes a per-line / half-up comparison total for an ADVISORY mismatch flag only — it never rewrites the POS total. Line snapshots (`line_name` / `unit_price` / `tax_amount` / `unit`) are frozen at capture and are unaffected by later catalog edits (FR-003). A line that resolves to no tenant product is still snapshotted; no tenant product is auto-created (FR-004).
-             *     Idempotency: the `Idempotency-Key` header is REQUIRED. Dedup is on `(tenant, sourceSystem, externalId)` (FR-050) — replays return the same stable sale reference deterministically (FR-100), with no double-apply. A provenance replay must carry the same sale facts (RT-1206): when the re-sent body, without `operatorUserId`, `admissionCheckAt`, `receipt`, `safetyRevision`, `safetySyncedAt` and (RT-1565) every `lines[].sellerUserId` and `tenders[].receivedByUserId`, hashes differently from the stored `payload_hash` (byte-exact, so reordered arrays or a differently written decimal differ), the answer is 409 `idempotency_key_conflict` and nothing is recorded. The store scope is decided first, so a replay never reveals another store's sale. RT-1565: a seller or receiver is stored with the FIRST capture only; a provenance replay under a new `Idempotency-Key` that names other sellers or receivers is still 200 with the stored sale (the replay's tender compare ignores `receivedByUserId`), while the SAME `Idempotency-Key` with any changed body byte, these fields included, is 409 `idempotency_key_conflict` from the idempotency layer, as for every other field.
+             *     Idempotency: the `Idempotency-Key` header is REQUIRED. Dedup is on `(tenant, sourceSystem, externalId)` (FR-050) — replays return the same stable sale reference deterministically (FR-100), with no double-apply. A provenance replay must carry the same sale facts (RT-1206): when the re-sent body, without `operatorUserId`, `admissionCheckAt`, `receipt`, `safetyRevision`, `safetySyncedAt`, `deviceSeq` and (RT-1565) every `lines[].sellerUserId` and `tenders[].receivedByUserId`, and (from the RTV-20 B5 runtime) `pricingContext` and every `lines[].pricingCapture`, hashes differently from the stored `payload_hash` (byte-exact, so reordered arrays or a differently written decimal differ), the answer is 409 `idempotency_key_conflict` and nothing is recorded. The store scope is decided first, so a replay never reveals another store's sale. RT-1565: a seller or receiver is stored with the FIRST capture only; a provenance replay under a new `Idempotency-Key` that names other sellers or receivers is still 200 with the stored sale (the replay's tender compare ignores `receivedByUserId`), while the SAME `Idempotency-Key` with any changed body byte, these fields included, is 409 `idempotency_key_conflict` from the idempotency layer, as for every other field.
              *     Tender (RT-10 D1, from RT-77): the optional `tenders` list records how the sale was paid. Each `amount` is NET of change (cash = tendered − change), each entry is one tender line (RT-359: `tenderRef` / `sequence`; see the `tenders` field for the per-sale rules). When `responsibilities` is absent, the amounts MUST sum to `posTotal` exactly (else 422 `sale_tender_mismatch`); nothing is recorded on either failure. When it is present, the combined coverage rule replaces this one (RT-417, see Payer responsibilities below): the tenders cover only the part paid at the till. The tender list is hashed into the payload, so a replay that adds, drops or changes tenders is a different payload (409). An absent list is a tender-unknown sale (RT-10 D8): it is captured exactly as before, and the server NEVER derives tender from `posTotal`.
              *     Voucher tender (RT-1114, RT-1098 decision 4A): a `voucher` tender names the redemption that paid it (`redemptionId`). After the coverage rule, each must name a redemption of this tenant and store that is un-reversed, pays no other tender, and was applied for exactly its `amount` in the sale's currency, else 422 `sale_voucher_tender_invalid`; nothing is recorded. Accepted only while the deployment flag `POS_SALE_VOUCHER_TENDER_ENABLED` is on (default OFF until RT-1330 is deployed); while it is off a `voucher` tender is a 400.
              *     Line pricing (RT-105): every line must satisfy the `CaptureSaleLine` price invariant, else 422 `sale_line_pricing_invalid`; nothing is recorded. A line with a manual `discount` (RT-740) satisfies it with its net: `lineAmount = unitPrice × quantity − discount.amount`, and the discount's own arithmetic must hold (see `CaptureSaleLineDiscount`). A line with an automatic offer `promotion` (RT-1335, from the RT-1337 runtime) satisfies it with `lineAmount = unitPrice × quantity − promotion.discountAmount` (see `CaptureSaleLinePromotion`). The coverage rule (tender-only or combined) is checked first, so a body that breaks both answers `sale_tender_mismatch` (or, with `responsibilities`, `sale_responsibility_mismatch`). The invariant applies to a first capture only: a replay of a sale captured before RT-105 is never re-checked, and an identical one still returns 200 with the stored projection.
@@ -6668,6 +6713,7 @@ export namespace PosSalesSales {
                 discount?: components["schemas"]["CaptureSaleLineDiscount"];
                 lineAmount: components["schemas"]["NonNegativeDecimalAmount"];
                 lineName: string;
+                pricingCapture?: components["schemas"]["CaptureSaleLinePricingCapture"];
                 pricingProvenance?: components["schemas"]["PricingProvenance"];
                 promotion?: components["schemas"]["CaptureSaleLinePromotion"];
                 /** @description Line quantity as reported (exact-decimal string, no float). Bound is numeric(19,6): at most 13 integer digits and 6 fractional digits. */
@@ -6732,6 +6778,37 @@ export namespace PosSalesSales {
                 value: string;
             } & (unknown & unknown);
             /**
+             * @description OPTIONAL (RTV-20; spec 043 §9.1): the circumstances in which the till priced this line from its pricing projection, frozen when the line was priced. Accepted from the RTV-20 B5 runtime; do not send before then. NOT part of the payload hash. NOT echoed.
+             *
+             *     The till MUST send it only on a line whose `pricingProvenance` has `origin: pricing`, with `untrustedEpisode` null exactly when `clockState` is `anchored`, and `pricedAtUpper` not before `pricedAt`. The server does not refuse a sale that breaks these three rules: it stores the values as sent, and revalidation reports them.
+             */
+            CaptureSaleLinePricingCapture: {
+                /**
+                 * @description The till's trusted-clock state when this line was priced (spec 043 §4.2).
+                 * @enum {string}
+                 */
+                clockState: "anchored" | "unverified" | "suspect";
+                /**
+                 * Format: date-time
+                 * @description The till's trusted lower time bound when it selected the price segment (spec 043 §6.3). Device time, evidence only.
+                 */
+                pricedAt: string;
+                /**
+                 * Format: date-time
+                 * @description The till's upper time bound when this line was priced; equals `pricedAt` when `anchored`. For an untrusted clock the true time may be later than `pricedAt`, and even than this value.
+                 */
+                pricedAtUpper: string;
+                /** @description The till's prices were stale when this line was priced (spec 043 §7.1). */
+                stale: boolean;
+                /** @description The `timeBasisEpoch` of the projection the price came from (`pricing/pos-pricing.yaml`). */
+                timeBasisEpoch: number;
+                /**
+                 * Format: int64
+                 * @description The till's untrusted-episode number; null when `anchored`. Matches `posReportPricingClockIncidents`.
+                 */
+                untrustedEpisode: number | null;
+            };
+            /**
              * @description RT-1335 (spec 048 §8, §20): the frozen fact of an automatic offer on this line. Absent means the line took no part in an offer. The till evaluates the offer with the spec 048 §6 algorithm from the Offer Pack it holds (`offers.openapi.yaml` `posGetOfferPack`) and splits each reward unit into its own line (OD-4), so:
              *
              *     - every line whose units took part in offer `offerId` cites it, with
@@ -6782,6 +6859,31 @@ export namespace PosSalesSales {
                  * @description The `validationId` of the accepted `posValidateTrackedLine` that covered this line. Optional: its absence, or a value that does not match an accepted validation of this identity in this tenant and store, is classified (G7-9 row 2), not rejected.
                  */
                 validationId?: string;
+            };
+            /** @description OPTIONAL (RTV-20; spec 043 §9.1, G4-11): the aggregate of the lines' pricing evidence and the till's offline pricing setting, frozen when the sale was finalized. Accepted from the RTV-20 B5 runtime; do not send before then. NOT part of the payload hash. NOT echoed. The server does not refuse a sale whose aggregate disagrees with its lines. When no line carries `pricingCapture` (a sale under `legacy` authority), `appliedRevision` is null, `stale` is false and `clockState` is the till's state when the sale was finalized. */
+            CaptureSalePricingContext: {
+                /**
+                 * Format: int64
+                 * @description The highest `pricingRevision` among the lines; null when no line has `origin: pricing`.
+                 */
+                appliedRevision: number | null;
+                /**
+                 * @description The worst state among the lines (`suspect`, then `unverified`, then `anchored`).
+                 * @enum {string}
+                 */
+                clockState: "anchored" | "unverified" | "suspect";
+                /**
+                 * Format: date-time
+                 * @description The till's trusted time of its last successful manifest check; null when it never had one.
+                 */
+                lastPricingCheckAt: string | null;
+                /**
+                 * @description The mode in force on the till (`pricing/pos-pricing.yaml`, `PricingFreshness.offlineMode`).
+                 * @enum {string}
+                 */
+                offlineMode: "allow_cached" | "deny_if_stale" | "online_only";
+                /** @description True when any line was priced stale; false when no line carries `pricingCapture`. */
+                stale: boolean;
             };
             /**
              * @description OPTIONAL (RT-537; [GATED] approval Jira RT-537 comment 12057). The facts the original receipt printed that are not otherwise sale facts, so a duplicate printed on another terminal of the store can match the original (RT-534 OD-534-3, RT-537 Q-3). Accepted from RT-539; do not send before then (see the versioning note).
@@ -6847,6 +6949,7 @@ export namespace PosSalesSales {
                  */
                 operatorUserId?: string;
                 posTotal: components["schemas"]["NonNegativeDecimalAmount"];
+                pricingContext?: components["schemas"]["CaptureSalePricingContext"];
                 receipt?: components["schemas"]["CaptureSaleReceipt"];
                 /** @description OPTIONAL (RT-417, owner decision R-1) — who owes the part of the sale not paid at the till: one entry per payer, each an amount in the sale's currency. At most one payer per sale in this version: the posting feed acknowledges one Sales Invoice per work item, and an ERPNext Sales Invoice bills one Customer, so a multi-payer sale needs a later version once RT-419 decides its ERPNext shape (Codex review of #779). Accepted from RT-418; do not send before then (see the versioning note). Only on the `operatorAuthorization` path, for an envelope operator whose role is `owner`, `tenant_admin` or `store_manager` (else 403 `sale_responsibility_role_refused`), captured synchronously before finalize; on the `device` path the body is 422 `sale_responsibility_offline_refused`. When present, the coverage rule `sum(tenders) + sum(responsibilities) = posTotal` must hold in exact decimal arithmetic, no rounding (else 422 `sale_responsibility_mismatch`). It replaces the RT-76 tender-only rule for this body: an absent `tenders` counts as zero, so a sale whose payers cover the whole `posTotal` is a full-credit sale and is NOT a tender-unknown sale (RT-10 D8 applies only when both lists are absent). Per-sale rules, each a 400 `validation_error`: `payerRef` is unique within the sale; `sequence` is unique within the sale. The list is part of the sale `payload_hash`, so a replay that adds, drops or changes a responsibility is a different payload (409). An absent list leaves the `payload_hash` of the sale unchanged, so sales captured without it replay as before. */
                 responsibilities?: components["schemas"]["SaleResponsibility"][];
@@ -6969,7 +7072,7 @@ export namespace PosSalesSales {
             NonNegativeDecimalAmount: string;
             /** @description Strictly positive exact-decimal amount as a string (`numeric(19,4)`): at most 15 integer and 4 fractional digits, no sign, zero rejected (RT-417). Paired with the sale's `currency_code`. */
             PositiveDecimalAmount: string;
-            /** @description What produced a selling price. Shared verbatim with `pricing/price-inquiry.yaml` and the POS read-down projection (`catalog/read-down.yaml`; its copy lands with RT-282 PR-06). `pricing`: a Backend-Core Pricing resolution; on a sale line `pricingRevision` is the Store revision the till had applied (spec 043 G4-11). `legacy`: the pre-cutover legacy catalogue path, which has no event or price kind; `catalogCursor` is the read-down cursor the price was served under. */
+            /** @description What produced a selling price. Shared verbatim with `pricing/price-inquiry.yaml`; the POS pricing stream (`pricing/pos-pricing.yaml`) carries the `pricing` variant only. `pricing`: a Backend-Core Pricing resolution; on a sale line `pricingRevision` is the Store revision the till had applied (spec 043 G4-11). `legacy`: the pre-cutover legacy catalogue path, which has no event or price kind; `catalogCursor` is the read-down cursor the price was served under. */
             PricingProvenance: components["schemas"]["PricingProvenancePricing"] | components["schemas"]["PricingProvenanceLegacy"];
             PricingProvenanceLegacy: {
                 /** @description The opaque read-down catalogue cursor the price was served under. */
@@ -10166,6 +10269,530 @@ export namespace PosTerminalPairing {
                         "application/json": components["schemas"]["RotateError"];
                     };
                 };
+            };
+        };
+    }
+}
+
+/** Generated from contracts/backend-core/openapi/pricing/pos-pricing.yaml. */
+export namespace PricingPosPricing {
+    export interface paths {
+        "/api/pos/v1/pricing/acks": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Report that the device received, applied or failed to apply a pair.
+             * @description Evidence for Pricing Health only: Backend-Core never uses an ack for authority, and an ack never blocks selling. The till queues an ack it cannot send.
+             *
+             *     Naturally idempotent on `(device, storeRevision, timeBasisEpoch, status)`, so there is no `Idempotency-Key`: repeating an ack is `202` and changes nothing, except that a repeated `failed` records its latest `failureCode`. A late ack of a superseded pair is accepted; it never moves the device's recorded state back to an older pair. A pair this Store never had is 404.
+             *
+             *     **Retry.** `400` and `404` are final: the till logs the code, drops that ack and goes on with its queue. `401`, `409`, `5xx` and no answer keep the ack for a later try.
+             */
+            post: operations["posReportPricingAck"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/pos/v1/pricing/clock-incidents": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Report clock problems the device found when it re-anchored.
+             * @description Sent after the re-anchor that detected the incidents (spec 043 §4.2), and retried from the till's queue until it is accepted or finally refused (**Retry**). Backend-Core matches an incident to sale lines by `untrustedEpisode`, never by a time range.
+             *
+             *     Naturally idempotent on `(device, kind, untrustedEpisode)`: the first report wins and a repeat is `202` and changes nothing. The request is all or nothing: one malformed incident is `400` and none is stored. The same `(kind, untrustedEpisode)` twice in one request is `400`.
+             *
+             *     **Retry.** `400` is final for that request: the till sends its incidents one by one and drops only the refused one. `404` is final: the device's store is gone, so the till logs the code and drops them. `401`, `409`, `5xx` and no answer keep them for a later try.
+             */
+            post: operations["posReportPricingClockIncidents"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/pos/v1/pricing/manifest": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read which pricing projection this device's Store is on.
+             * @description The till's cheap, regular check. It sends in `If-None-Match` the `ETag` of the manifest whose pair it has **applied**, not of the last manifest it saw. A `304` therefore always means "the applied pair and its settings are current": it carries `X-Server-Time`, re-anchors the till's clock and counts as a successful check. A `200` with the applied pair (for example after a settings change) is a successful check too. A `200` with a newer pair counts once the till has applied that pair, as of that manifest's `serverTime`; if the apply fails it does not count, and the next check is a `200` with the newer pair again, so a till stuck on an old revision is never counted fresh.
+             *
+             *     The till stores the manifest's `authority` and `freshness` durably with its `ETag`, and never sends the `ETag` of a manifest whose values it has not stored. On a `304` it uses the stored values, and compares the stored `authority` with its own exactly as on a `200`, so a pending authority switch survives a restart.
+             *
+             *     Backend-Core records the device's last check on every `200` and `304` (contact with a capable build). Whether the till is up to date comes from its acks, not from this.
+             *
+             *     **ETag rules.** The tag covers `storeRevision`, `timeBasisEpoch`, `authority` and `freshness.policyRevisionId`, and nothing else, so `serverTime` and `urgent` never change it. It is also bound to the Store, so another Store's tag is never recognised. It is opaque to the till; Backend-Core can recover the pair from it. `If-None-Match` takes one tag, strong or `W/`, compared weakly (a proxy may weaken a tag). `*` and a list are `400`: they do not name one applied pair. A well-formed tag this server does not recognise, or no header, means nothing is known to be applied: the answer is `200`, and `urgent` is computed as if no pair had been applied.
+             */
+            get: operations["posGetPricingManifest"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/pos/v1/pricing/snapshot": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Page through the Store's pricing projection at one pair.
+             * @description The whole projection of `(revision, epoch)`, the pair the manifest named, in `productId`, `sellUnit` order. An entry is never split across pages. Every page repeats the pair; a page with another pair fails the fetch. The last page (`nextPageToken` null) carries `entryCount` and `contentHash`; the till checks both against the manifest and its staged rows before it promotes them.
+             *
+             *     A pair this Store had that is no longer current is `409 pricing_revision_superseded`, on any page: the till drops what it staged and reads the manifest again. A pair this Store never had is 404. The pair is checked first (404, 409), then the token (`400`).
+             *
+             *     The projection is served whatever the tenant's authority. A till under `legacy` does not fetch it.
+             */
+            get: operations["posGetPricingSnapshot"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description The projection's hash, as pinned in the info section. */
+            ContentHash: string;
+            /** @description The canonical error envelope. `code` is a free string, as in the sibling contracts: a client must not fail to decode one it does not know. */
+            Error: {
+                error: {
+                    code: string;
+                    /** @description Non-disclosing; never carries another tenant's data. */
+                    message: string;
+                    /** Format: uuid */
+                    request_id?: string;
+                };
+            };
+            /**
+             * Format: date-time
+             * @description UTC, exactly three fractional digits, `Z` (part of the `contentHash` input).
+             */
+            Instant: string;
+            /** @description `failureCode` is present exactly when `status` is `failed`, and `deviceAppliedAt` exactly when it is `applied`. */
+            PricingAck: {
+                clockState: components["schemas"]["PricingClockState"];
+                /**
+                 * Format: date-time
+                 * @description The till's trusted lower time bound when it promoted the projection. Device time, evidence only.
+                 */
+                deviceAppliedAt?: string;
+                /**
+                 * @description Why the apply failed (spec 043 §5.4). `hash_mismatch` also covers an `entryCount` mismatch.
+                 * @enum {string}
+                 */
+                failureCode?: "transport" | "page_inconsistent" | "malformed" | "invalid_segment" | "hash_mismatch" | "downgrade" | "storage";
+                /** @enum {string} */
+                status: "received" | "applied" | "failed";
+                storeRevision: components["schemas"]["RevisionNo"];
+                timeBasisEpoch: components["schemas"]["TimeBasisEpoch"];
+            } & (unknown & unknown);
+            PricingClockIncident: {
+                /**
+                 * Format: date-time
+                 * @description The server time of the anchor that ended the episode.
+                 */
+                anchoredAt: string;
+                /**
+                 * Format: int64
+                 * @description The size of the difference in milliseconds, never negative.
+                 */
+                byMs: number;
+                /**
+                 * Format: date-time
+                 * @description When the episode began, in the till's own time.
+                 */
+                from: string;
+                /**
+                 * @description `ran_ahead`: the wall clock was ahead of server time while untrusted. `rolled_back`: it moved back. One episode can raise both.
+                 * @enum {string}
+                 */
+                kind: "ran_ahead" | "rolled_back";
+                /**
+                 * Format: date-time
+                 * @description The highest trusted time the till had recorded when the episode began.
+                 */
+                trustedFloor: string;
+                /**
+                 * Format: int64
+                 * @description The till's untrusted-episode number, the one its sale lines carry in `pricingCapture`.
+                 */
+                untrustedEpisode: number;
+            };
+            PricingClockIncidentReport: {
+                incidents: components["schemas"]["PricingClockIncident"][];
+            };
+            /**
+             * @description The till's trusted-clock state (spec 043 §4.2). `anchored`: a server time anchor in this process. `unverified`: after a restart or resume, before the next anchor. `suspect`: the wall clock moved back.
+             * @enum {string}
+             */
+            PricingClockState: "anchored" | "unverified" | "suspect";
+            PricingEntry: {
+                productId: components["schemas"]["Uuid"];
+                /** @description Ordered by `from`, never overlapping. A gap between two segments has no price. */
+                segments: components["schemas"]["PricingSegment"][];
+                sellUnit: components["schemas"]["SellUnit"];
+            };
+            /** @description The interim delivery of the tenant's offline pricing settings (G4-8). OPTIONAL on the manifest, because it is removed once the RT-284 device policy bundle carries these values. A till without it uses the bundle, and without a bundle the defaults named below. The till clamps a value outside its bounds and never refuses it. */
+            PricingFreshness: {
+                /** @description The age at which prices are stale. Default 86400 (24 h). A stale threshold, not a selling stop. The till clamps the setting to at most 259200 (72 h). */
+                maxStalenessSeconds: number;
+                /**
+                 * @description `allow_cached` (default): stale prices keep selling, marked stale. `deny_if_stale`: no item is added at a stale price. `online_only`: an item is added only within `onlineWindowSeconds` of a check.
+                 * @enum {string}
+                 */
+                offlineMode: "allow_cached" | "deny_if_stale" | "online_only";
+                /** @description How recent a check must be to count as online. Default 360. The till clamps it to at least `pollIntervalSeconds` + 60. */
+                onlineWindowSeconds: number;
+                /** @description The settings revision; null for `system`, which has none. */
+                policyRevisionId: string | null;
+                /**
+                 * @description Which level supplied the values. `policy_bundle` is reserved for the RT-284 hand-over.
+                 * @enum {string}
+                 */
+                policySource: "system" | "tenant" | "store" | "policy_bundle";
+                /** @description The manifest check interval while online. Default 300. The till clamps it to 60 to 3600. */
+                pollIntervalSeconds: number;
+                /** @description The age at which the till shows that prices are ageing. Default 43200 (12 h). */
+                warnAfterSeconds: number;
+            };
+            PricingManifest: {
+                /**
+                 * @description The tenant's pricing authority. `cutover_in_progress` is served as `legacy`. When it differs from the till's own, the till keeps selling under its own, fetches a fresh catalogue snapshot, and switches only after it promoted a snapshot whose `pricingAuthority` is the new value and, for `pricing`, applied a projection.
+                 * @enum {string}
+                 */
+                authority: "legacy" | "pricing";
+                /** @description The hash of the pair's projection; null only when `storeRevision` is null. */
+                contentHash: string | null;
+                /** @description The number of entries (keys) in the projection; `0` when `storeRevision` is null. */
+                entryCount: number;
+                freshness?: components["schemas"]["PricingFreshness"];
+                /** Format: date-time */
+                serverTime: string;
+                /**
+                 * Format: int64
+                 * @description The Store's current revision; null when the Store has none. Then there is nothing to fetch.
+                 */
+                storeRevision: number | null;
+                timeBasisEpoch: components["schemas"]["TimeBasisEpoch"];
+                /** @description True when the pair is newer than the applied one named by `If-None-Match` and, among the revisions after it, at least one is `critical` (`pricing/price-change-sets.yaml`) or has an imminent activation (spec 043 §6.4). While `authority` is `pricing`, the till then fetches and applies before its next scan; under `legacy` it ignores the flag. False when the pair is the applied one. */
+                urgent: boolean;
+            };
+            /** @description What produced the segment's price. The till stores it unchanged and sends it unchanged as `CaptureSaleLine.pricingProvenance`. `pricingRevision` is the pair's `storeRevision`, the revision the projection was resolved at. */
+            PricingProvenancePricing: {
+                /** @constant */
+                origin: "pricing";
+                priceEventId: components["schemas"]["Uuid"];
+                /**
+                 * @description v1 has only `regular` (OD-1). `clearance`, `open` and `manual_override` are reserved for later items and are additive.
+                 * @enum {string}
+                 */
+                priceKind: "regular";
+                pricingRevision: components["schemas"]["RevisionNo"];
+                /**
+                 * @description The scope of a price event; also the precedence layer (Store > Zone > Book).
+                 * @enum {string}
+                 */
+                sourceScope: "book" | "zone" | "store";
+            };
+            PricingSegment: {
+                /** @description Exact-decimal price (never a float), exact at the currency's minor unit. The till stores and hashes this string as served. */
+                amount: string;
+                /** @description ISO-4217 alphabetic code; always the Price Book's currency. */
+                currencyCode: string;
+                from: components["schemas"]["Instant"];
+                provenance: components["schemas"]["PricingProvenancePricing"];
+                /**
+                 * @description Declared by the Price Book.
+                 * @enum {string}
+                 */
+                taxPriceBasis: "inclusive" | "exclusive";
+                /**
+                 * Format: date-time
+                 * @description Exclusive end, later than `from`; null when open-ended.
+                 */
+                to: string | null;
+            };
+            PricingSnapshotPage: {
+                contentHash?: components["schemas"]["ContentHash"];
+                entries: components["schemas"]["PricingEntry"][];
+                /** @description On the last page only, the number of entries in the whole projection. */
+                entryCount?: number;
+                /** @description Opaque; null on the last page. */
+                nextPageToken: string | null;
+                /** Format: date-time */
+                serverTime: string;
+                storeRevision: components["schemas"]["RevisionNo"];
+                timeBasisEpoch: components["schemas"]["TimeBasisEpoch"];
+            };
+            /**
+             * Format: int64
+             * @description A tenant Pricing Revision number (monotonic per tenant, OD-3).
+             */
+            RevisionNo: number;
+            /**
+             * @description The Sell Unit of the price key. v1 has only `each` (OD-2); RT-281 adds more.
+             * @enum {string}
+             */
+            SellUnit: "each";
+            /** @description The Store's time-basis epoch. `0` for every Store until RT-279 ships a time-zone history contract. */
+            TimeBasisEpoch: number;
+            /** Format: uuid */
+            Uuid: string;
+        };
+        responses: {
+            /** @description 404 `not_found`: this Store never had the pair (another Store's or tenant's pair included), or the device's store is deleted. Non-disclosing: the two are the same answer. */
+            PairNotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `pos_upgrade_required`: `X-Pos-Pricing-Capable: 1` is missing. Nothing is recorded. The till keeps selling on what it holds. */
+            PosUpgradeRequired: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409 `pricing_revision_superseded`: the pair was this Store's and is no longer current; read the manifest again. Or `pos_upgrade_required`, checked first: `X-Pos-Pricing-Capable: 1` is missing. */
+            SnapshotConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 404 `not_found`: the device's store is deleted, or is not a store of the device's tenant. Non-disclosing. */
+            StoreNotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401: a missing, invalid or revoked device token, or a non-device credential. Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400 `validation_error`: a malformed or unknown parameter, header or body field. Nothing is recorded. */
+            ValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description The `ETag` of the manifest whose pair the till has applied; omit it when none is applied. One tag, optionally prefixed `W/`. `*` and a list are `400`. */
+            IfNoneMatch: string;
+            /** @description The build implements the pricing stream, the staged authority switch and the catalogue contract with price-less rows (spec 044 §7.3). Always `1`. Missing or any other value is `409 pos_upgrade_required`, not `400`: the server checks this header itself, before it validates the request, so a generic schema validator must not run ahead of that check. `required` tells the client to send it. */
+            PosPricingCapable: "1";
+        };
+        requestBodies: never;
+        headers: {
+            /** @description Always `no-cache, private`. */
+            CacheControl: "no-cache, private";
+            /** @description Strong and opaque. Changes only with `storeRevision`, `timeBasisEpoch`, `authority` or `freshness.policyRevisionId`. */
+            ETag: string;
+            /** @description The server time of this response (RFC 3339, UTC). The till's trusted-time anchor (spec 043 §4.1). Equals the body's `serverTime` where the body has one. */
+            ServerTime: string;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        posReportPricingAck: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The build implements the pricing stream, the staged authority switch and the catalogue contract with price-less rows (spec 044 §7.3). Always `1`. Missing or any other value is `409 pos_upgrade_required`, not `400`: the server checks this header itself, before it validates the request, so a generic schema validator must not run ahead of that check. `required` tells the client to send it. */
+                    "X-Pos-Pricing-Capable": components["parameters"]["PosPricingCapable"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PricingAck"];
+                };
+            };
+            responses: {
+                /** @description Recorded, or already recorded. No body. */
+                202: {
+                    headers: {
+                        "X-Server-Time": components["headers"]["ServerTime"];
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["PairNotFound"];
+                409: components["responses"]["PosUpgradeRequired"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        posReportPricingClockIncidents: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The build implements the pricing stream, the staged authority switch and the catalogue contract with price-less rows (spec 044 §7.3). Always `1`. Missing or any other value is `409 pos_upgrade_required`, not `400`: the server checks this header itself, before it validates the request, so a generic schema validator must not run ahead of that check. `required` tells the client to send it. */
+                    "X-Pos-Pricing-Capable": components["parameters"]["PosPricingCapable"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PricingClockIncidentReport"];
+                };
+            };
+            responses: {
+                /** @description Recorded, or already recorded. No body. */
+                202: {
+                    headers: {
+                        "X-Server-Time": components["headers"]["ServerTime"];
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["StoreNotFound"];
+                409: components["responses"]["PosUpgradeRequired"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        posGetPricingManifest: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The `ETag` of the manifest whose pair the till has applied; omit it when none is applied. One tag, optionally prefixed `W/`. `*` and a list are `400`. */
+                    "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+                    /** @description The build implements the pricing stream, the staged authority switch and the catalogue contract with price-less rows (spec 044 §7.3). Always `1`. Missing or any other value is `409 pos_upgrade_required`, not `400`: the server checks this header itself, before it validates the request, so a generic schema validator must not run ahead of that check. `required` tells the client to send it. */
+                    "X-Pos-Pricing-Capable": components["parameters"]["PosPricingCapable"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Store's current manifest. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControl"];
+                        ETag: components["headers"]["ETag"];
+                        "X-Server-Time": components["headers"]["ServerTime"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PricingManifest"];
+                    };
+                };
+                /** @description The applied pair and its settings are current. No body. Counts as a successful check, from `X-Server-Time`. */
+                304: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControl"];
+                        ETag: components["headers"]["ETag"];
+                        "X-Server-Time": components["headers"]["ServerTime"];
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["StoreNotFound"];
+                409: components["responses"]["PosUpgradeRequired"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        posGetPricingSnapshot: {
+            parameters: {
+                query: {
+                    /** @description The manifest's `timeBasisEpoch`. */
+                    epoch: components["schemas"]["TimeBasisEpoch"];
+                    /** @description Maximum entries per page. The server may return fewer. */
+                    limit?: number;
+                    /** @description The previous page's `nextPageToken`. Opaque. A token of another pair is `400`. */
+                    page_token?: string;
+                    /** @description The manifest's `storeRevision`. */
+                    revision: components["schemas"]["RevisionNo"];
+                };
+                header: {
+                    /** @description The build implements the pricing stream, the staged authority switch and the catalogue contract with price-less rows (spec 044 §7.3). Always `1`. Missing or any other value is `409 pos_upgrade_required`, not `400`: the server checks this header itself, before it validates the request, so a generic schema validator must not run ahead of that check. `required` tells the client to send it. */
+                    "X-Pos-Pricing-Capable": components["parameters"]["PosPricingCapable"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of the projection. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControl"];
+                        "X-Server-Time": components["headers"]["ServerTime"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PricingSnapshotPage"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["PairNotFound"];
+                409: components["responses"]["SnapshotConflict"];
+                500: components["responses"]["SystemFailure"];
             };
         };
     }
