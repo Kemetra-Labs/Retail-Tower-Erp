@@ -27,6 +27,7 @@ import {
 } from "@/platform/session/SupportSessionBoundary";
 import { useSupportSession } from "@/platform/session/useSupportSession";
 import { OpsAskMount } from "@/sale-sync/ask/OpsAskMount";
+import { ShiftAskMount } from "@/shift-closes/ask/ShiftAskMount";
 import { useStoreList } from "@/stores/useStoreQueries";
 import { trackedSellingOn } from "@/tracked-selling/trackedSellingLogic";
 import { useTrackedSellingQuery } from "@/tracked-selling/useTrackedSelling";
@@ -34,6 +35,7 @@ import { useTrackingSummary } from "@/tracking/useTracking";
 import { useMemo } from "react";
 import { Navigate } from "react-router";
 import { AccessLimitedBanner } from "./AccessLimitedBanner";
+import { CatalogAsk } from "./CatalogAsk";
 import { type GateReady, ProtectedGate } from "./ProtectedGate";
 import { NEXT_DENIED_STATE, nextPreviewEnabled, vnextAdmits } from "./landing";
 import { lazyPage } from "./lazyPage";
@@ -140,6 +142,8 @@ function NextFrame({ ready }: Readonly<{ ready: GateReady }>): React.JSX.Element
       </>
     ),
     salesAsk: <ManagerSalesMount />,
+    shiftAsk: <ShiftAskMount />,
+    catalogAsk: <CatalogAsk page={{ kind: "products" }} collapsed />,
     booksAsk: (filter) => <OpsAskMount page={{ kind: "sync", ...filter }} />,
     renderSurface: (surface) => (
       <SupportSessionBoundary controller={supportSession}>{surface}</SupportSessionBoundary>

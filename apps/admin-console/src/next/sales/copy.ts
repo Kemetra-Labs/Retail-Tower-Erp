@@ -126,6 +126,7 @@ export interface SalesCopy {
   noAccessBody: string;
   loadingLabel: string;
   askSlotLabel: string;
+  askSalesAndShiftsLabel: string;
   recordTitle: string;
   close: string;
   what: string;
@@ -283,6 +284,7 @@ const ar: SalesCopy = {
   noAccessBody: "المبيعات متاحة للمالك ومدير المؤسسة ومدير المتجر.",
   loadingLabel: "جارٍ التحميل",
   askSlotLabel: "اسأل عن المبيعات",
+  askSalesAndShiftsLabel: "اسأل عن المبيعات والورديات",
   recordTitle: "تفاصيل الإيصال",
   close: "إغلاق",
   what: "ماذا حدث",
@@ -447,6 +449,7 @@ const en: SalesCopy = {
   noAccessBody: "Sales are for owners, tenant admins and store managers.",
   loadingLabel: "Loading",
   askSlotLabel: "Ask about sales",
+  askSalesAndShiftsLabel: "Ask about sales and shifts",
   recordTitle: "Receipt details",
   close: "Close",
   what: "What happened",

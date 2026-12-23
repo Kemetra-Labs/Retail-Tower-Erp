@@ -119,6 +119,33 @@ describe("Sales workspace shell", () => {
     expect(screen.queryByTestId("ask")).toBeNull();
   });
 
+  test("RTV-56: the shift Ask sits with the sales Ask on By day only", () => {
+    const shift = <p data-testid="shift-ask">Shifts</p>;
+    const both = (path: string) =>
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter initialEntries={[path]}>
+            <ShellProvider
+              value={{
+                adapter: { ...adapterOf(tenant, null), shiftAsk: shift },
+                workspaces: [],
+                pickScope: async () => true,
+              }}
+            >
+              <Routes>
+                <Route path="/next/sales/:view?" element={<SalesPageContent />} />
+              </Routes>
+            </ShellProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    both("/next/sales/day");
+    expect(screen.getByTestId("shift-ask")).toBeTruthy();
+    cleanup();
+    both("/next/sales/stores");
+    expect(screen.queryByTestId("shift-ask")).toBeNull();
+  });
+
   test("AC3: an empty slot leaves no card and no two-column grid", () => {
     const { container } = mount("/next/sales/day", tenant, null);
     expect(container.querySelector(".d-sales-ask")).toBeNull();

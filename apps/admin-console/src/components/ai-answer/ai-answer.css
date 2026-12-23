@@ -234,3 +234,17 @@
   margin: 0;
   color: var(--color-text-muted);
 }
+
+/* RTV-56: the Console screens an answer points to, and the closed "Ask" line of a list page. */
+.ams-links {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+.ams-disclosure > summary {
+  cursor: pointer;
+  font-weight: var(--weight-strong);
+  padding-block: var(--space-2);
+}
+.ams-disclosure > .ams {
+  margin-block-start: var(--space-3);
+}
