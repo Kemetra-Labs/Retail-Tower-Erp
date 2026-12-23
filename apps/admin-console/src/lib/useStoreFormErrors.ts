@@ -10,11 +10,13 @@ import { useState } from "react";
 
 /**
  * Rejections that make the reviewed preview stale: the zone moved under the
- * user, or a shift opened after the preview was taken.
+ * user, a shift opened, or the organization left the previous pricing (RTV-20 B6)
+ * after the preview was taken.
  */
 const TIMEZONE_STALE: ReadonlySet<string> = new Set([
   "stores.errors.timezoneChangedConcurrently",
   "stores.errors.storeHasOpenShift",
+  "stores.errors.timezonePricingBlocked",
 ]);
 
 export interface StoreFormErrors {

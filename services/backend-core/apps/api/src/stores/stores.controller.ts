@@ -140,6 +140,7 @@ interface TimezonePreviewBody {
   business_date_changes_now: boolean;
   open_shift_count: number;
   blockers: Array<{ code: string; count: number }>;
+  pricing_authority_blocks_change: boolean;
   can_apply: boolean;
   caveats: string[];
 }
@@ -158,6 +159,7 @@ function toPreviewBody(preview: TimezoneChangePreview): TimezonePreviewBody {
     business_date_changes_now: preview.businessDateChangesNow,
     open_shift_count: preview.openShiftCount,
     blockers: preview.blockers.map((b) => ({ code: b.code, count: b.count })),
+    pricing_authority_blocks_change: preview.pricingAuthorityBlocksChange,
     can_apply: preview.canApply,
     caveats: [...preview.caveats],
   };

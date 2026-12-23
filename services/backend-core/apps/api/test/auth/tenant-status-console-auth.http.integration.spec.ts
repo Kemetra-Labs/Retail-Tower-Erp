@@ -127,7 +127,7 @@ const EMAIL: Record<Uuid, string> = {
   [ADMIN]: "admin.rt669@example.com",
 };
 
-/** `dashboard_api` tokens bound to SUBJECT. */
+/** `dashboard_api` tokens bound to SUBJECT and its store: a token reaches only the store it is bound to (RTV-52). */
 const OWNER_TOKEN: Secret = generateRawToken();
 const REVOKED_TOKEN: Secret = generateRawToken();
 /** Never inserted: the invalid-token baseline. */
@@ -184,10 +184,10 @@ async function seed(e: PgTestEnv): Promise<void> {
     ],
   );
   await a.query(
-    `INSERT INTO auth_tokens (id, token_hash, tenant_id, user_id, scope, expires_at) VALUES
-       (gen_random_uuid(), $1, $3, $4, 'dashboard_api', now() + interval '1 day'),
-       (gen_random_uuid(), $2, $3, $5, 'dashboard_api', now() + interval '1 day')`,
-    [hashToken(OWNER_TOKEN), hashToken(REVOKED_TOKEN), SUBJECT, OWNER, REVOKED],
+    `INSERT INTO auth_tokens (id, token_hash, tenant_id, user_id, store_id, scope, expires_at) VALUES
+       (gen_random_uuid(), $1, $3, $4, $6, 'dashboard_api', now() + interval '1 day'),
+       (gen_random_uuid(), $2, $3, $5, $6, 'dashboard_api', now() + interval '1 day')`,
+    [hashToken(OWNER_TOKEN), hashToken(REVOKED_TOKEN), SUBJECT, OWNER, REVOKED, SUBJECT_STORE],
   );
 }
 

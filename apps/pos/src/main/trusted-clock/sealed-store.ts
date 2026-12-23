@@ -14,7 +14,7 @@
  * Accepted limit (as for the offline grants, RT-113 OD11): the seal binds to the Windows user, so code
  * running as that user, or an older copy of the whole database, can bring back older marks.
  */
-import type { DatabaseHandle } from '../db/client.js';
+import { machineCodeOf, type DatabaseHandle } from '../db/client.js';
 import type { SafeStorageLike } from '../secrets/safe-storage.js';
 import type { ClockIncident, ClockMarks, TrustedClockStore, UntrustedEpisode } from './marks.js';
 
@@ -56,7 +56,8 @@ export function createSealedClockStore(deps: SealedClockStoreDeps): TrustedClock
   const stmt = (sql: string): Statement => db.prepare(sql) as Statement;
 
   function requireSeal(): void {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('trusted clock store: no seal');
+    if (safeStorage.isEncryptionAvailable()) return;
+    throw Object.assign(new Error('trusted clock store: no seal'), { code: 'NO_SEAL' });
   }
 
   /** Name a failure once, not every minute: while it lasts, scheduled prices do not start. */
@@ -66,7 +67,9 @@ export function createSealedClockStore(deps: SealedClockStoreDeps): TrustedClock
       failing = false;
       return result;
     } catch (err) {
-      if (!failing) logger.warn({ operation }, 'trusted_clock:store_failed');
+      if (!failing) {
+        logger.warn({ operation, code: machineCodeOf(err) }, 'trusted_clock:store_failed');
+      }
       failing = true;
       throw err;
     }

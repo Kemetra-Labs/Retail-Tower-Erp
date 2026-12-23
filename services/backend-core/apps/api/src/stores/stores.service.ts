@@ -50,7 +50,8 @@
  *   - create accepts an optional zone; omitted means `UTC` (213).
  *   - a change runs in one transaction with the store row locked:
  *     no-op → stale `expected_current_timezone` (409) → unknown zone
- *     (400) → open shift (409) → write + `store.timezone.changed` audit.
+ *     (400) → open shift (409) → price authority not `legacy` (409, RTV-20 B6)
+ *     → write + `store.timezone.changed` audit.
  *   - `previewTimezoneChange` is the read-only impact review (214).
  *   - persisted business dates are never rewritten (215).
  */
@@ -84,6 +85,7 @@ import {
 } from "./store-pricing-lifecycle.port";
 import {
   INVALID_TIMEZONE,
+  PRICING_AUTHORITY_BLOCKS_TIMEZONE_CHANGE,
   STORE_HAS_OPEN_SHIFT,
   STORE_TIMEZONE_CHANGED_ACTION,
   TIMEZONE_CHANGED_CONCURRENTLY,
@@ -104,6 +106,8 @@ export interface TimezoneChangePreview {
   readonly businessDateChangesNow: boolean;
   readonly openShiftCount: number;
   readonly blockers: ReadonlyArray<{ code: typeof STORE_HAS_OPEN_SHIFT; count: number }>;
+  /** RTV-20 B6: a real change, and the tenant's price authority is not `legacy`. */
+  readonly pricingAuthorityBlocksChange: boolean;
   readonly canApply: boolean;
   readonly caveats: readonly string[];
 }
@@ -259,7 +263,9 @@ export class StoresService {
    *
    *   1. **Store-access policy** — for `kind='specific'` members, the
    *      caller must have an explicit `store_access` row. Platform
-   *      admins and `kind='all'` members skip this. Failure is 404.
+   *      admins and `kind='all'` members skip this. A bearer token
+   *      reaches only the store it is bound to (`assertTokenStore`).
+   *      Failure is 404.
    *
    *   2. **RLS-scoped lookup** — `findById` runs inside
    *      `runWithTenantContext`, so cross-tenant ids return null
@@ -276,6 +282,7 @@ export class StoresService {
     storeId: string,
   ): Promise<StoreRecord> {
     if (!ctx.tenantId) throw notFound();
+    assertTokenStore(ctx, storeId);
 
     // Both stages run inside ONE `runWithTenantContext` with the
     // caller's resolved tenant context. That satisfies RLS on
@@ -285,9 +292,9 @@ export class StoresService {
     // transaction also gives the access check and the row read a
     // consistent snapshot.
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
-      // Stage 1: store-access policy for non-admin, non-token callers.
-      // Token principals don't have memberships in this slice — we let
-      // them through to RLS. Platform-admin sessions skip the check.
+      // Stage 1: store-access policy for non-admin sessions. A token was
+      // checked against its bound store above; platform-admin sessions
+      // skip the check.
       if (!ctx.isPlatformAdmin && ctx.source === "session" && ctx.userId) {
         const membership = await this.memberships.findActiveMembership(
           ctx.userId,
@@ -338,6 +345,7 @@ export class StoresService {
     timezoneChange?: TimezoneChange,
     meta: StoreWriteMeta = NO_REQUEST_META,
   ): Promise<StoreRecord> {
+    assertTokenStore(ctx, storeId);
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
       // RT-1484 (spec 042 §8): activation, deactivation and a time-zone change are Store lifecycle
       // writes: the tenant's pricing publish lock first, before the store row lock.
@@ -388,6 +396,13 @@ export class StoresService {
           message: "The time zone cannot change while a shift is open at this store.",
         });
       }
+      // `update` holds the pricing publish lock, which a cutover takes too: this stays true until commit.
+      if (await this.pricingLifecycle.blocksZoneChange(client, current.tenantId)) {
+        throw new ConflictException({
+          code: PRICING_AUTHORITY_BLOCKS_TIMEZONE_CHANGE,
+          message: "The time zone cannot change unless the tenant's prices are on legacy pricing.",
+        });
+      }
     } else if (next.name === undefined && next.is_active === undefined) {
       // A no-op zone with nothing else to write (FR-010).
       return current;
@@ -427,6 +442,7 @@ export class StoresService {
     storeId: string,
     proposedTimezone: string,
   ): Promise<TimezoneChangePreview> {
+    assertTokenStore(ctx, storeId);
     return await this.tx(this.pool, txCtx(ctx), async (client) => {
       const store = await this.stores.findById(client, storeId);
       if (!store) throw notFound();
@@ -445,6 +461,8 @@ export class StoresService {
         openShiftCount > 0
           ? [{ code: STORE_HAS_OPEN_SHIFT, count: openShiftCount }]
           : [];
+      const pricingAuthorityBlocksChange =
+        !noOp && (await this.pricingLifecycle.blocksZoneChange(client, store.tenantId));
       return {
         storeId,
         currentTimezone: store.timezone,
@@ -458,7 +476,8 @@ export class StoresService {
         businessDateChangesNow: current.businessDate !== proposed.businessDate,
         openShiftCount,
         blockers,
-        canApply: !noOp && blockers.length === 0,
+        pricingAuthorityBlocksChange,
+        canApply: !noOp && blockers.length === 0 && !pricingAuthorityBlocksChange,
         caveats: [...TIMEZONE_PREVIEW_CAVEATS],
       };
     });
@@ -493,6 +512,15 @@ function pricingBootstrapOf(
 
 function notFound(): NotFoundException {
   return new NotFoundException("Not Found");
+}
+
+/**
+ * RTV-52: a bearer token carries no resolved membership access, so it reaches
+ * only the store it is bound to (the rule RTV-34 gave inventory). Sessions are
+ * authorized by their membership instead.
+ */
+function assertTokenStore(ctx: ResolvedContext, storeId: string): void {
+  if (ctx.source !== "session" && ctx.storeId !== storeId.toLowerCase()) throw notFound();
 }
 
 /**

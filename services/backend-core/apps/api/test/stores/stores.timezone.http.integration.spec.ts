@@ -19,6 +19,8 @@
  *   - FR-009: a closed shift's persisted business date survives a change
  *   - FR-007: a shift open and a zone change cannot interleave, in either
  *     order (the store row is locked FOR UPDATE / FOR SHARE)
+ *   - RTV-20 B6 (spec 044 D2): off `legacy` pricing a zone change is refused
+ *     and previewed as blocked, also when the switch commits mid-request
  */
 import "reflect-metadata";
 
@@ -53,6 +55,7 @@ import {
   type NewCashUpShift,
 } from "../../src/pos-shifts/shift-cash-up.repository";
 import { StoresModule } from "../../src/stores/stores.module";
+import { lockPricingPublish } from "../../src/pricing/pricing-publish-lock";
 import { PricingStoreLifecycleModule } from "../../src/pricing/pricing-store-lifecycle.module";
 import {
   applyAllUpAndCreateAppRole,
@@ -417,6 +420,7 @@ describe("GET /api/v1/stores/:store_id/timezone-change-preview", () => {
       business_date_changes_now: expected.rows[0]!.utc !== expected.rows[0]!.kiri,
       open_shift_count: 0,
       blockers: [],
+      pricing_authority_blocks_change: false,
       can_apply: true,
       caveats: ["offline_shifts_not_visible", "uncaptured_sales_use_new_zone"],
     });
@@ -651,5 +655,103 @@ describe("FR-007 — the store row lock", () => {
     await changeTx;
     const shift = await shiftOpen;
     expect(shift.businessDate).toBe("2026-10-06");
+  });
+});
+
+// ===== RTV-20 B6: the price authority blocks a zone change (spec 044 D2) ====
+
+describe("RTV-20 B6 — a tenant that is not on `legacy` pricing", () => {
+  const setAuthority = async (authority: string): Promise<void> => {
+    await admin().query(`UPDATE tenant_pricing_authority SET authority = $2 WHERE tenant_id = $1`, [ACME_ID, authority]);
+  };
+  const patchMisc = async (body: object) =>
+    http().patch(`/api/v1/stores/${STORE_MISC}`).set("Cookie", await bob()).set(SAME_ORIGIN).send(body);
+  const previewOf = async (storeId: string, zone: string) => {
+    const res = await http()
+      .get(`/api/v1/stores/${storeId}/timezone-change-preview?timezone=${encodeURIComponent(zone)}`)
+      .set("Cookie", await bob()).set(SAME_ORIGIN)
+      .expect(200);
+    return res.body as Record<string, unknown>;
+  };
+  const nameOfMisc = async (): Promise<string> =>
+    (await admin().query<{ name: string }>(`SELECT name FROM stores WHERE id = $1`, [STORE_MISC])).rows[0]!.name;
+
+  afterEach(async () => {
+    if (!dockerSkipped) await setAuthority("legacy");
+  });
+
+  it.each(["cutover_in_progress", "pricing"])("%s: 409, the preview says so, and nothing is written", async (authority) => {
+    if (maybeSkip()) return;
+    await setAuthority(authority);
+    const before = await nameOfMisc();
+    expect(await previewOf(STORE_MISC, "Africa/Cairo")).toMatchObject({
+      no_op: false,
+      blockers: [],
+      pricing_authority_blocks_change: true,
+      can_apply: false,
+    });
+    const res = await patchMisc({ ...CHANGE_TO_CAIRO, name: "Renamed with a zone" });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("pricing_authority_blocks_timezone_change");
+    expect(await storeZone(STORE_MISC)).toBe("UTC");
+    expect(await nameOfMisc()).toBe(before);
+    expect(await zoneAudits(STORE_MISC)).toHaveLength(0);
+  });
+
+  it("the earlier refusals still win, and an open shift is previewed beside the authority", async () => {
+    if (maybeSkip()) return;
+    await setAuthority("pricing");
+    const stale = await patchMisc({ ...CHANGE_TO_CAIRO, expected_current_timezone: "Europe/London" });
+    expect([stale.status, stale.body.error.code]).toEqual([409, "timezone_changed_concurrently"]);
+    const unknown = await patchMisc(CHANGE_TO_UNKNOWN);
+    expect([unknown.status, unknown.body.error.code]).toEqual([400, "invalid_timezone"]);
+    const open = await http()
+      .patch(`/api/v1/stores/${STORE_OPEN_SHIFT}`)
+      .set("Cookie", await bob()).set(SAME_ORIGIN)
+      .send(CHANGE_TO_CAIRO);
+    expect([open.status, open.body.error.code]).toEqual([409, "store_has_open_shift"]);
+    expect(await previewOf(STORE_OPEN_SHIFT, "Africa/Cairo")).toMatchObject({
+      blockers: [{ code: "store_has_open_shift", count: 1 }],
+      pricing_authority_blocks_change: true,
+      can_apply: false,
+    });
+  });
+
+  it("the store's own zone again and a rename alone are not refused", async () => {
+    if (maybeSkip()) return;
+    await setAuthority("pricing");
+    expect(await previewOf(STORE_MISC, "UTC")).toMatchObject({ no_op: true, pricing_authority_blocks_change: false });
+    expect((await patchMisc({ timezone: "UTC", ...REVIEWED_FROM_UTC })).status).toBe(200);
+    const renamed = await patchMisc({ name: "Renamed alone" });
+    expect([renamed.status, renamed.body.name]).toEqual([200, "Renamed alone"]);
+  });
+
+  it("a switch that holds the publish lock makes the change wait, then refuses it", async () => {
+    if (maybeSkip()) return;
+    const cutover = await admin().connect();
+    try {
+      await cutover.query("BEGIN");
+      await lockPricingPublish(cutover, ACME_ID);
+      await cutover.query(`UPDATE tenant_pricing_authority SET authority = 'pricing' WHERE tenant_id = $1`, [ACME_ID]);
+      const patch = patchMisc(CHANGE_TO_CAIRO);
+      expect(await stillPending(patch)).toBe(true);
+      await cutover.query("COMMIT");
+      const res = await patch;
+      expect([res.status, res.body.error.code]).toEqual([409, "pricing_authority_blocks_timezone_change"]);
+      expect(await storeZone(STORE_MISC)).toBe("UTC");
+    } finally {
+      await cutover.query("ROLLBACK");
+      cutover.release();
+    }
+  });
+
+  it("back on `legacy`, the same change goes through", async () => {
+    if (maybeSkip()) return;
+    expect(await previewOf(STORE_MISC, "Africa/Cairo")).toMatchObject({
+      pricing_authority_blocks_change: false,
+      can_apply: true,
+    });
+    expect((await patchMisc(CHANGE_TO_CAIRO)).status).toBe(200);
+    expect(await storeZone(STORE_MISC)).toBe("Africa/Cairo");
   });
 });

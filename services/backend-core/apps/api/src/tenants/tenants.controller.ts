@@ -178,7 +178,7 @@ export class TenantsController {
   ): Promise<TenantBody> {
     const principal = request.principal;
     if (!principal) throw new UnauthorizedException("Unauthorized");
-    const record = await this.tenantsService.create(principal, body);
+    const record = await this.tenantsService.create(principal, body, request.requestId ?? null);
     return toFullBody(record);
   }
 
@@ -218,7 +218,7 @@ export class TenantsController {
   ): Promise<TenantBody> {
     const principal = request.principal;
     if (!principal) throw new UnauthorizedException("Unauthorized");
-    const record = await this.tenantsService.update(principal, tenantId, body);
+    const record = await this.tenantsService.update(principal, tenantId, body, request.requestId ?? null);
     return toFullBody(record);
   }
 
@@ -232,6 +232,6 @@ export class TenantsController {
   ): Promise<void> {
     const principal = request.principal;
     if (!principal) throw new UnauthorizedException("Unauthorized");
-    await this.tenantsService.softDelete(principal, tenantId);
+    await this.tenantsService.softDelete(principal, tenantId, request.requestId ?? null);
   }
 }

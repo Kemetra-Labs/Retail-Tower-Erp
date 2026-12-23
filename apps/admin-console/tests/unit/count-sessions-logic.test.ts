@@ -67,6 +67,10 @@ describe("states", () => {
     expect(countStateKey("brand_new")).toBe("counts.value.unknown");
     expect(flagKey("brand_new")).toBe("counts.value.unknown");
     expect(refusalKey("brand_new")).toBe("counts.value.unknown");
+    // RTV-37: a product skipped because its stock moved during the count says so.
+    expect(refusalKey("count_line_movement_unclear")).toBe(
+      "counts.refusal.count_line_movement_unclear",
+    );
     expect(countStateKey("needs_attention")).toBe("counts.state.needs_attention");
   });
 });

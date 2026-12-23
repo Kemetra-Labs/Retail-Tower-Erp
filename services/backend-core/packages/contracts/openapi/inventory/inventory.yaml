@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.29.0-draft"
+  version: "1.30.0-draft"
   description: >
+    **1.30.0-draft (RTV-37, one new response value; [GATED: contract]).**
+    `CountLineRefusal.code` lists `count_line_movement_unclear`: stock of the
+    product moved while it was being counted and the order is not certain, so
+    the line is skipped instead of guessed and the rest of the session
+    proceeds. A client treats an unknown refusal code as "this line cannot
+    post". No response carries the value until the count behaviour that sets
+    it lands (RTV-37). No other schema, status or operation changes.
     **1.29.0-draft (RTV-35, additive field and behaviour change;
     [GATED: contract]).** `CreateStockMovementCommand` gains the optional
     `trackingIdentityId`, the batch being moved. A product tracked by batch
@@ -5069,11 +5076,14 @@ components:
       properties:
         code:
           type: string
-          enum: [count_up_without_valuation_history, count_line_unmapped, count_line_uom_mismatch]
+          enum: [count_up_without_valuation_history, count_line_unmapped, count_line_uom_mismatch, count_line_movement_unclear]
           description: >
             `count_up_without_valuation_history`: counted above expected for an
             item with no stock or valuation history; Retail never supplies a
-            valuation rate.
+            valuation rate. `count_line_movement_unclear` (RTV-37): stock of
+            the product moved while it was being counted and the order is not
+            certain, so nothing is written for it; count it again. No response
+            carries this value yet.
         message: { type: string }
     CountLineAcknowledgement:
       type: object

@@ -50,6 +50,7 @@ const mockPricingLifecycle: StorePricingLifecycle = {
   bootstrapStore: async () => {
     mockPricingCalls.push("bootstrap");
   },
+  blocksZoneChange: async () => false,
 };
 
 jest.mock("../../src/offers/offer-pack.rebuild", () => ({
@@ -397,11 +398,19 @@ describe("StoresService.read", () => {
     expect(memberships.canAccessStoreCalls).toEqual([]);
   });
 
-  it("token principal: skips membership lookup, relies on RLS", async () => {
+  it("token bound to the store: returns the row without a membership lookup", async () => {
     repo.findByIdResult = store();
-    const out = await service.read(TOKEN_CTX, STORE_ID);
+    const out = await service.read({ ...TOKEN_CTX, storeId: STORE_ID }, STORE_ID);
     expect(out.id).toBe(STORE_ID);
     expect(memberships.findActiveMembershipCalls).toEqual([]);
+  });
+
+  it.each([
+    ["with no store", null],
+    ["bound to another store", "99999999-9999-4999-8999-999999999999"],
+  ])("token %s: 404", async (_name, storeId) => {
+    repo.findByIdResult = store();
+    await expect(service.read({ ...TOKEN_CTX, storeId }, STORE_ID)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it("repo returns null (cross-tenant under RLS or never-existed): 404", async () => {

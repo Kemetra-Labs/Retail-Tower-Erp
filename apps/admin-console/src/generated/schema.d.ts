@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ a3e04eab68676aa508336973913af34cb0d4a399
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 63dd9ca684f8be07dd79420d234ffbba922e935a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -14463,10 +14463,10 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate.
+                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. No response carries this value yet.
                  * @enum {string}
                  */
-                code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch";
+                code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
                 message: string;
             };
             CountLineAcknowledgement: {
@@ -30581,26 +30581,6 @@ export namespace ReorderSuggestionsSchema {
             patch?: never;
             trace?: never;
         };
-        "/api/v1/inventory/reorder-suggestions/explanation": {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            /**
-             * Why one product is running out at one store, and whether its recorded stock can be trusted.
-             * @description RTV-54. The recorded stock of the product at the store and whether it can be trusted, its cover when it can, its selling pace, what moved besides sales, and the facts that may explain a shortage (see "Stock trust" and "Causes" in the API description). Read only.
-             */
-            get: operations["consoleGetReorderExplanation"];
-            put?: never;
-            post?: never;
-            delete?: never;
-            options?: never;
-            head?: never;
-            patch?: never;
-            trace?: never;
-        };
     }
     export type webhooks = Record<string, never>;
     export interface components {
@@ -30684,91 +30664,6 @@ export namespace ReorderSuggestionsSchema {
                 /** @description The known gaps of every figure. */
                 gaps: "terminals_may_hold_unsent_sales"[];
             };
-            /** @enum {string} */
-            MovementKind: "supplier_receipt" | "supplier_return" | "transfer_in" | "transfer_out" | "added_by_hand" | "removed_by_hand" | "taken_off_sale" | "put_back_on_sale" | "count_correction" | "erpnext_change";
-            PacePart: {
-                from: components["schemas"]["IsoDate"];
-                to: components["schemas"]["IsoDate"];
-                days: number;
-                unitsSold: components["schemas"]["SignedQuantity"];
-                perDay: components["schemas"]["SignedQuantity"];
-            };
-            ConsoleReorderExplanation: {
-                /** Format: uuid */
-                storeId: string;
-                storeName: string;
-                /** Format: uuid */
-                productId: string;
-                productName: string;
-                /** @description The unit of every quantity here; null when the product has no movement at the store. */
-                stockingUnit: string | null;
-                stock: {
-                    /** @description The recorded figure, as in the list; given whether or not it can be trusted. */
-                    sellableOnHand: components["schemas"]["SignedQuantity"] | null;
-                    inboundInTransit: components["schemas"]["Quantity"];
-                    /** @enum {string} */
-                    trust: "trusted" | "not_trusted";
-                    /** @description Null exactly when `trust` is `trusted`. The first reason that applies. */
-                    reason: ("no_stock_record" | "negative_stock" | "cannot_be_counted_yet" | "never_counted" | "refused_sale_waiting" | "refused_sale_written_off" | "moved_while_counting" | "counted_with_stock_not_for_sale" | "sales_not_lowering_stock" | "sold_before_sales_lowered_stock" | "recorded_after_the_count" | "erpnext_change_not_imported" | "sales_missing_from_stock") | null;
-                    /**
-                     * Format: date-time
-                     * @description When the count that set the figure was made (its last observation, for a session); null when never counted.
-                     */
-                    lastCountedAt: string | null;
-                    /** @description Whether sale inventory effects are active for the tenant. False = a sale leaves the recorded stock unchanged. */
-                    salesLowerStock: boolean;
-                };
-                cover: {
-                    /**
-                     * @description `not_judged` whenever the stock is `not_trusted` or `pace.unitMismatchLines` is above 0.
-                     * @enum {string}
-                     */
-                    state: "ok" | "no_recent_sales" | "not_judged";
-                    /** @description The list's `daysOfCover`; null unless `state` is `ok`. */
-                    daysOfCover: string | null;
-                };
-                pace: {
-                    window: components["schemas"]["DateWindow"];
-                    coveredDays: number;
-                    unitsSold: components["schemas"]["SignedQuantity"];
-                    velocityPerDay: components["schemas"]["SignedQuantity"];
-                    unitMismatchLines: number;
-                    /** @description The window's last 7 days; null below 28 covered days. */
-                    recent: components["schemas"]["PacePart"] | null;
-                    /** @description The 21 days before `recent`; null below 28 covered days. */
-                    earlier: components["schemas"]["PacePart"] | null;
-                };
-                movements: {
-                    since: components["schemas"]["IsoDate"];
-                    /** @description Net quantity and number of movements per kind, only the kinds that occurred. */
-                    kinds: {
-                        kind: components["schemas"]["MovementKind"];
-                        quantity: components["schemas"]["SignedQuantity"];
-                        count: number;
-                    }[];
-                    /** @description The latest receipt at any time, not only in the window; null when there is none. */
-                    lastReceived: {
-                        /** Format: date-time */
-                        at: string;
-                        kind: components["schemas"]["MovementKind"];
-                        quantity: components["schemas"]["Quantity"];
-                    } | null;
-                };
-                /** @description As in the list. */
-                askedButUnavailable: {
-                    events: number;
-                    quantityRequested: number;
-                };
-                causes: ("selling_faster" | "left_without_a_sale" | "no_recent_delivery")[];
-                /**
-                 * Format: date-time
-                 * @description Server time after every figure was read.
-                 */
-                asOf: string;
-                /** @constant */
-                completeness: "received_only";
-                gaps: "terminals_may_hold_unsent_sales"[];
-            };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
             Error: {
                 error: {
@@ -30785,7 +30680,7 @@ export namespace ReorderSuggestionsSchema {
             };
         };
         responses: {
-            /** @description validation_error (400): a malformed query value, an unknown query key, a query key given more than once, a `store_id` or `product_id` that is missing where required or is not a UUID, a `target_cover_days` outside 1..90, a `limit` outside 1..100, or a `cursor` this query did not issue. Checked after the guards and before any figure is read. */
+            /** @description validation_error (400): a malformed query value, an unknown query key, a query key given more than once, a `store_id` that is not a UUID, a `target_cover_days` outside 1..90, a `limit` outside 1..100, or a `cursor` this query did not issue. Checked after the guards and before any figure is read. */
             ValidationFailure: {
                 headers: {
                     [name: string]: unknown;
@@ -30803,7 +30698,7 @@ export namespace ReorderSuggestionsSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, a `store_id` outside the caller's store scope, soft-deleted or of another tenant, or a `product_id` the store does not carry. */
+            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, or a `store_id` outside the caller's store scope, soft-deleted or of another tenant. */
             NotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -30839,10 +30734,6 @@ export namespace ReorderSuggestionsSchema {
         parameters: {
             /** @description Limits the read to this store. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Absent: every store of the scope. */
             StoreIdQuery: string;
-            /** @description The store. Outside the caller's scope, soft-deleted or of another tenant it is the non-disclosing 404. */
-            RequiredStoreIdQuery: string;
-            /** @description The Tenant Catalog product. One the store does not carry is the same 404. */
-            RequiredProductIdQuery: string;
             /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
             TargetCoverDays: number;
             /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
@@ -30887,37 +30778,6 @@ export namespace ReorderSuggestionsSchema {
                     };
                     content: {
                         "application/json": components["schemas"]["ConsoleReorderSuggestionList"];
-                    };
-                };
-                400: components["responses"]["ValidationFailure"];
-                401: components["responses"]["Unauthorized"];
-                404: components["responses"]["NotFound"];
-                429: components["responses"]["TooManyRequests"];
-                500: components["responses"]["SystemFailure"];
-            };
-        };
-        consoleGetReorderExplanation: {
-            parameters: {
-                query: {
-                    /** @description The store. Outside the caller's scope, soft-deleted or of another tenant it is the non-disclosing 404. */
-                    store_id: components["parameters"]["RequiredStoreIdQuery"];
-                    /** @description The Tenant Catalog product. One the store does not carry is the same 404. */
-                    product_id: components["parameters"]["RequiredProductIdQuery"];
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The explanation. */
-                200: {
-                    headers: {
-                        "Cache-Control": components["headers"]["CacheControlNoStore"];
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ConsoleReorderExplanation"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];

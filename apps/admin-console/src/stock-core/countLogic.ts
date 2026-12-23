@@ -106,6 +106,7 @@ const REFUSAL_KEYS: Record<string, MessageKey> = {
   count_up_without_valuation_history: "counts.refusal.count_up_without_valuation_history",
   count_line_unmapped: "counts.refusal.count_line_unmapped",
   count_line_uom_mismatch: "counts.refusal.count_line_uom_mismatch",
+  count_line_movement_unclear: "counts.refusal.count_line_movement_unclear",
 };
 
 export function refusalKey(code: string): MessageKey {

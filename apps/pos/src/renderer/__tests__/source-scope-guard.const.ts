@@ -1070,3 +1070,25 @@ export function isRt1836LostDemandRepinExemptFile(branch: string, file: string):
     (RT_1836_LOST_DEMAND_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
   );
 }
+
+/**
+ * RTV-20 B4 (till pricing stream): the repin of the POS contract PIN to the `main` commit 73bfd9765, adding
+ * `pricing/pos-pricing.yaml` (and moving `catalog/read-down.yaml`, `pos-sales/sale-quarantine.yaml` and
+ * `pos-sales/sales.yaml`), regenerates `src/shared/api-types.ts`.
+ *
+ * Authority: spec 044 §14.5 gives this repin to RTV-20 B4, delegated by the owner on 2026-12-23. Exactly ONE
+ * file on exactly ONE branch (exact name, no `startsWith`). Narrowness is asserted by
+ * `source-scope-guard-rtv20-repin.test.ts`.
+ */
+export const RTV_20_PRICING_REPIN_BRANCH = 'claude/pos-pricing-stream' as const;
+export const RTV_20_PRICING_REPIN_EXEMPT_FILES = [
+  'src/shared/api-types.ts',
+] as const satisfies readonly string[];
+
+/** True when `file` is the file the RTV-20 repin exemption allows on `branch`. */
+export function isRtv20PricingRepinExemptFile(branch: string, file: string): boolean {
+  return (
+    branch === RTV_20_PRICING_REPIN_BRANCH &&
+    (RTV_20_PRICING_REPIN_EXEMPT_FILES as readonly string[]).includes(file)
+  );
+}

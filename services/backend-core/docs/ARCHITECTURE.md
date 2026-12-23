@@ -1,9 +1,11 @@
 # Backend-Core Architecture
 
 Backend-Core is the backend-first implementation of **Retail Tower OS** — the
-command layer for multi-branch retail operations. This repository owns the API, worker runtime,
-contracts, database schema, and shared platform primitives. Dashboard UI work is deferred to a
-separate feature, and POS applications remain external repositories.
+command layer for multi-branch retail operations. It owns the API, worker runtime, contracts, database
+schema, and shared platform primitives. It is one of four products in this monorepo: the POS
+(`apps/pos`), the Admin Console (`apps/admin-console`) and the ERPNext Connector
+(`integrations/erpnext-connector`) are separate products that call it only through its OpenAPI
+contracts (the POS also builds the Offer Engine package from source). The repository-wide rules are in the root [ARCHITECTURE.md](../../../ARCHITECTURE.md).
 
 ![Data Pulse architecture](assets/architecture-isometric.svg)
 
@@ -12,9 +14,9 @@ separate feature, and POS applications remain external repositories.
 Backend-Core separates synchronous platform behavior from asynchronous processing.
 `apps/api` handles authenticated HTTP requests, tenant/store context selection,
 validation, logging, contract loading, and database access. `apps/worker`
-handles background jobs through Redis and BullMQ. Internal packages hold the
-shared contracts, database schema, auth primitives, and cross-cutting platform
-utilities.
+handles background jobs through Redis and BullMQ, and drains the transactional
+outbox in PostgreSQL. Internal packages hold the shared contracts, database
+schema, auth primitives, the Offer Engine, and cross-cutting platform utilities.
 
 PostgreSQL is the durable source of truth. Redis is runtime coordination, never
 domain truth. OpenAPI YAML in `packages/contracts/openapi` is the integration
@@ -31,15 +33,18 @@ For the full-screen interactive view, open the
 It renders the same backend-first platform as a Three.js control surface backed
 by [topology JSON](architecture/retail-tower-live-map.json).
 
+The system map image and the live map predate the monorepo and still show the clients as
+future or external. Where they differ, the Mermaid diagram below is current.
+
 > **Reviewable Mermaid source** — technical diagram kept for diffability and
 > tooling compatibility.
 
 ```mermaid
 flowchart TB
   subgraph clients["Clients and consumers"]
-    dashboard["Dashboard UI<br/>future feature"]
-    apiClients["API consumers"]
-    pos["POS clients<br/>external repository"]
+    console["Admin Console<br/>apps/admin-console"]
+    pos["POS terminals<br/>apps/pos"]
+    connector["ERPNext Connector<br/>integrations/erpnext-connector"]
   end
 
   subgraph apps["Deployable apps"]
@@ -52,34 +57,40 @@ flowchart TB
     auth["packages/auth<br/>passwords, token hashes, auth types"]
     db["packages/db<br/>schema, migrations, tenant helpers"]
     shared["packages/shared<br/>zod, errors, logger, otel, queues"]
+    offers["packages/offer-engine<br/>pure offer money evaluator"]
   end
 
+  erpnext["ERPNext / Frappe"]
   postgres[("PostgreSQL 16<br/>system of record")]
   redis[("Redis 7<br/>BullMQ coordination")]
 
-  dashboard --> api
-  apiClients --> api
-  pos -. reserved authenticated contracts .-> api
+  console --> api
+  pos --> api
+  connector --> api
+  connector --> erpnext
+  pos -. builds from source .-> offers
 
   api --> contracts
   api --> auth
   api --> db
   api --> shared
+  api --> offers
   api --> postgres
   api --> redis
 
   api -- enqueue async jobs --> redis
   worker -- consume jobs --> redis
+  worker --> db
   worker --> shared
-  worker -. future processors .-> postgres
+  worker -- outbox, posting, sweeps --> postgres
 ```
 
 ## Runtime Responsibilities
 
 | Runtime | Owns | Does not own |
 | --- | --- | --- |
-| `apps/api` | HTTP bootstrap, auth endpoints, active tenant/store context, validation, exception envelopes, request IDs, logging, OpenAPI contract loading, PostgreSQL access, queue production. | Background processing, dashboard UI, POS app code. |
-| `apps/worker` | Standalone Nest application context, BullMQ worker factory, email queue consumption, provider-adapter seams, graceful shutdown. | HTTP routing, tenant context selection, frontend behavior. |
+| `apps/api` | HTTP bootstrap, auth endpoints, active tenant/store context, validation, exception envelopes, request IDs, logging, OpenAPI contract loading, PostgreSQL access, queue production, and the feeds the Connector reads. | Background processing, Admin Console UI, POS app code, ERPNext calls. |
+| `apps/worker` | Standalone Nest application context, BullMQ worker factory, the outbox drainer, sale processing, scheduled sweeps, email delivery, graceful shutdown. | HTTP routing, frontend behavior, ERPNext calls. |
 | PostgreSQL | Durable source of truth, constraints, migrations, tenant isolation policy support. | Cache semantics or queue delivery. |
 | Redis | BullMQ transport and runtime coordination. | Durable domain truth. |
 
@@ -92,12 +103,15 @@ flowchart LR
   auth["packages/auth"]
   contracts["packages/contracts"]
   db["packages/db"]
+  offers["packages/offer-engine"]
   shared["packages/shared"]
 
   api --> auth
   api --> contracts
   api --> db
+  api --> offers
   api --> shared
+  worker --> db
   worker --> shared
 
   auth -. no app imports .-> shared
@@ -111,6 +125,15 @@ Boundary rules:
 - `apps/api` and `apps/worker` do not import from each other.
 - OpenAPI YAML in `packages/contracts/openapi` is the contract source of truth.
 - SQL migrations under `packages/db/drizzle` are versioned review artifacts.
+- `packages/offer-engine` is pure: no I/O, clock, database or UI. The POS builds the same source, so a
+  discount rule changes in one place. It is the only runtime package shared across products.
+
+### Modules
+
+Inside the apps, code is grouped by business module (for example `catalog`, `pricing`, `inventory`,
+`sales`, `purchasing`, `offers`, `erp-sync`). Each database table has one owning module, declared in
+[`tools/module-boundaries/module-map.json`](../tools/module-boundaries/module-map.json), and
+`lint:module-boundaries` checks both apps against it. That file is the current module list.
 
 ## API Request Flow
 
@@ -147,17 +170,35 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   participant API as apps/api
+  participant PG as PostgreSQL
   participant Redis as Redis/BullMQ
   participant Worker as apps/worker
-  participant Adapter as EmailAdapter
 
-  API->>Redis: add email job
-  Worker->>Redis: subscribe to email queue
+  API->>PG: business write and outbox event, one transaction
+  Worker->>PG: drain pending outbox events
+  Worker->>Redis: add the follow-up job
   Redis-->>Worker: deliver job
-  Worker->>Worker: validate payload and apply defaults
-  Worker->>Adapter: send or no-op through provider seam
+  Worker->>PG: process in tenant context
   Worker-->>Redis: complete or fail job
 ```
+
+The outbox carries facts that must not be lost, such as a captured sale. Some consumers, such as ERP
+posting, do their database work directly instead of adding a job. Other work reaches the worker as a
+direct queue job (email) or on a schedule. Audit events use the outbox by default in production and a
+direct queue job elsewhere; `OUTBOX_AUDIT_ENABLED` overrides that default. The queue names are in
+`packages/shared/src/queues/queue.config.ts`:
+
+| Work | Queues |
+| --- | --- |
+| Email delivery | `email` |
+| Audit | `audit`, `audit-retention` |
+| Sales | `sale-processing`, `sale-redrive` |
+| ERP integration | `erpnext-stock-reconciliation-sweep`, `erp-provisioning-sweep` |
+| Alerts | `sync-failure-alert-sweep` |
+| Housekeeping | `outbox-retention`, `cashier-admission-replay-purge`, `ai-usage-reservation-sweep`, `catalog-import-retention` |
+
+The worker prepares ERP postings; it never calls ERPNext. The Connector reads them from the API and
+posts them.
 
 ## Data Model Themes
 
@@ -260,7 +301,7 @@ flowchart LR
   apiContainer --> pg
   apiContainer --> redis
   workerContainer --> redis
-  workerContainer -. future jobs .-> pg
+  workerContainer --> pg
   apiContainer --> logs
   workerContainer --> logs
 ```
@@ -291,9 +332,7 @@ Required production configuration:
 
 ## Current Gaps By Design
 
-- Dashboard/web UI is not scaffolded in this foundation slice.
-- POS endpoints are reserved by contract strategy but POS app code is out of
-  scope here.
-- Real email provider wiring is behind the worker adapter seam.
+- UI and till code do not belong here: they live in `apps/admin-console` and `apps/pos`.
+- Email goes through an adapter: Amazon SES in production, a no-op elsewhere by default.
 - Additional retail domain modules are staged through active specifications and
   task lists.
