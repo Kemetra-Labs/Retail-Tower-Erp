@@ -1,7 +1,8 @@
--- Domain-role grants for the Retail Pricing tables (RT-1151, migration 0121).
+-- Domain-role grants for the Retail Pricing tables (RT-1151, migration 0121)
+-- and change_sets.critical (RTV-20, migration 0163).
 -- See docs/operations/database-roles.md.
 --
--- Run ONCE per environment, AFTER `migrate up` has applied 0121 and BEFORE the
+-- Run ONCE per environment, AFTER `migrate up` has applied 0163 and BEFORE the
 -- API image that needs it is rolled, as the migration owner (or any role
 -- allowed to grant on these tables). This file holds NO credential. Give psql
 -- the connection through libpq environment variables
@@ -24,10 +25,10 @@
 --
 -- SELECT and INSERT table-level on all seven tables. UPDATE is column-level only
 -- (the RT-1249 mechanism), on the columns the Pricing runtime (RT-1484) may
--- change; the 0121 guard triggers bound those changes further:
+-- change; the 0121 and 0163 guard triggers bound those changes further:
 --   change_sets             the lifecycle columns (title, reason, state,
 --                           version, the validation binding, the revision and
---                           the transition actors);
+--                           the transition actors) and critical;
 --   price_books             name;
 --   price_zones             name and the retirement (retired_at,
 --                           retired_by_user_id, retire_reason);
@@ -61,7 +62,7 @@ REVOKE UPDATE ON change_sets, price_books, price_zones, pricing_revisions FROM :
 REVOKE UPDATE ON pricing_revision_stores, price_zone_memberships, price_events FROM :"domain_role";
 GRANT SELECT, INSERT ON change_sets, price_books, price_zones, pricing_revisions TO :"domain_role";
 GRANT SELECT, INSERT ON pricing_revision_stores, price_zone_memberships, price_events TO :"domain_role";
-GRANT UPDATE (title, reason, state, version, validated_at_revision, preview_hash, target_store_set_hash, sensitive, sensitivity_reasons, revision_no, submitted_by_user_id, submitted_at, approved_by_user_id, approved_at, published_by_user_id, published_at, cancelled_by_user_id, cancelled_at, rejected_by_user_id, rejected_at, rejection_reason) ON change_sets TO :"domain_role";
+GRANT UPDATE (title, reason, state, version, validated_at_revision, preview_hash, target_store_set_hash, sensitive, sensitivity_reasons, revision_no, submitted_by_user_id, submitted_at, approved_by_user_id, approved_at, published_by_user_id, published_at, cancelled_by_user_id, cancelled_at, rejected_by_user_id, rejected_at, rejection_reason, critical) ON change_sets TO :"domain_role";
 GRANT UPDATE (name) ON price_books TO :"domain_role";
 GRANT UPDATE (name, retired_at, retired_by_user_id, retire_reason) ON price_zones TO :"domain_role";
 GRANT UPDATE (state, ended_in_revision) ON price_zone_memberships TO :"domain_role";
@@ -106,6 +107,7 @@ SELECT c.tbl, c.col, has_column_privilege(:'domain_role', c.tbl, c.col, 'UPDATE'
                 ('change_sets', 'rejected_by_user_id'),
                 ('change_sets', 'rejected_at'),
                 ('change_sets', 'rejection_reason'),
+                ('change_sets', 'critical'),
                 ('price_books', 'name'),
                 ('price_zones', 'name'),
                 ('price_zones', 'retired_at'),
@@ -171,6 +173,7 @@ SELECT (SELECT bool_and(has_table_privilege(:'domain_role', t.tbl, t.priv))
                             ('change_sets', 'rejected_by_user_id'),
                             ('change_sets', 'rejected_at'),
                             ('change_sets', 'rejection_reason'),
+                            ('change_sets', 'critical'),
                             ('price_books', 'name'),
                             ('price_zones', 'name'),
                             ('price_zones', 'retired_at'),

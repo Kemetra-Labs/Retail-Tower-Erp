@@ -259,7 +259,8 @@ describe("RT-1532 seed shape and 0127 DDL", () => {
     const all = await guard().admin.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'change_sets'`);
     const dbNames = new Set(all.rows.map((x) => x.column_name));
     const declared = Object.values(getTableColumns(schema.changeSets)).map((col) => col.name);
-    expect(declared.filter((n) => !dbNames.has(n))).toEqual([]);
+    // `critical` comes with 0163 (the schema file is the current shape).
+    expect(declared.filter((n) => !dbNames.has(n))).toEqual(["critical"]);
     expect(declared).toEqual(expect.arrayContaining(["rollback_from", "rollback_from_defaulted"]));
   });
 
@@ -293,11 +294,12 @@ describe("RT-1532 seed shape and 0127 DDL", () => {
     );
     await a.query(`GRANT USAGE ON SCHEMA public TO ${DOMAIN_ROLE}`);
     await a.query(`GRANT SELECT ON tenants TO ${DOMAIN_ROLE}`);
+    // `critical` is a 0163 column: the script names today's schema, this database stops before it.
     const statements = readFileSync(resolve(SQL_DIR, "pricing-domain-grants.sql"), "utf8")
       .split("\n")
       .filter((line) => /^(GRANT|REVOKE) /.test(line));
     expect(statements.length).toBeGreaterThan(0);
-    for (const statement of statements) await a.query(statement.replace(/:"domain_role"/g, `"${DOMAIN_ROLE}"`));
+    for (const statement of statements) await a.query(statement.replace(/:"domain_role"/g, `"${DOMAIN_ROLE}"`).replace(", critical)", ")"));
     const priv = async (column: string, p: string): Promise<boolean> =>
       (await a.query<{ ok: boolean }>(`SELECT has_column_privilege($1, 'change_sets', $2, $3) AS ok`, [DOMAIN_ROLE, column, p])).rows[0]!.ok;
     for (const column of ["rollback_from", "rollback_from_defaulted"]) {

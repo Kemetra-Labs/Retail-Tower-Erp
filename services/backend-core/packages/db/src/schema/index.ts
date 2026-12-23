@@ -86,3 +86,4 @@ export * from "./offers/sale-promotions";
 export * from "./pricing/pricing";
 export * from "./pricing/change-set-content";
 export * from "./pricing/authority";
+export * from "./pricing/pos-stream";

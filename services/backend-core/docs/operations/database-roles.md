@@ -1136,6 +1136,28 @@ A script without the marker, such as the owner-gated
   empty tables (no backfill, no change to any existing table) and needs no
   maintenance window. Its down migration refuses while any Change Set or Price
   Book is stored. No runtime reads or writes the tables until RT-1484.
+  Since migration `0163_pos_pricing_stream_state` (RTV-20 B2) the same script
+  also grants column-level `UPDATE` on `change_sets (critical)`, so it runs
+  after 0163; a 0163 trigger lets the flag change only while the set is a draft.
+
+- **Migration `0163_pos_pricing_stream_state` (RTV-20 B2, successor of RT-1486).** Run
+  [`sql/pos-pricing-stream-domain-grants.sql`](sql/pos-pricing-stream-domain-grants.sql)
+  after `migrate up` and before the API starts, in the same step 2 of
+  [`deploy/README.md`](../../deploy/README.md#deploy), with the same
+  `-v domain_role=<role>`. It grants the domain role `SELECT` and `INSERT` on
+  `pricing_offline_policy_revisions`, `pricing_device_revision_state` and
+  `pricing_device_clock_incidents`, plus column-level `UPDATE` on what a till
+  last reported in `pricing_device_revision_state` (every column but
+  `tenant_id`, `store_id` and `device_id`). The offline settings and the clock
+  incidents are append-only: a 0163 trigger refuses `UPDATE`, `DELETE` and
+  `TRUNCATE` for every role. No `DELETE` policy on any of them: never grant
+  `DELETE` or `TRUNCATE`, nor a wider `UPDATE`. Without the grants the API
+  refuses to boot (`DOMAIN_REQUIRED_GRANTS`). The auth lookup role must hold no
+  privilege on them (`AUTH_LOOKUP_FORBIDDEN_GRANTS`). 0163 creates three new,
+  empty tables and adds `critical` (default `false`) to `change_sets` and
+  `pricing_revisions`, with no backfill, and needs no maintenance window. Its
+  down migration refuses while any setting, device state, clock incident or
+  critical Change Set is stored. No runtime reads or writes them until RTV-20 B3.
 
 - **Migration `0123_price_change_set_items_lines` (RT-1151, RT-282 PR-05).** Run
   [`sql/price-change-set-content-domain-grants.sql`](sql/price-change-set-content-domain-grants.sql)
