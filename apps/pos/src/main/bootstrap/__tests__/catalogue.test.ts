@@ -54,7 +54,14 @@ vi.mock('../../pairing/device-auth-detector.js', () => ({
 }));
 vi.mock('../env.js', () => ({ resolveApiBaseUrl: m.resolveApiBaseUrl }));
 // RT-1339: the Offer Pack read-down rides this wiring; it has its own test (`offers.test.ts`).
-vi.mock('../offers.js', () => ({ registerOffers: vi.fn() }));
+vi.mock('../offers.js', () => ({
+  registerOffers: vi.fn(() => {
+    m.calls.push('registerOffers');
+  }),
+}));
+// RTV-20 B4: the trusted clock wiring has its own test (`trusted-clock.test.ts`).
+const registerTrustedClock = vi.hoisted(() => vi.fn());
+vi.mock('../trusted-clock.js', () => ({ registerTrustedClock }));
 // RT-1578: the store-availability cache rides this wiring too; it has its own test (`availability.test.ts`).
 vi.mock('../availability.js', () => ({ registerAvailability: vi.fn() }));
 // RT-454 S2: the inventory safety feed rides this wiring too; its service has its own tests.
@@ -86,6 +93,12 @@ const PAIRED = {
   terminal_id: 'terminal-1',
 } as const;
 const UNPAIRED = { kind: 'unpaired' } as const;
+const SAFE_STORAGE = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text: string) => Buffer.from(text),
+  decryptString: (sealed: Buffer) => sealed.toString(),
+};
+const POWER_MONITOR = { on: vi.fn(), removeListener: vi.fn() };
 
 type Starter = (terminal: { tenant_id: string; branch_id: string; terminal_id: string }) => void;
 
@@ -226,6 +239,9 @@ beforeEach(() => {
   m.createReadDownWriter.mockReturnValue(m.writer);
   m.createReadDownDriver.mockReturnValue(m.driver);
   m.withDeviceAuthObservation.mockReturnValue(m.observedFetch);
+  registerTrustedClock.mockImplementation(() => {
+    m.calls.push('registerTrustedClock');
+  });
   m.driver.start.mockImplementation(() => {
     m.calls.push('driver.start');
   });
@@ -234,10 +250,11 @@ beforeEach(() => {
 describe('registerCatalogue (RT-893 extraction 3)', () => {
   it('keeps the inline boot order on a paired boot', async () => {
     const h = makeHarness(PAIRED, true);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     // Repos and base URL first, then the pairing read and latch notification, then the bridge and
     // its IPC handlers, and only then the paired-only starter (which runs at once when paired).
     expect(m.calls).toEqual([
+      'registerTrustedClock',
       'createProductRepo',
       'createCatalogueSyncStateRepo',
       'resolveApiBaseUrl',
@@ -247,12 +264,20 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
       'registerCatalogueHandlers',
       'latch.register:read-down driver',
       'driver.start',
+      'registerOffers',
     ]);
+    expect(registerTrustedClock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db: h.db,
+        safeStorage: SAFE_STORAGE,
+        powerMonitor: POWER_MONITOR,
+      }),
+    );
   });
 
   it('notifies the latch with the boot pairing scope and returns it', async () => {
     const h = makeHarness(PAIRED);
-    const wiring = await registerCatalogue(h.deps);
+    const wiring = await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     expect(h.notifyPaired).toHaveBeenCalledTimes(1);
     expect(h.notifyPaired).toHaveBeenCalledWith({
       tenant_id: 'tenant-1',
@@ -265,7 +290,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
 
   it('does not notify the latch on an unpaired boot, logs the skip and returns the status', async () => {
     const h = makeHarness(UNPAIRED);
-    const wiring = await registerCatalogue(h.deps);
+    const wiring = await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     expect(h.notifyPaired).not.toHaveBeenCalled();
     expect(h.info).toHaveBeenCalledWith('read_down_driver:skipped_unpaired');
     expect(wiring.bootPairing).toBe(UNPAIRED);
@@ -276,7 +301,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
 
   it('registers the catalogue handlers on the guarded ipcMain with the bridge', async () => {
     const h = makeHarness(UNPAIRED);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     expect(m.registerCatalogueHandlers).toHaveBeenCalledWith(h.deps.guardedIpcMain, {
       bridge: m.bridge,
     });
@@ -286,7 +311,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
 
   it('adapts the operator session to the catalogue projection (id becomes operator_session_id)', async () => {
     const h = makeHarness(UNPAIRED);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     const { getCurrentSession } = bridgeDeps();
     expect(getCurrentSession()).toBeNull();
     h.getCurrent.mockReturnValue({
@@ -309,7 +334,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
   it('wires the unknown-item capture with the same deps and gives its hook to the bridge (RT-1490)', async () => {
     registerUnknownItemCapture.mockReturnValue(reportUnknown);
     const h = makeHarness(UNPAIRED);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     expect(registerUnknownItemCapture).toHaveBeenCalledWith(h.deps);
     expect(
       (callArg(m.createCatalogueBridge, 0) as { onBarcodeNotFound: unknown }).onBarcodeNotFound,
@@ -318,13 +343,13 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
 
   it('wires the lost-demand capture with the same deps (RT-1836)', async () => {
     const h = makeHarness(UNPAIRED);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     expect(registerLostDemandCapture).toHaveBeenCalledWith(h.deps);
   });
 
   it('gives the bridge the product repo and tenant-scoped freshness reads', async () => {
     const h = makeHarness(UNPAIRED);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     const bridge = bridgeDeps();
     expect(bridge.productRepo).toBe(m.productRepo);
     expect(bridge.freshness.readSyncState('t1')).toBe('sync:t1');
@@ -334,7 +359,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
 
   it('resolves the read-down driver lazily: undefined until the paired starter has run', async () => {
     const h = makeHarness(UNPAIRED);
-    await registerCatalogue(h.deps);
+    await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
     const { getReadDownDriver } = bridgeDeps();
     expect(getReadDownDriver()).toBeUndefined();
     starterOf(h)(PAIRED);
@@ -343,7 +368,7 @@ describe('registerCatalogue (RT-893 extraction 3)', () => {
 
   describe('the paired-only read-down starter', () => {
     async function runStarter(h: Harness): Promise<void> {
-      await registerCatalogue(h.deps);
+      await registerCatalogue(h.deps, SAFE_STORAGE, POWER_MONITOR);
       starterOf(h)(PAIRED);
     }
 

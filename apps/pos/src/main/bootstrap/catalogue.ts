@@ -24,6 +24,7 @@ import { registerAvailability } from './availability.js';
 import { registerInventorySafety } from './inventory-safety.js';
 import { registerTrackedLines } from './tracked-lines.js';
 import { registerOffers } from './offers.js';
+import { registerTrustedClock, type TrustedClockWiringDeps } from './trusted-clock.js';
 import { registerUnknownItemCapture } from './unknown-item-capture.js';
 import { registerLostDemandCapture } from './lost-demand-capture.js';
 
@@ -66,7 +67,13 @@ export interface CatalogueWiring {
  * payments wiring. The boot-pairing notification stays between the repos and the bridge as
  * before, so every paired-only starter registered after this call still runs at its own site.
  */
-export async function registerCatalogue(deps: CatalogueDeps): Promise<CatalogueWiring> {
+export async function registerCatalogue(
+  deps: CatalogueDeps,
+  safeStorage: TrustedClockWiringDeps['safeStorage'],
+  powerMonitor: TrustedClockWiringDeps['powerMonitor'],
+): Promise<CatalogueWiring> {
+  // RTV-20 B4 — before the offer worker, whose first answer can already anchor the clock.
+  registerTrustedClock({ ...deps, safeStorage, powerMonitor });
   const {
     guardedIpcMain,
     db,
