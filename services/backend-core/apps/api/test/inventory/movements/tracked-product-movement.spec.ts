@@ -172,6 +172,17 @@ async function expectRefused(
   expect(await writtenRows()).toEqual(before);
 }
 
+/** Until another connection waits for a lock that `tx` holds. */
+async function waitUntilBlocked(tx: PoolClient): Promise<void> {
+  const { processID } = tx as unknown as { processID: number };
+  for (let i = 0; i < 200; i++) {
+    const waiting = await env!.admin.query(`SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, [processID]);
+    if (waiting.rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('the attempt never waited for the lock');
+}
+
 /**
  * Start `attempt` while another transaction holds uncommitted `work`, check that
  * it waits, commit, and expect the refusal that the committed work calls for.
@@ -185,17 +196,11 @@ async function whileUncommitted(
   try {
     await tx.query('BEGIN');
     await work(tx);
-    let settled = false;
-    const outcome = attempt()
-      .then(
-        () => 'recorded',
-        (err: unknown) => (err as { response?: { code?: string } }).response?.code,
-      )
-      .finally(() => {
-        settled = true;
-      });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(settled).toBe(false);
+    const outcome = attempt().then(
+      () => 'recorded',
+      (err: unknown) => (err as { response?: { code?: string } }).response?.code,
+    );
+    await waitUntilBlocked(tx);
     await tx.query('COMMIT');
     expect(await outcome).toBe(code);
   } finally {

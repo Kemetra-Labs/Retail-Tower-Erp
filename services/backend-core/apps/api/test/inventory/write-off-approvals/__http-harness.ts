@@ -10,6 +10,8 @@ import { randomUUID } from 'node:crypto';
 import { Module, type INestApplication, type Provider } from '@nestjs/common';
 import { APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { IdempotencyKeyStore } from '@data-pulse-2/shared';
+import Ajv2020 from 'ajv/dist/2020';
+import addFormats from 'ajv-formats';
 import request from 'supertest';
 
 import { TransferErpPortModule } from '../../../src/erp-sync/erpnext-posting/transfer-erp-port.module';
@@ -20,6 +22,7 @@ import { InventoryOpenQuarantineModule } from '../../../src/sales/inventory-open
 import { InventoryStoreDirectoryModule } from '../../../src/stores/inventory-store-directory.module';
 import { seedConsoleMember } from '../../_helpers/console-members';
 import { seedPlatformAdminSession } from '../../_helpers/platform-admin-session';
+import { allContracts, contractDocument } from '../../_helpers/openapi-contract';
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import { bootScopedApp } from '../../catalog/erpnext-reconciliation/__support__/read-store-scope';
 import { seedCatalogIsolationFixture, STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B } from '../../catalog/__support__/isolation-harness';
@@ -136,6 +139,20 @@ export async function stopHarness(harness: Harness | null): Promise<void> {
   await stopPgEnv(harness.env);
 }
 
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+addFormats(ajv);
+
+/** Every answer of the new operations is checked against the contract, so a spec that passes also proves the shape. */
+function conforms(success: string, conflict = 'WriteOffRequestConflictError'): (res: request.Response) => void {
+  return (res) => {
+    if (!ajv.getSchema('inventory')) ajv.addSchema(contractDocument(allContracts(), 'inventory') as object, 'inventory');
+    const name = res.status < 300 ? success : res.status === 409 ? conflict : 'Error';
+    const validate = ajv.getSchema(`inventory#/components/schemas/${name}`);
+    if (!validate) throw new Error(`ajv cannot resolve ${name}`);
+    if (!validate(res.body)) throw new Error(`${name}: ${JSON.stringify(validate.errors)} in ${JSON.stringify(res.body)}`);
+  };
+}
+
 /** Requests and fixtures over a running harness. */
 export function tools({ env, app }: Harness) {
   const send = (method: 'post' | 'put', who: Person, path: string, body: unknown, key: string = randomUUID()): request.Test =>
@@ -219,15 +236,15 @@ export function tools({ env, app }: Harness) {
       };
     },
     create: (who: Person, lines: LineBody[], more: object = {}, storeId = STORE_A_X, key?: string) =>
-      send('post', who, requestsOf(storeId), { lines, ...more }, key),
+      send('post', who, requestsOf(storeId), { lines, ...more }, key).expect(conforms('WriteOffRequest')),
     approve: (who: Person, id: string, confirmedOverlapIds: string[] = [], key?: string) =>
-      send('post', who, `${requestsOf(STORE_A_X)}/${id}/approve`, { confirmedOverlapIds }, key),
-    reject: (who: Person, id: string, reason = 'not ours') => send('post', who, `${requestsOf(STORE_A_X)}/${id}/reject`, { reason }),
-    cancel: (who: Person, id: string) => send('post', who, `${requestsOf(STORE_A_X)}/${id}/cancel`, {}),
-    get: (who: Person, id: string, storeId = STORE_A_X) => read(who, `${requestsOf(storeId)}/${id}`),
-    list: (who: Person, query = '') => read(who, `/api/inventory/v1/write-off-requests${query}`),
-    getLimit: (who: Person) => read(who, LIMIT),
-    setLimit: (who: Person, body: object) => send('put', who, LIMIT, body),
+      send('post', who, `${requestsOf(STORE_A_X)}/${id}/approve`, { confirmedOverlapIds }, key).expect(conforms('WriteOffRequest')),
+    reject: (who: Person, id: string, reason = 'not ours') => send('post', who, `${requestsOf(STORE_A_X)}/${id}/reject`, { reason }).expect(conforms('WriteOffRequest')),
+    cancel: (who: Person, id: string) => send('post', who, `${requestsOf(STORE_A_X)}/${id}/cancel`, {}).expect(conforms('WriteOffRequest')),
+    get: (who: Person, id: string, storeId = STORE_A_X) => read(who, `${requestsOf(storeId)}/${id}`).expect(conforms('WriteOffRequest')),
+    list: (who: Person, query = '') => read(who, `/api/inventory/v1/write-off-requests${query}`).expect(conforms('WriteOffRequestList')),
+    getLimit: (who: Person) => read(who, LIMIT).expect(conforms('WriteOffLimitSetting')),
+    setLimit: (who: Person, body: object) => send('put', who, LIMIT, body).expect(conforms('WriteOffLimitSetting')),
     /** The older route that writes one movement at once. */
     direct: (who: Person, productId: string | null, overrides: object = {}) =>
       send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/movements`, {
@@ -237,9 +254,11 @@ export function tools({ env, app }: Harness) {
         tenantProductRef: productId,
         reason: 'broken',
         ...overrides,
-      }),
+      }).expect(conforms('StockMovement', 'WriteOffApprovalRequiredError')),
     count: (who: Person, productId: string, countedQuantity: string) =>
-      send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/counts`, { tenantProductRef: productId, countedQuantity, stockingUnit: 'ea' }),
+      send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/counts`, { tenantProductRef: productId, countedQuantity, stockingUnit: 'ea' }).expect(
+        conforms('StockCountResult', 'StockCountConflictError'),
+      ),
     move: (who: Person, productId: string, quantity: string, toStatus = 'expired') =>
       send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/status-moves`, {
         tenantProductRef: productId,

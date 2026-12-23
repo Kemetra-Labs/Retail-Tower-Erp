@@ -24,7 +24,8 @@ import { MembershipRepository } from '../context/membership.repository';
 import { callerStoreScope, scopeStoreIds } from '../context/operator-store-scope';
 import type { ResolvedContext } from '../context/types';
 import { formatQuantity, parseQuantity } from '../common/quantity/decimal-quantity';
-import { toTrackingIdentityBody, type TrackingIdentityBody } from './inventory.service';
+import { toTrackingIdentityBody } from './inventory.mappers';
+import type { TrackingIdentityBody } from './inventory.types';
 
 const SELLABLE = 'sellable';
 const ZERO = '0.0000';

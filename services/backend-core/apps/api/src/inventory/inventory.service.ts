@@ -132,7 +132,6 @@ import { lockRecorder, lockStock, lockTenantSetting } from './write-off-approval
 export type {
   BackfillRestockInboundInput,
   CreateStockMovementInput,
-  MovementRow,
   OnHandBody,
   RecordStockCountInput,
   StockCountResultBody,
