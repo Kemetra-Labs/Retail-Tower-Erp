@@ -87,6 +87,8 @@ export interface TodayCopy {
   noneLeft: string;
   /** `days` is the server's figure, with one decimal. */
   daysLeft: (days: string) => string;
+  /** The link to one running-out product's explanation (RTV-54). */
+  whyFor: (product: string) => string;
   /** Shown with a store selected, when the row counts the whole business. */
   widenHint: string;
   /** Nothing was found, but not everything was read: these words claim no failure. */
@@ -256,6 +258,7 @@ const ar: TodayCopy = {
   lastSignal: (s) => `آخر إشارة منذ ${arAge(s)}`,
   noneLeft: "نفد المتاح للبيع",
   daysLeft: (d) => `أيام التغطية: ${d}`,
+  whyFor: (p) => `${p}: لماذا يوشك على النفاد؟`,
   widenHint: "هذا العدد للمؤسسة كلها. اختر «كل المتاجر» لترى كل السجلات.",
   notConfirmed: (t) => ({
     title: `${t}: لم يكتمل الفحص`,
@@ -582,6 +585,7 @@ const en: TodayCopy = {
   lastSignal: (s) => `Last signal ${enAge(s)} ago`,
   noneLeft: "None left to sell",
   daysLeft: (d) => `Days of cover: ${d}`,
+  whyFor: (p) => `${p}: why is it running out?`,
   widenHint: "This number is for the whole business. Select All stores to see every record.",
   notConfirmed: (t) => ({
     title: `${t}: not fully checked`,

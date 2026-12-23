@@ -57,4 +57,71 @@ export const reorder: MessagesOf<typeof ar> = {
   "reorder.next.label": "This page creates no order. To act, open:",
   "reorder.next.purchasing": "Purchasing (goods receipts)",
   "reorder.next.transfers": "Transfers between stores",
+
+  "reorder.why.open": "Why?",
+  "reorder.why.openFor": "Why is it running out? {product}, {store}",
+  "reorder.why.title": "Why is it running out?",
+  "reorder.why.close": "Close",
+  "reorder.why.error.failed": "Could not load the explanation.",
+  "reorder.why.error.notFound": "No explanation is available for this product at this store.",
+
+  "reorder.why.trusted": "The recorded stock can be trusted",
+  "reorder.why.trustedBody":
+    "It was counted, and every sale that reached the server since then is in it. It does not show theft or damage nobody recorded.",
+  "reorder.why.notTrusted": "The recorded stock can't be trusted yet",
+  "reorder.why.listNote":
+    "The list still shows days of cover and a quantity worked out from this figure. Don't rely on them for this product.",
+  "reorder.why.reason.noRecord": "This store has no stock record for the product.",
+  "reorder.why.reason.negative":
+    "The recorded stock is below zero, so something is missing from it.",
+  "reorder.why.reason.tracked":
+    "The product is tracked by batch or serial number, and those can't be counted in the system yet.",
+  "reorder.why.reason.neverCounted":
+    "The product was never counted at this store, so the figure was never checked against the shelf.",
+  "reorder.why.reason.refusedSale":
+    "A sale was refused and still waits for review. It may include this product, and it is not in the figure.",
+  "reorder.why.reason.movedWhileCounting":
+    "The product was sold or moved while it was being counted, so the count may be off.",
+  "reorder.why.reason.salesOff":
+    "In this business, sales don't lower the recorded stock. The product was sold, returned or voided after its last count, so the figure may no longer match the shelf. A new count would hold only until the next sale.",
+  "reorder.why.reason.soldBefore":
+    "The product was sold, returned or voided after its last count, before sales began to lower the recorded stock. Those sales are not in the figure.",
+  "reorder.why.reason.recordedLate":
+    "Something that happened before the last count was recorded after it, so the figure may count it twice.",
+  "reorder.why.reason.salesMissing":
+    "At least one sale, return or void since the last count did not change the recorded stock, for example a sale in another unit.",
+  "reorder.why.reason.other": "The server does not trust this figure.",
+
+  "reorder.why.recorded": "Recorded stock",
+  "reorder.why.onTheWay": "On the way from other stores",
+  "reorder.why.lastCount": "Last count",
+  "reorder.why.neverCounted": "Never counted",
+  "reorder.why.salesLower": "Sales lower the recorded stock",
+  "reorder.why.yes": "Yes",
+  "reorder.why.no": "No",
+  "reorder.why.coverNotJudged": "Not given: the stock can't be trusted",
+
+  "reorder.why.causes": "What may explain it",
+  "reorder.why.noCause": "The records show no clear reason.",
+  "reorder.why.cause.faster":
+    "It has been selling faster in the last 7 days than in the 3 weeks before.",
+  "reorder.why.cause.left":
+    "At least a fifth of what left the store was not sold: it was moved to another store, returned to the supplier or taken off by hand.",
+  "reorder.why.cause.noDelivery":
+    "It sold, but nothing was received in the last 28 days and nothing is on the way from another store.",
+  "reorder.why.pace": "Sold per day: {recent} in the last 7 days, {earlier} in the 3 weeks before.",
+
+  "reorder.why.moved": "What else moved since {since}",
+  "reorder.why.nothingMoved": "Nothing except sales, returns and voids.",
+  "reorder.why.lastReceived": "Last received: {qty}, {at} ({kind}).",
+  "reorder.why.neverReceived": "No receipt is recorded.",
+  "reorder.why.kind.supplierReceipt": "Received from a supplier",
+  "reorder.why.kind.supplierReturn": "Returned to a supplier",
+  "reorder.why.kind.transferIn": "Came from another store",
+  "reorder.why.kind.transferOut": "Sent to another store",
+  "reorder.why.kind.added": "Added by hand",
+  "reorder.why.kind.removed": "Taken off by hand",
+  "reorder.why.kind.count": "Corrected by a count",
+  "reorder.why.kind.erpnext": "Changed in ERPNext",
+  "reorder.why.kind.other": "Other",
 };

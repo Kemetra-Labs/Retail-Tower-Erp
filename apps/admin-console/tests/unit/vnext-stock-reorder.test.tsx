@@ -1,9 +1,11 @@
 import { setLocale } from "@/i18n/locale";
 import { createQueryClient } from "@/lib/query";
-import type { ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
+import type { ReorderExplanation, ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
+import { whyPanel, whyTargetOf } from "@/lib/reorderExplanationLogic";
 import { ShellProvider } from "@/next/frame/context";
 import StockPage from "@/next/pages/StockPage";
 import type { ScopeInfo, VNextAdapter } from "@/next/types";
+import { OverlayRootProvider } from "@/next/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -31,9 +33,11 @@ vi.mock("@/context/ActiveContextProvider", () => ({
 }));
 vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
 const reorderRead = vi.fn();
+const whyRead = vi.fn();
 vi.mock("@/lib/reorder-suggestions-queries", async (orig) => ({
   ...(await orig<typeof import("@/lib/reorder-suggestions-queries")>()),
   consoleListReorderSuggestions: (...a: unknown[]) => reorderRead(...a),
+  consoleGetReorderExplanation: (...a: unknown[]) => whyRead(...a),
 }));
 
 const tenant: ScopeInfo = {
@@ -76,10 +80,12 @@ function mount(path = "/next/stock/reorder", allowed: readonly string[] = ["/inv
         <ShellProvider
           value={{ adapter: adapter(allowed), workspaces: [], pickScope: async () => true }}
         >
-          <Routes>
-            <Route path="/next/stock/:view?/:item?" element={<StockPage />} />
-          </Routes>
-          <Where />
+          <OverlayRootProvider value={document.body}>
+            <Routes>
+              <Route path="/next/stock/:view?/:item?" element={<StockPage />} />
+            </Routes>
+            <Where />
+          </OverlayRootProvider>
         </ShellProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -159,6 +165,7 @@ beforeEach(() => {
   role = "owner";
   activeStore = null;
   reorderRead.mockReset();
+  whyRead.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -377,5 +384,190 @@ describe("Arabic", () => {
     const figure = within(rowOf("Olive oil 1L")).getByText("56");
     expect(figure.getAttribute("dir")).toBe("ltr");
     expect(document.body.textContent).not.toMatch(/reorder\.[a-z]+/);
+  });
+});
+
+describe("Why is it running out? (RTV-54)", () => {
+  const PRODUCT = "22222222-2222-4222-8222-222222222222";
+  const PANEL = `why.${STORE}.${PRODUCT}`;
+
+  function why(over: Partial<ReorderExplanation> = {}): ReorderExplanation {
+    return {
+      storeId: STORE,
+      storeName: "Nasr City",
+      productId: PRODUCT,
+      productName: "Olive oil 1L",
+      stockingUnit: "bottle",
+      stock: {
+        sellableOnHand: "10.0000",
+        inboundInTransit: "4.0000",
+        trust: "trusted",
+        reason: null,
+        lastCountedAt: "2026-12-10T10:00:00Z",
+        salesLowerStock: true,
+      },
+      cover: { state: "ok", daysOfCover: "5.0" },
+      pace: {
+        window: { from: "2026-11-17", to: "2026-12-14" },
+        coveredDays: 28,
+        unitsSold: "56.0000",
+        velocityPerDay: "2.0000",
+        unitMismatchLines: 0,
+        recent: {
+          from: "2026-12-08",
+          to: "2026-12-14",
+          days: 7,
+          unitsSold: "28.0000",
+          perDay: "4.0000",
+        },
+        earlier: {
+          from: "2026-11-17",
+          to: "2026-12-07",
+          days: 21,
+          unitsSold: "28.0000",
+          perDay: "1.3333",
+        },
+      },
+      movements: {
+        since: "2026-11-17",
+        kinds: [{ kind: "transfer_out", quantity: "-6.0000", count: 2 }],
+        lastReceived: {
+          at: "2026-11-01T10:00:00Z",
+          kind: "supplier_receipt",
+          quantity: "60.0000",
+        },
+      },
+      askedButUnavailable: { events: 0, quantityRequested: 0 },
+      causes: ["selling_faster", "no_recent_delivery"],
+      asOf: "2026-12-15T10:00:00Z",
+      completeness: "received_only",
+      gaps: ["terminals_may_hold_unsent_sales"],
+      ...over,
+    };
+  }
+  const notTrusted = (reason: ReorderExplanation["stock"]["reason"], salesLowerStock = true) =>
+    why({
+      stock: { ...why().stock, trust: "not_trusted", reason, salesLowerStock },
+      cover: { state: "not_judged", daysOfCover: null },
+    });
+
+  test("the panel address names one store and one product, and nothing else", () => {
+    expect(whyPanel({ storeId: STORE, productId: PRODUCT })).toBe(PANEL);
+    expect(whyTargetOf(PANEL)).toEqual({ storeId: STORE, productId: PRODUCT });
+    for (const bad of [null, "", "edit", "why", `why.${STORE}`, `${PANEL}.x`, "why.a.b"]) {
+      expect(whyTargetOf(bad)).toBeNull();
+    }
+  });
+
+  test("a row's button opens it with the trusted figures and causes; closing returns to the button", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    whyRead.mockResolvedValue({ status: 200, data: why() });
+    mount();
+    const open = await screen.findByRole("button", { name: /Olive oil 1L, Nasr City/ });
+    fireEvent.click(open);
+    const panel = within(await screen.findByRole("dialog", { name: /Why is it running out/ }));
+    expect(await panel.findByText("The recorded stock can be trusted")).toBeTruthy();
+    expect(whyRead).toHaveBeenCalledWith({ storeId: STORE, productId: PRODUCT });
+    expect(screen.getByTestId("where").textContent).toBe(`/next/stock/reorder?panel=${PANEL}`);
+    expect(panel.getByText("Days of cover").nextElementSibling?.textContent).toContain("5");
+    expect(panel.getByText(/selling faster in the last 7 days/)).toBeTruthy();
+    expect(panel.getByText(/nothing was received in the last 28 days/)).toBeTruthy();
+    expect(panel.getByText("Sent to another store").closest("li")?.textContent).toContain("-6");
+    expect(panel.getByText(/Last received/).textContent).toContain("60");
+    fireEvent.click(panel.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(open));
+  });
+
+  test("sales that don't lower stock: said plainly, no days of cover, and the list is not to be relied on", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    whyRead.mockResolvedValue({ status: 200, data: notTrusted("sales_not_lowering_stock", false) });
+    mount(`/next/stock/reorder?panel=${PANEL}`);
+    const alert = await screen.findByText("The recorded stock can't be trusted yet");
+    const note = alert.closest('[role="alert"]') as HTMLElement;
+    expect(note.textContent).toContain("sales don't lower the recorded stock");
+    expect(note.textContent).toContain("Don't rely on them for this product");
+    const panel = within(screen.getByRole("dialog"));
+    expect(panel.getByText("Not given: the stock can't be trusted")).toBeTruthy();
+    expect(
+      panel.getByText("Sales lower the recorded stock").nextElementSibling?.textContent,
+    ).toContain("No");
+  });
+
+  test("every reason has its own words; one this Console does not know is still not trusted", async () => {
+    const reasons = [
+      "no_stock_record",
+      "negative_stock",
+      "cannot_be_counted_yet",
+      "never_counted",
+      "refused_sale_waiting",
+      "moved_while_counting",
+      "sales_not_lowering_stock",
+      "sold_before_sales_lowered_stock",
+      "recorded_after_the_count",
+      "sales_missing_from_stock",
+      "a_new_reason",
+    ] as const;
+    const seen = new Set<string>();
+    for (const reason of reasons) {
+      reorderRead.mockResolvedValue(page([row()]));
+      whyRead.mockResolvedValue({
+        status: 200,
+        data: notTrusted(reason as ReorderExplanation["stock"]["reason"]),
+      });
+      mount(`/next/stock/reorder?panel=${PANEL}`);
+      await screen.findByText("The recorded stock can't be trusted yet");
+      seen.add(screen.getByTestId("why-trust").textContent ?? "");
+      cleanup();
+    }
+    expect(seen.size).toBe(reasons.length);
+  });
+
+  test("missing figures are words, never a zero; no cause says so", async () => {
+    reorderRead.mockResolvedValue(page([]));
+    const base = notTrusted("no_stock_record");
+    whyRead.mockResolvedValue({
+      status: 200,
+      data: {
+        ...base,
+        stock: { ...base.stock, sellableOnHand: null, lastCountedAt: null },
+        pace: { ...base.pace, coveredDays: 0, recent: null, earlier: null },
+        movements: { ...base.movements, kinds: [], lastReceived: null },
+        askedButUnavailable: { events: 2, quantityRequested: 3 },
+        causes: [],
+      },
+    });
+    mount(`/next/stock/reorder?panel=${PANEL}`);
+    expect(await screen.findAllByText("Unknown")).toHaveLength(2);
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getByText("Never counted")).toBeTruthy();
+    expect(panel.getByText("The records show no clear reason.")).toBeTruthy();
+    expect(panel.getByText("Nothing except sales, returns and voids.")).toBeTruthy();
+    expect(panel.getByText("No receipt is recorded.")).toBeTruthy();
+    expect(panel.getByText("Customers turned away: 2, quantity asked: 3")).toBeTruthy();
+    expect(panel.queryByText(/Sold per day:/)).toBeNull();
+  });
+
+  test("a refused product says it is not available; a failure can be retried", async () => {
+    reorderRead.mockResolvedValue(page([row()]));
+    whyRead.mockResolvedValue({ status: 404, error: { error: { code: "not_found" } } });
+    mount(`/next/stock/reorder?panel=${PANEL}`);
+    expect(await screen.findByText(/No explanation is available for this product/)).toBeTruthy();
+    cleanup();
+    whyRead.mockResolvedValue({ status: 500, error: { error: { code: "system_failure" } } });
+    mount(`/next/stock/reorder?panel=${PANEL}`);
+    const failed = await screen.findByText("Could not load the explanation.");
+    whyRead.mockResolvedValue({ status: 200, data: why() });
+    fireEvent.click(within(failed.closest('[role="alert"]') as HTMLElement).getByRole("button"));
+    expect(await screen.findByText("The recorded stock can be trusted")).toBeTruthy();
+  });
+
+  test("Arabic", async () => {
+    setLocale("ar");
+    reorderRead.mockResolvedValue(page([row()]));
+    whyRead.mockResolvedValue({ status: 200, data: notTrusted("never_counted") });
+    mount(`/next/stock/reorder?panel=${PANEL}`);
+    expect(await screen.findByText("لا يمكن الوثوق بالمخزون المسجّل بعد")).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/reorder\.[a-z]+/);
   });
 });

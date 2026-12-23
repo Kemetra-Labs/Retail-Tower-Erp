@@ -262,3 +262,16 @@
   font-weight: 400;
   white-space: normal;
 }
+/* RTV-54 "Why is it running out?" */
+[data-ui="vnext"] .d-why-causes {
+  display: grid;
+  gap: var(--d-2);
+  margin: 0 0 var(--d-2);
+  padding-inline-start: 1.2em;
+  list-style: disc;
+}
+@media (max-width: 760px) {
+  [data-ui="vnext"] .d-reorder-why {
+    min-inline-size: var(--d-size-touch);
+  }
+}

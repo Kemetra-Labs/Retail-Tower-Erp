@@ -2,6 +2,7 @@ import { trimQuantity } from "@/attention/lowStockLogic";
 import { useOverviewSession } from "@/attention/useOverviewPanels";
 import { type Locale, useT } from "@/i18n";
 import type { ReorderEntry, ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
+import { type WhyTarget, whyPanel, whyTargetOf } from "@/lib/reorderExplanationLogic";
 import {
   coverFromSearch,
   coverOptions,
@@ -12,15 +13,18 @@ import {
 } from "@/lib/reorderSuggestionsLogic";
 import type { PagedState } from "@/stock-core/inventoryRead";
 import { useReorderSuggestions } from "@/stock-core/useReorderSuggestions";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
+import { type PanelFocus, usePanel } from "../panel/usePanel";
 import { ScrollRegion } from "../table";
 import { dateTimeYearLabel, fmtInt, shortDate } from "../today/format";
 import { Panel } from "../today/parts";
 import { EmptyState, Note, Pill } from "../ui";
+import { ReorderWhy } from "./ReorderWhy";
 import type { StockCopy } from "./copy";
 import { CountReadError } from "./countParts";
 import { LoadMore, Loading } from "./parts";
+import { Qty } from "./reorderParts";
 
 /**
  * RT-1841 Stock › Reorder (RT-1824 slice 2): the server's reorder proposals
@@ -29,33 +33,13 @@ import { LoadMore, Loading } from "./parts";
  * where the member may open them. The target cover is in the URL (`?cover=`, the contract default
  * 14 stays out of it). Every figure is the server's, in the server's order: a null is the word
  * Unknown, never 0, and nothing is computed here (UX-13.5). The figures are what the tills have
- * sent (`received_only`), so the notice saying so is always shown.
+ * sent (`received_only`), so the notice saying so is always shown. RTV-54: each product opens "Why?"
+ * (`?panel=why.store.product`), which also says whether its recorded stock can be trusted.
  */
 const LIST_H = "d-stock-reorder-h";
 const PURCHASING_PATH = "/next/stock/purchasing/receipts";
 const TRANSFERS_PATH = "/next/stock/transfers";
 const READ_KEYS = { failed: "reorder.error.failed", notFound: "reorder.error.notFound" } as const;
-
-function Unknown(): React.JSX.Element {
-  const t = useT();
-  return <span className="d-muted">{t("reorder.unknown")}</span>;
-}
-
-/** A served quantity, trimmed of trailing zeros for display only, in the row's stocking unit. */
-function Qty({
-  value,
-  unit,
-}: Readonly<{ value: string | null; unit?: string | null }>): React.JSX.Element {
-  if (value === null) return <Unknown />;
-  return (
-    <>
-      <bdi dir="ltr" className="d-num">
-        {trimQuantity(value)}
-      </bdi>
-      {unit ? <span className="d-muted"> {unit}</span> : null}
-    </>
-  );
-}
 
 /** The target selector: writes the URL at once (one new read from the first page). */
 function CoverOptions({
@@ -206,12 +190,26 @@ function Notes({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element
   return lines.length > 0 ? <ul className="d-reorder-notes">{lines}</ul> : null;
 }
 
-function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
+const whyButtonId = (target: WhyTarget): string => `d-reorder-${whyPanel(target)}`;
+
+function Row({
+  row,
+  onWhy,
+}: Readonly<{ row: ReorderSuggestion; onWhy: (target: WhyTarget) => void }>): React.JSX.Element {
   const t = useT();
   return (
     <tr data-cover={row.coverState}>
       <th scope="row" className="em">
-        <bdi>{row.productName}</bdi>
+        <bdi>{row.productName}</bdi>{" "}
+        <button
+          type="button"
+          id={whyButtonId(row)}
+          className="d-btn d-btn--text d-btn--sm d-reorder-why"
+          aria-label={t("reorder.why.openFor", { product: row.productName, store: row.storeName })}
+          onClick={() => onWhy(row)}
+        >
+          {t("reorder.why.open")}
+        </button>
         <Notes row={row} />
       </th>
       <td>
@@ -240,7 +238,13 @@ function Row({ row }: Readonly<{ row: ReorderSuggestion }>): React.JSX.Element {
   );
 }
 
-function Table({ entries }: Readonly<{ entries: readonly ReorderEntry[] }>): React.JSX.Element {
+function Table({
+  entries,
+  onWhy,
+}: Readonly<{
+  entries: readonly ReorderEntry[];
+  onWhy: (target: WhyTarget) => void;
+}>): React.JSX.Element {
   const t = useT();
   const caption = t("reorder.table.caption");
   return (
@@ -270,7 +274,7 @@ function Table({ entries }: Readonly<{ entries: readonly ReorderEntry[] }>): Rea
         </thead>
         <tbody>
           {entries.map(({ row }) => (
-            <Row key={`${row.storeId}/${row.productId}`} row={row} />
+            <Row key={`${row.storeId}/${row.productId}`} row={row} onWhy={onWhy} />
           ))}
         </tbody>
       </table>
@@ -283,11 +287,13 @@ function Body({
   list,
   cover,
   locale,
+  onWhy,
 }: Readonly<{
   c: StockCopy;
   list: PagedState<ReorderEntry>;
   cover: number;
   locale: Locale;
+  onWhy: (target: WhyTarget) => void;
 }>): React.JSX.Element {
   const t = useT();
   if (list.isLoading) return <Loading c={c} height={260} />;
@@ -314,7 +320,7 @@ function Body({
   return (
     <>
       <Context entry={list.rows[0]} cover={cover} locale={locale} />
-      <Table entries={list.rows} />
+      <Table entries={list.rows} onWhy={onWhy} />
       {list.inlineError ? (
         <div className="d-stock-pad">
           <CountReadError
@@ -372,6 +378,15 @@ export function Reorder({
   const [search, setSearch] = useSearchParams();
   const cover = coverFromSearch(search);
   const list = useReorderSuggestions(session, cover);
+  const focus = useMemo<PanelFocus>(
+    () =>
+      Object.fromEntries(
+        list.rows.map(({ row }) => [whyPanel(row), { opener: whyButtonId(row), fallback: LIST_H }]),
+      ),
+    [list.rows],
+  );
+  const panel = usePanel(focus, (v) => whyTargetOf(v) !== null);
+  const why = whyTargetOf(panel.panel);
   return (
     <>
       <CoverOptions cover={cover} onChange={(d) => setSearch(coverToSearch(search, d))} />
@@ -382,9 +397,26 @@ export function Reorder({
         aside={list.rows.length > 0 ? t("reorder.shown", { count: list.rows.length }) : undefined}
       >
         <p className="d-stock-pad">{t("reorder.lead")}</p>
-        <Body c={c} list={list} cover={cover} locale={locale} />
+        <Body
+          c={c}
+          list={list}
+          cover={cover}
+          locale={locale}
+          onWhy={(target) => panel.open(whyPanel(target))}
+        />
         <NextSteps purchasing={purchasing} transfers={transfers} />
       </Panel>
+      {why ? (
+        <ReorderWhy
+          key={panel.panel}
+          c={c}
+          locale={locale}
+          scope={session}
+          target={why}
+          name={list.rows.find(({ row }) => whyPanel(row) === panel.panel)?.row.productName}
+          onClose={panel.close}
+        />
+      ) : null}
     </>
   );
 }

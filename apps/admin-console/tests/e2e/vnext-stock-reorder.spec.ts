@@ -92,7 +92,65 @@ const ROWS = [
   },
 ];
 
-async function mockReorder(page: Page) {
+/** RTV-54: a shop whose sales do not lower the recorded stock. */
+const WHY = {
+  storeId: STORE,
+  storeName: "Nasr City",
+  productId: ROWS[1].productId,
+  productName: "Olive oil 1L",
+  stockingUnit: "pcs",
+  stock: {
+    sellableOnHand: "10.0000",
+    inboundInTransit: "4.0000",
+    trust: "not_trusted",
+    reason: "sales_not_lowering_stock",
+    lastCountedAt: "2026-10-12T09:00:00Z",
+    salesLowerStock: false,
+  },
+  cover: { state: "not_judged", daysOfCover: null },
+  pace: {
+    window: { from: "2026-09-25", to: "2026-10-22" },
+    coveredDays: 28,
+    unitsSold: "56.0000",
+    velocityPerDay: "2.0000",
+    unitMismatchLines: 0,
+    recent: {
+      from: "2026-10-16",
+      to: "2026-10-22",
+      days: 7,
+      unitsSold: "28.0000",
+      perDay: "4.0000",
+    },
+    earlier: {
+      from: "2026-09-25",
+      to: "2026-10-15",
+      days: 21,
+      unitsSold: "28.0000",
+      perDay: "1.3333",
+    },
+  },
+  movements: {
+    since: "2026-09-25",
+    kinds: [
+      { kind: "transfer_out", quantity: "-6.0000", count: 1 },
+      { kind: "removed_by_hand", quantity: "-2.0000", count: 1 },
+    ],
+    lastReceived: { at: "2026-09-10T09:00:00Z", kind: "supplier_receipt", quantity: "60.0000" },
+  },
+  askedButUnavailable: { events: 2, quantityRequested: 3 },
+  causes: ["selling_faster"],
+  asOf: "2026-10-23T08:30:00Z",
+  completeness: "received_only",
+  gaps: ["terminals_may_hold_unsent_sales"],
+};
+const TRUSTED = {
+  ...WHY,
+  stock: { ...WHY.stock, trust: "trusted", reason: null, salesLowerStock: true },
+  cover: { state: "ok", daysOfCover: "5.0" },
+  causes: ["selling_faster", "left_without_a_sale"],
+};
+
+async function mockReorder(page: Page, why: unknown = WHY) {
   const calls: { method: string; url: string }[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/v1/")) calls.push({ method: r.method(), url: r.url() });
@@ -112,6 +170,7 @@ async function mockReorder(page: Page) {
       }),
     );
   });
+  await page.route(/\/reorder-suggestions\/explanation\?/, (r) => r.fulfill(json(why)));
   return calls;
 }
 
@@ -162,6 +221,52 @@ test.describe("VNext Stock › Reorder: owner", () => {
       if (w === 390) expect(await smallTargets(page), "targets at 390").toEqual([]);
       await expectNoAxeViolations(page, `reorder ${w} ${appLocale}`);
     }
+  });
+});
+
+test.describe("VNext Stock › Reorder: why is it running out? (RTV-54)", () => {
+  test.use({ deviceScaleFactor: SHOTS ? 2 : 1 });
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`opens by keyboard, says the stock is not trusted, closes back to the row, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      test.setTimeout(120_000);
+      const t = tFor(appLocale);
+      const calls = await mockReorder(page);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/next/stock/reorder");
+      const open = page.getByRole("button", {
+        name: t("reorder.why.openFor", { product: "Olive oil 1L", store: "Nasr City" }),
+      });
+      await open.focus();
+      await page.keyboard.press("Enter");
+      const panel = page.getByRole("dialog");
+      await expect(panel).toContainText(t("reorder.why.reason.salesOff"));
+      await expect(panel).toContainText(t("reorder.why.coverNotJudged"));
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      if (w === 390) expect(await smallTargets(page), "targets at 390").toEqual([]);
+      await expectNoAxeViolations(page, `reorder why ${w} ${appLocale}`);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/why-not-trusted-${w}-${appLocale}.png` });
+      await page.keyboard.press("Escape");
+      await expect(panel).toHaveCount(0);
+      await expect(open).toBeFocused();
+      expect(calls.filter((x) => x.method !== "GET" && !x.url.includes("/context/"))).toEqual([]);
+    });
+  }
+
+  test("a trusted product shows its days of cover", async ({ page, appLocale }) => {
+    const t = tFor(appLocale);
+    await mockReorder(page, TRUSTED);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/next/stock/reorder?panel=why.${STORE}.${ROWS[1].productId}`);
+    const panel = page.getByRole("dialog");
+    await expect(panel).toContainText(t("reorder.why.trusted"));
+    await expect(panel).not.toContainText(t("reorder.why.coverNotJudged"));
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/why-trusted-1440-${appLocale}.png` });
   });
 });
 

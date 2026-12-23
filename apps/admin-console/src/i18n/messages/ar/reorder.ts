@@ -69,4 +69,69 @@ export const reorder = {
   "reorder.next.label": "لا تُنشئ هذه الصفحة أي طلب. للتنفيذ افتح:",
   "reorder.next.purchasing": "المشتريات (استلام بضاعة)",
   "reorder.next.transfers": "التحويلات بين المتاجر",
+
+  "reorder.why.open": "لماذا؟",
+  "reorder.why.openFor": "لماذا يوشك على النفاد؟ {product}، {store}",
+  "reorder.why.title": "لماذا يوشك على النفاد؟",
+  "reorder.why.close": "إغلاق",
+  "reorder.why.error.failed": "تعذّر تحميل التفسير.",
+  "reorder.why.error.notFound": "لا يتوفر تفسير لهذا المنتج في هذا المتجر.",
+
+  "reorder.why.trusted": "المخزون المسجّل موثوق",
+  "reorder.why.trustedBody":
+    "تم جرده، وكل بيع وصل إلى الخادم بعد الجرد محسوب فيه. لا يُظهر سرقة أو تلفًا لم يسجّله أحد.",
+  "reorder.why.notTrusted": "لا يمكن الوثوق بالمخزون المسجّل بعد",
+  "reorder.why.listNote":
+    "ما زالت القائمة تعرض أيام تغطية وكمية مقترحة محسوبة من هذا الرقم. لا تعتمد عليهما لهذا المنتج.",
+  "reorder.why.reason.noRecord": "لا يوجد سجل مخزون لهذا المنتج في هذا المتجر.",
+  "reorder.why.reason.negative": "المخزون المسجّل أقل من صفر، أي أن شيئًا ما ينقصه.",
+  "reorder.why.reason.tracked":
+    "المنتج يُتابَع برقم تشغيلة أو رقم تسلسلي، ولا يمكن جرد هذا النوع في النظام بعد.",
+  "reorder.why.reason.neverCounted":
+    "لم يُجرد المنتج في هذا المتجر من قبل، فلم يُقارَن الرقم بما على الرف.",
+  "reorder.why.reason.refusedSale":
+    "توجد عملية بيع مرفوضة ما زالت تنتظر المراجعة. قد تشمل هذا المنتج، وهي غير محسوبة في الرقم.",
+  "reorder.why.reason.movedWhileCounting":
+    "بيع المنتج أو تحرّك أثناء جرده، فقد يكون الجرد غير دقيق.",
+  "reorder.why.reason.salesOff":
+    "في هذا النشاط لا تُنقص المبيعات المخزون المسجّل. حدث بيع أو مرتجع أو إلغاء للمنتج بعد آخر جرد، فقد لا يطابق الرقم ما على الرف. وأي جرد جديد يبقى صحيحًا حتى البيع التالي فقط.",
+  "reorder.why.reason.soldBefore":
+    "حدث بيع أو مرتجع أو إلغاء للمنتج بعد آخر جرد وقبل أن تبدأ المبيعات في إنقاص المخزون المسجّل، وهذه العمليات غير محسوبة في الرقم.",
+  "reorder.why.reason.recordedLate": "حركة حدثت قبل آخر جرد سُجّلت بعده، فقد تكون محسوبة مرتين.",
+  "reorder.why.reason.salesMissing":
+    "عملية بيع أو مرتجع أو إلغاء واحدة على الأقل بعد آخر جرد لم تغيّر المخزون المسجّل، مثل بيع بوحدة أخرى.",
+  "reorder.why.reason.other": "الخادم لا يثق بهذا الرقم.",
+
+  "reorder.why.recorded": "المخزون المسجّل",
+  "reorder.why.onTheWay": "في الطريق من متاجر أخرى",
+  "reorder.why.lastCount": "آخر جرد",
+  "reorder.why.neverCounted": "لم يُجرد من قبل",
+  "reorder.why.salesLower": "المبيعات تُنقص المخزون المسجّل",
+  "reorder.why.yes": "نعم",
+  "reorder.why.no": "لا",
+  "reorder.why.coverNotJudged": "غير معروضة: المخزون غير موثوق",
+
+  "reorder.why.causes": "ما الذي قد يفسّر ذلك",
+  "reorder.why.noCause": "لا تُظهر السجلات سببًا واضحًا.",
+  "reorder.why.cause.faster": "زادت سرعة بيعه في آخر 7 أيام عن الأسابيع الثلاثة السابقة.",
+  "reorder.why.cause.left":
+    "خُمس ما خرج من المتجر على الأقل لم يُبَع: نُقل إلى متجر آخر أو أُعيد إلى المورّد أو خُصم يدويًا.",
+  "reorder.why.cause.noDelivery":
+    "بيع منه، لكن لم يُستلم شيء خلال آخر 28 يومًا ولا شيء في الطريق من متجر آخر.",
+  "reorder.why.pace":
+    "المبيع اليومي: {recent} في آخر 7 أيام، و{earlier} في الأسابيع الثلاثة السابقة.",
+
+  "reorder.why.moved": "ما تحرّك غير ذلك منذ {since}",
+  "reorder.why.nothingMoved": "لا شيء غير المبيعات والمرتجعات والإلغاءات.",
+  "reorder.why.lastReceived": "آخر استلام: {qty}، {at} ({kind}).",
+  "reorder.why.neverReceived": "لا يوجد استلام مسجّل.",
+  "reorder.why.kind.supplierReceipt": "استلام من مورّد",
+  "reorder.why.kind.supplierReturn": "مرتجع إلى مورّد",
+  "reorder.why.kind.transferIn": "وارد من متجر آخر",
+  "reorder.why.kind.transferOut": "صادر إلى متجر آخر",
+  "reorder.why.kind.added": "إضافة يدوية",
+  "reorder.why.kind.removed": "خصم يدوي",
+  "reorder.why.kind.count": "تصحيح من جرد",
+  "reorder.why.kind.erpnext": "تغيير من ERPNext",
+  "reorder.why.kind.other": "أخرى",
 } as const;

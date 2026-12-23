@@ -9,11 +9,20 @@
 import {
   type ReorderEntry,
   type ReorderEntryPage,
+  type ReorderExplanation,
+  consoleGetReorderExplanation,
   consoleListReorderSuggestions,
   toEntryPage,
 } from "@/lib/reorder-suggestions-queries";
+import type { WhyTarget } from "@/lib/reorderExplanationLogic";
 import { buildReorderQuery } from "@/lib/reorderSuggestionsLogic";
-import { type InventoryScope, type PagedState, useInventoryPages } from "./inventoryRead";
+import {
+  type InventoryScope,
+  type PagedState,
+  type ReadState,
+  useInventoryPages,
+  useInventoryRead,
+} from "./inventoryRead";
 
 /** The first element of every reorder read key (Stock's Refresh and freshness match on it). */
 export const REORDER_KEY = "reorder-suggestions";
@@ -32,5 +41,17 @@ export function useReorderSuggestions(
           ...(cursor ? { cursor } : {}),
         }),
       ),
+  });
+}
+
+/** RTV-54: why one product is running out. Under the list's key, so Refresh reads it again too. */
+export function useReorderExplanation(
+  scope: InventoryScope,
+  target: WhyTarget,
+): ReadState<ReorderExplanation> {
+  return useInventoryRead<ReorderExplanation>({
+    queryKey: [REORDER_KEY, scope.tenantId, "why", target.storeId, target.productId],
+    scope,
+    load: () => consoleGetReorderExplanation(target),
   });
 }

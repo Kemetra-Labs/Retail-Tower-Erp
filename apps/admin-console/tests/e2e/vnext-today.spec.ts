@@ -1114,6 +1114,10 @@ test.describe("VNext Today: running out soon (RTV-39)", () => {
       await item.getByRole("link").click();
       const panel = page.locator(".d-today-panel");
       await expect(panel).toContainText("Basmati rice 5 kg");
+      // RTV-54: the product opens its own explanation.
+      await expect(
+        panel.getByRole("link", { name: c.whyFor("Basmati rice 5 kg") }),
+      ).toHaveAttribute("href", /^\/next\/stock\/reorder\?cover=7&panel=why\./);
       await expect(panel).toContainText(c.noneLeft);
       await expect(panel).toContainText(c.daysLeft("2.5"));
       await expect(panel).not.toContainText("Product coming");

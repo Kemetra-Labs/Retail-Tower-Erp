@@ -11,12 +11,15 @@ import {
   usePanelQuery,
 } from "@/attention/usePanelQuery";
 import type { Locale } from "@/i18n";
+import { whyPanel } from "@/lib/reorderExplanationLogic";
 import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Ic } from "../icons";
 import { DEVICES_PATH, devicesOf } from "../network/logic";
+import { PANEL_PARAM } from "../panel/param";
+import { pushedPanelState } from "../panel/usePanel";
 import { Note, trapTab } from "../ui";
 import { rowLinkId } from "./Queue";
 import { type RowCopy, type TodayCopy, rowCopyOf } from "./copy";
@@ -98,6 +101,13 @@ export function targetHref(
   }
 }
 
+/** RTV-54: one product's "Why is it running out?" in Stock › Reorder; closing it comes back here. */
+function whyHref(storeId: string, productId: string): string {
+  const q = coverToSearch(new URLSearchParams(), RUNOUT_DAYS);
+  q.set(PANEL_PARAM, whyPanel({ storeId, productId }));
+  return `/next/stock/reorder?${q}`;
+}
+
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 type Line = { key: string; a: React.ReactNode; b?: React.ReactNode; c?: React.ReactNode };
@@ -162,6 +172,15 @@ function recordLines(
     case "runout":
       return sample.map((r, i) => ({
         ...itemLine(r, i),
+        a: (
+          <Link
+            to={whyHref(str(r.storeId), str(r.productId))}
+            state={pushedPanelState}
+            aria-label={c.whyFor(str(r.productName))}
+          >
+            <bdi>{str(r.productName)}</bdi>
+          </Link>
+        ),
         c: isZeroQuantity(str(r.sellableOnHand)) ? c.noneLeft : c.daysLeft(str(r.daysOfCover)),
       }));
     case "low":
