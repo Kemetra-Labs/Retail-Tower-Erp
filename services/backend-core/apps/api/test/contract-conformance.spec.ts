@@ -2267,6 +2267,7 @@ class FakeStoresService {
       businessDateChangesNow: false,
       openShiftCount: 1,
       blockers: [{ code: "store_has_open_shift", count: 1 }],
+      pricingAuthorityBlocksChange: true,
       canApply: false,
       caveats: ["offline_shifts_not_visible", "uncaptured_sales_use_new_zone"],
     };

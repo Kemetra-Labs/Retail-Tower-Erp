@@ -50,7 +50,8 @@
  *   - create accepts an optional zone; omitted means `UTC` (213).
  *   - a change runs in one transaction with the store row locked:
  *     no-op → stale `expected_current_timezone` (409) → unknown zone
- *     (400) → open shift (409) → write + `store.timezone.changed` audit.
+ *     (400) → open shift (409) → price authority not `legacy` (409, RTV-20 B6)
+ *     → write + `store.timezone.changed` audit.
  *   - `previewTimezoneChange` is the read-only impact review (214).
  *   - persisted business dates are never rewritten (215).
  */
@@ -84,6 +85,7 @@ import {
 } from "./store-pricing-lifecycle.port";
 import {
   INVALID_TIMEZONE,
+  PRICING_AUTHORITY_BLOCKS_TIMEZONE_CHANGE,
   STORE_HAS_OPEN_SHIFT,
   STORE_TIMEZONE_CHANGED_ACTION,
   TIMEZONE_CHANGED_CONCURRENTLY,
@@ -104,6 +106,8 @@ export interface TimezoneChangePreview {
   readonly businessDateChangesNow: boolean;
   readonly openShiftCount: number;
   readonly blockers: ReadonlyArray<{ code: typeof STORE_HAS_OPEN_SHIFT; count: number }>;
+  /** RTV-20 B6: a real change, and the tenant's price authority is not `legacy`. */
+  readonly pricingAuthorityBlocksChange: boolean;
   readonly canApply: boolean;
   readonly caveats: readonly string[];
 }
@@ -388,6 +392,13 @@ export class StoresService {
           message: "The time zone cannot change while a shift is open at this store.",
         });
       }
+      // `update` holds the pricing publish lock, which a cutover takes too: this stays true until commit.
+      if (await this.pricingLifecycle.blocksZoneChange(client, current.tenantId)) {
+        throw new ConflictException({
+          code: PRICING_AUTHORITY_BLOCKS_TIMEZONE_CHANGE,
+          message: "The time zone cannot change unless the tenant's prices are on legacy pricing.",
+        });
+      }
     } else if (next.name === undefined && next.is_active === undefined) {
       // A no-op zone with nothing else to write (FR-010).
       return current;
@@ -445,6 +456,8 @@ export class StoresService {
         openShiftCount > 0
           ? [{ code: STORE_HAS_OPEN_SHIFT, count: openShiftCount }]
           : [];
+      const pricingAuthorityBlocksChange =
+        !noOp && (await this.pricingLifecycle.blocksZoneChange(client, store.tenantId));
       return {
         storeId,
         currentTimezone: store.timezone,
@@ -458,7 +471,8 @@ export class StoresService {
         businessDateChangesNow: current.businessDate !== proposed.businessDate,
         openShiftCount,
         blockers,
-        canApply: !noOp && blockers.length === 0,
+        pricingAuthorityBlocksChange,
+        canApply: !noOp && blockers.length === 0 && !pricingAuthorityBlocksChange,
         caveats: [...TIMEZONE_PREVIEW_CAVEATS],
       };
     });

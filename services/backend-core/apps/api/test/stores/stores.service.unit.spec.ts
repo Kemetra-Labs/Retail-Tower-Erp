@@ -80,6 +80,7 @@ const mockPricingLifecycle: StorePricingLifecycle = {
   bootstrapStore: async () => {
     mockPricingCalls.push("bootstrap");
   },
+  blocksZoneChange: async () => false,
 };
 
 jest.mock("../../src/offers/offer-pack.rebuild", () => ({
