@@ -188,6 +188,7 @@ describe('the barrier at submit', () => {
     deviceId: id,
     hasHealthRow: true,
     lastSeenAt: new Date('2026-11-16T10:01:00Z'),
+    clockReported: true,
     pending: 0,
     deadLetter: 0,
     held: 0,
@@ -224,6 +225,7 @@ describe('the barrier at submit', () => {
         healthy('dead', { deadLetter: 2 }),
         healthy('held', { held: 1 }),
         healthy('null-counts', { pending: null, deadLetter: null, held: null }),
+        healthy('no-clock', { clockReported: false }),
       ],
       [],
       [],
@@ -236,6 +238,7 @@ describe('the barrier at submit', () => {
       { deviceId: 'dead', reason: 'queue_pending' },
       { deviceId: 'held', reason: 'queue_pending' },
       { deviceId: 'null-counts', reason: 'queue_unknown' },
+      { deviceId: 'no-clock', reason: 'queue_unknown' },
     ]);
   });
   it('blocks a device with an unsettled void or return, or one that does not report those queues (RT-1635)', () => {

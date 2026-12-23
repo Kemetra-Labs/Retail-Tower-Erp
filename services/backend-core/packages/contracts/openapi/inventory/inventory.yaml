@@ -2755,7 +2755,7 @@ paths:
     get:
       operationId: listCountLateEventFindings
       tags: [inventory]
-      summary: List the late pre-cut event findings of a Count Session.
+      summary: List the late event findings of a Count Session.
       description: >
         RT-1419 (decision 835; G6-4). A late event is one Backend-Core
         learned after the submit and which belongs to the counted period: a
@@ -2793,7 +2793,7 @@ paths:
     post:
       operationId: resolveCountLateEvent
       tags: [inventory]
-      summary: Compensate a late pre-cut event that an ERP count already absorbed (explicit, authorized).
+      summary: Compensate a late event that an ERP count already absorbed (explicit, authorized).
       description: >
         RT-1424 (RT-292 G6-5; Confluence "Inventory Gate 6", conditions A to I).
         The only way a compensating effect without an ERP intent is made. Never
@@ -2805,7 +2805,8 @@ paths:
         document. No ERP intent, work item or document is created or changed,
         and no original effect is updated. Conditions: A immutable causal link
         (finding, late event, count correction; same tenant, store, product and
-        position; learned after the cut and stamped at or before it); B the
+        position; learned after the cut and stamped at or before it: a
+        finding stamped between the cut and the last count, RTV-37, is refused); B the
         Connector read the count's and the late event's ledger rows back
         (Backend-Core state is never evidence); C the late event is ERP book
         (`confirmed` or `external`) and its ledger posting is earlier than the
@@ -5105,8 +5106,10 @@ components:
             item with no stock or valuation history; Retail never supplies a
             valuation rate. `count_line_movement_unclear` (RTV-37): stock of
             the product moved while it was being counted and the order is not
-            certain, so nothing is written for it; count it again, here or in a
-            new session. It does not hold the session.
+            certain, so nothing is written for it; count it again. If it is
+            skipped again (a receipt, transfer, void or return stays after the
+            cut for the whole session), start a new session for it. It does
+            not hold the session.
         message: { type: string }
     CountLineAcknowledgement:
       type: object
@@ -5253,8 +5256,8 @@ components:
         [id, sessionId, productId, assessment, quantity, linkedEvent, oversellRisk, erpStamp, detectedAt,
          detectedInState]
       description: >
-        RT-1419 (G6-4, decision 835) — a late pre-cut event found for a
-        session. Never silently ignored; no automatic stock movement.
+        RT-1419 (G6-4, decision 835) — a late event found for a
+        session (RTV-37: up to the product's last count). Never silently ignored; no automatic stock movement.
       properties:
         id: { type: string, format: uuid }
         sessionId: { type: string, format: uuid }
@@ -5275,7 +5278,7 @@ components:
         erpStamp:
           type: string
           format: date-time
-          description: The ERP stamp the Connector produced for the event; at or before the cut.
+          description: The stamp ERP orders the event by. It can be after the cut (RTV-37).
         detectedAt: { type: string, format: date-time }
         detectedInState:
           $ref: "#/components/schemas/CountSessionState"
@@ -5493,7 +5496,7 @@ components:
             `no_heartbeat`: no health report from the till. `stale_heartbeat`:
             its last report is not at least a minute after the last count
             (RTV-37). `queue_unknown`: it did
-            not report its sale queue, or (RT-1635) its void or return queue,
+            not report its clock (RTV-37) or its sale queue, or (RT-1635) its void or return queue,
             or (RT-1636) its event sequence window.
             `queue_pending`: its sale queue holds a pending, dead-letter or held
             sale, or (RT-1635) its void or return queue holds an unsettled void

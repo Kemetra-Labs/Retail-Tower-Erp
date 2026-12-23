@@ -18,6 +18,9 @@ const BEFORE_COUNT_MARGIN_MS = 90_000;
 /** A sale must have been paid this long after the last count, plus the till's clock error, to be "after". */
 const AFTER_COUNT_MARGIN_MS = 30_000;
 
+/** A sale received this close to its own till stamp shows that the till's clock was right when it was sold. */
+const STAMP_AGREES_MS = 120_000;
+
 /** The product's first and last count in use (server clock). A place with no count uses the same two times. */
 export interface CountWindow {
   readonly firstCountAt: Date;
@@ -75,9 +78,8 @@ export function judgeCount(
   cutAt: Date,
   window: CountWindow,
   movements: readonly CountMovement[],
-  onUnappliedSale: boolean,
 ): CountJudgement {
-  let unclear = onUnappliedSale;
+  let unclear = false;
   let erpAfterCut = 0n;
   const included: CountMovement[] = [];
   for (const m of movements) {
@@ -103,13 +105,18 @@ export function judgeCount(
  * A movement that arrived after submit: does it belong to the counted period, so that the submitted count is wrong about
  * it? Submit was allowed only once every till had reported, after the last count, that nothing was left to send, so a
  * later sale is normally a new one. One that was still paid before the last count (a sale a till finished after a power
- * cut, or a till that reported wrongly) is not. A till with no known clock or payment time is taken at its word.
+ * cut, or a till that reported wrongly) is not.
+ *
+ * Only the till's LATEST clock report is kept, and an approved session is judged again on every read, so today's error must
+ * not be applied to a sale the till stamped rightly at the time: a sale that arrived within `STAMP_AGREES_MS` of its own
+ * stamp proves the clock was right then. A till with no known clock is taken at its word.
  */
 export function belongsToCount(
   movement: { readonly stamp: Date; readonly sale: CountSaleFacts | null; readonly clockOffsetMs: ClockOffsetMs },
   lastCountAt: Date,
 ): boolean {
   if (movement.sale === null) return movement.stamp.getTime() <= lastCountAt.getTime();
-  const paid = (movement.sale.paidAt ?? movement.sale.occurredAt).getTime() + (movement.clockOffsetMs ?? 0);
-  return paid <= lastCountAt.getTime();
+  const paid = (movement.sale.paidAt ?? movement.sale.occurredAt).getTime();
+  const clockWasRight = Math.abs(movement.sale.receivedAt.getTime() - paid) <= STAMP_AGREES_MS;
+  return paid + (clockWasRight ? 0 : (movement.clockOffsetMs ?? 0)) <= lastCountAt.getTime();
 }

@@ -9,7 +9,7 @@
  *   - `store_barrier_unprovable`        a live store's Count Cut barrier cannot be trusted: a device with no
  *                                       heartbeat, a device whose sale, void or return queue counters are
  *                                       unknown (RT-1312, RT-1635), a device that does not report its
- *                                       event sequence (RT-1636), or a mapped
+ *                                       event sequence (RT-1636) or its clock (RTV-37), or a mapped
  *                                       warehouse with no completed ERP stock import (RT-1420 barrier inputs);
  *   - `connector_not_seen`              no Connector heartbeat at all, or a stale one;
  *   - `connector_version_unlisted`      the Connector has not reported that it accepts the `inventory_count`
@@ -113,6 +113,8 @@ function barrierProblems(s: StoreEvidence): BarrierProblem[] {
       } else if (seqUnknown(d)) {
         // RT-1636: an older till sends no event sequence; it must be updated before a count.
         out.push({ message: `device ${d.deviceId} does not report its event sequence`, subject: { deviceId: d.deviceId } });
+      } else if (!d.clockReported) {
+        out.push({ message: `device ${d.deviceId} does not report its clock`, subject: { deviceId: d.deviceId } });
       }
     }
   }

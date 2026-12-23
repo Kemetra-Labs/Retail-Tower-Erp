@@ -110,15 +110,35 @@ export async function judgeProduct(
     [session.store_id, [productId], session.cut_snapshot, session.submit_snapshot, session.cut_at],
   );
   const all = await withSaleFacts(client, sales, session.tenant_id, r.rows);
-  const unapplied =
-    session.submit_snapshot === null &&
-    (await sales.productsOnUnappliedSales(client, session.tenant_id, session.store_id, [productId])).length > 0;
   const known = all.filter((m) => m.row.at_submit).map(toMovement);
-  const judged = judgeCount(session.cut_at, window, known, unapplied);
+  const judged = judgeCount(session.cut_at, window, known);
   const late =
     session.state === 'submitted' &&
     all.some((m) => !m.row.at_submit && belongsToCount({ ...m, stamp: m.row.stamp }, window.lastCountAt));
   return { ...judged, unclear: judged.unclear || late };
+}
+
+/**
+ * The products with a sold quantity Retail has no movement for, as the submit snapshot sees it: the sale is not processed
+ * yet, or was processed without one. ERPNext takes that quantity off whatever the count says, so the line must be skipped.
+ * Read AFTER the snapshot was taken: a till that reported itself empty has then handed over every sale it made.
+ */
+export async function productsWithUnrecordedSales(
+  client: PoolClient,
+  sales: InventoryCountSales,
+  session: SessionRow & { readonly cut_at: Date },
+): Promise<Set<string>> {
+  const { tenant_id: tenantId, store_id: storeId } = session;
+  const lines = await sales.saleLinesToAccountFor(client, tenantId, storeId, session.scope_product_ids, session.cut_at);
+  if (lines.length === 0) return new Set();
+  const r = await client.query<{ sale_line_id: string }>(
+    `SELECT sale_line_id FROM stock_movements
+      WHERE tenant_id = $1 AND event_type = 'sale' AND event_ref_id = ANY($2::uuid[]) AND sale_line_id IS NOT NULL
+        AND pg_visible_in_snapshot(writer_xid, $3::pg_snapshot)`,
+    [tenantId, [...new Set(lines.map((l) => l.saleId))], session.submit_snapshot],
+  );
+  const recorded = new Set(r.rows.map((m) => m.sale_line_id));
+  return new Set(lines.filter((l) => l.unresolved || !recorded.has(l.saleLineId)).map((l) => l.productId));
 }
 
 /**

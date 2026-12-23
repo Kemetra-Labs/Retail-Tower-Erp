@@ -42,6 +42,8 @@ export interface BarrierDevice {
   readonly deviceId: string;
   readonly hasHealthRow: boolean;
   readonly lastSeenAt: Date | null;
+  /** RTV-37: the report carried the till's own clock; without it no later sale of this till can be ordered. */
+  readonly clockReported: boolean;
   readonly pending: number | null;
   readonly deadLetter: number | null;
   readonly held: number | null;
@@ -109,7 +111,7 @@ function deviceReason(lastCountAt: Date, d: BarrierDevice): DeviceBlockReason | 
   if (!d.hasHealthRow || d.lastSeenAt === null) return 'no_heartbeat';
   if (d.lastSeenAt.getTime() < lastCountAt.getTime() + REPORT_MARGIN_MS) return 'stale_heartbeat';
   const counts = queueCounts(d);
-  if (counts.some((n) => n === null) || seqUnknown(d)) return 'queue_unknown';
+  if (counts.some((n) => n === null) || seqUnknown(d) || !d.clockReported) return 'queue_unknown';
   if (counts.some((n) => n !== 0) || seqMissing(d) > 0) return 'queue_pending';
   return null;
 }
@@ -152,6 +154,7 @@ interface DeviceRow {
   device_id: string;
   has_health: boolean;
   last_seen_at: Date | null;
+  clock_reported: boolean;
   pending: number | null;
   dead_letter: number | null;
   held: number | null;
@@ -192,6 +195,7 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
     `SELECT d.id AS device_id,
             (h.device_id IS NOT NULL) AS has_health,
             h.last_seen_at,
+            (h.source_clock_at IS NOT NULL) AS clock_reported,
             h.sale_queue_pending     AS pending,
             h.sale_queue_dead_letter AS dead_letter,
             h.sale_queue_held        AS held,
@@ -232,6 +236,7 @@ export async function readBarrierInputs(client: PoolClient, storeId: string): Pr
       deviceId: r.device_id,
       hasHealthRow: r.has_health,
       lastSeenAt: r.last_seen_at,
+      clockReported: r.clock_reported,
       pending: r.pending,
       deadLetter: r.dead_letter,
       held: r.held,

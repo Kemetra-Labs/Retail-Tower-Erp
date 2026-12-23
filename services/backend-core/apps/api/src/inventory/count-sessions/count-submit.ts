@@ -8,6 +8,7 @@ import type { PoolClient } from 'pg';
 import type { InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import type { InventoryCountSales } from '../count-sales.port';
 import { readBarrier } from './count-barrier';
+import { productsWithUnrecordedSales } from './count-judgement';
 import { buildLine, type BuiltLine, type LineRow, type SessionRow } from './count-session.store';
 import { SKIPPED_REFUSAL } from './count-session.rules';
 
@@ -37,9 +38,8 @@ export async function assertReportedPastCounts(
 export async function storeSubmission(
   client: PoolClient,
   sales: InventoryCountSales,
-  session: SessionRow,
+  session: SessionRow & { readonly cut_at: Date },
   lines: readonly LineRow[],
-  built: readonly BuiltLine[],
   userId: string,
 ): Promise<number> {
   const known = await client.query<{ snap: string }>(
@@ -49,12 +49,12 @@ export async function storeSubmission(
       RETURNING submit_snapshot::text AS snap`,
     [session.id, userId],
   );
-  const submitted: SessionRow = { ...session, submit_snapshot: known.rows[0]!.snap };
+  const submitted = { ...session, submit_snapshot: known.rows[0]!.snap };
+  const unrecorded = await productsWithUnrecordedSales(client, sales, submitted);
   const skipped: string[] = [];
-  for (const [i, l] of lines.entries()) {
-    // The first reading also knows the sales that have written no movement yet.
-    const unclear = built[i]!.movementUnclear || (await buildLine(client, sales, submitted, l)).movementUnclear;
-    if (unclear) skipped.push(l.tenant_product_ref);
+  for (const l of lines) {
+    const product = l.tenant_product_ref;
+    if (unrecorded.has(product) || (await buildLine(client, sales, submitted, l)).movementUnclear) skipped.push(product);
   }
   await client.query(
     `UPDATE count_session_lines SET refusal_code = $3, updated_at = now() WHERE session_id = $1 AND tenant_product_ref = ANY($2::uuid[])`,

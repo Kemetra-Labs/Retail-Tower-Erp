@@ -29,16 +29,23 @@ export const inventoryCountSales: InventoryCountSales = {
     }));
   },
 
-  async productsOnUnappliedSales(client, tenantId, storeId, productIds) {
-    const r = await client.query<{ product: string }>(
-      `SELECT DISTINCT l.tenant_product_ref AS product
+  async saleLinesToAccountFor(client, tenantId, storeId, productIds, since) {
+    const r = await client.query<{ sale_id: string; line_id: string; product: string; unresolved: boolean }>(
+      `SELECT s.id AS sale_id, l.id AS line_id, l.tenant_product_ref AS product,
+              COALESCE(s.tracking_status = 'tracking_unresolved', false) AS unresolved
          FROM sales s
          JOIN sale_lines l ON l.sale_id = s.id
         WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid
-          AND (s.processed_at IS NULL OR s.tracking_status = 'tracking_unresolved')
-          AND l.tenant_product_ref = ANY($3::uuid[])`,
-      [tenantId, storeId, productIds],
+          AND l.tenant_id = $1::uuid AND l.tenant_product_ref = ANY($3::uuid[])
+          AND (s.received_at > $4::timestamptz OR s.occurred_at > $4::timestamptz OR s.processed_at > $4::timestamptz
+               OR s.processed_at IS NULL OR s.tracking_status = 'tracking_unresolved')`,
+      [tenantId, storeId, productIds, since],
     );
-    return r.rows.map((x) => x.product);
+    return r.rows.map((x) => ({
+      saleId: x.sale_id,
+      saleLineId: x.line_id,
+      productId: x.product,
+      unresolved: x.unresolved,
+    }));
   },
 };

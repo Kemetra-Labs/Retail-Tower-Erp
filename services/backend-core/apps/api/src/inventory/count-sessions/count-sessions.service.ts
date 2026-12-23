@@ -540,7 +540,7 @@ export class CountSessionsService {
           WHERE l.session_id = $1 AND l.stocking_unit IS NULL`,
         [sessionId],
       );
-      const skippedLines = await storeSubmission(client, this.sales, session, lines, built, caller.userId);
+      const skippedLines = await storeSubmission(client, this.sales, { ...session, cut_at: session.cut_at! }, lines, caller.userId);
       await audit(client, caller, 'submit', sessionId, { storeId, lines: lines.length, skippedLines });
       return await this.bodyOf(client, storeId, sessionId);
     });

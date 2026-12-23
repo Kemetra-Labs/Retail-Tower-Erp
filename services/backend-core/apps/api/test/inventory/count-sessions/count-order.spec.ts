@@ -15,7 +15,7 @@ const moved = (facts: CountSaleFacts | null, over: Partial<CountMovement> = {}):
 });
 /** What the rules make of one movement: `in` = expected includes it. */
 function verdict(m: CountMovement): 'in' | 'out' | 'unclear' {
-  const j = judgeCount(CUT, window, [m], false);
+  const j = judgeCount(CUT, window, [m]);
   if (j.unclear) return 'unclear';
   return j.included.length === 1 ? 'in' : 'out';
 }
@@ -40,20 +40,19 @@ describe('judgeCount', () => {
   });
 
   it('adds back only what ERPNext takes off after the count document', () => {
-    const erp = (m: CountMovement): bigint => judgeCount(CUT, window, [m], false).erpAfterCut;
+    const erp = (m: CountMovement): bigint => judgeCount(CUT, window, [m]).erpAfterCut;
     expect(erp(moved(sale(300, 290)))).toBe(-20000n);
     expect(erp(moved(sale(300, 0)))).toBe(0n); // stamped at the cut: ERPNext takes it off first
     expect(erp(moved(sale(800, 790)))).toBe(0n); // after the count: not counted in at all
   });
 
   it('a sale frozen at the cut but stamped after it is never included twice, and its side in ERPNext is unknown', () => {
-    const j = judgeCount(CUT, window, [moved(sale(-60, 60), { inCut: true })], false);
+    const j = judgeCount(CUT, window, [moved(sale(-60, 60), { inCut: true })]);
     expect(j).toMatchObject({ unclear: true, included: [] });
   });
 
-  it('a product on a sale with no movement yet is unclear', () => {
-    expect(judgeCount(CUT, window, [], true).unclear).toBe(true);
-    expect(judgeCount(CUT, window, [], false)).toEqual({ unclear: false, included: [], erpAfterCut: 0n });
+  it('nothing moved: nothing to add', () => {
+    expect(judgeCount(CUT, window, [])).toEqual({ unclear: false, included: [], erpAfterCut: 0n });
   });
 });
 
@@ -64,6 +63,8 @@ describe('belongsToCount', () => {
     expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 661), clockOffsetMs: 0 }, last)).toBe(false);
     expect(belongsToCount({ stamp: at(700), sale: sale(910, 700), clockOffsetMs: -60_000 }, last)).toBe(true); // till a minute fast
     expect(belongsToCount({ stamp: at(650), sale: sale(910, 650, null), clockOffsetMs: null }, last)).toBe(true);
+    // The till's clock went an hour fast later; when this sale arrived its stamp was right.
+    expect(belongsToCount({ stamp: at(700), sale: sale(705, 700), clockOffsetMs: -3_600_000 }, last)).toBe(false);
     expect(belongsToCount({ stamp: at(660), sale: null, clockOffsetMs: null }, last)).toBe(true);
     expect(belongsToCount({ stamp: at(661), sale: null, clockOffsetMs: null }, last)).toBe(false);
   });

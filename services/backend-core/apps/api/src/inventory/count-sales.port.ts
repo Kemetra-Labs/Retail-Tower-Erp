@@ -19,19 +19,30 @@ export interface CountSaleFacts {
   readonly deviceId: string | null;
 }
 
+/** One product line of a captured sale. */
+interface CountSaleLine {
+  readonly saleId: string;
+  readonly saleLineId: string;
+  readonly productId: string;
+  readonly unresolved: boolean;
+}
+
 export interface InventoryCountSales {
   /** The facts of the given sales. Runs on the caller's client (tenant RLS). */
   saleFacts(client: PoolClient, tenantId: string, saleIds: readonly string[]): Promise<readonly CountSaleFacts[]>;
   /**
-   * Which of the products are on a captured sale of the store that has written no stock movement yet: the worker has not
-   * processed it, or its tracking is unresolved.
+   * The lines of the given products on every sale of the store that a count may be wrong about: received, dated or processed
+   * after `since`, not processed yet, or with an unresolved batch (`unresolved`). Inventory decides which of them have a
+   * stock movement: a processed line can have none (sale effects off, a unit or precision that cannot be written), and
+   * ERPNext still takes its quantity off.
    */
-  productsOnUnappliedSales(
+  saleLinesToAccountFor(
     client: PoolClient,
     tenantId: string,
     storeId: string,
     productIds: readonly string[],
-  ): Promise<readonly string[]>;
+    since: Date,
+  ): Promise<readonly CountSaleLine[]>;
 }
 
 export const INVENTORY_COUNT_SALES = Symbol('INVENTORY_COUNT_SALES');

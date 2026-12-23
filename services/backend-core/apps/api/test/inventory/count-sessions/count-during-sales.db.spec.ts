@@ -61,19 +61,19 @@ async function code(p: Promise<unknown>): Promise<string> {
   return 'ok';
 }
 
-async function movement(o: { product?: string; quantity: string; at: Date; saleId?: string; receivedAt?: Date }): Promise<string> {
+async function movement(o: { product?: string; quantity: string; at: Date; saleId?: string; saleLineId?: string; eventType?: 'sale_void'; receivedAt?: Date }): Promise<string> {
   const id = nextId();
   await admin.query(
     `INSERT INTO stock_movements
        (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at, received_at,
-        created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status)
-     VALUES ($1, $2, $3, $4, $5::numeric(19,4), 'each', $6, $7, $8, $9, $10, $11, $12, $13, 'sellable')`,
+        created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status, sale_line_id)
+     VALUES ($1, $2, $3, $4, $5::numeric(19,4), 'each', $6, $7, $8, $9, $10, $11, $12, $13, 'sellable', $14)`,
     [
       id, TENANT_A, STORE_A_X, o.saleId ? 'outbound' : 'inbound', o.quantity, o.product ?? P, o.at, o.receivedAt ?? o.at, COUNTER,
-      o.saleId ? 'retail' : 'erp_external', o.saleId ? 'sale' : 'erp_procurement_receipt', o.saleId ?? id, primaryLocation,
+      o.saleId || o.eventType ? 'retail' : 'erp_external', o.eventType ?? (o.saleId ? 'sale' : 'erp_procurement_receipt'), o.saleId ?? id, primaryLocation, o.saleLineId ?? null,
     ],
   );
-  if (!o.saleId) {
+  if (!o.saleId && !o.eventType) {
     await admin.query(
       `INSERT INTO inventory_effect_integration (effect_id, tenant_id, state, erp_confirmed_at) VALUES ($1, $2, 'external', $3)`,
       [id, TENANT_A, o.at],
@@ -89,6 +89,8 @@ interface Sale {
   /** Till clock; null = the sale carries no payment time. */
   readonly paid?: number | null;
   readonly processed?: boolean;
+  /** Processed, but its line wrote no stock movement (sale effects off, or a unit that cannot be written). */
+  readonly recorded?: boolean;
   readonly quantity?: string;
 }
 
@@ -105,13 +107,14 @@ async function sale(s: Sale): Promise<string> {
      VALUES ($1, $2, $3, $4, 'EGP', 0, $5, $6, $7, current_date, 'pos', $11, repeat('0', 64), $8, $9, $9, $10, $9, $9, $9)`,
     [id, TENANT_A, STORE_A_X, TILL, ago(s.occurred), received, processed ? received : null, COUNTER, paid === null ? null : 'x', paid === null ? null : ago(paid), id],
   );
-  if (processed) await movement({ quantity: s.quantity ?? '-2', at: ago(s.occurred), receivedAt: received, saleId: id });
-  else {
-    await admin.query(
+  const lineId = nextId();
+  await admin.query(
       `INSERT INTO sale_lines (id, tenant_id, store_id, sale_id, tenant_product_ref, line_name, quantity, unit, unit_price, line_amount, currency_code)
        VALUES ($1, $2, $3, $4, $5, 'x', 2, 'each', 0, 0, 'EGP')`,
-      [nextId(), TENANT_A, STORE_A_X, id, P],
-    );
+    [lineId, TENANT_A, STORE_A_X, id, P],
+  );
+  if (processed && s.recorded !== false) {
+    await movement({ quantity: s.quantity ?? '-2', at: ago(s.occurred), receivedAt: received, saleId: id, saleLineId: lineId });
   }
   return id;
 }
@@ -206,9 +209,9 @@ beforeAll(async () => {
   );
   await admin.query(`INSERT INTO devices (id, tenant_id, store_id, token_hash) VALUES ($1, $2, $3, decode(repeat('37', 32), 'hex'))`, [TILL, TENANT_A, STORE_A_X]);
   await admin.query(
-    `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+    `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                 void_queue_pending, void_queue_held, return_queue_pending, return_queue_held, device_seq_floor, device_seq_last_issued)
-     VALUES ($1, $2, now(), 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
+     VALUES ($1, $2, now(), now(), 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
     [TILL, TENANT_A],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository;
@@ -314,6 +317,30 @@ describe('a sale between the cut and the count', () => {
   });
 });
 
+describe('two places counted at different times', () => {
+  it('a sale between the two counts is uncertain; one before both is expected at the primary location', async () => {
+    if (skipped()) return;
+    const damaged = async (id: string, minutesAgo: number): Promise<void> => {
+      await service.recordObservations(as(COUNTER), STORE_A_X, id, [
+        { productId: P, locationId: primaryLocation, inventoryStatus: 'damaged', countedQuantity: '1', stockingUnit: 'each' },
+      ]);
+      await admin.query(`UPDATE count_observations SET counted_at = $2 WHERE session_id = $1 AND inventory_status = 'damaged'`, [id, ago(minutesAgo)]);
+    };
+    const id = await openAndCut();
+    await damaged(id, 15);
+    await sale({ occurred: 20 });
+    await count(id, '8');
+    await submit(id);
+    expect(await lineOf(id)).toMatchObject({ expectedQuantity: '8.0000', countedQuantity: '9.0000', refusal: null });
+    await service.requestRecount(as(APPROVER), STORE_A_X, id, [P], 'again');
+    await damaged(id, 15);
+    await sale({ occurred: 12 });
+    await count(id, '6');
+    await submit(id);
+    expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
+  });
+});
+
 describe('a sale after the count', () => {
   it('is not expected', async () => {
     if (skipped()) return;
@@ -338,6 +365,8 @@ describe('an uncertain order skips the product', () => {
     ['a sale finished after the count but paid before it', () => sale({ occurred: 5, paid: COUNT + 2 })],
     ['a later sale with no payment time', () => sale({ occurred: 5, paid: null })],
     ['a captured sale the worker has not processed', () => sale({ occurred: 20, processed: false })],
+    ['a processed sale that wrote no stock movement (ERPNext still takes it off)', () => sale({ occurred: 20, recorded: false })],
+    ['a void of a sale made before the cut', () => movement({ quantity: '2', at: ago(20), eventType: 'sale_void' })],
     ['a receipt from ERPNext', () => movement({ quantity: '5', at: ago(20) })],
   ])('%s', async (_name, happens) => {
     if (skipped()) return;
@@ -348,15 +377,12 @@ describe('an uncertain order skips the product', () => {
     expect((await lineOf(id)).refusal).toMatchObject(unclear);
   });
 
-  it.each([
-    ['whose till reports no clock', null],
-    ['whose till clock is ten minutes fast', 10],
-  ])('a later sale %s', async (_name, fastBy) => {
+  it('a later sale whose till clock is ten minutes fast', async () => {
     if (skipped()) return;
     const id = await openAndCut();
     await count(id, '7');
     await sale({ occurred: 5 });
-    await tillReports(0, fastBy);
+    await tillReports(0, 10);
     await submit(id);
     expect((await lineOf(id)).refusal).toMatchObject(unclear);
   });
@@ -447,6 +473,38 @@ describe('what arrives after submit', () => {
     expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('needs_attention');
     await tillReports(0, null);
     expect(await lineOf(id)).toEqual(approved);
+  });
+
+  it('after approval: a till clock that goes wrong later turns no normal sale into a finding', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '8');
+    await submit(id);
+    await approve(id);
+    await sale({ occurred: 1 });
+    await tillReports(0, 60);
+    expect(await findings(id)).toHaveLength(0);
+    expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('posting');
+  });
+
+  it('a sale uploaded while the submit runs, not processed yet, skips the product', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '8');
+    // The till hands its last sale over after the lines were first read, and only then reports itself empty.
+    const racing = new CountSessionsService(
+      env!.app as unknown as Pool,
+      { findRoleCodeForUserInTenant: async () => 'owner' } as unknown as MembershipRepository,
+      {
+        devicesWithOpenItems: async (client, tenantId, storeId) => {
+          await sale({ occurred: 20, received: 0, processed: false });
+          return inventoryOpenQuarantine.devicesWithOpenItems(client, tenantId, storeId);
+        },
+      },
+      inventoryCountSales,
+    );
+    await racing.submit(as(COUNTER), STORE_A_X, id);
+    expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
   });
 
   it('a session submitted under the earlier rules cannot be approved without a recount', async () => {

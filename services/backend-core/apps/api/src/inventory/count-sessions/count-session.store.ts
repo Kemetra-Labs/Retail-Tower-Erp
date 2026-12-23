@@ -355,7 +355,7 @@ const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
   count_line_uom_mismatch:
     'The counted unit differs from the product stocking unit; it cannot post.',
   count_line_movement_unclear:
-    'Stock of the product moved while it was being counted and the order is not certain; count it again.',
+    'Stock of the product moved while it was being counted and the order is not certain; count it again. If it is skipped again, start a new count for this product.',
 };
 
 /** Flags the existing reconciliation and integration data already know for a product of the store. */
@@ -549,8 +549,7 @@ async function lastCountsOfPosted(client: PoolClient, session: SessionRow): Prom
  * Before approval nothing is recorded and no count is thrown away: `buildLine` judges every movement on each read, and
  * takes it into account or marks the line as skipped.
  *
- * A session submitted before 0164 has no submit snapshot; it keeps the rule it was approved under (known at the cut,
- * stamped up to the cut).
+ * A session submitted before 0164 has no submit snapshot: what the cut did not know counts as late, up to the cut.
  */
 export async function scanLateEvents(
   client: PoolClient,

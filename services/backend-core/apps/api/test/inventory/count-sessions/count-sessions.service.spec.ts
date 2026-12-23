@@ -632,10 +632,10 @@ describe('the barrier at submit (AC7)', () => {
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0, 0, 0)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 2, 0, 0, 0, 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET sale_queue_pending = 2, last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -664,9 +664,9 @@ describe('the barrier at submit (AC7)', () => {
     // An older POS: it reports its sale queue (empty) but no void or return queue (its RT-1636
     // sequence window is reported empty, so only the void and return queues are under test).
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -721,9 +721,9 @@ describe('the barrier at submit: the per-device event sequence (RT-1636)', () =>
     );
     // Every queue empty and fresh: only the sequence decides. An older POS reports no window.
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -774,10 +774,10 @@ describe('the barrier at submit: the per-device event sequence (RT-1636)', () =>
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 42, 42)
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 42, 42)
        ON CONFLICT (device_id) DO UPDATE SET last_seen_at = now() + interval '1 hour'`,
       [device, TENANT_A],
     );
@@ -800,10 +800,10 @@ describe('the barrier at submit: open sale-quarantine items (RTV-33)', () => {
       [device, TENANT_A, STORE_A_X],
     );
     await admin.query(
-      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
+      `INSERT INTO device_health (device_id, tenant_id, last_seen_at, source_clock_at, sale_queue_pending, sale_queue_dead_letter, sale_queue_held,
                                   void_queue_pending, void_queue_held, return_queue_pending, return_queue_held,
                                   device_seq_floor, device_seq_last_issued)
-       VALUES ($1, $2, now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
+       VALUES ($1, $2, now() + interval '1 hour', now() + interval '1 hour', 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
       [device, TENANT_A],
     );
   }
