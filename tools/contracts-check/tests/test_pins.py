@@ -375,7 +375,8 @@ CONNECTOR = CONNECTOR_APP / "connector"
 # Every Connector module that calls Backend-Core over HTTP (RT-704 inventory), relative to CONNECTOR.
 # `../provisioner/feed_client.py` (RT-1359) is the tenant provisioner's client for provisioning-feed.yaml.
 CONNECTOR_TRANSPORTS = ("posting/transport.py", "bin_view/transport.py", "health/heartbeat.py",
-                        "stock_import/transport.py", "../provisioner/feed_client.py")
+                        "stock_import/transport.py", "supplier_balance/transport.py",
+                        "../provisioner/feed_client.py")
 # The one module allowed to import an HTTP library: `RequestsTransport`, the HttpTransport the
 # transports above call through `self._transport` (shared since RT-1218). It takes the path as an
 # argument and has no path of its own.
