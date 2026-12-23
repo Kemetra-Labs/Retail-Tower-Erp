@@ -17,6 +17,8 @@ import { z } from "zod";
 import { PricingAuthorityMissingError } from "../../catalog";
 import { decodeOpaque, encodeOpaque } from "../../common/cursor/opaque-cursor";
 import { PG_POOL } from "../../database";
+import { resolveOfflineSettings, type OfflineSettingsValue, type ResolvedOfflineSettings } from "../offline-settings/offline-settings";
+import { latestRevisions } from "../offline-settings/offline-settings.repository";
 import { tenantAuthority } from "../pricing-authority";
 import { foldAck } from "./device-state";
 import { appliedRevisionOf, manifestTag, type ServedAuthority } from "./manifest-tag";
@@ -25,19 +27,20 @@ import {
   hasUrgentRevision,
   insertIncidents,
   lockDeviceState,
-  offlinePolicy,
   recordCheck,
   serverNow,
   storeHadRevision,
   storeHead,
   writeDeviceState,
   type DeviceScope,
-  type OfflinePolicy,
   type StoreHead,
 } from "./pos-pricing.repository";
 import { TIME_BASIS_EPOCH, type ProjectionEntry } from "./projection";
 import { ProjectionSummaries } from "./projection-summaries";
 import { projectKeys, type PriceKey, type ProjectionKey } from "./projection.repository";
+
+/** The settings in effect for the Store, flat as the manifest carries them. */
+type Freshness = OfflineSettingsValue & Omit<ResolvedOfflineSettings, "value">;
 
 export interface ManifestBody {
   readonly authority: ServedAuthority;
@@ -47,7 +50,7 @@ export interface ManifestBody {
   readonly contentHash: string | null;
   readonly entryCount: number;
   readonly urgent: boolean;
-  readonly freshness: OfflinePolicy;
+  readonly freshness: Freshness;
 }
 
 export interface ManifestAnswer {
@@ -135,7 +138,8 @@ export class PosPricingService {
       // with a revision from before that cutover, which a till may still have applied.
       const authority = await servedAuthority(client, scope.tenantId);
       const { timezone, current } = await requireHead(client, scope);
-      const freshness = await offlinePolicy(client, scope);
+      const { value, ...level } = resolveOfflineSettings(await latestRevisions(client, scope.tenantId, scope.storeId)).effective;
+      const freshness: Freshness = { ...value, ...level };
       const storeRevision = current?.revision ?? null;
       const etag = manifestTag({ storeId: scope.storeId, storeRevision, authority, policyRevisionId: freshness.policyRevisionId });
       if (etag === appliedTag) return { etag, serverTime: await this.checkedAt(client, scope), body: null };
@@ -214,7 +218,7 @@ export class PosPricingService {
     scope: DeviceScope,
     appliedTag: string | null,
     current: number,
-    freshness: OfflinePolicy,
+    freshness: Freshness,
   ): Promise<boolean> {
     const claimed = appliedRevisionOf(appliedTag, scope.storeId);
     // A tag naming a revision this Store never had says nothing about what is applied.

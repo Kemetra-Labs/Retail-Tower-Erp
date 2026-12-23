@@ -1,12 +1,14 @@
 /**
  * RTV-20: the offline pricing settings contract, `pricing/pricing-offline-settings.yaml` 1.0.0-draft (spec 043 §7.2,
- * G4-8). `[GATED]`, contract only. Structural plus AJV fixtures; no app boot and no HTTP. What this pins:
+ * G4-8). `[GATED]`. Structural plus AJV fixtures; no app boot and no HTTP (the runtime is
+ * `pricing-offline-settings.http.integration.spec.ts`). What this pins:
  *
- *   1. The four Console operations: contract-only, `cookieAuth` only, their documented statuses, no operationId that
+ *   1. The four Console operations: served, `cookieAuth` only, their documented statuses, no operationId that
  *      another contract uses.
  *   2. Writes: `Idempotency-Key`, `expectedRevisionId`, and no tenant or Store in a body.
  *   3. The value: whole, inside the till's clamp (the bounds of migration 0163).
- *   4. The reads: a level, its latest change and its token agree.
+ *   4. The reads: a level, its latest change and its token are set or null together. That the token EQUALS the level's
+ *      revision id is prose only: JSON Schema cannot compare two values.
  *   5. The stricter-only Store rule from both sides, the cross-field rules, the roles and the refusal codes, in prose.
  */
 import { readdirSync } from "node:fs";
@@ -74,10 +76,10 @@ describe("pricing-offline-settings contract", () => {
     expect(declared.sort()).toEqual(OPERATIONS.map(([id]) => id).sort());
   });
 
-  it.each(OPERATIONS)("%s: contract-only, human session only, documented statuses", (id, path, method, statuses) => {
+  it.each(OPERATIONS)("%s: served, human session only, documented statuses", (id, path, method, statuses) => {
     const op = doc.paths[path]![method]!;
     expect(op.operationId).toBe(id);
-    expect(op["x-runtime-status"]).toBe("contract-only");
+    expect(op["x-runtime-status"]).toBeUndefined();
     expect(op.security).toEqual([{ cookieAuth: [] }]);
     expect(Object.keys(op.responses).sort()).toEqual([...statuses]);
     expect(op["x-idempotency"]).toBe(method === "post" ? "required" : undefined);
@@ -106,6 +108,7 @@ describe("pricing-offline-settings contract", () => {
     expect(StoreOverrideUnprocessable!.description).toContain("override_looser_than_tenant");
     expect(StoreOverrideUnprocessable!.description).toContain("override_not_active");
     expect(Conflict!.description).toContain("pricing_offline_settings_changed_concurrently");
+    expect(info).toContain("it never sends the old change again by itself");
   });
 
   it.each<[string, Record<string, unknown>, boolean]>([
