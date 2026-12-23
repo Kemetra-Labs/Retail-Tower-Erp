@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Backend-Core — Retail Pricing Change Sets (authoring, approval, publish, rollback) API
-  version: "1.0.0-draft"
+  version: "1.1.0-draft"
   description: >
     Jira RT-1151 (RT-282 PR-04, authoring half). Every price change reaches a
     Store only through a **Price Change Set**: authored, validated against the
@@ -115,6 +115,18 @@ info:
     absent, and a role outside `owner` / `tenant_admin`, are the same
     non-disclosing `404`. Every unsafe request is subject to the RT-430
     `Origin` check. ERPNext is never written or read (461, 589).
+
+
+    **1.1.0-draft (RTV-20 slice B1, `[GATED: contract]`; spec 043 §8, G4-9;
+    spec 044 §14.5).** An `emergency` set can be marked `critical`: once
+    published, the pricing manifest (`pricing/pos-pricing.yaml`) is `urgent`
+    for the Stores it reaches, so an online till fetches it before its next
+    scan. Three optional fields: `critical` on the create and update requests
+    and on `PriceChangeSetHeader`. CONTRACT ONLY until RTV-20 B3: the strict
+    request bodies refuse the field with `400` and the header does not carry
+    it. It changes no approval rule: a critical set is an emergency set, so an
+    independent second person still approves it before publication. It is
+    recorded on the published revision and in the audit row. Additive.
 
 servers:
   - url: https://api.example.com
@@ -1169,6 +1181,15 @@ components:
           minLength: 1
           maxLength: 1000
           description: Required for `emergency` and for any past-dated item. Short free text, no PII.
+        critical:
+          type: boolean
+          default: false
+          description: >
+            RTV-20. `true` only with `kind: emergency`; with `standard` it is
+            `400 validation_error`. The server enforces this rule; the schema
+            does not state it, because tightening this body's schema would
+            count as a breaking change. Accepted from the RTV-20 B3 runtime.
+            See the 1.1.0-draft note.
         items:
           type: array
           maxItems: 500
@@ -1198,6 +1219,13 @@ components:
           minLength: 1
           maxLength: 1000
           description: Replaces the reason. It cannot be removed (`emergency` always carries one).
+        critical:
+          type: boolean
+          description: >
+            RTV-20. Replaces the flag; absent leaves it unchanged. `true` on a
+            set that is not `kind: emergency` is `409
+            change_set_invalid_state`. Like any edit, it returns a `validated`
+            set to `draft`. Accepted from the RTV-20 B3 runtime.
         items:
           type: array
           maxItems: 500
@@ -1347,6 +1375,12 @@ components:
           items:
             type: string
             enum: [approval_mode_always, delta_threshold, store_threshold, zone_move, past_dated, rollback, emergency]
+        critical:
+          type: boolean
+          description: >
+            RTV-20. The set is a critical correction. Always false unless
+            `kind` is `emergency`. Sent from the RTV-20 B3 runtime; absent
+            means false.
         revisionNo:
           type: [integer, "null"]
           format: int64

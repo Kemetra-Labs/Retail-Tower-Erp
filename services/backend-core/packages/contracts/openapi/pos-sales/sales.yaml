@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 POS Sales — Transaction Capture API
-  version: "1.32.0-draft"
+  version: "1.33.0-draft"
   description: >
     Spec 008 Sales / Transaction Capture contract surface. Defines the first
     sale fact the SaaS owns: an immutable `sales` header + frozen `sale_lines`
@@ -824,6 +824,26 @@ info:
     rolled back and answers the existing `SystemFailure` (500), which stores
     nothing and may be retried.
 
+    RTV-20 slice B1 (1.33.0-draft; [GATED: contract]; spec 043 §9.1 and G4-11,
+    spec 044 §14.5; successor of RT-1486): PRICING CAPTURE EVIDENCE. CONTRACT
+    ONLY. `CaptureSaleLine` gains an OPTIONAL `pricingCapture`
+    (`CaptureSaleLinePricingCapture`): when and with what clock the till priced
+    the line, `pricedAtUpper` included. `CaptureSaleRequest` gains an OPTIONAL
+    `pricingContext` (`CaptureSalePricingContext`): the sale's aggregate and
+    the till's offline setting. Both are evidence for later price
+    revalidation: a well-formed value never refuses a sale, and a malformed
+    one is 400 `validation_error`. Neither is part of the `payload_hash`
+    (evidence about the sale, not a sale fact, so it can never turn a replay
+    into a 409): on a replay the first capture's values win and a later value
+    is ignored. Both are part of the `Idempotency-Key` fingerprint, like the
+    rest of the raw body. NOT echoed in any response. ROLLOUT: the strict
+    capture DTO refuses both with 400 until the RTV-20 B5 runtime, so a till
+    MUST NOT send either before it. That runtime excludes them wherever the
+    `payload_hash` body is built: capture, the quarantine comparison
+    (`pos-sales/sale-quarantine.yaml`) and the quarantine repair. Additive:
+    two optional request fields and two new schemas; no existing field,
+    `required` list, status or response changes.
+
 servers:
   - url: https://api.example.com
 
@@ -861,8 +881,10 @@ paths:
         stable sale reference deterministically (FR-100), with no double-apply.
         A provenance replay must carry the same sale facts (RT-1206): when the
         re-sent body, without `operatorUserId`, `admissionCheckAt`, `receipt`,
-        `safetyRevision`, `safetySyncedAt` and (RT-1565) every
-        `lines[].sellerUserId` and `tenders[].receivedByUserId`, hashes
+        `safetyRevision`, `safetySyncedAt`, `deviceSeq` and (RT-1565) every
+        `lines[].sellerUserId` and `tenders[].receivedByUserId`, and (from the
+        RTV-20 B5 runtime) `pricingContext` and every
+        `lines[].pricingCapture`, hashes
         differently from the stored `payload_hash` (byte-exact,
         so reordered arrays or a differently written decimal differ), the answer
         is 409 `idempotency_key_conflict` and nothing is recorded. The store scope
@@ -2666,11 +2688,11 @@ components:
     # the copy in pricing/price-inquiry.yaml; a contract test compares them.
     # -----------------------------------------------------------------------
     PricingProvenance:
-      x-shared-with: [pricing/price-inquiry.yaml, catalog/read-down.yaml]
+      x-shared-with: [pricing/price-inquiry.yaml, pricing/pos-pricing.yaml]
       description: >
         What produced a selling price. Shared verbatim with
-        `pricing/price-inquiry.yaml` and the POS read-down projection
-        (`catalog/read-down.yaml`; its copy lands with RT-282 PR-06).
+        `pricing/price-inquiry.yaml`; the POS pricing stream
+        (`pricing/pos-pricing.yaml`) carries the `pricing` variant only.
         `pricing`: a Backend-Core Pricing resolution; on a sale line
         `pricingRevision` is the Store revision the till had applied (spec 043
         G4-11). `legacy`: the pre-cutover legacy catalogue path, which has no
@@ -2729,6 +2751,44 @@ components:
           minLength: 1
           maxLength: 128
           description: The opaque read-down catalogue cursor the price was served under.
+
+    # -----------------------------------------------------------------------
+    # RTV-20 B1 (spec 043 §9.1): the sale's pricing aggregate
+    # -----------------------------------------------------------------------
+    CaptureSalePricingContext:
+      type: object
+      additionalProperties: false
+      required: [appliedRevision, stale, clockState, offlineMode, lastPricingCheckAt]
+      description: >
+        OPTIONAL (RTV-20; spec 043 §9.1, G4-11): the aggregate of the lines'
+        pricing evidence and the till's offline pricing setting, frozen when
+        the sale was finalized. Accepted from the RTV-20 B5 runtime; do not
+        send before then. NOT part of the payload hash. NOT echoed. The
+        server does not refuse a sale whose aggregate disagrees with its
+        lines. When no line carries `pricingCapture` (a sale under `legacy`
+        authority), `appliedRevision` is null, `stale` is false and
+        `clockState` is the till's state when the sale was finalized.
+      properties:
+        appliedRevision:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: "The highest `pricingRevision` among the lines; null when no line has `origin: pricing`."
+        stale:
+          type: boolean
+          description: True when any line was priced stale; false when no line carries `pricingCapture`.
+        clockState:
+          type: string
+          enum: [anchored, unverified, suspect]
+          description: The worst state among the lines (`suspect`, then `unverified`, then `anchored`).
+        offlineMode:
+          type: string
+          enum: [allow_cached, deny_if_stale, online_only]
+          description: The mode in force on the till (`pricing/pos-pricing.yaml`, `PricingFreshness.offlineMode`).
+        lastPricingCheckAt:
+          type: [string, "null"]
+          format: date-time
+          description: The till's trusted time of its last successful manifest check; null when it never had one.
 
     # -----------------------------------------------------------------------
     # Capture request — strict; tenant/store/actor are NEVER body-supplied
@@ -2801,6 +2861,8 @@ components:
           maxItems: 500
           items:
             $ref: "#/components/schemas/CaptureSaleLine"
+        pricingContext:
+          $ref: "#/components/schemas/CaptureSalePricingContext"
         tenders:
           type: array
           minItems: 1
@@ -3151,6 +3213,8 @@ components:
           $ref: "#/components/schemas/CaptureSaleLinePromotion"
         pricingProvenance:
           $ref: "#/components/schemas/PricingProvenance"
+        pricingCapture:
+          $ref: "#/components/schemas/CaptureSaleLinePricingCapture"
         sellerUserId:
           type: string
           format: uuid
@@ -3164,6 +3228,52 @@ components:
             sale's store and the member's role at capture (`SaleLine.seller`).
             Attribution only: it never authenticates anyone and never changes
             the Transaction Operator.
+    CaptureSaleLinePricingCapture:
+      type: object
+      additionalProperties: false
+      required: [pricedAt, timeBasisEpoch, stale, clockState, untrustedEpisode, pricedAtUpper]
+      description: >
+        OPTIONAL (RTV-20; spec 043 §9.1): the circumstances in which the till
+        priced this line from its pricing projection, frozen when the line was
+        priced. Accepted from the RTV-20 B5 runtime; do not send before then.
+        NOT part of the payload hash. NOT echoed.
+
+
+        The till MUST send it only on a line whose `pricingProvenance` has
+        `origin: pricing`, with `untrustedEpisode` null exactly when
+        `clockState` is `anchored`, and `pricedAtUpper` not before
+        `pricedAt`. The server does not refuse a sale that breaks these three
+        rules: it stores the values as sent, and revalidation reports them.
+      properties:
+        pricedAt:
+          type: string
+          format: date-time
+          description: >
+            The till's trusted lower time bound when it selected the price
+            segment (spec 043 §6.3). Device time, evidence only.
+        timeBasisEpoch:
+          type: integer
+          minimum: 0
+          description: The `timeBasisEpoch` of the projection the price came from (`pricing/pos-pricing.yaml`).
+        stale:
+          type: boolean
+          description: The till's prices were stale when this line was priced (spec 043 §7.1).
+        clockState:
+          type: string
+          enum: [anchored, unverified, suspect]
+          description: The till's trusted-clock state when this line was priced (spec 043 §4.2).
+        untrustedEpisode:
+          type: [integer, "null"]
+          format: int64
+          minimum: 1
+          description: The till's untrusted-episode number; null when `anchored`. Matches `posReportPricingClockIncidents`.
+        pricedAtUpper:
+          type: string
+          format: date-time
+          description: >
+            The till's upper time bound when this line was priced; equals
+            `pricedAt` when `anchored`. For an untrusted clock the true time
+            may be later than `pricedAt`, and even than this value.
     CaptureSaleLinePromotion:
       type: object
       additionalProperties: false

@@ -361,10 +361,11 @@ components:
     # compare them. Not referenced by an operation here on purpose.
     # ---------------------------------------------------------------------
     PricingProvenance:
-      x-shared-with: [pos-sales/sales.yaml, catalog/read-down.yaml]
+      x-shared-with: [pos-sales/sales.yaml, pricing/pos-pricing.yaml]
       description: >
         What produced a selling price. Shared verbatim with the sale line
-        (`pos-sales/sales.yaml`) and the POS read-down projection. `pricing`:
+        (`pos-sales/sales.yaml`); the POS pricing stream
+        (`pricing/pos-pricing.yaml`) carries the `pricing` variant. `pricing`:
         a Backend-Core Pricing resolution; `pricingRevision` is the revision
         the resolution was evaluated at (on a sale line: the Store revision the
         till had applied, spec 043 G4-11). `legacy`: the pre-cutover legacy

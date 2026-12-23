@@ -132,15 +132,16 @@ const APPROVED_TENDER_FIELDS = [
  * Capture fields the contract declares before the server accepts them.
  * RT-539 added the RT-537 `receipt` to the capture DTO; RT-418 added the
  * RT-417 `responsibilities`; RT-451 S3 added the RT-450 Inventory Safety
- * Revision pair. None is ahead now.
+ * Revision pair. RTV-20 B1 declares `pricingContext`; the RTV-20 B5 runtime
+ * adds it to the DTO and removes it here.
  */
-const CONTRACT_AHEAD_OF_CAPTURE_DTO: readonly string[] = [];
+const CONTRACT_AHEAD_OF_CAPTURE_DTO: readonly string[] = ["pricingContext"];
 
 /**
  * `CaptureSaleLine` fields the contract declares before the line DTO accepts them (RT-451 S3 added `tracking`;
- * RT-1337 added the automatic offer `promotion`, so none is ahead any more).
+ * RT-1337 added the automatic offer `promotion`). RTV-20 B1 declares `pricingCapture`, until the B5 runtime.
  */
-const CONTRACT_AHEAD_OF_CAPTURE_LINE_DTO: readonly string[] = [];
+const CONTRACT_AHEAD_OF_CAPTURE_LINE_DTO: readonly string[] = ["pricingCapture"];
 
 /** A property's `maxLength` in a schema; NaN when the schema does not bound it. */
 function maxLengthOf(schemaObject: { properties?: Record<string, unknown> } | undefined, prop: string): number {
@@ -1081,8 +1082,8 @@ describe("pos-sales/sales.yaml — RT-225 admissionCheckAt", () => {
   });
 
   it("DTO/contract parity: the capture DTO accepts exactly the contract's properties and requires the same ones", () => {
-    // RT-537 declared `receipt` ahead of the DTO; RT-539 added it, so nothing
-    // is filtered out any more (the RT-537 block below pins its shape).
+    // RT-537 declared `receipt` ahead of the DTO and RT-539 added it (the
+    // RT-537 block below pins its shape). `pricingContext` is ahead (RTV-20).
     const contractKeys = Object.keys(captureRequest()?.properties ?? {})
       .filter((key) => !CONTRACT_AHEAD_OF_CAPTURE_DTO.includes(key))
       .sort();
@@ -1290,6 +1291,7 @@ describe("pos-sales/sales.yaml — RT-537 receipt snapshot", () => {
         "occurredAt",
         "operatorUserId",
         "posTotal",
+        "pricingContext",
         "receipt",
         "responsibilities",
         "safetyRevision",
@@ -2597,7 +2599,7 @@ describe("pos-sales/sales.yaml — RT-1114 voucher tender", () => {
 
   it("keeps the 1.23.0-draft note citing the authorization, decision 4A and the deployment gate", () => {
     // RT-1343 item 2 bumped the document to 1.24.0-draft, RT-1151 to 1.25.0-draft, RT-1403 to 1.26.0-draft, RT-1544 to 1.27.0-draft RT-1548 to 1.28.0-draft, RT-1565 to 1.29.0-draft and RT-1571 to 1.30.0-draft; the RT-1114 note still stands.
-    expect(salesDoc.info?.version).toBe("1.32.0-draft");
+    expect(salesDoc.info?.version).toBe("1.33.0-draft");
     const info = flat(salesDoc.info?.description);
     expect(info).toContain("RT-1114 (1.23.0-draft; [GATED: contract] owner authorization Jira RT-1114 comment 16670");
     expect(info).toContain("RT-1098 decision 4A");
@@ -2652,7 +2654,7 @@ describe("pos-sales/sales.yaml — RT-1343 credit-void voucher mirror", () => {
 
   it("bumped to 1.24.0-draft with a note citing the owner decisions and migration 0107", () => {
     // RT-1151 (RT-282 PR-07) bumped the document to 1.25.0-draft, RT-1403 to 1.26.0-draft, RT-1544 to 1.27.0-draft RT-1548 to 1.28.0-draft, RT-1565 to 1.29.0-draft and RT-1571 to 1.30.0-draft; the RT-1343 note still stands.
-    expect(salesDoc.info?.version).toBe("1.32.0-draft");
+    expect(salesDoc.info?.version).toBe("1.33.0-draft");
     const info = flat(salesDoc.info?.description);
     expect(info).toContain("RT-1343 (1.24.0-draft; [GATED: contract, migration] owner decisions in chat 2026-11-12");
     expect(info).toContain("`CreditReversalRefundTender.method` gains `voucher`");
