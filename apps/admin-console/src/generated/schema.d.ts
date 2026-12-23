@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 9362ac2c3d1557fb88d42fc6ecc35d25e3cfa57d
+// Source: Kemetra-Labs/Retail-Tower-Erp @ a3e04eab68676aa508336973913af34cb0d4a399
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -30685,7 +30685,7 @@ export namespace ReorderSuggestionsSchema {
                 gaps: "terminals_may_hold_unsent_sales"[];
             };
             /** @enum {string} */
-            MovementKind: "supplier_receipt" | "supplier_return" | "transfer_in" | "transfer_out" | "added_by_hand" | "removed_by_hand" | "count_correction" | "erpnext_change";
+            MovementKind: "supplier_receipt" | "supplier_return" | "transfer_in" | "transfer_out" | "added_by_hand" | "removed_by_hand" | "taken_off_sale" | "put_back_on_sale" | "count_correction" | "erpnext_change";
             PacePart: {
                 from: components["schemas"]["IsoDate"];
                 to: components["schemas"]["IsoDate"];
@@ -30709,7 +30709,7 @@ export namespace ReorderSuggestionsSchema {
                     /** @enum {string} */
                     trust: "trusted" | "not_trusted";
                     /** @description Null exactly when `trust` is `trusted`. The first reason that applies. */
-                    reason: ("no_stock_record" | "negative_stock" | "cannot_be_counted_yet" | "never_counted" | "refused_sale_waiting" | "moved_while_counting" | "sales_not_lowering_stock" | "sold_before_sales_lowered_stock" | "recorded_after_the_count" | "sales_missing_from_stock") | null;
+                    reason: ("no_stock_record" | "negative_stock" | "cannot_be_counted_yet" | "never_counted" | "refused_sale_waiting" | "refused_sale_written_off" | "moved_while_counting" | "counted_with_stock_not_for_sale" | "sales_not_lowering_stock" | "sold_before_sales_lowered_stock" | "recorded_after_the_count" | "erpnext_change_not_imported" | "sales_missing_from_stock") | null;
                     /**
                      * Format: date-time
                      * @description When the count that set the figure was made (its last observation, for a session); null when never counted.
@@ -30720,7 +30720,7 @@ export namespace ReorderSuggestionsSchema {
                 };
                 cover: {
                     /**
-                     * @description `not_judged` whenever the stock is `not_trusted`.
+                     * @description `not_judged` whenever the stock is `not_trusted` or `pace.unitMismatchLines` is above 0.
                      * @enum {string}
                      */
                     state: "ok" | "no_recent_sales" | "not_judged";
