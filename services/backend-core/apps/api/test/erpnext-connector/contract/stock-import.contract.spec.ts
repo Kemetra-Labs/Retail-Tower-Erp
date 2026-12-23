@@ -135,6 +135,16 @@ describe("erpnext-connector/stock-import.yaml — document (RT-1286)", () => {
     expect(info()).not.toMatch(/v15/);
   });
 
+  it("says how a cancelled row whose bundle link ERPNext cleared is read (RTV-36)", () => {
+    expect(info()).toContain("DELINKED ROWS (RTV-36; wording only, no field, type, pattern or version change)");
+    expect(info()).toContain("The row so keeps the `entryIndex`, `erpnextBatchRef` and `actualQty` it had before the cancellation, and its reverse is the exact negation");
+    expect(info()).toContain("the connector guesses nothing: such a row is one report row with `entryIndex` 0, its own `actual_qty` and its own `batch_no` (often null)");
+    const props = schema("StockImportRow").properties ?? {};
+    for (const field of ["entryIndex", "actualQty", "erpnextBatchRef"]) {
+      expect(flat((props[field] as { description?: string } | undefined)?.description)).toContain("delinked row");
+    }
+  });
+
   it("records captain decisions D1-D3: warehouse-specific key, entryIndex cursor, settle bound", () => {
     expect(info()).toContain("DC-4 KEY (captain decision D1, owner delegation 2026-11-11, RT-1286; extended in 1.1.0-draft, RT-1396)");
     expect(info()).toContain("`voucherType`, `voucherNo`, `voucherDetailNo`, the request's `erpnextWarehouseRef`, when the row has one, `erpnextBatchRef.name`, and then `ledgerEntryRef` and `entryIndex`");
@@ -192,9 +202,9 @@ describe("erpnext-connector/stock-import.yaml — document (RT-1286)", () => {
     const qty = String((schema("StockImportRow").properties?.["actualQty"] as { description?: string })?.description).replace(/\s+/g, " ");
     expect(qty).toContain("The row's signed stock movement at the warehouse");
     expect(qty).toContain("the `qty` minus the `current_qty` of the Stock Reconciliation Item that `voucherDetailNo` names");
-    expect(qty).toContain("a Stock Reconciliation that has no Serial and Batch Bundle and no `batch_no` (an untracked Item), whose `actual_qty` is 0");
+    expect(qty).toContain("a Stock Reconciliation of an untracked Item (no batch or serial tracking, no Serial and Batch Bundle and no `batch_no`; never a delinked row), whose `actual_qty` is 0");
     expect(qty).toContain("the entry's own sign when it is 0 (as 1.0.1-draft's reader does)");
-    expect(qty).toContain("A ledger row of any other voucher type whose `actual_qty` is 0: 0");
+    expect(qty).toContain("Any other ledger row whose `actual_qty` is 0: 0");
     expect(qty).toContain("A 0 therefore means the row moved nothing");
     // RT-1401: the reverse row of a cancelled untracked Stock Reconciliation reports the negated movement.
     expect(qty).toContain("whose `isCancelled` is true and whose `actual_qty` is not 0 (the reverse row ERPNext writes when such a reconciliation is cancelled; RT-1401, recorded on Jira RT-1401 comment 17083)");
