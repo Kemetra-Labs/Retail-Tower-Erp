@@ -246,6 +246,29 @@ describe('quarantine uploader — inert until Backend-Core advertises the revisi
   });
 });
 
+describe('RTV-51: the sale number in the uploaded body', () => {
+  it('adds the number the refused request carried, and nothing when it carried none', async () => {
+    const t = setup([dead('sale-1'), dead('sale-2')], [], {
+      deviceSeqOf: (saleId) => (saleId === 'sale-1' ? 7 : undefined),
+    });
+    await t.uploader.drain();
+    expect(t.sent[0]?.body.saleBody).toHaveProperty('deviceSeq', 7);
+    expect(t.sent[1]?.body.saleBody).not.toHaveProperty('deviceSeq');
+  });
+
+  it('parks a sale whose number cannot be read, and uploads the others', async () => {
+    const t = setup([dead('sale-1'), dead('sale-2')], [], {
+      deviceSeqOf: (saleId) => {
+        if (saleId === 'sale-1') throw new Error('unreadable');
+        return undefined;
+      },
+    });
+    await t.uploader.drain();
+    expect(t.marks.parked.map((m) => m.saleId)).toEqual(['sale-1']);
+    expect(t.marks.uploaded.map((m) => m.saleId)).toEqual(['sale-2']);
+  });
+});
+
 describe('quarantine uploader — the answers', () => {
   it('uploads a dead-lettered and a held sale, oldest first, with the device token', async () => {
     const t = setup([dead('sale-1'), held('sale-2')], [], {

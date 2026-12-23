@@ -5,7 +5,8 @@
  * The POS stamps every stock-affecting event (sale, void, return) with a strictly
  * increasing `deviceSeq`. Once Backend-Core has SETTLED that event (stored it,
  * replayed it, or refused it with a final business answer), the route records
- * the seq here. The heartbeat reports the till's window (`pairing_floor`,
+ * the seq here; a quarantine upload records the number of a refused sale the
+ * route never saw (RTV-51). The heartbeat reports the till's window (`pairing_floor`,
  * `last_issued`), and the Count Cut barrier requires every seq in that window to
  * be recorded: a missing one is an event the server never settled.
  *

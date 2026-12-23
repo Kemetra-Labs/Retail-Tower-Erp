@@ -29,6 +29,7 @@ import {
   type CountCaller,
 } from '../../../src/inventory/count-sessions/count-sessions.service';
 import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
+import { SaleQuarantineService } from '../../../src/sales/quarantine/sale-quarantine.service';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -861,6 +862,29 @@ describe('Count Cut barrier: open sale-quarantine items (RTV-33)', () => {
     expect(await blockedDevices(id)).toHaveLength(1);
     await resolve('one', state);
     expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+  });
+
+  it('RTV-51: a numbered sale refused before the sale handler blocks only until its item is resolved', async () => {
+    if (skipped()) return;
+    // Issued number 1, and Backend-Core never recorded it. The till uploads the sale with its number.
+    await admin.query(`UPDATE device_health SET device_seq_last_issued = 1 WHERE device_id = $1`, [device]);
+    const externalId = `${FIXTURE}numbered`;
+    await new SaleQuarantineService(env!.app as unknown as Pool).upload(
+      { tenantId: TENANT_A, storeId: STORE_A_X, deviceId: device },
+      {
+        sourceSystem: 'pos',
+        externalId,
+        idempotencyKey: `${externalId}-key`,
+        reason: { kind: 'refused', httpStatus: null, errorCode: null },
+        tillRecordedAt: '2026-12-23T10:00:00.000Z',
+        saleBody: { sourceSystem: 'pos', externalId, deviceSeq: 1 },
+      },
+    );
+    const id = await openSession();
+    expect(await blockedDevices(id)).toEqual([{ deviceId: device, reason: 'queue_pending' }]);
+    await resolve('numbered', 'written-off');
+    expect((await service.takeCut(as(COUNTER), STORE_A_X, id)).state).toBe('cut_taken');
+    await admin.query(`DELETE FROM device_event_seqs WHERE device_id = $1`, [device]);
   });
 
   it('still refuses when the till that uploaded the sale is revoked, though the store has no live till left', async () => {
