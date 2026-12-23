@@ -23,6 +23,11 @@ export interface OfflineCopy extends PanelCopy {
   confirmTitle: string;
   appliesOrg: string;
   appliesStore: string;
+  keepsOwn: string;
+  now: (value: string) => string;
+  ownSetting: string;
+  neverSet: string;
+  removed: string;
   was: (next: string, before: string) => string;
   save: string;
   saved: string;
@@ -38,6 +43,7 @@ export interface OfflineCopy extends PanelCopy {
   warnAfterStale: string;
   windowUnderPoll: string;
   stale: string;
+  staleAfterNoAnswer: string;
   noAnswer: string;
   notSavedYet: string;
   changedSince: string;
@@ -84,9 +90,14 @@ const en: Omit<OfflineCopy, keyof PanelCopy> = {
   confirmTitle: "Save offline price settings?",
   appliesOrg: "It applies to every store without its own setting.",
   appliesStore: "It applies to this store only.",
+  keepsOwn: "The store then keeps these values when the organization's setting changes.",
+  now: (value) => `Now: ${value}`,
+  ownSetting: "This store's own setting",
+  neverSet: "Never set.",
+  removed: "Removed",
   was: (next, before) => `${next} (was ${before})`,
   save: "Save",
-  saved: "Saved. A till gets it at its next check.",
+  saved: "Saved.",
   ownerOnly: "Only the owner can change a store's setting.",
   stricterOnly: "A store can only be stricter than the organization.",
   reasonLabel: "Reason",
@@ -99,6 +110,8 @@ const en: Omit<OfflineCopy, keyof PanelCopy> = {
   warnAfterStale: "The warning can't come after prices are old.",
   windowUnderPoll: "This must be at least 1 minute more than the check interval.",
   stale: "Someone else changed this setting. Nothing was saved. Check the values, then send again.",
+  staleAfterNoAnswer:
+    "The setting has changed since your earlier try, which got no answer. It may be your change. Check the current values.",
   noAnswer: "We got no answer.",
   notSavedYet: "We got no answer. The change is not saved so far. You can send it again.",
   changedSince:
@@ -147,9 +160,14 @@ const ar: Omit<OfflineCopy, keyof PanelCopy> = {
   confirmTitle: "حفظ إعداد الأسعار دون اتصال؟",
   appliesOrg: "يسري على كل متجر ليس له إعداد خاص.",
   appliesStore: "يسري على هذا المتجر فقط.",
+  keepsOwn: "بعد الحفظ يحتفظ المتجر بهذه القيم حتى لو تغيّر إعداد المؤسسة.",
+  now: (value) => `الحالي: ${value}`,
+  ownSetting: "إعداد خاص بهذا المتجر",
+  neverSet: "لم يُضبط من قبل.",
+  removed: "أزيل",
   was: (next, before) => `${next} (كان ${before})`,
   save: "حفظ",
-  saved: "حُفظ. تستلمه نقطة البيع عند تحققها التالي.",
+  saved: "حُفظ.",
   ownerOnly: "المالك وحده يغيّر إعداد المتجر.",
   stricterOnly: "يمكن للمتجر أن يكون أشد من المؤسسة فقط.",
   reasonLabel: "السبب",
@@ -162,6 +180,8 @@ const ar: Omit<OfflineCopy, keyof PanelCopy> = {
   warnAfterStale: "لا يمكن أن يأتي التنبيه بعد أن تصبح الأسعار قديمة.",
   windowUnderPoll: "يجب أن تزيد دقيقة على الأقل على مدة التحقق.",
   stale: "غيّر شخص آخر هذا الإعداد. لم يُحفظ شيء. راجع القيم ثم أرسل من جديد.",
+  staleAfterNoAnswer:
+    "تغيّر الإعداد منذ محاولتك السابقة التي لم يصل رد عليها. ربما يكون تغييرك. راجع القيم الحالية.",
   noAnswer: "لم يصل رد.",
   notSavedYet: "لم يصل رد. لم يُحفظ التغيير حتى الآن. يمكنك إرساله من جديد.",
   changedSince: "لم يصل رد، وقد تغيّر الإعداد منذ ذلك. ربما يكون تغييرك. راجع القيم الحالية.",

@@ -93,8 +93,22 @@ interface FieldsProps {
   set: (key: keyof Draft, value: string) => void;
 }
 
+/** Under a field: what is in force now (once changed), and the organization's value for a store. */
+function hintOf(
+  c: OfflineCopy,
+  draft: Draft,
+  base: Current,
+  key: "offlineMode" | NumberKey,
+): string | undefined {
+  const parts = [
+    draft[key] === undefined ? null : c.now(shownValue(c, base.value, key)),
+    base.organization ? c.organizationValue(shownValue(c, base.organization, key)) : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
 function ValueFields({ c, name, draft, base, problems, disabled, set }: Readonly<FieldsProps>) {
-  const org = base.organization;
+  const modeHint = hintOf(c, draft, base, "offlineMode");
   return (
     <>
       <fieldset className="d-org-choices" disabled={disabled}>
@@ -110,15 +124,13 @@ function ValueFields({ c, name, draft, base, problems, disabled, set }: Readonly
             <span>{c.mode[mode]}</span>
           </label>
         ))}
-        {org ? (
-          <p className="d-muted">{c.organizationValue(shownValue(c, org, "offlineMode"))}</p>
-        ) : null}
+        {modeHint ? <p className="d-muted">{modeHint}</p> : null}
       </fieldset>
       {NUMBER_FIELDS.map(({ key, unit }) => (
         <Field
           key={key}
           label={c.field[key]}
-          hint={org ? c.organizationValue(shownValue(c, org, key)) : undefined}
+          hint={hintOf(c, draft, base, key)}
           error={problemText(c, key, problems[key])}
         >
           {(f) => (
@@ -164,10 +176,11 @@ function LooserStores({ tenantId, ids }: Readonly<{ tenantId: string; ids: reado
   );
 }
 
-/** What the last Send got back, and the revision it was sent against. */
+/** What the last Send got back, the revision it was sent against, and whether one got no answer. */
 interface Outcome {
   answer: Answer;
   sent: string | null;
+  unanswered: boolean;
 }
 
 function answerText(c: OfflineCopy, o: Outcome, now: string | null, unread: boolean): string {
@@ -183,6 +196,8 @@ function answerText(c: OfflineCopy, o: Outcome, now: string | null, unread: bool
     limited: c.limited,
   };
   if (o.answer.kind === "saved") return "";
+  // The earlier try may have landed after it was read as not saved: don't say "someone else".
+  if (o.answer.kind === "stale" && o.unanswered) return c.staleAfterNoAnswer;
   if (o.answer.kind !== "unknown") return words[o.answer.kind];
   if (unread) return c.noAnswer;
   return now === o.sent ? c.notSavedYet : c.changedSince;
@@ -241,6 +256,7 @@ function Confirm({
         <div className="d-org-confirm">
           <p>{c.noEffectYet}</p>
           <p>{target.level === "tenant" ? c.appliesOrg : c.appliesStore}</p>
+          {target.level === "store" && !target.clear ? <p>{c.keepsOwn}</p> : null}
           <dl className="d-org-kvs">
             {KEYS.map((key) => {
               const next = shownValue(c, after, key);
@@ -277,12 +293,23 @@ interface SheetProps {
   onSaved: () => void;
 }
 
+/**
+ * What a panel brought back by Back must keep: what was typed, and also the value and revision it
+ * was typed over, so it is never published over a newer one unseen.
+ */
+interface Kept {
+  draft: Draft;
+  base: Current;
+  outcome: Outcome | null;
+  unread: boolean;
+}
+
 /** The sheet's write: the base it publishes against, what came back, and reading it again. */
-function usePublish(p: SheetProps) {
+function usePublish(p: SheetProps, kept: Kept | undefined) {
   const qc = useQueryClient();
-  const [base, setBase] = useState(p.current);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [unread, setUnread] = useState(false);
+  const [base, setBase] = useState(kept?.base ?? p.current);
+  const [outcome, setOutcome] = useState<Outcome | null>(kept?.outcome ?? null);
+  const [unread, setUnread] = useState(kept?.unread ?? false);
   const [busy, setBusy] = useState(false);
   // A second confirm lands before `busy` re-renders: only one request leaves.
   const sending = useRef(false);
@@ -298,13 +325,14 @@ function usePublish(p: SheetProps) {
     if (sending.current) return undefined;
     sending.current = true;
     setBusy(true);
+    const unanswered = outcome?.unanswered === true || outcome?.answer.kind === "unknown";
     setOutcome(null);
     const sent = base.revision;
     try {
       const answer = await send(qc, p.target, value, sent, reason);
       if (answer.kind === "saved") return true;
       if (needsReread(answer)) await readAgain();
-      setOutcome({ answer, sent });
+      setOutcome({ answer, sent, unanswered });
       return false;
     } finally {
       sending.current = false;
@@ -320,14 +348,14 @@ export function OfflineSheet(p: Readonly<SheetProps>): React.JSX.Element {
   const formId = useId();
   const panel = panelOf(target);
   const clearing = target.level === "store" && target.clear;
-  const { base, outcome, unread, busy, readAgain, publish } = usePublish(p);
+  const form = useDraftForm<Kept>(p.draft, panel);
+  const { base, outcome, unread, busy, readAgain, publish } = usePublish(p, form.restored);
   const waiting = useRateLimit().active;
-  const form = useDraftForm<Draft>(p.draft, panel);
-  const [draft, setDraft] = useState<Draft>(() => form.restored ?? EMPTY_DRAFT);
+  const [draft, setDraft] = useState<Draft>(() => form.restored?.draft ?? EMPTY_DRAFT);
   const [submitted, setSubmitted] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const dirty = isDirty(draft);
-  form.sync(draft, dirty);
+  form.sync({ draft, base, outcome, unread }, dirty);
   const merged = clearing
     ? { value: base.organization ?? base.value, fields: {} }
     : mergeValue(base.value, draft);
@@ -382,7 +410,10 @@ export function OfflineSheet(p: Readonly<SheetProps>): React.JSX.Element {
       >
         <p className="d-muted">{c.noEffectYet}</p>
         {target.level === "store" && !clearing ? <p className="d-muted">{c.stricterOnly}</p> : null}
-        {nothingToClear && !outcome ? <p>{c.notActive}</p> : null}
+        {/* Also after a lost answer or a 409: why there is nothing left to send. */}
+        {nothingToClear && !unread && outcome?.answer.kind !== "notActive" ? (
+          <p>{c.notActive}</p>
+        ) : null}
         <AnswerLines
           c={c}
           outcome={outcome}

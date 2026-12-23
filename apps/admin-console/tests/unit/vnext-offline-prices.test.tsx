@@ -5,8 +5,8 @@ import NetworkPage from "@/next/pages/NetworkPage";
 import OrgPage from "@/next/pages/OrgPage";
 import type { VNextAdapter } from "@/next/types";
 import { OverlayRootProvider } from "@/next/ui";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Outlet, RouterProvider, createMemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -32,7 +32,8 @@ vi.mock("@/context/ActiveContextProvider", () => ({
     },
   }),
 }));
-vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: false }) }));
+let limited = false;
+vi.mock("@/lib/useRateLimit", () => ({ useRateLimit: () => ({ active: limited }) }));
 vi.mock("@/lib/usePeopleNames", () => ({ usePeopleNames: () => new Map([[ACTOR, "Salma"]]) }));
 
 const api = vi.hoisted(() => ({
@@ -82,7 +83,9 @@ const storeData = (own: object | null, revision: string | null = null) => ({
     value: { ...SYSTEM, ...own },
   },
   tenantLevel: { policySource: "tenant", policyRevisionId: R1, value: SYSTEM },
-  latestChange: null,
+  latestChange: own
+    ? { kind: "set", reason: "r", createdByUserId: ACTOR, createdAt: "2026-12-20T10:00:00Z" }
+    : null,
   latestRevisionId: revision,
 });
 
@@ -128,8 +131,9 @@ function mount(path: string, locale: "en" | "ar" = "en") {
     ],
     { initialEntries: [path] },
   );
+  const client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <ShellProvider value={{ adapter: adapter(), workspaces: [], pickScope: async () => true }}>
         <OverlayRootProvider value={document.body}>
           <RouterProvider router={router} />
@@ -137,7 +141,7 @@ function mount(path: string, locale: "en" | "ar" = "en") {
       </ShellProvider>
     </QueryClientProvider>,
   );
-  return router;
+  return { router, client };
 }
 
 const ORG = "/next/org/offline-prices";
@@ -162,6 +166,7 @@ async function send() {
 
 beforeEach(() => {
   role = "owner";
+  limited = false;
   for (const fn of Object.values(api)) fn.mockReset();
   api.getTenantOfflineSettings.mockResolvedValue(ok(tenantData()));
   api.getStoreOfflineSettings.mockResolvedValue(ok(storeData(null)));
@@ -170,6 +175,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   setLocale("en");
 });
 
@@ -288,6 +294,76 @@ describe("Organization > Offline prices", () => {
     expect(screen.getByText(/has changed since/)).toBeTruthy();
   });
 
+  test("a newer value read behind the open sheet is never published over unseen", async () => {
+    api.getTenantOfflineSettings
+      .mockResolvedValueOnce(ok(tenantData()))
+      .mockResolvedValue(ok(tenantData({ offlineMode: "deny_if_stale" }, R2)));
+    api.publishTenantOfflineSettings.mockResolvedValue(ok(tenantData({}, R2), 201));
+    const { router, client } = mount(ORG);
+    await openSheet("Change offline prices");
+    type(/count as old/, "48");
+    type(/Reason/, "weekend");
+    await act(() => client.invalidateQueries({ queryKey: ["pricing-offline"] }));
+    // Back closes the panel; it comes back with the question, what was typed and what it was over.
+    await act(() => router.navigate(-1));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect(field(/count as old/).value).toBe("48");
+    await send();
+    await waitFor(() => expect(api.publishTenantOfflineSettings).toHaveBeenCalled());
+    expect(api.publishTenantOfflineSettings.mock.calls[0]?.[1]).toMatchObject({
+      expectedRevisionId: R1,
+      value: { offlineMode: "allow_cached" },
+    });
+  });
+
+  test("offline: the save says there was no answer and lets go of the dialog", async () => {
+    api.publishTenantOfflineSettings.mockImplementation(async () => {
+      onlineManager.setOnline(false);
+      throw new TypeError("offline");
+    });
+    api.getTenantOfflineSettings
+      .mockResolvedValueOnce(ok(tenantData()))
+      .mockRejectedValue(new TypeError("offline"));
+    mount(ORG);
+    await openSheet("Change offline prices");
+    type(/Reason/, "weekend");
+    await send();
+    expect(await screen.findByText("We got no answer.")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("a try read as not saved that landed late is not blamed on someone else", async () => {
+    api.publishTenantOfflineSettings
+      .mockRejectedValueOnce(new TypeError("slow"))
+      .mockResolvedValue(refused(409, "pricing_offline_settings_changed_concurrently"));
+    mount(ORG);
+    await openSheet("Change offline prices");
+    type(/Reason/, "weekend");
+    await send();
+    expect(await screen.findByText(/is not saved so far/)).toBeTruthy();
+    await send();
+    expect(await screen.findByText(/your earlier try/)).toBeTruthy();
+    expect(screen.queryByText(/Someone else changed/)).toBeNull();
+  });
+
+  test("one request for a double confirm, and none inside a rate-limit window", async () => {
+    api.publishTenantOfflineSettings.mockReturnValue(new Promise(() => {}));
+    mount(ORG);
+    await openSheet("Change offline prices");
+    type(/Reason/, "weekend");
+    click("Review the change");
+    const save = within(await confirmDialog()).getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(api.publishTenantOfflineSettings).toHaveBeenCalledTimes(1);
+    cleanup();
+    limited = true;
+    mount(ORG);
+    await openSheet("Change offline prices");
+    const review = screen.getByRole("button", { name: "Review the change" }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+  });
+
   test("names the stores with a looser setting", async () => {
     api.publishTenantOfflineSettings.mockResolvedValue(
       refused(422, "store_overrides_looser_than_tenant", { storeIds: [S1, R2] }),
@@ -333,12 +409,26 @@ describe("a store's offline prices", () => {
     expect(screen.queryByRole("radio")).toBeNull();
     type(/Reason/, "back to normal");
     await send();
+    // The organization's value is followed again, with nothing of the store's own to remove.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.publishStoreOfflineSettings.mock.calls[0]?.[1]).toEqual({
       expectedRevisionId: R2,
       kind: "clear",
       reason: "back to normal",
     });
+  });
+
+  test("a clear that landed without an answer says there is nothing left to send", async () => {
+    api.getStoreOfflineSettings
+      .mockResolvedValueOnce(ok(storeData({ offlineMode: "online_only" }, R2)))
+      .mockResolvedValue(ok(storeData(null, R1)));
+    api.publishStoreOfflineSettings.mockRejectedValue(new TypeError("slow"));
+    mount(STORE_PAGE);
+    await openSheet("Use the organization's setting");
+    type(/Reason/, "back to normal");
+    await send();
+    expect(await screen.findByText(/has changed since/)).toBeTruthy();
+    expect(screen.getByText("This store already follows the organization.")).toBeTruthy();
   });
 
   test("a linked clear with nothing to remove can't be sent", async () => {

@@ -72,6 +72,8 @@ function useLevelRead<T>(
   const query = useQuery<Read<T>>({
     queryKey,
     retry: false,
+    // Offline, a read must fail and say so: a paused one would hold an open sheet with no words.
+    networkMode: "always",
     queryFn: async () => readOf<T>(await get(), levels),
   });
   const failed: Read<T> | undefined = query.isError ? { kind: "error", status: 0 } : undefined;

@@ -40,17 +40,37 @@ import "../org/org.css";
  * are shown as Backend-Core resolves them; nothing is computed here, and the screens never say which
  * pricing an organization is on.
  */
-type Change = PricingOfflineSettingsSchema.components["schemas"]["PricingOfflineSettingsChange"];
+type Schemas = PricingOfflineSettingsSchema.components["schemas"];
+type Change = Schemas["PricingOfflineSettingsChange"];
 type Source = "system" | "tenant" | "store";
 
 const KEYS = ["offlineMode", ...NUMBER_FIELDS.map((f) => f.key)] as const;
 
-function LastChange({ c, change }: Readonly<{ c: OfflineCopy; change: Change | null }>) {
+type StoreChange = Schemas["StorePricingOfflineSettingsChange"];
+
+/**
+ * Who changed this level last. A store's history is its own setting's only: the organization's
+ * changes are not in it, so "never set" and "removed" are said as such.
+ */
+function LastChange({
+  c,
+  change,
+  store,
+}: Readonly<{ c: OfflineCopy; change: Change | StoreChange | null; store: boolean }>) {
   const s = useSettingsCopy();
   const names = usePeopleNames([change?.createdByUserId]);
-  if (!change) return <Line label={s.lastChange}>{s.never}</Line>;
+  if (!change) {
+    return store ? (
+      <Line label={c.ownSetting}>{c.neverSet}</Line>
+    ) : (
+      <Line label={s.lastChange}>{s.never}</Line>
+    );
+  }
   return (
     <>
+      {"kind" in change && change.kind === "clear" ? (
+        <Line label={c.ownSetting}>{c.removed}</Line>
+      ) : null}
       <Line label={c.changedAt}>
         <DateTime value={change.createdAt} />
       </Line>
@@ -76,7 +96,7 @@ function Values({
   value: OfflineValue;
   organization?: OfflineValue;
   source: Source;
-  change: Change | null;
+  change: Change | StoreChange | null;
 }>) {
   return (
     <dl className="d-org-kvs">
@@ -95,7 +115,7 @@ function Values({
       <Line label={c.source}>
         <Pill kind="info">{c.sourceName[source]}</Pill>
       </Line>
-      <LastChange c={c} change={change} />
+      <LastChange c={c} change={change} store={organization !== undefined} />
     </dl>
   );
 }
