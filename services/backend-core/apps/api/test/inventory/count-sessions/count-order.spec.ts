@@ -1,6 +1,6 @@
 /** Jira RTV-37 — the pure rules that order sales and counts (`count-order.ts`), at their exact limits. */
 import type { CountSaleFacts } from '../../../src/inventory/count-sales.port';
-import { belongsToCount, judgeCount, type CountMovement, type TillClock } from '../../../src/inventory/count-sessions/count-order';
+import { belongsToCount, judgeCount, mayBelongToCount, type CountMovement, type TillClock } from '../../../src/inventory/count-sessions/count-order';
 
 const at = (seconds: number): Date => new Date(Date.UTC(2026, 11, 23, 10, 0, 0) + seconds * 1000);
 const CUT = at(0);
@@ -81,5 +81,19 @@ describe('belongsToCount', () => {
     expect(belongsToCount({ stamp: at(700), sale: sale(910, 700), clock: clock(-60_000) }, last)).toBe(true);
     expect(belongsToCount({ stamp: at(660), sale: null, clock: null }, last)).toBe(true);
     expect(belongsToCount({ stamp: at(661), sale: null, clock: null }, last)).toBe(false);
+  });
+
+  it('before approval a doubt is enough: the stamp or the corrected stamp alone makes a sale late', () => {
+    // Paid at 600 s by a till 300 s fast, uploaded at 1,400 s.
+    const fast = { stamp: at(900), sale: sale(1400, 900) };
+    for (const reported of [1400, 90_000]) expect(mayBelongToCount({ ...fast, clock: clock(-300_000, reported) }, last)).toBe(true);
+    // The same till's stamp happens to equal the arrival.
+    expect(mayBelongToCount({ stamp: at(900), sale: sale(900, 900), clock: clock(-300_000, 900) }, last)).toBe(true);
+    // A slow till's next sale: a report near it proves it is new; with an old one nobody can tell.
+    const slow = { stamp: at(632), sale: sale(732, 632) };
+    expect(mayBelongToCount({ ...slow, clock: clock(100_000) }, last)).toBe(false);
+    expect(mayBelongToCount({ ...slow, clock: clock(100_000, 90_000) }, last)).toBe(true);
+    // An ordinary new sale, whenever the till last reported.
+    for (const reported of [900, 90_000]) expect(mayBelongToCount({ stamp: at(900), sale: sale(901, 900), clock: clock(0, reported) }, last)).toBe(false);
   });
 });

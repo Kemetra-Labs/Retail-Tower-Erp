@@ -31,9 +31,9 @@ export const inventoryCountSales: InventoryCountSales = {
 
   async saleLinesToAccountFor(client, tenantId, storeId, productIds, since) {
     // A line of quantity 0 never moves stock, here or in ERPNext.
-    const r = await client.query<{ sale_id: string; line_id: string; product: string; never_certain: boolean }>(
+    const r = await client.query<{ sale_id: string; line_id: string; product: string; unresolved: boolean; reversed: boolean }>(
       `SELECT s.id AS sale_id, l.id AS line_id, l.tenant_product_ref AS product,
-              COALESCE(s.tracking_status = 'tracking_unresolved', false) AS never_certain
+              COALESCE(s.tracking_status = 'tracking_unresolved', false) AS unresolved, false AS reversed
          FROM sales s
          JOIN sale_lines l ON l.sale_id = s.id
         WHERE s.tenant_id = $1::uuid AND s.store_id = $2::uuid
@@ -41,13 +41,13 @@ export const inventoryCountSales: InventoryCountSales = {
           AND (s.received_at > $4::timestamptz OR s.occurred_at > $4::timestamptz OR s.processed_at > $4::timestamptz
                OR s.processed_at IS NULL OR s.tracking_status = 'tracking_unresolved')
        UNION ALL
-       SELECT v.sale_id, l.id, l.tenant_product_ref, true
+       SELECT v.sale_id, l.id, l.tenant_product_ref, false, true
          FROM sale_voids v
          JOIN sale_lines l ON l.sale_id = v.sale_id
         WHERE v.tenant_id = $1::uuid AND v.store_id = $2::uuid AND v.voided_at > $4::timestamptz
           AND l.tenant_product_ref = ANY($3::uuid[]) AND l.quantity <> 0
        UNION ALL
-       SELECT r.sale_id, l.id, l.tenant_product_ref, true
+       SELECT r.sale_id, l.id, l.tenant_product_ref, false, true
          FROM sale_returns r
          JOIN sale_return_lines rl ON rl.return_id = r.id
          JOIN sale_lines l ON l.id = rl.sale_line_id
@@ -59,7 +59,8 @@ export const inventoryCountSales: InventoryCountSales = {
       saleId: x.sale_id,
       saleLineId: x.line_id,
       productId: x.product,
-      neverCertain: x.never_certain,
+      unresolved: x.unresolved,
+      reversed: x.reversed,
     }));
   },
 };

@@ -14,6 +14,7 @@ import type { CountSaleFacts, CountSaleLine, InventoryCountSales } from '../coun
 import {
   belongsToCount,
   judgeCount,
+  mayBelongToCount,
   type CountJudgement,
   type CountMovement,
   type CountWindow,
@@ -114,7 +115,7 @@ export async function judgeProduct(
   const judged = judgeCount(session.cut_at, window, known);
   const late =
     session.state === 'submitted' &&
-    all.some((m) => !m.row.at_submit && belongsToCount({ ...m, stamp: m.row.stamp }, window.lastCountAt));
+    all.some((m) => !m.row.at_submit && mayBelongToCount({ ...m, stamp: m.row.stamp }, window.lastCountAt));
   return { ...judged, unclear: judged.unclear || late };
 }
 
@@ -133,7 +134,7 @@ async function unrecordedLines(
     [tenantId, [...new Set(lines.map((l) => l.saleId))], snapshot],
   );
   const recorded = new Set(r.rows.map((m) => m.sale_line_id));
-  return lines.filter((l) => l.neverCertain || !recorded.has(l.saleLineId));
+  return lines.filter((l) => l.unresolved || l.reversed || !recorded.has(l.saleLineId));
 }
 
 const saleLinesSinceCut = (
@@ -160,7 +161,8 @@ export async function productsWithUnrecordedSales(
 
 /**
  * While submitted: the products with a sale that arrived since, belongs to the counted period, and has no movement (yet).
- * Submit skipped every other one, so a line that is not skipped can only have such a sale from after it.
+ * A void or return is left out: one from before submit already skipped its line there, and a later one brings goods back
+ * after the count.
  */
 export async function productsWithLateUnrecordedSales(
   client: PoolClient,
@@ -169,7 +171,7 @@ export async function productsWithLateUnrecordedSales(
 ): Promise<Set<string>> {
   const { cut_at: cutAt } = session;
   if (session.state !== 'submitted' || cutAt === null) return new Set();
-  const lines = (await saleLinesSinceCut(client, sales, { ...session, cut_at: cutAt })).filter((l) => !l.neverCertain);
+  const lines = (await saleLinesSinceCut(client, sales, { ...session, cut_at: cutAt })).filter((l) => !l.reversed);
   const unrecorded = await unrecordedLines(client, session.tenant_id, lines, null);
   if (unrecorded.length === 0) return new Set();
   const facts = new Map(
@@ -183,7 +185,7 @@ export async function productsWithLateUnrecordedSales(
         const sale = facts.get(l.saleId);
         const lastCountAt = counts.get(l.productId);
         if (!sale || !lastCountAt) return true;
-        return belongsToCount({ stamp: sale.occurredAt, sale, clock: clocks.get(sale.deviceId ?? '') ?? null }, lastCountAt);
+        return mayBelongToCount({ stamp: sale.occurredAt, sale, clock: clocks.get(sale.deviceId ?? '') ?? null }, lastCountAt);
       })
       .map((l) => l.productId),
   );

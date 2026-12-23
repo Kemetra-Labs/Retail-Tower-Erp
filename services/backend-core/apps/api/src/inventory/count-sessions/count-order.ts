@@ -110,8 +110,31 @@ export function judgeCount(
   return { unclear, included, erpAfterCut };
 }
 
+/** A movement that arrived after submit, with what is known about its sale and the till's clock. */
+interface LateMovement {
+  readonly stamp: Date;
+  readonly sale: CountSaleFacts | null;
+  readonly clock: TillClock | null;
+}
+
+const reportSpeaksFor = (sale: CountSaleFacts, clock: TillClock): boolean =>
+  Math.abs(sale.receivedAt.getTime() - clock.reportedAt.getTime()) <= REPORT_SPEAKS_FOR_MS;
+
 /**
- * A movement that arrived after submit: does it belong to the counted period, so that the submitted count is wrong about
+ * Before approval, for a movement that arrived after submit: MAY it belong to the counted period? Nothing is posted yet and
+ * a skipped product only costs a recount, so a doubt is enough: unless a report near its arrival corrects the stamp, the
+ * stamp or the corrected stamp alone makes the sale late.
+ */
+export function mayBelongToCount(movement: LateMovement, lastCountAt: Date): boolean {
+  const { sale, clock } = movement;
+  if (sale === null || clock === null) return belongsToCount(movement, lastCountAt);
+  const stamped = (sale.paidAt ?? sale.occurredAt).getTime();
+  const corrected = stamped + clock.offsetMs;
+  return (reportSpeaksFor(sale, clock) ? corrected : Math.min(stamped, corrected)) <= lastCountAt.getTime();
+}
+
+/**
+ * After approval, for a movement that arrived after submit: does it belong to the counted period, so that the submitted count is wrong about
  * it? Submit was allowed only once every till had reported, after the last count, that nothing was left to send, so a
  * later sale is normally a new one. One that was still paid before the last count (a sale a till finished after a power
  * cut, or a till that reported wrongly) is not.
@@ -121,10 +144,7 @@ export function judgeCount(
  * stamped rightly; a report near its arrival corrects the stamp; otherwise the sale is late only when both the stamp and
  * the corrected stamp say so. A till with no known clock is taken at its word.
  */
-export function belongsToCount(
-  movement: { readonly stamp: Date; readonly sale: CountSaleFacts | null; readonly clock: TillClock | null },
-  lastCountAt: Date,
-): boolean {
+export function belongsToCount(movement: LateMovement, lastCountAt: Date): boolean {
   const { sale, clock } = movement;
   const last = lastCountAt.getTime();
   if (sale === null) return movement.stamp.getTime() <= last;
@@ -132,6 +152,6 @@ export function belongsToCount(
   const received = sale.receivedAt.getTime();
   if (clock === null || Math.abs(received - stamped) <= STAMP_AGREES_MS) return stamped <= last;
   const corrected = stamped + clock.offsetMs;
-  if (Math.abs(received - clock.reportedAt.getTime()) <= REPORT_SPEAKS_FOR_MS) return corrected <= last;
+  if (reportSpeaksFor(sale, clock)) return corrected <= last;
   return Math.max(stamped, corrected) <= last;
 }

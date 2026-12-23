@@ -24,8 +24,10 @@ export interface CountSaleLine {
   readonly saleId: string;
   readonly saleLineId: string;
   readonly productId: string;
-  /** No stock movement can settle it: its batch is unresolved, or the line was voided or returned after `since`. */
-  readonly neverCertain: boolean;
+  /** The sale waits for a batch to be resolved, so none of its lines has a stock movement yet. */
+  readonly unresolved: boolean;
+  /** The row stands for a void or return of the line after `since`, not for the sale itself. */
+  readonly reversed: boolean;
 }
 
 export interface InventoryCountSales {
