@@ -78,6 +78,8 @@ export const changeSets = pgTable(
     // 0127 (RT-1532): the restore start a rollback was created with, and whether `from` was omitted.
     rollbackFrom: timestamp("rollback_from", { withTimezone: true }),
     rollbackFromDefaulted: boolean("rollback_from_defaulted"),
+    // 0163 (RTV-20 B2): a critical emergency; changes only in a draft.
+    critical: boolean("critical").notNull().default(false),
     ...pricingAuthorshipColumns(),
     submittedByUserId: uuid("submitted_by_user_id"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
@@ -103,6 +105,7 @@ export const changeSets = pgTable(
       sql`${t.kind} = 'rollback' OR (${t.rollbackFrom} IS NULL AND ${t.rollbackFromDefaulted} IS NULL)`,
     ),
     check("change_sets_rollback_from_whole", sql`(${t.rollbackFrom} IS NULL) = (${t.rollbackFromDefaulted} IS NULL)`),
+    check("change_sets_critical_emergency_only", sql`NOT ${t.critical} OR ${t.kind} = 'emergency'`),
     index("ix_change_sets_tenant_state").on(t.tenantId, t.domain, t.state),
     // 0162 (amends 0123): one unpublished legacy import per tenant; every published one stays.
     uniqueIndex("ux_change_sets_one_open_legacy_import")
@@ -175,6 +178,8 @@ export const pricingRevisions = pgTable(
     publishedByUserId: uuid("published_by_user_id").notNull(),
     earliestEffectiveAt: timestamp("earliest_effective_at", { withTimezone: true }),
     correlationId: uuid("correlation_id").notNull(),
+    // 0163 (RTV-20 B2): copied from the Change Set by a trigger.
+    critical: boolean("critical").notNull().default(false),
 
     /** The issuing transaction, forced by the insert trigger. */
     issueXact: xid8("issue_xact")
@@ -192,6 +197,7 @@ export const pricingRevisions = pgTable(
     }).onDelete("restrict"),
     check("pricing_revisions_positive", sql`${t.revisionNo} >= 1`),
     check("pricing_revisions_kind", sql`${t.kind} IN ('publish', 'emergency', 'rollback', 'legacy_import')`),
+    check("pricing_revisions_critical_emergency_only", sql`NOT ${t.critical} OR ${t.kind} = 'emergency'`),
   ],
 );
 

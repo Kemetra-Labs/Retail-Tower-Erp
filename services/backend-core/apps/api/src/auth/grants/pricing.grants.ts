@@ -42,6 +42,8 @@ const CHANGE_SET_UPDATE_COLUMNS = [
   "rejected_by_user_id",
   "rejected_at",
   "rejection_reason",
+  // 0163 (RTV-20 B2): a trigger lets it change only in a draft.
+  "critical",
 ] as const;
 
 export const GRANTS: GrantFragment = {

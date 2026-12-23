@@ -368,7 +368,11 @@ afterAll(async () => {
 // Shape: tables, Drizzle, RLS
 // -----------------------------------------------------------------------------
 
-const LATER_CHANGE_SET_COLUMNS: readonly string[] = ["rollback_from", "rollback_from_defaulted"];
+/** Columns a LATER migration adds (the schema file is the current shape): 0127 (RT-1532) and 0163 (RTV-20 B2). */
+const LATER_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  change_sets: ["rollback_from", "rollback_from_defaulted", "critical"],
+  pricing_revisions: ["critical"],
+};
 
 describe("0121_pricing_core — shape", () => {
   it("creates the seven tables and the Drizzle schema declares exactly their columns", async () => {
@@ -385,8 +389,7 @@ describe("0121_pricing_core — shape", () => {
     for (const t of drizzle) {
       const name = getTableName(t);
       const declared = Object.values(getTableColumns(t) as Record<string, { name: string; notNull: boolean }>)
-        // Columns a LATER migration adds (the schema file is the current shape): 0127 (RT-1532) on change_sets.
-        .filter((c) => !(name === "change_sets" && LATER_CHANGE_SET_COLUMNS.includes(c.name)))
+        .filter((c) => !(LATER_COLUMNS[name] ?? []).includes(c.name))
         .map((c) => `${c.name}:${c.notNull ? "NO" : "YES"}`)
         .sort();
       const actual = await e.admin.query<{ c: string }>(

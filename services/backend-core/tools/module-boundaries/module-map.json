@@ -472,7 +472,10 @@
         "price_zone_memberships",
         "price_zones",
         "pricing_cutover_runs",
+        "pricing_device_clock_incidents",
+        "pricing_device_revision_state",
         "pricing_import_runs",
+        "pricing_offline_policy_revisions",
         "pricing_revision_stores",
         "pricing_revisions",
         "tenant_pricing_authority"
