@@ -124,13 +124,19 @@ const reportSpeaksFor = (sale: CountSaleFacts, clock: TillClock): boolean =>
   Math.abs(sale.receivedAt.getTime() - clock.reportedAt.getTime()) <= REPORT_SPEAKS_FOR_MS;
 
 /**
- * Before approval, for a movement that arrived after submit: MAY it belong to the counted period? Nothing is posted yet and
- * a skipped product only costs a recount, so a doubt about the till's clock is enough: unless a report near its arrival corrects the stamp, the
- * stamp or the corrected stamp alone makes the sale late. A sale with no payment time is taken at its `occurredAt`: to
- * skip every such sale would leave a shop whose till sends no payment times unable to count what it sells.
+ * Before approval, for a movement that arrived after submit: MAY the submitted count be wrong about it, here or in ERPNext?
+ * Nothing is posted yet and a skipped product only costs a recount, so a doubt is enough.
+ *
+ * A sale that ERPNext does not surely book after the count document would be absorbed by it. A slow till stamps even a new
+ * sale before the cut, and ERPNext would then stay too high by that sale (RTV-57).
+ *
+ * The till's clock: unless a report near its arrival corrects the stamp, the stamp or the corrected stamp alone makes the
+ * sale late. A sale with no payment time is taken at its `occurredAt`: to skip every such sale would leave a shop whose
+ * till sends no payment times unable to count what it sells.
  */
-export function mayBelongToCount(movement: LateMovement, lastCountAt: Date): boolean {
+export function mayBelongToCount(movement: LateMovement, cutAt: Date, lastCountAt: Date): boolean {
   const { sale, clock } = movement;
+  if (sale !== null && erpSideOfCut(sale, cutAt) !== 'after') return true;
   if (sale === null || clock === null) return belongsToCount(movement, lastCountAt);
   const stamped = (sale.paidAt ?? sale.occurredAt).getTime();
   const corrected = stamped + clock.offsetMs;
@@ -147,6 +153,9 @@ export function mayBelongToCount(movement: LateMovement, lastCountAt: Date): boo
  * today must not be read into an older sale. In order: a sale that arrived within `STAMP_AGREES_MS` of its own stamp was
  * stamped rightly; a report near its arrival corrects the stamp; otherwise the sale is late only when both the stamp and
  * the corrected stamp say so. A till with no known clock is taken at its word.
+ *
+ * A new sale that a slow till stamped before the cut is NOT late: this book is right and only ERPNext, which absorbed the
+ * sale into the count, is too high. A finding would offer to correct the wrong book; reconciliation shows it (RTV-57).
  */
 export function belongsToCount(movement: LateMovement, lastCountAt: Date): boolean {
   const { sale, clock } = movement;

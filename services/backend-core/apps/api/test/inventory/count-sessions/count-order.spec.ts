@@ -88,14 +88,24 @@ describe('belongsToCount', () => {
   it('before approval a doubt is enough: the stamp or the corrected stamp alone makes a sale late', () => {
     // Paid at 600 s by a till 300 s fast, uploaded at 1,400 s.
     const fast = { stamp: at(900), sale: sale(1400, 900) };
-    for (const reported of [1400, 90_000]) expect(mayBelongToCount({ ...fast, clock: clock(-300_000, reported) }, last)).toBe(true);
+    for (const reported of [1400, 90_000]) expect(mayBelongToCount({ ...fast, clock: clock(-300_000, reported) }, CUT, last)).toBe(true);
     // The same till's stamp happens to equal the arrival.
-    expect(mayBelongToCount({ stamp: at(900), sale: sale(900, 900), clock: clock(-300_000, 900) }, last)).toBe(true);
+    expect(mayBelongToCount({ stamp: at(900), sale: sale(900, 900), clock: clock(-300_000, 900) }, CUT, last)).toBe(true);
     // A slow till's next sale: a report near it proves it is new; with an old one nobody can tell.
     const slow = { stamp: at(632), sale: sale(732, 632) };
-    expect(mayBelongToCount({ ...slow, clock: clock(100_000) }, last)).toBe(false);
-    expect(mayBelongToCount({ ...slow, clock: clock(100_000, 90_000) }, last)).toBe(true);
+    expect(mayBelongToCount({ ...slow, clock: clock(100_000) }, CUT, last)).toBe(false);
+    expect(mayBelongToCount({ ...slow, clock: clock(100_000, 90_000) }, CUT, last)).toBe(true);
     // An ordinary new sale, whenever the till last reported.
-    for (const reported of [900, 90_000]) expect(mayBelongToCount({ stamp: at(900), sale: sale(901, 900), clock: clock(0, reported) }, last)).toBe(false);
+    for (const reported of [900, 90_000]) expect(mayBelongToCount({ stamp: at(900), sale: sale(901, 900), clock: clock(0, reported) }, CUT, last)).toBe(false);
+  });
+
+  it('before approval a new sale that ERPNext may book before the count document is late too (RTV-57)', () => {
+    // Made at 800 s, reported near its arrival; only the slowness of the till differs.
+    const late = (stamped: number): boolean =>
+      mayBelongToCount({ stamp: at(stamped), sale: sale(800, stamped), clock: clock((800 - stamped) * 1000) }, CUT, last);
+    expect([-600, 0, 0.001].map(late)).toEqual([true, true, true]);
+    expect([0.002, 300].map(late)).toEqual([false, false]);
+    // After approval it is no finding: the count is right here, and only ERPNext is wrong.
+    expect(belongsToCount({ stamp: at(-600), sale: sale(800, -600), clock: clock(1_400_000) }, last)).toBe(false);
   });
 });
