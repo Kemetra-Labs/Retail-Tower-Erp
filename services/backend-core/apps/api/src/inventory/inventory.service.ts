@@ -466,9 +466,11 @@ export class InventoryService {
         // ---- Batch (RTV-35) ----------------------------------------------
         await assertMovementTracking(client, {
           tenantId: input.tenantId,
+          storeId: input.storeId,
           tenantProductRef,
           trackingIdentityId,
-          inventoryStatus: position.inventoryStatus,
+          quantity: input.quantity,
+          position,
         });
 
         // ---- Held stock (RTV-29) -----------------------------------------

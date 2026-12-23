@@ -5,12 +5,14 @@
  * ledger can say which batch was written off. Before RTV-35 the route had no
  * batch field and recorded such a movement with no batch at all. A product
  * tracked by serial number is refused, and the immediate stock count refuses
- * every tracked product, as Count Sessions already do. A batch on hold moves
- * only in the hold's own status, where the RTV-29 role rule applies.
+ * every tracked product, as Count Sessions already do. Held stock
+ * of a batch leaves only through the hold's status, where RTV-29 applies.
  *
  * Layer: service + DB against the RLS-active `env.app` pool. Docker-gated.
  */
 import 'reflect-metadata';
+
+import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
@@ -25,6 +27,7 @@ import {
   seedCatalogIsolationFixture,
   PRODUCT_A_ACTIVE,
   STORE_A_X,
+  STORE_A_Y,
   TENANT_A,
   TENANT_B,
 } from '../../catalog/__support__/isolation-harness';
@@ -44,7 +47,6 @@ const TENANT_B_BATCH = '35353535-0000-4000-8000-000000000024';
 /** Letters in the ids, so an upper-case spelling differs from the stored one. */
 const LETTERS_PRODUCT = '35353535-0000-4000-8000-0000000000ab';
 const SWITCHING_PRODUCT = '35353535-0000-4000-8000-0000000000ac';
-const HELD_BATCH = '35353535-0000-4000-8000-000000000025';
 const RACED_BATCH = '35353535-0000-4000-8000-000000000026';
 const UNKNOWN_BATCH = '35353535-0000-4000-8000-0000000000ff';
 
@@ -58,6 +60,22 @@ async function placeHold(db: Pick<PoolClient, 'query'>, batch: string): Promise<
        (id, tenant_id, tracking_identity_id, tenant_product_ref, kind, reason_code, command_fingerprint, placed_by)
      VALUES (gen_random_uuid(), $1, $2::uuid, $3, 'quality_hold', 'quality_hold', encode(sha256($2::uuid::text::bytea), 'hex'), $4)`,
     [TENANT_A, batch, BATCH_PRODUCT, ACTOR],
+  );
+}
+
+async function placeRecallHold(batch: string): Promise<void> {
+  const recall = randomUUID();
+  await env!.admin.query(
+    `INSERT INTO inventory_recalls
+       (id, tenant_id, tenant_product_ref, reason_code, reference, effective_at, command_fingerprint, created_by)
+     VALUES ($1::uuid, $2, $3, 'authority_notice', 'RTV-35', now(), encode(sha256($1::uuid::text::bytea), 'hex'), $4)`,
+    [recall, TENANT_A, BATCH_PRODUCT, ACTOR],
+  );
+  await env!.admin.query(
+    `INSERT INTO tracking_holds
+       (id, tenant_id, tracking_identity_id, tenant_product_ref, kind, reason_code, recall_id, placed_by)
+     VALUES (gen_random_uuid(), $1, $2, $3, 'recall_hold', 'recall', $4, $5)`,
+    [TENANT_A, batch, BATCH_PRODUCT, recall, ACTOR],
   );
 }
 
@@ -104,10 +122,9 @@ beforeAll(async () => {
   );
   await env.admin.query(
     `INSERT INTO tracking_identities (id, tenant_id, tenant_product_ref, kind, code) VALUES
-       ($1, $3, $4, 'batch', 'LOT-HELD'), ($2, $3, $4, 'batch', 'LOT-RACED')`,
-    [HELD_BATCH, RACED_BATCH, TENANT_A, BATCH_PRODUCT],
+       ($1, $2, $3, 'batch', 'LOT-RACED')`,
+    [RACED_BATCH, TENANT_A, BATCH_PRODUCT],
   );
-  await placeHold(env.admin, HELD_BATCH);
   service = new InventoryService(env.app as unknown as Pool);
 }, 180_000);
 
@@ -257,31 +274,101 @@ describe('createStockMovement — a batch product names its batch (RTV-35)', () 
   });
 });
 
-describe('createStockMovement — a batch on hold (RTV-35)', () => {
-  it.each(
-    (['sellable', 'return_inspection', undefined] as const).flatMap((s) =>
-      (['-1.0000', '1.0000'] as const).map((q) => [q, s] as const),
-    ),
-  )('refuses an adjustment of %s in status %s', async (quantity, inventoryStatus) => {
-    if (dockerSkipped) return;
-    await expectRefused(
-      () =>
-        service.createStockMovement(
-          movement({ movementType: 'adjustment', quantity, inventoryStatus, trackingIdentityId: HELD_BATCH }),
-        ),
-      ConflictException,
-      'tracking_identity_held',
+describe('createStockMovement — a batch on hold or recalled (RTV-35)', () => {
+  type Status = NonNullable<CreateStockMovementInput['inventoryStatus']>;
+  type Hold = 'none' | 'quality active' | 'quality released' | 'recall active' | 'recall released';
+
+  /** A new batch with `stock` in `status`, then a hold as described. */
+  async function batchWith(hold: Hold, status: Status, stock: string): Promise<string> {
+    const batch = randomUUID();
+    await env!.admin.query(
+      `INSERT INTO tracking_identities (id, tenant_id, tenant_product_ref, kind, code) VALUES ($1, $2, $3, 'batch', $4)`,
+      [batch, TENANT_A, BATCH_PRODUCT, batch],
     );
+    if (stock !== '0') {
+      await service.createStockMovement(
+        movement({ movementType: 'adjustment', quantity: stock, inventoryStatus: status, trackingIdentityId: batch }),
+      );
+    }
+    const [kind, state] = hold.split(' ');
+    if (kind === 'quality') await placeHold(env!.admin, batch);
+    if (kind === 'recall') await placeRecallHold(batch);
+    if (state === 'released') {
+      await env!.admin.query(
+        `UPDATE tracking_holds SET released_by = $2, released_at = now() WHERE tracking_identity_id = $1`,
+        [batch, ACTOR],
+      );
+    }
+    return batch;
+  }
+
+  const adjust = (trackingIdentityId: string, inventoryStatus: Status, quantity: string) =>
+    service.createStockMovement(movement({ movementType: 'adjustment', quantity, inventoryStatus, trackingIdentityId }));
+
+  // hold, status, what the batch has there, movement
+  it.each<[Hold, Status, string, string]>([
+    ['quality active', 'sellable', '0', '-1.0000'],
+    ['quality active', 'sellable', '0', '1.0000'],
+    ['quality active', 'return_inspection', '0', '-1.0000'],
+    ['quality active', 'damaged', '0', '-1.0000'],
+    ['quality active', 'expired', '0', '-1.0000'],
+    ['quality active', 'damaged', '2.0000', '-3.0000'],
+    ['quality active', 'sellable', '-2.0000', '3.0000'],
+    ['quality active', 'sellable', '-2.0000', '-1.0000'],
+    ['recall active', 'damaged', '0', '-1.0000'],
+    ['recall active', 'sellable', '0', '1.0000'],
+    ['recall released', 'sellable', '0', '-1.0000'],
+    ['recall released', 'damaged', '1.0000', '-2.0000'],
+  ])('%s: refuses, in %s with %s, a movement of %s', async (hold, status, stock, quantity) => {
+    if (dockerSkipped) return;
+    const batch = await batchWith(hold, status, stock);
+    await expectRefused(() => adjust(batch, status, quantity), ConflictException, 'tracking_identity_held');
+  });
+
+  it.each<[Hold, Status, string, string]>([
+    ['quality active', 'damaged', '2.0000', '-2.0000'],
+    ['quality active', 'return_inspection', '1.0000', '-1.0000'],
+    ['quality active', 'sellable', '-2.0000', '2.0000'],
+    ['recall active', 'damaged', '2.0000', '-1.0000'],
+    ['recall released', 'sellable', '0', '1.0000'],
+    ['recall released', 'sellable', '3.0000', '-3.0000'],
+    ['quality released', 'sellable', '0', '-1.0000'],
+    ['quality released', 'sellable', '0', '1.0000'],
+    ['none', 'damaged', '0', '-1.0000'],
+  ])('%s: records, in %s with %s, a movement of %s', async (hold, status, stock, quantity) => {
+    if (dockerSkipped) return;
+    const batch = await batchWith(hold, status, stock);
+    expect(await adjust(batch, status, quantity)).toMatchObject({ quantity, trackingIdentityId: batch });
+  });
+
+  it('counts only what the batch has at the store and location of the movement', async () => {
+    if (dockerSkipped) return;
+    const batch = await batchWith('none', 'damaged', '0');
+    await service.createStockMovement(
+      movement({
+        storeId: STORE_A_Y, movementType: 'inbound', quantity: '5.0000', inventoryStatus: 'damaged', trackingIdentityId: batch,
+      }),
+    );
+    await placeHold(env!.admin, batch);
+    await expectRefused(() => adjust(batch, 'damaged', '-1.0000'), ConflictException, 'tracking_identity_held');
+  });
+
+  it('two write-offs at once cannot both take the last unit', async () => {
+    if (dockerSkipped) return;
+    const batch = await batchWith('quality active', 'damaged', '1.0000');
+    const both = await Promise.allSettled([adjust(batch, 'damaged', '-1.0000'), adjust(batch, 'damaged', '-1.0000')]);
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
   });
 
   it("still applies the RTV-29 role rule in the hold's own status", async () => {
     if (dockerSkipped) return;
-    const held = movement({ inventoryStatus: 'quality_hold', trackingIdentityId: HELD_BATCH });
+    const batch = await batchWith('quality active', 'damaged', '0');
+    const held = movement({ inventoryStatus: 'quality_hold', trackingIdentityId: batch });
     await expect(service.createStockMovement(held)).rejects.toMatchObject({
       response: { code: 'sensitive_move_forbidden' },
     });
     const m = await service.createStockMovement({ ...held, isPlatformAdmin: true });
-    expect(m).toMatchObject({ inventoryStatus: 'quality_hold', trackingIdentityId: HELD_BATCH });
+    expect(m).toMatchObject({ inventoryStatus: 'quality_hold', trackingIdentityId: batch });
   });
 
   it('sees a hold that is being placed at the same moment', async () => {

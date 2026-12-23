@@ -9,9 +9,11 @@ info:
     now needs it (409 `tracking_identity_required`), and a product tracked by
     serial number is refused (409 `serial_movement_not_supported`). A batch
     that is not one of the product's, or a batch on an untracked product or on
-    a movement with no product, is a 400 `validation_error`. A batch under an
-    active hold cannot be moved in `sellable` or `return_inspection` (409
-    `tracking_identity_held`): its stock is in the hold's status.
+    a movement with no product, is a 400 `validation_error`. For a batch
+    under an active hold, a movement in a status other than `quality_hold` or
+    `recall_hold` may only bring the batch's quantity at that location and
+    status closer to zero; for a batch whose recall was released, only stock
+    it has there can leave. Anything else is a 409 `tracking_identity_held`.
     `recordStockCount` now refuses a tracked product with the 409
     `count_tracked_product_refused` that Count Sessions already answer.
     Untracked products are unchanged.
@@ -566,8 +568,9 @@ paths:
         owner and tenant_admin (or a platform-admin session): a store_manager
         gets `403 sensitive_move_forbidden` and nothing is recorded (since
         1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`,
-        and a product tracked by serial number is refused (since 1.29.0,
-        RTV-35). A movement MAY carry `saleId` / `saleLineId` /
+        a product tracked by serial number is refused, and held stock of a
+        batch leaves only through the hold's status (since 1.29.0, RTV-35).
+        A movement MAY carry `saleId` / `saleLineId` /
         `terminalEventRef` as provenance only (FR-032/025). Negative resulting
         on-hand is allowed and flagged, never rejected (FR-024). The `storeId`
         is the PATH-scoped selection target, authorized server-side against the
@@ -5662,9 +5665,10 @@ components:
         of the RTV-35 refusals: `tracking_identity_required`, the product is
         tracked by batch and the movement names no batch;
         `serial_movement_not_supported`, the product is tracked by serial
-        number; `tracking_identity_held`, the batch is under an active hold and
-        the movement is in `sellable` (the default) or `return_inspection`,
-        which the hold emptied. Nothing is written.
+        number; `tracking_identity_held`, the batch is on hold or was
+        recalled, and the movement is in another status than `quality_hold` or
+        `recall_hold` and does not match what the batch has there. Nothing is
+        written.
       content:
         application/json:
           schema:

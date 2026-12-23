@@ -13,7 +13,8 @@ import type { InventoryStatus } from '@data-pulse-2/db';
 import type { PoolClient } from 'pg';
 
 import { lockProductProfiles, trackingModesOfProducts } from '../catalog';
-import { placementMoves } from './safety/hold-move.rules';
+import { parseQuantity } from '../common/quantity/decimal-quantity';
+import type { EffectPosition } from './inventory.types';
 
 /**
  * The product's tracking mode, held for the transaction: the shared profile
@@ -28,22 +29,27 @@ async function trackingModeOrThrow(client: PoolClient, tenantId: string, tenantP
   return mode;
 }
 
-/** The statuses a hold empties when it is placed: a held batch has no stock there, whatever the hold's kind. */
-const EMPTIED_BY_A_HOLD = placementMoves('quality_hold').fromStatuses;
+/** The statuses a hold keeps stock in; the RTV-29 role rule governs what leaves them. */
+const HOLD_STATUSES: readonly InventoryStatus[] = ['quality_hold', 'recall_hold'];
+
+export interface TrackedMovement {
+  readonly tenantId: string;
+  readonly storeId: string;
+  readonly tenantProductRef: string | null;
+  readonly trackingIdentityId: string | null;
+  /** SIGNED exact-decimal quantity. */
+  readonly quantity: string;
+  readonly position: EffectPosition;
+}
 
 /**
  * The movement names a batch exactly when its product is tracked by batch, and
- * the batch is that product's. While the batch is on hold its stock is in the
- * hold's status, so a movement in a status the hold emptied is refused.
+ * the batch is that product's. A batch on hold, or ever recalled, also passes
+ * `assertHeldBatchMovement`.
  */
 export async function assertMovementTracking(
   client: PoolClient,
-  movement: {
-    readonly tenantId: string;
-    readonly tenantProductRef: string | null;
-    readonly trackingIdentityId: string | null;
-    readonly inventoryStatus: InventoryStatus;
-  },
+  movement: TrackedMovement,
 ): Promise<void> {
   const { tenantId, tenantProductRef, trackingIdentityId } = movement;
   const mode = tenantProductRef === null ? 'none' : await trackingModeOrThrow(client, tenantId, tenantProductRef);
@@ -66,9 +72,10 @@ export async function assertMovementTracking(
       message: 'A product tracked by batch needs the batch being moved (trackingIdentityId).',
     });
   }
-  // Placing a hold locks the batch FOR UPDATE, so after this lock the hold read below sees it.
+  // Placing a hold locks the batch FOR UPDATE, so after this lock the hold read sees it. NO KEY
+  // UPDATE also puts two manual movements of one batch in turn, so each sees the other's effect.
   const owned = await client.query(
-    `SELECT id FROM tracking_identities WHERE id = $1 AND tenant_product_ref = $2 FOR KEY SHARE`,
+    `SELECT id FROM tracking_identities WHERE id = $1 AND tenant_product_ref = $2 FOR NO KEY UPDATE`,
     [trackingIdentityId, tenantProductRef],
   );
   if (owned.rows.length === 0) {
@@ -77,15 +84,47 @@ export async function assertMovementTracking(
       message: "trackingIdentityId is not a batch of the movement's product.",
     });
   }
-  if (!EMPTIED_BY_A_HOLD.includes(movement.inventoryStatus)) return;
-  const held = await client.query(
-    `SELECT 1 FROM tracking_holds WHERE tracking_identity_id = $1 AND released_at IS NULL LIMIT 1`,
+  await assertHeldBatchMovement(client, trackingIdentityId, movement);
+}
+
+/**
+ * Stock of a held batch leaves only through the hold's status. Another status
+ * may still hold some of the batch (a unit broken before the hold, a customer
+ * return, a late sale that left it negative), so a movement there may only
+ * bring that position closer to zero: anything else writes held stock off
+ * under another name, or adds stock beside the hold. Releasing a recall moves
+ * nothing out of `recall_hold`, so for a recalled batch the first half stays;
+ * new stock of it may arrive again.
+ */
+async function assertHeldBatchMovement(
+  client: PoolClient,
+  trackingIdentityId: string,
+  { storeId, quantity, position }: TrackedMovement,
+): Promise<void> {
+  if (HOLD_STATUSES.includes(position.inventoryStatus)) return;
+  const hold = await client.query<{ active: boolean }>(
+    `SELECT bool_or(released_at IS NULL) AS active FROM tracking_holds
+      WHERE tracking_identity_id = $1 AND (released_at IS NULL OR kind = 'recall_hold')
+     HAVING COUNT(*) > 0`,
     [trackingIdentityId],
   );
-  if (held.rows.length > 0) {
+  const row = hold.rows[0];
+  if (!row) return;
+  const change = parseQuantity(quantity);
+  if (change > 0n && !row.active) return;
+  const balance = await client.query<{ quantity: string }>(
+    `SELECT COALESCE(SUM(quantity), 0)::numeric(19,4)::text AS quantity
+       FROM stock_movements
+      WHERE store_id = $1 AND tracking_identity_id = $2 AND stock_location_id = $3 AND inventory_status = $4`,
+    [storeId, trackingIdentityId, position.stockLocationId, position.inventoryStatus],
+  );
+  const before = parseQuantity(balance.rows[0]?.quantity ?? '0');
+  const after = before + change;
+  const closerToZero = change < 0n ? after >= 0n : after <= 0n;
+  if (!closerToZero) {
     throw new ConflictException({
       code: 'tracking_identity_held',
-      message: "This batch is on hold: name the hold's status in inventoryStatus.",
+      message: "This batch is on hold or was recalled, and does not have that quantity in this status. Name the hold's status.",
     });
   }
 }
