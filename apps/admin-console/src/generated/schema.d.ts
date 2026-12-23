@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 6a1bf5c59e1828c39871f20042f21e45f446054d
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 63dd9ca684f8be07dd79420d234ffbba922e935a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -12382,7 +12382,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Append a stock movement (inbound / outbound / adjustment).
-             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `outbound` and `adjustment` require a non-blank `reason` (400 otherwise; `outbound` since 1.26.0, RTV-23). Taking stock out of `quality_hold` or `recall_hold` (`outbound`, or a negative `adjustment`) is limited to owner and tenant_admin (or a platform-admin session): a store_manager gets `403 sensitive_move_forbidden` and nothing is recorded (since 1.27.0, RTV-29). A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
+             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `outbound` and `adjustment` require a non-blank `reason` (400 otherwise; `outbound` since 1.26.0, RTV-23). Taking stock out of `quality_hold` or `recall_hold` (`outbound`, or a negative `adjustment`) is limited to owner and tenant_admin (or a platform-admin session): a store_manager gets `403 sensitive_move_forbidden` and nothing is recorded (since 1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`, a product tracked by serial number is refused, and held stock of a batch leaves only through the hold's status (since 1.29.0, RTV-35). A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
              */
             post: operations["createStockMovement"];
             delete?: never;
@@ -12462,7 +12462,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Record a physical count; append a correction movement for any variance.
-             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer.
+             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer. A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is recorded (since 1.29.0, RTV-35).
              */
             post: operations["recordStockCount"];
             delete?: never;
@@ -13327,6 +13327,11 @@ export namespace InventorySchema {
                 stockLocationId?: string;
                 /** @description RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`. Taking stock out of `quality_hold` or `recall_hold` needs owner or tenant_admin, or a platform-admin session (RTV-29). */
                 inventoryStatus?: components["schemas"]["InventoryStatus"];
+                /**
+                 * Format: uuid
+                 * @description RTV-35: the batch being moved. Required for a product tracked by batch, and it must be one of that product's batches. Null or omitted for an untracked product and for a movement with no product.
+                 */
+                trackingIdentityId?: string | null;
             };
             /** @description Strict command. The store is the PATH parameter (`storeId`), authorized server-side; never a body field (§XII). */
             RecordStockCountCommand: {
@@ -13395,7 +13400,7 @@ export namespace InventorySchema {
                 positionInterpreted: boolean;
                 /**
                  * Format: uuid
-                 * @description RT-448 (RT-50 G7-2): the tracking identity (batch / serial) of the movement's own product. Null for an untracked product, and for every movement written by this version (tracked selling is not active).
+                 * @description RT-448 (RT-50 G7-2): the tracking identity (batch / serial) of the movement's own product. Null for an untracked product, and for a movement recorded before its writer named one (a manual movement of a batch product names it since 1.29.0, RTV-35).
                  */
                 trackingIdentityId: string | null;
             };
@@ -14458,10 +14463,10 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate.
+                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. No response carries this value yet.
                  * @enum {string}
                  */
-                code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch";
+                code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
                 message: string;
             };
             CountLineAcknowledgement: {
@@ -14814,6 +14819,24 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030), or one of the RTV-35 refusals: `tracking_identity_required`, the product is tracked by batch and the movement names no batch; `serial_movement_not_supported`, the product is tracked by serial number; `tracking_identity_held`, the batch is on hold or was recalled, and the movement is in another status than `quality_hold` or `recall_hold` and does not match what the batch has there (once a recall is released, stock may be added again). Nothing is written. */
+            StockMovementConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030); `count_sessions_active`, the tenant counts through Count Sessions; or `count_tracked_product_refused`, the product is tracked by batch or serial number (RTV-35). Nothing is written. */
+            RecordStockCountConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description 409 — RT-435. `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. `erp_transfer_intent_required`: the move does not net to zero in every ERP mapping bucket, which needs the Gate 8 transfer intent (never under the V1 profile). `tracking_identity_required`: the product is tracked, and tracked moves are not supported yet. Nothing is written. */
             PositionEventConflict: {
                 headers: {
@@ -15093,7 +15116,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["IdempotencyConflict"];
+                409: components["responses"]["StockMovementConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -15220,7 +15243,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["IdempotencyConflict"];
+                409: components["responses"]["RecordStockCountConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };

@@ -9,3 +9,4 @@
 #
 # Example:
 #   RT-123 intentional: POST /api/v1/example added the new required request header 'X-Example'
+RTV-37 (Count Session, RT-1420) consumer:admin intentional, owner-delegated 2026-12-23; the Console shows its own message for the value and an unknown one falls back safely: in API GET /api/inventory/v1/stores/{storeId}/count-sessions/{sessionId}/variance-lines added the new `count_line_movement_unclear` enum value to the `items/items/refusal/oneOf[#/components/schemas/CountLineRefusal]/code` response property for the response status `200` [response-property-enum-value-added]
