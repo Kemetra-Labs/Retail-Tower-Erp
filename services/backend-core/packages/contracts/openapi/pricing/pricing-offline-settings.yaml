@@ -1,0 +1,872 @@
+openapi: 3.1.0
+info:
+  title: Backend-Core — Offline pricing settings API
+  version: "1.0.0-draft"
+  description: >
+    Jira RTV-20 (follow-up of slice B1). How the Console reads and changes the
+    interim `pricing.offline` settings (spec 043 §7.2, decision G4-8): what a
+    till may do with cached prices when it has not checked for new ones. The
+    values reach a till only as `freshness` on the pricing manifest
+    (`pricing/pos-pricing.yaml`), so this document has no POS operation. When
+    the RT-284 device policy bundle carries them, the bundle becomes the
+    source and this API is retired in a later version.
+
+
+    **Posture.** `1.0.0-draft`, `[GATED]` contract-first. Every operation is
+    `x-runtime-status: contract-only`. The storage is migration 0163
+    (`pricing_offline_policy_revisions`). The settings matter only to a tenant
+    whose pricing authority is `pricing`; a `legacy` tenant may set them in
+    advance.
+
+
+    **The value.** Always whole: all five fields. `offlineMode` says what
+    happens at a stale price; `maxStalenessSeconds` is when a price is stale;
+    `warnAfterSeconds` is when the till shows that prices are ageing;
+    `onlineWindowSeconds` is how recent a check must be to count as online;
+    `pollIntervalSeconds` is how often a connected till checks. Age never
+    stops selling under `allow_cached`: 24 hours is a stale mark, not a selling
+    stop (owner clarification, RT-487 comment 17659). The till clamps what it
+    receives. This API instead **refuses** a value outside those bounds
+    (`400 validation_error`), so a stored value is always the value in effect.
+    Three limits are this API's own, stricter than the till's clamp and the
+    database: `warnAfterSeconds` and `onlineWindowSeconds` are at most 72 h,
+    and `warnAfterSeconds` may not exceed `maxStalenessSeconds`.
+
+
+    **System default.** A tenant that never set the value has the Backend-Core
+    constant `allow_cached`, 86400 (24 h), 43200 (12 h), 360 and 300.
+    `policySource = system`, `policyRevisionId = null`. A tenant goes back to
+    it by publishing the same values.
+
+
+    **Resolution, owned by Backend-Core.** The tenant level is the tenant's
+    latest revision, else the system default. A Store's effective value is its
+    active override (the Store's latest revision, when it is a `set`), else
+    the tenant level. The winner supplies the whole value, so `policySource`
+    and `policyRevisionId` name exactly one revision. The Console and the till
+    never compute this.
+
+
+    **A Store may only be stricter.** This is a decision of this contract: it
+    extends to pricing the `stricter_only` rule that RT-284 Q5 (comment 11887)
+    sets for sensitive and critical entries. An override is looser than the
+    tenant level when any guarded field is: a looser `offlineMode`
+    (`allow_cached` is looser than `deny_if_stale`, which is looser than
+    `online_only`), a higher `maxStalenessSeconds`, a higher
+    `warnAfterSeconds` or a higher `onlineWindowSeconds`. Equal is not looser.
+    An `online_only` override is also looser when its `onlineWindowSeconds` is
+    above the `maxStalenessSeconds` of a `deny_if_stale` tenant level, because
+    it would add items at a price older than the tenant allows.
+    `pollIntervalSeconds` is not compared, but the online window caps it: a
+    Store cannot poll more slowly than the tenant's `onlineWindowSeconds`
+    minus 60. The rule holds at every publish, from both sides: a looser
+    override is refused, and so is a tenant value that would leave an active
+    override looser. The tenant value never replaces an override by itself,
+    because the fields are independent: a tenant that shortens
+    `maxStalenessSeconds` would otherwise take away a Store's `deny_if_stale`.
+    To tighten the tenant, an `owner` with access to those Stores first
+    replaces their overrides with values at least as strict as the new one, or
+    clears them. A release that changes the system default must check the
+    active overrides of tenants on `system` in the same way.
+
+
+    **Who.** The human `cookieAuth` session only. The tenant level is
+    published by `owner` / `tenant_admin`. A Store override is set or cleared
+    by the `owner` only: an override here has no expiry, and RT-284 P-C
+    (comment 11873) asks for owner approval of an override without one. Reading
+    is `owner` / `tenant_admin`, and `store_manager` for its own Stores. A `{tenant_id}` that is not the session's tenant, a `{store_id}` of
+    another tenant or outside the caller's Store scope, and a role outside an
+    operation's list are the same non-disclosing `404` (§II, §XII). One
+    exception, inside one tenant and ids only: the refusal of a tenant publish
+    names every blocking Store, also one outside the caller's Store scope.
+    Every
+    publish is subject to the RT-430 `Origin` check.
+
+
+    **Revisions.** Every change is an immutable revision with a `reason`;
+    going back is a new revision. A change reaches a till at its next manifest
+    check; an offline till keeps the last value it received.
+    `expectedRevisionId` is the latest revision of that level the caller saw
+    (`null` before the first): a stale one is `409
+    pricing_offline_settings_changed_concurrently` and nothing is written.
+
+
+    **Audit.** Each publish writes one `audit_events` row in the same
+    transaction, `pricing.offline_settings.changed`, with the actor, the
+    tenant, the Store of an override, the old and new value, the `reason` and
+    the revision id. No PII beyond actor ids.
+
+
+    **Left out of this version.** A revision list, a preview of the affected
+    tills, and an override expiry with owner approval for a `tenant_admin`.
+    The expiry needs new storage, so a gated migration.
+
+servers:
+  - url: https://api.example.com
+
+tags:
+  - name: pricing-offline-settings-console
+    description: Admin-Console offline pricing settings, tenant level and Store override (RTV-20).
+
+paths:
+  /api/v1/tenants/{tenant_id}/pricing-offline-settings:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      summary: Read the tenant's offline pricing settings.
+      operationId: consoleGetTenantPricingOfflineSettings
+      x-runtime-status: contract-only
+      x-runtime-note: >-
+        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
+      tags: [pricing-offline-settings-console]
+      security:
+        - cookieAuth: []
+      description: >
+        The tenant level: the latest revision, or the system default when the
+        tenant never set one, with the token for the next publish. Roles
+        `owner` / `tenant_admin`.
+      responses:
+        "200":
+          description: The tenant level.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantPricingOfflineSettings"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/tenants/{tenant_id}/pricing-offline-settings/revisions:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      summary: Publish new tenant offline pricing settings.
+      operationId: consolePublishTenantPricingOfflineSettings
+      x-runtime-status: contract-only
+      x-runtime-note: >-
+        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
+      x-idempotency: required
+      tags: [pricing-offline-settings-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Appends a tenant revision. Roles `owner` / `tenant_admin`. Stores
+        without an active override follow it.
+
+
+        Order of checks, each stopping the call: (1) session, `Origin` and
+        role (`401` / `403` / `404`); (2) the `Idempotency-Key`; (3) the path
+        id and the body (`400 validation_error`); (4) the path tenant (`404`);
+        (5) under a lock on the tenant's settings, `expectedRevisionId`
+        (`409`); (6) no active override becomes looser (`422
+        store_overrides_looser_than_tenant`); (7) write the revision and its
+        audit row in one transaction and answer `201` with the updated read.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishTenantPricingOfflineSettingsRequest"
+      responses:
+        "201":
+          description: >
+            Published. A same-key retry replays this `201` with
+            `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantPricingOfflineSettings"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/TenantValueUnprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/stores/{store_id}/pricing-offline-settings:
+    parameters:
+      - $ref: "#/components/parameters/StoreId"
+    get:
+      summary: Read a Store's effective offline pricing settings and its override.
+      operationId: consoleGetStorePricingOfflineSettings
+      x-runtime-status: contract-only
+      x-runtime-note: >-
+        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
+      tags: [pricing-offline-settings-console]
+      security:
+        - cookieAuth: []
+      description: >
+        What the Store's tills receive, the tenant level, the Store's latest
+        change if any, and the token for the next override publish. Roles `owner` /
+        `tenant_admin`, and `store_manager` for its own Stores (read only).
+      responses:
+        "200":
+          description: The Store's settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePricingOfflineSettings"
+        "400":
+          $ref: "#/components/responses/ReadValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+  /api/v1/stores/{store_id}/pricing-offline-settings/revisions:
+    parameters:
+      - $ref: "#/components/parameters/StoreId"
+    post:
+      summary: Set or clear the Store override.
+      operationId: consolePublishStorePricingOfflineSettingsOverride
+      x-runtime-status: contract-only
+      x-runtime-note: >-
+        No route yet: the runtime is a later RTV-20 slice, after this contract and migration 0163.
+      x-idempotency: required
+      tags: [pricing-offline-settings-console]
+      security:
+        - cookieAuth: []
+      description: >
+        Appends a Store revision: `kind: set` publishes an override, `kind:
+        clear` removes the active one, so the Store follows the tenant level
+        again. Role `owner`.
+
+
+        Order of checks, each stopping the call: (1) session, `Origin` and
+        role (`401` / `403` / `404`); (2) the `Idempotency-Key`; (3) the path
+        id and the body (`400 validation_error`); (4) the Store's tenant and
+        scope (`404`); (5) under a lock on the tenant's settings,
+        `expectedRevisionId` (`409`); (6) a `clear` with no active override
+        (`422 override_not_active`) or a `set` looser than the tenant level
+        (`422 override_looser_than_tenant`); (7) write the revision and its
+        audit row in one transaction and answer `201` with the updated read.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishStorePricingOfflineSettingsOverrideRequest"
+      responses:
+        "201":
+          description: >
+            Published. A same-key retry replays this `201` with
+            `Idempotent-Replayed: true`.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorePricingOfflineSettings"
+        "400":
+          $ref: "#/components/responses/WriteValidationFailure"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OriginRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/StoreOverrideUnprocessable"
+        "425":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/SystemFailure"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: dp2_session
+      description: >
+        The human dashboard session cookie (httpOnly `dp2_session`), verified
+        by `SessionOnlyAdminGuard`. The only credential accepted on the
+        Console operations: a machine bearer (`dashboard_api` included), a POS
+        `device` token or an `operatorAuthorization` envelope is 401.
+
+  headers:
+    IdempotentReplayed:
+      description: >
+        Present and `true` on a same-`Idempotency-Key` replay, which carries
+        the stored status (`201`). Absent on a first-time publish.
+      schema:
+        type: boolean
+    RetryAfterInProgress:
+      description: Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body.
+      schema:
+        type: integer
+        minimum: 1
+    ConsoleRetryAfter:
+      description: >
+        Whole seconds the caller should wait before retrying, sent on every
+        console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS
+        `RetryAfter` header.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 3600
+
+  parameters:
+    TenantId:
+      name: tenant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        Must be the session's tenant; another tenant, or a role outside the
+        operation's list, is the non-disclosing 404.
+    StoreId:
+      name: store_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: >
+        A store of the session's tenant within the caller's store scope;
+        anything else is the non-disclosing 404.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: "^[\\x21-\\x7E]{16,128}$"
+      description: >
+        REQUIRED on every publish (G5): 16 to 128 printable ASCII characters
+        with no whitespace, as the shared `IdempotencyInterceptor` enforces.
+        Keyed on the verified actor. An identical retry replays the stored
+        response with `Idempotent-Replayed: true`; key reuse with a different
+        body is 409 `idempotency_key_conflict`; a key still being processed is
+        425 `idempotency_in_progress`. A missing key is 400
+        `idempotency_key_required`, a malformed one 400
+        `idempotency_key_malformed`.
+
+  schemas:
+    PricingOfflineSettingsValue:
+      type: object
+      additionalProperties: false
+      required: [offlineMode, maxStalenessSeconds, warnAfterSeconds, onlineWindowSeconds, pollIntervalSeconds]
+      description: >
+        The whole value (spec 043 §7.2). Two rules span fields and are checked
+        by the server (`400 validation_error`): `warnAfterSeconds` is at most
+        `maxStalenessSeconds`, and `onlineWindowSeconds` is at least
+        `pollIntervalSeconds` + 60, so a till that checks on schedule always
+        counts as online.
+      properties:
+        offlineMode:
+          type: string
+          enum: [allow_cached, deny_if_stale, online_only]
+          description: >
+            `allow_cached`: stale prices keep selling, marked stale.
+            `deny_if_stale`: no item is added at a stale price. `online_only`:
+            an item is added only within `onlineWindowSeconds` of a check.
+        maxStalenessSeconds:
+          type: integer
+          minimum: 1
+          maximum: 259200
+          description: The age at which prices are stale; at most 72 h. System default 86400.
+        warnAfterSeconds:
+          type: integer
+          minimum: 1
+          maximum: 259200
+          description: The age at which the till shows that prices are ageing. System default 43200.
+        onlineWindowSeconds:
+          type: integer
+          minimum: 120
+          maximum: 259200
+          description: How recent a check must be to count as online. System default 360.
+        pollIntervalSeconds:
+          type: integer
+          minimum: 60
+          maximum: 3600
+          description: The manifest check interval while online. System default 300.
+
+    ResolvedPricingOfflineSettings:
+      type: object
+      additionalProperties: false
+      required: [policySource, policyRevisionId, value]
+      if:
+        properties:
+          policySource:
+            const: system
+        required: [policySource]
+      then:
+        properties:
+          policyRevisionId:
+            type: "null"
+      else:
+        properties:
+          policyRevisionId:
+            type: string
+      description: >
+        A value as resolved by Backend-Core. `policySource` and
+        `policyRevisionId` are the ones the till receives in the manifest's
+        `freshness`; the id is `null` exactly for `system`.
+      properties:
+        policySource:
+          type: string
+          enum: [system, tenant, store]
+        policyRevisionId:
+          type: [string, "null"]
+          format: uuid
+        value:
+          $ref: "#/components/schemas/PricingOfflineSettingsValue"
+
+    TenantLevelPricingOfflineSettings:
+      description: The tenant level; never `store`.
+      allOf:
+        - $ref: "#/components/schemas/ResolvedPricingOfflineSettings"
+        - properties:
+            policySource:
+              enum: [system, tenant]
+
+    PricingOfflineSettingsChange:
+      type: object
+      additionalProperties: false
+      required: [reason, createdByUserId, createdAt]
+      description: Who published the latest revision of the level, when and why.
+      properties:
+        reason:
+          $ref: "#/components/schemas/Reason"
+        createdByUserId:
+          type: string
+          format: uuid
+          description: The `users.id` who published it.
+        createdAt:
+          type: string
+          format: date-time
+          description: Server time at publish.
+
+    TenantPricingOfflineSettings:
+      type: object
+      additionalProperties: false
+      required: [tenantLevel, latestChange, latestRevisionId]
+      if:
+        properties:
+          tenantLevel:
+            properties:
+              policySource:
+                const: system
+      then:
+        properties:
+          latestChange:
+            type: "null"
+          latestRevisionId:
+            type: "null"
+      else:
+        properties:
+          latestChange:
+            type: object
+          latestRevisionId:
+            type: string
+      description: >
+        `latestRevisionId` is the `expectedRevisionId` of the next tenant
+        publish. It equals `tenantLevel.policyRevisionId`. It and `latestChange`
+        are `null` until the tenant sets a value.
+      properties:
+        tenantLevel:
+          $ref: "#/components/schemas/TenantLevelPricingOfflineSettings"
+        latestChange:
+          oneOf:
+            - $ref: "#/components/schemas/PricingOfflineSettingsChange"
+            - type: "null"
+        latestRevisionId:
+          type: [string, "null"]
+          format: uuid
+
+    StorePricingOfflineSettingsChange:
+      type: object
+      additionalProperties: false
+      required: [kind, reason, createdByUserId, createdAt]
+      description: Who published the Store's latest revision, when and why.
+      properties:
+        kind:
+          type: string
+          enum: [set, clear]
+          description: A `set` is the active override; after a `clear` the Store follows the tenant level.
+        reason:
+          $ref: "#/components/schemas/Reason"
+        createdByUserId:
+          type: string
+          format: uuid
+          description: The `users.id` who published it.
+        createdAt:
+          type: string
+          format: date-time
+          description: Server time at publish.
+
+    StorePricingOfflineSettings:
+      type: object
+      additionalProperties: false
+      required: [storeId, effective, tenantLevel, latestChange, latestRevisionId]
+      allOf:
+        - if:
+            properties:
+              latestChange:
+                type: object
+                properties:
+                  kind:
+                    const: set
+          then:
+            properties:
+              effective:
+                properties:
+                  policySource:
+                    const: store
+          else:
+            properties:
+              effective:
+                properties:
+                  policySource:
+                    enum: [system, tenant]
+        - if:
+            properties:
+              latestChange:
+                type: "null"
+          then:
+            properties:
+              latestRevisionId:
+                type: "null"
+          else:
+            properties:
+              latestRevisionId:
+                type: string
+        - if:
+            properties:
+              effective:
+                properties:
+                  policySource:
+                    const: system
+          then:
+            properties:
+              tenantLevel:
+                properties:
+                  policySource:
+                    const: system
+        - if:
+            properties:
+              effective:
+                properties:
+                  policySource:
+                    const: tenant
+          then:
+            properties:
+              tenantLevel:
+                properties:
+                  policySource:
+                    const: tenant
+      description: >
+        `effective` is what the Store's tills receive: the active override
+        (`policySource: store`, and `policyRevisionId` equal to
+        `latestRevisionId`) or a copy of `tenantLevel`. `latestRevisionId`
+        is the `expectedRevisionId` of the next override publish: the Store's
+        latest revision, a `clear` included. It and `latestChange` are `null`
+        before the first.
+      properties:
+        storeId:
+          type: string
+          format: uuid
+        effective:
+          $ref: "#/components/schemas/ResolvedPricingOfflineSettings"
+        tenantLevel:
+          $ref: "#/components/schemas/TenantLevelPricingOfflineSettings"
+        latestChange:
+          oneOf:
+            - $ref: "#/components/schemas/StorePricingOfflineSettingsChange"
+            - type: "null"
+        latestRevisionId:
+          type: [string, "null"]
+          format: uuid
+
+    Reason:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: "\\S"
+      description: Why the settings changed, 1 to 200 characters and not blank. No PII.
+
+    PublishTenantPricingOfflineSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevisionId, value, reason]
+      description: The tenant comes from the path and the session, never the body.
+      properties:
+        expectedRevisionId:
+          type: [string, "null"]
+          format: uuid
+          description: The tenant read's `latestRevisionId`.
+        value:
+          $ref: "#/components/schemas/PricingOfflineSettingsValue"
+        reason:
+          $ref: "#/components/schemas/Reason"
+
+    PublishStorePricingOfflineSettingsOverrideRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedRevisionId, kind, reason]
+      if:
+        properties:
+          kind:
+            const: set
+        required: [kind]
+      then:
+        required: [value]
+      else:
+        not:
+          required: [value]
+      description: A `set` carries the whole `value`; a `clear` carries none. The Store comes from the path.
+      properties:
+        expectedRevisionId:
+          type: [string, "null"]
+          format: uuid
+          description: The Store read's `latestRevisionId`.
+        kind:
+          type: string
+          enum: [set, clear]
+        value:
+          $ref: "#/components/schemas/PricingOfflineSettingsValue"
+        reason:
+          $ref: "#/components/schemas/Reason"
+
+    Error:
+      type: object
+      required: [error]
+      description: >
+        Canonical error envelope. Out-of-scope and cross-tenant refusals are
+        non-disclosing (§II, §XII).
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable error code.
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data, no cause enumeration.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+    StoreOverridesLooserError:
+      type: object
+      required: [error]
+      description: The `Error` envelope with the Stores that block a tenant publish.
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              const: store_overrides_looser_than_tenant
+            message:
+              type: string
+              description: Human-readable summary. No sensitive data.
+            request_id:
+              type: string
+              format: uuid
+              description: Server-side correlation id.
+            details:
+              type: object
+              additionalProperties: false
+              required: [storeIds]
+              properties:
+                storeIds:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+                  description: >
+                    Every Store of the tenant whose active override would be
+                    looser than the new value. A deactivated Store counts,
+                    because it can come back; a deleted Store does not.
+
+    IdempotencyInProgressBody:
+      type: object
+      additionalProperties: false
+      required: [error, retryAfterSec]
+      description: The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope).
+      properties:
+        error:
+          type: string
+          const: idempotency_in_progress
+        retryAfterSec:
+          type: integer
+          minimum: 1
+
+  responses:
+    ReadValidationFailure:
+      description: >
+        400 `validation_error`: a malformed path id or an unknown query parameter.
+        Checked before any database read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WriteValidationFailure:
+      description: >
+        400: `validation_error` (a malformed path id or body, an unknown key, a
+        value outside its bounds, `warnAfterSeconds` above
+        `maxStalenessSeconds`, `onlineWindowSeconds` below
+        `pollIntervalSeconds` + 60, a `set` without a value or a `clear` with
+        one), or the `IdempotencyInterceptor`'s `idempotency_key_required` /
+        `idempotency_key_malformed`. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: >
+        401 `unauthorized`: no human dashboard session. A bearer-only request
+        (`dashboard_api` included) is refused (`SessionOnlyAdminGuard`).
+        Non-disclosing.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginRejected:
+      description: >
+        403 `origin_rejected` (RT-430): a cookie-authenticated publish whose
+        `Origin` is missing or not allowed. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: >
+        404 `not_found`, non-disclosing: identical for another tenant, a store
+        of another tenant or outside the caller's store scope, an absent id
+        and a role outside the operation's list.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: >
+        409, `error.code` one of:
+        `pricing_offline_settings_changed_concurrently` (`expectedRevisionId`
+        is not the level's latest revision; reload and retry);
+        `idempotency_key_conflict` (the same `Idempotency-Key` with a different
+        body). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TenantValueUnprocessable:
+      description: >
+        422 `store_overrides_looser_than_tenant`: the new value would leave an
+        active Store override looser. `error.details.storeIds` names those
+        Stores; an `owner` with access to them must replace or clear their
+        overrides first. Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/StoreOverridesLooserError"
+    StoreOverrideUnprocessable:
+      description: >
+        422, `error.code` one of: `override_looser_than_tenant` (the override
+        is looser than the tenant level);
+        `override_not_active` (a `clear` while the Store has no active
+        override). Nothing is written.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyInProgress:
+      description: >
+        425 `idempotency_in_progress`: the first request with this
+        `Idempotency-Key` is still being processed. Retry after `Retry-After`
+        seconds with the same key and body. Nothing is written by this
+        request.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfterInProgress"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IdempotencyInProgressBody"
+    SystemFailure:
+      description: >
+        500 `internal_error`: an unexpected server error, recorded
+        server-side under `request_id` and never returned.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: >
+        429 `rate_limited` (RT-574): the caller's per-user budget for this
+        class of operation is spent. The body is the canonical error
+        envelope with a non-disclosing message (no budget, class or window);
+        its `request_id` equals the `X-Request-Id` response header. Honour
+        `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it
+        never means the session ended. The console limit is
+        server-configured and may not be enforced, so a client must handle a
+        429 but must not expect one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/ConsoleRetryAfter"
+        Cache-Control:
+          description: Always `no-store` on a 429.
+          required: true
+          schema:
+            type: string
+            enum: [no-store]
+        X-Request-Id:
+          description: >
+            The request id, equal to `error.request_id` in the body: the
+            inbound `X-Request-Id` when it is a well-formed UUID, otherwise a
+            server-minted one.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
