@@ -8,7 +8,7 @@
 > a spec disagree about present behaviour, **this document wins**; open an issue for the drift.
 >
 > Scope boundaries:
-> - [`synchronization.md`](./synchronization.md) owns the **cross-repo** boundary (POS ↔ Data-Pulse-2 ↔ Connector ↔ ERPNext).
+> - [`synchronization.md`](./synchronization.md) owns the **cross-product** boundary (POS ↔ Data-Pulse-2 ↔ Connector ↔ ERPNext). Data-Pulse-2 (DP2) is the former name of Backend-Core, `services/backend-core` in this repository.
 > - [`../../specs/README.md`](../../specs/README.md) is the spec **status index** — which specs are active, implemented, deferred, or superseded.
 > - This file owns everything **inside** the POS process.
 
@@ -69,7 +69,7 @@ The navigation allow-list and the IPC sender guard consume the **same** `resolve
 `src/main/index.ts` is the composition root. It wires everything inside a single
 `app.whenReady()` chain and owns no process-lifetime mutable state of its own.
 
-Three lifecycle concerns are factored out into `src/main/app/`:
+The main lifecycle concerns are factored out into `src/main/app/`:
 
 | Module | Owns |
 |:--|:--|
@@ -77,6 +77,9 @@ Three lifecycle concerns are factored out into `src/main/app/`:
 | `bootstrap-db.ts` | DB handle ownership and close mechanics (open/migrate stay at the root) |
 | `bootstrap-workers.ts` | Background-worker teardown: stop order, failure isolation, idempotency |
 | `single-instance.ts` | The one-process-per-terminal lock and the second-launch focus (RT-203) |
+
+The wiring of each feature (offers, returns, shift, trusted clock and so on) lives in its own file under
+`src/main/bootstrap/`, called from the root directly or through another bootstrap file.
 
 ### Single instance per terminal — load-bearing
 
@@ -115,7 +118,7 @@ against a closed handle. `closeDbHandle()` preserves that sequencing:
 
 ```
 updateServiceHandle?.stop() // the updater's scheduled check (RT-772)
-workerRegistry.stopAll()   // finalize listener → read-down driver → sale-sync interval
+workerRegistry.stopAll()   // finalize listener first; full order: STOP_ORDER in bootstrap-workers.ts
 dbHolder.close()           // only then
 ```
 
@@ -201,16 +204,47 @@ so a replayed finalize cannot double-write. The Sale is durable before any recei
 is dispatched afterwards and is explicitly *not* part of the transaction. An idempotent replay does
 not re-print.
 
+### Trusted clock
+
+`src/main/trusted-clock/` holds the till's one trusted clock (RTV-20). Trusted time is the server time of
+a Backend-Core answer plus the time elapsed since on a monotonic clock. The Windows clock is never a
+source of trusted time; it is used only to detect problems and to make data look older, never newer.
+
+- **States:** `anchored` (a server reading in this process), `unverified` (none since the process started
+  or Windows resumed) and `suspect` (the Windows clock moved unexpectedly). Outside `anchored`, the
+  trusted time stays frozen at the last trusted instant.
+- **Restarts:** its marks are sealed in the till database (migration 0079) and re-read at start.
+- **Users today:** offers, which use only their own last server reading plus the monotonic time since; the
+  states and the frozen instant do not apply to them. Offline pricing is planned to use those and does
+  not yet.
+
+### Offers
+
+`src/main/offers/` reads the store's Offer Pack, keeps it on disk and plans which offers apply to a cart.
+The money is computed by the Offer Engine package shared with Backend-Core
+(`services/backend-core/packages/offer-engine`). Finalize freezes the applied discount onto the sale
+lines. With no usable pack, the customer pays the regular price.
+
 ---
 
 ## 5. Network legs
 
-Both legs are one-directional and go only to Data-Pulse-2.
+All business traffic goes only to Data-Pulse-2. The other destinations are the identity provider,
+for operator password sign-in (`src/main/operator/descope-client.ts`), the configured update origin
+(section 4) and, in lab and dev builds configured for it, the error-reporting service.
 
-| Leg | Direction | Driver |
+| Leg | Direction | Driver (under `src/main/`) |
 |:--|:--|:--|
-| **Catalogue read-down** | DP2 → POS | `src/main/catalogue/read-down/` — snapshot into the local read model |
-| **Sale capture-up** | POS → DP2 | `src/main/sales-sync/` — drains the outbox and POSTs finalized sales |
+| **Catalogue read-down** | DP2 → POS | `catalogue/read-down/` — snapshot and deltas into the local read model |
+| **Store read-downs** | DP2 → POS | `offers/`, `availability/`, `inventory-safety/`, `branding/`, `cash-variance-policy/` |
+| **Sale capture-up** | POS → DP2 | `sales-sync/` — drains the outbox and POSTs finalized sales |
+| **Other uploads** | POS → DP2 | `shift-cashup/`, `returns/`, `sale-void/`, `audit/`, `quarantine-upload/`, `unknown-items/`, `lost-demand/` |
+| **Live requests** | both | `operator/`, `sale-history/`, `tracked-lines/`, `payments/voucher-authority-client/` |
+| **Terminal** | both | `pairing/`, `device-token-rotation/`, `device-health/`, `terminal-status/`, `observability/` |
+
+The complete list of Backend-Core clients and routes is
+`tests/contract/backend-core/client-registry.ts`. A contract test fails when a module calls `fetch`
+without being registered there.
 
 **The enqueue/drain split is intentional.** `src/main/sync-outbox/` is written by 008's finalize
 transaction (enqueue-only); `src/main/sales-sync/` is 011's drain engine. They are deliberately
@@ -292,7 +326,8 @@ logs**, enforced by pino redaction.
 ## 7. Feature flags
 
 Flags are **fail-closed** — every one defaults to `false` (`src/renderer/stores/feature-flags-store.ts`):
-`cart`, `payments`, `saleFinalization`, `productSearch`.
+`cart`, `payments`, `saleFinalization`, `productSearch`, `voucherTender`, `returns`, `shiftCashup`,
+`saleVoid`, `cardTender`.
 
 This matters when reading the UI: several cashier surfaces are **built and tested but gated off**.
 A route rendering a reserved-slot placeholder does not mean the feature is missing — it usually means
@@ -329,5 +364,7 @@ Two testing patterns are worth knowing before you change main-process wiring:
 | Add an IPC channel | `src/shared/bridge-api.ts`, then `src/main/ipc/` |
 | Understand sale durability | `src/main/sales/finalize-transaction.ts` |
 | Understand offline reconciliation | `src/main/sync-outbox/` (write), `src/main/sales-sync/` (drain) |
-| Understand the cross-repo boundary | [`synchronization.md`](./synchronization.md) |
+| Add a call to Backend-Core | `tests/contract/backend-core/client-registry.ts` |
+| Understand trusted time | `src/main/trusted-clock/trusted-clock.ts` |
+| Understand the cross-product boundary | [`synchronization.md`](./synchronization.md) |
 | Find out if a spec is current | [`../../specs/README.md`](../../specs/README.md) |
