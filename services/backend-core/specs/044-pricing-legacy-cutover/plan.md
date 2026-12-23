@@ -811,9 +811,9 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   after a post-flip snapshot) pass with it; it adds the `authority_flip_sequence` rule only for a proven
   gap. **Outcome (RTV-19 A2):** the held `legacy` cursor was that gap, so the cursor also carries
   `authority_flip_sequence` (`pf`, §7.3). During a rolling deploy an older build issues cursors without it, which a
-  newer one refuses once the tenant has flipped: extra re-baselines until the older build is gone, never a stale read.
-  Listing price-less rows changes the existing exclusion. Tests: the catalogue, ongoing-gate and cursor items of
-  §12, under both authorities.
+  newer one refuses once the tenant has flipped, and ignores the value in one it is given. So no authority change runs
+  while an older build still serves. Listing price-less rows changes the existing exclusion. Tests: the catalogue,
+  ongoing-gate and cursor items of §12, under both authorities.
 
 **(B) POS Pricing Integration** (all after D1)
 

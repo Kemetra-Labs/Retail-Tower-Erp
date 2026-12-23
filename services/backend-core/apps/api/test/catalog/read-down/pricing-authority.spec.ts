@@ -524,7 +524,9 @@ describe("RTV-19 A2 — the capability gate", () => {
     await setAuthority("legacy");
     // Its pages still list price-less rows, so the header still decides; a fresh walk does not need it.
     expect(codeOf((await read("snapshot", null, { limit: 1, page_token: pricingWalk })).body)).toBe("pos_upgrade_required");
-    expect((await read("snapshot", "1", { limit: 1, page_token: pricingWalk })).status).toBe(200);
+    const rest = await read("snapshot", "1", { page_token: pricingWalk });
+    expect(rest.status).toBe(200);
+    expect(rest.body).toMatchObject({ pricingAuthority: "pricing", unpriced_items: expect.arrayContaining([expect.objectContaining({ product_id: P_LEGACY_ONLY })]) });
     expect((await read("snapshot", null, { limit: 1 })).status).toBe(200);
   });
 });

@@ -499,7 +499,7 @@ export class ReadDownService {
  * How a resolved row is served (R5). Under `legacy` a row that is active but unpriced or not
  * representable is left out and counted as an unpriced issue (R6: never on the sellable stream,
  * FR-043/044). Under `pricing` it is listed without a price, which is ordinary (a scheduled price)
- * unless the resolver failed: that is a data defect and is still counted.
+ * unless a data defect kept Pricing from answering: that is still counted.
  */
 function listRow(row: ResolvedRow): ListedRow {
   // RT-1577: the one predicate, shared with the POS availability snapshot.

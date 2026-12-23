@@ -228,6 +228,50 @@ describe("RTV-19 read-down pricing shadow", () => {
     }
   });
 
+  it("RTV-19 A2: a store that missed the revision ending its own price is unexplained", async () => {
+    if (skip()) return;
+    const storeEvent = "0a000000-0000-7000-8000-0000b1a2e001";
+    await withReplica(async (query) => {
+      // Revision 2 ended this store's 11.00 and never reached it: the head says 10.00, its tills still say 11.00.
+      await query(
+        `INSERT INTO pricing_revisions (id, tenant_id, revision_no, change_set_id, kind, published_by_user_id, correlation_id)
+         VALUES (gen_random_uuid(), $1, 2, gen_random_uuid(), 'legacy_import', $2, $2)`,
+        [TENANT, ACTOR],
+      );
+      await query(
+        `INSERT INTO price_events (id, tenant_id, price_book_id, scope, store_id, product_id, price, currency_code, time_basis, effective_from,
+                                   state, published_in_revision, ended_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+         VALUES ($1, $2, $3, 'store', $4, $5, '11.00', 'EGP', 'absolute', '2020-01-01T00:00:00Z', 'superseded', 1, 2, $6, 'legacy_import', $7, $7)`,
+        [storeEvent, TENANT, BOOK, STORE, P_EQUAL, CS1, ACTOR],
+      );
+    });
+    try {
+      await snapshot();
+      expect(recorded()).toEqual({ unexplained: 2, blocked_exception: 1 });
+      expect(failure).not.toHaveBeenCalled();
+    } finally {
+      await withReplica(async (query) => {
+        await query(`DELETE FROM price_events WHERE id = $1`, [storeEvent]);
+        await query(`DELETE FROM pricing_revisions WHERE tenant_id = $1 AND revision_no = 2`, [TENANT]);
+      });
+    }
+  });
+
+  it("RTV-19 A2: an inactive store is not checked against a projection no publish sends it", async () => {
+    if (skip()) return;
+    const run = (sql: string) => withReplica(async (query) => void (await query(sql, [TENANT, STORE, ACTOR])));
+    await run(`WITH off AS (UPDATE stores SET is_active = false WHERE tenant_id = $1 AND id = $2)
+               DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND $3::uuid IS NOT NULL`);
+    try {
+      await snapshot();
+      expect(recorded()).toEqual({ unexplained: 1, blocked_exception: 1 });
+      expect(failure).not.toHaveBeenCalled();
+    } finally {
+      await run(`WITH on_again AS (UPDATE stores SET is_active = true WHERE tenant_id = $1 AND id = $2)
+                 INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`);
+    }
+  });
+
   it("a legacy change after the import watermark is import_lag on the delta read", async () => {
     if (skip()) return;
     // The horizon is server-wide and specs share one Postgres: a transaction older than the seed

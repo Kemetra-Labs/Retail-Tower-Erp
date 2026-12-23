@@ -15,7 +15,9 @@
  *
  * Pricing bundle B adds two checks to the same sweep, both blocking a cutover:
  *   - the wire-amount check: for an equal priced pair, the amount string the read-down emits for
- *     the legacy value (`normalizeAmount`) must be the same decimal as the resolver amount
+ *     the legacy value (`normalizeAmount`) must be the same decimal as the resolver amount. A price the
+ *     read-down's minor-unit map cannot represent still blocks: legacy leaves that product out, so a
+ *     cutover would start selling it (RTV-19 A2 serves it exactly under `pricing`)
  *     (`equivalence.ts` `checkWireAmount`), so a rendering that drops a significant digit cannot
  *     pass at `numeric(19,4)` and charge a till a different amount;
  *   - a second pass at the next future event boundary: the earliest future `effective_from` among
@@ -41,13 +43,13 @@ import type { PoolClient } from "pg";
 import { changeLogPairsSince, liveProductIds, normalizeAmount, readLegacyPrices } from "../../catalog";
 import { allStoreZones } from "../../stores";
 import { loadBook, loadEvents, loadMemberships } from "../inquiry/price-inquiry.repository";
-import { isStoreMembership, membershipInterval, resolvePrice } from "../resolution/resolve";
+import { isStoreMembership, membershipInterval, resolvePrice, visibleAt } from "../resolution/resolve";
 import { localWallClockToInstant } from "../resolution/store-local-time";
 import type { PriceResolution, ResolutionPriceEvent, ResolutionStore, ResolutionZoneMembership } from "../resolution/types";
 import { BLOCKS_CUTOVER, checkWireAmount, classifyPair, emptyPairCounts, type LegacyValue, type PairClass } from "./equivalence";
 import { westernmost } from "./legacy-import-plan";
 import { headRevision, lastImportRun } from "./legacy-import.repository";
-import { projectionCheck, storeRevisions } from "./projection-check";
+import { oldestRevision, projectionCheck, storeRevisions } from "./projection-check";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -171,11 +173,11 @@ async function loadInputs(client: Queryable, tenantId: string, at: Date, run: { 
   };
 }
 
-/** The events of `batch` at `revision`, by product. */
-async function eventsByProduct(client: Queryable, tenantId: string, input: SweepInputs, batch: string[], revision: number) {
+/** The events of `batch` visible at any revision from `sinceRevision` to `revision`, by product. */
+async function eventsByProduct(client: Queryable, tenantId: string, input: SweepInputs, batch: string[], revision: number, sinceRevision: number) {
   const byProduct = new Map<string, ResolutionPriceEvent[]>();
   if (input.book === null) return byProduct;
-  const { events } = await loadEvents(client, { tenantId, bookId: input.book.id, storeId: null, productIds: batch, sellUnit: "each", revision });
+  const { events } = await loadEvents(client, { tenantId, bookId: input.book.id, storeId: null, productIds: batch, sellUnit: "each", revision, sinceRevision });
   for (const e of events) {
     const list = byProduct.get(e.productId);
     if (list === undefined) byProduct.set(e.productId, [e]);
@@ -266,17 +268,19 @@ export function eventStartInstants(event: ResolutionPriceEvent, keys: readonly R
   return [...out];
 }
 
-/** The earliest visible event start strictly after `afterMs` among `byProduct`, folded into `current`. */
+/** The earliest start of an event visible at `revision` strictly after `afterMs` among `byProduct`, folded into `current`. */
 function earliestFutureStart(
   byProduct: ReadonlyMap<string, readonly ResolutionPriceEvent[]>,
   keys: readonly ResolutionStore[],
   zoneAt: ZoneAt,
+  revision: number,
   afterMs: number,
   current: number | null,
 ): number | null {
   let next = current;
   for (const events of byProduct.values()) {
     for (const event of events) {
+      if (!visibleAt(event, revision)) continue;
       for (const startMs of eventStartInstants(event, keys, zoneAt)) {
         if (startMs > afterMs && (next === null || startMs < next)) next = startMs;
       }
@@ -292,12 +296,13 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
   const input = await loadInputs(client, tenantId, at, run);
   const { book, products, bookZone } = input;
   const revision = input.head ?? 0;
-  const memberships = book === null ? [] : await loadMemberships(client, { tenantId, bookId: book.id, storeId: null, revision });
+  const reached = await storeRevisions(client, tenantId, input.stores.map((s) => s.id), revision);
+  const sinceRevision = oldestRevision(reached, revision);
+  const memberships = book === null ? [] : await loadMemberships(client, { tenantId, bookId: book.id, storeId: null, revision, sinceRevision });
   const membershipsByStore = groupBy(memberships, (m) => m.storeId);
 
   const keys: ResolutionStore[] = input.stores.map((s) => ({ id: s.id, tenantId, timezone: s.timezone }));
   if (bookZone !== null) keys.push({ id: BOOK_LAYER, tenantId, timezone: bookZone });
-  const reached = await storeRevisions(client, tenantId, input.stores.map((s) => s.id), revision);
   // Operating Stores only, built once per Store: the projector keeps the converted store-local bounds.
   const projections = new Map<string, ReturnType<typeof projectionCheck>>();
   for (const key of keys) {
@@ -311,7 +316,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
   const batchEvents = async (i: number, batch: string[]): Promise<Map<string, ResolutionPriceEvent[]>> => {
     const cached = batches.get(i);
     if (cached !== undefined) return cached;
-    const loaded = await eventsByProduct(client, tenantId, input, batch, revision);
+    const loaded = await eventsByProduct(client, tenantId, input, batch, revision, sinceRevision);
     batches.set(i, loaded);
     return loaded;
   };
@@ -339,7 +344,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
       const batch = products.slice(i, i + PRODUCT_BATCH);
       const byProduct = await batchEvents(i, batch);
-      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, at.getTime(), nextBoundaryMs);
+      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, revision, at.getTime(), nextBoundaryMs);
       for (const productId of batch) {
         const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
         for (const key of keys) {

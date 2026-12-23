@@ -107,8 +107,8 @@ export interface SellPathPricingPort {
    * The Pricing price of each of `productIds` at the store and `instant`, resolved at the state's
    * head revision in the state's store time zone (sell unit `each`, Store > Zone > Book), so a
    * snapshot that pins its state prices every page identically. Only called under `pricing`. A product
-   * the resolver leaves unpriced maps to null and one it answers with an error (a data defect) to
-   * `error`: neither has a price (fail closed, no legacy fallback). Every requested id is present
+   * without a price at the instant maps to null and one a data defect keeps from being priced (a resolver
+   * error, an unrepresentable price, no Book, revision or store zone) to `error`: neither has a price (fail closed, no legacy fallback). Every requested id is present
    * in the map.
    */
   resolvePrices(

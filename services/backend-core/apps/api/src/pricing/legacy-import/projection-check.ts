@@ -11,6 +11,10 @@
  * An inactive Store is not checked: a publish does not reach it, and reactivating it records the
  * tenant's head for it in the same transaction (`bootstrapStore`), so its rows are behind by design.
  *
+ * A Store behind the head still holds what a later revision ended, so the caller loads the rows visible
+ * at any revision from the oldest one compared ({@link oldestRevision}) to the head; the projector and
+ * the resolver each keep the rows of their own revision.
+ *
  * It answers yes or no only: no price leaves it.
  */
 import type { PoolClient } from "pg";
@@ -38,7 +42,7 @@ export async function storeRevisions(
   head: number,
 ): Promise<Map<string, StoreRevision | null>> {
   const wanted = new Set(storeIds);
-  const operating = (await liveAndNamedStores(client, tenantId, [])).filter((s) => s.live && wanted.has(s.id)).map((s) => s.id);
+  const operating = (await liveAndNamedStores(client, tenantId, [])).filter((s) => wanted.has(s.id)).map((s) => s.id);
   const r = await client.query<{ store_id: string; revision_no: string; published_at: Date }>(
     `SELECT DISTINCT ON (s.store_id) s.store_id::text AS store_id, s.revision_no::text AS revision_no, r.published_at
        FROM pricing_revision_stores s
@@ -50,6 +54,13 @@ export async function storeRevisions(
   const reached = new Map<string, StoreRevision | null>(operating.map((id) => [id, null]));
   for (const row of r.rows) reached.set(row.store_id, { revision: Number(row.revision_no), floorMs: row.published_at.getTime() });
   return reached;
+}
+
+/** The oldest revision among those Stores, `head` when none is behind it. */
+export function oldestRevision(reached: ReadonlyMap<string, StoreRevision | null>, head: number): number {
+  let oldest = head;
+  for (const store of reached.values()) if (store !== null && store.revision < oldest) oldest = store.revision;
+  return oldest;
 }
 
 /** Whether the projection of one key at an instant carries `legacy`. */

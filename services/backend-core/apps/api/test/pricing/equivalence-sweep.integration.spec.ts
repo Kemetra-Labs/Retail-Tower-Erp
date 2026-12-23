@@ -20,6 +20,7 @@ import { runSweepCli, sweepFromEnv, sweepPoolConfig } from "../../src/cli/pricin
 import { runFromEnv } from "../../src/cli/pricing-legacy-import";
 import type { ParsedArgs } from "../../src/cli/pricing-legacy-import/cli";
 import { runEquivalenceSweep, type LegacyImportResult, type SweepResult } from "../../src/pricing";
+import { storeRevisions } from "../../src/pricing/legacy-import/projection-check";
 import { APP_ROLE_NAME, APP_ROLE_PASSWORD, applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const id = (tag: string): string => `0e000000-0000-7000-8000-${tag.padStart(12, "0")}`;
@@ -389,6 +390,39 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(code).toBe(4);
     expect(lines).toContain("equal 11 · reason_only 0 · import_lag 0 · blocked_exception 0 · unexplained 1");
     expect(lines.at(-1)).toMatch(/not ready/);
+  });
+
+  maybe("RTV-19 A2: a Store that missed the revision ending its own price still holds that price", async () => {
+    const replica = async (sql: string, params: unknown[]): Promise<void> => {
+      const c = await admin().connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        await c.query(sql, params as never);
+        await c.query("COMMIT");
+      } finally {
+        c.release();
+      }
+    };
+    // Undo the drift above, then retire the override: Cairo falls back to the Book's 10.50.
+    await replica(`UPDATE store_product_overrides SET price = 9.75 WHERE tenant_id = $1 AND product_id = $2`, [T, P.a]);
+    await admin().query(`UPDATE store_product_overrides SET retired_at = now() WHERE tenant_id = $1 AND product_id = $2`, [T, P.a]);
+    await runImport(later(7));
+    expect(report(await sweep(later(8)))).toMatchObject({ headRevision: 3, cutoverReady: true, projection: { checked: 3, mismatches: 0 } });
+
+    await replica(`DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND revision_no = 3`, [T, S_CAIRO]);
+    const r = report(await sweep(later(8)));
+    expect(r.counts).toMatchObject({ equal: 12, unexplained: 0 });
+    expect(r.projection).toEqual({ checked: 3, mismatches: 1, samples: [{ store: S_CAIRO, productId: P.a, legacy: "priced", pricing: "priced" }] });
+    expect(r.cutoverReady).toBe(false);
+  });
+
+  maybe("the Store revision is the newest at or below the head it is read at; an inactive Store has none", async () => {
+    const at = (head: number) =>
+      runWithTenantContext(env!.app, { tenantId: T, isPlatformAdmin: false }, (client) => storeRevisions(client, T, [S_CAIRO, S_LONDON], head));
+    expect([...(await at(2))].map(([store, r]) => [store, r?.revision])).toEqual([[S_CAIRO, 2]]);
+    expect([...(await at(1))].map(([store, r]) => [store, r?.revision])).toEqual([[S_CAIRO, 1]]);
+    expect([...(await at(0))]).toEqual([[S_CAIRO, null]]);
   });
 
   maybe("the CLI's transactions are one REPEATABLE READ, READ ONLY snapshot under the tenant pin", async () => {
