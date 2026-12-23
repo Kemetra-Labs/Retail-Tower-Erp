@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 63dd9ca684f8be07dd79420d234ffbba922e935a
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 0e5f66779b8d26af380e5d524c479391ca6f05cf
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -28279,9 +28279,53 @@ export namespace PurchasingSchema {
             put?: never;
             /**
              * Record a payment to a supplier against its invoices.
-             * @description Owner or `tenant_admin`. Validates the allocations (same supplier, posted invoices, no over-allocation, sum equal to `amount`) and the method, then writes the payment and its `supplier_payment` posting intent in one transaction. Nothing is written for a 4xx.
+             * @description Owner or `tenant_admin`. Validates the allocations (same supplier, posted invoices, no over-allocation, allocations less credits equal to `amount`) and the method, then writes the payment and its `supplier_payment` posting intent in one transaction. Nothing is written for a 4xx.
              */
             post: operations["consoleCreateSupplierPayment"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/suppliers/{supplierId}/balance": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read what is owed to one supplier, and its unused credit.
+             * @description Owner or `tenant_admin`. The supplier's figures from the latest reading, whatever its age (`reading` says how old it is), and separately what was recorded before the books started.
+             */
+            get: operations["consoleGetSupplierBalance"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/purchasing/supplier-balance-reading": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Read how old the latest supplier balance reading is.
+             * @description Owner or `tenant_admin`. Poll it while a new reading is awaited.
+             */
+            get: operations["consoleGetSupplierBalanceReading"];
+            put?: never;
+            /**
+             * Ask ERPNext for a new supplier balance reading.
+             * @description Owner or `tenant_admin`. No body. Opens a request unless one is already open, in which case that one is returned: asking twice asks ERPNext once. Not audited: it changes no business record and the screens send it on opening. The answer comes from the Connector, normally within a minute or two; read it with `consoleGetSupplierBalanceReading`. An idempotent replay returns the first answer, so use a new key for each new wish.
+             */
+            post: operations["consoleRequestSupplierBalanceReading"];
             delete?: never;
             options?: never;
             head?: never;
@@ -28481,7 +28525,7 @@ export namespace PurchasingSchema {
                 nextPageToken?: string;
             };
             /**
-             * @description From the recorded supplier payments allocated to the invoice.
+             * @description From the recorded supplier payments allocated to the invoice. Once RTV-42 is served, and for the list filter too: `paid` when nothing is owed on an invoice that is not cancelled, `partly_paid` when something is owed and a recorded payment or a return counts against it, otherwise `unpaid`.
              * @enum {string}
              */
             InvoicePaymentState: "unpaid" | "partly_paid" | "paid";
@@ -28586,6 +28630,8 @@ export namespace PurchasingSchema {
                 paidAmount: components["schemas"]["NonNegativeAmount"];
                 outstandingAmount: components["schemas"]["NonNegativeAmount"];
                 payment: components["schemas"]["InvoicePaymentState"];
+                /** @description RTV-42, contract only until served. What is owed, and from where. */
+                balance?: components["schemas"]["InvoiceBalance"];
                 note?: string | null;
                 posting: components["schemas"]["PostingState"];
             };
@@ -28593,9 +28639,99 @@ export namespace PurchasingSchema {
                 items: components["schemas"]["SupplierInvoice"][];
                 nextPageToken?: string;
             };
+            /**
+             * @description Why there is no reading to pay against. The first that fits: `connector_offline` (the last finished request got no answer), `result_too_large` (ERPNext holds more open documents than one reading may carry; support has to act) and `read_failed` (ERPNext could not be read), each until a reading succeeds, also while a newer request is open, so a lasting failure is never shown as progress; `reading_in_progress` (a request is open and nothing has failed since the last reading); `never_read` (ERPNext was never asked); `too_old` (the last reading is over 15 minutes old).
+             * @enum {string}
+             */
+            BalanceUnavailableReason: "never_read" | "too_old" | "reading_in_progress" | "connector_offline" | "result_too_large" | "read_failed";
+            BalanceReading: {
+                /** @description Whether the latest reading is recent enough to pay against. */
+                usable: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the latest reading was requested; the figures are at least as recent as this. Null when there has never been one.
+                 */
+                readingAt: string | null;
+                /** @description Null when `usable`. A failed newer request does not make a usable reading unusable. `requestedAt` says whether another try is under way. */
+                problem: components["schemas"]["BalanceUnavailableReason"] | null;
+                /**
+                 * Format: date-time
+                 * @description When the reading now awaited was requested; null when none is.
+                 */
+                requestedAt: string | null;
+            };
+            /**
+             * @description The first that fits. `before_books_start`: recorded while purchase posting was off, so never sent to ERPNext. `cancelled`: cancelled in ERPNext. `owed`: listed in the latest reading; ERPNext's figure. `refused`: ERPNext refused the invoice, or it needs reconciliation. `updating`: waiting to be posted, or posted after the latest reading was requested. `not_read`: posted, but there has never been a reading. `nothing_owed`: posted before the latest reading was requested and not listed in it.
+             * @enum {string}
+             */
+            InvoiceBalanceState: "before_books_start" | "owed" | "nothing_owed" | "updating" | "not_read" | "refused" | "cancelled";
+            InvoiceBalance: {
+                state: components["schemas"]["InvoiceBalanceState"];
+                /** @description What is owed. Null when it is not known (`updating`, `not_read`, `refused`, `cancelled`, or a `before_books_start` invoice with VAT, which Backend-Core does not calculate). */
+                owedAmount: components["schemas"]["NonNegativeAmount"] | null;
+                /** @description The most a payment may allocate: `owedAmount` less every payment that had no final outcome when the reading was requested, also one posted since, but not one ERPNext has refused outright (one that needs reconciliation, or whose attempts ran out, is not refused outright); never below zero. `0` while a return blocks the invoice, while posting is switched off for an invoice that is in ERPNext, and once posting is on for one recorded before the books started. For a `before_books_start` invoice while posting is off it equals `owedAmount`, which already counts every payment. It does not look at the age of the reading (`BalanceReading.usable` does). Null when `owedAmount` is. */
+                availableAmount: components["schemas"]["NonNegativeAmount"] | null;
+                /** @description What was paid or returned beyond the invoice; separate because `owedAmount` is never negative. */
+                creditAmount: components["schemas"]["NonNegativeAmount"];
+                /** @description Payments recorded here that ERPNext refused: the supplier may have this money although ERPNext still shows it as owed. A payment that needs reconciliation, or whose attempts ran out without a final answer, lowers `availableAmount` until a reading requested after its outcome; from that reading on it is counted here, because ERPNext's figure may or may not include it. */
+                paidNotInErpnextAmount: components["schemas"]["NonNegativeAmount"];
+                /** @description Returns against this invoice that the reading does not count for certain: waiting to be posted, refused, or posted after the reading was requested (`posted`; the next reading clears it). While there is one the invoice cannot be paid. Always empty for a `before_books_start` invoice, whose returns never go to ERPNext. */
+                blockingReturns: components["schemas"]["ReturnReference"][];
+            };
+            /** @description Enough to find a return and to say what to do: wait while it is `pending` or `failed` (retried), wait for a new reading when it is `posted`, get help when it is `rejected`. */
+            ReturnReference: {
+                /** Format: uuid */
+                returnId: string;
+                /** Format: uuid */
+                storeId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /**
+                 * @description As `PostingState.status`.
+                 * @enum {string}
+                 */
+                postingStatus: "not_enabled" | "pending" | "posted" | "failed" | "rejected";
+            };
+            /** @description A return with credit left in ERPNext. */
+            SupplierCredit: {
+                /** Format: uuid */
+                returnId: string;
+                businessDate: components["schemas"]["BusinessDate"];
+                /** @description ERPNext's unused credit less what is used by every payment that had no final outcome when the reading was requested, also one posted since, but not one ERPNext has refused outright. A payment that needs reconciliation, or whose attempts ran out, still uses the credit until a reading requested after its outcome. */
+                availableAmount: components["schemas"]["PositiveAmount"];
+            };
+            SupplierBalance: {
+                /** Format: uuid */
+                supplierId: string;
+                currencyCode: components["schemas"]["CurrencyCode"];
+                reading: components["schemas"]["BalanceReading"];
+                /** @description ERPNext's figures at `reading.readingAt`; null when there has never been a reading. */
+                erpnext: {
+                    /** @description The supplier's whole balance; negative means the supplier owes the tenant. */
+                    balance: components["schemas"]["Amount"];
+                    /** @description The part that comes from no invoice or return recorded in Retail Tower purchasing: opening payables, and documents entered by hand in ERPNext. */
+                    otherItemsAmount: components["schemas"]["Amount"];
+                } | null;
+                /** @description The returns whose credit a payment may use, oldest first. */
+                credits: components["schemas"]["SupplierCredit"][];
+                /** @description The invoices recorded while purchase posting was off. */
+                beforeBooksStart: {
+                    owedAmount: components["schemas"]["NonNegativeAmount"];
+                    creditAmount: components["schemas"]["NonNegativeAmount"];
+                    /** @description Invoices with VAT, which are left out of both amounts. */
+                    notCalculatedCount: number;
+                };
+            };
             PaymentAllocation: {
                 /** Format: uuid */
                 invoiceId: string;
+                amount: components["schemas"]["PositiveAmount"];
+            };
+            PaymentCredit: {
+                /**
+                 * Format: uuid
+                 * @description A `SupplierCredit.returnId` of the same supplier.
+                 */
+                returnId: string;
                 amount: components["schemas"]["PositiveAmount"];
             };
             CreateSupplierPaymentRequest: {
@@ -28615,8 +28751,10 @@ export namespace PurchasingSchema {
                 amount: components["schemas"]["PositiveAmount"];
                 /** @description A bank transfer or receipt reference. */
                 reference?: string;
-                /** @description The invoices paid, unique; the amounts sum exactly to `amount`. */
+                /** @description The invoices paid, unique; the amounts, less the `credits` amounts, sum exactly to `amount`. */
                 allocations: components["schemas"]["PaymentAllocation"][];
+                /** @description RTV-42, contract only until served. The supplier credit used, each return at most once. Leave it out when none is used. */
+                credits?: components["schemas"]["PaymentCredit"][];
                 note?: components["schemas"]["Note"];
             };
             SupplierPayment: {
@@ -28636,6 +28774,8 @@ export namespace PurchasingSchema {
                 amount: components["schemas"]["PositiveAmount"];
                 reference?: string | null;
                 allocations: components["schemas"]["PaymentAllocation"][];
+                /** @description RTV-42. The supplier credit used; absent when none was. */
+                credits?: components["schemas"]["PaymentCredit"][];
                 note?: string | null;
                 posting: components["schemas"]["PostingState"];
             };
@@ -28710,7 +28850,7 @@ export namespace PurchasingSchema {
             /** @description Canonical error envelope. Refusals for another tenant, another store scope, an unknown ref or a missing role are non-disclosing (§II, §XII) and never name the cause. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). */
+                    /** @description Stable machine-readable error code. On this surface: validation_error | origin_rejected | not_found | idempotency_key_conflict | idempotency_key_required | idempotency_key_malformed | supplier_name_taken | version_conflict | duplicate_supplier_invoice | supplier_inactive | item_not_mapped | vat_not_registered | total_mismatch | receipt_not_billable | invoice_not_payable | over_allocated | return_exceeds_received | receipt_not_posted | closed_period | rate_limited | system_failure (plus the generic 401 refusal). RTV-42 adds, once served: balance_unavailable | invoice_updating | invoice_blocked_by_return | credit_not_available | posting_off. */
                     code: string;
                     /** @description Human-readable summary. No sensitive data, no cause enumeration. */
                     message: string;
@@ -28719,7 +28859,22 @@ export namespace PurchasingSchema {
                      * @description Server-side correlation id; the cause is recorded server-side.
                      */
                     request_id?: string;
+                    /** @description For a refused supplier payment, `PaymentRefusalDetails`. For a `validation_error`, the list of validation issues, for developers. */
+                    details?: components["schemas"]["PaymentRefusalDetails"] | Record<string, never>[];
                 };
+            };
+            /** @description RTV-42, contract only until served. What the person needs to know when a supplier payment is refused, all about the caller's own tenant. `reason`, `lastReadingAt` and `readingRequested` come with `balance_unavailable`; `invoiceIds` with `invoice_updating`, `invoice_blocked_by_return`, `invoice_not_payable`, `over_allocated` and `posting_off`; `returns` with `invoice_blocked_by_return` and `credit_not_available`. An invoice or a return refused with `posting_off` carries no details. */
+            PaymentRefusalDetails: {
+                reason?: components["schemas"]["BalanceUnavailableReason"];
+                /**
+                 * Format: date-time
+                 * @description When the last completed reading was requested; null when there is none.
+                 */
+                lastReadingAt?: string | null;
+                /** @description Whether a new reading is now awaited. */
+                readingRequested?: boolean;
+                invoiceIds?: string[];
+                returns?: components["schemas"]["ReturnReference"][];
             };
             /** @description The shared `IdempotencyInterceptor`'s 425 body. */
             IdempotencyInProgressBody: {
@@ -28728,7 +28883,7 @@ export namespace PurchasingSchema {
             };
         };
         responses: {
-            /** @description validation_error (400): an unknown key (including `tenant_id`), a missing required field, a malformed ref, a quantity or amount that is not an exact decimal, a unit other than the product's stocking unit, `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer` payment or none on a `cash` one, allocations that repeat an invoice or do not sum to `amount`, a return that names a receipt line twice, a `pageSize` outside its bounds or a foreign `pageToken`. Also the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            /** @description validation_error (400): an unknown key (including `tenant_id`), a missing required field, a malformed ref, a quantity or amount that is not an exact decimal, a unit other than the product's stocking unit, `dueDate` before `invoiceDate`, a `storeId` on a `bank_transfer` payment or none on a `cash` one, allocations that repeat an invoice, credits that repeat a return, amounts that do not add up to `amount`, a return that names a receipt line twice, a `pageSize` outside its bounds or a foreign `pageToken`. Also the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
             ValidationFailure: {
                 headers: {
                     [name: string]: unknown;
@@ -28773,7 +28928,7 @@ export namespace PurchasingSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). */
+            /** @description 422, a business rule refused the record and nothing is written: `supplier_inactive`; `item_not_mapped` (a product without an ERPNext Item); `vat_not_registered` (`vatApplies` while the tenant's VAT switch is off); `total_mismatch` (`supplierTotal` is not the net amount plus 14% VAT when VAT applies, within 0.01 per line); `receipt_not_billable` (a receipt that is billed, of another supplier or not posted); `invoice_not_payable` (an invoice of another supplier or not posted); `over_allocated`; `receipt_not_posted` and `return_exceeds_received` (returns); `closed_period` (a business date in a closed accounting period). RTV-42 adds, once served: `balance_unavailable` (no ERPNext reading of the last 15 minutes; only the request for a new one is kept), `invoice_updating`, `invoice_blocked_by_return`, `credit_not_available` and `posting_off`, with `error.details` where it helps the person; an invoice still on its way to ERPNext is then `invoice_updating`, no longer `invoice_not_payable`. */
             Unprocessable: {
                 headers: {
                     [name: string]: unknown;
@@ -29302,6 +29457,103 @@ export namespace PurchasingSchema {
                 404: components["responses"]["NotFound"];
                 409: components["responses"]["Conflict"];
                 422: components["responses"]["Unprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetSupplierBalance: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The server-issued `Supplier.supplierId`. */
+                    supplierId: components["parameters"]["SupplierId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The supplier's balance. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SupplierBalance"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetSupplierBalanceReading: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state of the reading. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BalanceReading"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleRequestSupplierBalanceReading: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED: 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Idempotent replay (`Idempotent-Replayed: true`). */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BalanceReading"];
+                    };
+                };
+                /** @description A request is open. */
+                202: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BalanceReading"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
                 425: components["responses"]["IdempotencyInProgress"];
                 429: components["responses"]["TooManyRequests"];
                 500: components["responses"]["SystemFailure"];
@@ -30581,6 +30833,26 @@ export namespace ReorderSuggestionsSchema {
             patch?: never;
             trace?: never;
         };
+        "/api/v1/inventory/reorder-suggestions/explanation": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /**
+             * Why one product is running out at one store, and whether its recorded stock can be trusted.
+             * @description RTV-54. The recorded stock of the product at the store and whether it can be trusted, its cover when it can, its selling pace, what moved besides sales, and the facts that may explain a shortage (see "Stock trust" and "Causes" in the API description). Read only.
+             */
+            get: operations["consoleGetReorderExplanation"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
     }
     export type webhooks = Record<string, never>;
     export interface components {
@@ -30664,6 +30936,91 @@ export namespace ReorderSuggestionsSchema {
                 /** @description The known gaps of every figure. */
                 gaps: "terminals_may_hold_unsent_sales"[];
             };
+            /** @enum {string} */
+            MovementKind: "supplier_receipt" | "supplier_return" | "transfer_in" | "transfer_out" | "added_by_hand" | "removed_by_hand" | "taken_off_sale" | "put_back_on_sale" | "count_correction" | "erpnext_change";
+            PacePart: {
+                from: components["schemas"]["IsoDate"];
+                to: components["schemas"]["IsoDate"];
+                days: number;
+                unitsSold: components["schemas"]["SignedQuantity"];
+                perDay: components["schemas"]["SignedQuantity"];
+            };
+            ConsoleReorderExplanation: {
+                /** Format: uuid */
+                storeId: string;
+                storeName: string;
+                /** Format: uuid */
+                productId: string;
+                productName: string;
+                /** @description The unit of every quantity here; null when the product has no movement at the store. */
+                stockingUnit: string | null;
+                stock: {
+                    /** @description The recorded figure, as in the list; given whether or not it can be trusted. */
+                    sellableOnHand: components["schemas"]["SignedQuantity"] | null;
+                    inboundInTransit: components["schemas"]["Quantity"];
+                    /** @enum {string} */
+                    trust: "trusted" | "not_trusted";
+                    /** @description Null exactly when `trust` is `trusted`. The first reason that applies. */
+                    reason: ("no_stock_record" | "negative_stock" | "cannot_be_counted_yet" | "never_counted" | "refused_sale_waiting" | "refused_sale_written_off" | "moved_while_counting" | "counted_with_stock_not_for_sale" | "sales_not_lowering_stock" | "sold_before_sales_lowered_stock" | "recorded_after_the_count" | "erpnext_change_not_imported" | "sales_missing_from_stock") | null;
+                    /**
+                     * Format: date-time
+                     * @description When the count that set the figure was made (its last observation, for a session); null when never counted.
+                     */
+                    lastCountedAt: string | null;
+                    /** @description Whether sale inventory effects are active for the tenant. False = a sale leaves the recorded stock unchanged. */
+                    salesLowerStock: boolean;
+                };
+                cover: {
+                    /**
+                     * @description `not_judged` whenever the stock is `not_trusted` or `pace.unitMismatchLines` is above 0.
+                     * @enum {string}
+                     */
+                    state: "ok" | "no_recent_sales" | "not_judged";
+                    /** @description The list's `daysOfCover`; null unless `state` is `ok`. */
+                    daysOfCover: string | null;
+                };
+                pace: {
+                    window: components["schemas"]["DateWindow"];
+                    coveredDays: number;
+                    unitsSold: components["schemas"]["SignedQuantity"];
+                    velocityPerDay: components["schemas"]["SignedQuantity"];
+                    unitMismatchLines: number;
+                    /** @description The window's last 7 days; null below 28 covered days. */
+                    recent: components["schemas"]["PacePart"] | null;
+                    /** @description The 21 days before `recent`; null below 28 covered days. */
+                    earlier: components["schemas"]["PacePart"] | null;
+                };
+                movements: {
+                    since: components["schemas"]["IsoDate"];
+                    /** @description Net quantity and number of movements per kind, only the kinds that occurred. */
+                    kinds: {
+                        kind: components["schemas"]["MovementKind"];
+                        quantity: components["schemas"]["SignedQuantity"];
+                        count: number;
+                    }[];
+                    /** @description The latest receipt at any time, not only in the window; null when there is none. */
+                    lastReceived: {
+                        /** Format: date-time */
+                        at: string;
+                        kind: components["schemas"]["MovementKind"];
+                        quantity: components["schemas"]["Quantity"];
+                    } | null;
+                };
+                /** @description As in the list. */
+                askedButUnavailable: {
+                    events: number;
+                    quantityRequested: number;
+                };
+                causes: ("selling_faster" | "left_without_a_sale" | "no_recent_delivery")[];
+                /**
+                 * Format: date-time
+                 * @description Server time after every figure was read.
+                 */
+                asOf: string;
+                /** @constant */
+                completeness: "received_only";
+                gaps: "terminals_may_hold_unsent_sales"[];
+            };
             /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII): they never name the cause. */
             Error: {
                 error: {
@@ -30680,7 +31037,7 @@ export namespace ReorderSuggestionsSchema {
             };
         };
         responses: {
-            /** @description validation_error (400): a malformed query value, an unknown query key, a query key given more than once, a `store_id` that is not a UUID, a `target_cover_days` outside 1..90, a `limit` outside 1..100, or a `cursor` this query did not issue. Checked after the guards and before any figure is read. */
+            /** @description validation_error (400): a malformed query value, an unknown query key, a query key given more than once, a `store_id` or `product_id` that is missing where required or is not a UUID, a `target_cover_days` outside 1..90, a `limit` outside 1..100, or a `cursor` this query did not issue. Checked after the guards and before any figure is read. */
             ValidationFailure: {
                 headers: {
                     [name: string]: unknown;
@@ -30698,7 +31055,7 @@ export namespace ReorderSuggestionsSchema {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, or a `store_id` outside the caller's store scope, soft-deleted or of another tenant. */
+            /** @description not_found (404), non-disclosing: a role outside `owner` / `tenant_admin` / `store_manager`, a `store_id` outside the caller's store scope, soft-deleted or of another tenant, or a `product_id` the store does not carry. */
             NotFound: {
                 headers: {
                     [name: string]: unknown;
@@ -30734,6 +31091,10 @@ export namespace ReorderSuggestionsSchema {
         parameters: {
             /** @description Limits the read to this store. Validated against the caller's store scope: a store outside it, soft-deleted, or of another tenant, is the non-disclosing 404. Absent: every store of the scope. */
             StoreIdQuery: string;
+            /** @description The store. Outside the caller's scope, soft-deleted or of another tenant it is the non-disclosing 404. */
+            RequiredStoreIdQuery: string;
+            /** @description The Tenant Catalog product. One the store does not carry is the same 404. */
+            RequiredProductIdQuery: string;
             /** @description The days of cover the suggestion aims for. Outside 1..90 is 400 `validation_error`. */
             TargetCoverDays: number;
             /** @description The most rows per page. Outside 1..100 is 400 `validation_error`. */
@@ -30778,6 +31139,37 @@ export namespace ReorderSuggestionsSchema {
                     };
                     content: {
                         "application/json": components["schemas"]["ConsoleReorderSuggestionList"];
+                    };
+                };
+                400: components["responses"]["ValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetReorderExplanation: {
+            parameters: {
+                query: {
+                    /** @description The store. Outside the caller's scope, soft-deleted or of another tenant it is the non-disclosing 404. */
+                    store_id: components["parameters"]["RequiredStoreIdQuery"];
+                    /** @description The Tenant Catalog product. One the store does not carry is the same 404. */
+                    product_id: components["parameters"]["RequiredProductIdQuery"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The explanation. */
+                200: {
+                    headers: {
+                        "Cache-Control": components["headers"]["CacheControlNoStore"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConsoleReorderExplanation"];
                     };
                 };
                 400: components["responses"]["ValidationFailure"];
