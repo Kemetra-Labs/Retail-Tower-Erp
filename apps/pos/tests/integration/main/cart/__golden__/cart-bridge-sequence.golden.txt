@@ -1693,6 +1693,12 @@
         "parked_at": null,
         "park_label": null
       }
+    ],
+    "device_seq_sale_cutoff": [
+      {
+        "id": 1,
+        "last_unsent_seq": 0
+      }
     ]
   }
 }

@@ -19,6 +19,11 @@
  * {@link deviceSeqToSend} throws {@link DeviceSeqHeldError} and the sender retries it later. A due
  * seq is therefore never dropped because a read failed.
  *
+ * Sales numbered by an older build (`device_seq_sale_cutoff`, migration 0078, RTV-24): builds before
+ * 0078 recorded a sale's number as sent but left it out of the request. A sale at or below the
+ * cutoff is therefore always sent without its number (the bytes that build sent), and the window
+ * starts above the cutoff, because those numbers never reach Backend-Core.
+ *
  * Every other function here never throws: an unreadable fact is unknown (`null`), and a failed write
  * leaves the gate as it was (closed stays closed; open stays open with its floor).
  */
@@ -44,7 +49,7 @@ export type DeviceEventKind = 'sale' | 'void' | 'return';
 
 /** The heartbeat window for the current pairing. */
 export interface DeviceSeqWindow {
-  /** Exclusive lower bound: the high-water mark when the gate opened for this pairing. */
+  /** Exclusive lower bound: the high-water mark when the gate opened, or the 0078 cutoff if higher. */
   readonly pairingFloor: number;
   /** Inclusive upper bound: the highest seq the till has issued. */
   readonly lastIssued: number;
@@ -160,6 +165,42 @@ function confirmedFloor(gate: GateRow, bootId: string): number {
   return gate.pairing_floor;
 }
 
+/** An event's issued seq (undefined when enqueued before 0074); throws when unreadable. */
+function readIssuedSeq(db: Db, kind: DeviceEventKind, eventId: string): number | undefined {
+  const row = heldRead('seq unreadable', () =>
+    (
+      db.prepare(
+        'SELECT device_seq FROM device_event_seqs WHERE event_kind = ? AND event_id = ?',
+      ) as GetStatement<{ device_seq: unknown }>
+    ).get(kind, eventId),
+  );
+  if (row === undefined) return undefined;
+  if (!isSeq(row.device_seq)) throw new DeviceSeqHeldError('seq invalid');
+  return row.device_seq;
+}
+
+/** RTV-24: the last seq a build before 0078 may have dropped from a sale; throws when unknown. */
+function readSaleCutoff(db: Db): number {
+  const row = heldRead('sale cutoff unreadable', () =>
+    (
+      db.prepare(
+        'SELECT last_unsent_seq FROM device_seq_sale_cutoff WHERE id = 1',
+      ) as GetStatement<{
+        last_unsent_seq: unknown;
+      }>
+    ).get(),
+  );
+  if (!isSeq(row?.last_unsent_seq)) throw new DeviceSeqHeldError('sale cutoff invalid');
+  return row.last_unsent_seq;
+}
+
+/** RTV-24: true for a sale an older build numbered, and may have sent without its number. */
+function isUnnumberedOldSale(db: Db, kind: DeviceEventKind, eventId: string): boolean {
+  if (kind !== 'sale') return false;
+  const issued = readIssuedSeq(db, kind, eventId);
+  return issued !== undefined && issued <= readSaleCutoff(db);
+}
+
 /** The seq due now (null when none); throws {@link DeviceSeqHeldError} when it cannot be known. */
 function dueSeq(
   db: Db,
@@ -171,16 +212,9 @@ function dueSeq(
   const gate = readGate(db, terminalId);
   if (gate === undefined) return null;
   const floor = confirmedFloor(gate, bootId);
-  const row = heldRead('seq unreadable', () =>
-    (
-      db.prepare(
-        'SELECT device_seq FROM device_event_seqs WHERE event_kind = ? AND event_id = ?',
-      ) as GetStatement<{ device_seq: unknown }>
-    ).get(kind, eventId),
-  );
-  if (row === undefined) return null; // enqueued before 0074: below every floor
-  if (!isSeq(row.device_seq)) throw new DeviceSeqHeldError('seq invalid');
-  return row.device_seq > floor ? row.device_seq : null;
+  const issued = readIssuedSeq(db, kind, eventId);
+  if (issued === undefined) return null; // enqueued before 0074: below every floor
+  return issued > floor ? issued : null;
 }
 
 /**
@@ -195,6 +229,9 @@ function dueSeq(
  * open and confirmed by this app run (an older Backend-Core refuses the key); otherwise it is held,
  * never re-sent without its seq, which would break its idempotency match.
  *
+ * A sale numbered at or below the 0078 cutoff never carries its seq, whatever its record says and
+ * whatever the gate's state: its record was made by a build that did not send the seq (RTV-24).
+ *
  * Throws {@link DeviceSeqHeldError} when the decision cannot be made or read safely: the sender
  * keeps the event and tries again later, so a due seq is never dropped by a failed read.
  */
@@ -206,6 +243,7 @@ export function deviceSeqToSend(
   options: SendOptions = {},
 ): number | undefined {
   const bootId = options.bootId ?? DEVICE_SEQ_BOOT_ID;
+  if (isUnnumberedOldSale(db, kind, eventId)) return undefined;
   const decided = readDecision(db, kind, eventId);
   if (decided === null) return undefined;
   if (decided !== undefined) {
@@ -228,9 +266,35 @@ export function deviceSeqToSend(
   return recorded ?? undefined;
 }
 
+/**
+ * RTV-24: the window's floor above the sale numbers an older build dropped. Those sales no longer
+ * need a number to be seen: an unsent one is in the heartbeat's queue counts, which keep the cut
+ * closed. One uploaded to the quarantine is NOT (the counts leave it out, and it may still move
+ * stock when it is repaired), so while the window holds one, the floor and its gap stay.
+ */
+function floorAboveDroppedSales(db: Db, gateFloor: number): number | null {
+  try {
+    const cutoff = readSaleCutoff(db);
+    if (cutoff <= gateFloor) return gateFloor;
+    const quarantined = (
+      db.prepare(
+        `SELECT 1 AS found FROM device_event_seqs AS e
+           JOIN sale_quarantine_upload AS q ON q.sale_id = e.event_id
+          WHERE e.event_kind = 'sale' AND e.device_seq > ? AND e.device_seq <= ?
+            AND q.state = 'uploaded' LIMIT 1`,
+      ) as GetStatement<{ found: unknown }>
+    ).get(gateFloor, cutoff);
+    return quarantined === undefined ? cutoff : gateFloor;
+  } catch {
+    return null;
+  }
+}
+
 /** The heartbeat window for the current pairing; null while the gate is closed or unreadable. */
 export function readDeviceSeqWindow(db: Db, terminalId: string | null): DeviceSeqWindow | null {
-  const pairingFloor = readGateFloor(db, terminalId);
+  const gateFloor = readGateFloor(db, terminalId);
+  if (gateFloor === null) return null;
+  const pairingFloor = floorAboveDroppedSales(db, gateFloor);
   if (pairingFloor === null) return null;
   const lastIssued = readLastIssuedSeq(db);
   if (lastIssued === null || lastIssued < pairingFloor) return null;
