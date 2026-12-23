@@ -20,11 +20,12 @@ export interface CountSaleFacts {
 }
 
 /** One product line of a captured sale. */
-interface CountSaleLine {
+export interface CountSaleLine {
   readonly saleId: string;
   readonly saleLineId: string;
   readonly productId: string;
-  readonly unresolved: boolean;
+  /** No stock movement can settle it: its batch is unresolved, or the line was voided or returned after `since`. */
+  readonly neverCertain: boolean;
 }
 
 export interface InventoryCountSales {
@@ -32,7 +33,7 @@ export interface InventoryCountSales {
   saleFacts(client: PoolClient, tenantId: string, saleIds: readonly string[]): Promise<readonly CountSaleFacts[]>;
   /**
    * The lines of the given products on every sale of the store that a count may be wrong about: received, dated or processed
-   * after `since`, not processed yet, or with an unresolved batch (`unresolved`). Inventory decides which of them have a
+   * after `since`, not processed yet, with an unresolved batch, or voided or returned after `since`. Inventory decides which of them have a
    * stock movement: a processed line can have none (sale effects off, a unit or precision that cannot be written), and
    * ERPNext still takes its quantity off.
    */

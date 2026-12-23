@@ -65,6 +65,7 @@ import {
   counterIds,
   findingBody,
   loadLines,
+  loadReviewLines,
   loadSession,
   scanLateEvents,
   scopeConflict,
@@ -350,7 +351,7 @@ export class CountSessionsService {
         });
       }
       const after = cursor ? decodeCountCursor(cursor, binding) : null;
-      const all = (await loadLines(client, sessionId)).filter(
+      const all = (await loadReviewLines(client, this.sales, session)).filter(
         (l) => !after || l.tenant_product_ref > after.a,
       );
       const items: VarianceLineBody[] = [];
@@ -599,7 +600,7 @@ export class CountSessionsService {
       if (acknowledgements.some((a) => !inScope.has(a.productId))) {
         throw new BadRequestException('An acknowledged product is outside the session scope.');
       }
-      const lines = await loadLines(client, sessionId);
+      const lines = await loadReviewLines(client, this.sales, session);
       const built: BuiltLine[] = [];
       for (const l of lines) built.push(await buildLine(client, this.sales, session, l));
       checkAcknowledgements(

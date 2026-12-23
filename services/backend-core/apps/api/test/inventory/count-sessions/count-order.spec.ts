@@ -1,6 +1,6 @@
 /** Jira RTV-37 — the pure rules that order sales and counts (`count-order.ts`), at their exact limits. */
 import type { CountSaleFacts } from '../../../src/inventory/count-sales.port';
-import { belongsToCount, judgeCount, type CountMovement } from '../../../src/inventory/count-sessions/count-order';
+import { belongsToCount, judgeCount, type CountMovement, type TillClock } from '../../../src/inventory/count-sessions/count-order';
 
 const at = (seconds: number): Date => new Date(Date.UTC(2026, 11, 23, 10, 0, 0) + seconds * 1000);
 const CUT = at(0);
@@ -11,8 +11,10 @@ const sale = (received: number, occurred: number, paid: number | null = occurred
   saleId: 's', receivedAt: at(received), occurredAt: at(occurred), paidAt: paid === null ? null : at(paid), deviceId: 'd',
 });
 const moved = (facts: CountSaleFacts | null, over: Partial<CountMovement> = {}): CountMovement => ({
-  id: 'm', quantity: -20000n, locationId: 'l', inventoryStatus: 'sellable', inCut: false, sale: facts, clockOffsetMs: 0, ...over,
+  id: 'm', quantity: -20000n, locationId: 'l', inventoryStatus: 'sellable', inCut: false, sale: facts, clock: clock(0), ...over,
 });
+/** A clock report made when the submit was possible at the earliest. */
+const clock = (offsetMs: number, reported = 720): TillClock => ({ offsetMs, reportedAt: at(reported) });
 /** What the rules make of one movement: `in` = expected includes it. */
 function verdict(m: CountMovement): 'in' | 'out' | 'unclear' {
   const j = judgeCount(CUT, window, [m]);
@@ -27,13 +29,13 @@ describe('judgeCount', () => {
     ['arrived between the two counts', moved(sale(630, 620)), 'unclear'],
     ['paid 30 s after the last count', moved(sale(700, 690)), 'unclear'],
     ['paid 31 s after the last count', moved(sale(700, 691)), 'out'],
-    ['paid later than the clock error allows for', moved(sale(800, 711), { clockOffsetMs: 20_000 }), 'out'],
-    ['paid within the clock error, till behind', moved(sale(800, 710), { clockOffsetMs: 20_000 }), 'unclear'],
-    ['paid within the clock error, till ahead', moved(sale(800, 710), { clockOffsetMs: -20_000 }), 'unclear'],
+    ['paid later than the clock error allows for', moved(sale(800, 711), { clock: clock(20_000) }), 'out'],
+    ['paid within the clock error, till behind', moved(sale(800, 710), { clock: clock(20_000) }), 'unclear'],
+    ['paid within the clock error, till ahead', moved(sale(800, 710), { clock: clock(-20_000) }), 'unclear'],
     ['stamped after the count but arrived before it', moved(sale(655, 900)), 'unclear'],
-    ['with no known clock', moved(sale(800, 790), { clockOffsetMs: null }), 'unclear'],
+    ['with no known clock', moved(sale(800, 790), { clock: null }), 'unclear'],
     ['with no payment time', moved(sale(800, 790, null)), 'unclear'],
-    ['arrived long before the count, clock and payment time unknown', moved(sale(300, 290, null), { clockOffsetMs: null }), 'in'],
+    ['arrived long before the count, clock and payment time unknown', moved(sale(300, 290, null), { clock: null }), 'in'],
     ['any movement that is not a sale', moved(null), 'unclear'],
   ])('a sale %s', (_name, movement, expected) => {
     expect(verdict(movement)).toBe(expected);
@@ -59,13 +61,25 @@ describe('judgeCount', () => {
 describe('belongsToCount', () => {
   const last = at(660);
   it('judges a sale by its payment time in server time, and anything else by its stamp', () => {
-    expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 660), clockOffsetMs: 0 }, last)).toBe(true);
-    expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 661), clockOffsetMs: 0 }, last)).toBe(false);
-    expect(belongsToCount({ stamp: at(700), sale: sale(910, 700), clockOffsetMs: -60_000 }, last)).toBe(true); // till a minute fast
-    expect(belongsToCount({ stamp: at(650), sale: sale(910, 650, null), clockOffsetMs: null }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 660), clock: clock(0) }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(900), sale: sale(910, 900, 661), clock: clock(0) }, last)).toBe(false);
+    expect(belongsToCount({ stamp: at(700), sale: sale(910, 700), clock: clock(-60_000) }, last)).toBe(true); // till a minute fast
+    expect(belongsToCount({ stamp: at(650), sale: sale(910, 650, null), clock: null }, last)).toBe(true);
     // The till's clock went an hour fast later; when this sale arrived its stamp was right.
-    expect(belongsToCount({ stamp: at(700), sale: sale(705, 700), clockOffsetMs: -3_600_000 }, last)).toBe(false);
-    expect(belongsToCount({ stamp: at(660), sale: null, clockOffsetMs: null }, last)).toBe(true);
-    expect(belongsToCount({ stamp: at(661), sale: null, clockOffsetMs: null }, last)).toBe(false);
+    expect(belongsToCount({ stamp: at(700), sale: sale(705, 700), clock: clock(-3_600_000) }, last)).toBe(false);
+  });
+
+  it('corrects a stamp only with a report near the arrival of the sale', () => {
+    // A till 100 s slow sells just after the submit (732 s, stamped 632 s): not late, today or on a later read.
+    const slow = { stamp: at(632), sale: sale(732, 632) };
+    expect(belongsToCount({ ...slow, clock: clock(100_000) }, last)).toBe(false);
+    expect(belongsToCount({ ...slow, clock: clock(100_000, 90_000) }, last)).toBe(false);
+    // Sold at 900 s, uploaded at 1,400 s; hours later the till's clock is an hour fast.
+    const offline = { stamp: at(900), sale: sale(1400, 900) };
+    expect(belongsToCount({ ...offline, clock: clock(-3_600_000, 90_000) }, last)).toBe(false);
+    // Really sold before the last count by a till that was a minute fast, and uploaded late.
+    expect(belongsToCount({ stamp: at(700), sale: sale(910, 700), clock: clock(-60_000) }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(660), sale: null, clock: null }, last)).toBe(true);
+    expect(belongsToCount({ stamp: at(661), sale: null, clock: null }, last)).toBe(false);
   });
 });

@@ -18,8 +18,13 @@ const BEFORE_COUNT_MARGIN_MS = 90_000;
 /** A sale must have been paid this long after the last count, plus the till's clock error, to be "after". */
 const AFTER_COUNT_MARGIN_MS = 30_000;
 
-/** A sale received this close to its own till stamp shows that the till's clock was right when it was sold. */
-const STAMP_AGREES_MS = 120_000;
+/**
+ * A sale received this close to its own till stamp shows that the till's clock was right when it was sold. Not more than
+ * the submit's own margin after the last count (`REPORT_MARGIN_MS`): a slow till's next sale must not look like a late one.
+ */
+const STAMP_AGREES_MS = 60_000;
+/** A till's clock report speaks for a sale that arrived within this time of it. */
+const REPORT_SPEAKS_FOR_MS = 600_000;
 
 /** The product's first and last count in use (server clock). A place with no count uses the same two times. */
 export interface CountWindow {
@@ -27,15 +32,18 @@ export interface CountWindow {
   readonly lastCountAt: Date;
 }
 
-/** Server clock minus till clock at the till's latest report; null = the till reported no clock. */
-export type ClockOffsetMs = number | null;
+/** The till's latest clock report. `offsetMs` is server minus till. */
+export interface TillClock {
+  readonly offsetMs: number;
+  readonly reportedAt: Date;
+}
 
 type SaleOrder = 'before' | 'after' | 'unclear';
 
-function saleOrder(sale: CountSaleFacts, window: CountWindow, clockOffsetMs: ClockOffsetMs): SaleOrder {
+function saleOrder(sale: CountSaleFacts, window: CountWindow, clock: TillClock | null): SaleOrder {
   if (sale.receivedAt.getTime() <= window.firstCountAt.getTime() - BEFORE_COUNT_MARGIN_MS) return 'before';
-  if (sale.paidAt === null || clockOffsetMs === null) return 'unclear';
-  const surelyAfter = window.lastCountAt.getTime() + AFTER_COUNT_MARGIN_MS + Math.abs(clockOffsetMs);
+  if (sale.paidAt === null || clock === null) return 'unclear';
+  const surelyAfter = window.lastCountAt.getTime() + AFTER_COUNT_MARGIN_MS + Math.abs(clock.offsetMs);
   const arrivedAfter = sale.receivedAt.getTime() > window.lastCountAt.getTime();
   return arrivedAfter && sale.paidAt.getTime() > surelyAfter ? 'after' : 'unclear';
 }
@@ -60,7 +68,8 @@ export interface CountMovement {
   readonly inCut: boolean;
   /** The sale it belongs to; null for every other movement, and for a sale whose facts are missing. */
   readonly sale: CountSaleFacts | null;
-  readonly clockOffsetMs: ClockOffsetMs;
+  /** Null = the till reported no clock, or the sale names no till. */
+  readonly clock: TillClock | null;
 }
 
 export interface CountJudgement {
@@ -88,7 +97,7 @@ export function judgeCount(
       unclear = true;
       continue;
     }
-    const order = m.inCut ? 'before' : saleOrder(m.sale, window, m.clockOffsetMs);
+    const order = m.inCut ? 'before' : saleOrder(m.sale, window, m.clock);
     if (order === 'after') continue;
     const erp = erpSideOfCut(m.sale, cutAt);
     if (order === 'unclear' || erp === 'unclear') {
@@ -107,16 +116,22 @@ export function judgeCount(
  * later sale is normally a new one. One that was still paid before the last count (a sale a till finished after a power
  * cut, or a till that reported wrongly) is not.
  *
- * Only the till's LATEST clock report is kept, and an approved session is judged again on every read, so today's error must
- * not be applied to a sale the till stamped rightly at the time: a sale that arrived within `STAMP_AGREES_MS` of its own
- * stamp proves the clock was right then. A till with no known clock is taken at its word.
+ * Only the till's LATEST clock report is kept, and an approved session is judged again on every read, so a clock error of
+ * today must not be read into an older sale. In order: a sale that arrived within `STAMP_AGREES_MS` of its own stamp was
+ * stamped rightly; a report near its arrival corrects the stamp; otherwise the sale is late only when both the stamp and
+ * the corrected stamp say so. A till with no known clock is taken at its word.
  */
 export function belongsToCount(
-  movement: { readonly stamp: Date; readonly sale: CountSaleFacts | null; readonly clockOffsetMs: ClockOffsetMs },
+  movement: { readonly stamp: Date; readonly sale: CountSaleFacts | null; readonly clock: TillClock | null },
   lastCountAt: Date,
 ): boolean {
-  if (movement.sale === null) return movement.stamp.getTime() <= lastCountAt.getTime();
-  const paid = (movement.sale.paidAt ?? movement.sale.occurredAt).getTime();
-  const clockWasRight = Math.abs(movement.sale.receivedAt.getTime() - paid) <= STAMP_AGREES_MS;
-  return paid + (clockWasRight ? 0 : (movement.clockOffsetMs ?? 0)) <= lastCountAt.getTime();
+  const { sale, clock } = movement;
+  const last = lastCountAt.getTime();
+  if (sale === null) return movement.stamp.getTime() <= last;
+  const stamped = (sale.paidAt ?? sale.occurredAt).getTime();
+  const received = sale.receivedAt.getTime();
+  if (clock === null || Math.abs(received - stamped) <= STAMP_AGREES_MS) return stamped <= last;
+  const corrected = stamped + clock.offsetMs;
+  if (Math.abs(received - clock.reportedAt.getTime()) <= REPORT_SPEAKS_FOR_MS) return corrected <= last;
+  return Math.max(stamped, corrected) <= last;
 }

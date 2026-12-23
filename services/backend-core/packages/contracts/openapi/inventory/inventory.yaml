@@ -2493,8 +2493,9 @@ paths:
         read past it. Nothing is written and the counts are kept; the refusal
         lists what blocks in `error.details` (`CountCutBarrierDetails`: each
         device with a reason, each warehouse with a reason). A line whose order
-        with a movement is not certain is refused with
-        `count_line_movement_unclear`; that reason stays until a recount of the
+        with a movement is not certain, or whose product is on a sale with no
+        stock movement (not processed yet, a batch not resolved, or a unit that
+        cannot be written), is refused with `count_line_movement_unclear`; that reason stays until a recount of the
         product is requested. A product whose counted total (the sum of its positions) or whose
         variance cannot be represented as a `NonNegativeDecimalQuantity` or
         `DecimalQuantity` (15 integer digits) is refused with 400
@@ -5108,8 +5109,9 @@ components:
             the product moved while it was being counted and the order is not
             certain, so nothing is written for it; count it again. If it is
             skipped again (a receipt, transfer, void or return stays after the
-            cut for the whole session), start a new session for it. It does
-            not hold the session.
+            cut for the whole session), start a new session for it, after any sale of it that
+            waits to be processed or resolved. The line does not hold the
+            session.
         message: { type: string }
     CountLineAcknowledgement:
       type: object

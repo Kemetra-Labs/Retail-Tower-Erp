@@ -9,15 +9,15 @@
 import type { PoolClient } from 'pg';
 
 import { parseQuantity } from '../../common/quantity/decimal-quantity';
-import { readDeviceClockOffsets } from '../../device-health';
-import type { CountSaleFacts, InventoryCountSales } from '../count-sales.port';
+import { readDeviceClocks } from '../../device-health';
+import type { CountSaleFacts, CountSaleLine, InventoryCountSales } from '../count-sales.port';
 import {
   belongsToCount,
   judgeCount,
-  type ClockOffsetMs,
   type CountJudgement,
   type CountMovement,
   type CountWindow,
+  type TillClock,
 } from './count-order';
 import type { SessionRow } from './count-session.store';
 
@@ -46,7 +46,7 @@ interface MovementRow {
 interface JudgedMovement {
   readonly row: MovementRow;
   readonly sale: CountSaleFacts | null;
-  readonly clockOffsetMs: ClockOffsetMs;
+  readonly clock: TillClock | null;
 }
 
 /** $1 store, $2 products, $3 cut snapshot (null = a cut before 0146: `received_at` decides), $4 submit snapshot, $5 cut. */
@@ -73,13 +73,13 @@ async function withSaleFacts(
   const saleIdOf = (r: MovementRow): string | null => (r.event_type === 'sale' ? r.event_ref_id : null);
   const saleIds = [...new Set(rows.flatMap((r) => saleIdOf(r) ?? []))];
   const facts = new Map((await sales.saleFacts(client, tenantId, saleIds)).map((f) => [f.saleId, f]));
-  const offsets = await readDeviceClockOffsets(
+  const clocks = await readDeviceClocks(
     client,
     [...facts.values()].flatMap((f) => f.deviceId ?? []),
   );
   return rows.map((row) => {
     const sale = facts.get(saleIdOf(row) ?? '') ?? null;
-    return { row, sale, clockOffsetMs: offsets.get(sale?.deviceId ?? '') ?? null };
+    return { row, sale, clock: clocks.get(sale?.deviceId ?? '') ?? null };
   });
 }
 
@@ -90,7 +90,7 @@ const toMovement = (m: JudgedMovement): CountMovement => ({
   inventoryStatus: m.row.inventory_status,
   inCut: m.row.in_cut,
   sale: m.sale,
-  clockOffsetMs: m.clockOffsetMs,
+  clock: m.clock,
 });
 
 /**
@@ -118,27 +118,89 @@ export async function judgeProduct(
   return { ...judged, unclear: judged.unclear || late };
 }
 
+/** The sale lines ERPNext will take off (or has) while Retail has no stock movement for them, as `snapshot` sees it. */
+async function unrecordedLines(
+  client: PoolClient,
+  tenantId: string,
+  lines: readonly CountSaleLine[],
+  snapshot: string | null,
+): Promise<CountSaleLine[]> {
+  if (lines.length === 0) return [];
+  const r = await client.query<{ sale_line_id: string }>(
+    `SELECT sale_line_id FROM stock_movements
+      WHERE tenant_id = $1 AND event_type = 'sale' AND event_ref_id = ANY($2::uuid[]) AND sale_line_id IS NOT NULL
+        AND ($3::pg_snapshot IS NULL OR pg_visible_in_snapshot(writer_xid, $3::pg_snapshot))`,
+    [tenantId, [...new Set(lines.map((l) => l.saleId))], snapshot],
+  );
+  const recorded = new Set(r.rows.map((m) => m.sale_line_id));
+  return lines.filter((l) => l.neverCertain || !recorded.has(l.saleLineId));
+}
+
+const saleLinesSinceCut = (
+  client: PoolClient,
+  sales: InventoryCountSales,
+  s: SessionRow & { readonly cut_at: Date },
+): Promise<readonly CountSaleLine[]> =>
+  sales.saleLinesToAccountFor(client, s.tenant_id, s.store_id, s.scope_product_ids, s.cut_at);
+
 /**
- * The products with a sold quantity Retail has no movement for, as the submit snapshot sees it: the sale is not processed
- * yet, or was processed without one. ERPNext takes that quantity off whatever the count says, so the line must be skipped.
- * Read AFTER the snapshot was taken: a till that reported itself empty has then handed over every sale it made.
+ * At submit: the products with a sold quantity Retail has no movement for (the sale is not processed yet, or was processed
+ * without one), or with a void or return since the cut. ERPNext books those whatever the count says, so the line must be
+ * skipped. Read AFTER the snapshot was taken: a till that reported itself empty has then handed over every sale it made.
  */
 export async function productsWithUnrecordedSales(
   client: PoolClient,
   sales: InventoryCountSales,
   session: SessionRow & { readonly cut_at: Date },
 ): Promise<Set<string>> {
-  const { tenant_id: tenantId, store_id: storeId } = session;
-  const lines = await sales.saleLinesToAccountFor(client, tenantId, storeId, session.scope_product_ids, session.cut_at);
-  if (lines.length === 0) return new Set();
-  const r = await client.query<{ sale_line_id: string }>(
-    `SELECT sale_line_id FROM stock_movements
-      WHERE tenant_id = $1 AND event_type = 'sale' AND event_ref_id = ANY($2::uuid[]) AND sale_line_id IS NOT NULL
-        AND pg_visible_in_snapshot(writer_xid, $3::pg_snapshot)`,
-    [tenantId, [...new Set(lines.map((l) => l.saleId))], session.submit_snapshot],
+  const lines = await saleLinesSinceCut(client, sales, session);
+  const unrecorded = await unrecordedLines(client, session.tenant_id, lines, session.submit_snapshot);
+  return new Set(unrecorded.map((l) => l.productId));
+}
+
+/**
+ * While submitted: the products with a sale that arrived since, belongs to the counted period, and has no movement (yet).
+ * Submit skipped every other one, so a line that is not skipped can only have such a sale from after it.
+ */
+export async function productsWithLateUnrecordedSales(
+  client: PoolClient,
+  sales: InventoryCountSales,
+  session: SessionRow,
+): Promise<Set<string>> {
+  const { cut_at: cutAt } = session;
+  if (session.state !== 'submitted' || cutAt === null) return new Set();
+  const lines = (await saleLinesSinceCut(client, sales, { ...session, cut_at: cutAt })).filter((l) => !l.neverCertain);
+  const unrecorded = await unrecordedLines(client, session.tenant_id, lines, null);
+  if (unrecorded.length === 0) return new Set();
+  const facts = new Map(
+    (await sales.saleFacts(client, session.tenant_id, [...new Set(unrecorded.map((l) => l.saleId))])).map((f) => [f.saleId, f]),
   );
-  const recorded = new Set(r.rows.map((m) => m.sale_line_id));
-  return new Set(lines.filter((l) => l.unresolved || !recorded.has(l.saleLineId)).map((l) => l.productId));
+  const clocks = await readDeviceClocks(client, [...facts.values()].flatMap((f) => f.deviceId ?? []));
+  const counts = await lastCounts(client, session);
+  return new Set(
+    unrecorded
+      .filter((l) => {
+        const sale = facts.get(l.saleId);
+        const lastCountAt = counts.get(l.productId);
+        if (!sale || !lastCountAt) return true;
+        return belongsToCount({ stamp: sale.occurredAt, sale, clock: clocks.get(sale.deviceId ?? '') ?? null }, lastCountAt);
+      })
+      .map((l) => l.productId),
+  );
+}
+
+/** The last count of each product of the session. */
+export async function lastCounts(client: PoolClient, session: SessionRow): Promise<Map<string, Date>> {
+  const r = await client.query<{ product: string; last_count: Date }>(
+    `SELECT l.tenant_product_ref AS product, max(o.counted_at) AS last_count
+       FROM count_session_lines l
+       JOIN count_observations o
+         ON o.session_id = l.session_id AND o.tenant_product_ref = l.tenant_product_ref AND o.seq > l.reset_after_seq
+      WHERE l.session_id = $1
+      GROUP BY l.tenant_product_ref`,
+    [session.id],
+  );
+  return new Map(r.rows.map((x) => [x.product, x.last_count]));
 }
 
 /**

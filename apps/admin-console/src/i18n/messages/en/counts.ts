@@ -174,7 +174,7 @@ export const counts: MessagesOf<typeof ar> = {
   "counts.refusal.count_line_uom_mismatch":
     "The counted unit differs from the stocking unit, so it cannot be posted. The rest of the session proceeds.",
   "counts.refusal.count_line_movement_unclear":
-    "Stock of this product moved while it was being counted, so it was skipped. Count it again; if it is skipped again, start a new count for this product. The rest of the session proceeds.",
+    "Stock of this product moved while it was being counted, so it was skipped. Count it again; if it is skipped again, start a new count for this product once its waiting sales are processed. The rest of the session proceeds.",
 
   // --- Approval and recount --------------------------------------------------------------
   "counts.approve.action": "Approve the count",

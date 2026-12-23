@@ -11,7 +11,7 @@ import type { PoolClient } from 'pg';
 
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
 import type { InventoryCountSales } from '../count-sales.port';
-import { lateForApproved, judgeProduct } from './count-judgement';
+import { judgeProduct, lastCounts, lateForApproved, productsWithLateUnrecordedSales } from './count-judgement';
 import type { CountJudgement, CountWindow } from './count-order';
 import {
   COUNT_VARIANCE_FLAGS,
@@ -355,7 +355,7 @@ const REFUSAL_MESSAGES: Readonly<Record<CountRefusalCode, string>> = {
   count_line_uom_mismatch:
     'The counted unit differs from the product stocking unit; it cannot post.',
   count_line_movement_unclear:
-    'Stock of the product moved while it was being counted and the order is not certain; count it again. If it is skipped again, start a new count for this product.',
+    'Stock of the product moved while it was being counted and the order is not certain; count it again. If it is skipped again, start a new count for this product once its waiting sales are processed.',
 };
 
 /** Flags the existing reconciliation and integration data already know for a product of the store. */
@@ -528,16 +528,14 @@ const AFTER_APPROVAL_STATES: readonly CountSessionState[] = ['approved', 'postin
 
 /** The last count of each product the approval wrote. A refused or skipped line wrote nothing, so nothing contradicts it. */
 async function lastCountsOfPosted(client: PoolClient, session: SessionRow): Promise<Map<string, Date>> {
-  const r = await client.query<{ product: string; last_count: Date }>(
-    `SELECT l.tenant_product_ref AS product, max(o.counted_at) AS last_count
-       FROM count_session_lines l
-       JOIN count_observations o
-         ON o.session_id = l.session_id AND o.tenant_product_ref = l.tenant_product_ref AND o.seq > l.reset_after_seq
-      WHERE l.session_id = $1 AND l.refusal_code IS NULL
-      GROUP BY l.tenant_product_ref`,
-    [session.id],
-  );
-  return new Map(r.rows.map((x) => [x.product, x.last_count]));
+  const refused = new Set((await loadLines(client, session.id)).filter((l) => l.refusal_code !== null).map((l) => l.tenant_product_ref));
+  return new Map([...(await lastCounts(client, session))].filter(([product]) => !refused.has(product)));
+}
+
+/** The session's lines for review and approval, with a sale that arrived since submit and wrote no movement taken in. */
+export async function loadReviewLines(client: PoolClient, sales: InventoryCountSales, session: SessionRow): Promise<LineRow[]> {
+  const [lines, late] = [await loadLines(client, session.id), await productsWithLateUnrecordedSales(client, sales, session)];
+  return lines.map((l) => (late.has(l.tenant_product_ref) ? { ...l, refusal_code: SKIPPED_REFUSAL } : l));
 }
 
 /**

@@ -92,6 +92,7 @@ interface Sale {
   /** Processed, but its line wrote no stock movement (sale effects off, or a unit that cannot be written). */
   readonly recorded?: boolean;
   readonly quantity?: string;
+  readonly lineQuantity?: number;
 }
 
 /** A sale as Backend-Core stores it (times in minutes ago), with its stock movement once processed. */
@@ -110,13 +111,38 @@ async function sale(s: Sale): Promise<string> {
   const lineId = nextId();
   await admin.query(
       `INSERT INTO sale_lines (id, tenant_id, store_id, sale_id, tenant_product_ref, line_name, quantity, unit, unit_price, line_amount, currency_code)
-       VALUES ($1, $2, $3, $4, $5, 'x', 2, 'each', 0, 0, 'EGP')`,
-    [lineId, TENANT_A, STORE_A_X, id, P],
+       VALUES ($1, $2, $3, $4, $5, 'x', $6, 'each', 0, 0, 'EGP')`,
+    [lineId, TENANT_A, STORE_A_X, id, P, s.lineQuantity ?? 2],
   );
   if (processed && s.recorded !== false) {
     await movement({ quantity: s.quantity ?? '-2', at: ago(s.occurred), receivedAt: received, saleId: id, saleLineId: lineId });
   }
   return id;
+}
+
+/** Yesterday's sale (its line wrote no movement either), voided or returned between the cut and the count. */
+async function reversal(kind: 'void' | 'return'): Promise<void> {
+  const saleId = await sale({ occurred: 24 * 60, recorded: false });
+  const id = nextId();
+  if (kind === 'void') {
+    await admin.query(
+      `INSERT INTO sale_voids (id, sale_id, tenant_id, store_id, voided_at, source_system, external_id, payload_hash, created_by)
+       VALUES ($1, $2, $3, $4, $5, 'pos', $6, repeat('0', 64), $7)`,
+      [id, saleId, TENANT_A, STORE_A_X, ago(20), id, COUNTER],
+    );
+    return;
+  }
+  await admin.query(
+    `INSERT INTO sale_returns (id, sale_id, tenant_id, store_id, return_seq, returned_at, business_date, currency_code, return_total,
+                               source_system, external_id, payload_hash, created_by)
+     VALUES ($1, $2, $3, $4, 1, $5, current_date, 'EGP', 0, 'pos', $6, repeat('0', 64), $7)`,
+    [id, saleId, TENANT_A, STORE_A_X, ago(20), id, COUNTER],
+  );
+  await admin.query(
+    `INSERT INTO sale_return_lines (id, return_id, sale_line_id, tenant_id, store_id, quantity, line_amount, returned_quantity_after)
+     SELECT $1, $2, id, $3, $4, 2, 0, 2 FROM sale_lines WHERE sale_id = $5`,
+    [nextId(), id, TENANT_A, STORE_A_X, saleId],
+  );
 }
 
 /** The till's latest report: `clockFastBy` minutes ahead of the server. */
@@ -175,6 +201,7 @@ async function clean(): Promise<void> {
     await admin.query(`DELETE FROM ${t}`);
   }
   await admin.query(`DELETE FROM stock_movements WHERE store_id = $1`, [STORE_A_X]);
+  for (const t of ['sale_return_lines', 'sale_returns', 'sale_voids']) await admin.query(`DELETE FROM ${t} WHERE store_id = $1`, [STORE_A_X]);
   await admin.query(`DELETE FROM sale_lines WHERE store_id = $1`, [STORE_A_X]);
   await admin.query(`DELETE FROM sales WHERE store_id = $1`, [STORE_A_X]);
 }
@@ -367,6 +394,8 @@ describe('an uncertain order skips the product', () => {
     ['a captured sale the worker has not processed', () => sale({ occurred: 20, processed: false })],
     ['a processed sale that wrote no stock movement (ERPNext still takes it off)', () => sale({ occurred: 20, recorded: false })],
     ['a void of a sale made before the cut', () => movement({ quantity: '2', at: ago(20), eventType: 'sale_void' })],
+    ['a return that wrote no stock movement', () => reversal('return')],
+    ['a void that wrote no stock movement', () => reversal('void')],
     ['a receipt from ERPNext', () => movement({ quantity: '5', at: ago(20) })],
   ])('%s', async (_name, happens) => {
     if (skipped()) return;
@@ -431,6 +460,15 @@ describe('an uncertain order skips the product', () => {
     expect((await service.getSession(as(COUNTER), STORE_A_X, id)).state).toBe('confirmed');
   });
 
+  it('a line of quantity 0 skips nothing', async () => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await sale({ occurred: 20, recorded: false, lineQuantity: 0 });
+    await count(id, '10');
+    await submit(id);
+    expect((await lineOf(id)).refusal).toBeNull();
+  });
+
   it('a recount of the product clears the skip', async () => {
     if (skipped()) return;
     const id = await openAndCut();
@@ -457,6 +495,22 @@ describe('what arrives after submit', () => {
     await approve(id);
     expect(await onHand()).toBe(6); // 10 - 2 - 2: the count wrote nothing
     expect(await findings(id)).toHaveLength(0);
+  });
+
+  it.each([
+    ['not processed yet', { processed: false }],
+    ['processed without a movement', { recorded: false }],
+  ])('before approval: a sale paid before the count and %s skips the line', async (_name, state) => {
+    if (skipped()) return;
+    const id = await openAndCut();
+    await count(id, '7');
+    await submit(id);
+    await sale({ occurred: 1, ...state }); // an ordinary new sale changes nothing
+    expect((await lineOf(id)).refusal).toBeNull();
+    await sale({ occurred: 1, paid: 20, ...state });
+    expect((await lineOf(id)).refusal?.code).toBe('count_line_movement_unclear');
+    expect((await approve(id)).state).toBe('confirmed');
+    expect(await erpQuantities(id)).toEqual([]);
   });
 
   it('after approval: a sale made between the cut and the count is a finding; a newer sale is not; the line does not change', async () => {
