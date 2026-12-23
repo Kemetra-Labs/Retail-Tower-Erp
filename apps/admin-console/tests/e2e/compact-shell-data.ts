@@ -180,12 +180,40 @@ const json = (body: unknown) => ({
   body: JSON.stringify(body),
 });
 
+const offlineLevel = {
+  policySource: "system",
+  policyRevisionId: null,
+  value: {
+    offlineMode: "allow_cached",
+    maxStalenessSeconds: 86_400,
+    warnAfterSeconds: 43_200,
+    onlineWindowSeconds: 360,
+    pollIntervalSeconds: 300,
+  },
+};
+export const offlineTenant = {
+  tenantLevel: offlineLevel,
+  latestChange: null,
+  latestRevisionId: null,
+};
+export const offlineStore = {
+  storeId: STORE,
+  effective: offlineLevel,
+  tenantLevel: offlineLevel,
+  latestChange: null,
+  latestRevisionId: null,
+};
+
 /** Routes registered later win in Playwright, so the generic answers go first. */
 export async function mockRealisticApi(page: Page, ctx: unknown = context): Promise<void> {
   await page.route("**/api/v1/**", (r) =>
     r.fulfill(json(r.request().url().includes("?") ? { items: [], nextCursor: null } : {})),
   );
   await page.route("**/api/v1/context/me", (r) => r.fulfill(json(ctx)));
+  // RTV-20 B6: the offline price settings reads (the system default, no override).
+  await page.route(/\/api\/v1\/(tenants|stores)\/[^/?]+\/pricing-offline-settings$/, (r) =>
+    r.fulfill(json(r.request().url().includes("/stores/") ? offlineStore : offlineTenant)),
+  );
   await page.route("**/api/v1/stores", (r) => r.fulfill(json([store])));
   await page.route(`**/api/v1/stores/${STORE}`, (r) => r.fulfill(json(store)));
   await page.route("**/api/v1/sales?**", (r) =>

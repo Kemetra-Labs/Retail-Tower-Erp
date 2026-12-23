@@ -669,6 +669,12 @@ export const OPENAPI_SOURCE_SPECS: readonly OpenApiSourceSpec[] = [
     name: "CashierExceptions",
     path: "services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml",
   },
+  // Offline price settings (`pricing.offline`, RTV-20 B6; routes in src/pricing/offline-settings):
+  // the tenant value and each store's override. Source added at the existing pin (no re-pin).
+  {
+    name: "PricingOfflineSettings",
+    path: "services/backend-core/packages/contracts/openapi/pricing/pricing-offline-settings.yaml",
+  },
 ];
 
 /** Upstream source paths (kept for back-compat / documentation references). */

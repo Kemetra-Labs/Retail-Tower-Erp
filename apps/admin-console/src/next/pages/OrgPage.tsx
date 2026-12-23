@@ -6,6 +6,8 @@ import { Link, NavLink, Navigate, useParams } from "react-router";
 import { useCopy } from "../copy";
 import { useShell } from "../frame/context";
 import { scopeLabel } from "../frame/scopeLabel";
+import { OrgOfflinePrices } from "../offline-prices/OfflinePrices";
+import { canEditOrgOffline } from "../offline-prices/logic";
 import { Audit } from "../org/Audit";
 import { Brand } from "../org/Brand";
 import { CashPolicy } from "../org/CashPolicy";
@@ -125,6 +127,14 @@ function ViewBody({
           tenantName={tenantName}
           canSeeStores={adapter.allowedPaths.has("/stores")}
           canPublish={canConfigurePolicy(role)}
+        />
+      );
+    case "offline-prices":
+      return (
+        <OrgOfflinePrices
+          tenantId={tenantId}
+          tenantName={tenantName}
+          canEdit={canEditOrgOffline(role)}
         />
       );
     case "tax":

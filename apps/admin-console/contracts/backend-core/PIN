@@ -45,6 +45,7 @@ file: offers.openapi.yaml 84af9bd90e35cc3893dc29f40ba8e3e2199a502c
 file: platform-support-sessions.openapi.yaml ce461d8195891b69b64453dc5520cf66c60fe3a6
 file: pos-device-health.openapi.yaml 2849150f7f481301734820168a63713de9c25f83
 file: pos-pilot-releases.openapi.yaml 46ff5251c77606e32dcbc0d6cb804d141bdf2273
+file: pricing/pricing-offline-settings.yaml b8d496c77ef4af6b36194274cc70d9a5a2bc8858
 file: sale-sync-ops/sale-sync-ops.yaml 53766b0b95d26685dbac8d302207461633a5433a
 file: settlement/settlement.yaml 8e2469ac0fab260d4a7d2546ebe3fc90be7d3312
 file: shift-closes.openapi.yaml a9f55a68605704756cd6f3277b9950877e41fa95

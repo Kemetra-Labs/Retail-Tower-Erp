@@ -55,6 +55,7 @@
 // - services/backend-core/packages/contracts/openapi/catalog/lost-demand.yaml
 // - services/backend-core/packages/contracts/openapi/inventory/reorder-suggestions.yaml
 // - services/backend-core/packages/contracts/openapi/console-cashier-exceptions.openapi.yaml
+// - services/backend-core/packages/contracts/openapi/pricing/pricing-offline-settings.yaml
 //
 // The upstream OpenAPI files are separate documents with overlapping component
 // names, so this file namespaces each generated source and composes their path
@@ -31044,6 +31045,517 @@ export namespace CashierExceptionsSchema {
     }
 }
 
-export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths;
-export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components;
-export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations;
+export namespace PricingOfflineSettingsSchema {
+    export interface paths {
+        "/api/v1/tenants/{tenant_id}/pricing-offline-settings": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * Read the tenant's offline pricing settings.
+             * @description The tenant level: the latest revision, or the system default when the tenant never set one, with the token for the next publish. Roles `owner` / `tenant_admin`.
+             */
+            get: operations["consoleGetTenantPricingOfflineSettings"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/tenants/{tenant_id}/pricing-offline-settings/revisions": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Publish new tenant offline pricing settings.
+             * @description Appends a tenant revision. Roles `owner` / `tenant_admin`. Stores without an active override follow it.
+             *
+             *     Order of checks, each stopping the call: (1) session, `Origin` and role (`401` / `403` / `404`); (2) the `Idempotency-Key`; (3) the path id and the body (`400 validation_error`); (4) the path tenant (`404`); (5) under a lock on the tenant's settings, `expectedRevisionId` (`409`); (6) no active override becomes looser (`422 store_overrides_looser_than_tenant`); (7) write the revision and its audit row in one transaction and answer `201` with the updated read.
+             */
+            post: operations["consolePublishTenantPricingOfflineSettings"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/stores/{store_id}/pricing-offline-settings": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            /**
+             * Read a Store's effective offline pricing settings and its override.
+             * @description What the Store's tills receive, the tenant level, the Store's latest change if any, and the token for the next override publish. Roles `owner` / `tenant_admin`, and `store_manager` for its own Stores (read only).
+             */
+            get: operations["consoleGetStorePricingOfflineSettings"];
+            put?: never;
+            post?: never;
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+        "/api/v1/stores/{store_id}/pricing-offline-settings/revisions": {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            get?: never;
+            put?: never;
+            /**
+             * Set or clear the Store override.
+             * @description Appends a Store revision: `kind: set` publishes an override, `kind: clear` removes the active one, so the Store follows the tenant level again. Role `owner`.
+             *
+             *     Order of checks, each stopping the call: (1) session, `Origin` and role (`401` / `403` / `404`); (2) the `Idempotency-Key`; (3) the path id and the body (`400 validation_error`); (4) the Store's tenant and scope (`404`); (5) under a lock on the tenant's settings, `expectedRevisionId` (`409`); (6) a `clear` with no active override (`422 override_not_active`) or a `set` looser than the tenant level (`422 override_looser_than_tenant`); (7) write the revision and its audit row in one transaction and answer `201` with the updated read.
+             */
+            post: operations["consolePublishStorePricingOfflineSettingsOverride"];
+            delete?: never;
+            options?: never;
+            head?: never;
+            patch?: never;
+            trace?: never;
+        };
+    }
+    export type webhooks = Record<string, never>;
+    export interface components {
+        schemas: {
+            /** @description The whole value (spec 043 §7.2). Two rules span fields and are checked by the server (`400 validation_error`): `warnAfterSeconds` is at most `maxStalenessSeconds`, and `onlineWindowSeconds` is at least `pollIntervalSeconds` + 60, so a till that checks on schedule always counts as online. */
+            PricingOfflineSettingsValue: {
+                /**
+                 * @description `allow_cached`: stale prices keep selling, marked stale. `deny_if_stale`: no item is added at a stale price. `online_only`: an item is added only within `onlineWindowSeconds` of a check.
+                 * @enum {string}
+                 */
+                offlineMode: "allow_cached" | "deny_if_stale" | "online_only";
+                /** @description The age at which prices are stale; at most 72 h. System default 86400. */
+                maxStalenessSeconds: number;
+                /** @description The age at which the till shows that prices are ageing. System default 43200. */
+                warnAfterSeconds: number;
+                /** @description How recent a check must be to count as online. System default 360. */
+                onlineWindowSeconds: number;
+                /** @description The manifest check interval while online. System default 300. */
+                pollIntervalSeconds: number;
+            };
+            /** @description A value as resolved by Backend-Core. `policySource` and `policyRevisionId` are the ones the till receives in the manifest's `freshness`; the id is `null` exactly for `system`. */
+            ResolvedPricingOfflineSettings: {
+                /** @enum {string} */
+                policySource: "system" | "tenant" | "store";
+                /** Format: uuid */
+                policyRevisionId: string | null;
+                value: components["schemas"]["PricingOfflineSettingsValue"];
+            };
+            /** @description The tenant level; never `store`. */
+            TenantLevelPricingOfflineSettings: components["schemas"]["ResolvedPricingOfflineSettings"] & {
+                /** @enum {unknown} */
+                policySource?: "system" | "tenant";
+            };
+            /** @description Who published the latest revision of the level, when and why. */
+            PricingOfflineSettingsChange: {
+                reason: components["schemas"]["Reason"];
+                /**
+                 * Format: uuid
+                 * @description The `users.id` who published it.
+                 */
+                createdByUserId: string;
+                /**
+                 * Format: date-time
+                 * @description Server time at publish.
+                 */
+                createdAt: string;
+            };
+            /** @description `latestRevisionId` is the `expectedRevisionId` of the next tenant publish. It equals `tenantLevel.policyRevisionId`. It and `latestChange` are `null` until the tenant sets a value. */
+            TenantPricingOfflineSettings: {
+                tenantLevel: components["schemas"]["TenantLevelPricingOfflineSettings"];
+                latestChange: components["schemas"]["PricingOfflineSettingsChange"] | null;
+                /** Format: uuid */
+                latestRevisionId: string | null;
+            };
+            /** @description Who published the Store's latest revision, when and why. */
+            StorePricingOfflineSettingsChange: {
+                /**
+                 * @description A `set` is the active override; after a `clear` the Store follows the tenant level.
+                 * @enum {string}
+                 */
+                kind: "set" | "clear";
+                reason: components["schemas"]["Reason"];
+                /**
+                 * Format: uuid
+                 * @description The `users.id` who published it.
+                 */
+                createdByUserId: string;
+                /**
+                 * Format: date-time
+                 * @description Server time at publish.
+                 */
+                createdAt: string;
+            };
+            /** @description `effective` is what the Store's tills receive: the active override (`policySource: store`, and `policyRevisionId` equal to `latestRevisionId`) or a copy of `tenantLevel`. `latestRevisionId` is the `expectedRevisionId` of the next override publish: the Store's latest revision, a `clear` included. It and `latestChange` are `null` before the first. */
+            StorePricingOfflineSettings: {
+                /** Format: uuid */
+                storeId: string;
+                effective: components["schemas"]["ResolvedPricingOfflineSettings"];
+                tenantLevel: components["schemas"]["TenantLevelPricingOfflineSettings"];
+                latestChange: components["schemas"]["StorePricingOfflineSettingsChange"] | null;
+                /** Format: uuid */
+                latestRevisionId: string | null;
+            } & (unknown & unknown & unknown & unknown);
+            /** @description Why the settings changed, 1 to 200 characters and not blank. No PII. */
+            Reason: string;
+            /** @description The tenant comes from the path and the session, never the body. */
+            PublishTenantPricingOfflineSettingsRequest: {
+                /**
+                 * Format: uuid
+                 * @description The tenant read's `latestRevisionId`.
+                 */
+                expectedRevisionId: string | null;
+                value: components["schemas"]["PricingOfflineSettingsValue"];
+                reason: components["schemas"]["Reason"];
+            };
+            /** @description A `set` carries the whole `value`; a `clear` carries none. The Store comes from the path. */
+            PublishStorePricingOfflineSettingsOverrideRequest: {
+                /**
+                 * Format: uuid
+                 * @description The Store read's `latestRevisionId`.
+                 */
+                expectedRevisionId: string | null;
+                /** @enum {string} */
+                kind: "set" | "clear";
+                value?: components["schemas"]["PricingOfflineSettingsValue"];
+                reason: components["schemas"]["Reason"];
+            };
+            /** @description Canonical error envelope. Out-of-scope and cross-tenant refusals are non-disclosing (§II, §XII). */
+            Error: {
+                error: {
+                    /** @description Stable machine-readable error code. */
+                    code: string;
+                    /** @description Human-readable summary. No sensitive data, no cause enumeration. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                };
+            };
+            /** @description The `Error` envelope with the Stores that block a tenant publish. */
+            StoreOverridesLooserError: {
+                error: {
+                    /** @constant */
+                    code: "store_overrides_looser_than_tenant";
+                    /** @description Human-readable summary. No sensitive data. */
+                    message: string;
+                    /**
+                     * Format: uuid
+                     * @description Server-side correlation id.
+                     */
+                    request_id?: string;
+                    details: {
+                        /** @description Every Store of the tenant whose active override would be looser than the new value. A deactivated Store counts, because it can come back; a deleted Store does not. */
+                        storeIds: string[];
+                    };
+                };
+            };
+            /** @description The shared `IdempotencyInterceptor`'s 425 body (not the `Error` envelope). */
+            IdempotencyInProgressBody: {
+                /** @constant */
+                error: "idempotency_in_progress";
+                retryAfterSec: number;
+            };
+        };
+        responses: {
+            /** @description 400 `validation_error`: a malformed path id or an unknown query parameter. Checked before any database read. */
+            ReadValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 400: `validation_error` (a malformed path id or body, an unknown key, a value outside its bounds, `warnAfterSeconds` above `maxStalenessSeconds`, `onlineWindowSeconds` below `pollIntervalSeconds` + 60, a `set` without a value or a `clear` with one), or the `IdempotencyInterceptor`'s `idempotency_key_required` / `idempotency_key_malformed`. Nothing is written. */
+            WriteValidationFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 401 `unauthorized`: no human dashboard session. A bearer-only request (`dashboard_api` included) is refused (`SessionOnlyAdminGuard`). Non-disclosing. */
+            Unauthorized: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 403 `origin_rejected` (RT-430): a cookie-authenticated publish whose `Origin` is missing or not allowed. Nothing is written. */
+            OriginRejected: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 404 `not_found`, non-disclosing: identical for another tenant, a store of another tenant or outside the caller's store scope, an absent id and a role outside the operation's list. */
+            NotFound: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409, `error.code` one of: `pricing_offline_settings_changed_concurrently` (`expectedRevisionId` is not the level's latest revision; reload, and let the person review before publishing again); `idempotency_key_conflict` (the same `Idempotency-Key` with a different body). Nothing is written. */
+            Conflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 422 `store_overrides_looser_than_tenant`: the new value would leave an active Store override looser. `error.details.storeIds` names those Stores; an `owner` with access to them must replace or clear their overrides first. Nothing is written. */
+            TenantValueUnprocessable: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreOverridesLooserError"];
+                };
+            };
+            /** @description 422, `error.code` one of: `override_looser_than_tenant` (the override is looser than the tenant level); `override_not_active` (a `clear` while the Store has no active override). Nothing is written. */
+            StoreOverrideUnprocessable: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 425 `idempotency_in_progress`: the first request with this `Idempotency-Key` is still being processed, or it was published but its response could not be stored. Retry after `Retry-After` seconds with the same key and body; if the `425` does not clear, follow "Retrying a publish" above. Nothing is written by this request. */
+            IdempotencyInProgress: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfterInProgress"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdempotencyInProgressBody"];
+                };
+            };
+            /** @description 500 `internal_error`: an unexpected server error, recorded server-side under `request_id` and never returned. */
+            SystemFailure: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 429 `rate_limited` (RT-574): the caller's per-user budget for this class of operation is spent. The body is the canonical error envelope with a non-disclosing message (no budget, class or window); its `request_id` equals the `X-Request-Id` response header. Honour `Retry-After`; never auto-retry a mutation. A 429 is not a 401: it never means the session ended. The console limit is server-configured and may not be enforced, so a client must handle a 429 but must not expect one. */
+            TooManyRequests: {
+                headers: {
+                    "Retry-After": components["headers"]["ConsoleRetryAfter"];
+                    /** @description Always `no-store` on a 429. */
+                    "Cache-Control": "no-store";
+                    /** @description The request id, equal to `error.request_id` in the body: the inbound `X-Request-Id` when it is a well-formed UUID, otherwise a server-minted one. */
+                    "X-Request-Id": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+        parameters: {
+            /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+            TenantId: string;
+            /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+            StoreId: string;
+            /** @description REQUIRED on every publish (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+            IdempotencyKey: string;
+        };
+        requestBodies: never;
+        headers: {
+            /** @description Present and `true` on a same-`Idempotency-Key` replay, which carries the stored status (`201`). Absent on a first-time publish. */
+            IdempotentReplayed: boolean;
+            /** @description Seconds to wait before retrying a 425 with the same `Idempotency-Key` and body. */
+            RetryAfterInProgress: number;
+            /** @description Whole seconds the caller should wait before retrying, sent on every console 429 (RT-574 D5). Its own bound, 1 to 3600; it is not the POS `RetryAfter` header. */
+            ConsoleRetryAfter: number;
+        };
+        pathItems: never;
+    }
+    export type $defs = Record<string, never>;
+    export interface operations {
+        consoleGetTenantPricingOfflineSettings: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The tenant level. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantPricingOfflineSettings"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consolePublishTenantPricingOfflineSettings: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED on every publish (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Must be the session's tenant; another tenant, or a role outside the operation's list, is the non-disclosing 404. */
+                    tenant_id: components["parameters"]["TenantId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PublishTenantPricingOfflineSettingsRequest"];
+                };
+            };
+            responses: {
+                /** @description Published. A same-key retry replays this `201` with `Idempotent-Replayed: true`. */
+                201: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TenantPricingOfflineSettings"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["TenantValueUnprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consoleGetStorePricingOfflineSettings: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Store's settings. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StorePricingOfflineSettings"];
+                    };
+                };
+                400: components["responses"]["ReadValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+        consolePublishStorePricingOfflineSettingsOverride: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description REQUIRED on every publish (G5): 16 to 128 printable ASCII characters with no whitespace, as the shared `IdempotencyInterceptor` enforces. Keyed on the verified actor. An identical retry replays the stored response with `Idempotent-Replayed: true`; key reuse with a different body is 409 `idempotency_key_conflict`; a key still being processed is 425 `idempotency_in_progress`. A missing key is 400 `idempotency_key_required`, a malformed one 400 `idempotency_key_malformed`. */
+                    "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description A store of the session's tenant within the caller's store scope; anything else is the non-disclosing 404. */
+                    store_id: components["parameters"]["StoreId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PublishStorePricingOfflineSettingsOverrideRequest"];
+                };
+            };
+            responses: {
+                /** @description Published. A same-key retry replays this `201` with `Idempotent-Replayed: true`. */
+                201: {
+                    headers: {
+                        "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StorePricingOfflineSettings"];
+                    };
+                };
+                400: components["responses"]["WriteValidationFailure"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["OriginRejected"];
+                404: components["responses"]["NotFound"];
+                409: components["responses"]["Conflict"];
+                422: components["responses"]["StoreOverrideUnprocessable"];
+                425: components["responses"]["IdempotencyInProgress"];
+                429: components["responses"]["TooManyRequests"];
+                500: components["responses"]["SystemFailure"];
+            };
+        };
+    }
+}
+
+export type paths = AuthSchema.paths & ContextSchema.paths & TenantsSchema.paths & StoresSchema.paths & MembershipsSchema.paths & AuditSchema.paths & UnknownItemsSchema.paths & SettlementSchema.paths & ErpnextReconciliationSchema.paths & ShiftClosesSchema.paths & ConnectorAdminSchema.paths & ConnectorHealthSchema.paths & SyncOpsSchema.paths & DevicesSchema.paths & ConsoleSalesSchema.paths & ConsoleSalesSummarySchema.paths & ConsoleSalesByStoreSchema.paths & CashVariancePolicySchema.paths & ConsoleTelemetrySchema.paths & ErpnextItemMapSchema.paths & ErpnextWarehouseMapSchema.paths & ProductReconciliationSchema.paths & TrackingProfileSchema.paths & SaleSyncOpsSchema.paths & InventorySchema.paths & ConsoleCatalogSchema.paths & AiEntitlementsSchema.paths & TenantAccessEntitlementSchema.paths & PlatformSupportSessionsSchema.paths & TenantBrandingSchema.paths & ConsolePeopleSchema.paths & ConsoleSystemStatusSchema.paths & StockLevelsSchema.paths & LowStockSchema.paths & PosPilotReleasesSchema.paths & PosDeviceHealthSchema.paths & VouchersAdminSchema.paths & OffersSchema.paths & ConsoleForceActionsSchema.paths & CatalogImportSchema.paths & AiManagerSalesExplainSchema.paths & AiManagerShiftExplainSchema.paths & AiManagerOpsExplainSchema.paths & RedistributionProposalsSchema.paths & PurchasingSchema.paths & TenantVatSettingSchema.paths & BooksCutoverSchema.paths & LostDemandSchema.paths & ReorderSuggestionsSchema.paths & CashierExceptionsSchema.paths & PricingOfflineSettingsSchema.paths;
+export type components = AuthSchema.components & ContextSchema.components & TenantsSchema.components & StoresSchema.components & MembershipsSchema.components & AuditSchema.components & UnknownItemsSchema.components & SettlementSchema.components & ErpnextReconciliationSchema.components & ShiftClosesSchema.components & ConnectorAdminSchema.components & ConnectorHealthSchema.components & SyncOpsSchema.components & DevicesSchema.components & ConsoleSalesSchema.components & ConsoleSalesSummarySchema.components & ConsoleSalesByStoreSchema.components & CashVariancePolicySchema.components & ConsoleTelemetrySchema.components & ErpnextItemMapSchema.components & ErpnextWarehouseMapSchema.components & ProductReconciliationSchema.components & TrackingProfileSchema.components & SaleSyncOpsSchema.components & InventorySchema.components & ConsoleCatalogSchema.components & AiEntitlementsSchema.components & TenantAccessEntitlementSchema.components & PlatformSupportSessionsSchema.components & TenantBrandingSchema.components & ConsolePeopleSchema.components & ConsoleSystemStatusSchema.components & StockLevelsSchema.components & LowStockSchema.components & PosPilotReleasesSchema.components & PosDeviceHealthSchema.components & VouchersAdminSchema.components & OffersSchema.components & ConsoleForceActionsSchema.components & CatalogImportSchema.components & AiManagerSalesExplainSchema.components & RedistributionProposalsSchema.components & PurchasingSchema.components & TenantVatSettingSchema.components & BooksCutoverSchema.components & LostDemandSchema.components & ReorderSuggestionsSchema.components & CashierExceptionsSchema.components & PricingOfflineSettingsSchema.components;
+export type operations = AuthSchema.operations & ContextSchema.operations & TenantsSchema.operations & StoresSchema.operations & MembershipsSchema.operations & AuditSchema.operations & UnknownItemsSchema.operations & SettlementSchema.operations & ErpnextReconciliationSchema.operations & ShiftClosesSchema.operations & ConnectorAdminSchema.operations & ConnectorHealthSchema.operations & SyncOpsSchema.operations & DevicesSchema.operations & ConsoleSalesSchema.operations & ConsoleSalesSummarySchema.operations & ConsoleSalesByStoreSchema.operations & CashVariancePolicySchema.operations & ConsoleTelemetrySchema.operations & ErpnextItemMapSchema.operations & ErpnextWarehouseMapSchema.operations & ProductReconciliationSchema.operations & TrackingProfileSchema.operations & SaleSyncOpsSchema.operations & InventorySchema.operations & ConsoleCatalogSchema.operations & AiEntitlementsSchema.operations & TenantAccessEntitlementSchema.operations & PlatformSupportSessionsSchema.operations & TenantBrandingSchema.operations & ConsolePeopleSchema.operations & ConsoleSystemStatusSchema.operations & StockLevelsSchema.operations & LowStockSchema.operations & PosPilotReleasesSchema.operations & PosDeviceHealthSchema.operations & VouchersAdminSchema.operations & OffersSchema.operations & ConsoleForceActionsSchema.operations & CatalogImportSchema.operations & AiManagerSalesExplainSchema.operations & AiManagerShiftExplainSchema.operations & AiManagerOpsExplainSchema.operations & RedistributionProposalsSchema.operations & PurchasingSchema.operations & TenantVatSettingSchema.operations & BooksCutoverSchema.operations & LostDemandSchema.operations & ReorderSuggestionsSchema.operations & CashierExceptionsSchema.operations & PricingOfflineSettingsSchema.operations;

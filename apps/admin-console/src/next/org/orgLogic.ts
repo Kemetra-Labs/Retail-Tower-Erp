@@ -5,7 +5,15 @@ import type { AuditFilters } from "@/lib/auditQueryKeys";
  * state. Pure functions only. VNext decides no access of its own: a view is listed from the console
  * destinations the role may already open (`allowedPaths`), and the server still answers every read.
  */
-const ORG_VIEWS = ["overview", "cash-policy", "tax", "features", "brand", "audit"] as const;
+const ORG_VIEWS = [
+  "overview",
+  "cash-policy",
+  "offline-prices",
+  "tax",
+  "features",
+  "brand",
+  "audit",
+] as const;
 export type OrgView = (typeof ORG_VIEWS)[number];
 
 /**
