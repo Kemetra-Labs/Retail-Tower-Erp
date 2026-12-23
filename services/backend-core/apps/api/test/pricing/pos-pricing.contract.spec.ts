@@ -123,8 +123,15 @@ describe("pricing/pos-pricing.yaml — operations (RTV-20 B1)", () => {
   it("the capability header is required, `1`, and its absence is a 409, not a 400", () => {
     const header = docs[POS]!.components?.parameters?.["PosPricingCapable"];
     expect(header).toMatchObject({ name: "X-Pos-Pricing-Capable", in: "header", required: true, schema: { const: "1" } });
-    expect(flat(header?.description)).toContain("`409 pos_upgrade_required`, not `400`");
+    expect(flat(header?.description)).toContain("`409 pos_upgrade_required`, not `400`: the server checks this header itself, before it validates the request");
     expect(flat(contractReader(docs[POS]!).responseDescription("SnapshotConflict"))).toContain("pricing_revision_superseded");
+  });
+
+  it("a 400 or a 404 is final for both reports, so a till's queue always drains", () => {
+    expect(flat(operation(POS, `${BASE}/acks`, "post").description)).toContain("`400` and `404` are final");
+    const incidents = flat(operation(POS, `${BASE}/clock-incidents`, "post").description);
+    expect(incidents).toContain("`404` is final");
+    expect(incidents).toContain("`401`, `409`, `5xx` and no answer keep them");
   });
 
   it("If-None-Match takes one tag, strong or weak; a wildcard or a list is refused", () => {
