@@ -129,8 +129,6 @@ import { lockRecorder, lockStock, lockTenantSetting } from './write-off-approval
 // RT-1221 PR 1: the declarations below moved to inventory.types.ts /
 // inventory.mappers.ts; the names that were public here stay importable from
 // this module.
-export { toMovementBody, toTrackingIdentityBody } from './inventory.mappers';
-export { MOVEMENT_COLUMNS } from './inventory.types';
 export type {
   BackfillRestockInboundInput,
   CreateStockMovementInput,

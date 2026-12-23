@@ -1,0 +1,268 @@
+/**
+ * The HTTP harness of the RTV-28 specs: the real `InventoryModule` (controllers, guards, services, pricing port) on real
+ * Postgres with every migration and the NOBYPASSRLS `app_test` role, and the real idempotency interceptor over a fake
+ * Redis. Only cookie authentication is faked (the `x-test-session` header names the session).
+ *
+ * `.ts` (not `.spec.ts`) so Jest does not collect it.
+ */
+import { randomUUID } from 'node:crypto';
+
+import { Module, type INestApplication, type Provider } from '@nestjs/common';
+import { APP_INTERCEPTOR, Reflector } from '@nestjs/core';
+import { IdempotencyKeyStore } from '@data-pulse-2/shared';
+import request from 'supertest';
+
+import { TransferErpPortModule } from '../../../src/erp-sync/erpnext-posting/transfer-erp-port.module';
+import { IDEMPOTENCY_KEY_STORE, IdempotencyInterceptor } from '../../../src/idempotency/idempotency.interceptor';
+import { INFLIGHT_REDIS, InProgressMarker } from '../../../src/idempotency/in-progress-marker';
+import { InventoryModule } from '../../../src/inventory/inventory.module';
+import { InventoryOpenQuarantineModule } from '../../../src/sales/inventory-open-quarantine.module';
+import { InventoryStoreDirectoryModule } from '../../../src/stores/inventory-store-directory.module';
+import { seedConsoleMember } from '../../_helpers/console-members';
+import { seedPlatformAdminSession } from '../../_helpers/platform-admin-session';
+import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
+import { bootScopedApp } from '../../catalog/erpnext-reconciliation/__support__/read-store-scope';
+import { seedCatalogIsolationFixture, STORE_A_X, STORE_A_Y, TENANT_A, TENANT_B } from '../../catalog/__support__/isolation-harness';
+
+export { STORE_A_X, STORE_A_Y, TENANT_A };
+
+@Module({ imports: [InventoryModule, TransferErpPortModule, InventoryStoreDirectoryModule, InventoryOpenQuarantineModule] })
+class WriteOffHttpModule {}
+
+class FakeRedis {
+  private readonly values = new Map<string, string>();
+  async get(k: string): Promise<string | null> {
+    return this.values.get(k) ?? null;
+  }
+  async set(k: string, v: string): Promise<unknown> {
+    this.values.set(k, v);
+    return 'OK';
+  }
+}
+
+export interface Person {
+  readonly userId: string;
+  readonly session: string;
+}
+
+const person = (n: number): Person => ({
+  userId: `28280000-0000-4000-8000-0000000000${n.toString(16).padStart(2, '0')}`,
+  session: `28280000-0000-4000-8000-0000000001${n.toString(16).padStart(2, '0')}`,
+});
+
+/** Everybody works in tenant A, except the owner of tenant B. */
+export const OWNER = person(1);
+export const OWNER_2 = person(2);
+export const ADMIN = person(3);
+export const MANAGER = person(4);
+export const MANAGER_2 = person(5);
+/** A store manager of store Y only. */
+export const MANAGER_Y = person(6);
+export const STAFF = person(7);
+/** Retail Tower staff with no membership in the tenant. */
+export const PLATFORM = person(8);
+export const OWNER_B = person(9);
+
+export interface LineBody {
+  kind?: 'event' | 'counted_shortage';
+  tenantProductRef: string | null;
+  quantity: string;
+  stockingUnit: string;
+  reason: string;
+  occurredAt: string;
+  inventoryStatus?: string;
+  stockLocationId?: string;
+  trackingIdentityId?: string;
+}
+
+export interface Harness {
+  readonly env: PgTestEnv;
+  readonly app: INestApplication;
+}
+
+export async function startHarness(): Promise<Harness> {
+  const env = await startPgEnv();
+  await applyAllUpAndCreateAppRole(env);
+  await seedCatalogIsolationFixture(env);
+  const members: ReadonlyArray<readonly [Person, string, 'all' | readonly string[], string]> = [
+    [OWNER, 'owner', 'all', TENANT_A],
+    [OWNER_2, 'owner', 'all', TENANT_A],
+    [ADMIN, 'tenant_admin', 'all', TENANT_A],
+    [MANAGER, 'store_manager', [STORE_A_X], TENANT_A],
+    [MANAGER_2, 'store_manager', [STORE_A_X], TENANT_A],
+    [MANAGER_Y, 'store_manager', [STORE_A_Y], TENANT_A],
+    [STAFF, 'store_staff', [STORE_A_X], TENANT_A],
+    [OWNER_B, 'owner', 'all', TENANT_B],
+  ];
+  for (const [who, roleCode, stores, tenantId] of members) {
+    await seedConsoleMember(env.admin, {
+      tenantId,
+      userId: who.userId,
+      email: `rtv28-${who.userId}@example.test`,
+      membershipId: randomUUID(),
+      roleId: randomUUID(),
+      roleCode,
+      stores,
+      sessions: { [who.session]: null },
+    });
+  }
+  await seedPlatformAdminSession(env.admin, {
+    userId: PLATFORM.userId,
+    sessionId: PLATFORM.session,
+    email: 'rtv28-platform@example.test',
+    tenantId: TENANT_A,
+  });
+  const redis = new FakeRedis();
+  const marker = { trySet: async () => true, del: async () => undefined } as unknown as InProgressMarker;
+  const store = new IdempotencyKeyStore({
+    redis,
+    pgWriter: { async insert(): Promise<void> {} },
+    pgReader: { async find(): Promise<null> { return null; } },
+    defaultTtlMs: 72 * 60 * 60 * 1000,
+  });
+  const providers: Provider[] = [
+    { provide: IDEMPOTENCY_KEY_STORE, useValue: store },
+    { provide: INFLIGHT_REDIS, useValue: redis },
+    { provide: InProgressMarker, useValue: marker },
+    { provide: APP_INTERCEPTOR, useValue: new IdempotencyInterceptor(new Reflector(), store, marker) },
+  ];
+  const app = await bootScopedApp(env, WriteOffHttpModule, undefined, { authLookupPool: env.admin, providers });
+  return { env, app };
+}
+
+export async function stopHarness(harness: Harness | null): Promise<void> {
+  if (!harness) return;
+  await harness.app.close();
+  await stopPgEnv(harness.env);
+}
+
+/** Requests and fixtures over a running harness. */
+export function tools({ env, app }: Harness) {
+  const send = (method: 'post' | 'put', who: Person, path: string, body: unknown, key: string = randomUUID()): request.Test =>
+    request(app.getHttpServer())
+      [method](path)
+      .set('Origin', 'http://127.0.0.1')
+      .set('Idempotency-Key', key)
+      .set('x-test-session', who.session)
+      .send(body as object);
+  const read = (who: Person, path: string): request.Test =>
+    request(app.getHttpServer()).get(path).set('x-test-session', who.session);
+
+  const requestsOf = (storeId: string): string => `/api/inventory/v1/stores/${storeId}/write-off-requests`;
+  const LIMIT = '/api/inventory/v1/settings/write-off-limit';
+
+  return {
+    db: env.admin,
+    send,
+    read,
+    /** Close every open request, forget the limit and the old write-offs, and switch Count Sessions off. */
+    async reset(): Promise<void> {
+      await env.admin.query(`DELETE FROM tenant_inventory_settings WHERE tenant_id = $1`, [TENANT_A]);
+      await env.admin.query(
+        `UPDATE write_off_requests SET state = 'cancelled', decided_by = created_by, decided_at = now()
+          WHERE tenant_id = $1 AND state = 'pending'`,
+        [TENANT_A],
+      );
+      await withoutGuards(env, `UPDATE write_off_records SET created_at = created_at - interval '3 days' WHERE tenant_id = $1`, [TENANT_A]);
+    },
+    async product(options: { price?: string | null; mode?: 'none' | 'batch' | 'serial'; stock?: string; unit?: string } = {}): Promise<string> {
+      const { price = '10.00', mode = 'none', stock = '100', unit = 'ea' } = options;
+      const id = randomUUID();
+      await env.admin.query(
+        `INSERT INTO tenant_products
+           (id, tenant_id, name, tax_category, default_price, default_currency_code, created_by, updated_by, tracking_mode)
+         VALUES ($1, $2, $6, 'standard', $3::numeric, CASE WHEN $3::numeric IS NULL THEN NULL ELSE 'EGP' END, $4, $4, $5)`,
+        [id, TENANT_A, price, OWNER.userId, mode, `Water ${id}`],
+      );
+      if (mode === 'none') for (const status of ['sellable', 'expired', 'quality_hold']) await this.stock(id, stock, { status, unit });
+      return id;
+    },
+    async stock(productId: string, quantity: string, o: { status?: string; batch?: string; unit?: string; storeId?: string } = {}): Promise<void> {
+      await env.admin.query(
+        `INSERT INTO stock_movements
+           (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, reason, occurred_at,
+            received_at, created_by, stock_location_id, inventory_status, tracking_identity_id)
+         VALUES (gen_random_uuid(), $1, $2, 'inbound', $3::numeric, $4, $5, 'seed', now() - interval '60 days',
+                 now() - interval '60 days', $6,
+                 (SELECT id FROM stock_locations WHERE store_id = $2::uuid AND kind = 'primary'), $7, $8)`,
+        [TENANT_A, o.storeId ?? STORE_A_X, quantity, o.unit ?? 'ea', productId, OWNER.userId, o.status ?? 'sellable', o.batch ?? null],
+      );
+    },
+    async batch(productId: string, code = 'LOT'): Promise<string> {
+      const id = randomUUID();
+      await env.admin.query(
+        `INSERT INTO tracking_identities (id, tenant_id, tenant_product_ref, kind, code) VALUES ($1, $2, $3, 'batch', $4)`,
+        [id, TENANT_A, productId, code],
+      );
+      await this.stock(productId, '100', { batch: id });
+      return id;
+    },
+    async onHand(productId: string, status = 'sellable'): Promise<number> {
+      const r = await env.admin.query<{ n: string }>(
+        `SELECT COALESCE(sum(quantity), 0)::text AS n FROM stock_movements WHERE tenant_product_ref = $1 AND inventory_status = $2`,
+        [productId, status],
+      );
+      return Number(r.rows[0]!.n);
+    },
+    /** Move a request's creation back in time. */
+    async age(requestId: string, interval: string): Promise<void> {
+      await withoutGuards(env, `UPDATE write_off_requests SET created_at = created_at - $2::interval WHERE id = $1`, [requestId, interval]);
+    },
+    line(tenantProductRef: string | null, overrides: Partial<LineBody> = {}): LineBody {
+      return {
+        tenantProductRef,
+        quantity: '1',
+        stockingUnit: 'ea',
+        reason: 'broken',
+        occurredAt: new Date(Date.now() - 60_000).toISOString(),
+        ...overrides,
+      };
+    },
+    create: (who: Person, lines: LineBody[], more: object = {}, storeId = STORE_A_X, key?: string) =>
+      send('post', who, requestsOf(storeId), { lines, ...more }, key),
+    approve: (who: Person, id: string, confirmedOverlapIds: string[] = [], key?: string) =>
+      send('post', who, `${requestsOf(STORE_A_X)}/${id}/approve`, { confirmedOverlapIds }, key),
+    reject: (who: Person, id: string, reason = 'not ours') => send('post', who, `${requestsOf(STORE_A_X)}/${id}/reject`, { reason }),
+    cancel: (who: Person, id: string) => send('post', who, `${requestsOf(STORE_A_X)}/${id}/cancel`, {}),
+    get: (who: Person, id: string, storeId = STORE_A_X) => read(who, `${requestsOf(storeId)}/${id}`),
+    list: (who: Person, query = '') => read(who, `/api/inventory/v1/write-off-requests${query}`),
+    getLimit: (who: Person) => read(who, LIMIT),
+    setLimit: (who: Person, body: object) => send('put', who, LIMIT, body),
+    /** The older route that writes one movement at once. */
+    direct: (who: Person, productId: string | null, overrides: object = {}) =>
+      send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/movements`, {
+        movementType: 'outbound',
+        quantity: '-1.0000',
+        stockingUnit: 'ea',
+        tenantProductRef: productId,
+        reason: 'broken',
+        ...overrides,
+      }),
+    count: (who: Person, productId: string, countedQuantity: string) =>
+      send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/counts`, { tenantProductRef: productId, countedQuantity, stockingUnit: 'ea' }),
+    move: (who: Person, productId: string, quantity: string, toStatus = 'expired') =>
+      send('post', who, `/api/inventory/v1/stores/${STORE_A_X}/status-moves`, {
+        tenantProductRef: productId,
+        quantity,
+        stockingUnit: 'ea',
+        fromStatus: 'sellable',
+        toStatus,
+        reasonCode: 'expiry',
+      }),
+  };
+}
+
+export type Tools = ReturnType<typeof tools>;
+
+/** Change rows that are append-only in production, to stand for time that has passed. */
+async function withoutGuards(env: PgTestEnv, sql: string, values: unknown[]): Promise<void> {
+  const client = await env.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SET LOCAL session_replication_role = replica`);
+    await client.query(sql, values);
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
