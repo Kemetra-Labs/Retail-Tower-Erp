@@ -223,7 +223,7 @@ describe('a till upgraded from a build that dropped the numbers', () => {
       discountCaptureSupported: true,
       readUploadedQuarantine: (scope) => bindQuarantineUploadStore(db).countUploaded(scope),
     })();
-  const setUploaded = (saleId: string): void => {
+  const setQuarantine = (saleId: string, state: 'uploaded' | 'pending' | 'refused'): void => {
     sql.run(
       `UPDATE sale_sync_state SET sync_status = 'dead_letter', last_error_category = 'permanent'
         WHERE sale_id = ?`,
@@ -232,8 +232,8 @@ describe('a till upgraded from a build that dropped the numbers', () => {
     sql.run(
       `INSERT INTO sale_quarantine_upload
          (sale_id, tenant_id, branch_id, state, next_attempt_at, created_at, updated_at)
-       VALUES (?, 'tenant-1', 'branch-1', 'uploaded', ?, ?, ?)`,
-      [saleId, AT, AT, AT],
+       VALUES (?, 'tenant-1', 'branch-1', ?, ?, ?, ?)`,
+      [saleId, state, AT, AT, AT],
     );
   };
 
@@ -260,7 +260,7 @@ describe('a till upgraded from a build that dropped the numbers', () => {
 
   it('an old sale in the quarantine keeps its gap: the queue counts no longer show it', async () => {
     await upgradeWithLostNumbers();
-    setUploaded('sale-2');
+    setQuarantine('sale-2', 'uploaded');
     expect(queue()).toMatchObject({ pending: 0, deadLetter: 0 });
     expect(window()).toEqual({ pairingFloor: 0, lastIssued: 2 });
     // A gate that opens later starts above it, as RT-1636 always did.
@@ -268,6 +268,16 @@ describe('a till upgraded from a build that dropped the numbers', () => {
     openDeviceSeqGate(db, 'term-1', AT);
     expect(window()).toEqual({ pairingFloor: 2, lastIssued: 2 });
   });
+
+  it.each(['pending', 'refused'] as const)(
+    'an old sale whose quarantine upload is %s is still in the queue counts, so the window moves on',
+    async (state) => {
+      await upgradeWithLostNumbers();
+      setQuarantine('sale-2', state);
+      expect(queue()?.deadLetter).toBe(1);
+      expect(window()).toEqual({ pairingFloor: 2, lastIssued: 2 });
+    },
+  );
 
   it('a re-pairing keeps the higher of its own floor and the cutoff', async () => {
     await upgradeWithLostNumbers();

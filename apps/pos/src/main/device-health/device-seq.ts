@@ -22,7 +22,7 @@
  * Sales numbered by an older build (`device_seq_sale_cutoff`, migration 0078, RTV-24): builds before
  * 0078 recorded a sale's number as sent but left it out of the request. A sale at or below the
  * cutoff is therefore always sent without its number (the bytes that build sent), and the window
- * starts above the cutoff, because those numbers never reach Backend-Core.
+ * starts above the cutoff, because those sale numbers never reach Backend-Core.
  *
  * Every other function here never throws: an unreadable fact is unknown (`null`), and a failed write
  * leaves the gate as it was (closed stays closed; open stays open with its floor).
@@ -230,7 +230,7 @@ function dueSeq(
  * never re-sent without its seq, which would break its idempotency match.
  *
  * A sale numbered at or below the 0078 cutoff never carries its seq, whatever its record says and
- * whatever the gate's state: its record was made by a build that did not send the seq (RTV-24).
+ * whatever the gate's state: a build that did not send the seq may have sent it already (RTV-24).
  *
  * Throws {@link DeviceSeqHeldError} when the decision cannot be made or read safely: the sender
  * keeps the event and tries again later, so a due seq is never dropped by a failed read.
@@ -270,7 +270,8 @@ export function deviceSeqToSend(
  * RTV-24: the window's floor above the sale numbers an older build dropped. Those sales no longer
  * need a number to be seen: an unsent one is in the heartbeat's queue counts, which keep the cut
  * closed. One uploaded to the quarantine is NOT (the counts leave it out, and it may still move
- * stock when it is repaired), so while the window holds one, the floor and its gap stay.
+ * stock when it is repaired), so while the window holds one, the floor and its gap stay. The CROSS
+ * JOIN makes SQLite start from the few quarantine rows, not from every sale number on each poll.
  */
 function floorAboveDroppedSales(db: Db, gateFloor: number): number | null {
   try {
@@ -278,9 +279,9 @@ function floorAboveDroppedSales(db: Db, gateFloor: number): number | null {
     if (cutoff <= gateFloor) return gateFloor;
     const quarantined = (
       db.prepare(
-        `SELECT 1 AS found FROM device_event_seqs AS e
-           JOIN sale_quarantine_upload AS q ON q.sale_id = e.event_id
-          WHERE e.event_kind = 'sale' AND e.device_seq > ? AND e.device_seq <= ?
+        `SELECT 1 AS found FROM sale_quarantine_upload AS q
+           CROSS JOIN device_event_seqs AS e ON e.event_kind = 'sale' AND e.event_id = q.sale_id
+          WHERE e.device_seq > ? AND e.device_seq <= ?
             AND q.state = 'uploaded' LIMIT 1`,
       ) as GetStatement<{ found: unknown }>
     ).get(gateFloor, cutoff);
