@@ -134,6 +134,24 @@ describe('RT-432 — POST movements: optional position fields', () => {
     expect(fake.lastCreate).toMatchObject({ stockLocationId: null, inventoryStatus: null });
   });
 
+  it.each([true, false])('RTV-29: forwards the principal\'s platform-admin authority (%s)', async (isPlatformAdmin) => {
+    contextGuard.context = { ...tenantLevelCtx(), isPlatformAdmin };
+    await request(app.getHttpServer())
+      .post(`/api/inventory/v1/stores/${STORE_A_X}/movements`)
+      .send(base)
+      .expect(201);
+    expect(fake.lastCreate).toMatchObject({ isPlatformAdmin });
+  });
+
+  it('RTV-29: a body may not claim platform-admin authority (400)', async () => {
+    contextGuard.context = tenantLevelCtx();
+    await request(app.getHttpServer())
+      .post(`/api/inventory/v1/stores/${STORE_A_X}/movements`)
+      .send({ ...base, isPlatformAdmin: true })
+      .expect(400);
+    expect(fake.lastCreate).toBeNull();
+  });
+
   it.each([
     ['an unknown status', { inventoryStatus: 'on_shelf' }],
     ['a non-uuid location', { stockLocationId: 'backroom' }],

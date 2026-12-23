@@ -1,8 +1,16 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.26.0-draft"
+  version: "1.27.0-draft"
   description: >
+    **1.27.0-draft (RTV-29, behaviour change; [GATED: contract]).**
+    `createStockMovement` now refuses a movement that takes stock out of
+    `quality_hold` or `recall_hold` (an `outbound`, or an `adjustment` with a
+    negative quantity) unless the caller is an owner or tenant_admin (or a
+    platform-admin session): a store_manager gets the existing
+    `403 sensitive_move_forbidden` of a status move out of those statuses. A movement that adds stock, and every movement in another
+    status, is unchanged. No schema shape, status or operation changes; only
+    descriptions change.
     **1.26.0-draft (RTV-23, behaviour change; [GATED: contract]).**
     `createStockMovement` now refuses an `outbound` whose `reason` is missing
     or blank with the existing 400, as it already did for `adjustment`. This
@@ -529,7 +537,11 @@ paths:
         value, `inbound` positive); a unit inconsistent with the product's
         stocking unit is rejected (no coercion, FR-022). `outbound` and
         `adjustment` require a non-blank `reason` (400 otherwise; `outbound`
-        since 1.26.0, RTV-23). A movement MAY carry `saleId` / `saleLineId` /
+        since 1.26.0, RTV-23). Taking stock out of `quality_hold` or
+        `recall_hold` (`outbound`, or a negative `adjustment`) is limited to
+        owner and tenant_admin (or a platform-admin session): a store_manager
+        gets `403 sensitive_move_forbidden` and nothing is recorded (since
+        1.27.0, RTV-29). A movement MAY carry `saleId` / `saleLineId` /
         `terminalEventRef` as provenance only (FR-032/025). Negative resulting
         on-hand is allowed and flagged, never rejected (FR-024). The `storeId`
         is the PATH-scoped selection target, authorized server-side against the
@@ -3144,7 +3156,10 @@ components:
         inventoryStatus:
           allOf:
             - $ref: "#/components/schemas/InventoryStatus"
-          description: RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`.
+          description: >
+            RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`. Taking stock out of
+            `quality_hold` or `recall_hold` needs owner or tenant_admin,
+            or a platform-admin session (RTV-29).
     RecordStockCountCommand:
       type: object
       additionalProperties: false

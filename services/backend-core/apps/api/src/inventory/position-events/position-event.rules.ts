@@ -144,6 +144,15 @@ export function isSensitiveMove(fromStatus: InventoryStatus): boolean {
   return SENSITIVE_SOURCE_STATUSES.has(fromStatus);
 }
 
+/**
+ * True when a manual movement of `quantity` takes stock out of a hold status
+ * (RTV-29). Adding stock to a hold, and any movement outside the two hold
+ * statuses, is not covered.
+ */
+export function takesStockOutOfHold(status: InventoryStatus, quantity: string): boolean {
+  return HOLD_STATUSES.has(status) && parseQuantity(quantity) < 0n;
+}
+
 /** True when `roleCode` (or platform-admin authority) may make a sensitive move. */
 export function maySensitiveMove(roleCode: string | null, isPlatformAdmin: boolean): boolean {
   return isPlatformAdmin || (roleCode !== null && SENSITIVE_MOVE_ROLES.has(roleCode));

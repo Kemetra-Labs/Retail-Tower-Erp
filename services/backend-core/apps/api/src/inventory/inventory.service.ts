@@ -35,7 +35,9 @@
  *     `CrossUnitError` → 400 (FR-022). `outbound` and `adjustment` require a
  *     `reason` (RTV-23). Each successful create writes ONE audit event in the SAME transaction (audit
  *     and state cannot diverge — the 005 catalog write idiom). On-hand MAY go
- *     negative (allow-and-flag, FR-024) — never rejected here.
+ *     negative (allow-and-flag, FR-024) — never rejected here. Taking stock
+ *     out of `quality_hold` / `recall_hold` is limited to owner and
+ *     tenant_admin (RTV-29).
  *
  * Outbox: the create path emits audit-in-transaction ONLY (mirroring the
  * shipped 005 catalog write). An async outbox event for inventory movements is
@@ -68,6 +70,7 @@ import { newId } from '@data-pulse-2/shared';
 import type { Pool } from 'pg';
 
 import { PG_POOL } from '../database';
+import { MembershipRepository } from '../context';
 import { formatQuantity, parseQuantity } from '../common/quantity/decimal-quantity';
 import { readAvailability } from './availability/availability.query';
 import {
@@ -115,6 +118,8 @@ import {
   resolvePosition,
 } from './inventory-write.helpers';
 import { InventoryBackfill } from './inventory-backfill';
+import { takesStockOutOfHold } from './position-events/position-event.rules';
+import { assertMaySensitiveMove } from './position-events/sensitive-move.guard';
 import { StockCountService } from './stock-count.service';
 
 // RT-1221 PR 1: the declarations below moved to inventory.types.ts /
@@ -153,10 +158,12 @@ const MAX_LIMIT = 200;
 export class InventoryService {
   private readonly counts: StockCountService;
   private readonly backfill: InventoryBackfill;
+  private readonly memberships: MembershipRepository;
 
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {
     this.counts = new StockCountService(pool);
     this.backfill = new InventoryBackfill(pool);
+    this.memberships = new MembershipRepository(pool);
   }
 
   /**
@@ -452,6 +459,17 @@ export class InventoryService {
           stockLocationId: input.stockLocationId ?? null,
           inventoryStatus: input.inventoryStatus ?? null,
         });
+
+        // ---- Held stock (RTV-29) -----------------------------------------
+        // Stock on hold leaves only for the roles that may move it out of its
+        // status (RT-435 D2); refused before anything is written.
+        if (takesStockOutOfHold(position.inventoryStatus, input.quantity)) {
+          await assertMaySensitiveMove(client, this.memberships, {
+            tenantId: input.tenantId,
+            userId: input.userId,
+            isPlatformAdmin: input.isPlatformAdmin === true,
+          });
+        }
 
         // ---- Append-only INSERT ------------------------------------------
         // tenant_id / store_id / created_by are the server-resolved values
