@@ -75,9 +75,9 @@ export const FILTER_STATES: readonly CountSessionState[] = [
   "cancelled",
 ];
 
-/** Blind capture is only possible in these two states. */
+/** Count only after the Count Cut (RTV-37): the server refuses a count saved before it. */
 export function canCapture(state: string): boolean {
-  return state === "open" || state === "cut_taken";
+  return state === "cut_taken";
 }
 
 /** Before approval a session can still be cancelled (409 from the server otherwise). */
@@ -109,7 +109,10 @@ const REFUSAL_KEYS: Record<string, MessageKey> = {
   count_line_movement_unclear: "counts.refusal.count_line_movement_unclear",
 };
 
-export function refusalKey(code: string): MessageKey {
+/** `recountable`: the session is in review, so "count it again" is still possible in it. */
+export function refusalKey(code: string, recountable: boolean): MessageKey {
+  if (code === "count_line_movement_unclear" && !recountable)
+    return "counts.refusal.count_line_movement_unclear.closed";
   return keyOf(REFUSAL_KEYS, code, "counts.value.unknown");
 }
 
@@ -297,7 +300,7 @@ export function warehouseReasonKey(reason: string): MessageKey {
     : "counts.value.unknown";
 }
 
-/** The Count Cut blockers of a 409 `count_cut_barrier_not_met`, only when they are well formed. */
+/** The submit blockers of a 409 `count_cut_barrier_not_met`, only when they are well formed. */
 function barrierDetailsOf(error: unknown): CountCutBarrierDetails | undefined {
   const details = (error as { error?: { details?: Partial<CountCutBarrierDetails> } } | undefined)
     ?.error?.details;
@@ -318,7 +321,7 @@ export type CountOutcome<D = unknown> =
       messageKey: MessageKey;
       /** The server's machine code, shown beside the message. */
       code?: string;
-      /** The Count Cut blockers (devices and warehouses), when the server named them. */
+      /** The submit blockers (devices and warehouses), when the server named them. */
       blockers?: CountCutBarrierDetails;
       /** The activation boundaries that do not hold, when the server named them. */
       unmet?: CountSessionsReadinessBoundary[];

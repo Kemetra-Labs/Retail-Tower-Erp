@@ -34,7 +34,7 @@ import { Loading } from "./parts";
 
 /**
  * RT-1754 (W2) the variance review of a submitted count, on the classic commands (RT-1425,
- * decisions 831 and 833). Each line is what the server computed (expected at the cut, counted,
+ * decisions 831 and 833). Each line is what the server computed (expected when counted, counted,
  * variance, flags, positions), shown as sent and never summed here. A flagged line needs the
  * reviewer's acknowledgement of the exact `lineVersion` seen; Approve waits until every page of
  * lines has loaded and every flagged line is acknowledged, and sends `buildApproveCommand`. A stale
@@ -137,7 +137,9 @@ function LineRow({ line, ctx }: Readonly<{ line: CountVarianceLine; ctx: LineCtx
           ))}
         </div>
         {line.refusal ? (
-          <p className="d-count-refusal">{t(refusalKey(line.refusal.code))}</p>
+          <p className="d-count-refusal">
+            {t(refusalKey(line.refusal.code, ctx.controls !== null))}
+          </p>
         ) : null}
       </td>
       <td>
@@ -272,6 +274,7 @@ export function CountReview({
   const lines = useAllVarianceLines({ scope, storeId: session.storeId, sessionId: session.id });
   const [acked, setAcked] = useState<Acknowledged>({});
   const reviewing = session.state === "submitted";
+  const skipped = lines.rows.filter(isRefusedLine).length;
   const controls: Controls = {
     acked,
     recount,
@@ -330,6 +333,11 @@ export function CountReview({
     <Panel id="d-count-variance-h" title={t("counts.review.title")}>
       <div className="d-count-body">
         <p className="d-muted">{t("counts.review.sub")}</p>
+        {lines.complete && skipped > 0 ? (
+          <p className="d-count-refusal" data-testid="count-skipped">
+            {t("counts.review.skipped", { count: skipped })}
+          </p>
+        ) : null}
       </div>
       {body}
       {reviewing ? (

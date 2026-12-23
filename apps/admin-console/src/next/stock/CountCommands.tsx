@@ -22,7 +22,7 @@ import type { CountsCopy } from "./countsCopy";
  * submit for review (cut taken), cancel (until approval). Each asks first, naming the store, the
  * product count and that it cannot be undone. One Idempotency-Key per intended action: a lost
  * answer, a 429 or a 5xx keeps it, so the next confirm replays the same write; a terminal answer
- * takes a new one. A refusal reads by its code from the classic catalog (a cut that is not ready
+ * takes a new one. A refusal reads by its code from the classic catalog (a submit that is not ready
  * names the devices and warehouses the server listed). The confirm is disabled while its write is
  * in flight, so a double click sends one request.
  */
@@ -115,7 +115,9 @@ export function CountCommands({
   onCancel: () => void;
 }>): React.JSX.Element | null {
   const t = useT();
-  useFocusAfterMove(session.state, ACTIONS_H, "d-count-status-h");
+  // The cut opens the count form above the commands: that is the next step.
+  const next = session.state === "cut_taken" ? ["d-count-capture-h"] : [];
+  useFocusAfterMove(session.state, ...next, ACTIONS_H, "d-count-status-h");
   if (!canCancel(session.state)) return null;
   const n = session.scope.productIds.length;
   const { storeId, id } = session;

@@ -6,9 +6,9 @@ import type { Messages } from "../types";
  * variance review, recount, approval and late-event findings.
  *
  * Glossary: stock count → «جرد»; Count Session → «جلسة جرد»; Count Cut → «قطع
- * الجرد»; variance → «الفرق»; expected at the cut → «المتوقع عند القطع»; approval
+ * الجرد»; variance → «الفرق»; expected when counted → «المتوقع عند العدّ»; approval
  * → «اعتماد»; recount → «إعادة العدّ». Traps: ERP status is the session's own
- * status as the server reports it («قيد الترحيل», «أكّده ERPNext»), never a
+ * status as the server reports it («قيد الترحيل», «مكتملة»), never a
  * claim about a document the console did not read; a refusal is never worded as
  * a success; self-approval is always named as such.
  */
@@ -78,7 +78,7 @@ export const counts = {
   "counts.state.submitted": "بانتظار الاعتماد",
   "counts.state.approved": "معتمدة",
   "counts.state.posting": "قيد الترحيل",
-  "counts.state.confirmed": "أكّدها ERPNext",
+  "counts.state.confirmed": "مكتملة",
   "counts.state.needs_attention": "تحتاج إلى متابعة",
   "counts.state.closed": "مغلقة",
   "counts.state.cancelled": "ملغاة",
@@ -87,7 +87,7 @@ export const counts = {
   "counts.status.title": "الحالة",
   "counts.erp.title": "حالة ERPNext",
   "counts.erp.posting": "الجرد المعتمد قيد الترحيل إلى ERPNext. لم يؤكد ERPNext النتيجة بعد.",
-  "counts.erp.confirmed": "أكّد ERPNext نتيجة الجرد.",
+  "counts.erp.confirmed": "اكتمل هذا الجرد: كل ما كان عليه ترحيله إلى ERPNext تم تأكيده.",
   "counts.erp.needs_attention":
     "الجرد المعتمد يحتاج إلى متابعة: رُفض الترحيل أو تعذّر تأكيده، أو ظهر حدث متأخر بعد الاعتماد. لا يُلغى أي مستند في ERPNext لإخفاء فرق.",
   "counts.selfApproved.title": "اعتماد ذاتي",
@@ -134,12 +134,12 @@ export const counts = {
   "counts.actions.title": "الإجراءات",
   "counts.cut.title": "قطع الجرد",
   "counts.cut.sub":
-    "يثبّت قطع الجرد الكمية المتوقعة لكل منتج. لا يتم القطع إلا بعد مزامنة كل أجهزة نقاط البيع في المتجر ولحاق استيراد ERPNext.",
+    "يثبّت قطع الجرد الكمية المتوقعة لكل منتج. اقطع الجرد أولًا، ثم ابدأ العدّ. يمكن للمتجر الاستمرار في البيع أثناء العدّ.",
   "counts.cut.action": "قطع الجرد",
   "counts.cut.failed": "لم يتم قطع الجرد",
   "counts.submit.title": "إرسال الجرد للمراجعة",
   "counts.submit.sub":
-    "بعد الإرسال تظهر الكميات المتوقعة والفروقات. يمكنك إعادة العدّ لمنتجات محددة قبل الاعتماد.",
+    "أرسل الجرد بعد عدّ كل المنتجات. يجب أن يرسل كل جهاز نقطة بيع تقريره بعد آخر عدّ بدقيقة على الأقل، وأن يلحق استيراد ERPNext. بعدها تظهر الكميات المتوقعة والفروقات، ويمكنك إعادة العدّ لمنتجات محددة قبل الاعتماد.",
   "counts.submit.action": "إرسال الجرد للمراجعة",
   "counts.submit.failed": "لم يُرسَل الجرد للمراجعة",
   "counts.cancel.start": "إلغاء جلسة الجرد",
@@ -154,16 +154,25 @@ export const counts = {
 
   // --- Review ----------------------------------------------------------------------------
   "counts.review.title": "مراجعة الفروقات",
-  "counts.review.sub": "الفرق هو المعدود ناقص المتوقع عند القطع. الأرقام كما أرسلها الخادم.",
+  "counts.review.sub":
+    "المتوقع هو الكمية عند قطع الجرد ناقص ما بيع قبل عدّ المنتج. الفرق هو المعدود ناقص المتوقع. الأرقام كما أرسلها الخادم.",
   "counts.review.caption": "فروقات الجرد حسب المنتج",
   "counts.review.col.product": "المنتج",
-  "counts.review.col.expected": "المتوقع عند القطع",
+  "counts.review.col.expected": "المتوقع عند العدّ",
   "counts.review.col.counted": "المعدود",
   "counts.review.col.variance": "الفرق",
   "counts.review.col.flags": "تنبيهات",
   "counts.review.col.actions": "إجراء",
   "counts.review.loadingNoun": "الفروقات",
   "counts.review.loadFailed": "تعذّر تحميل الفروقات.",
+  "counts.review.skipped": {
+    zero: "لم يتم تخطي أي منتج.",
+    one: "تم تخطي منتج واحد: هذا الجرد لا يغيّر مخزونه. السبب مكتوب في سطره.",
+    two: "تم تخطي منتجين: هذا الجرد لا يغيّر مخزونهما. السبب مكتوب في سطر كل منهما.",
+    few: "تم تخطي {count} منتجات: هذا الجرد لا يغيّر مخزونها. السبب مكتوب في كل سطر.",
+    many: "تم تخطي {count} منتجًا: هذا الجرد لا يغيّر مخزونها. السبب مكتوب في كل سطر.",
+    other: "تم تخطي {count} منتج: هذا الجرد لا يغيّر مخزونها. السبب مكتوب في كل سطر.",
+  },
   "counts.review.empty": "لا توجد سطور للمراجعة.",
   "counts.review.acknowledge": "راجعت هذا السطر",
   "counts.review.acknowledgeLine": "تأكيد مراجعة سطر {product}",
@@ -182,6 +191,8 @@ export const counts = {
     "هذا المنتج غير مربوط بصنف في ERPNext، فلا يمكن ترحيله. باقي الجلسة يمضي.",
   "counts.refusal.count_line_uom_mismatch":
     "الوحدة المعدودة تختلف عن وحدة التخزين، فلا يمكن ترحيله. باقي الجلسة يمضي.",
+  "counts.refusal.count_line_movement_unclear.closed":
+    "تحرّك مخزون هذا المنتج أثناء جرده، لذلك تم تخطيه. ابدأ جردًا جديدًا لهذا المنتج بعد معالجة مبيعاته المعلّقة.",
   "counts.refusal.count_line_movement_unclear":
     "تحرّك مخزون هذا المنتج أثناء جرده، لذلك تم تخطيه. أعد جرده، وإذا تم تخطيه مرة أخرى فابدأ جردًا جديدًا لهذا المنتج بعد معالجة مبيعاته المعلّقة. باقي الجلسة يمضي.",
 
@@ -211,9 +222,9 @@ export const counts = {
   },
 
   // --- Late events -------------------------------------------------------------------------
-  "counts.late.title": "أحداث متأخرة قبل القطع",
+  "counts.late.title": "أحداث متأخرة",
   "counts.late.sub":
-    "بيع أو مستند من ERPNext مؤرَّخ قبل قطع الجرد وصل بعده. لا تُنشأ حركة مخزون تلقائيًا، ولا إجراء لحل الملاحظة هنا.",
+    "بيع أو مستند من ERPNext يعود إلى ما قبل عدّ المنتج ووصل بعد إرسال الجرد. لا تُنشأ حركة مخزون تلقائيًا، ولا إجراء لحل الملاحظة هنا.",
   "counts.late.caption": "ملاحظات الأحداث المتأخرة، الأقدم أولًا",
   "counts.late.col.product": "المنتج",
   "counts.late.col.assessment": "الأثر على الإتاحة",
@@ -230,13 +241,16 @@ export const counts = {
   "counts.late.empty": "لا توجد ملاحظات.",
   "counts.late.loadMore": "تحميل ملاحظات أخرى",
 
-  "counts.cut.devices": "أجهزة نقاط البيع التي تمنع القطع",
-  "counts.cut.warehouses": "مستودعات ERPNext التي تمنع القطع",
+  "counts.cut.devices": "أجهزة نقاط البيع التي تمنع الإرسال",
+  "counts.cut.warehouses": "مستودعات ERPNext يجب أن يكتمل استيرادها أولًا",
   "counts.cut.device.no_heartbeat": "لم يرسل الجهاز أي تقرير صحة",
-  "counts.cut.device.stale_heartbeat": "آخر تقرير للجهاز أقدم من طلب القطع",
-  "counts.cut.device.queue_unknown": "لم يُبلغ الجهاز عن طابور مبيعاته",
-  "counts.cut.device.queue_pending": "في طابور الجهاز مبيع معلّق أو متعثر أو محتجز",
-  "counts.cut.warehouse.import_not_past_cut": "لم يكتمل استيراد مخزون بعد طلب القطع",
+  "counts.cut.device.stale_heartbeat":
+    "لم يرسل الجهاز تقريرًا بعد آخر عدّ، أو أرسله قبل مرور دقيقة عليه",
+  "counts.cut.device.queue_unknown":
+    "تقرير الجهاز غير مكتمل: ينقصه أحد الطوابير أو تسلسل الأحداث أو الساعة",
+  "counts.cut.device.queue_pending":
+    "بيع أو إلغاء أو مرتجع من هذا الجهاز لم يُسوَّ بعد، أو بيع مرفوض ينتظر صاحب المؤسسة أو المسؤول",
+  "counts.cut.warehouse.import_not_past_cut": "لا يوجد بعد استيراد مخزون مكتمل يغطي آخر عدّ",
   "counts.error.ownerOnly": "صاحب المؤسسة وحده يقرأ هذا الإعداد أو يغيّره.",
 
   "counts.selfSetting.title": "الاعتماد الذاتي للمتجر الصغير",
@@ -266,13 +280,13 @@ export const counts = {
   "counts.error.scopeInUse":
     "منتج واحد على الأقل داخل جلسة جرد أخرى مفتوحة في المتجر. لم تُفتح الجلسة.",
   "counts.error.cutBlocked":
-    "قطع الجرد غير جاهز بعد: لم تُزامن كل أجهزة نقاط البيع في المتجر، أو لم يلحق استيراد ERPNext. لم يُسجَّل أي قطع. أعد المحاولة بعد المزامنة.",
+    "لا يمكن إرسال الجرد بعد: ما زال على أحد أجهزة نقاط البيع في المتجر إرسال تقريره أو مبيعاته، أو لم يلحق استيراد ERPNext. ما سجّلته من عدّ محفوظ. أعد المحاولة بعد دقائق، وإذا استمر المنع فعالج العناصر المذكورة.",
   "counts.error.approverConflict":
     "لا يعتمد الجرد من شارك في عدّه أو إرساله، إلا باستثناء المتجر الصغير الذي يفعّله صاحب المؤسسة. لم يُعتمد الجرد. اطلب من شخص آخر اعتماده.",
   "counts.error.notAcknowledged":
     "هناك سطر منبَّه عليه لم يُراجَع. لم يُعتمد الجرد. راجع كل السطور المنبَّه عليها.",
   "counts.error.lineStale":
-    "تغيّر سطر بعد مراجعته (إعادة عدّ أو حدث متأخر). لم يُعتمد الجرد. حُدّثت السطور: راجع من جديد.",
+    "تغيّر سطر بعد مراجعته (إعادة عدّ). لم يُعتمد الجرد. حُدّثت السطور: راجع من جديد.",
   "counts.error.keyConflict": "تعارض في مفتاح الطلب. لم يُنفَّذ شيء. أعد المحاولة.",
   "counts.error.conflict": "رفض الخادم الطلب لتعارضه مع حالة الجلسة. لم يتغير شيء.",
   "counts.error.validation": "رفض الخادم القيم المُدخلة. راجعها ثم أعد المحاولة.",
@@ -298,7 +312,7 @@ export const counts = {
   "counts.boundary.no_live_store": "لا يوجد لدى المؤسسة متجر فعّال للجرد.",
   "counts.boundary.store_warehouse_unmapped": "المتجر بلا ربط فعّال بمستودع مخزون في ERPNext.",
   "counts.boundary.store_barrier_unprovable":
-    "تعذّر إثبات قطع الجرد للمتجر: جهاز لم يُبلّغ، أو لا يُبلّغ عن طابور البيع، أو مستودع بلا استيراد مخزون مكتمل.",
+    "تعذّر إثبات جرد المتجر: جهاز لم يُبلّغ، أو تقريره غير مكتمل، أو مستودع بلا استيراد مخزون مكتمل.",
   "counts.boundary.connector_not_seen": "لم يُبلّغ موصّل ERPNext مؤخرًا.",
   "counts.boundary.connector_version_unlisted": "لم يُبلّغ الموصّل بأنه يقبل ترحيل الجرد.",
   "counts.boundary.erp_back_dated_role_unverified":

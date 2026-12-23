@@ -205,6 +205,19 @@ afterEach(cleanup);
 // --- Blind capture, cut, submit ---------------------------------------------------------------
 
 describe("blind capture, Count Cut and submit (RT-1425)", () => {
+  // Counting starts after the cut (RTV-37); a test of the cut itself starts from an open session.
+  beforeEach(() => {
+    count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
+  });
+
+  test("before the cut there is no count form, only the step to take the cut", async () => {
+    count.getCountSession.mockResolvedValue(ok(session()));
+    renderDetail();
+    expect(await screen.findByRole("button", { name: "Take the Count Cut" })).toBeDefined();
+    expect(screen.getByText(/Take it first, then count/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Record count" })).toBeNull();
+  });
+
   async function capture(quantity = "7.5", unit = "kg") {
     await screen.findByRole("heading", { name: "Counting" });
     await waitFor(() =>
@@ -258,7 +271,7 @@ describe("blind capture, Count Cut and submit (RT-1425)", () => {
     expect(inv.getOnHand).not.toHaveBeenCalled();
     expect(inv.listStoreMovements).not.toHaveBeenCalled();
     expect(count.listCountVarianceLines).not.toHaveBeenCalled();
-    expect(document.body.textContent).not.toMatch(/Expected at the cut/);
+    expect(document.body.textContent).not.toMatch(/Expected when counted/);
   });
 
   test("counting the same position again replaces its row instead of adding a second", async () => {
@@ -358,7 +371,9 @@ describe("blind capture, Count Cut and submit (RT-1425)", () => {
 
   test("another session starts clean: nothing recorded in the last one is carried over", async () => {
     const OTHER = "0190f000-0000-7000-8000-0000000008b9";
-    count.getCountSession.mockImplementation(async (_s: string, id: string) => ok(session({ id })));
+    count.getCountSession.mockImplementation(async (_s: string, id: string) =>
+      ok(session({ id, state: "cut_taken", cut: CUT })),
+    );
     count.recordCountObservations.mockResolvedValue(echoOne("5"));
     function GoOther() {
       const navigate = useNavigate();
@@ -400,21 +415,23 @@ describe("blind capture, Count Cut and submit (RT-1425)", () => {
     expect(count.recordCountObservations).not.toHaveBeenCalled();
   });
 
-  test("the Count Cut refusal is persistent text with the typed code and request id; nothing claims success", async () => {
-    count.takeCountCut.mockResolvedValue(conflict("count_cut_barrier_not_met"));
+  test("a submit that is not ready yet is persistent text with the typed code and request id; nothing claims success", async () => {
+    count.submitCountSession.mockResolvedValue(conflict("count_cut_barrier_not_met"));
     renderDetail();
-    fireEvent.click(await screen.findByRole("button", { name: "Take the Count Cut" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for review" }));
     const outcome = await screen.findByTestId("count-outcome");
-    expect(outcome.textContent).toContain("The Count Cut is not ready yet");
-    expect(outcome.textContent).toContain("No cut was recorded");
+    expect(outcome.textContent).toContain("The count cannot be submitted yet");
+    expect(outcome.textContent).toContain("Your counts are kept");
     expect(outcome.textContent).toContain("count_cut_barrier_not_met");
     expect(outcome.textContent).toContain(REQUEST_ID);
-    expect(screen.queryByText(/Cut taken/)).toBeNull();
-    // A retry of the same intent replays the same key.
-    fireEvent.click(screen.getByRole("button", { name: "Take the Count Cut" }));
-    await waitFor(() => expect(count.takeCountCut).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Awaiting approval")).toBeNull();
+    // A retry of the same intent sends the command again.
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    await waitFor(() => expect(count.submitCountSession).toHaveBeenCalledTimes(2));
     // A terminal 409 settles the key, so the retry is a new action.
-    expect(count.takeCountCut.mock.calls[0][2]).not.toBe(count.takeCountCut.mock.calls[1][2]);
+    expect(count.submitCountSession.mock.calls[0][2]).not.toBe(
+      count.submitCountSession.mock.calls[1][2],
+    );
   });
 
   test("a cut that succeeds re-reads the session and offers submit", async () => {
@@ -476,8 +493,8 @@ describe("blind capture, Count Cut and submit (RT-1425)", () => {
 describe("Count Cut blockers, not-enabled state and the owner setting (RT-1425)", () => {
   const DEVICE = "0190f000-0000-7000-8000-0000000000d1";
 
-  test("a cut refusal lists the blocking devices and warehouses with their reasons", async () => {
-    count.takeCountCut.mockResolvedValue({
+  test("a submit refusal lists the blocking devices and warehouses with their reasons", async () => {
+    count.submitCountSession.mockResolvedValue({
       status: 409,
       error: {
         error: {
@@ -491,20 +508,22 @@ describe("Count Cut blockers, not-enabled state and the owner setting (RT-1425)"
         },
       },
     });
+    count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
     renderDetail();
-    fireEvent.click(await screen.findByRole("button", { name: "Take the Count Cut" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for review" }));
     const blockers = await screen.findByTestId("count-blockers");
     expect(blockers.textContent).toContain(DEVICE);
-    expect(blockers.textContent).toContain("holds a pending, failed or held sale");
+    expect(blockers.textContent).toContain("is not settled yet");
     expect(blockers.textContent).toContain("Stores - RT");
-    expect(blockers.textContent).toContain("No stock import has completed since the cut request");
-    expect(screen.getByTestId("count-outcome").textContent).toContain("No cut was recorded");
+    expect(blockers.textContent).toContain("No completed stock import covers the last count yet");
+    expect(screen.getByTestId("count-outcome").textContent).toContain("Your counts are kept");
   });
 
-  test("a cut refusal without details still shows the typed refusal and no blocker list", async () => {
-    count.takeCountCut.mockResolvedValue(conflict("count_cut_barrier_not_met"));
+  test("a submit refusal without details still shows the typed refusal and no blocker list", async () => {
+    count.submitCountSession.mockResolvedValue(conflict("count_cut_barrier_not_met"));
+    count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
     renderDetail();
-    fireEvent.click(await screen.findByRole("button", { name: "Take the Count Cut" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Submit for review" }));
     await screen.findByTestId("count-outcome");
     expect(screen.queryByTestId("count-blockers")).toBeNull();
   });
@@ -657,6 +676,29 @@ describe("variance review and approval (RT-1425)", () => {
     expect(key).toMatch(/^[\x21-\x7E]{16,128}$/);
   });
 
+  test.each([
+    ["submitted", /Count it again; if it is skipped again/],
+    ["approved", /Start a new count for this product once its waiting sales are processed/],
+  ])(
+    "a skipped product is counted at the top and says why and what to do (%s)",
+    async (state, next) => {
+      count.getCountSession.mockResolvedValue(ok(session({ state, cut: CUT })));
+      count.listCountVarianceLines.mockResolvedValue(
+        page([
+          line(P1, { refusal: { code: "count_line_movement_unclear", message: "x" } }),
+          line(P2),
+        ]),
+      );
+      renderDetail();
+      expect((await screen.findByTestId("count-skipped")).textContent).toContain(
+        "1 product is skipped: this count does not change its stock.",
+      );
+      const [skipped] = screen.getAllByTestId("count-line");
+      expect(skipped.textContent).toMatch(next);
+      expect(skipped.textContent).toContain("Will not post");
+    },
+  );
+
   test("a failed lines read says so and offers a retry; the session facts stay", async () => {
     count.getCountSession.mockResolvedValue(ok(submitted()));
     count.listCountVarianceLines.mockResolvedValue({ status: 500 });
@@ -702,7 +744,7 @@ describe("approval marker, ERP status and late events (RT-1425)", () => {
 
   test.each([
     ["posting", /being posted to ERPNext/],
-    ["confirmed", /ERPNext confirmed the result/],
+    ["confirmed", /This count is complete/],
     ["needs_attention", /needs attention: the posting was rejected/],
   ])("ERP status %s is rendered from the server state only", async (state, text) => {
     count.getCountSession.mockResolvedValue(
@@ -723,7 +765,7 @@ describe("approval marker, ERP status and late events (RT-1425)", () => {
     expect(screen.queryByRole("button", { name: /resolve|activate|compensat/i })).toBeNull();
   });
 
-  test("late pre-cut findings list the assessment, risk and linked event, with no resolve action", async () => {
+  test("late findings list the assessment, risk and linked event, with no resolve action", async () => {
     count.getCountSession.mockResolvedValue(
       ok(
         session({
@@ -795,7 +837,8 @@ describe("Arabic, keyboard and screen-reader support (RT-1425)", () => {
   });
 
   test("every capture control has a label and a refusal is announced as an alert", async () => {
-    count.takeCountCut.mockResolvedValue(conflict("count_cut_barrier_not_met"));
+    count.submitCountSession.mockResolvedValue(conflict("count_cut_barrier_not_met"));
+    count.getCountSession.mockResolvedValue(ok(session({ state: "cut_taken", cut: CUT })));
     renderDetail();
     await screen.findByRole("heading", { name: "Counting" });
     for (const label of [
@@ -807,7 +850,7 @@ describe("Arabic, keyboard and screen-reader support (RT-1425)", () => {
     ]) {
       expect(screen.getByLabelText(label, { selector: "input, select" })).toBeDefined();
     }
-    fireEvent.click(screen.getByRole("button", { name: "Take the Count Cut" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     expect(await screen.findByRole("alert")).toBeDefined();
   });
 });

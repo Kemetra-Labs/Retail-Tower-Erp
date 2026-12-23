@@ -2,7 +2,7 @@ import { TableScrollRegion } from "@/components/DataTableScroll";
 /**
  * RT-1425 — variance review (decision 831) and approval (833, G6-2, G6-10).
  *
- * Each line shows exactly what the server computed: expected at the cut, counted
+ * Each line shows exactly what the server computed: expected when counted, counted
  * (the sum of its positions), variance, flags and per-position observations,
  * rendered as sent and never parsed or summed here. A flagged line (divergence,
  * stale snapshot, pending) needs the reviewer's explicit acknowledgement, kept as
@@ -103,7 +103,7 @@ function LineRow({
         ))}
         {line.refusal ? (
           <p className="counts__refusal" role="note">
-            {t(refusalKey(line.refusal.code))}
+            {t(refusalKey(line.refusal.code, controls !== null))}
           </p>
         ) : null}
       </td>
@@ -331,6 +331,7 @@ export function ReviewSection({
   const t = useT();
   const actions = useReviewActions(session, lines);
   const reviewing = session.state === "submitted";
+  const skipped = lines.rows.filter(isRefusedLine).length;
   let body: React.JSX.Element;
   if (lines.isLoading) {
     body = <ListState state="loading" label={t("counts.review.loadingNoun")} />;
@@ -366,6 +367,11 @@ export function ReviewSection({
     <DetailPanel id="count-review" index={index} title={t("counts.review.title")}>
       <div className="counts__body">
         <p className="counts__note">{t("counts.review.sub")}</p>
+        {lines.complete && skipped > 0 ? (
+          <p className="counts__refusal" data-testid="count-skipped">
+            {t("counts.review.skipped", { count: skipped })}
+          </p>
+        ) : null}
       </div>
       {body}
       {reviewing ? (
