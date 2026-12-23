@@ -114,6 +114,8 @@ export const tenants: MessagesOf<typeof ar> = {
     one: "1 shift is open at this store. Close it before changing the time zone.",
     other: "{count} shifts are open at this store. Close them before changing the time zone.",
   },
+  "stores.timezone.impact.pricingBlocked":
+    "This store's time zone can't be changed now, because the organization uses the new pricing or is being moved to it. Tills may hold prices with fixed start times. If the zone is wrong, contact Retail Tower support.",
   "stores.timezone.impact.history":
     "Sales, returns and shifts already recorded keep their business date.",
   "stores.timezone.impact.noChange": "This is already this store's time zone. Nothing to change.",
@@ -138,6 +140,8 @@ export const tenants: MessagesOf<typeof ar> = {
     "The store's time zone was changed by someone else, so nothing was saved. Review the impact again before applying.",
   "stores.errors.storeHasOpenShift":
     "This store has an open shift, so its time zone can't be changed now. Close the open shift and try again. Nothing was changed.",
+  "stores.errors.timezonePricingBlocked":
+    "The time zone wasn't changed, because the organization uses the new pricing or is being moved to it. If the zone is wrong, contact Retail Tower support.",
   "stores.errors.editDeniedTitle": "You don't have permission to edit this store.",
   "stores.errors.editDeniedBody":
     "Nothing changed. The tenant owner or an admin can make this change.",

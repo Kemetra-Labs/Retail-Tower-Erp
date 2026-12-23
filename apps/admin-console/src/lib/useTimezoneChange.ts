@@ -23,8 +23,10 @@ export interface TimezoneChange {
   previewResult: TimezonePreviewResult | undefined;
   /** The server says the change would not change the zone. */
   noOp: boolean;
-  /** A shift is open: the server would refuse the change. */
+  /** A shift is open, or the pricing blocks it: the server would refuse the change. */
   blocked: boolean;
+  /** RTV-20 B6: the organization is not on the previous pricing, so no store may change its zone. */
+  pricingBlocked: boolean;
   /** The form may be saved: nothing to review, or a reviewed unblocked change. */
   canSave: boolean;
   /** The zone fields for `PATCH`, all three together or none. */
@@ -35,8 +37,13 @@ function previewOf(result: TimezonePreviewResult | undefined) {
   return result?.kind === "preview" ? result.preview : undefined;
 }
 
+/** The flag is optional in the contract: absent (an older server) means false. */
+function hasPricingBlock(preview: StoreTimezoneChangePreview | undefined): boolean {
+  return preview?.pricing_authority_blocks_change === true;
+}
+
 function hasBlocker(preview: StoreTimezoneChangePreview | undefined): boolean {
-  return (preview?.blockers.length ?? 0) > 0;
+  return (preview?.blockers.length ?? 0) > 0 || hasPricingBlock(preview);
 }
 
 type ZonePayload = Pick<
@@ -111,6 +118,7 @@ export function useTimezoneChange(
     previewResult: result,
     noOp,
     blocked,
+    pricingBlocked: hasPricingBlock(preview),
     canSave,
     payload: () => (changed ? zonePayload(zone, preview) : {}),
   };
