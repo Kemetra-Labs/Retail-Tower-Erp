@@ -1728,8 +1728,9 @@ components:
             ERPNext had not settled at the reading, never below zero. `0`
             while a return blocks the invoice, while posting is switched off
             for an invoice that is in ERPNext, and once posting is on for one
-            recorded before the books started. It does not look at the age of
-            the reading (`BalanceReading.usable` does). Null when `owedAmount`
+            recorded before the books started. For a `before_books_start`
+            invoice while posting is off it equals `owedAmount`, which already
+            counts every payment. It does not look at the age of the reading (`BalanceReading.usable` does). Null when `owedAmount`
             is.
         creditAmount:
           $ref: "#/components/schemas/NonNegativeAmount"
@@ -1740,7 +1741,10 @@ components:
           $ref: "#/components/schemas/NonNegativeAmount"
           description: >
             Payments recorded here that ERPNext refused: the supplier may have
-            this money although ERPNext still shows it as owed.
+            this money although ERPNext still shows it as owed. A payment that
+            needs reconciliation lowers `owedAmount` until a reading requested
+            after its outcome; from that reading on it is counted here, because
+            ERPNext's figure may or may not include it.
         blockingReturns:
           type: array
           maxItems: 200
@@ -1748,7 +1752,8 @@ components:
             $ref: "#/components/schemas/ReturnReference"
           description: >
             Returns against this invoice that ERPNext has not confirmed. While
-            there is one the invoice cannot be paid.
+            there is one the invoice cannot be paid. Always empty for a
+            `before_books_start` invoice, whose returns never go to ERPNext.
     ReturnReference:
       type: object
       additionalProperties: false
@@ -2229,7 +2234,9 @@ components:
         `balance_unavailable` (no ERPNext reading of the last 15 minutes; only
         the request for a new one is kept), `invoice_updating`,
         `invoice_blocked_by_return`, `credit_not_available` and `posting_off`,
-        with `error.details` where it helps the person.
+        with `error.details` where it helps the person; an invoice still on
+        its way to ERPNext is then `invoice_updating`, no longer
+        `invoice_not_payable`.
       content:
         application/json:
           schema:

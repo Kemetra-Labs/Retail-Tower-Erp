@@ -166,7 +166,8 @@ paths:
         "200":
           description: >
             Idempotent replay of the report already recorded under this key,
-            with `Idempotent-Replayed: true`.
+            with `Idempotent-Replayed: true`. The shared interceptor replays
+            the original status, so a client treats 200 and 201 alike.
           headers:
             Idempotent-Replayed:
               $ref: "#/components/headers/IdempotentReplayed"
@@ -551,7 +552,8 @@ components:
       description: >
         425 `idempotency_in_progress`: a report with the same
         `Idempotency-Key` is still being processed. Retry after `Retry-After`
-        seconds with the same key and body. The body is the shared
+        seconds with the same key and body, and stop when the request expires.
+        The body is the shared
         `IdempotencyInterceptor`'s, not the canonical envelope.
       headers:
         Retry-After:
@@ -564,11 +566,14 @@ components:
           schema:
             type: object
             additionalProperties: false
-            required: [error]
+            required: [error, retryAfterSec]
             properties:
               error:
                 type: string
                 const: idempotency_in_progress
+              retryAfterSec:
+                type: integer
+                minimum: 1
     SystemFailure:
       description: >
         `system_failure` (500): unexpected server error, recorded server-side
