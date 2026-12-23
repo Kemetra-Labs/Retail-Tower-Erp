@@ -6,8 +6,9 @@
  * Code that holds a stock position lock never goes back for an earlier one. All are transaction-scoped, and the checks
  * that depend on them run afterwards in new statements.
  */
-import { NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+
+import { assertReferencesInTenant } from '../inventory-write.helpers';
 
 /** The settings advisory lock the other writers of `tenant_inventory_settings` take: shared to use it, exclusive to change it. */
 export async function lockTenantSetting(client: PoolClient, tenantId: string, mode: 'shared' | 'exclusive'): Promise<void> {
@@ -17,8 +18,7 @@ export async function lockTenantSetting(client: PoolClient, tenantId: string, mo
 
 /** 404 unless the store is live, and it stays live until the end of the transaction. */
 export async function lockLiveStore(client: PoolClient, storeId: string): Promise<void> {
-  const r = await client.query(`SELECT 1 FROM stores WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, [storeId]);
-  if (r.rows.length === 0) throw new NotFoundException('Not Found');
+  await assertReferencesInTenant(client, { storeIds: [storeId], keepLive: true });
 }
 
 /** One person's write-offs at one store run one at a time, so two of them cannot both fit under the same 24-hour total. */

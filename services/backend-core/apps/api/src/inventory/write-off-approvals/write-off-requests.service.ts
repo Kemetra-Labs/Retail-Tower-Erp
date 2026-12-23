@@ -18,7 +18,7 @@ import type { Pool, PoolClient } from 'pg';
 import { SELL_PATH_PRICING_PORT, type SellPathPricingPort } from '../../catalog';
 import { InvalidCursorError } from '../../common/cursor/opaque-cursor';
 import { formatQuantity, parseQuantity } from '../../common/quantity/decimal-quantity';
-import { callerStoreScope, inStoreScope, MembershipRepository, scopeStoreIds, type ResolvedContext } from '../../context';
+import { callerStoreScope, inStoreScope, isSessionPlatformAdminContext, MembershipRepository, scopeStoreIds, type ResolvedContext } from '../../context';
 import { PG_POOL } from '../../database';
 import { storeDeciders, tenantDeciders } from '../../memberships';
 import { assertReferencesInTenant, assertUnitMatchesEstablished, resolvePosition } from '../inventory-write.helpers';
@@ -133,6 +133,8 @@ export class WriteOffRequestsService {
       await lockTrackedStock(client, caller.tenantId, lines);
       await assertShortagesMayBeRequested(client, who, lines);
       await lockStock(client, input.storeId, lines.map((l) => l.tenantProductRef));
+      // Read again after the last wait: this may take stock out at once.
+      await this.assertStillReaches(client, caller, input.storeId);
       await assertHolds(client, input.storeId, lines);
 
       const limit = await readWriteOffLimit(client, caller.tenantId);
@@ -291,6 +293,17 @@ export class WriteOffRequestsService {
     const row = await findRequest(client, await this.reader(client, caller, [storeId]), storeId, requestId);
     if (!row) throw new NotFoundException('Not Found');
     return (await toRequestBodies(client, caller, [row]))[0]!;
+  }
+
+  /** 404 when the caller's membership, or its access to the store, ended after the request arrived. */
+  private async assertStillReaches(client: PoolClient, caller: RequestCaller, storeId: string): Promise<void> {
+    if (isSessionPlatformAdminContext(caller.context)) return;
+    const { tenantId, userId } = caller;
+    const membership = await this.memberships.findActiveMembership(userId, tenantId, client);
+    const reaches =
+      membership !== null &&
+      (await this.memberships.canAccessStore(membership.membershipId, tenantId, storeId, membership.storeAccessKind, client));
+    if (!reaches) throw new NotFoundException('Not Found');
   }
 
   /**

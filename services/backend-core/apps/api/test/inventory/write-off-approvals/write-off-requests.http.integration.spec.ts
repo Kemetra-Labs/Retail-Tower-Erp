@@ -243,6 +243,43 @@ describe('what changed while the request waited', () => {
     }
   });
 
+  it('a person whose membership ends while their write-off waits for the stock no longer records it', async () => {
+    expect((await t.setLimit(OWNER, { mode: 'none', reason: 'our shop' })).status).toBe(200);
+    const product = await t.product();
+    const tx = await t.db.connect();
+    try {
+      await tx.query('BEGIN');
+      await lockStock(tx, STORE_A_X, [product]);
+      const waiting = t.create(MANAGER_2, [t.line(product)]).then((r) => r);
+      await waitForLock(t.db, tx);
+      await setRevoked(MANAGER_2, true);
+      await tx.query('COMMIT');
+      expect((await waiting).status).toBe(404);
+      expect(await t.onHand(product)).toBe(100);
+    } finally {
+      tx.release();
+      await setRevoked(MANAGER_2, false);
+    }
+  });
+
+  it('an approval waits for a deletion of the store that is under way, and then writes nothing', async () => {
+    const product = await t.product();
+    const request = await created(MANAGER, [t.line(product)]);
+    const tx = await t.db.connect();
+    try {
+      await tx.query('BEGIN');
+      await tx.query(`UPDATE stores SET deleted_at = now() WHERE id = $1`, [STORE_A_X]);
+      const waiting = t.approve(OWNER, request.id).then((r) => r);
+      await waitForLock(t.db, tx);
+      await tx.query('COMMIT');
+      expect((await waiting).status).toBe(404);
+      expect(await t.onHand(product)).toBe(100);
+    } finally {
+      tx.release();
+      await t.db.query(`UPDATE stores SET deleted_at = NULL WHERE id = $1`, [STORE_A_X]);
+    }
+  });
+
   it('the stock of a store that was deleted meanwhile does not change; the request can still be closed', async () => {
     const product = await t.product();
     const request = await created(MANAGER, [t.line(product)]);
