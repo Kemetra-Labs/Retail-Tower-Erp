@@ -125,10 +125,18 @@ function saleSyncReadings(
   };
 }
 
-/** The server reports trouble that none of the components this Console knows explains. */
-function unexplained({ components }: StatusView, overall: string | undefined): boolean {
-  const bad = (state: string | undefined) => state === "degraded" || state === "down";
-  return bad(overall) && !components.some((c) => bad(c.state));
+const speaks = (r: Reading): boolean =>
+  r.status === "error" || (r.status === "ready" && r.signal !== undefined);
+
+/**
+ * The server says something is not ok, and no row says what. Only a setup state may stay silent, and
+ * only while it is the whole reason (an `unknown` overall beside a healthy server).
+ */
+function unexplained(status: StatusView, out: Record<SystemSourceId, Reading>): boolean {
+  if (status.overall === "ok" || Object.values(out).some(speaks)) return false;
+  const serverOk = status.components.some((c) => c.id === "server" && c.state === "ok");
+  const setupOnly = status.overall === "unknown" && out.erp.status === "hidden" && serverOk;
+  return !setupOnly;
 }
 
 const SOURCE_OF: Partial<Record<ComponentId, SystemSourceId>> = {
@@ -166,6 +174,6 @@ export function systemReadings(
       Object.assign(out, saleSyncReadings(reading, view, (raw?.facts ?? {}) as Facts));
     }
   }
-  if (unexplained(status, state.data.overall)) out.system = { status: "error", retry: refetch };
+  if (unexplained(status, out)) out.system = { status: "error", retry: refetch };
   return out;
 }

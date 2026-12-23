@@ -85,6 +85,8 @@ export interface TodayCopy {
   widenHint: string;
   /** Nothing was found, but not everything was read: these words claim no failure. */
   unproven: Partial<Record<SourceId, Pick<SourceCopy, "title" | "why">>>;
+  /** The same, for a source with no words of its own. */
+  notConfirmed: (title: string) => Pick<SourceCopy, "title" | "why">;
   staleWhy: (minutes: number) => string;
   trend: string;
   trendNow: string;
@@ -245,6 +247,10 @@ const ar: TodayCopy = {
   tillNoName: "جهاز بلا اسم",
   lastSignal: (s) => `آخر إشارة منذ ${arAge(s)}`,
   widenHint: "هذا العدد للمؤسسة كلها. اختر «كل المتاجر» لترى كل السجلات.",
+  notConfirmed: (t) => ({
+    title: `${t}: لم يكتمل الفحص`,
+    why: "تعذّرت قراءة جزء من البيانات، فلا يمكن تأكيد وجود مشكلة أو عدم وجودها.",
+  }),
   unproven: {
     tills: {
       title: "لم تُفحص كل أجهزة الكاشير",
@@ -252,12 +258,12 @@ const ar: TodayCopy = {
     },
     stale: {
       title: "لم تُفحص كل الورديات المفتوحة",
-      why: "عدد الورديات أكبر مما تقرؤه هذه الصفحة. لا مشكلة في ما قُرئ منها.",
+      why: "عدد الورديات أكبر مما تقرؤه هذه الصفحة. لا تحتاج أي وردية مما قُرئ إلى إغلاق إجباري.",
     },
   },
   signal: {
     queue_stalled: {
-      title: "مبيعات عالقة في طريقها إلى الحسابات",
+      title: "بعض المبيعات عالق في طريقه إلى الحسابات",
       why: ({ ageSeconds: a }) =>
         a === undefined
           ? "وصلت من الأجهزة وما زالت تنتظر المعالجة."
@@ -280,7 +286,7 @@ const ar: TodayCopy = {
     },
     some_instances_stale: {
       title: "لا إشارة من بعض اتصالات ERPNext",
-      why: () => "اتصال واحد على الأقل يعمل، وغيره لا يرسل إشارته. قد تتأخر بعض المبيعات.",
+      why: () => "اتصال واحد على الأقل يرسل إشارته، وغيره لا يرسلها. قد تتأخر بعض المبيعات.",
     },
     erp_unreachable_reported: {
       title: "الموصّل لا يصل إلى ERPNext",
@@ -552,6 +558,10 @@ const en: TodayCopy = {
   tillNoName: "Till with no name",
   lastSignal: (s) => `Last signal ${enAge(s)} ago`,
   widenHint: "This number is for the whole business. Select All stores to see every record.",
+  notConfirmed: (t) => ({
+    title: `${t}: not fully checked`,
+    why: "Part of this could not be read, so it is not confirmed either way.",
+  }),
   unproven: {
     tills: {
       title: "Not every till was checked",
@@ -559,12 +569,12 @@ const en: TodayCopy = {
     },
     stale: {
       title: "Not every open shift was checked",
-      why: "There are more shifts than this page reads. The ones it read are fine.",
+      why: "There are more shifts than this page reads. None of the ones it read needs a force close.",
     },
   },
   signal: {
     queue_stalled: {
-      title: "Sales are stuck on the way to the books",
+      title: "Some sales are stuck on the way to the books",
       why: ({ ageSeconds: a }) =>
         `The tills sent them, and they are still waiting to be processed.${a === undefined ? "" : ` The oldest has waited ${enAge(a)}.`}`,
     },
@@ -584,7 +594,7 @@ const en: TodayCopy = {
     some_instances_stale: {
       title: "No signal from some ERPNext connections",
       why: () =>
-        "At least one connection works and others have gone quiet. Some sales may be late.",
+        "At least one connection is sending its signal and others are not. Some sales may be late.",
     },
     erp_unreachable_reported: {
       title: "The connector cannot reach ERPNext",
@@ -805,7 +815,9 @@ export function rowCopyOf(
     const words = c.signal[row.signal.reason];
     return { ...base, title: words.title, why: words.why(row.signal) };
   }
-  if (row.state === "row" && row.n === undefined) return { ...base, ...c.unproven[id] };
+  if (row.state === "row" && row.n === undefined) {
+    return { ...base, ...(c.unproven[id] ?? c.notConfirmed(base.title)) };
+  }
   return id === "stale" && staleMinutes !== null
     ? { ...base, why: c.staleWhy(staleMinutes) }
     : base;

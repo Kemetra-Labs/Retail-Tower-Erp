@@ -989,6 +989,12 @@ test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
     await expect(action).toContainText(c.widenHint);
     await expect(action.getByRole("link")).toHaveAttribute("href", "/next/books/repair");
     await shot(page, `rtv27-repair-one-store-${appLocale}`);
+    // The ERPNext screen does not follow the selected store, so the hint would be untrue there.
+    await setStatus(page, erpConnector("down", "heartbeat_stale"));
+    await page.getByRole("button", { name: c.refresh }).first().click();
+    await row(page, c.signal.heartbeat_stale.title).getByRole("link").click();
+    await expect(action.getByRole("link")).toHaveAttribute("href", "/erp-connection");
+    await expect(action).not.toContainText(c.widenHint);
   });
 
   test("a tenant with no ERPNext is still all clear", async ({ page, appLocale }) => {

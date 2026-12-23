@@ -345,7 +345,7 @@ function PanelAction({
   copy: RowCopy;
   href: string | null;
   canFix: boolean;
-  /** The count covers the whole business, but the screen it opens shows the selected store only. */
+  /** The count covers the whole business, but Books › Sales to repair shows the selected store. */
   widen: boolean;
 }>): React.JSX.Element {
   if (href === null) return <span className="d-muted">{c.noScreen}</span>;
@@ -425,7 +425,7 @@ export function RecordPanel(p: Readonly<PanelProps>): React.JSX.Element {
           copy={copy}
           href={href}
           canFix={canFix}
-          widen={row.signal !== undefined && p.session.activeStoreId !== null}
+          widen={id === "repair" && p.session.activeStoreId !== null}
         />
       </div>
       <div className="d-insp__b">

@@ -228,6 +228,28 @@ describe("system failures reach Needs you", () => {
     }
   });
 
+  test("an unknown overall is not all clear unless a setup state is the whole reason", () => {
+    const state = status() as Extract<PanelState<ConsoleSystemStatus>, { status: "ready" }>;
+    const unknown = (components: object) =>
+      withSystem({
+        status: "ready",
+        data: { ...state.data, overall: "unknown", components: { ...OK, ...components } },
+      } as unknown as PanelState<ConsoleSystemStatus>);
+    const setup = { erpConnector: { state: "unknown", reason: "not_configured", facts: erp } };
+    expect(rowsOf(owner, unknown({}))).toMatchObject([{ state: "error", def: { id: "system" } }]);
+    expect(
+      rowsOf(owner, unknown({ ...setup, server: { state: "down", reason: "x" } })),
+    ).toHaveLength(1);
+    expect(buildQueue(owner, unknown(setup)).allClear).toBe(true);
+  });
+
+  test("one unreadable component is one row, whatever the overall says", () => {
+    const state = status({ saleSync: { state: "degraded", reason: "brand_new" } });
+    if (state.status !== "ready") throw new Error("fixture");
+    const r = withSystem({ status: "ready", data: { ...state.data, overall: "degraded" } });
+    expect(rowsOf(owner, r).map((x) => x.def.id)).toEqual(["salesync"]);
+  });
+
   test("late transfers name the limit the server applied", () => {
     const value = { state: "degraded", reason: "transfers_delayed", facts: moves };
     const [row] = rowsOf(owner, withSystem(status({ shipmentTransfers: value })));
@@ -348,6 +370,21 @@ describe("silent tills", () => {
   test("the row opens the tills of the one store it names", () => {
     expect(targetHref("tills", ["s1"], "")).toBe("/next/network/devices?store=s1");
     expect(targetHref("tills", ["s1", "s2"], "")).toBe("/next/network/devices");
+  });
+});
+
+describe("a read that proved nothing", () => {
+  test("never carries the source's failure words", () => {
+    const open: Reading = { status: "ready", count: { kind: "unproven" }, storeIds: [] };
+    for (const id of ["stockdiff", "variance", "unknown", "quarantine"] as const) {
+      const [row] = rowsOf(owner, { ...quiet, [id]: open });
+      for (const locale of ["ar", "en"] as const) {
+        const c = todayCopyFor(locale);
+        const words = rowCopyOf(c, row, null);
+        expect(words.why).not.toBe(c.source[id].why);
+        expect(words.title).toBe(c.notConfirmed(c.source[id].title).title);
+      }
+    }
   });
 });
 
