@@ -35,7 +35,7 @@ import { REORDER_TARGET_DEFAULT } from "./reorder-suggestions.query";
 import { ReorderNotFoundError } from "./reorder-suggestions.service";
 import { readStockTrust, type StockDistrustReason, type StockTrust } from "./stock-trust";
 
-export type MovementKind =
+type MovementKind =
   | "supplier_receipt"
   | "supplier_return"
   | "transfer_in"
@@ -47,7 +47,7 @@ export type MovementKind =
 
 export type ReorderCause = "selling_faster" | "left_without_a_sale" | "no_recent_delivery";
 
-export interface PacePart {
+interface PacePart {
   readonly from: string;
   readonly to: string;
   readonly days: number;

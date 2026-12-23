@@ -81,7 +81,6 @@ export {
   INVENTORY_SALES_HISTORY,
   type InventorySalesHistory,
   type ProductStockEvent,
-  type ProductStockEventQuery,
   type StoreDateWindow,
   type WindowUnitsSoldRow,
 } from "./inventory-sales-history.port";

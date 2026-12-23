@@ -233,7 +233,7 @@ export async function readReorderWindows(
 }
 
 /** The stores' windows with at least one covered day, as the sales and lost-demand ports take them. */
-export const coveredWindows = (windows: readonly StoreWindowRow[]): StoreDateWindow[] =>
+const coveredWindows = (windows: readonly StoreWindowRow[]): StoreDateWindow[] =>
   windows.filter((w) => w.covered_days > 0).map((w) => ({ storeId: w.store_id, from: w.covered_from, to: w.window_to }));
 
 export interface ReorderRowsInput {

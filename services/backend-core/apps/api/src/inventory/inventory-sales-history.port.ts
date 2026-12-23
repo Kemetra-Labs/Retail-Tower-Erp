@@ -38,7 +38,7 @@ export interface WindowUnitsSoldRow {
 }
 
 /** One product at one store, in the instants `(after, until]` (timestamps as text, exact to the microsecond). */
-export interface ProductStockEventQuery {
+interface ProductStockEventQuery {
   readonly storeId: string;
   readonly productId: string;
   readonly after: string;
