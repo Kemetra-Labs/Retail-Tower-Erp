@@ -340,13 +340,12 @@ class FrappePurchasePort:
 			for row, qty in self.return_rows(PURCHASE_INVOICE, note["name"]).items():
 				returned[row] = returned.get(row, Decimal(0)) + Decimal(qty)
 		rows = frappe.get_all(
-			_ITEM_TABLE[PURCHASE_INVOICE],
-			filters={"parent": name, "amount": ["!=", 0]},
-			fields=["name", "qty"],
+			_ITEM_TABLE[PURCHASE_INVOICE], filters={"parent": name}, fields=["name", "qty", "amount"]
 		)
 		return InvoiceReturns(
 			str(frappe.db.get_value(PURCHASE_INVOICE, name, "grand_total")),
-			{r["name"]: str(r["qty"]) for r in rows},
+			len(rows),
+			{r["name"]: str(r["qty"]) for r in rows if r["amount"]},
 			{row: str(qty) for row, qty in returned.items()},
 			tuple(str(note["grand_total"]) for note in notes),
 		)

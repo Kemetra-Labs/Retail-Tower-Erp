@@ -50,7 +50,7 @@ class _ReturnPort(_Port):
 		self.billed = [prf.InvoiceLine("pi-row-1", "pr-row-1")]
 		self.ledger = [pf.StockLedgerRow(_ITEM, _WH, "-2", "0")]
 		self.totals = pif.InvoiceTotals("-19.95", "-19.95")
-		self.history = prf.InvoiceReturns("119.70", {"pi-row-1": "12"}, {}, ())
+		self.history = prf.InvoiceReturns("119.70", 1, {"pi-row-1": "12"}, {}, ())
 		self.effect = prf.DebitNoteEffect(False, (_PI,))
 		self.erpnext_total = "-19.95"
 		self.settled: list[str | None] = []
@@ -279,6 +279,21 @@ class TestDebitNote:
 		assert client.last["documentRef"] == {"doctype": "Purchase Receipt", "name": _PR_RET}
 		assert "frozen" in client.last["reason"]["message"]
 
+	@pytest.mark.parametrize(
+		"error", [pf.PurchaseRefused("supplier_conflict", "another Supplier"), ValueError("another Supplier")]
+	)
+	def test_a_replay_that_fails_on_the_supplier_after_the_goods_left_is_reconciled(self, error):
+		port = _ReturnPort()
+		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET, return_against=_PR)]
+
+		def fail(supplier):
+			raise error
+
+		port.ensure_supplier = fail
+		outcome, client = _run(port, _item(invoice=True))
+		assert outcome == "reconciliation_required"
+		assert client.last["documentRef"]["name"] == _PR_RET
+
 	def test_a_replay_refused_after_the_goods_left_is_reconciled_on_the_goods_return(self):
 		port = _ReturnPort()
 		port.by_key[(pf.PURCHASE_RECEIPT, _KEY)] = [_doc(_PR_RET, return_against=_PR)]
@@ -319,20 +334,16 @@ class TestTheReturnComesOffItsInvoice:
 	@pytest.mark.parametrize(
 		"history, erpnext_total, settled",
 		[
-			(("119.70", {"pi-row-1": "12"}, {}, ()), "-19.95", None),  # a part: as ERPNext computes it
-			(("119.71", {"pi-row-1": "2"}, {}, ()), "-119.70", "-119.71"),  # everything, one cent off
-			(("119.70", {"pi-row-1": "12.0"}, {"pi-row-1": "10.0"}, ("-9.97",) * 10), "-19.95", "-20.00"),
-			(
-				("119.70", {"pi-row-1": "2", "pi-row-2": "1"}, {}, ()),
-				"-19.95",
-				None,
-			),  # another row is still billed
-			(
-				("119.70", {"pi-row-1": "2"}, {}, ("-30.00",)),
-				"-119.70",
-				None,
-			),  # a price change made in ERPNext
-			(("119.70", {"pi-row-1": "2"}, {}, ("-119.70",)), "-19.95", None),  # nothing is left to settle
+			(("119.70", 1, {"pi-row-1": "12"}, {}, ()), "-19.95", None),  # a part: as ERPNext computes it
+			(("119.71", 1, {"pi-row-1": "2"}, {}, ()), "-119.70", "-119.71"),  # everything, one cent off
+			(("119.70", 1, {"pi-row-1": "12.0"}, {"pi-row-1": "10.0"}, ("-9.97",) * 10), "-19.95", "-20.00"),
+			# another valued row is still billed
+			(("119.70", 2, {"pi-row-1": "2", "pi-row-2": "1"}, {}, ()), "-19.95", None),
+			# three free rows beside it: the invoice was accepted within a cent per row
+			(("119.74", 4, {"pi-row-1": "2"}, {}, ()), "-119.70", "-119.74"),
+			# a price change made in ERPNext is not rounding
+			(("119.70", 1, {"pi-row-1": "2"}, {}, ("-30.00",)), "-119.70", None),
+			(("119.70", 1, {"pi-row-1": "2"}, {}, ("-119.70",)), "-19.95", None),  # nothing is left to settle
 		],
 	)
 	def test_only_the_completing_return_is_settled_and_only_by_rounding_cents(

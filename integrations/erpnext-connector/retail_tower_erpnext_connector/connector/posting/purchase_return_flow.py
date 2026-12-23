@@ -60,6 +60,7 @@ class InvoiceReturns:
 	"""A posted Purchase Invoice and the submitted debit notes already against it."""
 
 	grand_total: str
+	rows: int  # every invoice row, free goods included
 	billed: dict[str, str]  # invoice row name -> billed quantity, rows with a value only
 	returned: dict[str, str]  # invoice row name -> quantity already returned (positive)
 	debit_notes: tuple[str, ...]  # the (negative) grand total of each debit note
@@ -158,9 +159,7 @@ def settled_total(history: InvoiceReturns, qty_by_row: dict[str, str], grand_tot
 			return None
 	left = -(Decimal(history.grand_total) + sum(map(Decimal, history.debit_notes), Decimal(0)))
 	difference = abs(left - Decimal(grand_total))
-	limit = (
-		_CENT * (len(history.debit_notes) + 1) * (len(history.billed) + 1)
-	)  # one cent per row and VAT, per note
+	limit = _CENT * (len(history.debit_notes) + 1) * (history.rows + 1)  # one cent per row and VAT, per note
 	return str(left) if left < 0 and 0 < difference <= limit else None
 
 
@@ -257,20 +256,9 @@ def post_return(
 		raise _refuse("invalid_shape", str(exc)) from exc
 	if not port.indexes_ready():
 		return acker.transient()
-	supplier = port.ensure_supplier(body.supplier)
-	try:
-		plan = _plan(work_item, body, port, (supplier, stamp))
-	except PurchaseRefused as exc:
-		key = (work_item.source_system, work_item.external_id)
-		gone = [d for d in port.existing_documents(PURCHASE_RECEIPT, *key) if d.docstatus == 1]
-		if (
-			gone
-		):  # an earlier attempt already returned the goods: never tell Backend-Core that nothing was posted
-			ref = ErpnextDocumentRef(doctype=PURCHASE_RECEIPT, name=gone[0].name)
-			return acker.reconcile(
-				ref, f"{ref.name} is posted, the rest of the return is refused: {exc.message}"
-			)
-		raise
+	plan = _resolved(work_item, body, acker, port, stamp)
+	if isinstance(plan, str):
+		return plan  # refused after an earlier attempt returned the goods
 	header = _header(work_item, stamp)
 	outcome = _post_one(
 		work_item, acker, port, (PURCHASE_RECEIPT, plan.receipt, plan.receipt_rows), header, plan
@@ -291,6 +279,29 @@ def post_return(
 			return debit
 	_record(store, work_item, ref)
 	return acker.posted(ref)
+
+
+def _resolved(
+	work_item: PostingWorkItem,
+	body: PurchaseReturnPosting,
+	acker: _Acker,
+	port: PurchaseReturnPort,
+	stamp: SiteStamp,
+) -> _Plan | str:
+	"""The plan. When an earlier attempt already returned the goods, a refusal reconciles that document instead:
+	Backend-Core is never told that nothing was posted."""
+	key = (work_item.source_system, work_item.external_id)
+	gone = [d.name for d in port.existing_documents(PURCHASE_RECEIPT, *key) if d.docstatus == 1]
+	if gone:
+		acker.created = ErpnextDocumentRef(doctype=PURCHASE_RECEIPT, name=gone[0])
+	try:
+		return _plan(work_item, body, port, (port.ensure_supplier(body.supplier), stamp))
+	except PurchaseRefused as exc:
+		if acker.created is None:
+			raise
+		return acker.reconcile(
+			acker.created, f"{gone[0]} is posted, the rest of the return is refused: {exc.message}"
+		)
 
 
 def _plan(
