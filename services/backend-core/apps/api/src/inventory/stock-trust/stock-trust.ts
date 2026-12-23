@@ -12,7 +12,7 @@
  *   - an immediate stock count that no session wrote: `knownAt` is when the server recorded it.
  * `knownAt` says which movements the count had in its figure. WHEN THE GOODS WERE COUNTED is another moment, `countedFrom`
  * to `countedUntil`: for a session its line's effective observations, which may lie before the cut or after it, one per
- * position; for an immediate count the time the clerk gave. `countedFrom` is never later than `knownAt`.
+ * position; for an immediate count the time its author gave. `countedFrom` is never later than `knownAt`.
  *
  * NOT IN THE FIGURE. For every sale line with a sale, void or return after the count (sales owns those tables and
  * answers `saleLinesSince`), the stock movement it should have written must exist:

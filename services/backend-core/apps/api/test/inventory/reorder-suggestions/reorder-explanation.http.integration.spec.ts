@@ -136,7 +136,7 @@ async function purchase(p: string, quantity: string, dated: string, entered = "1
   await move(p, quantity, { ago: entered, event: outward ? "purchase_return" : "purchase_receipt", ref: outward ? returned : receipt });
 }
 
-/** An immediate stock count that saw every movement received by then: `recorded` is when the server got it, `at` the clerk's time. */
+/** An immediate stock count that saw every movement received by then: `recorded` is when the server got it, `at` the time its author gave. */
 async function legacyCount(p: string, counted: string, o: { recorded?: string; at?: string } = {}): Promise<string> {
   const c = id();
   await sql(
