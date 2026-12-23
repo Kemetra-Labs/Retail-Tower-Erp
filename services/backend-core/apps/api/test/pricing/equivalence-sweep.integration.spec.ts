@@ -20,6 +20,7 @@ import { runSweepCli, sweepFromEnv, sweepPoolConfig } from "../../src/cli/pricin
 import { runFromEnv } from "../../src/cli/pricing-legacy-import";
 import type { ParsedArgs } from "../../src/cli/pricing-legacy-import/cli";
 import { runEquivalenceSweep, type LegacyImportResult, type SweepResult } from "../../src/pricing";
+import { storeRevisions } from "../../src/pricing/legacy-import/projection-check";
 import { APP_ROLE_NAME, APP_ROLE_PASSWORD, applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../_helpers/postgres-container";
 
 const id = (tag: string): string => `0e000000-0000-7000-8000-${tag.padStart(12, "0")}`;
@@ -137,6 +138,7 @@ async function seedZoneTenant(): Promise<void> {
                     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, 'EGP', 'store_local', '2026-11-01 00:00:00', 1, $7, 'legacy_import', $8, $8)`;
     await c.query(insert, [TZ, BOOK_TZ, "book", null, P_TZ, "12.00", cs, ACTOR]);
     await c.query(insert, [TZ, BOOK_TZ, "zone", ZONE_TZ, P_TZ, "10.00", cs, ACTOR]);
+    await c.query(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`, [TZ, S_TZ, ACTOR]);
     await c.query(
       `INSERT INTO pricing_import_runs (id, tenant_id, import_instant, change_log_sequence, revision_no, counts, created_by_user_id, correlation_id)
        SELECT gen_random_uuid(), $1, $2, COALESCE(max(sequence), 0), 1, '{}'::jsonb, $3, $3 FROM catalog_change_log WHERE tenant_id = $1`,
@@ -200,11 +202,15 @@ async function seedWireTenant(): Promise<void> {
     await c.query(insert, [TW, BOOK_TW, P_W1, "1.234", "2026-11-01 00:00:00", null, cs, ACTOR]);
     await c.query(insert, [TW, BOOK_TW, P_W2, "20.000", "2026-11-01 00:00:00", "2026-12-01 00:00:00", cs, ACTOR]);
     await c.query(insert, [TW, BOOK_TW, P_W2, "21.000", "2026-12-01 00:00:00", null, cs, ACTOR]);
+    await c.query(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, 1, $3, $3)`, [TW, S_TW, ACTOR]);
     await c.query(
       `INSERT INTO pricing_import_runs (id, tenant_id, import_instant, change_log_sequence, revision_no, counts, created_by_user_id, correlation_id)
        SELECT gen_random_uuid(), $1, $2, COALESCE(max(sequence), 0), 1, '{}'::jsonb, $3, $3 FROM catalog_change_log WHERE tenant_id = $1`,
       [TW, AT, ACTOR],
     );
+    // Published at AT, before the scheduled change: a projection starts at its publish instant.
+    await c.query("SET LOCAL session_replication_role = replica");
+    await c.query(`UPDATE pricing_revisions SET published_at = $2 WHERE tenant_id = $1`, [TW, AT]);
     await c.query("COMMIT");
   } catch (err) {
     await c.query("ROLLBACK");
@@ -277,9 +283,46 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     // Priced pairs: a, b and the fixed zero price at 2 Stores + the Book layer; the unpriced
     // product is not wire-checked. Every import event already started, so no future boundary.
     expect(after.wireAmount).toEqual({ checked: 9, mismatches: 0, samples: [] });
+    // RTV-19 A2: the active Store's pairs, the unpriced one included, read from its projection. No revision reaches the
+    // inactive one until it is reactivated, so it is not checked and does not block.
+    expect(after.projection).toEqual({ checked: 4, mismatches: 0, samples: [] });
     expect(after.futureBoundary).toBeNull();
     expect(after.cutoverReady).toBe(true);
     expect(after.samples).toEqual([]);
+  });
+
+  maybe("RTV-19 A2: a Store a revision never reached fails the projection check alone, and blocks the cutover", async () => {
+    const replica = async (sql: string): Promise<void> => {
+      const c = await admin().connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        await c.query(sql, [T, S_CAIRO, ACTOR]);
+        await c.query("COMMIT");
+      } finally {
+        c.release();
+      }
+    };
+    const reached = await admin().query<{ n: string }>(`SELECT revision_no::text AS n FROM pricing_revision_stores WHERE store_id = $1 ORDER BY revision_no`, [S_CAIRO]);
+    expect(reached.rows.map((r) => r.n)).toEqual(["1", "2"]);
+    const missing = async (revision: number) => {
+      await replica(`DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND $3::uuid IS NOT NULL AND revision_no >= ${revision}`);
+      return report(await sweep(later(4)));
+    };
+    // Still on revision 1: revision 2 replaced the prices of b and zero, so its tills would hold neither.
+    const behind = await missing(2);
+    expect(behind.counts).toMatchObject({ equal: 12, unexplained: 0 });
+    expect(behind.projection.checked).toBe(4);
+    expect(new Set(behind.projection.samples.map((x) => `${x.store}|${x.productId}`))).toEqual(new Set([`${S_CAIRO}|${P.b}`, `${S_CAIRO}|${P.zero}`]));
+    expect(behind.cutoverReady).toBe(false);
+    // Never reached at all: nothing it is served can be in a projection.
+    const never = await missing(1);
+    expect(never.projection.mismatches).toBe(3);
+    expect(JSON.stringify(never)).not.toMatch(/9\.75|10\.50/);
+    for (const revision of [1, 2]) {
+      await replica(`INSERT INTO pricing_revision_stores (tenant_id, store_id, revision_no, created_by_user_id, correlation_id) VALUES ($1, $2, ${revision}, $3, $3)`);
+    }
+    expect(report(await sweep(later(4))).cutoverReady).toBe(true);
   });
 
   maybe("a run that waited behind a later one imports at that run's instant: no rewrite, no revision", async () => {
@@ -327,6 +370,8 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(r.futureBoundary?.at).toBe("2026-11-30T22:00:00.000Z");
     expect(r.futureBoundary?.counts).toEqual({ equal: 2, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 2 });
     expect(r.futureBoundary?.wireAmount.mismatches).toBe(2);
+    // The projection carries both prices now; at the boundary only P_W1 is still an equal pair.
+    expect([r.projection, r.futureBoundary?.projection]).toEqual([{ checked: 2, mismatches: 0, samples: [] }, { checked: 1, mismatches: 0, samples: [] }]);
     expect(r.futureBoundary?.cutoverReady).toBe(false);
     expect(r.cutoverReady).toBe(false);
     expect(JSON.stringify(r)).not.toMatch(/1\.234|21\.000/);
@@ -345,6 +390,70 @@ describe("legacy-vs-Pricing equivalence sweep (RT-1485 PR-11 core)", () => {
     expect(code).toBe(4);
     expect(lines).toContain("equal 11 · reason_only 0 · import_lag 0 · blocked_exception 0 · unexplained 1");
     expect(lines.at(-1)).toMatch(/not ready/);
+  });
+
+  maybe("RTV-19 A2: a Store that missed the revision ending its own price still holds that price", async () => {
+    const replica = async (sql: string, params: unknown[]): Promise<void> => {
+      const c = await admin().connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        await c.query(sql, params as never);
+        await c.query("COMMIT");
+      } finally {
+        c.release();
+      }
+    };
+    // Undo the drift above, then retire the override: Cairo falls back to the Book's 10.50.
+    await replica(`UPDATE store_product_overrides SET price = 9.75 WHERE tenant_id = $1 AND product_id = $2`, [T, P.a]);
+    await admin().query(`UPDATE store_product_overrides SET retired_at = now() WHERE tenant_id = $1 AND product_id = $2`, [T, P.a]);
+    await runImport(later(7));
+    expect(report(await sweep(later(8)))).toMatchObject({ headRevision: 3, cutoverReady: true, projection: { checked: 4, mismatches: 0 } });
+
+    // More that revision 3 ended: Cairo's Zone membership (b at 8.00 there), its own price of the product
+    // legacy leaves unpriced, and a price scheduled for 2030. The head ignores all three.
+    const zone = id("15e0b9");
+    await replica(
+      `INSERT INTO price_zones (id, tenant_id, price_book_id, code, name, is_default, created_by_user_id, correlation_id)
+       SELECT $2, $1, b.id, 'EAST', 'East', false, $3, $3 FROM price_books b WHERE b.tenant_id = $1`,
+      [T, zone, ACTOR],
+    );
+    await replica(
+      `INSERT INTO price_zone_memberships (id, tenant_id, price_book_id, price_zone_id, store_id, effective_from, state, published_in_revision, ended_in_revision,
+                                           created_by_user_id, correlation_id)
+       SELECT gen_random_uuid(), $1, b.id, $2, $3, '2026-11-01T00:00:00Z', 'superseded', 2, 3, $4, $4 FROM price_books b WHERE b.tenant_id = $1`,
+      [T, zone, S_CAIRO, ACTOR],
+    );
+    for (const [scope, zoneId, store, product, price, from, ended] of [
+      ["zone", zone, null, P.b, "8.00", "2026-11-01T00:00:00Z", null],
+      ["store", null, S_CAIRO, P.none, "3.25", "2026-11-01T00:00:00Z", 3],
+      ["store", null, S_CAIRO, P.zero, "2.00", "2030-01-01T00:00:00Z", 3],
+    ] as const) {
+      await replica(
+        `INSERT INTO price_events (id, tenant_id, price_book_id, scope, price_zone_id, store_id, product_id, price, currency_code, time_basis, effective_from,
+                                   state, published_in_revision, ended_in_revision, change_set_id, source, created_by_user_id, correlation_id)
+         SELECT gen_random_uuid(), $1, b.id, $2, $3, $4, $5, $6, 'EGP', 'absolute', $7, CASE WHEN $8::int IS NULL THEN 'active' ELSE 'superseded' END, 2, $8::int, gen_random_uuid(), 'legacy_import', $9, $9
+           FROM price_books b WHERE b.tenant_id = $1`,
+        [T, scope, zoneId, store, product, price, from, ended, ACTOR],
+      );
+    }
+    expect(report(await sweep(later(8)))).toMatchObject({ cutoverReady: true, projection: { checked: 4, mismatches: 0 }, futureBoundary: null });
+
+    await replica(`DELETE FROM pricing_revision_stores WHERE tenant_id = $1 AND store_id = $2 AND revision_no = 3`, [T, S_CAIRO]);
+    const r = report(await sweep(later(8)));
+    expect(r.counts).toMatchObject({ equal: 12, unexplained: 0 });
+    expect(r.projection).toMatchObject({ checked: 4, mismatches: 3 });
+    expect(new Set(r.projection.samples.map((x) => x.productId))).toEqual(new Set([P.a, P.b, P.none]));
+    expect(r.futureBoundary).toBeNull();
+    expect(r.cutoverReady).toBe(false);
+  });
+
+  maybe("the Store revision is the newest at or below the head it is read at; an inactive Store has none", async () => {
+    const at = (head: number) =>
+      runWithTenantContext(env!.app, { tenantId: T, isPlatformAdmin: false }, (client) => storeRevisions(client, T, [S_CAIRO, S_LONDON], head));
+    expect([...(await at(2))].map(([store, r]) => [store, r?.revision])).toEqual([[S_CAIRO, 2]]);
+    expect([...(await at(1))].map(([store, r]) => [store, r?.revision])).toEqual([[S_CAIRO, 1]]);
+    expect([...(await at(0))]).toEqual([[S_CAIRO, null]]);
   });
 
   maybe("the CLI's transactions are one REPEATABLE READ, READ ONLY snapshot under the tenant pin", async () => {

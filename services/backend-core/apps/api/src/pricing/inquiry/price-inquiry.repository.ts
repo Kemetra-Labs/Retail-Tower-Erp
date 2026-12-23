@@ -30,9 +30,12 @@ export interface LoadedResolutionData extends ResolutionData {
   readonly changeSetOf: ReadonlyMap<string, string>;
 }
 
-/** The 0121 visibility rule for alias `t` at revision `$rev`. */
-export const VISIBLE_AT = (t: string, rev: string): string =>
-  `${t}.published_in_revision <= ${rev}::bigint AND (${t}.ended_in_revision IS NULL OR ${t}.ended_in_revision > ${rev}::bigint)`;
+/**
+ * The 0121 visibility rule for alias `t` at revision `$rev`. With an earlier `$since`, a superset that
+ * holds every row visible at some revision from `$since` to `$rev`; the resolver keeps those of its own.
+ */
+export const VISIBLE_AT = (t: string, rev: string, since: string = rev): string =>
+  `${t}.published_in_revision <= ${rev}::bigint AND (${t}.ended_in_revision IS NULL OR ${t}.ended_in_revision > ${since}::bigint)`;
 
 /** A local wall-clock column as text with milliseconds, e.g. `2026-11-01T00:00:00.000`. */
 export const LOCAL_TEXT = (column: string): string => `to_char(${column}, 'YYYY-MM-DD"T"HH24:MI:SS.MS')`;
@@ -131,10 +134,13 @@ export async function loadBook(client: Queryable, tenantId: string): Promise<Res
   };
 }
 
-/** The Book's Zone memberships visible at `revision`: of one Store, or of every Store (`storeId` null). */
+/**
+ * The Book's Zone memberships visible at `revision`: of one Store, or of every Store (`storeId` null).
+ * With `sinceRevision`, at any revision from it to `revision`.
+ */
 export async function loadMemberships(
   client: Queryable,
-  key: { tenantId: string; bookId: string; storeId: string | null; revision: number },
+  key: { tenantId: string; bookId: string; storeId: string | null; revision: number; sinceRevision?: number },
 ): Promise<ResolutionZoneMembership[]> {
   const r = await client.query<MembershipRow>(
     `SELECT m.id::text AS id, m.tenant_id::text AS tenant_id, m.price_book_id::text AS price_book_id,
@@ -142,9 +148,9 @@ export async function loadMemberships(
             m.published_in_revision::text AS published_in_revision, m.ended_in_revision::text AS ended_in_revision
        FROM price_zone_memberships m
       WHERE m.tenant_id = $1::uuid AND m.price_book_id = $2::uuid AND ($3::uuid IS NULL OR m.store_id = $3::uuid)
-        AND ${VISIBLE_AT("m", "$4")}
+        AND ${VISIBLE_AT("m", "$4", "$5")}
       ORDER BY m.effective_from, m.id`,
-    [key.tenantId, key.bookId, key.storeId, key.revision],
+    [key.tenantId, key.bookId, key.storeId, key.revision, key.sinceRevision ?? key.revision],
   );
   return r.rows.map((row) => ({
     id: row.id,
@@ -161,7 +167,8 @@ export async function loadMemberships(
 
 /**
  * The `regular` events of `productIds` in `sellUnit` visible at `revision`; Store-scope ones only of
- * `storeId` (or of every Store when it is null).
+ * `storeId` (or of every Store when it is null). With `sinceRevision`, visible at any revision from it
+ * to `revision`.
  */
 export async function loadEvents(
   client: Queryable,
@@ -172,6 +179,7 @@ export async function loadEvents(
     productIds: readonly string[];
     sellUnit: string;
     revision: number;
+    sinceRevision?: number;
   },
 ): Promise<{ events: ResolutionPriceEvent[]; changeSetOf: Map<string, string> }> {
   const r = await client.query<EventRow>(
@@ -180,9 +188,9 @@ export async function loadEvents(
       WHERE e.tenant_id = $1::uuid AND e.price_book_id = $2::uuid AND e.product_id = ANY($3::uuid[])
         AND e.sell_unit = $4 AND e.price_kind = 'regular'
         AND (e.scope <> 'store' OR $5::uuid IS NULL OR e.store_id = $5::uuid)
-        AND ${VISIBLE_AT("e", "$6")}
+        AND ${VISIBLE_AT("e", "$6", "$7")}
       ORDER BY e.id`,
-    [key.tenantId, key.bookId, key.productIds, key.sellUnit, key.storeId, key.revision],
+    [key.tenantId, key.bookId, key.productIds, key.sellUnit, key.storeId, key.revision, key.sinceRevision ?? key.revision],
   );
   const changeSetOf = new Map<string, string>();
   for (const row of r.rows) changeSetOf.set(row.id, row.change_set_id);

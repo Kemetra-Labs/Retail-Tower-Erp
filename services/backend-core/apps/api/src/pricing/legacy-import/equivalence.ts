@@ -33,7 +33,8 @@
  * (`normalizeAmount`, the currency's natural minor precision). The two renderings use different
  * minor-unit maps (the read-down defaults an unlisted currency to 2 digits; the resolver uses the
  * ISO-4217 exponent), so a pair can agree at `numeric(19,4)` while the emitted string drops a
- * significant digit (1.2340 OMR emits `1.23`). For an equal priced pair the emitted string must be the
+ * significant digit (1.2340 OMR renders `1.23`; legacy leaves such a product out, and `pricing` serves
+ * `1.234` since RTV-19 A2, so a cutover would change what the till sells). For an equal priced pair the emitted string must be the
  * same decimal as the resolver amount, in the same currency; a mismatch blocks a cutover exactly
  * like a blocking class.
  */
@@ -102,8 +103,8 @@ function canonicalDecimal(amount: string): string | null {
 type WireAmountCheck = "not_priced" | "agrees" | "mismatch";
 
 /**
- * The wire-amount check of one pair. `emittedAmount` is the amount string the read-down emits for
- * the legacy value (`normalizeAmount` of the legacy price in its currency; the sweep renders it,
+ * The wire-amount check of one pair. `emittedAmount` is the legacy value at the read-down's legacy
+ * precision (`normalizeAmount` of the legacy price in its currency; the sweep renders it,
  * this file stays pure). A priced pair agrees only when the emitted string is the same decimal as
  * the resolver amount and the currencies match.
  */

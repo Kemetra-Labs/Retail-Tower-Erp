@@ -80,20 +80,21 @@ const FIRST: SellPathPricingState = {
   headRevision: 7,
   nextBoundaryMs: 4_102_444_800_000,
   storeTimezone: "Africa/Cairo",
+  flipSequence: null,
 };
 
 describe("RT-1485 snapshot pages price under the state pinned on page 1", () => {
   it.each([
     ["a publish advancing the head revision", { ...FIRST, headRevision: 8, nextBoundaryMs: null }],
     ["a store time-zone change", { ...FIRST, storeTimezone: "Asia/Dubai", nextBoundaryMs: null }],
-    ["an authority flip back to legacy", { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null } as const],
+    ["an authority flip back to legacy", { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence: null } as const],
   ])("a continuation after %s still prices at the pinned revision, zone and instant", async (_label, moved) => {
     const { port, reads, priced } = movingPricing([FIRST, moved]);
     const service = new ReadDownService(fakePool(), port);
 
-    const first = await service.getSnapshot(TENANT, STORE, { limit: 1 });
+    const first = await service.getSnapshot(TENANT, STORE, { pricingCapable: true, limit: 1 });
     expect(first.next_page_token).not.toBeNull();
-    const second = await service.getSnapshot(TENANT, STORE, { limit: 1, pageToken: first.next_page_token });
+    const second = await service.getSnapshot(TENANT, STORE, { pricingCapable: true, limit: 1, pageToken: first.next_page_token });
 
     // Both pages priced under the identical state and instant.
     expect(priced).toHaveLength(2);
@@ -113,12 +114,12 @@ describe("RT-1485 snapshot pages price under the state pinned on page 1", () => 
     const moved: SellPathPricingState = { ...FIRST, headRevision: 8 };
     const { port, priced } = movingPricing([FIRST, moved]);
     const service = new ReadDownService(fakePool(), port);
-    const first = await service.getSnapshot(TENANT, STORE, { limit: 1 });
+    const first = await service.getSnapshot(TENANT, STORE, { pricingCapable: true, limit: 1 });
     const body = JSON.parse(Buffer.from(first.next_page_token!, "base64url").toString("utf8")) as Record<string, unknown>;
     delete body.pi;
     const oldToken = Buffer.from(JSON.stringify(body), "utf8").toString("base64url");
 
-    await service.getSnapshot(TENANT, STORE, { limit: 1, pageToken: oldToken });
+    await service.getSnapshot(TENANT, STORE, { pricingCapable: true, limit: 1, pageToken: oldToken });
 
     expect(priced[1]!.state).toEqual(moved);
   });

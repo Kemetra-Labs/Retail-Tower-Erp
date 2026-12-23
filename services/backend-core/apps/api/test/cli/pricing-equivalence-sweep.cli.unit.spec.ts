@@ -18,6 +18,7 @@ const report = (over: Partial<Extract<SweepResult, { tenantId: string }>> = {}):
   pairs: 4,
   counts: { equal: 4, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 0 },
   wireAmount: { checked: 4, mismatches: 0, samples: [] },
+  projection: { checked: 2, mismatches: 0, samples: [] },
   futureBoundary: null,
   cutoverReady: true,
   samples: [],
@@ -94,8 +95,21 @@ describe("runSweepCli", () => {
       }),
     );
     expect(r.code).toBe(SWEEP_EXIT.blocked);
-    expect(r.lines).toContain("wire amount: 4 priced pairs checked, 1 mismatches");
+    expect(r.lines).toContain("wire amount: 4 pairs checked, 1 mismatches");
     expect(r.lines).toContain("  wire_amount_mismatch: store book product p1 (legacy priced, pricing priced)");
+  });
+
+  it("prints the projection check and exits 4 on a projection mismatch alone (RTV-19 A2)", async () => {
+    const r = await cli(
+      ["run", "--tenant", TENANT],
+      report({
+        projection: { checked: 2, mismatches: 1, samples: [{ store: "s1", productId: "p1", legacy: "priced", pricing: "priced" }] },
+        cutoverReady: false,
+      }),
+    );
+    expect(r.code).toBe(SWEEP_EXIT.blocked);
+    expect(r.lines).toContain("projection: 2 pairs checked, 1 mismatches");
+    expect(r.lines).toContain("  projection_mismatch: store s1 product p1 (legacy priced, pricing priced)");
   });
 
   it("prints the next-future-boundary pass and exits 4 when it blocks", async () => {
@@ -107,6 +121,7 @@ describe("runSweepCli", () => {
           pairs: 4,
           counts: { equal: 3, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 },
           wireAmount: { checked: 4, mismatches: 0, samples: [] },
+          projection: { checked: 2, mismatches: 0, samples: [] },
           cutoverReady: false,
           samples: [{ store: "book", productId: "p2", cls: "unexplained", legacy: "priced", pricing: "priced" }],
         },
@@ -117,7 +132,8 @@ describe("runSweepCli", () => {
     expect(r.lines).toContain(
       "next future event boundary 2026-12-01T00:00:00.000Z: equal 3 · reason_only 0 · import_lag 0 · blocked_exception 0 · unexplained 1",
     );
-    expect(r.lines).toContain("wire amount at the boundary: 4 priced pairs checked, 0 mismatches");
+    expect(r.lines).toContain("wire amount at the boundary: 4 pairs checked, 0 mismatches");
+    expect(r.lines).toContain("projection at the boundary: 2 pairs checked, 0 mismatches");
   });
 
   it("exits 3 for a tenant never imported; --json prints the result as is", async () => {
@@ -172,12 +188,23 @@ describe("nightly (RTV-19 A1b)", () => {
   it("an unexplained pair in either pass fails the shadow window and exits 4", async () => {
     const atBoundary = report({
       cutoverReady: false,
-      futureBoundary: { at: "2026-11-24T00:00:00.000Z", pairs: 4, counts: { equal: 3, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 }, wireAmount: { checked: 3, mismatches: 0, samples: [] }, cutoverReady: false, samples: [] },
+      futureBoundary: { at: "2026-11-24T00:00:00.000Z", pairs: 4, counts: { equal: 3, reason_only: 0, import_lag: 0, blocked_exception: 0, unexplained: 1 }, wireAmount: { checked: 3, mismatches: 0, samples: [] }, projection: { checked: 2, mismatches: 0, samples: [] }, cutoverReady: false, samples: [] },
     });
     const lagOnly = report({ tenantId: T2, cutoverReady: false, counts: { equal: 3, reason_only: 0, import_lag: 1, blocked_exception: 0, unexplained: 0 } });
     const r = await nightly(["nightly", "--tenants", `${t1},${T2}`], { [t1]: atBoundary, [T2]: lagOnly });
     expect(r.code).toBe(SWEEP_EXIT.blocked);
     expect(r.lines.map((l) => l["shadowWindowOk"])).toEqual([false, true]);
+  });
+
+  it("a projection mismatch in either pass fails the shadow window (RTV-19 A2)", async () => {
+    const bad = { checked: 2, mismatches: 1, samples: [] };
+    const clean = report();
+    if ("refused" in clean) throw new Error("fixture");
+    const now = report({ projection: bad, cutoverReady: false });
+    const later = report({ tenantId: T2, cutoverReady: false, futureBoundary: { ...clean, at: "2026-11-24T00:00:00.000Z", projection: bad, cutoverReady: false } });
+    const r = await nightly(["nightly", "--tenants", `${t1},${T2}`], { [t1]: now, [T2]: later });
+    expect(r.code).toBe(SWEEP_EXIT.blocked);
+    expect(r.lines.map((l) => l["shadowWindowOk"])).toEqual([false, false]);
   });
 
   it("a never-imported tenant is reported with its id and exits 3", async () => {

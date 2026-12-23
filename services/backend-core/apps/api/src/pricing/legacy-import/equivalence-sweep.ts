@@ -15,7 +15,9 @@
  *
  * Pricing bundle B adds two checks to the same sweep, both blocking a cutover:
  *   - the wire-amount check: for an equal priced pair, the amount string the read-down emits for
- *     the legacy value (`normalizeAmount`) must be the same decimal as the resolver amount
+ *     the legacy value (`normalizeAmount`) must be the same decimal as the resolver amount. A price the
+ *     read-down's minor-unit map cannot represent still blocks: legacy leaves that product out, so a
+ *     cutover would start selling it (RTV-19 A2 serves it exactly under `pricing`)
  *     (`equivalence.ts` `checkWireAmount`), so a rendering that drops a significant digit cannot
  *     pass at `numeric(19,4)` and charge a till a different amount;
  *   - a second pass at the next future event boundary: the earliest future `effective_from` among
@@ -29,21 +31,25 @@
  *     boundaries are not swept: only the next start.
  *
  * The report holds counts by class and the first `sample` pairs of each non-equal class, with ids
- * and statuses only (no price, no name; §XIV). The projection-level check of §5.2 waits for the
- * spec 043 store projection (PR-06), and the shadow on read-down, the nightly job and the metric
- * for PR-11's runtime half.
+ * and statuses only (no price, no name; §XIV).
+ *
+ * RTV-19 A2 adds the projection-level check of §5.2 to both passes (`projection-check.ts`): an equal
+ * pair of an operating Store must also agree with the pricing projection that Store's tills would receive.
+ * Reported separately as `projection`; a mismatch blocks a cutover and fails the shadow window. The
+ * Book layer has no projection.
  */
 import type { PoolClient } from "pg";
 
 import { changeLogPairsSince, liveProductIds, normalizeAmount, readLegacyPrices } from "../../catalog";
 import { allStoreZones } from "../../stores";
 import { loadBook, loadEvents, loadMemberships } from "../inquiry/price-inquiry.repository";
-import { isStoreMembership, membershipInterval, resolvePrice } from "../resolution/resolve";
+import { isStoreMembership, membershipInterval, resolvePrice, visibleAt } from "../resolution/resolve";
 import { localWallClockToInstant } from "../resolution/store-local-time";
 import type { PriceResolution, ResolutionPriceEvent, ResolutionStore, ResolutionZoneMembership } from "../resolution/types";
 import { BLOCKS_CUTOVER, checkWireAmount, classifyPair, emptyPairCounts, type LegacyValue, type PairClass } from "./equivalence";
 import { westernmost } from "./legacy-import-plan";
 import { headRevision, lastImportRun } from "./legacy-import.repository";
+import { oldestRevision, projectionCheck, storeRevisions } from "./projection-check";
 
 type Queryable = Pick<PoolClient, "query">;
 
@@ -60,26 +66,27 @@ interface SweepPair {
   readonly pricing: string;
 }
 
-/** One priced pair whose emitted amount string is not the resolver amount (ids and statuses only). */
-interface WireAmountPair {
+/** One equal pair that failed the wire-amount or the projection check (ids and statuses only). */
+interface CheckedPair {
   readonly store: string;
   readonly productId: string;
   readonly legacy: LegacyValue["status"];
   readonly pricing: string;
 }
 
-/** The wire-amount check of one pass: priced pairs checked, mismatches, and the first samples. */
-interface WireAmountReport {
+/** The wire-amount check (priced pairs) or the projection check (every equal pair) of one pass: pairs checked, mismatches, and the first samples. */
+interface CheckReport {
   readonly checked: number;
   readonly mismatches: number;
-  readonly samples: readonly WireAmountPair[];
+  readonly samples: readonly CheckedPair[];
 }
 
-/** One sweep pass at one instant. `cutoverReady` is this pass alone: no blocking class, no wire mismatch. */
+/** One sweep pass at one instant. `cutoverReady` is this pass alone: no blocking class, no wire or projection mismatch. */
 interface PassReport {
   readonly pairs: number;
   readonly counts: Readonly<Record<PairClass, number>>;
-  readonly wireAmount: WireAmountReport;
+  readonly wireAmount: CheckReport;
+  readonly projection: CheckReport;
   readonly cutoverReady: boolean;
   readonly samples: readonly SweepPair[];
 }
@@ -100,10 +107,12 @@ interface SweepReport {
   readonly pairs: number;
   readonly counts: Readonly<Record<PairClass, number>>;
   /** The wire-amount check of the pass at `at`. */
-  readonly wireAmount: WireAmountReport;
+  readonly wireAmount: CheckReport;
+  /** The projection-level check of the pass at `at` (§5.2). */
+  readonly projection: CheckReport;
   /** The pass at the next future event boundary, or null when no visible event starts in the future. */
   readonly futureBoundary: FutureBoundaryReport | null;
-  /** No class that blocks a cutover (§5.3) has a pair, no wire mismatch, in either pass. */
+  /** No class that blocks a cutover (§5.3) has a pair, no wire or projection mismatch, in either pass. */
   readonly cutoverReady: boolean;
   readonly samples: readonly SweepPair[];
 }
@@ -121,6 +130,22 @@ function legacyIndex(legacy: Awaited<ReturnType<typeof readLegacyPrices>>) {
     if (o !== undefined) return { status: "priced", price: o.price, currencyCode: o.currencyCode, source: "override" };
     const p = product.get(productId);
     return p === undefined ? { status: "unpriced" } : { status: "priced", price: p.price, currencyCode: p.currencyCode, source: "product" };
+  };
+}
+
+/** Counts one check over a pass, keeping the first `sample` mismatches. */
+function checkTally(sample: number) {
+  const samples: CheckedPair[] = [];
+  let checked = 0;
+  let mismatches = 0;
+  return {
+    add(agrees: boolean, store: string, productId: string, legacy: LegacyValue, pricing: PriceResolution): void {
+      checked++;
+      if (agrees) return;
+      mismatches++;
+      if (samples.length < sample) samples.push({ store, productId, legacy: legacy.status, pricing: statusOf(pricing) });
+    },
+    report: (): CheckReport => ({ checked, mismatches, samples }),
   };
 }
 
@@ -148,11 +173,11 @@ async function loadInputs(client: Queryable, tenantId: string, at: Date, run: { 
   };
 }
 
-/** The events of `batch` at `revision`, by product. */
-async function eventsByProduct(client: Queryable, tenantId: string, input: SweepInputs, batch: string[], revision: number) {
+/** The events of `batch` visible at any revision from `sinceRevision` to `revision`, by product. */
+async function eventsByProduct(client: Queryable, tenantId: string, input: SweepInputs, batch: string[], revision: number, sinceRevision: number) {
   const byProduct = new Map<string, ResolutionPriceEvent[]>();
   if (input.book === null) return byProduct;
-  const { events } = await loadEvents(client, { tenantId, bookId: input.book.id, storeId: null, productIds: batch, sellUnit: "each", revision });
+  const { events } = await loadEvents(client, { tenantId, bookId: input.book.id, storeId: null, productIds: batch, sellUnit: "each", revision, sinceRevision });
   for (const e of events) {
     const list = byProduct.get(e.productId);
     if (list === undefined) byProduct.set(e.productId, [e]);
@@ -243,17 +268,19 @@ export function eventStartInstants(event: ResolutionPriceEvent, keys: readonly R
   return [...out];
 }
 
-/** The earliest visible event start strictly after `afterMs` among `byProduct`, folded into `current`. */
+/** The earliest start of an event visible at `revision` strictly after `afterMs` among `byProduct`, folded into `current`. */
 function earliestFutureStart(
   byProduct: ReadonlyMap<string, readonly ResolutionPriceEvent[]>,
   keys: readonly ResolutionStore[],
   zoneAt: ZoneAt,
+  revision: number,
   afterMs: number,
   current: number | null,
 ): number | null {
   let next = current;
   for (const events of byProduct.values()) {
     for (const event of events) {
+      if (!visibleAt(event, revision)) continue;
       for (const startMs of eventStartInstants(event, keys, zoneAt)) {
         if (startMs > afterMs && (next === null || startMs < next)) next = startMs;
       }
@@ -269,11 +296,19 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
   const input = await loadInputs(client, tenantId, at, run);
   const { book, products, bookZone } = input;
   const revision = input.head ?? 0;
-  const memberships = book === null ? [] : await loadMemberships(client, { tenantId, bookId: book.id, storeId: null, revision });
+  const reached = await storeRevisions(client, tenantId, input.stores.map((s) => s.id), revision);
+  const sinceRevision = oldestRevision(reached, revision);
+  const memberships = book === null ? [] : await loadMemberships(client, { tenantId, bookId: book.id, storeId: null, revision, sinceRevision });
   const membershipsByStore = groupBy(memberships, (m) => m.storeId);
 
   const keys: ResolutionStore[] = input.stores.map((s) => ({ id: s.id, tenantId, timezone: s.timezone }));
   if (bookZone !== null) keys.push({ id: BOOK_LAYER, tenantId, timezone: bookZone });
+  // Operating Stores only, built once per Store: the projector keeps the converted store-local bounds.
+  const projections = new Map<string, ReturnType<typeof projectionCheck>>();
+  for (const key of keys) {
+    const current = reached.get(key.id);
+    if (current !== undefined) projections.set(key.id, projectionCheck(key, current, book, membershipsByStore.get(key.id) ?? []));
+  }
   const zoneAt = zoneLookup(book, membershipsByStore, revision);
   // The events of each product batch, loaded once by the first pass and reused by the second
   // (both resolve at the same head revision, so the rows are identical).
@@ -281,7 +316,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
   const batchEvents = async (i: number, batch: string[]): Promise<Map<string, ResolutionPriceEvent[]>> => {
     const cached = batches.get(i);
     if (cached !== undefined) return cached;
-    const loaded = await eventsByProduct(client, tenantId, input, batch, revision);
+    const loaded = await eventsByProduct(client, tenantId, input, batch, revision, sinceRevision);
     batches.set(i, loaded);
     return loaded;
   };
@@ -293,43 +328,44 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
   async function pass(passAt: Date, collectBoundary: boolean): Promise<{ report: PassReport; nextBoundary: Date | null }> {
     const counts = emptyPairCounts();
     const samples: SweepPair[] = [];
-    const wireSamples: WireAmountPair[] = [];
-    let wireChecked = 0;
-    let wireMismatches = 0;
+    const wireAmount = checkTally(sample);
+    const projection = checkTally(sample);
     let nextBoundaryMs: number | null = null;
-    // Wire check only where amounts agree: a divergent pair already blocks via its class, and
+    // Both checks only where amounts agree: a divergent pair already blocks via its class, and
     // counting it here too would double-report the divergence as a rendering defect.
-    const tallyWire = (key: ResolutionStore, productId: string, legacy: LegacyValue, pricing: PriceResolution): void => {
+    const tallyChecks = (key: ResolutionStore, productId: string, legacy: LegacyValue, pricing: PriceResolution, events: readonly ResolutionPriceEvent[]): void => {
+      const inProjection = projections.get(key.id);
+      if (inProjection !== undefined) projection.add(inProjection(legacy, productId, events, passAt), key.id, productId, legacy, pricing);
       const emitted = legacy.status === "priced" ? normalizeAmount(legacy.price, legacy.currencyCode) : "";
       const wire = checkWireAmount(legacy, emitted, pricing);
-      if (wire === "not_priced") return;
-      wireChecked++;
-      if (wire !== "mismatch") return;
-      wireMismatches++;
-      if (wireSamples.length < sample) wireSamples.push({ store: key.id, productId, legacy: legacy.status, pricing: statusOf(pricing) });
+      if (wire !== "not_priced") wireAmount.add(wire === "agrees", key.id, productId, legacy, pricing);
     };
     for (let i = 0; i < products.length; i += PRODUCT_BATCH) {
       const batch = products.slice(i, i + PRODUCT_BATCH);
       const byProduct = await batchEvents(i, batch);
-      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, at.getTime(), nextBoundaryMs);
+      if (collectBoundary) nextBoundaryMs = earliestFutureStart(byProduct, keys, zoneAt, revision, at.getTime(), nextBoundaryMs);
       for (const productId of batch) {
         const dataFor = keyData(book, membershipsByStore, byProduct.get(productId) ?? []);
         for (const key of keys) {
-          const pricing = resolvePrice(productId, "each", key, passAt, revision, dataFor(key.id));
+          const data = dataFor(key.id);
+          const pricing = resolvePrice(productId, "each", key, passAt, revision, data);
           const legacy = input.legacyOf(key.id === BOOK_LAYER ? "" : key.id, productId);
           const cls = classifyPair(legacy, pricing, input.lag.has(`*|${productId}`) || input.lag.has(`${key.id}|${productId}`));
           counts[cls]++;
           if (cls !== "equal" && counts[cls] <= sample) samples.push({ store: key.id, productId, cls, legacy: legacy.status, pricing: statusOf(pricing) });
-          if (cls === "equal") tallyWire(key, productId, legacy, pricing);
+          if (cls === "equal") tallyChecks(key, productId, legacy, pricing, data.events);
         }
       }
     }
+    const wireReport = wireAmount.report();
+    const projectionReport = projection.report();
     return {
       report: {
         pairs: products.length * keys.length,
         counts,
-        wireAmount: { checked: wireChecked, mismatches: wireMismatches, samples: wireSamples },
-        cutoverReady: [...BLOCKS_CUTOVER].every((c) => counts[c] === 0) && wireMismatches === 0,
+        wireAmount: wireReport,
+        projection: projectionReport,
+        cutoverReady: [...BLOCKS_CUTOVER].every((c) => counts[c] === 0) && wireReport.mismatches === 0 && projectionReport.mismatches === 0,
         samples,
       },
       nextBoundary: nextBoundaryMs === null ? null : new Date(nextBoundaryMs),
@@ -350,6 +386,7 @@ export async function runEquivalenceSweep(client: Queryable, tenantId: string, a
     pairs: first.report.pairs,
     counts: first.report.counts,
     wireAmount: first.report.wireAmount,
+    projection: first.report.projection,
     futureBoundary,
     cutoverReady: first.report.cutoverReady && (futureBoundary === null || futureBoundary.cutoverReady),
     samples: first.report.samples,

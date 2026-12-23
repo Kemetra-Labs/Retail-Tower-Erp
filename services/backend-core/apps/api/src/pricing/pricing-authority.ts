@@ -14,6 +14,23 @@ import type { PoolClient } from "pg";
 
 type Queryable = Pick<PoolClient, "query">;
 
+/** The authority row as text: see {@link tenantAuthority} for `authority`. */
+interface AuthorityState {
+  readonly authority: string;
+  /** `authority_flip_sequence` as a decimal string: a new value at every cutover and R1, null before the first. */
+  readonly flipSequence: string | null;
+}
+
+/** The tenant's authority and flip sequence, read together so they always name the same flip; null when the row is missing. */
+export async function tenantAuthorityState(client: Queryable, tenantId: string): Promise<AuthorityState | null> {
+  const r = await client.query<{ authority: string; flip: string | null }>(
+    `SELECT authority, authority_flip_sequence::text AS flip FROM tenant_pricing_authority WHERE tenant_id = $1::uuid`,
+    [tenantId],
+  );
+  const row = r.rows[0];
+  return row === undefined ? null : { authority: row.authority, flipSequence: row.flip };
+}
+
 /**
  * The tenant's authority (`legacy` | `cutover_in_progress` | `pricing`, the 0132
  * `tenant_pricing_authority_state` set), or null when the row is missing (fail closed). Returned
@@ -21,8 +38,7 @@ type Queryable = Pick<PoolClient, "query">;
  * a state it may assume.
  */
 export async function tenantAuthority(client: Queryable, tenantId: string): Promise<string | null> {
-  const r = await client.query<{ authority: string }>(`SELECT authority FROM tenant_pricing_authority WHERE tenant_id = $1::uuid`, [tenantId]);
-  return r.rows[0]?.authority ?? null;
+  return (await tenantAuthorityState(client, tenantId))?.authority ?? null;
 }
 
 /** True only when Pricing is the tenant's price authority: the one state that may author Change Sets. */

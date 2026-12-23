@@ -2,8 +2,8 @@
  * Pricing bundle B (spec 044 §6.1) — the one overlay every sell-path surface applies to its
  * resolved catalogue rows: under `legacy` the Tenant ⊕ Store Override COALESCE stands and the
  * rows return untouched; under `pricing` each row's resolved price/currency is replaced with the
- * Pricing resolver's (null when unpriced/error, so the caller's classifier excludes the row —
- * fail closed, no legacy fallback). `resolved_active` / `resolved_tax_category` are untouched
+ * Pricing resolver's (null when unpriced/error — fail closed, no legacy fallback) and
+ * `pricing_status` says which. `resolved_active` / `resolved_tax_category` are untouched
  * either way: the store override still governs them under Pricing.
  */
 import type { PoolClient } from "pg";
@@ -17,9 +17,13 @@ interface OverlayRow {
   readonly resolved_currency?: string | null;
 }
 
+/** What Pricing answered for a row it priced; absent on a row served under `legacy`. */
+export type PricingStatus = "priced" | "unpriced" | "error";
+
 type PricedRow<T extends OverlayRow> = T & {
   readonly resolved_price: string | null;
   readonly resolved_currency: string | null;
+  readonly pricing_status?: PricingStatus;
 };
 
 /**
@@ -44,8 +48,11 @@ export async function overlaySellPathPrices<T extends OverlayRow>(
     instant,
   });
   return rows.map((row) => {
-    const price = prices.get(row.product_id) ?? null;
-    return { ...row, resolved_price: price?.price ?? null, resolved_currency: price?.currencyCode ?? null };
+    const answer = prices.get(row.product_id) ?? null;
+    if (answer === null || answer === "error") {
+      return { ...row, resolved_price: null, resolved_currency: null, pricing_status: answer ?? "unpriced" };
+    }
+    return { ...row, resolved_price: answer.price, resolved_currency: answer.currencyCode, pricing_status: "priced" };
   });
 }
 

@@ -4,7 +4,7 @@
  * ReadDownService (snapshot harness, Testcontainers Postgres, RLS-active).
  *
  * A dedicated tenant/store with two legacy-priced products and NO Pricing Book: under
- * `pricing` authority every product is unpriced (excluded) but the snapshot still walks its
+ * `pricing` authority every product is unpriced but the snapshot still walks its
  * pages, which is what proves the field rides EVERY page, not just the first. The authority
  * row is flipped by direct SQL with triggers off (no cutover writer yet, PR-16b; the
  * legacy-import precedent). The sell-path branch itself is proven in
@@ -69,6 +69,7 @@ async function walkPages(): Promise<SnapshotPage[]> {
     const res = await h.harness!
       .http()
       .get("/api/pos/v1/catalog/snapshot")
+      .set("X-Pos-Pricing-Capable", "1")
       .query(pageToken === null ? { limit: 1 } : { limit: 1, page_token: pageToken });
     expect(res.status).toBe(200);
     const body = res.body as SnapshotPage;

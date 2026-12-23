@@ -13,17 +13,21 @@
  * minor-unit rule the service applies.
  */
 
-/** The resolved row the service hands to the projection (already sellable). */
-export interface ResolvedCatalogRow {
+/** An active resolved row, without its price. */
+export interface ResolvedUnpricedRow {
   readonly product_id: string;
   readonly sku: string;
   readonly name: string;
   readonly aliases: ReadonlyArray<string>;
-  readonly amount: string; // resolved DecimalAmount string
-  readonly currency_code: string; // ISO-4217
   readonly tax_category: string;
   /** Per-row change-log sequence (≤ the response cursor), or null if none. */
   readonly row_sequence: string | null;
+}
+
+/** The resolved row the service hands to the projection (already sellable). */
+export interface ResolvedCatalogRow extends ResolvedUnpricedRow {
+  readonly amount: string; // resolved DecimalAmount string
+  readonly currency_code: string; // ISO-4217
 }
 
 /** The contract wire shape (catalog/read-down.yaml → SellableCatalogRow). */
@@ -37,6 +41,9 @@ export interface SellableCatalogRow {
   readonly active: boolean;
   readonly row_cursor: string;
 }
+
+/** The contract wire shape of an active product without a current price (UnpricedCatalogRow). */
+export type UnpricedCatalogRow = Omit<SellableCatalogRow, "price">;
 
 /**
  * ISO-4217 minor-unit exponents for the currencies the platform serves. A
@@ -115,6 +122,17 @@ export function normalizeAmount(amount: string, currencyCode: string): string {
 }
 
 /**
+ * A stored `numeric(19,4)::text` amount on the wire, never rounded: at the
+ * currency's natural minor precision when representable (`normalizeAmount`),
+ * else with its significant fraction digits only (`9.9990` EGP → `9.999`).
+ */
+export function storedAmount(amount: string, currencyCode: string): string {
+  if (isRepresentable(amount, currencyCode)) return normalizeAmount(amount, currencyCode);
+  const dot = amount.indexOf(".");
+  return `${amount.slice(0, dot)}.${stripTrailingZeros(amount.slice(dot + 1))}`;
+}
+
+/**
  * Project a resolved sellable row + the snapshot cursor into the wire shape.
  * `row_cursor` is the per-row change cursor when known, else the response
  * cursor (a row with no change-log entry yet is ≤ the head by definition).
@@ -123,19 +141,31 @@ export function toSellableRow(
   row: ResolvedCatalogRow,
   responseCursor: string,
 ): SellableCatalogRow {
+  const { product_id, sku, name, aliases, ...rest } = toUnpricedRow(row, responseCursor);
+  return {
+    product_id,
+    sku,
+    name,
+    aliases,
+    // Emit at the currency's natural minor precision (R4 / data-model §1) so the
+    // consumer never rejects a representable amount over trailing-zero noise.
+    price: {
+      amount: storedAmount(row.amount, row.currency_code),
+      currency_code: row.currency_code,
+    },
+    ...rest,
+  };
+}
+
+/** Project an active row without a current price (RTV-19 A2, spec 044 §7.2): the same row, no `price`. */
+export function toUnpricedRow(row: ResolvedUnpricedRow, responseCursor: string): UnpricedCatalogRow {
   return {
     product_id: row.product_id,
     sku: row.sku,
     name: row.name,
     aliases: [...row.aliases],
-    // Emit at the currency's natural minor precision (R4 / data-model §1) so the
-    // consumer never rejects a representable amount over trailing-zero noise.
-    price: {
-      amount: normalizeAmount(row.amount, row.currency_code),
-      currency_code: row.currency_code,
-    },
     tax_category: row.tax_category,
-    active: true, // a sellable row is always active (explicit for consumer clarity)
+    active: true, // a listed row is always active (explicit for consumer clarity)
     row_cursor: row.row_sequence
       ? encodeRowCursor(row.row_sequence)
       : responseCursor,

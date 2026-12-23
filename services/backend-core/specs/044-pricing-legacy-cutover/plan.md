@@ -290,8 +290,10 @@ For a pair `(store, product)`, legacy and Pricing are **equivalent** iff:
 `is_active`, `tax_category`, `name` and aliases are not compared: they do not come from Pricing (OD-5).
 A second, **projection-level** check compares, for every pair legacy serves, the Pricing projection segment that
 contains `now` (spec 043 §5.1) with the legacy row: amount as the same decimal string, currency, and sellability. This
-catches formatting drift such as `12.5` vs `12.5000`. Products that are active but have no current price are expected
-to differ *by design* after cutover (G4-12, §7.2), so they are not compared here.
+catches formatting drift such as `12.5` vs `12.5000`. Products that are active but have no current price are listed
+*by design* after cutover (G4-12, §7.2), so their catalogue rows are not compared here. (RTV-19 A2: the check runs for
+operating Stores at each Store's own revision, and an unpriced pair must have no segment, so a Store that missed the end
+of a price is caught.)
 
 ### 5.3 Mismatch classes
 
@@ -403,10 +405,11 @@ One transaction, run by an operator CLI (no new OpenAPI), recorded in a `pricing
      (spec 043 §11, item 1);
    - **advance** the change-log sequence: allocate a fresh value with `nextval` on the `catalog_change_log` sequence,
      so no row is inserted and the change-log shape is unchanged. Record it on the authority row as
-     `authority_flip_sequence`. Every cursor issued before the flip, including a fully caught-up one equal to the old
-     head, is now below it. Catalogue deltas answer `snapshot_required` (409) to any cursor below it (§7.3). A
-     snapshot taken after the flip returns the cursor `max(head, authority_flip_sequence)`, so it never sits below
-     the flip and never loops on 409;
+     `authority_flip_sequence`. Every catalogue cursor carries the value it was issued under, and catalogue deltas
+     answer `snapshot_required` (409) to a cursor that carries another one (§7.3), a fully caught-up one equal to the
+     old head included. A snapshot taken after the flip carries the new value, so it never loops on 409. **Every
+     committed authority change must write a new value** (cutover here, R1 in §8.2): an unchanged one leaves a
+     `legacy` cursor held across both flips looking current;
    - **re-check device readiness** (§7.3) inside the transaction. In the two-phase path, time can pass between
      step 1 and the flip. A device that failed readiness in the meantime aborts the flip;
    - write the audit row and `COMMIT`.
@@ -498,8 +501,11 @@ are today, so the bump is safe to ship before any cutover.
     - **device side:** spec 043 §5.2 already has the device fetch a full catalogue snapshot when the manifest
       authority differs from its own;
     - **server side, as enforcement:** each flip **advances** the sequence with `nextval` and records it as
-      `authority_flip_sequence` (§6.3 step 6, R1). Catalogue deltas answer the existing `snapshot_required` (409) to
-      any `since` cursor below it, and snapshot cursors are `max(head, authority_flip_sequence)`. A device fully
+      `authority_flip_sequence` (§6.3 step 6, R1). The opaque catalogue cursor carries that value (its `pf`
+      component, absent before the tenant's first flip), and catalogue deltas answer the existing
+      `snapshot_required` (409) to any `since` cursor whose value differs from the current one. (RTV-19 A2: this
+      replaces the first draft's "below it" and `max(head, authority_flip_sequence)` rule. The cursor's own position
+      is `(writer_xid, sequence)` since RT-1625, so a flip value cannot be compared with it.) A device fully
       synced at flip time, holding the old head, is therefore forced to re-snapshot. A device that re-snapshots
       after the flip is not forced again. A device that missed
       the manifest change is still forced onto a fresh snapshot. This changes server behaviour only; the 409 already
@@ -597,7 +603,7 @@ authorization on its own issue. Mapping to the RT-282 backlog is shown.
 | **PR-05** | PR-05 `[GATED migration]` | Impl | Pricing tables per spec 041 data-model | PR-03 (this plan) | Already includes `source = legacy_import` and revision `kind = legacy_import`. **Add:** down-migration refuses when tables hold rows (R3) |
 | **PR-16a-1** | PR-16a `[GATED migration]` | Impl | `tenant_pricing_authority`, `pricing_import_runs` (import watermarks), `pricing_cutover_runs`; the freeze trigger function on `tenant_products` and `store_product_overrides`, inert while every tenant is `legacy` | PR-05 | Up/down tests, RLS matrix; down refuses per R3 (a non-`legacy` authority row or any run row) and succeeds on seeded all-`legacy` rows; trigger unit tests for every case in §6.2, including the privileged bypass: a frozen write succeeds only through `pricing_reverse_project` as `pricing_projection_writer`, and is rejected for the runtime role even if it sets any session variable |
 | **PR-16a-2** | PR-16a | Impl | Tenant bootstrap, initial and delta import job (worker + CLI), exception report | PR-16a-1, PR-09 (resolver), PR-03E | §4 behaviour; second run with no legacy change creates no revision; MC-10 input required; exception classes reported; refuses unless `authority = legacy`, or `cutover_in_progress` when called by the cutover |
-| **PR-11** | PR-11 (amended by §7) | Impl `[GATED OpenAPI]` for the catalogue bump | Shadow resolver on read-down, nightly sweep job, mismatch metric and report. Catalogue read-down additions (§7.2): `pricingAuthority`, and price-less active rows under `pricing`. The ongoing readiness gate: `X-Pos-Pricing-Capable` header and `409 pos_upgrade_required`. Delta `snapshot_required` for cursors below `authority_flip_sequence`, and snapshot cursor `max(head, authority_flip_sequence)` (§7.3) | Shadow, nightly sweep and metric: PR-09, PR-16a-2 only. Catalogue additions, readiness gate, delta rule and the projection-level check: PR-06 (spec 043 pricing stream, G4a). See §14.4 (A1, A2) | §5.2/§5.3 classification; projection-level check; contract tests for the catalogue under both authorities; POS re-pin noted |
+| **PR-11** | PR-11 (amended by §7) | Impl `[GATED OpenAPI]` for the catalogue bump | Shadow resolver on read-down, nightly sweep job, mismatch metric and report. Catalogue read-down additions (§7.2): `pricingAuthority`, and price-less active rows under `pricing`. The ongoing readiness gate: `X-Pos-Pricing-Capable` header and `409 pos_upgrade_required`. Delta `snapshot_required` for cursors issued under another `authority_flip_sequence` (§7.3) | Shadow, nightly sweep and metric: PR-09, PR-16a-2 only. Catalogue additions, readiness gate, delta rule and the projection-level check: PR-06 (spec 043 pricing stream, G4a). See §14.4 (A1, A2) | §5.2/§5.3 classification; projection-level check; contract tests for the catalogue under both authorities; POS re-pin noted |
 | **PR-V1** | PR-V1 | Verification | §5.4 evidence on rt9 and pilot | Item 1 (rt9): PR-16b **code** deployed to the lab and an owner-authorized rt9 window. Item 2 (pilot): the pilot census and import (PR-16a-2), and the PR-11 shadow, nightly sweep **and** projection-level check all live; the 7 days count from when all are running. See §14.3 | Thresholds of §5.4 met and attached per tenant |
 | **PR-16b** | PR-16b | Impl | Cutover CLI (§6.3, including the every-Store fan-out revision, `authority_flip_sequence` with the delta 409 rule, and the device-readiness check before and inside the flip) **and** rollback R1 (§8.2) in the same item; app-level guards in seed CLI and `StoreOverrideService`; Pricing authoring gated by `authority`; R2 startup guard | **To merge (code):** PR-16a-2, PR-10, PR-11, PR-06. **To run on a tenant:** PR-V1 for that tenant, POS PR-P1 on every active device of the tenant, and the other §6.3 step 1 preconditions. See §14.3 | Abort path leaves the tenant byte-identical; rt9 cutover → Change Set → R1 round trip passes; sale tables checksum unchanged across cutover and rollback |
 | **PR-16c** | new, later `[GATED migration]` | Impl | Retire legacy price columns and `price_history` (archive first); remove the v1 legacy path | Every tenant past its §8.4 window; RT-281 and RT-294 switches for the non-price columns | Not planned in detail here |
@@ -622,7 +628,7 @@ revisit.** Nothing here is in OpenAPI, a migration or code, so a reversal before
 | **MC-9** | How pricing reaches POS, and the contract pins | Follow spec 043 G4-2: a separate pricing stream (PR-06). The catalogue read-down gains `pricingAuthority`, and under `pricing` it lists active products without a current price. Each bump ships with a POS re-pin, and cutover requires every active device to be ready (§7.3). *Revised after RT-487; the first version proposed a read-down v2* | A read-down v-next surface (superseded by G4-2); a cutover with no device-readiness gate (unready builds would mis-sell price-less rows) |
 | **MC-13** | Catalogue change-log bridge after cutover | **Dropped**: POS sells from the pricing stream under `pricing`, and readiness excludes builds that would not. The catalogue `price` compatibility field is resolved at read time (§7.5) | Build the boundary bridge and its watermark and dedup tables (only needed if a v1 price reader stays in service after cutover) |
 | **MC-14** | Device readiness | At cutover, and again inside the flip: every active device of the tenant has read the pricing manifest within 24 h (`pricing_device_revision_state.last_check_at`). After cutover, an ongoing gate applies: catalogue reads for a `pricing` tenant require the `X-Pos-Pricing-Capable` header, otherwise `409 pos_upgrade_required` (§7.3) | Check readiness only at cutover (misses devices enrolled or downgraded later); rely on release dates or fleet version reports |
-| **MC-15** | Making devices re-snapshot after an authority flip | Device-initiated snapshot on manifest authority change (spec 043 §5.2), enforced on the server by `authority_flip_sequence`, a value advanced with `nextval` at each flip. Deltas answer `snapshot_required` to cursors below it, and snapshot cursors are `max(head, flip)` (§7.3) | A change-log row per product (devices read it as deltas and never see `pricingAuthority`); adding `pricingAuthority` to delta pages |
+| **MC-15** | Making devices re-snapshot after an authority flip | Device-initiated snapshot on manifest authority change (spec 043 §5.2), enforced on the server by `authority_flip_sequence`, a value advanced with `nextval` at each flip. Every cursor carries it, and deltas answer `snapshot_required` to a cursor that carries another value (§7.3) | A change-log row per product (devices read it as deltas and never see `pricingAuthority`); adding `pricingAuthority` to delta pages |
 | **MC-10** | Book `tax_price_basis` and `currency_code` for an existing tenant | Declared per-tenant inputs to the import, recorded with their evidence; no default. A tenant with no Stores also declares a reference zone for Book-scope bounds (§4.2). The currency must match the legacy currency when one exists, and it is still required for a tenant with no priced rows | Default to `inclusive` (a Fiscal guess, G3) |
 | **MC-11** | New tenants | Start on `legacy` until the pilot has passed its rollback window on `pricing`. After that, start on `pricing`, with the Book and default Zone created atomically from the MC-10 inputs in the tenant-creation transaction; without those inputs, start on `legacy` | Start on `pricing` immediately after PR-16b ships |
 | **MC-12** | Rollback window | 14 days per tenant (§8.4) | 7 days; open-ended |
@@ -651,7 +657,7 @@ revisit.** Nothing here is in OpenAPI, a migration or code, so a reversal before
 - Cutover success:
   - the catalogue snapshot carries `pricingAuthority: pricing` and lists active products without a current price;
   - the pricing manifest says `authority: pricing`, at the fan-out revision, for **every** Store;
-  - `authority_flip_sequence` is above the pre-flip head. A device whose cursor **equals** the head at flip time gets `snapshot_required` (409). A snapshot taken right after the flip, with no new change-log rows, returns a cursor equal to `authority_flip_sequence`, and its next delta request succeeds;
+  - `authority_flip_sequence` is above the pre-flip head. A device whose cursor **equals** the head at flip time gets `snapshot_required` (409). A snapshot taken right after the flip, with no new change-log rows, returns a cursor that carries `authority_flip_sequence`, and its next delta request succeeds. Both the cutover and R1 commit a new, higher value (acceptance test of PR-16b);
   - for every pair legacy served, the projection segment at `now` equals the legacy price.
 - Cutover blocked when one active device has no `last_check_at` in the readiness window, including when it lapses between step 1 and the flip (two-phase path).
 - Ongoing gate: under `pricing`, a catalogue read without `X-Pos-Pricing-Capable` gets `409 pos_upgrade_required`; under `legacy` it is served as today.
@@ -805,8 +811,11 @@ head; no lab, live data or credentials; synthetic evidence never counts toward P
   on a flip. A2 keeps it if the §12 cursor tests (a cursor equal to the head at flip time, R1 with no catalogue change,
   a `legacy` cursor held across a cutover and R1, which `pa` alone sees as `legacy` on both sides, and no 409 loop
   after a post-flip snapshot) pass with it; it adds the `authority_flip_sequence` rule only for a proven
-  gap. Listing price-less rows changes the existing exclusion. Tests: the catalogue, ongoing-gate and cursor items of
-  §12, under both authorities.
+  gap. **Outcome (RTV-19 A2):** the held `legacy` cursor was that gap, so the cursor also carries
+  `authority_flip_sequence` (`pf`, §7.3). During a rolling deploy an older build issues cursors without it, which a
+  newer one refuses once the tenant has flipped, and ignores the value in one it is given. So no authority change runs
+  while an older build still serves. Listing price-less rows changes the existing exclusion. Tests: the catalogue,
+  ongoing-gate and cursor items of §12, under both authorities.
 
 **(B) POS Pricing Integration** (all after D1)
 

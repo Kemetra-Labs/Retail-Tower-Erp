@@ -22,7 +22,11 @@
  * from a replica priced by the other authority or an older revision. A cursor
  * issued before bundle B has no component (`authority: null`): it is treated
  * as legacy-served, so it keeps working under legacy and re-baselines under
- * pricing. The snapshot page token carries the same component, pinned on the
+ * pricing. `pf` (either authority) is the authority row's flip sequence, omitted
+ * until the tenant's first flip. Without it a legacy cursor held across a cutover
+ * AND the rollback after it would see `legacy` on both sides and advance over a
+ * period it never observed (spec 044 §7.3); any difference is stale. The
+ * snapshot page token carries the same component, pinned on the
  * first page beside the head position, so every page of one snapshot issues
  * the identical cursor (FR-012) even if the state moves mid-walk; the delta
  * read after it then detects the move.
@@ -87,13 +91,14 @@ function isDecimalAtMost(value: unknown, max: bigint): value is string {
   return typeof value === "string" && /^\d{1,20}$/.test(value) && BigInt(value) <= max;
 }
 
-/** The authority component as cursor/page-token fields (`pa`, plus `pr`/`pb` under pricing).
+/** The authority component as cursor/page-token fields (`pa`, `pf` once flipped, plus `pr`/`pb`/`pz` under pricing).
  * The `p` prefix keeps these keys distinct from the page token's own fields — notably `a`
  * (afterProductId), which a bare `a` authority key would overwrite when spread beside it. */
 export function authorityComponent(authority: CursorAuthority): Record<string, unknown> {
+  const flip = authority.flipSequence === null ? {} : { pf: authority.flipSequence };
   return authority.servedAuthority === "legacy"
-    ? { pa: "legacy" }
-    : { pa: "pricing", pr: authority.headRevision, pb: authority.nextBoundaryMs, pz: authority.storeTimezone };
+    ? { pa: "legacy", ...flip }
+    : { pa: "pricing", pr: authority.headRevision, pb: authority.nextBoundaryMs, pz: authority.storeTimezone, ...flip };
 }
 
 function isNullableZone(value: unknown): value is string | null {
@@ -107,43 +112,50 @@ function isNullableSafeIntAtLeast(value: unknown, min: number): value is number 
 /**
  * The authority component of a decoded payload: the state, `null` when the token carries no
  * component (issued before bundle B), or `undefined` when the component is malformed (an unknown
- * authority, a revision/boundary that is not a safe integer or null, pricing fields on a legacy
- * component, or pricing fields without an authority). The caller maps `undefined` to its token
- * error, exactly like any other malformed field.
+ * authority, a revision/boundary that is not a safe integer or null, a flip sequence that is not a
+ * bigint decimal, pricing fields on a legacy component, or any field without an authority). The
+ * caller maps `undefined` to its token error, exactly like any other malformed field.
  */
 export function decodeAuthorityComponent(
   payload: Record<string, unknown>,
 ): CursorAuthority | null | undefined {
   const noPricingFields = payload.pr === undefined && payload.pb === undefined && payload.pz === undefined;
-  if (payload.pa === undefined) return noPricingFields ? null : undefined;
+  if (payload.pa === undefined) return noPricingFields && payload.pf === undefined ? null : undefined;
+  // Absent: never flipped when issued, or issued before the flip sequence was carried.
+  if (payload.pf !== undefined && !isDecimalAtMost(payload.pf, BIGINT_MAX)) return undefined;
+  const flipSequence = payload.pf ?? null;
   if (payload.pa === "legacy") {
     return noPricingFields
-      ? { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null }
+      ? { servedAuthority: "legacy", headRevision: null, nextBoundaryMs: null, storeTimezone: null, flipSequence }
       : undefined;
   }
-  if (payload.pa !== "pricing") return undefined;
+  return payload.pa === "pricing" ? decodePricingComponent(payload, flipSequence) : undefined;
+}
+
+function decodePricingComponent(payload: Record<string, unknown>, flipSequence: string | null): CursorAuthority | undefined {
   if (!isNullableSafeIntAtLeast(payload.pr, 0) || !isNullableSafeIntAtLeast(payload.pb, 1)) return undefined;
   // A pricing component issued before the zone was carried has no `pz`: it decodes as null (no
   // zone), which never matches a live store's zone, so its delta read re-baselines once.
   const pz = payload.pz === undefined ? null : payload.pz;
   if (!isNullableZone(pz)) return undefined;
-  return { servedAuthority: "pricing", headRevision: payload.pr, nextBoundaryMs: payload.pb, storeTimezone: pz };
+  return { servedAuthority: "pricing", headRevision: payload.pr, nextBoundaryMs: payload.pb, storeTimezone: pz, flipSequence };
 }
 
 /**
  * Whether a cursor's authority component no longer matches the current state, so the replica it
- * labels cannot be advanced by deltas and must re-baseline: an authority flip either way, a
- * publish advancing the head revision, a store time-zone change (every `store_local` bound moves,
- * and with it the prices and the next boundary, with no change-log row and no new revision), or
- * the cursor's next price boundary having passed. A pre-bundle-B cursor (no component) is
- * legacy-served: stale only under pricing.
+ * labels cannot be advanced by deltas and must re-baseline: an authority flip either way (or
+ * several, back to the same authority: the flip sequence differs), a publish advancing the head
+ * revision, a store time-zone change (every `store_local` bound moves, and with it the prices and
+ * the next boundary, with no change-log row and no new revision), or the cursor's next price boundary having passed. A pre-bundle-B cursor (no component) is
+ * legacy-served and never flipped: stale under pricing and after any flip.
  */
 export function cursorAuthorityStale(
   authority: CursorAuthority | null,
   current: SellPathPricingState,
   nowMs: number,
 ): boolean {
-  if (authority === null) return current.servedAuthority === "pricing";
+  if (authority === null) return current.servedAuthority === "pricing" || current.flipSequence !== null;
+  if (authority.flipSequence !== current.flipSequence) return true;
   if (authority.servedAuthority !== current.servedAuthority) return true;
   if (authority.servedAuthority === "legacy") return false;
   if (authority.headRevision !== current.headRevision) return true;

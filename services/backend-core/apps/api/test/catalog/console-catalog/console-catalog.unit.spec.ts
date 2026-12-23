@@ -16,8 +16,8 @@ import {
   type CatalogCursorBinding,
   type CatalogProductKeyset,
 } from "../../../src/catalog/console-catalog/console-catalog.query";
-import { normalizeAmount } from "../../../src/catalog/read-down/read-down.toBody";
-import { storedAmount, storeOverrideJoinSql } from "../../../src/catalog/store-resolution/store-product-resolution";
+import { normalizeAmount, storedAmount } from "../../../src/catalog/read-down/read-down.toBody";
+import { storeOverrideJoinSql } from "../../../src/catalog/store-resolution/store-product-resolution";
 
 const TENANT = "0a000000-0000-7000-8000-00000000ada1";
 const OTHER_TENANT = "0b000000-0000-7000-8000-00000000bdb1";
