@@ -1212,6 +1212,11 @@ A script without the marker, such as the owner-gated
   `SELECT, INSERT` on `pricing_import_runs` (the import's watermark rows; never
   `UPDATE` or `DELETE`). The API refuses to boot without them, so the release
   that ships this runs step 2 before the API, as every release does.
+  **Startup guard (RTV-21):** the API and the worker now read this table for every
+  tenant before they start, each row under that tenant's own pin, so both need the
+  `SELECT` grant and an applied 0132. Neither starts while a tenant is not
+  `legacy`, unless the build declares pricing support
+  ([`deploy/README.md`](../../deploy/README.md#deploy)).
 
 - **Migration `0143_cashier_authorization_losses` (RT-1621).** Run
   [`sql/cashier-authorization-losses-domain-grants.sql`](sql/cashier-authorization-losses-domain-grants.sql)
