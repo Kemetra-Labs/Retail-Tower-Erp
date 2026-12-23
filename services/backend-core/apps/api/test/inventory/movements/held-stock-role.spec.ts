@@ -28,6 +28,7 @@ import {
 } from '../../catalog/__support__/isolation-harness';
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import type { CreateStockMovementInput } from '../../../src/inventory/inventory.types';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const OWNER = '29292929-0000-4000-8000-000000000001';
 const ADMIN = '29292929-0000-4000-8000-000000000002';
@@ -66,6 +67,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedCatalogIsolationFixture(env);
+  await switchWriteOffCheckOff(env.admin, TENANT_A);
   await env.admin.query(
     `INSERT INTO users (id, email)
      SELECT id::uuid, 'rtv29-' || right(id, 4) || '@fixture.invalid' FROM unnest($1::text[]) AS id`,

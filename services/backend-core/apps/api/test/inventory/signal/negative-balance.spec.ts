@@ -39,6 +39,7 @@ import { seedInventoryFixture } from '../__support__/seed-inventory';
 
 import { recordInventoryNegativeBalance } from '../../../src/observability/metrics/api.metrics';
 import { InventoryService } from '../../../src/inventory/inventory.service';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const recordNegBal = recordInventoryNegativeBalance as jest.MockedFunction<
   typeof recordInventoryNegativeBalance
@@ -53,6 +54,7 @@ beforeAll(async () => {
     env = await startPgEnv();
     await applyAllUpAndCreateAppRole(env);
     await seedCatalogIsolationFixture(env);
+    await switchWriteOffCheckOff(env.admin, TENANT_A);
     await seedInventoryFixture(env);
     service = new InventoryService(env.app as unknown as Pool);
   } catch (err: unknown) {

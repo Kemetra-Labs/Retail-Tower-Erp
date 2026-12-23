@@ -370,7 +370,7 @@ describe('activation and the legacy route (AC1)', () => {
     if (skipped()) return;
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
     expect((await setting.getSetting({ tenantId: TENANT_A, userId: COUNTER, isPlatformAdmin: false, allStores: true })).enabled).toBe(false);
-    const legacy = new StockCountService(env!.app as unknown as Pool);
+    const legacy = new StockCountService(env!.app as unknown as Pool, null);
     const input = { tenantId: TENANT_A, storeId: STORE_A_X, tenantProductRef: PRODUCT_A_ACTIVE, countedQuantity: '1', stockingUnit: 'each', userId: COUNTER } as never;
     expect(await code(legacy.recordStockCount(input))).toBe('ok');
     await admin.query(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);

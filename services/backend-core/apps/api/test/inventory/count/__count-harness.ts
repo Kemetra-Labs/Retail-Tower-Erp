@@ -54,6 +54,7 @@ import { seedInventoryFixture } from '../__support__/seed-inventory';
 import { MembershipRepository } from '../../../src/context/membership.repository';
 import { InventoryController } from '../../../src/inventory/inventory.controller';
 import { InventoryService } from '../../../src/inventory/inventory.service';
+import { NO_PRICING, switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 export {
   ACTOR_A,
@@ -155,6 +156,7 @@ export async function startCountHarness(): Promise<HarnessHandle> {
   try {
     await applyAllUpAndCreateAppRole(env);
     await seedCatalogIsolationFixture(env);
+    await switchWriteOffCheckOff(env.admin, TENANT_A);
     await seedInventoryFixture(env);
 
     const fakeRedis = new FakeRedis();
@@ -200,6 +202,7 @@ export async function startCountHarness(): Promise<HarnessHandle> {
         } as unknown as MembershipRepository,
       },
       InventoryService,
+      NO_PRICING,
       { provide: IDEMPOTENCY_KEY_STORE, useValue: idempStore },
       { provide: INFLIGHT_REDIS, useValue: fakeRedis },
       { provide: InProgressMarker, useValue: fakeMarker },

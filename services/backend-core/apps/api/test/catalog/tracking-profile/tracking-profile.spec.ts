@@ -64,6 +64,7 @@ import {
   TENANT_A,
   seedCatalogIsolationFixture,
 } from "../__support__/isolation-harness";
+import { NO_PRICING } from '../../inventory/__support__/write-off-limit';
 
 // IDs: `0a…d448…` mnemonic, unique against the other catalog corpora.
 const PRODUCT_FRESH = "0a000000-0000-7000-8000-00000d448a01";
@@ -195,6 +196,7 @@ beforeAll(async () => {
       { provide: PG_POOL, useFactory: (): Pool => localEnv.app },
       TrackingProfileService,
       InventoryService,
+      NO_PRICING,
       // RT-1081: the controller's identity reads (not exercised here; RolesGuard is overridden).
       TrackingIdentityReadsService,
       { provide: MembershipRepository, useValue: {} },

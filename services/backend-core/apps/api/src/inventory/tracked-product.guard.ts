@@ -33,7 +33,6 @@ async function trackingModeOrThrow(client: PoolClient, tenantId: string, tenantP
 const HOLD_STATUSES: readonly InventoryStatus[] = ['quality_hold', 'recall_hold'];
 
 export interface TrackedMovement {
-  readonly tenantId: string;
   readonly storeId: string;
   readonly tenantProductRef: string | null;
   readonly trackingIdentityId: string | null;
@@ -42,17 +41,8 @@ export interface TrackedMovement {
   readonly position: EffectPosition;
 }
 
-/**
- * The movement names a batch exactly when its product is tracked by batch, and
- * the batch is that product's. A batch on hold, or ever recalled, also passes
- * `assertHeldBatchMovement`.
- */
-export async function assertMovementTracking(
-  client: PoolClient,
-  movement: TrackedMovement,
-): Promise<void> {
-  const { tenantId, tenantProductRef, trackingIdentityId } = movement;
-  const mode = tenantProductRef === null ? 'none' : await trackingModeOrThrow(client, tenantId, tenantProductRef);
+/** What the movement names must fit how its product is tracked. */
+function assertNamesBatchWhenTracked(mode: string, trackingIdentityId: string | null): void {
   if (mode === 'serial') {
     throw new ConflictException({
       code: 'serial_movement_not_supported',
@@ -72,19 +62,52 @@ export async function assertMovementTracking(
       message: 'A product tracked by batch needs the batch being moved (trackingIdentityId).',
     });
   }
+}
+
+/** The part of a movement that says which product and batch it moves. */
+export type TrackedStock = Pick<TrackedMovement, 'tenantProductRef' | 'trackingIdentityId'>;
+
+/**
+ * The lock step (RTV-28): each movement names a batch exactly when its product is tracked by batch, and the batch is
+ * that product's. Locks the product profiles, then the batches in ascending id, for all movements together. The caller
+ * runs `assertMovementHold` for each movement after its remaining locks.
+ */
+export async function lockTrackedStock(
+  client: PoolClient,
+  tenantId: string,
+  movements: readonly TrackedStock[],
+): Promise<void> {
+  const products = movements.flatMap((m) => (m.tenantProductRef === null ? [] : [m.tenantProductRef.toLowerCase()]));
+  await lockProductProfiles(client, tenantId, products, 'shared');
+  const modes = await trackingModesOfProducts(client, [...new Set(products)]);
+  const productOfBatch = new Map<string, Set<string>>();
+  for (const { tenantProductRef, trackingIdentityId } of movements) {
+    const product = tenantProductRef?.toLowerCase() ?? null;
+    const mode = product === null ? 'none' : modes.get(product);
+    if (mode === undefined) throw new NotFoundException('Not Found');
+    assertNamesBatchWhenTracked(mode, trackingIdentityId);
+    if (product === null || trackingIdentityId === null) continue;
+    const batch = trackingIdentityId.toLowerCase();
+    productOfBatch.set(batch, (productOfBatch.get(batch) ?? new Set()).add(product));
+  }
+  if (productOfBatch.size === 0) return;
   // Placing a hold locks the batch FOR UPDATE, so after this lock the hold read sees it. NO KEY
   // UPDATE also puts two manual movements of one batch in turn, so each sees the other's effect.
-  const owned = await client.query(
-    `SELECT id FROM tracking_identities WHERE id = $1 AND tenant_product_ref = $2 FOR NO KEY UPDATE`,
-    [trackingIdentityId, tenantProductRef],
+  const batches = await client.query<{ id: string; product: string }>(
+    `SELECT id::text AS id, tenant_product_ref::text AS product FROM tracking_identities
+      WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`,
+    [[...productOfBatch.keys()]],
   );
-  if (owned.rows.length === 0) {
-    throw new BadRequestException({
-      code: 'validation_error',
-      message: "trackingIdentityId is not a batch of the movement's product.",
-    });
+  const owner = new Map(batches.rows.map((row) => [row.id, row.product]));
+  for (const [batch, named] of productOfBatch) {
+    for (const product of named) {
+      if (owner.get(batch) === product) continue;
+      throw new BadRequestException({
+        code: 'validation_error',
+        message: "trackingIdentityId is not a batch of the movement's product.",
+      });
+    }
   }
-  await assertHeldBatchMovement(client, trackingIdentityId, movement);
 }
 
 /**
@@ -94,14 +117,13 @@ export async function assertMovementTracking(
  * bring that position closer to zero: anything else writes held stock off
  * under another name, or adds stock beside the hold. Releasing a recall moves
  * nothing out of `recall_hold`, so for a recalled batch the first half stays;
- * new stock of it may arrive again.
+ * new stock of it may arrive again. Runs after `lockTrackedStock`.
  */
-async function assertHeldBatchMovement(
+export async function assertMovementHold(
   client: PoolClient,
-  trackingIdentityId: string,
-  { storeId, quantity, position }: TrackedMovement,
+  { storeId, trackingIdentityId, quantity, position }: TrackedMovement,
 ): Promise<void> {
-  if (HOLD_STATUSES.includes(position.inventoryStatus)) return;
+  if (trackingIdentityId === null || HOLD_STATUSES.includes(position.inventoryStatus)) return;
   const hold = await client.query<{ active: boolean }>(
     `SELECT bool_or(released_at IS NULL) AS active FROM tracking_holds
       WHERE tracking_identity_id = $1 AND (released_at IS NULL OR kind = 'recall_hold')

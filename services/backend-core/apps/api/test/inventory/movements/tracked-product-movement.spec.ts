@@ -34,6 +34,7 @@ import {
 import { lockProductProfiles } from '../../../src/catalog';
 import { InventoryService } from '../../../src/inventory/inventory.service';
 import type { CreateStockMovementInput } from '../../../src/inventory/inventory.types';
+import { switchWriteOffCheckOff } from '../__support__/write-off-limit';
 
 const ACTOR = '35353535-0000-4000-8000-000000000001';
 const BATCH_PRODUCT = '35353535-0000-4000-8000-000000000011';
@@ -94,6 +95,7 @@ beforeAll(async () => {
   }
   await applyAllUpAndCreateAppRole(env);
   await seedCatalogIsolationFixture(env);
+  await switchWriteOffCheckOff(env.admin, TENANT_A);
   await env.admin.query(`INSERT INTO users (id, email) VALUES ($1, 'rtv35@fixture.invalid')`, [ACTOR]);
   await env.admin.query(
     `INSERT INTO tenant_products (id, tenant_id, name, tax_category, created_by, updated_by, tracking_mode) VALUES

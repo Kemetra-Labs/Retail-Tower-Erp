@@ -16,7 +16,7 @@ import { isSensitiveMove } from '../position-events/position-event.rules';
 export type WriteOffLimit = { readonly mode: 'none' } | { readonly mode: 'limit'; readonly amount: bigint };
 
 /** The starting limit of a tenant that never chose one (owner decision 2026-12-23). */
-export const DEFAULT_WRITE_OFF_LIMIT: WriteOffLimit = Object.freeze({ mode: 'limit', amount: 0n });
+const DEFAULT_WRITE_OFF_LIMIT: WriteOffLimit = Object.freeze({ mode: 'limit', amount: 0n });
 
 /** Values are quantity (4 decimals) x price (4 decimals), so they and the limit are compared at 8. */
 const VALUE_DECIMALS = 8;
@@ -37,6 +37,19 @@ export function writeOffLimitOf(
   if (row?.mode === 'none') return { mode: 'none' };
   const amount = row?.mode === 'limit' && row.amount !== null ? scaled(row.amount, VALUE_DECIMALS) : null;
   return amount === null ? DEFAULT_WRITE_OFF_LIMIT : { mode: 'limit', amount };
+}
+
+/** A value at 8 decimals as the exact decimal text a NUMERIC column and the API take. */
+export function valueText(value: bigint, decimals: 4 | 8 = VALUE_DECIMALS): string {
+  const digits = (value / 10n ** BigInt(VALUE_DECIMALS - decimals)).toString().padStart(decimals + 1, '0');
+  return `${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
+}
+
+/** A non-negative stored value (NUMERIC text) back at 8 decimals. */
+export function valueOf(text: string): bigint {
+  const value = scaled(text, VALUE_DECIMALS);
+  if (value === null) throw new Error('write-off value: not a non-negative decimal');
+  return value;
 }
 
 export type UnknownValueCause = 'no_product' | 'no_price' | 'zero_price' | 'currency' | 'unit';
