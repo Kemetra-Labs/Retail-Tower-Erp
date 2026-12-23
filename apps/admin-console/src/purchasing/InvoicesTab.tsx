@@ -30,6 +30,7 @@ import {
  */
 import { useState } from "react";
 import { useOutletContext } from "react-router";
+import { HoldReason, InvoiceBalanceLines, Owed, ReadingStatus } from "./BalanceParts";
 import { DocumentSection } from "./DocumentSection";
 import type { PurchasingOutlet } from "./PurchasingLayout";
 import {
@@ -45,6 +46,7 @@ import {
   useActiveSuppliers,
 } from "./PurchasingParts";
 import { DocumentLines, useStoreChoice } from "./documentParts";
+import { useBalanceReading } from "./useBalanceReading";
 import { purchasingKeys, useFormErrors, usePagedList, usePurchasingWrite } from "./usePurchasing";
 
 const PAYMENT_KEY: Record<SupplierInvoice["payment"], MessageKey> = {
@@ -312,16 +314,20 @@ export function InvoicesTab(): React.JSX.Element {
   const scope = useOutletContext<PurchasingOutlet>();
   const [payment, setPayment] = useState<"" | SupplierInvoice["payment"]>("");
   const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState<SupplierInvoice | null>(null);
+  const [opened, setOpen] = useState<SupplierInvoice | null>(null);
   const list = usePagedList<SupplierInvoice>(
     purchasingKeys.list(scope.tenantId, "invoices", payment),
     Boolean(scope.tenantId),
     (pageToken) => listSupplierInvoices({ payment: payment || undefined, pageToken }),
   );
+  // The list is read again when a new balance arrives; the open invoice follows it.
+  const open = opened && (list.rows.find((r) => r.invoiceId === opened.invoiceId) ?? opened);
+  const reading = useBalanceReading(scope.tenantId, list.rows);
 
   return (
     <DocumentSection
       tab="invoices"
+      notice={<ReadingStatus state={reading} />}
       list={list}
       noun="purchasing.invoices.noun"
       emptyKey="purchasing.invoices.empty"
@@ -375,9 +381,11 @@ export function InvoicesTab(): React.JSX.Element {
             <Money amount={inv.supplierTotal} currency={inv.currencyCode} />
           </td>
           <td className="data-table__cell--num">
-            <Money amount={inv.outstandingAmount} currency={inv.currencyCode} />
+            <Owed inv={inv} />
           </td>
-          <td>{t(PAYMENT_KEY[inv.payment])}</td>
+          <td>
+            {t(PAYMENT_KEY[inv.payment])} {inv.payment === "paid" ? null : <HoldReason inv={inv} />}
+          </td>
           <td>
             <PostingBadge status={inv.posting.status} />
           </td>
@@ -412,9 +420,9 @@ export function InvoicesTab(): React.JSX.Element {
             <Money amount={open.paidAmount} currency={open.currencyCode} />
           </p>
           <p className="purchasing__total">
-            {t("purchasing.col.outstanding")}:{" "}
-            <Money amount={open.outstandingAmount} currency={open.currencyCode} />
+            {t("purchasing.col.outstanding")}: <Owed inv={open} />
           </p>
+          <InvoiceBalanceLines inv={open} />
           <PostingBadge status={open.posting.status} />
         </Drawer>
       ) : null}
