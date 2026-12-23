@@ -3,7 +3,7 @@
  * Do not make direct changes to the file.
  */
 
-// Source: Kemetra-Labs/Retail-Tower-Erp @ 89a9876943ad26a528654938348e855e412a0d58
+// Source: Kemetra-Labs/Retail-Tower-Erp @ 63dd9ca684f8be07dd79420d234ffbba922e935a
 // Sources:
 // - services/backend-core/packages/contracts/openapi/auth.openapi.yaml
 // - services/backend-core/packages/contracts/openapi/context.openapi.yaml
@@ -1329,15 +1329,16 @@ export namespace StoresSchema {
             put?: never;
             post?: never;
             /**
-             * Soft-delete the store.
-             * @description Tenant-admin or owner. **From the RT-1439 runtime (RT-1444, a behaviour change): the four deletion guards of the contract description apply here too** (409 `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, with `error.details.blockers`), and the delete writes one `store.deleted` audit event with `channel: api`. Before that runtime this operation behaves as before: no guard and no audit row. There is still no preview, reason or re-authentication here; the Console uses `consoleDeleteStore`. Irreversible. A second call on the same store is 404.
+             * Retired (RTV-15). Use consoleDeleteStore.
+             * @deprecated
+             * @description **Retired from the RTV-15 runtime (1.6.0-draft):** every caller this route admits (owner, `tenant_admin`, platform admin) is refused with 403 `store_deletion_use_console_endpoint`; nothing is deleted and no audit row is written. Delete a store with `consoleDeleteStore`. The 204, 409 and 429 responses below describe the runtime before RTV-15 and are no longer returned. Before RTV-15: Tenant-admin or owner. **From the RT-1439 runtime (RT-1444, a behaviour change): the four deletion guards of the contract description apply here too** (409 `store_has_open_shift`, `store_has_unretired_device`, `store_device_queue_unsynced`, `store_has_open_count_session`, with `error.details.blockers`), and the delete writes one `store.deleted` audit event with `channel: api`. Before that runtime this operation behaves as before: no guard and no audit row. There is still no preview, reason or re-authentication here; the Console uses `consoleDeleteStore`. Irreversible. A second call on the same store is 404.
              */
             delete: operations["softDeleteStore"];
             options?: never;
             head?: never;
             /**
              * Update store fields. Tenant-admin or owner only.
-             * @description A time zone change (decision 214, RT-401 option A) is applied only when `expected_current_timezone` still matches, the caller asserts `timezone_impact_reviewed`, and no server-known shift at the store is open. All checks and the write run in one transaction with the store row locked; a successful change writes one `store.timezone.changed` audit event in that transaction. Business dates already persisted on sales, returns and shifts are never rewritten (decision 215). Setting `timezone` to its current value is a no-op for the zone and is not blocked by an open shift.
+             * @description A time zone change (decision 214, RT-401 option A) is applied only when `expected_current_timezone` still matches, the caller asserts `timezone_impact_reviewed`, and no server-known shift at the store is open. All checks and the write run in one transaction with the store row locked; a successful change writes one `store.timezone.changed` audit event in that transaction. Business dates already persisted on sales, returns and shifts are never rewritten (decision 215). Setting `timezone` to its current value is a no-op for the zone and is not blocked by an open shift. From the RTV-20 B6 runtime, a zone change is also refused while the tenant's pricing authority is not `legacy`; the current zone stays a no-op.
              */
             patch: operations["updateStore"];
             trace?: never;
@@ -1608,15 +1609,17 @@ export namespace StoresSchema {
                     code: "store_has_open_shift";
                     count: number;
                 }[];
-                /** @description `no_op` is false and `blockers` is empty. */
+                /** @description `no_op` is false, `blockers` is empty and `pricing_authority_blocks_change` is not true. */
                 can_apply: boolean;
+                /** @description RTV-20. True when `no_op` is false and the tenant's pricing authority is not `legacy`: `updateStore` would answer 409 `pricing_authority_blocks_timezone_change`. False otherwise. A client shows it like a blocker. Sent from the RTV-20 B6 runtime; absent means false. */
+                pricing_authority_blocks_change?: boolean;
                 /** @description Limits of what the server can see; always returned. `offline_shifts_not_visible`: a shift opened on a POS that has not synced is not counted. `uncaptured_sales_use_new_zone`: a sale that happened before the change but reaches the server after it gets its business date under the new zone. */
                 caveats: ("offline_shifts_not_visible" | "uncaptured_sales_use_new_zone")[];
             };
             /** @description Canonical error envelope. */
             Error: {
                 error: {
-                    /** @description Stable machine-readable code. This contract adds `invalid_timezone`, `timezone_changed_concurrently` and `store_has_open_shift`. */
+                    /** @description Stable machine-readable code. This contract adds `invalid_timezone`, `timezone_changed_concurrently`, `store_has_open_shift` and `pricing_authority_blocks_timezone_change`. */
                     code: string;
                     message: string;
                     /** Format: uuid */
@@ -1810,7 +1813,7 @@ export namespace StoresSchema {
                     };
                     content?: never;
                 };
-                /** @description `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
+                /** @description `store_deletion_use_console_endpoint` (RTV-15): this route is retired; delete through `consoleDeleteStore`. Or `origin_rejected` (RT-430): the request is authenticated by the `dp2_session` cookie and its `Origin` header is missing, or is neither the API's own origin nor listed in `ALLOWED_ORIGINS`. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1875,7 +1878,7 @@ export namespace StoresSchema {
                     };
                     content?: never;
                 };
-                /** @description `timezone_changed_concurrently` (`expected_current_timezone` is stale) or `store_has_open_shift` (a shift at this store is open). Nothing is written. */
+                /** @description `timezone_changed_concurrently` (`expected_current_timezone` is stale), `store_has_open_shift` (a shift at this store is open) or, from the RTV-20 B6 runtime, `pricing_authority_blocks_timezone_change` (the tenant's pricing authority is not `legacy`; retrying does not help). Checked in that order. Nothing is written. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -12379,7 +12382,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Append a stock movement (inbound / outbound / adjustment).
-             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `adjustment` requires a `reason`. A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
+             * @description Append an append-only stock movement at the path-scoped store. `movementType` is one of `inbound` | `outbound` | `adjustment` (write-off is a reason-coded `outbound`; `transfer_out`/`transfer_in` exist only on history rows of the removed instant transfer, and `count_correction` is produced only by `recordStockCount`; none is accepted here). Quantity is a SIGNED exact-decimal string in the product's single stocking unit (see `DecimalQuantity` — `outbound` carries a negative value, `inbound` positive); a unit inconsistent with the product's stocking unit is rejected (no coercion, FR-022). `outbound` and `adjustment` require a non-blank `reason` (400 otherwise; `outbound` since 1.26.0, RTV-23). Taking stock out of `quality_hold` or `recall_hold` (`outbound`, or a negative `adjustment`) is limited to owner and tenant_admin (or a platform-admin session): a store_manager gets `403 sensitive_move_forbidden` and nothing is recorded (since 1.27.0, RTV-29). A product tracked by batch needs `trackingIdentityId`, a product tracked by serial number is refused, and held stock of a batch leaves only through the hold's status (since 1.29.0, RTV-35). A movement MAY carry `saleId` / `saleLineId` / `terminalEventRef` as provenance only (FR-032/025). Negative resulting on-hand is allowed and flagged, never rejected (FR-024). The `storeId` is the PATH-scoped selection target, authorized server-side against the principal's store-access set; tenant / store-write-authority / actor are resolved server-side and are NEVER taken from the body (Constitution §XII, FR-052). Idempotent via the required `Idempotency-Key` header (FR-030).
              */
             post: operations["createStockMovement"];
             delete?: never;
@@ -12459,7 +12462,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Record a physical count; append a correction movement for any variance.
-             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer.
+             * @description Record a physical stock count for a product at the path-scoped store. Any variance from the derived on-hand is appended as a `count_correction` movement (signed variance) linked to the count; the movement history is NEVER rewritten (FR-021/SC-005). After the count, the derived on-hand equals the counted quantity. A zero-variance count is deterministic (no correction, or an explicit zero-variance record). The `storeId` is the PATH-scoped selection target, authorized server-side; it is never taken from the body (§XII). Idempotent via the `Idempotency-Key` header. RT-1423 (RT-292 G6-7): this legacy route is unchanged while the tenant has NOT activated Count Sessions (the default). Once the tenant has (`setCountSessionsSetting`), it answers the typed 409 `count_sessions_active` and writes nothing: the tenant counts through Count Sessions, so there is one count writer. A tracked product (batch or serial) is refused with 409 `count_tracked_product_refused` and nothing is recorded (since 1.29.0, RTV-35).
              */
             post: operations["recordStockCount"];
             delete?: never;
@@ -12565,12 +12568,12 @@ export namespace InventorySchema {
             };
             /**
              * Read the tenant's tracked-selling switch and its preconditions.
-             * @description RT-451 S2 (OD-T1, OD-T2): whether tracked selling (batch / expiry) is switched on for the tenant. `enabled` is false for every tenant until switched on; `changedAt` and `changedBy` are null while it was never changed. `unmetPreconditions` lists the RT-50 Q13 preconditions (`TrackedSellingPrecondition`) that do not hold now, evaluated on each read; a precondition the server cannot confirm is listed as unmet (fail closed). `preconditionsMet` is true exactly when that list is empty. Tracked selling is in effect for the tenant only while the deployment gate `POS_TRACKED_SELLING_ENABLED` is on and `enabled` is true. If a precondition stops holding after the switch is on, tracked selling stays on (OD-T7, RT-451 comment 16217): `enabled: true` with `preconditionsMet: false` is the state the Console shows the owner as a warning. The switch never turns itself off; only an owner or tenant_admin switches it off. Owner or tenant_admin read every field. A store_manager reads on/off only (OD-T6): `enabled`, with `changedAt`, `changedBy`, `preconditionsMet` and `unmetPreconditions` null. Any other role is a 403. Authentication (401) and role (403) are checked first, as for `posListTrackedLots`; then, while the gate is off, this operation answers the non-disclosing 404 and reads nothing.
+             * @description RT-451 S2 (OD-T1, OD-T2): whether tracked selling (batch / expiry) is switched on for the tenant. `enabled` is false for every tenant until switched on; `changedAt` and `changedBy` are null while it was never changed. `unmetPreconditions` lists the RT-50 Q13 preconditions (`TrackedSellingPrecondition`) that do not hold now, evaluated on each read; a precondition the server cannot confirm is listed as unmet (fail closed). `preconditionsMet` is true exactly when that list is empty. Tracked selling is in effect for the tenant only while the deployment gate `POS_TRACKED_SELLING_ENABLED` is on and `enabled` is true. If a precondition stops holding after the switch is on, tracked selling stays on (OD-T7, RT-451 comment 16217): `enabled: true` with `preconditionsMet: false` is the state the Console shows the owner as a warning. The switch never turns itself off; only an owner or tenant_admin with access to every store switches it off. A platform admin, and an owner or tenant_admin whose membership covers every store, read every field. A store_manager (OD-T6), and since RTV-10 an owner or tenant_admin limited to specific stores (the switch and its preconditions are tenant-wide), read on/off only: `enabled`, with `changedAt`, `changedBy`, `preconditionsMet` and `unmetPreconditions` null. Any other role, and a caller whose store access is unresolved (a bearer-token session), is a 403. Authentication (401), role and store access (403) are checked first, as for `posListTrackedLots`; then, while the gate is off, this operation answers the non-disclosing 404 and reads nothing.
              */
             get: operations["getTrackedSellingSetting"];
             /**
              * Switch tracked selling on or off for the tenant.
-             * @description RT-451 S2 (OD-T2..OD-T5). `{"enabled": true}` checks the RT-50 Q13 preconditions in the same transaction as the write: while any is unmet the switch is refused with 409 `tracked_selling_preconditions_unmet` and nothing is written; `getTrackedSellingSetting` names the unmet ones. Switching back on after an off is the same check (OD-T5). `{"enabled": false}` is always accepted (OD-T3). Setting the current value again, in either direction, writes nothing, records no audit event and answers the current setting: repeating `{"enabled": true}` while already on is that no-op and does not re-check the preconditions, which are checked only on a change from off to on. Every change is audited with the actor, the time and the new value; the history of the switch is kept in the audit trail. Switching off deletes and rewrites nothing: recorded tracking, sale-line findings, holds and recalls remain, and the sales already in the Tracking Resolution queue stay listed and can still be resolved with `bindTrackingResolution` (OD-T4). While it is off the tenant's tills are to sell a tracked product as a normal line (OD-T4). That needs an amendment of `pos-sales/sales.yaml` `captureSale` G7-9 row 4 in a later RT-451 slice; until it lands, `captureSale` G7-9 governs, and nothing captures a tracked line yet (every tracked-selling operation is contract-only or behind the deployment gate). Owner or tenant_admin; any other role is a 403. Authentication (401) and role (403) are checked first, as for `posListTrackedLots`; then, while the deployment gate `POS_TRACKED_SELLING_ENABLED` is off, this operation answers the non-disclosing 404 and writes nothing.
+             * @description RT-451 S2 (OD-T2..OD-T5). `{"enabled": true}` checks the RT-50 Q13 preconditions in the same transaction as the write: while any is unmet the switch is refused with 409 `tracked_selling_preconditions_unmet` and nothing is written; `getTrackedSellingSetting` names the unmet ones. Switching back on after an off is the same check (OD-T5). `{"enabled": false}` is always accepted (OD-T3). Setting the current value again, in either direction, writes nothing, records no audit event and answers the current setting: repeating `{"enabled": true}` while already on is that no-op and does not re-check the preconditions, which are checked only on a change from off to on. Every change is audited with the actor, the time and the new value; the history of the switch is kept in the audit trail. Switching off deletes and rewrites nothing: recorded tracking, sale-line findings, holds and recalls remain, and the sales already in the Tracking Resolution queue stay listed and can still be resolved with `bindTrackingResolution` (OD-T4). While it is off the tenant's tills are to sell a tracked product as a normal line (OD-T4). That needs an amendment of `pos-sales/sales.yaml` `captureSale` G7-9 row 4 in a later RT-451 slice; until it lands, `captureSale` G7-9 governs, and nothing captures a tracked line yet (every tracked-selling operation is contract-only or behind the deployment gate). A platform admin, or an owner or tenant_admin whose membership covers every store (RTV-10: the switch is tenant-wide); an owner or tenant_admin limited to specific stores, any other role, and a caller whose store access is unresolved are a 403, before the body is validated and before any write. Authentication (401), role and store access (403) are checked first, as for `posListTrackedLots`; then, while the deployment gate `POS_TRACKED_SELLING_ENABLED` is off, this operation answers the non-disclosing 404 and writes nothing.
              */
             put: operations["setTrackedSellingSetting"];
             post?: never;
@@ -13055,7 +13058,7 @@ export namespace InventorySchema {
             put?: never;
             /**
              * Take the Count Cut of a session.
-             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut. Expected counts only effects recorded before the cut. The cut is refused with 409 `count_cut_barrier_not_met` until the barrier holds: the store's POS devices are drained and the bucket's ERP import has read past the cut; nothing is written. The refusal lists what blocks in `error.details` (`CountCutBarrierDetails`: each device with a reason, each warehouse with a reason). A session not `open` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
+             * @description RT-1419 (decisions 824, 828; Count Cut and barrier). Moves the session from `open` to `cut_taken`: records the Count Cut, a frozen watermark (not a timestamp), and freezes the expected quantity per product at the cut. Expected counts only effects recorded before the cut. The cut is refused with 409 `count_cut_barrier_not_met` until the barrier holds: the store's POS devices are drained, no refused or held sale of the store is `open` in the sale quarantine (RTV-33), and the bucket's ERP import has read past the cut; nothing is written. The refusal lists what blocks in `error.details` (`CountCutBarrierDetails`: each device with a reason, each warehouse with a reason). A session not `open` is 409 `count_session_not_in_state`. Owner, tenant_admin or store_manager (a store_manager only in its store scope). Idempotent via the `Idempotency-Key` header.
              */
             post: operations["takeCountCut"];
             delete?: never;
@@ -13295,7 +13298,7 @@ export namespace InventorySchema {
                  * @description Resolved Tenant Catalog product. Null for ad-hoc / unresolved references (provenance only; never auto-created — FR-023).
                  */
                 tenantProductRef?: string | null;
-                /** @description Required for `adjustment` (and recommended for write-off outbounds); bounded, PII-free. */
+                /** @description Required and non-blank for `outbound` and `adjustment` (400 otherwise); optional for `inbound`. Bounded, PII-free. */
                 reason?: string;
                 /**
                  * Format: date-time
@@ -13322,8 +13325,13 @@ export namespace InventorySchema {
                  * @description RT-432 (RT-290 G4-6): a stock location of the path store. Omitted ⇒ the store's primary location. A location that is not one of the path store's locations is a non-disclosing 404; an inactive location is a 400.
                  */
                 stockLocationId?: string;
-                /** @description RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`. */
+                /** @description RT-432 (RT-290 G4-6). Omitted ⇒ `sellable`. Taking stock out of `quality_hold` or `recall_hold` needs owner or tenant_admin, or a platform-admin session (RTV-29). */
                 inventoryStatus?: components["schemas"]["InventoryStatus"];
+                /**
+                 * Format: uuid
+                 * @description RTV-35: the batch being moved. Required for a product tracked by batch, and it must be one of that product's batches. Null or omitted for an untracked product and for a movement with no product.
+                 */
+                trackingIdentityId?: string | null;
             };
             /** @description Strict command. The store is the PATH parameter (`storeId`), authorized server-side; never a body field (§XII). */
             RecordStockCountCommand: {
@@ -13392,7 +13400,7 @@ export namespace InventorySchema {
                 positionInterpreted: boolean;
                 /**
                  * Format: uuid
-                 * @description RT-448 (RT-50 G7-2): the tracking identity (batch / serial) of the movement's own product. Null for an untracked product, and for every movement written by this version (tracked selling is not active).
+                 * @description RT-448 (RT-50 G7-2): the tracking identity (batch / serial) of the movement's own product. Null for an untracked product, and for a movement recorded before its writer named one (a manual movement of a batch product names it since 1.29.0, RTV-35).
                  */
                 trackingIdentityId: string | null;
             };
@@ -13515,17 +13523,17 @@ export namespace InventorySchema {
                 enabled: boolean;
                 /**
                  * Format: date-time
-                 * @description When the switch last changed; null while it never changed, and for a store_manager.
+                 * @description When the switch last changed; null while it never changed, and for an on/off-only reader (a store_manager, or an owner or tenant_admin limited to specific stores).
                  */
                 changedAt: string | null;
                 /**
                  * Format: uuid
-                 * @description The user who last changed the switch; null while it never changed, and for a store_manager.
+                 * @description The user who last changed the switch; null while it never changed, and for an on/off-only reader (a store_manager, or an owner or tenant_admin limited to specific stores).
                  */
                 changedBy: string | null;
-                /** @description True exactly when `unmetPreconditions` is empty. Null only for a store_manager, who reads on/off only (OD-T6). */
+                /** @description True exactly when `unmetPreconditions` is empty. Null only for an on/off-only reader: a store_manager (OD-T6), or an owner or tenant_admin limited to specific stores (RTV-10). */
                 preconditionsMet: boolean | null;
-                /** @description The preconditions that do not hold now, in the enum's order; a precondition the server cannot confirm is listed (fail closed). Null only for a store_manager (OD-T6). */
+                /** @description The preconditions that do not hold now, in the enum's order; a precondition the server cannot confirm is listed (fail closed). Null only for an on/off-only reader: a store_manager (OD-T6), or an owner or tenant_admin limited to specific stores (RTV-10). */
                 unmetPreconditions: components["schemas"]["TrackedSellingPrecondition"][] | null;
             };
             SetTrackedSellingSettingCommand: {
@@ -14455,10 +14463,10 @@ export namespace InventorySchema {
             /** @description A line that cannot post; the rest of the session proceeds (G6-2). The refusal is visible as a Health finding. */
             CountLineRefusal: {
                 /**
-                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate.
+                 * @description `count_up_without_valuation_history`: counted above expected for an item with no stock or valuation history; Retail never supplies a valuation rate. `count_line_movement_unclear` (RTV-37): stock of the product moved while it was being counted and the order is not certain, so nothing is written for it; count it again. No response carries this value yet.
                  * @enum {string}
                  */
-                code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch";
+                code: "count_up_without_valuation_history" | "count_line_unmapped" | "count_line_uom_mismatch" | "count_line_movement_unclear";
                 message: string;
             };
             CountLineAcknowledgement: {
@@ -14666,7 +14674,7 @@ export namespace InventorySchema {
                 /** Format: uuid */
                 deviceId: string;
                 /**
-                 * @description `no_heartbeat`: no health report from the till. `stale_heartbeat`: its last report is before the cut request. `queue_unknown`: it did not report its sale queue, or (RT-1635) its void or return queue, or (RT-1636) its event sequence window. `queue_pending`: its sale queue holds a pending, dead-letter or held sale, or (RT-1635) its void or return queue holds an unsettled void or return, or (RT-1636) a sequence number it issued in its reported window has not been settled by Backend-Core (a gap).
+                 * @description `no_heartbeat`: no health report from the till. `stale_heartbeat`: its last report is before the cut request. `queue_unknown`: it did not report its sale queue, or (RT-1635) its void or return queue, or (RT-1636) its event sequence window. `queue_pending`: its sale queue holds a pending, dead-letter or held sale, or (RT-1635) its void or return queue holds an unsettled void or return, or (RT-1636) a sequence number it issued in its reported window has not been settled by Backend-Core (a gap), or (RTV-33) Backend-Core holds an `open` quarantined sale of the store that this device uploaded. That last case is not cleared by the till: an owner or tenant_admin repairs the sale or writes it off. The device may be revoked, retired or expired by then.
                  * @enum {string}
                  */
                 reason: "no_heartbeat" | "stale_heartbeat" | "queue_unknown" | "queue_pending";
@@ -14680,7 +14688,7 @@ export namespace InventorySchema {
                  */
                 reason: "import_not_past_cut";
             };
-            /** @description RT-1420 — what blocks the Count Cut: the live devices and the mapped warehouses that are not ready. At least one list is non-empty on a refusal. */
+            /** @description RT-1420 — what blocks the Count Cut: the live devices that are not ready, the devices (live or not) that uploaded a sale still `open` in the sale quarantine (RTV-33), and the mapped warehouses that are not ready. Each device is listed once. At least one list is non-empty on a refusal. */
             CountCutBarrierDetails: {
                 devices: components["schemas"]["CountCutBarrierDevice"][];
                 warehouses: components["schemas"]["CountCutBarrierWarehouse"][];
@@ -14748,7 +14756,7 @@ export namespace InventorySchema {
             };
         };
         responses: {
-            /** @description 400 — strict-schema validation failure: unknown keys, malformed values, a non-positive / zero transfer quantity, a same-store transfer, a cross-unit quantity (FR-022), or a missing `reason` on an adjustment. */
+            /** @description 400 — strict-schema validation failure: unknown keys, malformed values, a non-positive / zero transfer quantity, a same-store transfer, a cross-unit quantity (FR-022), or a missing or blank `reason` on an `outbound` or `adjustment` movement. */
             ValidationFailure: {
                 headers: {
                     [name: string]: unknown;
@@ -14804,6 +14812,24 @@ export namespace InventorySchema {
             };
             /** @description 409 — an `Idempotency-Key` replay with a DIFFERENT body (FR-030). */
             IdempotencyConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030), or one of the RTV-35 refusals: `tracking_identity_required`, the product is tracked by batch and the movement names no batch; `serial_movement_not_supported`, the product is tracked by serial number; `tracking_identity_held`, the batch is on hold or was recalled, and the movement is in another status than `quality_hold` or `recall_hold` and does not match what the batch has there (once a recall is released, stock may be added again). Nothing is written. */
+            StockMovementConflict: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 409. An `Idempotency-Key` replay with a DIFFERENT body (FR-030); `count_sessions_active`, the tenant counts through Count Sessions; or `count_tracked_product_refused`, the product is tracked by batch or serial number (RTV-35). Nothing is written. */
+            RecordStockCountConflict: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14881,7 +14907,7 @@ export namespace InventorySchema {
                     "application/json": components["schemas"]["ShipmentTransfersSettingConflictError"];
                 };
             };
-            /** @description 409 — RT-1419 (RT-292 Gate 6). `count_session_not_in_state`: the command is not allowed in the session's state. `count_tracked_product_refused`: a product is tracked (batch or serial); tracked counting is not available in V1 (G6-3). `count_scope_in_use`: a product is already in the scope of another live session of the store. `count_cut_barrier_not_met`: the Count Cut barrier does not hold yet (devices not drained, or the ERP import has not read past the cut). `count_approver_conflict`: the approver is a counter or the submitter and the tenant's audited small-merchant exception does not apply (G6-10). `count_flagged_line_not_acknowledged`: a flagged line needs an acknowledgement (G6-2). `count_line_version_stale`: an acknowledgement's `lineVersion` no longer matches the line, which changed after review (a recount or a late pre-cut event). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. `compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists` and `compensation_invariant_failed` (RT-1424, `resolveCountLateEvent`, conditions A to I) leave no compensation. A count-up line without valuation history is not an error of the request: it is refused on its line (`CountVarianceLine.refusal`). */
+            /** @description 409 — RT-1419 (RT-292 Gate 6). `count_session_not_in_state`: the command is not allowed in the session's state. `count_tracked_product_refused`: a product is tracked (batch or serial); tracked counting is not available in V1 (G6-3). `count_scope_in_use`: a product is already in the scope of another live session of the store. `count_cut_barrier_not_met`: the Count Cut barrier does not hold yet (devices not drained, a refused or held sale still `open` in the sale quarantine, or the ERP import has not read past the cut). `count_approver_conflict`: the approver is a counter or the submitter and the tenant's audited small-merchant exception does not apply (G6-10). `count_flagged_line_not_acknowledged`: a flagged line needs an acknowledgement (G6-2). `count_line_version_stale`: an acknowledgement's `lineVersion` no longer matches the line, which changed after review (a recount or a late pre-cut event). `idempotency_key_conflict`: the `Idempotency-Key` was already used for a different command. Nothing is written. `compensation_link_invalid`, `compensation_erp_evidence_missing`, `compensation_erp_order_unproven`, `compensation_not_explainable`, `compensation_quantity_mismatch`, `compensation_book_inconsistent`, `compensation_already_exists` and `compensation_invariant_failed` (RT-1424, `resolveCountLateEvent`, conditions A to I) leave no compensation. A count-up line without valuation history is not an error of the request: it is refused on its line (`CountVarianceLine.refusal`). */
             CountSessionConflict: {
                 headers: {
                     [name: string]: unknown;
@@ -14944,7 +14970,7 @@ export namespace InventorySchema {
                      * @example {
                      *       "error": {
                      *         "code": "count_cut_barrier_not_met",
-                     *         "message": "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready.",
+                     *         "message": "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine.",
                      *         "details": {
                      *           "devices": [
                      *             {
@@ -15090,7 +15116,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["IdempotencyConflict"];
+                409: components["responses"]["StockMovementConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
@@ -15217,7 +15243,7 @@ export namespace InventorySchema {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["ForbiddenOrOriginRejected"];
                 404: components["responses"]["NotFoundOrCrossTenant"];
-                409: components["responses"]["IdempotencyConflict"];
+                409: components["responses"]["RecordStockCountConflict"];
                 429: components["responses"]["TooManyRequests"];
                 "5XX": components["responses"]["SystemFailure"];
             };
