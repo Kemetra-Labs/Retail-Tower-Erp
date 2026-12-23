@@ -17,6 +17,7 @@
 --
 -- Lock discipline: brief ACCESS EXCLUSIVE on two small tables that no sale path touches. The new CHECK scans
 -- count_session_lines once (one row per product per count). lock_timeout 2s.
+-- count_sessions comes first, the order count commands lock in, so a running command and this file cannot deadlock.
 --
 -- DATA-LIFECYCLE CLASSIFICATION (§XIV): an enumerated code and a transaction snapshot. No PII, no money.
 --
@@ -26,6 +27,9 @@ BEGIN;
 
 SET LOCAL lock_timeout = '2s';
 
+ALTER TABLE count_sessions
+  ADD COLUMN IF NOT EXISTS submit_snapshot pg_snapshot;
+
 ALTER TABLE count_session_lines
   DROP CONSTRAINT IF EXISTS count_session_lines_refusal_allowed;
 
@@ -34,9 +38,6 @@ ALTER TABLE count_session_lines
     CHECK (refusal_code IS NULL OR refusal_code IN
       ('count_up_without_valuation_history', 'count_line_unmapped', 'count_line_uom_mismatch',
        'count_line_movement_unclear'));
-
-ALTER TABLE count_sessions
-  ADD COLUMN IF NOT EXISTS submit_snapshot pg_snapshot;
 
 COMMENT ON COLUMN count_sessions.submit_snapshot IS
   'RTV-37: pg_current_snapshot() at submit. A movement visible in it was known when the counted lines were '
