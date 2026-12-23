@@ -145,7 +145,7 @@ accepted.**
 | --- | --- |
 | `POST /api/v1/catalog/erpnext-product-reconciliation/repairs` | Cross-field rule: `confirm` and `re_point` need `mappingId` + `version` (RT-59 class D) |
 | `PATCH /api/v1/memberships/{membership_id}` | Cross-field rule: `store_ids` must be empty for `all` and non-empty for `specific` |
-| `POST /api/inventory/v1/stores/{storeId}/movements` | Cross-field rule: the quantity sign must match `movementType`, and `adjustment` needs a non-blank `reason` |
+| `POST /api/inventory/v1/stores/{storeId}/movements` | Cross-field rule: the quantity sign must match `movementType`, and `outbound` and `adjustment` need a non-blank `reason` |
 | `POST /api/v1/memberships/invite` | `role_code` must name an existing role (state-dependent; answered 400 `Unknown role_code`) |
 | `GET /api/v1/audit/events` | Opaque base64url `cursor` whose decoded content is validated; not expressible as a pattern |
 | `GET /api/v1/admin/outbox/dead-letters` | Same opaque base64url `cursor` |

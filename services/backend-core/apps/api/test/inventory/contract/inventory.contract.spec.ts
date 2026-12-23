@@ -2030,5 +2030,7 @@ describe("inventory/inventory.yaml — RTV-23 requires a reason on a manual outb
       "Required and non-blank for `outbound` and `adjustment`",
     );
     expect(command.required).toEqual(["movementType", "quantity", "stockingUnit"]);
+    const badRequest = inventoryDoc.components?.responses?.["ValidationFailure"] as { description?: string };
+    expect(flat(badRequest.description)).toContain("blank `reason` on an `outbound` or `adjustment` movement");
   });
 });

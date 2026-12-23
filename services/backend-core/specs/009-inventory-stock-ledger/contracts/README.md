@@ -46,7 +46,7 @@
 | Zero / same-store transfer | `validation_error` (400) | transfer source == destination, or quantity == 0 |
 | Idempotency divergent body | `conflict` (409) | same key, different body (FR-030) |
 | Cross-tenant reference | safe `404` | movement/on-hand/transfer/sale-ref/destination-store owned by another tenant (FR-051) |
-| Missing reason | `validation_error` (400) | `adjustment` / `count_correction` without a reason (FR-012/021) |
+| Missing reason | `validation_error` (400) | manual `outbound` / `adjustment` / `count_correction` without a reason (FR-011/012/021, RTV-23) |
 
 **Note — negative stock is NOT an error.** Allow-and-flag (FR-024): an outbound driving on-hand negative returns success; the negative-balance signal is emitted. There is no `409`/`422` for going negative.
 

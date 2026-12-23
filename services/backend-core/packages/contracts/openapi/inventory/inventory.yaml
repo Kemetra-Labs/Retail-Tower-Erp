@@ -5541,7 +5541,8 @@ components:
       description: >
         400 — strict-schema validation failure: unknown keys, malformed values,
         a non-positive / zero transfer quantity, a same-store transfer, a
-        cross-unit quantity (FR-022), or a missing `reason` on an adjustment.
+        cross-unit quantity (FR-022), or a missing or blank `reason` on an
+        `outbound` or `adjustment` movement.
       content:
         application/json:
           schema:
