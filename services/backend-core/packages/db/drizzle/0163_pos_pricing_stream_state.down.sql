@@ -7,7 +7,11 @@
 --
 -- The tables are FORCE RLS with tenant policies and the production migration owner is not a superuser, so the guard
 -- reads under each tenant's app.current_tenant with an explicit tenant_id predicate (the 0162 pattern). It first locks
--- every table it checks or changes, so nothing can be written between the check and the drop.
+-- every table it checks, so nothing can be written between the check and the drop.
+--
+-- Locks: ACCESS EXCLUSIVE until COMMIT, also on tenants, stores, devices and pricing_revision_stores (dropping a
+-- foreign key locks the table it references), so every read of them waits. Run it at low traffic. lock_timeout is 2s: on
+-- a timeout nothing is changed; retry.
 --
 -- Rerunnable: a second run finds nothing to check and every DROP is IF EXISTS.
 

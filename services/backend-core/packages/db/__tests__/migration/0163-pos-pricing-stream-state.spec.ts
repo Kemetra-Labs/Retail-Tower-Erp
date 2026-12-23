@@ -663,8 +663,8 @@ describe("0163 tenant isolation", () => {
   it("a tenant updates its own device state only, and deletes nothing", async () => {
     if (skip()) return;
     await asApp(guard(), TENANT_A, async (c) => {
-      const r = await c.query<{ tenant_id: string }>(`UPDATE ${STATE} SET last_check_at = now() RETURNING tenant_id`);
-      expect(r.rows).toEqual([{ tenant_id: TENANT_A }]);
+      // No WHERE and no RETURNING: either would apply the SELECT policy too and hide a wrong UPDATE policy.
+      expect((await c.query(`UPDATE ${STATE} SET last_check_at = now()`)).rowCount).toBe(1);
       for (const table of TABLES) expect([table, (await c.query(`DELETE FROM ${table}`)).rowCount]).toEqual([table, 0]);
     });
   });
