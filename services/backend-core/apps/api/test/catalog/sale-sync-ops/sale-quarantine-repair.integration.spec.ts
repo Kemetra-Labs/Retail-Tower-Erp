@@ -338,7 +338,7 @@ function repair(ref: string, session: string, key: string | null = nextKey()): r
   return key === null ? req : req.set("Idempotency-Key", key);
 }
 
-/** The till's own capture of `body`: the real controller and service over the app pool (its guards are not under test). */
+/** The till's own capture of `body`: the real controller and service over the app pool (called directly: no guard, pipe or interceptor). */
 async function tillCapture(body: Record<string, unknown>): Promise<{ status: number; replayed: boolean; saleRef: string }> {
   const controller = new SalesController(new SalesService(env!.app, saleErpAdapter), undefined as never);
   let status = 0;
