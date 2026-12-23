@@ -227,7 +227,10 @@ info:
         `posting_off`, because ERPNext would never hear of it.
       * **A payment ERPNext refused** no longer lowers what is owed, and
         stays visible on its invoice as `balance.paidNotInErpnextAmount`, so
-        nobody pays the supplier twice.
+        nobody pays the supplier twice. A payment ERPNext never gave a final
+        answer for, because its attempts ran out or it needs reconciliation,
+        may still be there: it keeps lowering what may be paid until a
+        reading requested after that.
       * **Precision.** ERPNext's figures arrive with up to 9 decimals and are
         shown and checked rounded half up to the 2 decimals of the currency.
       * **Amounts kept for older clients.** `paidAmount` counts the recorded
@@ -1726,8 +1729,9 @@ components:
           description: >
             The most a payment may allocate: `owedAmount` less every payment
             that had no final outcome when the reading was requested, also
-            one posted since, but not one ERPNext has refused outright; never
-            below zero. `0`
+            one posted since, but not one ERPNext has refused outright (one
+            that needs reconciliation, or whose attempts ran out, is not
+            refused outright); never below zero. `0`
             while a return blocks the invoice, while posting is switched off
             for an invoice that is in ERPNext, and once posting is on for one
             recorded before the books started. For a `before_books_start`
@@ -1744,7 +1748,8 @@ components:
           description: >
             Payments recorded here that ERPNext refused: the supplier may have
             this money although ERPNext still shows it as owed. A payment that
-            needs reconciliation lowers `availableAmount` until a reading requested
+            needs reconciliation, or whose attempts ran out without a final
+            answer, lowers `availableAmount` until a reading requested
             after its outcome; from that reading on it is counted here, because
             ERPNext's figure may or may not include it.
         blockingReturns:
@@ -1795,7 +1800,9 @@ components:
           description: >
             ERPNext's unused credit less what is used by every payment that
             had no final outcome when the reading was requested, also one
-            posted since, but not one ERPNext has refused outright.
+            posted since, but not one ERPNext has refused outright. A payment
+            that needs reconciliation, or whose attempts ran out, still uses
+            the credit until a reading requested after its outcome.
     SupplierBalance:
       type: object
       additionalProperties: false
