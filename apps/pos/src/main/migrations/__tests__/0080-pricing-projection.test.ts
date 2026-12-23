@@ -60,6 +60,7 @@ describe(MIGRATION, () => {
 
   it.each([
     ['a failure with no code', "'failed', NULL, NULL"],
+    ['a failure with an unknown code', "'failed', 'other', NULL"],
     ['an applied report with no time', "'applied', NULL, NULL"],
     ['a received report with a code', "'received', 'storage', NULL"],
   ])('refuses %s', (_label, values) => {

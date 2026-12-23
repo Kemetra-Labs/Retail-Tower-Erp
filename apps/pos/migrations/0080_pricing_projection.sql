@@ -104,7 +104,9 @@ CREATE TABLE IF NOT EXISTS pricing_ack_queue (
   status            TEXT    NOT NULL CHECK (status IN ('received', 'applied', 'failed')),
   store_revision    INTEGER NOT NULL,
   time_basis_epoch  INTEGER NOT NULL,
-  failure_code      TEXT,
+  failure_code      TEXT    CHECK (failure_code IS NULL OR failure_code IN (
+                      'transport', 'page_inconsistent', 'malformed', 'invalid_segment', 'hash_mismatch',
+                      'downgrade', 'storage')),
   applied_at_ms     INTEGER,
   clock_state       TEXT    NOT NULL CHECK (clock_state IN ('anchored', 'unverified', 'suspect')),
   CHECK ((status = 'failed') = (failure_code IS NOT NULL)),
