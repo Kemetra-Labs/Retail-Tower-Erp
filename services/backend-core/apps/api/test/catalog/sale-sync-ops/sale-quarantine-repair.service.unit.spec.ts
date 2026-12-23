@@ -10,6 +10,8 @@ import "reflect-metadata";
 
 import { ForbiddenException, InternalServerErrorException } from "@nestjs/common";
 
+import { sha256CanonicalHex } from "../../../src/common/hashing/payload-hash";
+import { CAPTURE_HASH_EXCLUDED_FIELDS, saleFactsDigest } from "../../../src/sales/quarantine/quarantine-facts";
 import { SaleQuarantineRepairService } from "../../../src/sales/sale-sync-ops/sale-quarantine-repair.service";
 import { RepairConflictError } from "../../../src/sales/sale-sync-ops/sale-sync-ops.read-model.service";
 import { captureSaleInTransaction } from "../../../src/sales/sales.service";
@@ -179,5 +181,39 @@ describe("SaleQuarantineRepairService", () => {
     const { client } = scripted({ ...BODY, operatorUserId: "0a000000-0000-7000-8000-0000000000e1" });
     await serviceOver(item(), client).repair(input, REF);
     expect(capture).toHaveBeenCalledTimes(1);
+  });
+
+  // RTV-22: capture hashes the body it is handed, so a repair must hand over exactly the facts the till's own
+  // capture hashes; otherwise a later resend of the repaired sale is refused as a different payload (409).
+  describe("hands capture a body that hashes like the till's own capture", () => {
+    // Every field capture leaves out of its hash, so a field added to that list must be added here too.
+    const EXCLUDED: Record<(typeof CAPTURE_HASH_EXCLUDED_FIELDS)[number], unknown> = {
+      operatorUserId: "0a000000-0000-7000-8000-0000000000e1",
+      admissionCheckAt: BODY.occurredAt,
+      receipt: {
+        saleNumber: "S-1",
+        terminalLabel: "Till 1",
+        operatorDisplayName: "Cashier",
+        settledAt: BODY.occurredAt,
+        branchName: "Branch",
+        branchAddress: "Street 1",
+        taxRegistrationId: "TRN-1",
+      },
+      safetyRevision: 3,
+      safetySyncedAt: BODY.occurredAt,
+      deviceSeq: 7,
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+      ["without deviceSeq", BODY],
+      ["with deviceSeq", { ...BODY, deviceSeq: 7 }],
+      ["with every field capture leaves out", { ...BODY, ...EXCLUDED }],
+    ])("%s", async (_label, stored) => {
+      capture.mockResolvedValue({ saleId: SALE, created: true });
+      const { client } = scripted(stored);
+      await serviceOver(item(), client).repair(input, REF);
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(sha256CanonicalHex(capture.mock.calls[0]![1].body)).toBe(saleFactsDigest(stored));
+    });
   });
 });

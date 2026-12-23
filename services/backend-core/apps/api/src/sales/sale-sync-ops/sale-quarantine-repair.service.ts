@@ -101,8 +101,17 @@ async function attemptCapture(client: PoolClient, input: RepairInput, item: Item
   const parsed = captureSchema().safeParse(stored.rows[0]?.sale_body);
   // An `open` item always has its body (migration 0093 CHECK); a body that is not a valid capture is a refusal.
   if (!parsed.success) return REFUSE_VALIDATION;
-  const { operatorUserId, admissionCheckAt: _window, receipt, safetyRevision, safetySyncedAt, ...withAttribution } =
-    parsed.data;
+  // The same fields the till's captureSale leaves out of `payload_hash` (CAPTURE_HASH_EXCLUDED_FIELDS): a field kept
+  // here by mistake makes a resend of the repaired sale a different payload (409). RTV-22: `deviceSeq` is one.
+  const {
+    operatorUserId,
+    admissionCheckAt: _window,
+    receipt,
+    safetyRevision,
+    safetySyncedAt,
+    deviceSeq: _deviceSeq,
+    ...withAttribution
+  } = parsed.data;
   // RT-1565: sellers and receivers are stored but not hashed, exactly as on the till's captureSale.
   const { body: saleBody, attribution } = splitSaleAttribution(withAttribution);
   if (saleBody.sourceSystem !== item.source_system || saleBody.externalId !== item.external_id) return REFUSE_VALIDATION;
