@@ -101,6 +101,7 @@ describe('T045 — negative-balance allow-and-flag signal (FR-024)', () => {
       quantity: '-5.0000',
       stockingUnit: 'ea',
       tenantProductRef: PRODUCT_A_RETIRED,
+      reason: 'store use',
     });
     // The movement is recorded (never rejected) ...
     expect(mv.movementType).toBe('outbound');
@@ -142,6 +143,7 @@ describe('T045 — negative-balance allow-and-flag signal (FR-024)', () => {
       quantity: '-1.0000',
       stockingUnit: 'ea',
       tenantProductRef: PRODUCT_A_ACTIVE,
+      reason: 'store use',
     });
 
     expect(recordNegBal).not.toHaveBeenCalled();

@@ -32,8 +32,8 @@
  *     `stockingUnit` MUST match the product's ESTABLISHED unit — the unit its
  *     existing movements were recorded in (there is no catalog stocking-unit
  *     column; the first movement establishes it). A mismatch is a typed
- *     `CrossUnitError` → 400 (FR-022). `adjustment` requires a `reason`. Each
- *     successful create writes ONE audit event in the SAME transaction (audit
+ *     `CrossUnitError` → 400 (FR-022). `outbound` and `adjustment` require a
+ *     `reason` (RTV-23). Each successful create writes ONE audit event in the SAME transaction (audit
  *     and state cannot diverge — the 005 catalog write idiom). On-hand MAY go
  *     negative (allow-and-flag, FR-024) — never rejected here.
  *
@@ -413,7 +413,7 @@ export class InventoryService {
    *
    * Validation (all server-side; the body never carries tenant/store/actor):
    *   - sign agrees with type (FR-022): inbound>0, outbound<0, adjustment≠0;
-   *   - adjustment requires a non-empty reason (FR-012);
+   *   - outbound and adjustment require a non-blank reason (FR-011/012, RTV-23);
    *   - the supplied stockingUnit matches the product's ESTABLISHED unit, if the
    *     product already has movements (FR-022) — first movement / ad-hoc
    *     null-product establishes its own unit, no prior to compare against.
@@ -535,7 +535,7 @@ export class InventoryService {
 
   /**
    * Pre-DB validation for a manual movement: FR-002 type rules, the
-   * numeric(19,4)-scale sign/zero rules, and the adjustment-reason rule.
+   * numeric(19,4)-scale sign/zero rules, and the outbound/adjustment reason rule.
    * The row persists as numeric(19,4); the sign/zero rules are evaluated on
    * the value AT THAT SCALE so a sub-0.0001 input (e.g. "0.00004") that
    * Postgres would round to 0.0000 cannot slip past the non-zero / adjustment
@@ -568,8 +568,9 @@ export class InventoryService {
       typeof input.reason === 'string' && input.reason.trim().length > 0
         ? input.reason.trim()
         : null;
-    if (input.movementType === 'adjustment' && reason === null) {
-      throw new BadRequestException('adjustment requires a reason');
+    // RTV-23: a person who takes stock out, or corrects it, must say why.
+    if (input.movementType !== 'inbound' && reason === null) {
+      throw new BadRequestException(`${input.movementType} requires a reason`);
     }
     const stockingUnit = input.stockingUnit.trim();
     if (stockingUnit.length === 0) {

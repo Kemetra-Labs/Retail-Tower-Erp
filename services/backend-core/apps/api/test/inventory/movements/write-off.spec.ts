@@ -13,6 +13,7 @@
  */
 import 'reflect-metadata';
 
+import { BadRequestException } from '@nestjs/common';
 import { Pool } from 'pg';
 
 import {
@@ -67,6 +68,17 @@ function maybeSkip(): boolean {
   return false;
 }
 
+/** Tenant A's ledger, audit and outbox row counts, read past RLS. */
+async function writtenRows(): Promise<unknown> {
+  const r = await env!.admin.query(
+    `SELECT (SELECT COUNT(*)::int FROM stock_movements WHERE tenant_id = $1) AS movements,
+            (SELECT COUNT(*)::int FROM audit_events    WHERE tenant_id = $1) AS audits,
+            (SELECT COUNT(*)::int FROM outbox_events   WHERE tenant_id = $1) AS outbox`,
+    [TENANT_A],
+  );
+  return r.rows[0];
+}
+
 const principal = { tenantId: TENANT_A, storeId: STORE_A_X, userId: ACTOR_A };
 
 describe('createStockMovement — write-off is a reason-coded outbound (FR-002)', () => {
@@ -109,6 +121,27 @@ describe('createStockMovement — write-off is a reason-coded outbound (FR-002)'
         reason: 'damaged',
       }),
     ).rejects.toThrow(/movementType must be one of/i);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['empty', ''],
+    ['only spaces', '   '],
+  ])('RTV-23: an outbound whose reason is %s is a 400 and writes nothing', async (_name, reason) => {
+    if (maybeSkip()) return;
+    const before = await writtenRows();
+    const attempt = service.createStockMovement({
+      ...principal,
+      movementType: 'outbound',
+      quantity: '-1.0000',
+      stockingUnit: 'ea',
+      tenantProductRef: PRODUCT_A_ACTIVE,
+      reason,
+    });
+    await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+    await expect(attempt).rejects.toThrow('outbound requires a reason');
+    expect(await writtenRows()).toEqual(before);
   });
 
   it('the write-off outbound is visible on the movement list with its reason', async () => {

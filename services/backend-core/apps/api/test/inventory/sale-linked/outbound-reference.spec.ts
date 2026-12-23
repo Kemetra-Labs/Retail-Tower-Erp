@@ -78,4 +78,20 @@ describe('T060 — sale-linked outbound references a captured 008 sale (FR-032)'
     expect(found).toBeDefined();
     expect(found?.saleId).toBe(SALE_A_X);
   });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['only spaces', '   '],
+  ])('RTV-23: a sale reference does not replace the reason: %s reason → 400, on-hand unchanged', async (name, reason) => {
+    if (h.dockerSkipped || !h.harness) return;
+    const before = await onHandQty();
+    const res = await h.harness
+      .http()
+      .post(movementsPath())
+      .set('Idempotency-Key', idempKey(`us4noreason${name.replace(/\W/g, '')}`))
+      .send(saleLinkedOutboundBody({ reason }));
+    expect(res.status).toBe(400);
+    expect(await onHandQty()).toBe(before);
+  });
 });
