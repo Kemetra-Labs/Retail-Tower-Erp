@@ -25,6 +25,7 @@ import { StockCountService } from "../../../src/inventory/stock-count.service";
 import { InventoryPurchaseDatesModule } from "../../../src/purchasing/inventory-purchase-dates.module";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
+import { inventoryCountSales } from "../../../src/sales/count-sales";
 import { inventoryOpenQuarantine } from "../../../src/sales/quarantine/open-quarantine-devices";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
@@ -225,6 +226,8 @@ interface SaleOptions {
   /** Business day, whole days before the store's today; default the day of `ago`. */
   readonly day?: number;
   readonly store?: string;
+  /** When it was paid, for a sale its till finished later. */
+  readonly paid?: string;
 }
 interface Sale {
   readonly saleId: string;
@@ -235,11 +238,12 @@ async function sale(p: string | null, quantity: string, o: SaleOptions = {}): Pr
   const lineId = id();
   await sql(
     `INSERT INTO sales (id, tenant_id, store_id, currency_code, pos_total, occurred_at, received_at, business_date, source_system,
-                        external_id, payload_hash, created_by)
+                        external_id, payload_hash, created_by, receipt_settled_at, receipt_sale_number, receipt_terminal_label,
+                        receipt_branch_name, receipt_branch_address, receipt_tax_registration_id)
      SELECT $1::uuid, $2::uuid, $3::uuid, 'USD', 1, now() - $4::interval, now() - $5::interval,
             COALESCE((now() AT TIME ZONE '${CAIRO}')::date - $6::int, ((now() - $4::interval) AT TIME ZONE '${CAIRO}')::date),
-            'rtv54', $1::uuid::text, 'h', $7`,
-    [saleId, TENANT_A, o.store ?? STORE_A_X, o.ago ?? "1 day", o.learned ?? o.ago ?? "1 day", o.day ?? null, ACTOR],
+            'rtv54', $1::uuid::text, 'h', $7, now() - $8::interval, $9::text, $9, $9, $9, $9`,
+    [saleId, TENANT_A, o.store ?? STORE_A_X, o.ago ?? "1 day", o.learned ?? o.ago ?? "1 day", o.day ?? null, ACTOR, o.paid ?? null, o.paid && "x"],
   );
   await sql(
     `INSERT INTO sale_lines (id, sale_id, tenant_id, store_id, line_name, unit_price, currency_code, quantity, line_amount, tax_amount,
@@ -1078,6 +1082,35 @@ describe("RTV-54 trust — movements the count could not see", () => {
     await expectReason(q, "sales_not_in_stock");
   });
 
+  it("a sale paid before the goods were counted, and finished by its till after a power cut (RTV-37)", async () => {
+    const paid = { ago: "46 hours", learned: "46 hours", paid: "49 hours" };
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    const s = await sessionCount(p);
+    await drain(await sale(p, "2", { ago: "46 hours", learned: "46 hours", paid: "46 hours" }));
+    await expectTrusted(p);
+    await drain(await sale(p, "2", paid));
+    await expectReason(p, "count_unclear");
+    // Judged by the submit: it is in the counted figure.
+    await sql(`UPDATE count_sessions SET submit_snapshot = pg_current_snapshot() WHERE id = $1`, [s]);
+    await expectTrusted(p);
+
+    // Paid and gone before the count, voided after it: the void puts back goods the count did not see.
+    const q = await product();
+    await move(q, "10", { ago: "40 days" });
+    await sessionCount(q);
+    const voided = await sale(q, "2", paid);
+    await drain(voided);
+    await voidSale(voided);
+    await expectReason(q, "count_unclear");
+    // Neither movement was written: the goods are back on the shelf, and the figure lacks them.
+    const r = await product();
+    await move(r, "10", { ago: "40 days" });
+    await sessionCount(r);
+    await voidSale(await sale(r, "2", paid), { write: false });
+    await expectReason(r, "sales_not_in_stock");
+  });
+
   it("positions counted at different times: anything between the first and the last is unclear", async () => {
     const p = await product();
     await move(p, "10", { ago: "40 days" });
@@ -1123,6 +1156,7 @@ describe("RTV-54 trust — written by the real count services", () => {
       env!.app,
       { findRoleCodeForUserInTenant: () => Promise.resolve("owner") } as unknown as MembershipRepository,
       inventoryOpenQuarantine,
+      inventoryCountSales,
     );
   const immediate = (p: string, countedQuantity: string) =>
     new StockCountService(env!.app).recordStockCount({
@@ -1142,41 +1176,57 @@ describe("RTV-54 trust — written by the real count services", () => {
   };
   const finish = async (session: string) => {
     await counts().submit(counter, STORE_A_X, session);
-    await counts().approve({ ...counter, userId: APPROVER }, STORE_A_X, session, []);
+    const lines = (await counts().listVarianceLines(counter, STORE_A_X, session, null, null, 50)).items;
+    const acknowledged = lines
+      .filter((l) => l.acknowledgementRequired)
+      .map((l) => ({ productId: l.productId, lineVersion: l.lineVersion, note: null }));
+    await counts().approve({ ...counter, userId: APPROVER }, STORE_A_X, session, acknowledged);
   };
 
   beforeEach(async () => {
     await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
-    // The cut needs every till of the store drained, and an import that ended after it.
+    // The submit needs every till of the store drained with its clock known, and an import, after the last count.
     await sql(`UPDATE devices SET expires_at = now() WHERE store_id = $1 AND id <> $2`, [STORE_A_X, TILL]);
     await tillReport({ device_seq_floor: 5, device_seq_last_issued: 5 }, "-1 hour");
+    await sql(`UPDATE device_health SET source_clock_at = last_seen_at WHERE device_id = $1`, [TILL]);
     await erpRow(null, "40 days");
-    await sql(`UPDATE erp_stock_import_runs SET ended_at = now() + interval '1 hour' WHERE store_id = $1`, [STORE_A_X]);
+    await sql(`UPDATE erp_stock_import_runs SET started_at = now() + interval '1 hour', ended_at = now() + interval '1 hour' WHERE store_id = $1`, [STORE_A_X]);
   });
   afterEach(async () => {
     await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
   });
 
-  it("a session that counts the shelf before its cut, and one that counts it after", async () => {
-    const before = await product();
-    await mapItem(before, `ITEM ${before}`);
-    await move(before, "10", { ago: "40 days" });
-    const s = (await counts().createSession(counter, STORE_A_X, [before], null)).id;
-    await observe(s, before, "10");
-    await move(before, "5", { ago: "0 seconds" });
+  /** A cut ten minutes ago, then what happened `between`, then a count of the shelf now. */
+  const cutSellCount = async (p: string, counted: string, between: () => Promise<unknown>) => {
+    await mapItem(p, `ITEM ${p}`);
+    const s = (await counts().createSession(counter, STORE_A_X, [p], null)).id;
     await counts().takeCut(counter, STORE_A_X, s);
+    await sql(`UPDATE count_sessions SET cut_at = now() - interval '10 minutes' WHERE id = $1`, [s]);
+    await between();
+    await observe(s, p, counted);
     await finish(s);
-    // 15 are on the shelf; the count wrote 5 off.
-    expect((await expectReason(before, "count_unclear")).sellableOnHand).toBe("10.0000");
+    return s;
+  };
 
-    const after = await product();
-    await mapItem(after, `ITEM ${after}`);
-    await move(after, "10", { ago: "40 days" });
-    const t = (await counts().createSession(counter, STORE_A_X, [after], null)).id;
-    await counts().takeCut(counter, STORE_A_X, t);
-    await observe(t, after, "8");
-    await finish(t);
-    expect((await expectTrusted(after)).sellableOnHand).toBe("8.0000");
+  it("a session that counts after its cut, with nothing sold and with a sale in between (RTV-37)", async () => {
+    const still = await product();
+    await move(still, "10", { ago: "40 days" });
+    await cutSellCount(still, "8", () => Promise.resolve());
+    expect((await expectTrusted(still)).sellableOnHand).toBe("8.0000");
+
+    const sold = await product();
+    await move(sold, "10", { ago: "40 days" });
+    // It reached the server well before the count, so the count judges it.
+    const s = await cutSellCount(sold, "7", async () => drain(await sale(sold, "3", { ago: "5 minutes" })));
+    expect((await sql(`SELECT refusal_code FROM count_session_lines WHERE session_id = $1`, [s])).rows).toEqual([{ refusal_code: null }]);
+    expect((await expectTrusted(sold)).sellableOnHand).toBe("7.0000");
+  });
+
+  it("a product the submit could not judge was not counted", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await cutSellCount(p, "7", async () => drain(await sale(p, "3", { ago: "0 seconds" })));
+    await expectReason(p, "last_count_not_applied");
   });
 
   it("an immediate count that could not see a sale still being written", async () => {

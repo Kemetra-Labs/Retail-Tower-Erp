@@ -3,6 +3,7 @@
  * products at stores with a sale, a void or a return after each one's last count. Reads only sales' own tables, on
  * the caller's client (tenant RLS) with an explicit tenant predicate; served by `idx_sale_lines_tenant_product`.
  *
+ * "Sold" is when the goods left: when the sale was paid, if its till finished it only later (RTV-37).
  * "Received" is the server's time: `sales.received_at`, `sale_voids.created_at`, `sale_returns.created_at`.
  */
 import type { PoolClient } from "pg";
@@ -29,8 +30,8 @@ const SALE_LINES_SINCE_SQL = `
            "countedUntil" timestamptz, "afterLineId" uuid)
    CROSS JOIN LATERAL (
      SELECT l.id::text AS sale_line_id, s.id::text AS sale_id,
-            (s.occurred_at > q."countedFrom") AS sold_after_from,
-            (s.occurred_at > q."countedUntil") AS sold_after_until,
+            (LEAST(s.receipt_settled_at, s.occurred_at) > q."countedFrom") AS sold_after_from,
+            (LEAST(s.receipt_settled_at, s.occurred_at) > q."countedUntil") AS sold_after_until,
             (s.received_at > q."learnedAfter" OR s.occurred_at > q."countedFrom") AS sale_learned_after,
             v.id::text AS void_id,
             COALESCE(v.created_at > q."countedFrom", false) AS voided_after,

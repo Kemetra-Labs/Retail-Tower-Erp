@@ -56,9 +56,9 @@ export interface SaleLinesSinceQuery {
 export interface SaleLineSince {
   readonly saleLineId: string;
   readonly saleId: string;
-  /** The sale was made after `countedFrom`. */
+  /** The goods were sold (paid, when the till says so) after `countedFrom`. */
   readonly soldAfterFrom: boolean;
-  /** The sale was made after `countedUntil`: the goods were there to be counted. */
+  /** The goods were sold after `countedUntil`: they were there to be counted. */
   readonly soldAfterUntil: boolean;
   /** The sale was made after `countedFrom`, or the server received it after `learnedAfter`. */
   readonly saleLearnedAfter: boolean;

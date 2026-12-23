@@ -28,8 +28,9 @@
  * at all. "Seen" is the snapshot of the cut (RT-1634), before snapshots the received time; what the submit judged (RTV-37)
  * is settled. A late event this session compensated (RT-1424) counts as seen. Another count's correction moves no goods, so
  * it must have been seen. A goods receipt, a supplier return and an ERPNext movement carry the time they were entered; what
- * the count had not seen must also be dated after the store's day of the count, or the goods may have moved before it. An
- * immediate count has no snapshot but wrote down the stock it saw, which must be the sum of what
+ * the count had not seen must also be dated after the store's day of the count, or the goods may have moved before it. A
+ * till that lost power finishes a paid sale at its next start (RTV-37), so a sale nobody judged must also have been PAID
+ * after the goods were counted. An immediate count has no snapshot but wrote down the stock it saw, which must be the sum of what
  * was received by then; and it compares the shelf with every status together, so stock that was not sellable makes it unclear.
  *
  * THE CALLER'S TRANSACTION MUST SEE ONE SNAPSHOT (`oneSnapshot`): the steps below, and the figure they judge, are separate
@@ -40,6 +41,7 @@
 import type { PoolClient } from 'pg';
 
 import { trackingModesOfProducts } from '../../catalog';
+import type { InventoryCountSales } from '../count-sales.port';
 import type { InventoryOpenQuarantine } from '../count-open-quarantine.port';
 import { readBarrierInputs, reportsUnsettledEvents } from '../count-sessions/count-barrier';
 import type { InventoryErpStockGaps } from '../inventory-erp-stock-gaps.port';
@@ -75,6 +77,7 @@ interface StockTrustPorts {
   readonly quarantine: InventoryOpenQuarantine;
   readonly erpGaps: InventoryErpStockGaps;
   readonly purchaseDates: InventoryPurchaseDates;
+  readonly countSales: InventoryCountSales;
 }
 
 export interface StockPair {
@@ -198,6 +201,9 @@ const MISSING_MOVEMENT_SQL = `
                                        WHERE m.tenant_id = $1::uuid AND m.event_type = 'sale_return'
                                          AND m.event_ref_id = r.id AND m.sale_line_id = l."saleLineId"))`;
 
+/** A sale can be finished this long after it was paid (`LATE_FINISH_DAYS` of a Count Session). Bounds the search only. */
+const LATE_FINISH = "interval '7 days'";
+
 /** What the last two steps read of a pair and its count, as one JSON record. */
 const COUNTED_PAIRS = `
   jsonb_to_recordset($2::jsonb)
@@ -207,7 +213,8 @@ const COUNTED_PAIRS = `
 /**
  * $1 tenant, $2 `COUNTED_PAIRS`. Without a cut snapshot the received time decides what the count had seen. The count's own
  * corrections are not judged. `purchases` and `erp_rows`: the documents of the movements it had not seen and no submit
- * settled, whose dates are to be checked against `count_day`.
+ * settled, whose dates are to be checked against `count_day`. `late_sales`: the sales neither the count nor its submit
+ * knew, stamped soon enough after the count to have been paid before it.
  */
 const UNCLEAR_SQL = `
   WITH judged AS (
@@ -228,7 +235,9 @@ const UNCLEAR_SQL = `
   ),
   placed AS (
     SELECT judged.*, happened_at <= "countedUntil" AS before_counted,
-           NOT seen AND NOT (judged_at_submit AND happened_at <= "countedUntil") AS open
+           NOT seen AND NOT (judged_at_submit AND happened_at <= "countedUntil") AS open,
+           event_type = 'sale' AND NOT seen AND NOT judged_at_submit
+             AND happened_at > "countedUntil" AND happened_at <= "countedUntil" + ${LATE_FINISH} AS late_sale
       FROM judged
   )
   SELECT p.n,
@@ -238,6 +247,7 @@ const UNCLEAR_SQL = `
                     FILTER (WHERE f.open AND f.event_type IN ('purchase_receipt', 'purchase_return')), '{}') AS purchases,
          COALESCE(array_agg(f.event_ref_id::text)
                     FILTER (WHERE f.open AND f.origin = 'erp_external' AND f.event_ref_id IS NOT NULL), '{}') AS erp_rows,
+         COALESCE(array_agg(f.event_ref_id::text) FILTER (WHERE f.late_sale), '{}') AS late_sales,
          (p."countedUntil" AT TIME ZONE p.timezone)::date::text AS count_day
     FROM ${COUNTED_PAIRS}
     LEFT JOIN placed f ON f.n = p.n
@@ -248,6 +258,7 @@ interface UnclearRow {
   readonly unclear: boolean;
   readonly purchases: readonly string[];
   readonly erp_rows: readonly string[];
+  readonly late_sales: readonly string[];
   readonly count_day: string;
 }
 
@@ -328,6 +339,22 @@ async function withMissingMovement(client: PoolClient, sales: InventorySalesHist
   return missing;
 }
 
+/** The pairs with a sale among their `late_sales` that was paid by the time the goods were counted. */
+async function withLatePaidSale(
+  client: PoolClient,
+  countSales: InventoryCountSales,
+  tenantId: string,
+  rows: readonly UnclearRow[],
+  pairs: readonly CountedPair[],
+): Promise<Found> {
+  const facts = await countSales.saleFacts(client, tenantId, [...new Set(rows.flatMap((row) => row.late_sales))]);
+  const paidAt = new Map(facts.flatMap((f) => (f.paidAt === null ? [] : [[f.saleId, f.paidAt.getTime()] as const])));
+  const countedUntil = new Map(pairs.map((p) => [p.n, Date.parse(p.countedUntil)]));
+  const paidBefore = (row: UnclearRow, saleId: string): boolean =>
+    (paidAt.get(saleId) ?? Infinity) <= (countedUntil.get(row.n) ?? Infinity);
+  return new Set(rows.filter((row) => row.late_sales.some((saleId) => paidBefore(row, saleId))).map((row) => row.n));
+}
+
 async function withUnclearCount(client: PoolClient, ports: StockTrustPorts, tenantId: string, pairs: readonly CountedPair[]): Promise<Found> {
   const r = await client.query<UnclearRow>(UNCLEAR_SQL, [tenantId, JSON.stringify(pairs)]);
   const bought = r.rows.filter((row) => row.purchases.length > 0);
@@ -342,6 +369,7 @@ async function withUnclearCount(client: PoolClient, ports: StockTrustPorts, tena
     ...r.rows.filter((row) => row.unclear).map((row) => row.n),
     ...foundBy(bought, boughtEarly),
     ...foundBy(imported, importedEarly),
+    ...(await withLatePaidSale(client, ports.countSales, tenantId, r.rows, pairs)),
     ...immediate.filter((p) => !clear.has(p.n)).map((p) => p.n),
   ]);
 }
