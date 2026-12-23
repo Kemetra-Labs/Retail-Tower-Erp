@@ -503,10 +503,11 @@ function notFound(): NotFoundException {
 /**
  * RTV-52: a bearer token carries no resolved membership access, so it reaches
  * only the store it is bound to (the rule RTV-34 gave inventory). Sessions are
- * authorized by their membership instead.
+ * authorized by their membership instead. `dashboard_api` tokens are not
+ * store-bound (`storeId === null`) and are exempt from this check.
  */
 function assertTokenStore(ctx: ResolvedContext, storeId: string): void {
-  if (ctx.source !== "session" && ctx.storeId !== storeId.toLowerCase()) throw notFound();
+  if (ctx.source !== "session" && ctx.storeId !== null && ctx.storeId !== storeId.toLowerCase()) throw notFound();
 }
 
 /**
