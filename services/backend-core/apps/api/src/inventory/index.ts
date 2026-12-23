@@ -83,6 +83,11 @@ export {
   type StoreDateWindow,
   type WindowUnitsSoldRow,
 } from "./inventory-sales-history.port";
+/**
+ * RTV-33: the tills with an open quarantined sale, read by the Count Cut barrier, as an inverted port (sales imports
+ * inventory). Sales provides `INVENTORY_OPEN_QUARANTINE` from a `@Global()` module that only `app.module.ts` imports.
+ */
+export { INVENTORY_OPEN_QUARANTINE, type InventoryOpenQuarantine } from "./count-open-quarantine.port";
 export type { CreateTransferInput, TransferCaller } from "./shipment-transfers/shipment-transfer.access";
 /**
  * RT-1691 (W10 I-10b): the operational stock effect of a purchase document (goods received in, goods returned to the

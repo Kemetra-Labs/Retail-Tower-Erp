@@ -1,8 +1,20 @@
 openapi: 3.1.0
 info:
   title: Data-Pulse-2 Inventory — Stock Movement Ledger API
-  version: "1.27.0-draft"
+  version: "1.28.0-draft"
   description: >
+    **1.28.0-draft (RTV-33, behaviour change; [GATED: contract]).**
+    `takeCountCut` is now also refused with the existing 409
+    `count_cut_barrier_not_met` while a refused or held sale of the store is
+    `open` in the sale quarantine (`sale-sync-ops/sale-sync-ops.yaml`). The
+    till stops reporting such a sale once it has uploaded it, so its goods
+    may have left the shelf with no stock effect and nothing else blocks the
+    cut. An item whose sale is in fact already captured also blocks until it
+    is resolved.
+    The device that uploaded it is listed with the existing reason
+    `queue_pending`, also when that device is revoked, retired or expired. A
+    successful repair or a write-off (owner or tenant_admin) clears it. No schema shape,
+    status or operation changes; only descriptions change.
     **1.27.0-draft (RTV-29, behaviour change; [GATED: contract]).**
     `createStockMovement` now refuses a movement that takes stock out of
     `quality_hold` or `recall_hold` (an `outbound`, or an `adjustment` with a
@@ -2396,8 +2408,9 @@ paths:
         (not a timestamp), and freezes the expected quantity per product at the
         cut. Expected counts only effects recorded before the cut. The cut is
         refused with 409 `count_cut_barrier_not_met` until the barrier holds:
-        the store's POS devices are drained and the bucket's ERP import has read
-        past the cut; nothing is written. The refusal lists what blocks in
+        the store's POS devices are drained, no refused or held sale of the
+        store is `open` in the sale quarantine (RTV-33), and the bucket's ERP
+        import has read past the cut; nothing is written. The refusal lists what blocks in
         `error.details` (`CountCutBarrierDetails`: each device with a reason,
         each warehouse with a reason). A session not `open` is 409
         `count_session_not_in_state`. Owner, tenant_admin or store_manager (a
@@ -5422,7 +5435,11 @@ components:
             `queue_pending`: its sale queue holds a pending, dead-letter or held
             sale, or (RT-1635) its void or return queue holds an unsettled void
             or return, or (RT-1636) a sequence number it issued in its reported
-            window has not been settled by Backend-Core (a gap).
+            window has not been settled by Backend-Core (a gap), or (RTV-33)
+            Backend-Core holds an `open` quarantined sale of the store that
+            this device uploaded. That last case is not cleared by the till:
+            an owner or tenant_admin repairs the sale or writes it off. The
+            device may be revoked, retired or expired by then.
     CountCutBarrierWarehouse:
       type: object
       additionalProperties: false
@@ -5440,8 +5457,10 @@ components:
       additionalProperties: false
       required: [devices, warehouses]
       description: >
-        RT-1420 — what blocks the Count Cut: the live devices and the mapped
-        warehouses that are not ready. At least one list is non-empty on a
+        RT-1420 — what blocks the Count Cut: the live devices that are not
+        ready, the devices (live or not) that uploaded a sale still `open` in
+        the sale quarantine (RTV-33), and the mapped warehouses that are not
+        ready. Each device is listed once. At least one list is non-empty on a
         refusal.
       properties:
         devices:
@@ -5694,8 +5713,9 @@ components:
         a product is tracked (batch or serial); tracked counting is not
         available in V1 (G6-3). `count_scope_in_use`: a product is already in
         the scope of another live session of the store. `count_cut_barrier_not_met`:
-        the Count Cut barrier does not hold yet (devices not drained, or the
-        ERP import has not read past the cut). `count_approver_conflict`: the
+        the Count Cut barrier does not hold yet (devices not drained, a refused
+        or held sale still `open` in the sale quarantine, or the ERP import has
+        not read past the cut). `count_approver_conflict`: the
         approver is a counter or the submitter and the tenant's audited
         small-merchant exception does not apply (G6-10).
         `count_flagged_line_not_acknowledged`: a flagged line needs an
@@ -5775,7 +5795,7 @@ components:
           example:
             error:
               code: count_cut_barrier_not_met
-              message: "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready."
+              message: "The Count Cut cannot be taken yet: a device or an ERP stock import is not ready, or a refused or held sale is still open in the sale quarantine."
               details:
                 devices: [{ deviceId: 0198a0c4-0000-7000-8000-0000000000d1, reason: queue_pending }]
                 warehouses: [{ warehouseRef: Stores - RT, reason: import_not_past_cut }]

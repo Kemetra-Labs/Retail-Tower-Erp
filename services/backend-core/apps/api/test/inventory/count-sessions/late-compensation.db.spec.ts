@@ -27,6 +27,7 @@ import { CountSessionsService, type CountCaller } from '../../../src/inventory/c
 import { COMPENSATION_ROLES } from '../../../src/inventory/count-sessions/late-compensation.rules';
 import { CountLateCompensationService } from '../../../src/inventory/count-sessions/late-compensation.service';
 import * as compensationStore from '../../../src/inventory/count-sessions/late-compensation.store';
+import { inventoryOpenQuarantine } from '../../../src/sales/quarantine/open-quarantine-devices';
 import { startPgEnvOrSkip } from '../../_helpers/device-module-app';
 import { stopPgEnv, type PgTestEnv } from '../../_helpers/postgres-container';
 import {
@@ -386,7 +387,7 @@ beforeAll(async () => {
     [TENANT_A, COUNTER],
   );
   const memberships = { findRoleCodeForUserInTenant: async () => role } as unknown as MembershipRepository;
-  counts = new CountSessionsService(env.app as unknown as Pool, memberships);
+  counts = new CountSessionsService(env.app as unknown as Pool, memberships, inventoryOpenQuarantine);
   compensation = new CountLateCompensationService(env.app as unknown as Pool, memberships);
   posting = new ErpnextPostingService(env.app as unknown as Pool);
 }, 240_000);
