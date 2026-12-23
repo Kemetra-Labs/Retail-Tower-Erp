@@ -37,6 +37,20 @@ export async function insertAuditRowInTransaction(
   await client.query(INSERT_SQL, [newId(), ...values]);
 }
 
+/**
+ * RTV-48: insert a platform-scoped `row` (`tenant_id` and `store_id` NULL) on `client`, inside the
+ * caller's open transaction. The transaction must run under a platform-admin context: RLS refuses a
+ * NULL-tenant row otherwise.
+ */
+export async function insertPlatformAuditRowInTransaction(
+  client: Pick<PoolClient, "query">,
+  row: Omit<TransactionalAuditRow, "tenantId" | "storeId">,
+): Promise<void> {
+  const { actorUserId, action, targetType, targetId, requestId, metadata } = row;
+  const values = [null, actorUserId, null, action, targetType, targetId, requestId, JSON.stringify(metadata)];
+  await client.query(INSERT_SQL, [newId(), ...values]);
+}
+
 /** Rows per statement of {@link insertAuditRowsInTransaction}. */
 const AUDIT_ROWS_PER_STATEMENT = 1000;
 

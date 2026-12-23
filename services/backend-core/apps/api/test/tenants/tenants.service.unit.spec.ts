@@ -32,6 +32,9 @@ import type { Pool, PoolClient } from "pg";
 // Module mocks — must be declared BEFORE any imports that exercise them
 // ---------------------------------------------------------------------------
 
+// RT-1619: the service ends cashier admissions through this port; its SQL is proven in the integration specs.
+jest.mock("../../src/pos-cashier-admissions", () => ({ endAdmissionsForTenant: jest.fn(async () => []) }));
+
 jest.mock("@data-pulse-2/shared", () => ({
   // RT-125: real queue names (read at module load by queue producers).
   QUEUE_NAMES: jest.requireActual("@data-pulse-2/shared").QUEUE_NAMES,
@@ -74,6 +77,7 @@ const mockNewId = newId as jest.MockedFunction<typeof newId>;
 
 const TENANT_ID = "0193c000-0000-7000-8000-0000000000a1";
 const OTHER_TENANT_ID = "0193c000-0000-7000-8000-0000000000a2";
+const REQUEST_ID = "0193c000-0000-7000-8000-0000000000f1";
 const USER_ID = "0193c000-0000-7000-8000-0000000000b1";
 const SESSION_ID = "0193c000-0000-7000-8000-0000000000c1";
 const TOKEN_ID_TENANT = "0193c000-0000-7000-8000-0000000000d1";
@@ -163,6 +167,7 @@ function makeFakeTenantsRepo(): jest.Mocked<TenantsRepository> {
     listAll: jest.fn(),
     findByIdAdmin: jest.fn(),
     findById: jest.fn(),
+    lockLive: jest.fn(async () => makeTenantRecord()),
     create: jest.fn(),
     seedDefaultRoles: jest.fn(),
     update: jest.fn(),
@@ -188,7 +193,9 @@ function makeFakeMembershipsRepo(): jest.Mocked<MembershipRepository> {
 // TxRunner fake — synchronously calls work(fakeClient)
 // ---------------------------------------------------------------------------
 
-const fakeClient = {} as PoolClient;
+/** Receives only the audit INSERT: the repositories are faked. */
+const auditQuery = jest.fn(async (_sql: string, _values: unknown[]) => ({ rows: [], rowCount: 1 }));
+const fakeClient = { query: auditQuery } as unknown as PoolClient;
 const fakePool = {} as Pool;
 
 function makeFakeTx() {
@@ -341,7 +348,7 @@ describe("TenantsService.create", () => {
     const result = await service.create(sessionPrincipal, {
       slug: "newslug",
       name: "New Inc.",
-    });
+    }, REQUEST_ID);
 
     expect(result).toBe(row);
     expect(tx).toHaveBeenCalledTimes(1);
@@ -369,7 +376,7 @@ describe("TenantsService.create", () => {
     });
 
     await expect(
-      service.create(sessionPrincipal, { slug: "dup", name: "Dup" }),
+      service.create(sessionPrincipal, { slug: "dup", name: "Dup" }, REQUEST_ID),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -384,7 +391,7 @@ describe("TenantsService.create", () => {
     });
 
     await expect(
-      service.create(sessionPrincipal, { slug: "dup", name: "Dup" }),
+      service.create(sessionPrincipal, { slug: "dup", name: "Dup" }, REQUEST_ID),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -394,7 +401,7 @@ describe("TenantsService.create", () => {
     tenantsRepo.create.mockRejectedValue(originalError);
 
     await expect(
-      service.create(sessionPrincipal, { slug: "x", name: "X" }),
+      service.create(sessionPrincipal, { slug: "x", name: "X" }, REQUEST_ID),
     ).rejects.toBe(originalError);
   });
 
@@ -403,7 +410,7 @@ describe("TenantsService.create", () => {
     tenantsRepo.create.mockRejectedValue(null);
 
     const err = await service
-      .create(sessionPrincipal, { slug: "x", name: "X" })
+      .create(sessionPrincipal, { slug: "x", name: "X" }, REQUEST_ID)
       .catch((e: unknown) => e);
 
     expect(err).toBeNull();
@@ -418,7 +425,7 @@ describe("TenantsService.create", () => {
     });
 
     await expect(
-      service.create(sessionPrincipal, { slug: "dup", name: "Dup" }),
+      service.create(sessionPrincipal, { slug: "dup", name: "Dup" }, REQUEST_ID),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -432,7 +439,7 @@ describe("TenantsService.create", () => {
     tenantsRepo.create.mockRejectedValue(originalError);
 
     const err = await service
-      .create(sessionPrincipal, { slug: "x", name: "X" })
+      .create(sessionPrincipal, { slug: "x", name: "X" }, REQUEST_ID)
       .catch((e: unknown) => e);
 
     expect(err).toBe(originalError);
@@ -547,7 +554,7 @@ describe("TenantsService.update", () => {
 
     const result = await service.update(sessionPrincipal, TENANT_ID, {
       name: "Renamed",
-    });
+    }, REQUEST_ID);
 
     expect(result).toBe(row);
     const txCall = tx.mock.calls[0]!;
@@ -565,7 +572,7 @@ describe("TenantsService.update", () => {
 
     const result = await service.update(sessionPrincipal, TENANT_ID, {
       name: "Renamed",
-    });
+    }, REQUEST_ID);
 
     expect(result).toBe(row);
     const txCall = tx.mock.calls[0]!;
@@ -582,7 +589,7 @@ describe("TenantsService.update", () => {
       membershipsRepo.isPlatformAdmin.mockResolvedValue(false);
 
       await expect(
-        service.update(sessionPrincipal, TENANT_ID, { name: "Renamed", status }),
+        service.update(sessionPrincipal, TENANT_ID, { name: "Renamed", status }, REQUEST_ID),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(tx).not.toHaveBeenCalled();
       expect(tenantsRepo.update).not.toHaveBeenCalled();
@@ -595,18 +602,19 @@ describe("TenantsService.update", () => {
     const row = makeTenantRecord({ id: TENANT_ID });
     tenantsRepo.update.mockResolvedValue(row);
 
-    await expect(service.update(sessionPrincipal, TENANT_ID, { status: "suspended" })).resolves.toBe(row);
+    await expect(service.update(sessionPrincipal, TENANT_ID, { status: "suspended" }, REQUEST_ID)).resolves.toBe(row);
     expect(tenantsRepo.update).toHaveBeenCalledWith(fakeClient, TENANT_ID, { status: "suspended" });
   });
 
-  it("UP3: tenants.update returns null → NotFoundException", async () => {
+  it("UP3: tenant gone at the lock → NotFoundException, no write", async () => {
     const { service, tenantsRepo, membershipsRepo } = buildService();
     membershipsRepo.isPlatformAdmin.mockResolvedValue(true);
-    tenantsRepo.update.mockResolvedValue(null);
+    tenantsRepo.lockLive.mockResolvedValue(null);
 
     await expect(
-      service.update(sessionPrincipal, TENANT_ID, { name: "X" }),
+      service.update(sessionPrincipal, TENANT_ID, { name: "X" }, REQUEST_ID),
     ).rejects.toBeInstanceOf(NotFoundException);
+    expect(tenantsRepo.update).not.toHaveBeenCalled();
   });
 });
 
@@ -617,9 +625,9 @@ describe("TenantsService.update", () => {
 describe("TenantsService.softDelete", () => {
   it("SD1: tx ctx isPlatformAdmin=true; tenants.softDelete(client, tenantId) called", async () => {
     const { service, tenantsRepo, tx } = buildService();
-    tenantsRepo.softDelete.mockResolvedValue(undefined as unknown as boolean);
+    tenantsRepo.softDelete.mockResolvedValue(true);
 
-    await service.softDelete(sessionPrincipal, TENANT_ID);
+    await service.softDelete(sessionPrincipal, TENANT_ID, REQUEST_ID);
 
     expect(tx).toHaveBeenCalledTimes(1);
     const txCall = tx.mock.calls[0]!;
@@ -697,5 +705,21 @@ describe("TenantsService constructor — tx fallback", () => {
       // intentionally no tx arg — exercises the `tx ?? runWithTenantContext` fallback
     );
     expect(service).toBeInstanceOf(TenantsService);
+  });
+});
+
+// ===========================================================================
+// AU. RTV-48 — a write without an acting user is refused, never recorded without one
+// ===========================================================================
+
+describe("TenantsService writes without an acting user", () => {
+  it.each([
+    ["create", (s: TenantsService) => s.create(tokenPrincipalNullUserId, { slug: "x", name: "X" }, REQUEST_ID)],
+    ["update", (s: TenantsService) => s.update(tokenPrincipalNullUserId, TENANT_ID, { name: "X" }, REQUEST_ID)],
+    ["softDelete", (s: TenantsService) => s.softDelete(tokenPrincipalNullUserId, TENANT_ID, REQUEST_ID)],
+  ])("AU1: %s → 401; no transaction", async (_name, write) => {
+    const { service, tx } = buildService();
+    await expect(write(service)).rejects.toMatchObject({ status: 401 });
+    expect(tx).not.toHaveBeenCalled();
   });
 });
