@@ -147,9 +147,11 @@ info:
     **Explanation: the last count.** `consoleGetReorderExplanation` calls a
     figure trusted only when the product was counted at the store and nothing
     the server knows of contradicts the figure since. The last count is the
-    newer of: a line of an approved Count Session that was not refused (its
-    moment is the Count Cut), and an immediate stock count (its moment is
-    `countedAt`, never later than the time it was recorded).
+    newer of: a line of an approved Count Session that was not refused, and
+    an immediate stock count. "Since the count" below means since the goods
+    were first counted: for a session the earlier of the Count Cut and the
+    line's first observation in force; for an immediate count its
+    `countedAt`, never later than the time it was recorded.
 
 
     **Explanation: trust.** `trust.state` is `trusted` with a null `reason`,
@@ -163,20 +165,33 @@ info:
     figure: not processed yet, or in a unit or precision that cannot be
     recorded, or made before the switch was turned on); `sale_held_back` (a
     sale refused or held by the server since the count, open or written off,
-    may include the product); `sales_waiting_on_till` (a till of the store
-    reports sales, voids or returns it has not settled with the server);
-    `delivery_not_in_stock` (an ERPNext stock row of the product since the
-    count could not be recorded); `count_unclear` (stock moved around the
-    time of the count, so the figure may hold a movement twice or not at
-    all); `stock_below_zero`. When the figure is not trusted, `coverState` is
+    may include the product); `sales_waiting_on_till` (a till of the store,
+    heard from since the count, reports sales, voids or returns it has not
+    settled with the server); `erp_movement_not_in_stock` (stock of the
+    product moved in ERPNext since the count, in or out, and could not be
+    recorded here); `count_unclear` (stock moved around the time of the
+    count, so the figure may hold a movement twice or not at all);
+    `stock_below_zero`. When the figure is not trusted, `coverState` is
     `unknown` and `daysOfCover` is null; `sellableOnHand` is still the
     recorded figure. When it is trusted, `coverState` and `daysOfCover` equal
-    the list's. A till that is silent is not a reason: see Completeness.
+    the list's. A client treats a `reason` it does not know as not trusted;
+    a later version may add one. The figure and its trust are read from one
+    snapshot of the database, taken at `asOf`.
+
+
+    **Explanation: what trust cannot see.** A till that is silent is not a
+    reason: see Completeness. Purchase receipts and Transfers carry the time
+    they were entered, voids and returns the time the server received them:
+    goods put on the shelf before a count and entered after it are in the
+    figure twice, and the figure is still trusted. An ERPNext movement of an
+    Item that maps to no product cannot be tied to one. A till with a wrong
+    clock can hide a sale made around the count.
 
 
     **Explanation: pace and movements.** `unitsSold`, `velocityPerDay`,
-    `coveredDays`, `window`, `inboundInTransit`, `askedButUnavailable` and
-    `velocityMayUnderstate` are the list's figures for the pair.
+    `coveredDays`, `window`, `inboundInTransit`, `askedButUnavailable`,
+    `velocityMayUnderstate` and `unitMismatchLines` are the list's figures
+    for the pair: lines sold in another unit are in no pace and no cover.
     `paceChange` splits the window into its last 7 days and the 21 before;
     it is null unless all 28 days are covered. `movements` sums the pair's
     `sellable` stock movements of the covered window by kind, signed, and
@@ -194,7 +209,8 @@ info:
     correction then holds unrecorded sales); `sold_more_than_received`
     (something was received in the window, and more was sold);
     `no_delivery` (units were sold and nothing was received; `quantity` is
-    null). Largest quantity first, `no_delivery` last; ties in the order of
+    null). Received means goods from a supplier, Transfers in, and what any
+    `other` movement added, less what ERPNext cancelled. Largest quantity first, `no_delivery` last; ties in the order of
     this list.
 
 
@@ -565,7 +581,7 @@ components:
             - sales_not_in_stock
             - sale_held_back
             - sales_waiting_on_till
-            - delivery_not_in_stock
+            - erp_movement_not_in_stock
             - count_unclear
             - stock_below_zero
             - null
@@ -578,7 +594,9 @@ components:
         lastCountedAt:
           type: [string, "null"]
           format: date-time
-          description: The moment of the last count that was applied to the figure; null when never counted.
+          description: >
+            When the goods were first counted in the last count that was
+            applied to the figure; null when never counted.
 
     PacePart:
       type: object
@@ -609,6 +627,7 @@ components:
         - unitsSold
         - velocityPerDay
         - velocityMayUnderstate
+        - unitMismatchLines
         - paceChange
         - movements
         - lastDelivery
@@ -666,6 +685,10 @@ components:
           $ref: "#/components/schemas/SignedQuantity"
         velocityMayUnderstate:
           type: boolean
+        unitMismatchLines:
+          type: integer
+          minimum: 0
+          description: The list's value; those lines are in no figure here.
         paceChange:
           anyOf:
             - type: object

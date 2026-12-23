@@ -15,10 +15,15 @@ import Ajv, { type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
 import request from "supertest";
 
+import type { MembershipRepository } from "../../../src/context/membership.repository";
 import { InventoryErpStockGapsModule } from "../../../src/erp-sync/inventory-erp-stock-gaps.module";
+import { CountSessionsService, type CountCaller } from "../../../src/inventory/count-sessions/count-sessions.service";
 import { ConsoleReorderSuggestionsModule } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.module";
+import { ConsoleReorderSuggestionsService } from "../../../src/inventory/reorder-suggestions/reorder-suggestions.service";
+import { StockCountService } from "../../../src/inventory/stock-count.service";
 import { InventoryOpenQuarantineModule } from "../../../src/sales/inventory-open-quarantine.module";
 import { InventorySalesHistoryModule } from "../../../src/sales/inventory-sales-history.module";
+import { inventoryOpenQuarantine } from "../../../src/sales/quarantine/open-quarantine-devices";
 import { InventoryStoreDirectoryModule } from "../../../src/stores/inventory-store-directory.module";
 import { allContracts, contractDocument } from "../../_helpers/openapi-contract";
 import { applyAllUpAndCreateAppRole, startPgEnv, stopPgEnv, type PgTestEnv } from "../../_helpers/postgres-container";
@@ -37,6 +42,7 @@ const CONTRACT_ID = "reorder-suggestions";
 const LIST = "/api/v1/inventory/reorder-suggestions";
 const uuid = (tag: string): string => `0a000000-0000-7000-8000-${tag.padStart(12, "0")}`;
 const ACTOR = uuid("5400e001");
+const APPROVER = uuid("5400e002");
 const TILL = uuid("5400de01");
 const CAIRO = "Africa/Cairo";
 const COUNT = "2 days";
@@ -51,6 +57,7 @@ interface Explanation {
   coveredDays: number;
   unitsSold: string;
   velocityPerDay: string;
+  unitMismatchLines: number;
   paceChange: null | Record<"last7Days" | "previous21Days", { unitsSold: string; velocityPerDay: string }>;
   movements: { kind: string; quantity: string; count: number }[];
   lastDelivery: null | { at: string; quantity: string; source: string };
@@ -88,37 +95,45 @@ interface MoveOptions {
   readonly event?: string;
   readonly status?: string;
   readonly store?: string;
+  /** The stock count a `count_correction` belongs to. */
+  readonly count?: string;
 }
 async function move(p: string, quantity: string, o: MoveOptions = {}): Promise<string> {
   const m = id();
   await sql(
     `INSERT INTO stock_movements (id, tenant_id, store_id, movement_type, quantity, stocking_unit, tenant_product_ref, occurred_at,
-                                  received_at, created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status)
+                                  received_at, created_by, origin, event_type, event_ref_id, stock_location_id, inventory_status, stock_count_id)
      SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5::numeric, 'ea', $6, now() - $7::interval, now() - $8::interval, $9,
             CASE WHEN $10 LIKE 'erp\\_%' THEN 'erp_external' ELSE 'retail' END, $10, CASE WHEN $10::text IS NOT NULL THEN $1::uuid END,
-            (SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary'), $11`,
+            (SELECT id FROM stock_locations WHERE store_id = $3::uuid AND kind = 'primary'), $11, $12`,
     [m, TENANT_A, o.store ?? STORE_A_X, o.type ?? (quantity.startsWith("-") ? "outbound" : "inbound"), quantity, p, o.ago ?? "1 day",
-      o.learned ?? o.ago ?? "1 day", ACTOR, o.event ?? null, o.status ?? "sellable"],
+      o.learned ?? o.ago ?? "1 day", ACTOR, o.event ?? null, o.status ?? "sellable", o.count ?? null],
   );
   return m;
 }
 
-/** An immediate stock count: `recorded` is when the server got it, `counted` the time the clerk gave. */
+/** An immediate stock count that saw every movement received by then: `recorded` is when the server got it, `at` the clerk's time. */
 async function legacyCount(p: string, counted: string, o: { recorded?: string; at?: string } = {}): Promise<string> {
   const c = id();
   await sql(
     `INSERT INTO stock_counts (id, tenant_id, store_id, tenant_product_ref, counted_quantity, derived_on_hand_at_count, stocking_unit,
                                counted_at, created_at, created_by)
-     VALUES ($1::uuid, $2, $3, $4, $5::numeric, $5::numeric, 'ea', now() - $6::interval, now() - $7::interval, $8)`,
+     VALUES ($1::uuid, $2, $3::uuid, $4::uuid, $5::numeric,
+             (SELECT COALESCE(sum(m.quantity), 0) FROM stock_movements m
+               WHERE m.store_id = $3::uuid AND m.tenant_product_ref = $4::uuid AND m.received_at <= now() - $7::interval),
+             'ea', now() - $6::interval, now() - $7::interval, $8)`,
     [c, TENANT_A, STORE_A_X, p, counted, o.at ?? o.recorded ?? COUNT, o.recorded ?? COUNT, ACTOR],
   );
   return c;
 }
 
-/** A Count Session of one product whose cut sees exactly the movements committed so far. No correction (zero variance). */
+/**
+ * A Count Session of one product whose cut sees exactly the movements committed so far. No correction (zero variance).
+ * `observed`: when each position was counted, the sellable one first; by default once, 40 minutes after the cut.
+ */
 async function sessionCount(
   p: string,
-  o: { cut?: string; submitted?: string; state?: string; refusal?: string } = {},
+  o: { cut?: string; observed?: readonly string[]; submitted?: string; state?: string; refusal?: string } = {},
 ): Promise<string> {
   const s = id();
   const state = o.state ?? "confirmed";
@@ -137,7 +152,43 @@ async function sessionCount(
      VALUES ($1::uuid, $2, $3, $4, 'ea', 10, $5)`,
     [s, TENANT_A, STORE_A_X, p, o.refusal ?? null],
   );
+  for (const [i, ago] of (o.observed ?? [o.submitted ?? "2840 minutes"]).entries()) {
+    await observation(s, p, ago, i === 0 ? "sellable" : "damaged");
+  }
   return s;
+}
+async function observation(session: string, p: string, ago: string, status = "sellable"): Promise<void> {
+  await sql(
+    `INSERT INTO count_observations (id, session_id, tenant_id, store_id, tenant_product_ref, location_id, inventory_status,
+                                     counted_quantity, stocking_unit, counted_by, counted_at)
+     SELECT $1::uuid, $2, $3, $4::uuid, $5, l.id, $6, CASE WHEN $6 = 'sellable' THEN 10 ELSE 0 END, 'ea', $7, now() - $8::interval
+       FROM stock_locations l WHERE l.store_id = $4::uuid AND l.kind = 'primary'`,
+    [id(), session, TENANT_A, STORE_A_X, p, status, ACTOR, ago],
+  );
+}
+
+/** Session `s` found movement `late` after its cut and took it back out of the figure with `comp` (RT-1424). */
+async function compensate(s: string, p: string, late: string, correction: string, comp: string): Promise<void> {
+  await sql(
+    `INSERT INTO count_late_event_findings (id, tenant_id, store_id, session_id, tenant_product_ref, assessment, quantity, event_type,
+                                            event_reference, source_system, external_id, effect_id, oversell_risk, erp_stamp, detected_in_state)
+     VALUES ($1::uuid, $2, $3, $4, $5, 'overstated', 2, 'sale', 'r', 'pos', 'x', $6, true, now(), 'confirmed')`,
+    [id(), TENANT_A, STORE_A_X, s, p, late],
+  );
+  await sql(
+    `INSERT INTO count_late_compensations (id, tenant_id, store_id, session_id, tenant_product_ref, late_effect_id, count_effect_id,
+                                           compensation_effect_id, quantity, absorbing_document_ref, reason, approved_by,
+                                           idempotency_key, evidence)
+     VALUES ($1::uuid, $2, $3, $4, $5, $6::uuid, $7, $9, 2, '{"doctype":"Stock Reconciliation","name":"x"}', 'r', $8,
+             md5($6::uuid::text) || md5($6::uuid::text), '{}')`,
+    [id(), TENANT_A, STORE_A_X, s, p, late, correction, ACTOR, comp],
+  );
+}
+/** The stock count a session wrote for its corrections, recorded `recorded` ago. */
+async function countOf(s: string, p: string, recorded = "47 hours"): Promise<string> {
+  const c = await legacyCount(p, "10", { recorded });
+  await sql(`UPDATE count_session_lines SET stock_count_id = $2 WHERE session_id = $1`, [s, c]);
+  return c;
 }
 
 interface SaleOptions {
@@ -246,19 +297,25 @@ const TILL_QUEUES = [
 ] as const;
 
 /** The till's last beat: every queue empty, except what `counts` says. */
-async function tillReport(counts: Readonly<Record<string, number>> = {}): Promise<void> {
+async function tillReport(counts: Readonly<Record<string, number>> = {}, seen = "0 seconds"): Promise<void> {
   const columns = { ...Object.fromEntries(TILL_QUEUES.map((c) => [c, 0])), ...counts };
   const names = Object.keys(columns);
   await sql(
     `INSERT INTO device_health (device_id, tenant_id, last_seen_at, ${names.join(", ")})
-     VALUES ($1, $2, now(), ${names.map((_, i) => `$${i + 3}`).join(", ")})
-     ON CONFLICT (device_id) DO UPDATE SET ${names.map((n) => `${n} = EXCLUDED.${n}`).join(", ")}`,
-    [TILL, TENANT_A, ...Object.values(columns)],
+     VALUES ($1, $2, now() - $3::interval, ${names.map((_, i) => `$${i + 4}`).join(", ")})
+     ON CONFLICT (device_id) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at, ${names.map((n) => `${n} = EXCLUDED.${n}`).join(", ")}`,
+    [TILL, TENANT_A, seen, ...Object.values(columns)],
   );
 }
 
-/** An ERPNext stock row of the product, created `ago`, that the import refused for its unit. */
-async function refusedErpRow(p: string, ago: string): Promise<void> {
+interface ErpRow {
+  readonly item?: string;
+  readonly quantity?: string;
+  readonly voucher?: string;
+  readonly kind?: string;
+}
+/** An ERPNext stock row created `ago` that the import refused, for its unit by default. `p` null: before it looked up the product. */
+async function refusedErpRow(p: string | null, ago: string, o: ErpRow = {}): Promise<void> {
   const [map, run, page, row] = [id(), id(), id(), id()];
   const ref = `RTV54 ${map}`;
   await sql(`UPDATE erpnext_warehouse_map SET retired_at = now() WHERE store_id = $1 AND retired_at IS NULL`, [STORE_A_X]);
@@ -276,13 +333,20 @@ async function refusedErpRow(p: string, ago: string): Promise<void> {
     `INSERT INTO erp_stock_import_rows (id, tenant_id, store_id, page_id, erpnext_warehouse_ref, ledger_entry_ref, entry_index,
                                         voucher_type, voucher_no, erpnext_item_ref, creation, is_cancelled, actual_qty, stock_uom,
                                         outcome, tenant_product_ref)
-     VALUES ($1::uuid, $2, $3, $4, $5, $1::uuid::text, 0, 'Purchase Receipt', 'PR-1', 'ITEM', now() - $6::interval, false, 5, 'Box', 'finding', $7)`,
-    [row, TENANT_A, STORE_A_X, page, ref, ago, p],
+     VALUES ($1::uuid, $2, $3, $4, $5, $1::uuid::text, 0, 'Purchase Receipt', $8, $9, now() - $6::interval, false, $10::numeric, 'Box', 'finding', $7)`,
+    [row, TENANT_A, STORE_A_X, page, ref, ago, p, o.voucher ?? row, o.item ?? "ITEM", o.quantity ?? "5"],
   );
   await sql(
     `INSERT INTO erp_stock_import_findings (id, tenant_id, store_id, page_id, row_id, erpnext_warehouse_ref, kind)
-     VALUES ($1::uuid, $2, $3, $4, $5, $6, 'uom_mismatch')`,
-    [id(), TENANT_A, STORE_A_X, page, row, ref],
+     VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)`,
+    [id(), TENANT_A, STORE_A_X, page, row, ref, o.kind ?? "uom_mismatch"],
+  );
+}
+async function mapItem(p: string, item: string): Promise<void> {
+  await sql(
+    `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source, confirmed_by, confirmed_at)
+     VALUES ($1::uuid, $2, $3, $4, 'confirmed', 'manual', $5, now())`,
+    [id(), TENANT_A, p, item, ACTOR],
   );
 }
 
@@ -340,7 +404,7 @@ beforeAll(async () => {
   env = await startPgEnv();
   await applyAllUpAndCreateAppRole(env);
   await seedConsoleCatalogFixture(env);
-  await sql(`INSERT INTO users (id, email) VALUES ($1, 'rtv54-actor@example.test')`, [ACTOR]);
+  await sql(`INSERT INTO users (id, email) VALUES ($1, 'rtv54-actor@example.test'), ($2, 'rtv54-approver@example.test')`, [ACTOR, APPROVER]);
   await sql(`UPDATE stores SET created_at = now() - interval '200 days', timezone = $2 WHERE tenant_id = $1`, [TENANT_A, CAIRO]);
   await sql(
     `INSERT INTO devices (id, tenant_id, store_id, label, token_hash, expires_at)
@@ -537,6 +601,40 @@ describe("RTV-54 trust — sales, voids and returns that are not in stock", () =
     await expectTrusted(before);
   });
 
+  it("goods that came back between a back-dated count and its recording", async () => {
+    const late = { recorded: "2 days", at: "3 days" };
+    for (const back of ["void", "return"] as const) {
+      const p = await product();
+      await move(p, "10", { ago: "40 days" });
+      await legacyCount(p, "10", late);
+      const s = await sale(p, "3", { ago: "4 days" });
+      if (back === "void") await voidSale(s, { learned: "60 hours", write: false });
+      else await returnLine(s, "1", { learned: "60 hours", write: false });
+      await expectReason(p, "sales_not_in_stock");
+    }
+  });
+
+  it("a voided sale in neither place is fine only when the goods were there to count", async () => {
+    // Counted 2840 minutes ago. A sale before that took the goods off the shelf; its void brought them back uncounted.
+    const away = await product();
+    await move(away, "10", { ago: "40 days" });
+    await sessionCount(away);
+    await voidSale(await sale(away, "3", { ago: "2850 minutes" }), { write: false });
+    await expectReason(away, "sales_not_in_stock");
+    const there = await product();
+    await move(there, "10", { ago: "40 days" });
+    await sessionCount(there);
+    await voidSale(await sale(there, "3", { ago: "2830 minutes" }), { write: false });
+    await expectTrusted(there);
+    // Between two positions' counts nobody can tell, so the void alone in stock is not enough.
+    const between = await product();
+    await move(between, "10", { ago: "40 days" });
+    await sessionCount(between, { observed: ["2860 minutes", "2840 minutes"] });
+    const s = await sale(between, "3", { ago: "2850 minutes" });
+    await voidSale(s);
+    await expectReason(between, "sales_not_in_stock");
+  });
+
   it("checks every line when there are more than one page of them", async () => {
     const p = await counted();
     await sql(
@@ -587,6 +685,16 @@ describe("RTV-54 trust — sales the server or a till holds back", () => {
     await expectReason(p, "sale_held_back");
   });
 
+  it("a held sale made after the cut, before the goods were counted", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await sessionCount(p);
+    await heldSale({ body: body(p), occurred: "2890 minutes" });
+    await expectTrusted(p);
+    await heldSale({ body: body(p), occurred: "2860 minutes" });
+    await expectReason(p, "sale_held_back");
+  });
+
   it("a held sale whose lines cannot be read may hold any product", async () => {
     const p = await counted();
     await heldSale({ body: { lines: [{ lineName: "ad hoc" }] }, occurred: "1 day" });
@@ -607,6 +715,14 @@ describe("RTV-54 trust — sales the server or a till holds back", () => {
     await expectReason(p, "sales_waiting_on_till");
   });
 
+  it("a till last heard before the count reported only what was gone by then", async () => {
+    const p = await counted();
+    await tillReport({ sale_queue_pending: 1 }, "3 days");
+    await expectTrusted(p);
+    await tillReport({ sale_queue_pending: 1 }, "47 hours");
+    await expectReason(p, "sales_waiting_on_till");
+  });
+
   it("a till whose event numbers have a gap", async () => {
     const p = await counted();
     await tillReport({ device_seq_floor: 5, device_seq_last_issued: 5 });
@@ -622,7 +738,49 @@ describe("RTV-54 trust — movements the count could not see", () => {
     await refusedErpRow(p, "3 days");
     await expectTrusted(p);
     await refusedErpRow(p, "1 day");
-    await expectReason(p, "delivery_not_in_stock");
+    await expectReason(p, "erp_movement_not_in_stock");
+  });
+
+  it("an ERPNext row refused before its product was looked up counts for the product its Item maps to", async () => {
+    const p = await counted();
+    const other = await counted();
+    const item = `ITEM ${p}`;
+    const row = { item, quantity: "-5", kind: "unattributed_erp_movement" };
+    await mapItem(other, `ITEM ${other}`);
+    await refusedErpRow(null, "1 day", row);
+    await expectTrusted(p);
+    // A suggested mapping nobody confirmed names no product yet.
+    await sql(
+      `INSERT INTO erpnext_item_map (id, tenant_id, tenant_product_id, erpnext_item_ref, state, suggestion_source)
+       VALUES ($1::uuid, $2, $3, $4, 'suggested', 'item_code')`,
+      [id(), TENANT_A, p, item],
+    );
+    await expectTrusted(p);
+    await sql(`UPDATE erpnext_item_map SET retired_at = now() WHERE tenant_product_id = $1`, [p]);
+    await mapItem(p, item);
+    await expectReason(p, "erp_movement_not_in_stock");
+    await expectTrusted(other);
+    await sql(`UPDATE erpnext_item_map SET retired_at = now() WHERE erpnext_item_ref = $1`, [item]);
+    await expectTrusted(p);
+  });
+
+  it("refused ERPNext rows of one voucher that add up to nothing leave the figure right", async () => {
+    const p = await counted();
+    await refusedErpRow(p, "1 day", { quantity: "0" });
+    await refusedErpRow(p, "20 hours", { voucher: "PR-X" });
+    await expectReason(p, "erp_movement_not_in_stock");
+    await refusedErpRow(p, "19 hours", { voucher: "PR-X", quantity: "-5" });
+    await expectTrusted(p);
+    // Two vouchers that happen to cancel out are still two movements the figure lacks.
+    const two = await counted();
+    await refusedErpRow(two, "1 day", { voucher: "PR-A" });
+    await refusedErpRow(two, "1 day", { voucher: "PR-B", quantity: "-5" });
+    await expectReason(two, "erp_movement_not_in_stock");
+    // The receipt was on the shelf when it was counted; only its cancellation came after.
+    const q = await counted();
+    await refusedErpRow(q, "3 days", { voucher: "PR-Y" });
+    await refusedErpRow(q, "1 day", { voucher: "PR-Y", quantity: "-5" });
+    await expectReason(q, "erp_movement_not_in_stock");
   });
 
   it("a movement from before an immediate count, learned after it", async () => {
@@ -653,7 +811,14 @@ describe("RTV-54 trust — movements the count could not see", () => {
     await expectTrusted(q);
   });
 
-  it("a Count Session: between cut and submit is unclear, after submit is not, and a judged one is not", async () => {
+  it("a Count Session: from the cut until the goods were counted is unclear, later is not, and a judged one is not", async () => {
+    const counting = await product();
+    await move(counting, "10", { ago: "40 days" });
+    await sessionCount(counting);
+    // The goods were counted 2840 minutes ago and the count was submitted 2820 minutes ago.
+    await move(counting, "-2", { ago: "2830 minutes" });
+    await expectTrusted(counting);
+
     const between = await product();
     await move(between, "10", { ago: "40 days" });
     await sessionCount(between);
@@ -699,30 +864,76 @@ describe("RTV-54 trust — movements the count could not see", () => {
     await expectReason(p, "count_unclear");
   });
 
-  it("a late movement that was compensated is settled", async () => {
+  it("a late movement the session compensated is settled, unless the goods moved after they were counted", async () => {
     const p = await product();
     await move(p, "10", { ago: "40 days" });
     const s = await sessionCount(p);
-    const count = await move(p, "1", { ago: "40 days" });
+    const c = await countOf(s, p);
+    const correction = await move(p, "1", { ago: "47 hours", type: "count_correction", event: "count", count: c });
+    await expectTrusted(p);
     const late = await move(p, "-2", { ago: "3 days", learned: "1 day" });
-    const comp = await move(p, "2", { ago: "3 days", learned: "1 hour", type: "adjustment" });
+    await expectReason(p, "count_unclear");
+    const comp = await move(p, "2", { ago: "1 hour", type: "count_correction", event: "count", count: c });
+    await expectReason(p, "count_unclear");
+    await compensate(s, p, late, correction, comp);
+    await expectTrusted(p);
+    // Counted before the sale after all: the compensation put sold goods back into the figure.
+    await sql(`UPDATE count_observations SET counted_at = now() - interval '4 days' WHERE session_id = $1`, [s]);
+    await expectReason(p, "count_unclear");
+  });
+
+  it("an older count's correction that lands after a newer count is in the figure twice", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    const old = await sessionCount(p, { cut: "9 days", submitted: "8 days" });
+    const c = await countOf(old, p, "8 days");
+    await move(p, "3", { ago: "7 days", type: "count_correction", event: "count", count: c });
+    await sessionCount(p);
+    await expectTrusted(p);
+    await move(p, "-1", { ago: "1 day", type: "count_correction", event: "count", count: c });
+    await expectReason(p, "count_unclear");
+  });
+
+  it("goods counted before the cut: a movement in between is unclear, one that never reached stock is missing", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await move(p, "-2", { ago: "49 hours" });
+    await sessionCount(p, { observed: ["50 hours"] });
+    await expectReason(p, "count_unclear");
+    const q = await product();
+    await move(q, "10", { ago: "40 days" });
+    await sale(q, "2", { ago: "49 hours" });
+    await sessionCount(q, { observed: ["50 hours"] });
+    await expectReason(q, "sales_not_in_stock");
+  });
+
+  it("positions counted at different times: anything between the first and the last is unclear", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await sessionCount(p, { observed: ["2830 minutes", "2850 minutes"] });
+    await expectTrusted(p);
+    await move(p, "-2", { ago: "2840 minutes" });
+    await expectReason(p, "count_unclear");
+  });
+
+  it("a recount replaces what was counted before it", async () => {
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    await move(p, "-2", { ago: "49 hours" });
+    const s = await sessionCount(p, { observed: ["2840 minutes", "50 hours"] });
     await expectReason(p, "count_unclear");
     await sql(
-      `INSERT INTO count_late_event_findings (id, tenant_id, store_id, session_id, tenant_product_ref, assessment, quantity, event_type,
-                                              event_reference, source_system, external_id, effect_id, oversell_risk, erp_stamp, detected_in_state)
-       VALUES ($1::uuid, $2, $3, $4, $5, 'overstated', 2, 'sale', 'r', 'pos', 'x', $6, true, now(), 'confirmed')`,
-      [id(), TENANT_A, STORE_A_X, s, p, late],
+      `UPDATE count_session_lines SET reset_after_seq = (SELECT max(seq) FROM count_observations WHERE session_id = $1) WHERE session_id = $1`,
+      [s],
     );
-    await sql(
-      `INSERT INTO count_late_compensations (id, tenant_id, store_id, session_id, tenant_product_ref, late_effect_id, count_effect_id,
-                                             compensation_effect_id, quantity, absorbing_document_ref, reason, approved_by,
-                                             idempotency_key, evidence)
-       VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, 2, '{"doctype":"Stock Reconciliation","name":"x"}', 'r', $9, repeat('a', 64), '{}')`,
-      [id(), TENANT_A, STORE_A_X, s, p, late, count, comp, ACTOR],
-    );
-    // `count` stands in for the correction: a movement the cut did not see, stamped long before it.
-    await sql(`UPDATE stock_movements SET occurred_at = now() WHERE id = $1`, [count]);
+    await observation(s, p, "2840 minutes");
     await expectTrusted(p);
+    // A second look at the same position replaces the first one too.
+    const q = await product();
+    await move(q, "10", { ago: "40 days" });
+    await move(q, "-2", { ago: "49 hours" });
+    await observation(await sessionCount(q, { observed: ["50 hours"] }), q, "2840 minutes");
+    await expectTrusted(q);
   });
 
   it("a figure below zero, and exactly zero", async () => {
@@ -734,6 +945,105 @@ describe("RTV-54 trust — movements the count could not see", () => {
   });
 });
 
+describe("RTV-54 trust — written by the real count services", () => {
+  const counter: CountCaller = { tenantId: TENANT_A, userId: ACTOR };
+  const counts = () =>
+    new CountSessionsService(
+      env!.app,
+      { findRoleCodeForUserInTenant: () => Promise.resolve("owner") } as unknown as MembershipRepository,
+      inventoryOpenQuarantine,
+    );
+  const immediate = (p: string, countedQuantity: string) =>
+    new StockCountService(env!.app).recordStockCount({
+      tenantId: TENANT_A,
+      storeId: STORE_A_X,
+      userId: ACTOR,
+      tenantProductRef: p,
+      countedQuantity,
+      stockingUnit: "ea",
+    });
+  const observe = async (session: string, p: string, countedQuantity: string) => {
+    const primary = await sql(`SELECT id FROM stock_locations WHERE store_id = $1 AND kind = 'primary'`, [STORE_A_X]);
+    const locationId = (primary.rows[0] as { id: string }).id;
+    await counts().recordObservations(counter, STORE_A_X, session, [
+      { productId: p, locationId, inventoryStatus: "sellable", countedQuantity, stockingUnit: "ea" },
+    ]);
+  };
+  const finish = async (session: string) => {
+    await counts().submit(counter, STORE_A_X, session);
+    await counts().approve({ ...counter, userId: APPROVER }, STORE_A_X, session, []);
+  };
+
+  beforeEach(async () => {
+    await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = true WHERE tenant_id = $1`, [TENANT_A]);
+    // The cut needs every till of the store drained, and an import that ended after it.
+    await sql(`UPDATE devices SET expires_at = now() WHERE store_id = $1 AND id <> $2`, [STORE_A_X, TILL]);
+    await tillReport({ device_seq_floor: 5, device_seq_last_issued: 5 }, "-1 hour");
+    await refusedErpRow(null, "40 days");
+    await sql(`UPDATE erp_stock_import_runs SET ended_at = now() + interval '1 hour' WHERE store_id = $1`, [STORE_A_X]);
+  });
+  afterEach(async () => {
+    await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
+  });
+
+  it("a session that counts the shelf before its cut, and one that counts it after", async () => {
+    const before = await product();
+    await mapItem(before, `ITEM ${before}`);
+    await move(before, "10", { ago: "40 days" });
+    const s = (await counts().createSession(counter, STORE_A_X, [before], null)).id;
+    await observe(s, before, "10");
+    await move(before, "5", { ago: "0 seconds" });
+    await counts().takeCut(counter, STORE_A_X, s);
+    await finish(s);
+    // 15 are on the shelf; the count wrote 5 off.
+    expect((await expectReason(before, "count_unclear")).sellableOnHand).toBe("10.0000");
+
+    const after = await product();
+    await mapItem(after, `ITEM ${after}`);
+    await move(after, "10", { ago: "40 days" });
+    const t = (await counts().createSession(counter, STORE_A_X, [after], null)).id;
+    await counts().takeCut(counter, STORE_A_X, t);
+    await observe(t, after, "8");
+    await finish(t);
+    expect((await expectTrusted(after)).sellableOnHand).toBe("8.0000");
+  });
+
+  it("an immediate count that could not see a sale still being written", async () => {
+    await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
+    const racing = await product();
+    await move(racing, "10", { ago: "40 days" });
+    const s = await sale(racing, "3", { ago: "1 minute" });
+    await inTenant(async (c) => {
+      await writeSaleLineEffects(c, { tenantId: TENANT_A, storeId: STORE_A_X, saleId: s.saleId });
+      await immediate(racing, "7");
+    });
+    expect((await expectReason(racing, "count_unclear")).sellableOnHand).toBe("4.0000");
+    const settled = await product();
+    await move(settled, "10", { ago: "40 days" });
+    await drain(await sale(settled, "3", { ago: "1 minute" }));
+    await immediate(settled, "6");
+    expect((await expectTrusted(settled)).sellableOnHand).toBe("6.0000");
+  });
+
+  it("the figure and its trust are read from one moment", async () => {
+    await sql(`UPDATE tenant_inventory_settings SET count_sessions_enabled = false WHERE tenant_id = $1`, [TENANT_A]);
+    const p = await product();
+    await move(p, "10", { ago: "40 days" });
+    const real = ConsoleReorderSuggestionsService.prototype.pairFigures;
+    const spy = jest.spyOn(ConsoleReorderSuggestionsService.prototype, "pairFigures").mockImplementationOnce(async function (
+      this: ConsoleReorderSuggestionsService,
+      ...args
+    ) {
+      const figures = await real.apply(this, args);
+      await immediate(p, "4");
+      return figures;
+    });
+    expect((await expectReason(p, "never_counted")).sellableOnHand).toBe("10.0000");
+    spy.mockRestore();
+    expect((await expectTrusted(p)).sellableOnHand).toBe("4.0000");
+  });
+});
+
 describe("RTV-54 figures", () => {
   it("a trusted pair has the list's figures, field by field", async () => {
     const p = await counted();
@@ -742,10 +1052,17 @@ describe("RTV-54 figures", () => {
     const list = await get(SES_OWNER_ALL, `${LIST}?limit=100&store_id=${STORE_A_X}`);
     const row = (list.body as { rows: Array<Record<string, unknown>> }).rows.find((r) => r["productId"] === p)!;
     const body = (await expectTrusted(p)) as unknown as Record<string, unknown>;
-    const shared = Object.keys(row).filter((k) => !["suggestedQuantity", "unitMismatchLines", "shortHistory"].includes(k));
-    expect(shared).toHaveLength(16);
+    const shared = Object.keys(row).filter((k) => !["suggestedQuantity", "shortHistory"].includes(k));
+    expect(shared).toHaveLength(17);
     for (const key of shared) expect([key, body[key]]).toEqual([key, row[key]]);
     expect(body["daysOfCover"]).toBe("6.0");
+  });
+
+  it("says how many lines were sold in another unit, which no figure holds", async () => {
+    const p = await counted();
+    await sale(p, "50", { ago: "5 days", unit: "box" });
+    await sale(p, "1", { ago: "5 days" });
+    expect(await expectTrusted(p)).toEqual(expect.objectContaining({ unitMismatchLines: 1, unitsSold: "1.0000" }));
   });
 
   it("splits the pace into 7 and 21 days, and not without 28 covered days", async () => {
@@ -857,6 +1174,19 @@ describe("RTV-54 causes", () => {
     await move(none, "7", { ago: "60 days", event: "purchase_receipt" });
     await sale(none, "1", { day: 10 });
     expect(codes(await explain(none))).toEqual(["no_delivery:null"]);
+  });
+
+  it("stock added by another entry came in too, unless ERPNext cancelled it", async () => {
+    const p = await product();
+    await sale(p, "8", { day: 10 });
+    await move(p, "7", { ago: "12 days", event: "adjustment", type: "inbound" });
+    await move(p, "-1", { ago: "11 days", event: "adjustment", type: "outbound" });
+    expect(codes(await explain(p))).toEqual(["sold_more_than_received:1.0000"]);
+    const made = await move(p, "1", { ago: "12 days", event: "erp_manufacturing" });
+    expect(codes(await explain(p))).toEqual([]);
+    const undone = await move(p, "-1", { ago: "9 days", event: "erp_manufacturing" });
+    await sql(`UPDATE stock_movements SET compensates_effect_id = $2 WHERE id = $1`, [undone, made]);
+    expect(codes(await explain(p))).toEqual(["sold_more_than_received:1.0000"]);
   });
 
   it("orders by quantity, and leaves a correction out while sales do not lower stock", async () => {

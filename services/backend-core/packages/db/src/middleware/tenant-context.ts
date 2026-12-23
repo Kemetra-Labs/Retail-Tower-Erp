@@ -77,6 +77,12 @@ export interface TenantContextHooks {
    * after a deadline.
    */
   beforeCommit?: (client: PoolClient) => void;
+  /**
+   * RTV-54: every statement of `work` sees the same moment of the database (REPEATABLE READ), and none can write
+   * (READ ONLY), so it cannot fail to serialize. For a read whose statements must agree with each other. It is part of
+   * BEGIN because PostgreSQL refuses to change the isolation level after the context is set.
+   */
+  oneSnapshot?: boolean;
 }
 
 /**
@@ -98,7 +104,7 @@ export async function runWithTenantContext<T>(
 
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    await client.query(hooks?.oneSnapshot === true ? "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY" : "BEGIN");
     try {
       // Use NIL_TENANT_ID when tenantId is null so the RLS policy's
       // current_setting(...)::uuid cast succeeds. Platform access is then

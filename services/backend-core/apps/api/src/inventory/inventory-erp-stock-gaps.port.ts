@@ -10,9 +10,10 @@ import type { PoolClient } from 'pg';
 
 export interface InventoryErpStockGaps {
   /**
-   * Whether an ERPNext stock row of the product at the store, created in ERPNext after `after` (an ISO instant), was
-   * refused by the import (its unit, precision or key). A row whose Item maps to no product cannot be tied to one and is
-   * not seen here. Runs on the caller's client (tenant RLS).
+   * Whether ERPNext stock rows of the product at the store, created in ERPNext after `after` (an ISO instant), were refused
+   * by the import and change its stock: the refused rows of one voucher do not add up to zero (a receipt and its
+   * cancellation do). A row refused before its product was looked up counts for the product its Item maps to now; a row
+   * whose Item maps to no product cannot be tied to one and is not seen here. Runs on the caller's client (tenant RLS).
    */
   hasRefusedRowSince(
     client: PoolClient,

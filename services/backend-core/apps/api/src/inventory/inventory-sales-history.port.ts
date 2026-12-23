@@ -43,10 +43,11 @@ export interface WindowUnitsSoldRow {
 export interface SaleLinesSinceQuery {
   readonly storeId: string;
   readonly productId: string;
-  /** When the server took the count into the figure: a sale, void or return it received later is after the count. */
+  /** When the server took the count into the figure: a sale it received later is after the count. */
   readonly learnedAfter: string;
-  /** The moment the goods were counted: a sale made later is after the count. */
-  readonly occurredAfter: string;
+  /** When the goods were counted, first and last position. `countedFrom` is never later than `learnedAfter`. */
+  readonly countedFrom: string;
+  readonly countedUntil: string;
   /** The last line of the previous page, null on the first one. */
   readonly afterLineId: string | null;
   readonly limit: number;
@@ -56,15 +57,17 @@ export interface SaleLinesSinceQuery {
 export interface SaleLineSince {
   readonly saleLineId: string;
   readonly saleId: string;
-  /** The sale was made after the count. */
-  readonly soldAfter: boolean;
-  /** The sale was made after the count, or the server received it after the count. */
+  /** The sale was made after `countedFrom`. */
+  readonly soldAfterFrom: boolean;
+  /** The sale was made after `countedUntil`: the goods were there to be counted. */
+  readonly soldAfterUntil: boolean;
+  /** The sale was made after `countedFrom`, or the server received it after `learnedAfter`. */
   readonly saleLearnedAfter: boolean;
   /** The sale's void, null when it has none. */
   readonly voidId: string | null;
-  /** The void was received after the count. */
-  readonly voidLearnedAfter: boolean;
-  /** The returns of this line received after the count. */
+  /** The void was received after `countedFrom`. */
+  readonly voidedAfter: boolean;
+  /** The returns of this line received after `countedFrom`. */
   readonly returnIds: readonly string[];
 }
 

@@ -3,8 +3,8 @@
  * For one product at one store: whether its recorded stock can be trusted, days of cover only when it can, and what the
  * records show about why it is running out. Read only; no model is involved.
  *
- * Everything runs in ONE `runWithTenantContext` transaction (tenant RLS, `isPlatformAdmin: false`), and every quantity
- * crosses JavaScript as a decimal string:
+ * Everything runs in ONE `runWithTenantContext` transaction (tenant RLS, `isPlatformAdmin: false`) that sees one snapshot,
+ * so the figure and its trust are of the same moment. Every quantity crosses JavaScript as a decimal string:
  *   - the pair's figures, the store scope and the 404 are the list's own (`ConsoleReorderSuggestionsService.pairFigures`);
  *   - trust is `readStockTrust` (`inventory/stock-trust`), the one place that decides it;
  *   - pace, movements, last delivery and causes are computed by ONE statement in SQL `numeric` (`RECORDS_SQL`).
@@ -63,7 +63,7 @@ interface PairRecords {
 
 /** `ReorderExplanation` on the wire. */
 export interface ReorderExplanation
-  extends Omit<ReorderSuggestion, "unitMismatchLines" | "shortHistory" | "suggestedQuantity">, PairRecords {
+  extends Omit<ReorderSuggestion, "shortHistory" | "suggestedQuantity">, PairRecords {
   readonly trust: StockTrust;
   readonly asOf: string;
   readonly completeness: "received_only";
@@ -96,7 +96,8 @@ interface RecordsRow {
  *     `recent − earlier / 3` are at least 3 when `3 × recent − earlier >= 9`. No quotient is compared. An earlier part with
  *     more returns than sales counts as none sold.
  *   - Movements: `sellable` ones (no status = `sellable`) whose store-local day is in the covered window.
- *   - Last delivery: of any age, one event's quantity at one moment, without entries ERPNext cancelled later.
+ *   - Received: deliveries, Transfers in, and what any other entry added.
+ *   - Last delivery: of any age, one event's quantity at one moment. It and "any other entry" skip what ERPNext cancelled later.
  */
 const RECORDS_SQL = `
   WITH units AS (
@@ -122,14 +123,24 @@ const RECORDS_SQL = `
      WHERE m.tenant_id = $1::uuid AND m.store_id = $2::uuid AND m.tenant_product_ref = $3::uuid
        AND COALESCE(m.inventory_status, 'sellable') = 'sellable'
   ),
+  cancelled AS (
+    SELECT c.compensates_effect_id AS id
+      FROM stock_movements c
+     WHERE c.tenant_id = $1::uuid AND c.store_id = $2::uuid AND c.tenant_product_ref = $3::uuid AND c.compensates_effect_id IS NOT NULL
+  ),
+  in_window AS (
+    SELECT mv.* FROM mv WHERE (mv.occurred_at AT TIME ZONE $4::text)::date BETWEEN $5::date AND $6::date
+  ),
   kinds AS (
     SELECT mv.kind, sum(mv.quantity) AS quantity, count(*)::int AS moves
-      FROM mv
-     WHERE (mv.occurred_at AT TIME ZONE $4::text)::date BETWEEN $5::date AND $6::date
+      FROM in_window mv
      GROUP BY mv.kind
   ),
   flow AS (
-    SELECT COALESCE(sum(quantity) FILTER (WHERE kind IN ('delivered', 'transferred_in')), 0) AS received,
+    SELECT COALESCE(sum(quantity) FILTER (WHERE kind IN ('delivered', 'transferred_in')), 0)
+             + COALESCE((SELECT sum(a.quantity) FROM in_window a
+                          WHERE a.kind = 'other' AND a.quantity > 0 AND NOT EXISTS (SELECT 1 FROM cancelled c WHERE c.id = a.id)), 0)
+             AS received,
            -COALESCE(sum(quantity) FILTER (WHERE kind = 'transferred_out'), 0) AS transferred_out,
            -COALESCE(sum(quantity) FILTER (WHERE kind = 'returned_to_supplier'), 0) AS returned,
            -COALESCE(sum(quantity) FILTER (WHERE kind = 'count_corrections'), 0) AS corrected
@@ -140,9 +151,7 @@ const RECORDS_SQL = `
            CASE mv.kind WHEN 'delivered' THEN 'supplier' ELSE 'transfer' END AS source
       FROM mv
      WHERE mv.kind IN ('delivered', 'transferred_in')
-       AND NOT EXISTS (SELECT 1 FROM stock_movements c
-                        WHERE c.tenant_id = $1::uuid AND c.store_id = $2::uuid AND c.tenant_product_ref = $3::uuid
-                          AND c.compensates_effect_id = mv.id)
+       AND NOT EXISTS (SELECT 1 FROM cancelled c WHERE c.id = mv.id)
      GROUP BY mv.occurred_at, mv.event_id, mv.kind
     HAVING sum(mv.quantity) > 0
      ORDER BY mv.occurred_at DESC, mv.event_id DESC
@@ -199,13 +208,13 @@ export class ReorderExplanationService {
 
   /** consoleGetReorderExplanation. `ReorderNotFoundError`: the store or the product is not the caller's to read. */
   async explain(input: ReorderExplanationInput): Promise<ReorderExplanation> {
-    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, async (client) => {
+    const read = async (client: PoolClient): Promise<ReorderExplanation> => {
       const figures = await this.suggestions.pairFigures(client, input);
       const ports = { sales: this.sales, quarantine: this.quarantine, erpGaps: this.erpGaps };
       const trust = await readStockTrust(client, ports, input);
       const records = await this.records(client, input, figures, trust.salesLowerStock);
-      const asOf = await client.query<{ as_of: Date }>("SELECT clock_timestamp() AS as_of");
-      const { unitMismatchLines: _lines, shortHistory: _short, suggestedQuantity: _suggested, ...row } = toReorderSuggestion(figures.row);
+      const asOf = await client.query<{ as_of: Date }>("SELECT now() AS as_of");
+      const { shortHistory: _short, suggestedQuantity: _suggested, ...row } = toReorderSuggestion(figures.row);
       return {
         ...row,
         ...(trust.state === "trusted" ? {} : { coverState: "unknown" as const, daysOfCover: null }),
@@ -215,7 +224,8 @@ export class ReorderExplanationService {
         completeness: "received_only",
         gaps: ["terminals_may_hold_unsent_sales"],
       };
-    });
+    };
+    return await runWithTenantContext(this.pool, { tenantId: input.tenantId, isPlatformAdmin: false }, read, { oneSnapshot: true });
   }
 
   private async records(client: PoolClient, pair: StockPair, figures: PairFigures, salesLowerStock: boolean): Promise<PairRecords> {
