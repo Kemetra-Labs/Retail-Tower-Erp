@@ -223,6 +223,29 @@ describe('offer pack service — trusted time (OD-8)', () => {
     expect(d.service.view().kind).toBe('unproven');
   });
 
+  it('feeds the shared clock, and shows it a replay too, by 200 and by 304', () => {
+    for (const by of ['200', '304']) {
+      let mono = 0;
+      const c = clockedService(memoryStore(), () => ISSUED_MS + mono);
+      const read = {
+        tenantId: TENANT,
+        body: packBody(),
+        etag: '"abc"',
+        serverTime: ISSUED_AT,
+        monoAtStartMs: c.mono(),
+      };
+      expect(c.service.applyOk(read)).toBe(true);
+      mono = 60 * 60_000;
+      c.advance(mono);
+      expect(c.clock.read().state).toBe('anchored');
+      const replay = { ...read, monoAtStartMs: c.mono() };
+      expect(by === '200' ? c.service.applyOk(replay) : c.service.applyNotModified(replay)).toBe(
+        false,
+      );
+      expect(c.clock.read().state).toBe('unverified');
+    }
+  });
+
   it('still refuses a replay once the Pack has gone stale (the trusted time is a floor)', () => {
     const c = freshService();
     c.advance(25 * 3_600_000);

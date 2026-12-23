@@ -8,6 +8,8 @@ import {
   type OfferPackStore,
   type StoredOfferPack,
 } from '../offer-pack-service.js';
+import { NO_CLOCK_STORE } from '../../trusted-clock/marks.js';
+import { TrustedClock } from '../../trusted-clock/trusted-clock.js';
 
 export const P1 = '0b000000-0000-7000-8000-000000000001';
 export const P2 = '0b000000-0000-7000-8000-000000000002';
@@ -95,6 +97,7 @@ export function memoryStore(initial: StoredOfferPack | null = null): MemoryStore
 
 export interface Clocked {
   service: OfferPackService;
+  clock: TrustedClock;
   store: MemoryStore;
   /** Move the monotonic clock (ms). */
   advance: (ms: number) => void;
@@ -103,13 +106,15 @@ export interface Clocked {
 
 export function clockedService(store: MemoryStore = memoryStore(), wallMs?: () => number): Clocked {
   let mono = 1_000;
-  const service = createOfferPackService({
+  const clock = new TrustedClock({
     monotonicMs: () => mono,
-    ...(wallMs === undefined ? {} : { wallMs }),
-    store,
+    wallMs: wallMs ?? ((): number => Date.now()),
+    store: NO_CLOCK_STORE,
   });
+  const service = createOfferPackService({ clock, store });
   return {
     service,
+    clock,
     store,
     advance: (ms) => {
       mono += ms;
