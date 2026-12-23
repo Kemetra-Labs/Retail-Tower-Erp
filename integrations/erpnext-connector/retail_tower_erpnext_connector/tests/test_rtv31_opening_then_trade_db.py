@@ -19,6 +19,7 @@ back in cleanup. Runs only on a bench (``bench --site <site> run-tests``); witho
 
 import unittest
 import uuid
+from collections import defaultdict
 from decimal import Decimal
 from unittest import mock
 
@@ -57,6 +58,7 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 		if not _connected_site():
 			self.skipTest("needs a bench site with the app installed (bench run-tests)")
 		from retail_tower_erpnext_connector.provisioner import site_ops
+		from retail_tower_erpnext_connector.tests.bench_support import ensure_fiscal_year
 		from retail_tower_erpnext_connector.tests.test_provisioner_site_ops_db import WIZARD_ARGS
 		from retail_tower_erpnext_connector.tests.test_vat_posting_db import _posting_company
 
@@ -68,6 +70,7 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 		patcher = mock.patch.object(frappe.db, "commit", lambda *args, **kwargs: None)
 		patcher.start()
 		self.addCleanup(patcher.stop)
+		ensure_fiscal_year(int(CUTOVER[:4]))
 		site_ops.ensure_opening_writer({"company": self.company})
 		site_ops.ensure_vat({"company": self.company, "registered": False})
 		frappe.clear_cache()
@@ -102,8 +105,7 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 					"is_stock_item": 1,
 					"is_sales_item": 1,
 					"valuation_method": "FIFO",
-					# a decoy: cost of goods must come from the opening, not from here
-					"valuation_rate": 5 if code == ITEM else 0,
+					"valuation_rate": 5,  # a decoy: cost of goods must come from the opening, not from here
 				}
 			).insert(ignore_permissions=True, set_name=code)
 		frappe.get_doc(
@@ -278,13 +280,13 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 
 	def _gl(self, voucher):
 		"""Debit minus credit per account of one document, which must balance."""
-		net = {}
+		net = defaultdict(Decimal)
 		for r in frappe.get_all(
 			"GL Entry",
 			filters={"voucher_no": voucher, "is_cancelled": 0},
 			fields=["account", "debit", "credit"],
 		):
-			net[r.account] = net.get(r.account, Decimal(0)) + _d(r.debit) - _d(r.credit)
+			net[r.account] += _d(r.debit) - _d(r.credit)
 		self.assertEqual(sum(net.values(), Decimal(0)), 0, net)
 		return net
 
@@ -322,7 +324,7 @@ class TestTradingOnOpeningStockOnBench(unittest.TestCase):
 	def test_an_item_opened_at_a_confirmed_zero_cost_sells_at_zero_cost(self):
 		self._open((FREE, "10", "0"), (ITEM, "40", "12.5"))
 		sale = self._sell(1, FREE, "2")
-		self.assertEqual(self._gl(sale).get(self.cogs, Decimal(0)), 0)
+		self.assertEqual(self._gl(sale)[self.cogs], 0)
 		self.assertEqual(self._bin(FREE)[:2], (Decimal(8), Decimal(0)))
 		self._assert_only_the_opening_moved_temporary_opening("500")
 
