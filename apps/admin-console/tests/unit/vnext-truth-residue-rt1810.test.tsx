@@ -195,6 +195,7 @@ const types = (over: Partial<StoreTypes>): StoreTypes => ({
   unsure: false,
   top: null,
   none: true,
+  wide: false,
   ...over,
 });
 

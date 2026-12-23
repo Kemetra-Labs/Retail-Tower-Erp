@@ -460,7 +460,7 @@ describe("RT-1484 price change sets over HTTP", () => {
     expect(await itemLists(draft.header.id)).toEqual([{ v: 1, n: 2 }]);
     const rows = await audits("pricing.change_set.created", draft.header.id);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.metadata).toEqual({ change_set_id: draft.header.id, kind: "standard", version: 1, reason_present: false, item_count: 2 });
+    expect(rows[0]!.metadata).toEqual({ change_set_id: draft.header.id, kind: "standard", version: 1, reason_present: false, critical: false, item_count: 2 });
     expect(rows[0]!.actor_user_id).toBe(draft.header.created.userId);
   });
 
@@ -644,5 +644,34 @@ describe("RT-1484 price change sets over HTTP", () => {
     }
     // Back on Pricing, tenant B authors again.
     expect((await post(CS, SES_OWNER_B, { kind: "standard", title: "B authors again" })).status).toBe(201);
+  });
+
+  it("critical: only an emergency set carries it, it can be set or cleared alone, and each change is audited", async () => {
+    if (skip()) return;
+    refused(await post(CS, SES_OWNER_ALL, { kind: "standard", title: "S", critical: true }), 400, "validation_error");
+    const standard = await created(SES_ADMIN_SPEC, { kind: "standard", title: "S", critical: false });
+    expect(standard.header).toMatchObject({ kind: "standard", critical: false });
+    refused(await patch(csPath(standard.header.id), SES_OWNER_ALL, { expectedVersion: 1, critical: true }), 409, "change_set_invalid_state");
+    const still = await patch(csPath(standard.header.id), SES_OWNER_ALL, { expectedVersion: 1, critical: false });
+    expectStatus(still, 200);
+
+    const set = await created(SES_ADMIN_SPEC, { kind: "emergency", title: "Recall", reason: "Wrong price", critical: true });
+    const id = set.header.id;
+    expect(set.header).toMatchObject({ kind: "emergency", critical: true, version: 1 });
+    expect((await audits("pricing.change_set.created", id))[0]!.metadata).toMatchObject({ kind: "emergency", critical: true });
+
+    const cleared = await patch(csPath(id), SES_OWNER_ALL, { expectedVersion: 1, critical: false });
+    expectStatus(cleared, 200);
+    expectValid("PriceChangeSet", cleared.body);
+    expect((cleared.body as ChangeSet).header).toMatchObject({ critical: false, version: 2, title: "Recall", reason: "Wrong price" });
+    const untouched = await patch(csPath(id), SES_OWNER_ALL, { expectedVersion: 2, title: "Recall 2" });
+    expect((untouched.body as ChangeSet).header).toMatchObject({ critical: false, version: 3 });
+    const again = await patch(csPath(id), SES_OWNER_ALL, { expectedVersion: 3, critical: true });
+    expect((again.body as ChangeSet).header).toMatchObject({ critical: true, version: 4 });
+    expect((await audits("pricing.change_set.updated", id)).map((r) => r.metadata)).toEqual([
+      expect.objectContaining({ version: 2, critical: false }),
+      expect.objectContaining({ version: 3, critical: false }),
+      expect.objectContaining({ version: 4, critical: true }),
+    ]);
   });
 });

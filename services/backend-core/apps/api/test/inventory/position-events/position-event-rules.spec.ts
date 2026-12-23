@@ -24,6 +24,7 @@ import {
   isSensitiveMove,
   maySensitiveMove,
   netsToZeroPerBucket,
+  takesStockOutOfHold,
   v1MappingBucket,
 } from '../../../src/inventory/position-events/position-event.rules';
 
@@ -194,5 +195,18 @@ describe('D2 sensitivity', () => {
     expect(maySensitiveMove('store_manager', false)).toBe(false);
     expect(maySensitiveMove(null, false)).toBe(false);
     expect(maySensitiveMove(null, true)).toBe(true);
+  });
+
+  it.each([
+    ['quality_hold', '-0.0001', true],
+    ['recall_hold', '-1', true],
+    ['quality_hold', '1', false],
+    ['recall_hold', '0.0001', false],
+    ['sellable', '-1', false],
+    ['return_inspection', '-1', false],
+    ['damaged', '-1', false],
+    ['expired', '-1', false],
+  ] as const)('RTV-29: a manual movement in %s of %s takes stock out of a hold: %s', (status, quantity, expected) => {
+    expect(takesStockOutOfHold(status, quantity)).toBe(expected);
   });
 });

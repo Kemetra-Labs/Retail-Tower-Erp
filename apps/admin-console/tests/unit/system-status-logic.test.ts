@@ -7,7 +7,7 @@ import {
   statusView,
   unknownView,
   worstOf,
-} from "@/shell/systemStatusLogic";
+} from "@/lib/systemStatusLogic";
 import { describe, expect, test } from "vitest";
 
 const AT = "2026-11-02T10:00:00.000Z";

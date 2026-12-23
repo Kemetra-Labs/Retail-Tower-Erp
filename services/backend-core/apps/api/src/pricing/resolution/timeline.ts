@@ -79,6 +79,39 @@ export function resolveTimeline(
 }
 
 /**
+ * Every segment of the key that ends after `floorMs`, whole (RTV-20 B3): what `resolveTimeline`
+ * returns over a window wider than every boundary, less some or all of what ended by the floor.
+ * `endMs` is that window's end, past the last boundary and the floor, so a segment ending there
+ * is open-ended. Null when the key has no boundary and so never has a price.
+ *
+ * Price history only grows, so it is not resolved from its start: the window opens just before the
+ * floor and moves back until the segment that holds at the floor starts inside it.
+ */
+export function resolveTimelineAfter(
+  productId: string,
+  sellUnit: string,
+  store: ResolutionStore,
+  floorMs: number,
+  asOfRevision: number,
+  data: ResolutionData,
+): { readonly segments: readonly TimelineSegment[]; readonly endMs: number } | null {
+  const points = boundaries(productId, sellUnit, store, asOfRevision, data);
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (first === undefined || last === undefined) return null;
+  const endMs = Math.max(last, floorMs) + 1;
+  // The boundary before the last one at or before the floor; below 0, the window holds everything.
+  let start = points.filter((p) => p <= floorMs).length - 2;
+  for (let step = 1; ; step *= 2) {
+    const fromMs = points[start] ?? first - 1;
+    const segments = resolveTimeline(productId, sellUnit, store, fromMs, endMs, asOfRevision, data);
+    const held = segments.find((s) => s.toMs > floorMs);
+    if (start < 0 || held === undefined || held.fromMs > fromMs) return { segments, endMs };
+    start -= step;
+  }
+}
+
+/**
  * The first instant after `instant` at which the resolution differs from the one at `instant`,
  * with that resolution, as known at `asOfRevision`; null when no later change is published.
  */

@@ -181,6 +181,14 @@ Emitted by `AiGateway.run` (apps/api/src/ai). No vendor adapter exists yet: with
 
 ---
 
+## 1.5 POS pricing stream signal (RTV-20 B3)
+
+Emitted by `ProjectionSummaries` (apps/api/src/pricing/pos-stream) once per price list built. Each count is a stretch of time the resolver could not answer; tills receive it as a gap, so the product is not sellable there. One error log line names the tenant, Store, revision and up to ten products. Any increase is a pricing data defect.
+
+| Signal | Type | Labels (low-cardinality only) | Source |
+|---|---|---|---|
+| `pricing_projection_error_total` | counter | `reason` (the resolver's closed error reasons). No tenant, Store or product label | RTV-20 |
+
 ## 2. Database signals (T445)
 
 Per spec §7.4 and plan §3.2.1. All emitted at the Drizzle/pg layer.

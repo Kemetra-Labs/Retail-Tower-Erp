@@ -2014,7 +2014,7 @@ describe("inventory/inventory.yaml — RT-1842 emits expiring_lot (1.25.0-draft)
 describe("inventory/inventory.yaml — RTV-23 requires a reason on a manual outbound (1.26.0-draft)", () => {
   const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
 
-  it("keeps the 1.26.0-draft note citing RTV-23", () => {
+  it("keeps the 1.26.0-draft note citing RTV-23; version moved on in RTV-29", () => {
     expect(inventoryDoc.info?.version).toBe("1.28.0-draft");
     expect(flat(inventoryDoc.info?.description)).toContain("**1.26.0-draft (RTV-23, behaviour change;");
   });
@@ -2032,6 +2032,28 @@ describe("inventory/inventory.yaml — RTV-23 requires a reason on a manual outb
     expect(command.required).toEqual(["movementType", "quantity", "stockingUnit"]);
     const badRequest = inventoryDoc.components?.responses?.["ValidationFailure"] as { description?: string };
     expect(flat(badRequest.description)).toContain("blank `reason` on an `outbound` or `adjustment` movement");
+  });
+});
+
+// RTV-29 — held stock leaves only for owner / tenant_admin (1.27.0-draft)
+describe("inventory/inventory.yaml — RTV-29 limits taking stock out of a hold (1.27.0-draft)", () => {
+  const flat = (text: string | undefined): string => (text ?? "").replace(/\s+/g, " ");
+  const op = () =>
+    inventoryDoc.paths?.[MOVEMENTS_PATH]?.["post"] as
+      | { description?: string; responses?: Record<string, { $ref?: string }> }
+      | undefined;
+
+  it("keeps the 1.27.0-draft note citing RTV-29; version moved on in RTV-33", () => {
+    expect(inventoryDoc.info?.version).toBe("1.28.0-draft");
+    expect(flat(inventoryDoc.info?.description)).toContain("**1.27.0-draft (RTV-29, behaviour change;");
+  });
+
+  it("states the rule and its typed 403 on the operation, which already declares the 403", () => {
+    expect(flat(op()?.description)).toContain(
+      "Taking stock out of `quality_hold` or `recall_hold` (`outbound`, or a negative `adjustment`) is limited to owner and tenant_admin",
+    );
+    expect(flat(op()?.description)).toContain("`403 sensitive_move_forbidden`");
+    expect(op()?.responses?.["403"]?.$ref).toBe("#/components/responses/ForbiddenOrOriginRejected");
   });
 });
 

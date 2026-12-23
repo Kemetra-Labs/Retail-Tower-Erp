@@ -47,7 +47,6 @@ import { createHash } from 'node:crypto';
 
 import {
   BadRequestException,
-  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -69,8 +68,8 @@ import {
   assertRelocationAllowed,
   assertStatusMoveAllowed,
   isSensitiveMove,
-  maySensitiveMove,
 } from './position-event.rules';
+import { assertMaySensitiveMove } from './sensitive-move.guard';
 import {
   recordPositionEvent,
   writeAudit,
@@ -184,7 +183,7 @@ export class InventoryPositionEventsService {
       { tenantId: input.tenantId, isPlatformAdmin: false },
       async (client) => {
         if (isSensitiveMove(input.fromStatus)) {
-          await this.assertMaySensitiveMove(client, input);
+          await assertMaySensitiveMove(client, this.memberships, input);
         }
         await this.assertStoreAndProduct(client, input.storeId, input.tenantProductRef);
         const locationId = await this.resolveLocation(client, input.storeId, input.stockLocationId);
@@ -297,18 +296,6 @@ export class InventoryPositionEventsService {
         };
       },
     );
-  }
-
-  /** D2: a move out of a sensitive status needs owner / tenant_admin (or platform admin). */
-  private async assertMaySensitiveMove(client: PoolClient, input: StatusMoveInput): Promise<void> {
-    if (input.isPlatformAdmin) return;
-    const role = await this.memberships.findRoleCodeForUserInTenant(input.userId, input.tenantId, client);
-    if (!maySensitiveMove(role, false)) {
-      throw new ForbiddenException({
-        code: 'sensitive_move_forbidden',
-        message: 'Only an owner or tenant admin may move stock out of this status.',
-      });
-    }
   }
 
   /** The store and the product resolve in the tenant (FR-051): else a non-disclosing 404. */

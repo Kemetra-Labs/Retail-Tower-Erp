@@ -1,11 +1,13 @@
 /**
- * RT-1721 the eight "Needs you" sources (RT-1719 data map): the fixed client severity of each, who
+ * RT-1721 the "Needs you" sources (RT-1719 data map): the client severity of each, who
  * may read it, who can fix it, the owning screen, and the pure rules that turn one read per source
  * into rows, tier chips, the all-clear state and the per-store "issue types". No React, no fetch.
  *
  * Rules the tests pin:
  *   - a source the role may not read, or whose read was refused, has no row at all (never zero);
  *   - a failed read keeps its row in its tier as "could not check", and the chip then reads "N+";
+ *   - RTV-27: a system source (sales sync, ERPNext, transfers) is as urgent as the reason the server
+ *     gave, and covers the whole business: it names no store, and no store is proven healthy by it;
  *   - "all clear" exists only when every read that was made succeeded and found nothing, so the
  *     queue, the tier chips, Failed, the store figures and the tills all come from one dataset;
  *   - the force-closed audit read stays off for every role until RT-1720 reports verified
@@ -13,6 +15,7 @@
  */
 import {
   type StoreAccess,
+  canReadDevices,
   canReadLowStock,
   canReadShiftCloses,
   canReadStockDiscrepancies,
@@ -32,16 +35,44 @@ export const FORCE_CLOSED_AUDIT_READ_ENABLED = false;
 
 export type Tier = "crit" | "warn" | "info";
 export type SourceId =
+  | "system"
+  | "salesync"
+  | "repair"
+  | "erp"
   | "posting"
   | "quarantine"
   | "stale"
   | "variance"
   | "unknown"
   | "stockdiff"
+  | "transfers"
+  | "tills"
   | "forced"
   | "low"
   | "counts";
-export type Unit = "sales" | "shifts" | "barcodes" | "stores" | "items";
+export type Unit =
+  | "sales"
+  | "shifts"
+  | "barcodes"
+  | "stores"
+  | "items"
+  | "connections"
+  | "transfers"
+  | "records"
+  | "tills"
+  | "checks";
+/** The system-status reasons that need a person (RTV-27). */
+export type SignalReason =
+  | "queue_stalled"
+  | "queue_behind"
+  | "needs_repair"
+  | "heartbeat_stale"
+  | "some_instances_stale"
+  | "erp_unreachable_reported"
+  | "never_seen"
+  | "transfers_delayed"
+  | "postings_stuck"
+  | "postings_need_attention";
 type Period = "now" | "7d" | "30d";
 
 /** Backend-Core serves the count-activation readiness only to an all-store owner or tenant admin (RT-1730, D4). */
@@ -56,6 +87,7 @@ export interface Ctx {
 
 export interface SourceDef {
   id: SourceId;
+  /** Where the row sits, unless its reading carries a `signal` that says otherwise. */
   tier: Tier;
   unit: Unit;
   period: Period;
@@ -71,6 +103,11 @@ const anyRole = (c: Ctx): boolean =>
 
 /** In display order within a tier. */
 export const SOURCES: readonly SourceDef[] = [
+  // RTV-27: first in their tier, because a broken connection explains the rows under it.
+  { id: "system", tier: "warn", unit: "checks", period: "now", canRead: system, canFix: system },
+  { id: "salesync", tier: "warn", unit: "sales", period: "now", canRead: system, canFix: system },
+  { id: "repair", tier: "warn", unit: "sales", period: "now", canRead: system, canFix: system },
+  { id: "erp", tier: "warn", unit: "connections", period: "now", canRead: system, canFix: system },
   { id: "posting", tier: "crit", unit: "sales", period: "30d", canRead: system, canFix: system },
   { id: "quarantine", tier: "crit", unit: "sales", period: "now", canRead: system, canFix: system },
   {
@@ -106,6 +143,22 @@ export const SOURCES: readonly SourceDef[] = [
     canFix: system,
   },
   {
+    id: "transfers",
+    tier: "warn",
+    unit: "transfers",
+    period: "now",
+    canRead: system,
+    canFix: system,
+  },
+  {
+    id: "tills",
+    tier: "info",
+    unit: "tills",
+    period: "now",
+    canRead: (c) => canReadDevices(c.role),
+    canFix: anyRole,
+  },
+  {
     id: "forced",
     tier: "info",
     unit: "shifts",
@@ -136,17 +189,38 @@ export const SOURCES: readonly SourceDef[] = [
 
 const TIERS: readonly Tier[] = ["crit", "warn", "info"];
 
+/** What a system reading says beyond its count. It is always about the whole business. */
+export interface Signal {
+  reason: SignalReason;
+  tier: Tier;
+  unit: Unit;
+  /** Age of the oldest waiting record at the read, when the server sent one. */
+  ageSeconds?: number;
+  /** The tenant's own limit in days behind "late", when the server sent one. */
+  limitDays?: number;
+}
+
 /** What one source's read is, as the page sees it. */
 export type Reading =
   | { status: "loading" }
   | { status: "hidden" }
   | { status: "error"; requestId?: string; retry: () => void }
-  | { status: "ready"; count: PageCount; storeIds: readonly string[]; partial?: boolean };
+  | {
+      status: "ready";
+      count: PageCount;
+      storeIds: readonly string[];
+      partial?: boolean;
+      signal?: Signal;
+    };
 
 export type Readings = Readonly<Record<SourceId, Reading>>;
 
 export interface QueueRow {
   def: SourceDef;
+  tier: Tier;
+  unit: Unit;
+  /** Present for a system failure, which covers the whole business. */
+  signal?: Signal;
   state: "row" | "error" | "loading";
   /** The shown number; undefined for an error, or an empty page that still has a cursor. */
   n?: number;
@@ -178,18 +252,25 @@ function effective(def: SourceDef, ctx: Ctx, readings: Readings): Reading {
   return def.canRead(ctx) ? readings[def.id] : { status: "hidden" };
 }
 
+function pickSignal(signal: Signal | undefined): Partial<QueueRow> {
+  return signal ? { tier: signal.tier, unit: signal.unit, signal } : {};
+}
+
 function rowOf(def: SourceDef, r: Reading): QueueRow | null {
+  const base = { def, tier: def.tier, unit: def.unit };
   switch (r.status) {
     case "hidden":
       return null;
     case "loading":
-      return { def, state: "loading" };
+      return { ...base, state: "loading" };
     case "error":
-      return { def, state: "error", requestId: r.requestId, retry: r.retry };
-    case "ready":
+      return { ...base, state: "error", requestId: r.requestId, retry: r.retry };
+    case "ready": {
       if (r.count.kind === "none") return null;
-      if (r.count.kind === "unproven") return { def, state: "row" };
-      return { def, state: "row", n: r.count.count, plus: r.count.kind === "atLeast" };
+      const row = { ...base, ...pickSignal(r.signal), state: "row" as const };
+      if (r.count.kind === "unproven") return row;
+      return { ...row, n: r.count.count, plus: r.count.kind === "atLeast" };
+    }
   }
 }
 
@@ -202,7 +283,7 @@ export function buildQueue(ctx: Ctx, readings: Readings): QueueModel {
   });
   const mine = rows.filter((r) => r.def.canFix(ctx));
   const tiers: TierGroup[] = TIERS.map((tier) => {
-    const group = mine.filter((r) => r.def.tier === tier);
+    const group = mine.filter((r) => r.tier === tier);
     const failed = group.filter((r) => r.state === "error").length;
     return { tier, rows: group, chip: { n: group.length - failed, plus: failed > 0 } };
   }).filter((g) => g.rows.length > 0);
@@ -227,6 +308,8 @@ export interface StoreTypes {
   top: Tier | null;
   /** Every contributing read succeeded and none names the store. */
   none: boolean;
+  /** RTV-27: a failure covers the whole business, so no store is proven healthy. */
+  wide: boolean;
 }
 
 function moreUrgent(a: Tier, than: Tier | null): boolean {
@@ -239,13 +322,18 @@ function isIncomplete(r: Extract<Reading, { status: "ready" }>, storeId: string)
   return r.partial === true && !r.storeIds.includes(storeId);
 }
 
+const isWide = (r: Reading): boolean => r.status === "ready" && r.signal !== undefined;
+const hasWide = (ctx: Ctx, readings: Readings): boolean =>
+  SOURCES.some((def) => isWide(effective(def, ctx, readings)));
+
 export function typesForStore(storeId: string, ctx: Ctx, readings: Readings): StoreTypes {
   let n = 0;
   let unsure = false;
   let top: Tier | null = null;
   for (const def of SOURCES) {
     const r = effective(def, ctx, readings);
-    if (r.status === "hidden") continue;
+    // A business-wide failure names no store, so it is not one of the store's own issue types.
+    if (r.status === "hidden" || isWide(r)) continue;
     if (r.status === "error" || r.status === "loading") {
       unsure = true;
       continue;
@@ -256,7 +344,7 @@ export function typesForStore(storeId: string, ctx: Ctx, readings: Readings): St
       if (moreUrgent(def.tier, top)) top = def.tier;
     }
   }
-  return { n, unsure, top, none: n === 0 && !unsure };
+  return { n, unsure, top, none: n === 0 && !unsure, wide: hasWide(ctx, readings) };
 }
 
 export type DotTone = "ok" | "warn" | "crit" | "off";
@@ -264,11 +352,12 @@ export type DotTone = "ok" | "warn" | "crit" | "off";
 /**
  * RT-1810 R1 (DESIGN.md §13.7.5, UX-05.16): a store's dot is green only when healthy is
  * established: every contributing read succeeded, none names the store, and the store list names
- * it. A confirmed warning or critical issue keeps its colour even when another read is unsure.
+ * it, and no failure is reported for the whole business. A confirmed warning or critical issue
+ * keeps its colour even when another read is unsure.
  * Anything else (a failed, loading or partial read, only a Worth-a-look issue, a store the list no
  * longer names) is the neutral ring, never green.
  */
 export function dotTone(types: StoreTypes, listed: boolean): DotTone {
   if (types.top === "crit" || types.top === "warn") return types.top;
-  return types.none && listed ? "ok" : "off";
+  return types.none && !types.wide && listed ? "ok" : "off";
 }

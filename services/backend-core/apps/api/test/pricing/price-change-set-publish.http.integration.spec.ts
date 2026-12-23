@@ -610,6 +610,39 @@ describe("RT-1484 PR-5 price Change Set submit, approve, reject and publish over
     expect(JSON.stringify(meta.rows[0]!.metadata)).not.toContain("Recall");
   });
 
+  it("critical: the published revision carries it, four eyes still apply, and a change of it discards the preview", async () => {
+    if (skip()) return;
+    const body = { kind: "emergency", reason: "Recall", critical: true, items: [bookPrice(P6, "7", "2043-01-01T00:00:00Z")] };
+    const first = await validated(body);
+    const patched = await request(app!.getHttpServer())
+      .patch(`${CS}/${first.header.id}`)
+      .set("Origin", ORIGIN).set("Idempotency-Key", key()).set("x-test-session", SES_OWNER_ALL)
+      .send({ expectedVersion: first.header.version, critical: false });
+    status(patched, 200);
+    expect((patched.body as ChangeSet).header).toMatchObject({ state: "draft", critical: false, previewHash: null });
+
+    const set = await submitted(body);
+    const approveBody = { expectedVersion: set.header.version, previewHash: set.header.previewHash, acknowledgedFindings: ALL_ACKS };
+    const before = await head();
+    refused(await send(op(set.header.id, "approve"), SES_OWNER_ALL, approveBody), 403, "self_approval_forbidden");
+    refused(await publish(set), 409, "change_set_invalid_state");
+    expect(await head()).toBe(before);
+    const appr = await ok(await send(op(set.header.id, "approve"), SES_ADMIN_SPEC, approveBody));
+    const res = await publish(appr);
+    status(res, 200);
+    const { revisionNo } = res.body as { revisionNo: number };
+    const rev = await env!.admin.query<{ no: string; critical: boolean }>(
+      `SELECT revision_no::text AS no, critical FROM pricing_revisions WHERE tenant_id = $1 AND critical`,
+      [TENANT_A],
+    );
+    expect(rev.rows).toEqual([{ no: String(revisionNo), critical: true }]);
+    const meta = await env!.admin.query<{ metadata: Record<string, unknown> }>(
+      `SELECT metadata FROM audit_events WHERE target_id = $1 AND action = 'pricing.change_set.published'`,
+      [set.header.id],
+    );
+    expect(meta.rows[0]!.metadata).toMatchObject({ kind: "emergency", critical: true });
+  });
+
   it("reject returns a pending set to draft at version + 1 with lastRejection; blocking findings refuse submit", async () => {
     if (skip()) return;
     const pending = await submitted({ items: [bookPrice(P3, "30", "2042-01-01T00:00:00Z")] });
