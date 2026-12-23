@@ -3,6 +3,8 @@
  *
  *   manifest  GET /api/pos/v1/pricing/manifest   (device bearer, If-None-Match)
  *   snapshot  GET /api/pos/v1/pricing/snapshot   (device bearer)
+ *   acks      POST /api/pos/v1/pricing/acks      (device bearer)
+ *   incidents POST /api/pos/v1/pricing/clock-incidents (device bearer)
  *
  * Every request says `X-Pos-Pricing-Capable: 1`. To Backend-Core that means this build can switch a
  * till to the new prices, and it records the device as ready for the cutover. So nothing may call this
@@ -33,6 +35,26 @@ type SnapshotAnswer =
   | { readonly kind: 'superseded' }
   | { readonly kind: 'unavailable'; readonly status: number | null };
 
+export interface WireAck {
+  readonly status: 'received' | 'applied' | 'failed';
+  readonly storeRevision: number;
+  readonly timeBasisEpoch: number;
+  readonly clockState: 'anchored' | 'unverified' | 'suspect';
+  /** Present exactly for `failed`. */
+  readonly failureCode?: string;
+  /** Present exactly for `applied`. */
+  readonly deviceAppliedAt?: string;
+}
+
+export interface WireClockIncident {
+  readonly kind: 'ran_ahead' | 'rolled_back';
+  readonly untrustedEpisode: number;
+  readonly byMs: number;
+  readonly trustedFloor: string;
+  readonly from: string;
+  readonly anchoredAt: string;
+}
+
 export interface PricingStreamClient {
   manifest(deviceToken: string, ifNoneMatch: string | null): Promise<ManifestAnswer>;
   snapshot(
@@ -40,6 +62,13 @@ export interface PricingStreamClient {
     pair: PricingPair,
     pageToken: string | null,
   ): Promise<SnapshotAnswer>;
+  /** The status of the answer, or null when there was none. */
+  ack(deviceToken: string, ack: WireAck): Promise<number | null>;
+  /** The status of the answer, or null when there was none. */
+  clockIncidents(
+    deviceToken: string,
+    incidents: readonly WireClockIncident[],
+  ): Promise<number | null>;
 }
 
 function isSuperseded(answer: BackendAnswer): boolean {
@@ -58,6 +87,16 @@ export function createPricingStreamClient(deps: {
     maxBodyBytes: MAX_BODY_BYTES,
   });
   const headers = { Accept: 'application/json', 'X-Pos-Pricing-Capable': '1' };
+  const report = async (path: string, bearer: string, body: unknown): Promise<number | null> => {
+    const answer = await transport.send({
+      method: 'POST',
+      path: `${PRICING_PATH}/${path}`,
+      bearer,
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return answer?.status ?? null;
+  };
 
   return {
     async manifest(deviceToken, ifNoneMatch) {
@@ -95,5 +134,9 @@ export function createPricingStreamClient(deps: {
       if (answer !== null && isSuperseded(answer)) return { kind: 'superseded' };
       return { kind: 'unavailable', status: answer?.status ?? null };
     },
+
+    ack: (deviceToken, ack) => report('acks', deviceToken, ack),
+    clockIncidents: (deviceToken, incidents) =>
+      report('clock-incidents', deviceToken, { incidents }),
   };
 }

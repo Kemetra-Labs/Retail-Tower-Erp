@@ -71,4 +71,28 @@ describe('registerPricingStream', () => {
     workerRegistry.stopAll();
     expect(workerRegistry.hasRegistered()).toBe(false);
   });
+
+  it('once switched on, sends the queued reports every 30 seconds until the stop', async () => {
+    vi.useFakeTimers();
+    try {
+      db.run(
+        `INSERT INTO pricing_ack_queue (tenant_id, branch_id, terminal_id, paired_at, status,
+           store_revision, time_basis_epoch, clock_state)
+         VALUES ('t', 'b', 'term', 100, 'received', 1, 0, 'anchored')`,
+      );
+      const { backendFetch, workerRegistry } = boot(true);
+      const acks = (): number =>
+        (backendFetch.mock.calls as unknown[][]).filter(([url]) => String(url).endsWith('/acks'))
+          .length;
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(acks()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(acks()).toBe(1);
+      workerRegistry.stopAll();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(acks()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
