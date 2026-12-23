@@ -1,6 +1,6 @@
 import { glanceWindow } from "@/attention/glanceLogic";
 import { trimQuantity } from "@/attention/lowStockLogic";
-import type { Found, OpenShiftsToday } from "@/attention/todayPanels";
+import { type Found, type OpenShiftsToday, RUNOUT_DAYS } from "@/attention/todayPanels";
 import type { OverviewSession } from "@/attention/useOverviewPanels";
 import {
   type PanelRead,
@@ -11,6 +11,7 @@ import {
   usePanelQuery,
 } from "@/attention/usePanelQuery";
 import type { Locale } from "@/i18n";
+import { coverToSearch, isZeroQuantity } from "@/lib/reorderSuggestionsLogic";
 import { type SaleItem, consoleListSales } from "@/lib/sale-queries";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -87,6 +88,9 @@ export function targetHref(
       return one ? `/next/stock/diff/${one}` : "/next/stock/diff";
     case "forced":
       return one ? `/shifts/force-closed?store=${one}` : "/shifts/force-closed";
+    // The same target as the count, so the first rows there are the ones counted here.
+    case "runout":
+      return `/next/stock/reorder?${coverToSearch(new URLSearchParams(), RUNOUT_DAYS)}`;
     case "low":
       return "/next/stock/low";
     case "counts":
@@ -104,6 +108,11 @@ function recordLines(
 ): Line[] {
   const { c, locale, found, openShifts, name, storeIds } = p;
   const sample = found?.sample ?? [];
+  const itemLine = (r: Readonly<Record<string, unknown>>, i: number) => ({
+    key: `${str(r.storeId)}-${str(r.productId)}-${i}`,
+    a: str(r.productName),
+    b: str(r.storeName) || name(str(r.storeId)),
+  });
   switch (id) {
     case "stale":
       return openShifts.status !== "ready"
@@ -150,11 +159,14 @@ function recordLines(
         a: <bdi className="d-mono">{str(r.externalId)}</bdi>,
         b: name(str(r.storeId)),
       }));
+    case "runout":
+      return sample.map((r, i) => ({
+        ...itemLine(r, i),
+        c: isZeroQuantity(str(r.sellableOnHand)) ? c.noneLeft : c.daysLeft(str(r.daysOfCover)),
+      }));
     case "low":
       return sample.map((r, i) => ({
-        key: `${str(r.storeId)}-${str(r.productId)}-${i}`,
-        a: str(r.productName),
-        b: str(r.storeName) || name(str(r.storeId)),
+        ...itemLine(r, i),
         c: (
           <span className="d-num">
             {trimQuantity(str(r.sellableOnHand))} / {trimQuantity(str(r.reorderLevel))}

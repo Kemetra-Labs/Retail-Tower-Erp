@@ -72,6 +72,11 @@ export interface StockPanel {
   stores: StoreNegativeOnHandSummary[];
   /** The page cap was reached before the last page: some stores are not listed. */
   truncated: boolean;
+  /**
+   * RTV-39: every store the member can read was seen and none has an ERPNext warehouse, so ERPNext
+   * stock is not set up. False while that is not proven.
+   */
+  noneMapped: boolean;
 }
 
 /** A bound on the store walk; one page already holds 50 stores. */
@@ -102,14 +107,18 @@ type WalkEnd = "more" | "last" | "cap";
 
 function readyStores(
   stores: StoreNegativeOnHandSummary[],
-  truncated = false,
+  facts: Pick<StockPanel, "truncated" | "noneMapped">,
 ): PanelRead<StockPanel> {
-  return { kind: "ready", data: { stores, truncated } };
+  return { kind: "ready", data: { stores, ...facts } };
 }
+
+const isMapped = (s: StoreNegativeOnHandSummary): boolean =>
+  s.snapshot.status !== "no_warehouse_mapping";
 
 /**
  * What the stores read so far prove, or null to keep walking. With an active
- * store: its row once found, omitted if the walk ends without it. Tenant-wide:
+ * store: its row once found, omitted if the walk ends without it (a store with no
+ * warehouse keeps walking until another store has one, or the list ends). Tenant-wide:
  * every store, flagged as truncated when the page cap stopped the walk.
  */
 function walkOutcome(
@@ -117,9 +126,14 @@ function walkOutcome(
   activeStoreId: string | null,
   end: WalkEnd,
 ): PanelRead<StockPanel> | null {
-  if (!activeStoreId) return end === "more" ? null : readyStores(stores, end === "cap");
+  const noneMapped = end === "last" && stores.length > 0 && !stores.some(isMapped);
+  if (!activeStoreId) {
+    return end === "more" ? null : readyStores(stores, { truncated: end === "cap", noneMapped });
+  }
   const found = stores.filter((s) => s.storeId === activeStoreId);
-  if (found.length > 0) return readyStores(found);
+  if (found.length > 0 && (end !== "more" || stores.some(isMapped))) {
+    return readyStores(found, { truncated: false, noneMapped });
+  }
   return end === "more" ? null : { kind: "hidden" };
 }
 

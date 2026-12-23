@@ -23,6 +23,7 @@ import {
   openShiftsAllowed,
 } from "@/attention/gates";
 import type { PageCount } from "@/attention/overviewLogic";
+import { canReadReorderSuggestions } from "@/lib/reorderSuggestionsLogic";
 
 /**
  * RT-1720 gate. `GET /api/v1/audit/events` is role-only: the service never narrows by the member's
@@ -48,6 +49,7 @@ export type SourceId =
   | "transfers"
   | "tills"
   | "forced"
+  | "runout"
   | "low"
   | "counts";
 export type Unit =
@@ -166,6 +168,15 @@ export const SOURCES: readonly SourceDef[] = [
     canRead: (c) => FORCE_CLOSED_AUDIT_READ_ENABLED && system(c),
     canFix: system,
   },
+  // RTV-39: a forecast from the reorder read, so it never outranks something that already happened.
+  {
+    id: "runout",
+    tier: "info",
+    unit: "items",
+    period: "now",
+    canRead: (c) => canReadReorderSuggestions(c.role),
+    canFix: anyRole,
+  },
   {
     id: "low",
     tier: "info",
@@ -244,6 +255,11 @@ export interface QueueModel {
   loading: boolean;
   /** Every read that was made succeeded and found nothing. */
   allClear: boolean;
+  /**
+   * RTV-40: running-out was judged, from recorded stock that can be too high. The page says so
+   * whatever was found, because the read does not name the stores or items it applies to.
+   */
+  stockJudged: boolean;
   /** Every source is omitted for this role: the page says so in words. */
   nothingForRole: boolean;
 }
@@ -294,6 +310,7 @@ export function buildQueue(ctx: Ctx, readings: Readings): QueueModel {
     others: rows.filter((r) => !r.def.canFix(ctx)),
     loading,
     allClear: visible.length > 0 && !loading && noRows,
+    stockJudged: visible.some((s) => s.def.id === "runout" && s.r.status === "ready"),
     nothingForRole: visible.length === 0,
   };
 }

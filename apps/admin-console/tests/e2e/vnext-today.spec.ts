@@ -171,6 +171,67 @@ function systemStatus(over: Record<string, unknown> = {}) {
   };
 }
 
+/** One row of the reorder read, as the server sends it (RTV-39). */
+const reorderRow = (id: string, storeId: string, over: Record<string, unknown> = {}) => ({
+  storeId,
+  storeName: storeId === S1 ? "Cairo Festival City" : "Maadi",
+  storeStatus: "active",
+  productId: id,
+  productName: `Product ${id}`,
+  stockingUnit: "ea",
+  sellableOnHand: "40.0000",
+  inboundInTransit: "0.0000",
+  unitsSold: "56.0000",
+  unitMismatchLines: 0,
+  window: { from: "2026-11-25", to: "2026-12-22" },
+  coveredDays: 28,
+  shortHistory: false,
+  velocityPerDay: "2.0000",
+  coverState: "ok",
+  daysOfCover: "20.0",
+  askedButUnavailable: { events: 0, quantityRequested: 0 },
+  velocityMayUnderstate: false,
+  suggestedQuantity: "0.0000",
+  ...over,
+});
+const FINE = [reorderRow("fine", S1)];
+const SHORT = [
+  reorderRow("gone", S1, {
+    productName: "Basmati rice 5 kg",
+    sellableOnHand: "0.0000",
+    daysOfCover: "0.0",
+    suggestedQuantity: "14.0000",
+  }),
+  reorderRow("short", S2, {
+    productName: "Olive oil 1 L",
+    sellableOnHand: "5.0000",
+    daysOfCover: "2.5",
+    suggestedQuantity: "9.0000",
+  }),
+  // Short on the shelf, but a transfer on its way covers it: not counted.
+  reorderRow("coming", S2, {
+    sellableOnHand: "6.0000",
+    inboundInTransit: "50.0000",
+    daysOfCover: "3.0",
+  }),
+];
+
+async function setReorder(page: Page, rows: unknown[], nextCursor: string | null = null) {
+  await page.route("**/api/v1/inventory/reorder-suggestions**", (r) =>
+    r.fulfill(
+      json({
+        rows,
+        nextCursor,
+        asOf: new Date().toISOString(),
+        targetCoverDays: 7,
+        window: { from: "2026-11-25", to: "2026-12-22" },
+        completeness: "received_only",
+        gaps: ["terminals_may_hold_unsent_sales"],
+      }),
+    ),
+  );
+}
+
 async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
   const calls: { method: string; url: string }[] = [];
   page.on("request", (r) => {
@@ -221,6 +282,7 @@ async function mockToday(page: Page, base: ReturnType<typeof ctx>) {
       }),
     ),
   );
+  await setReorder(page, FINE);
   await page.route("**/api/v1/open-shifts/summary", (r) =>
     r.fulfill(
       json({
@@ -560,6 +622,7 @@ test.describe("VNext Today: consistency and honest states (RT-1721 corrective)",
       "shift-closes",
       "catalog/unknown-items",
       "inventory/low-stock",
+      "inventory/reorder-suggestions",
       "catalog/sale-sync-ops/quarantined-sales",
       "open-shifts/summary",
       "device-health",
@@ -1015,5 +1078,112 @@ test.describe("VNext Today: tells the truth both ways (RTV-27)", () => {
     await open(page, 1440, 900);
     await expect(page.getByText(c.allClear)).toBeVisible();
     expect(calls.some((x) => x.url.includes("/system-status"))).toBe(false);
+  });
+});
+
+test.describe("VNext Today: running out soon (RTV-39)", () => {
+  const SHOTS = process.env.TRUTH_SHOTS_DIR;
+  const row = (page: Page, title: string) =>
+    page.locator(".d-today-row").filter({ hasText: title }).first();
+  const shot = async (page: Page, name: string) => {
+    if (SHOTS) {
+      await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+    }
+  };
+
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    test(`counts what runs out within a week and opens Reorder at 7 days, ${w}px`, async ({
+      page,
+      appLocale,
+    }) => {
+      const c = todayCopy(appLocale);
+      const calls = await mockToday(page, ctx("owner"));
+      await mockNothingFound(page);
+      await setReorder(page, [...SHORT, ...FINE]);
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto("/next");
+      const item = row(page, c.source.runout.title);
+      await expect(item.locator(".n")).toContainText("2");
+      await expect(item.locator(".n")).not.toContainText("+");
+      await expect(page.getByText(c.allClear)).toHaveCount(0);
+      await expect(page.getByText(c.stockNote)).toBeVisible();
+      await shot(page, `rtv39-row-${w}-${appLocale}`);
+      await item.getByRole("link").click();
+      const panel = page.locator(".d-today-panel");
+      await expect(panel).toContainText("Basmati rice 5 kg");
+      await expect(panel).toContainText(c.noneLeft);
+      await expect(panel).toContainText(c.daysLeft("2.5"));
+      await expect(panel).not.toContainText("Product coming");
+      await expect(panel.locator(".d-insp__a").getByRole("link")).toHaveAttribute(
+        "href",
+        "/next/stock/reorder?cover=7",
+      );
+      await expectNoAxeViolations(page, `today runout ${w} ${appLocale}`);
+      await shot(page, `rtv39-panel-${w}-${appLocale}`);
+      expect(calls.filter((x) => x.method !== "GET")).toEqual([]);
+    });
+  }
+
+  test("nothing found still says it rests on recorded stock", async ({ page, appLocale }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await mockNothingFound(page);
+    await page.goto("/next");
+    await expect(page.getByText(c.allClear)).toBeVisible();
+    await expect(page.getByText(c.stockNote)).toBeVisible();
+    await expectNoAxeViolations(page, `today stock note ${appLocale}`);
+    await shot(page, `rtv39-clear-${appLocale}`);
+  });
+
+  test("unknown stock is never all clear; no stock records at all is", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await mockNothingFound(page);
+    const none = { coverState: "unknown", daysOfCover: null, suggestedQuantity: null };
+    await setReorder(page, [
+      ...FINE,
+      reorderRow("neg", S1, { ...none, sellableOnHand: "-3.0000" }),
+    ]);
+    await page.goto("/next");
+    await expect(row(page, c.unproven.runout?.title ?? "")).toContainText(c.noFigure);
+    await expect(page.getByText(c.allClear)).toHaveCount(0);
+    await shot(page, `rtv39-unknown-${appLocale}`);
+    await setReorder(page, [reorderRow("nil", S1, { ...none, sellableOnHand: null })]);
+    await page.getByRole("button", { name: c.refresh }).first().click();
+    await expect(page.getByText(c.allClear)).toBeVisible();
+  });
+
+  test("no store mapped to an ERPNext warehouse is all clear; one of two is not", async ({
+    page,
+    appLocale,
+  }) => {
+    const c = todayCopy(appLocale);
+    await mockToday(page, ctx("owner"));
+    await mockNothingFound(page);
+    const store = (storeId: string, status: string) => ({
+      storeId,
+      storeName: storeId,
+      negativeItemCount: 0,
+      snapshot: { status },
+    });
+    const setStock = (b: string) =>
+      page.route("**/api/v1/catalog/erpnext-reconciliation/negative-on-hand/stores**", (r) =>
+        r.fulfill(
+          json({ items: [store(S1, "no_warehouse_mapping"), store(S2, b)], nextCursor: null }),
+        ),
+      );
+    await setStock("no_warehouse_mapping");
+    await page.goto("/next");
+    await expect(page.getByText(c.allClear)).toBeVisible();
+    await setStock("fresh");
+    await page.getByRole("button", { name: c.refresh }).first().click();
+    await expect(row(page, c.source.stockdiff.title)).toContainText(c.noFigure);
+    await expect(page.getByText(c.allClear)).toHaveCount(0);
   });
 });

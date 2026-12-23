@@ -1,0 +1,167 @@
+import { RUNOUT_DAYS, runoutFoundOf } from "@/attention/todayPanels";
+import type { StockPanel } from "@/attention/useOverviewPanels";
+import type { PanelState } from "@/attention/usePanelQuery";
+import type { ReorderSuggestion } from "@/lib/reorder-suggestions-queries";
+import { targetHref } from "@/next/today/RecordPanel";
+import { rowCopyOf, todayCopyFor } from "@/next/today/copy";
+import {
+  type Ctx,
+  type Reading,
+  type Readings,
+  SOURCES,
+  type SourceId,
+  buildQueue,
+} from "@/next/today/queue";
+import { lowReadingOf, stockReadingOf } from "@/next/today/useTodayReads";
+import { describe, expect, test } from "vitest";
+
+/** RTV-39: "running out soon" and the ERPNext stock row of a business that maps no warehouse. */
+const NONE: Reading = { status: "ready", count: { kind: "none" }, storeIds: [] };
+const quiet = Object.fromEntries(SOURCES.map((s) => [s.id, NONE])) as Record<SourceId, Reading>;
+const owner: Ctx = { role: "owner", access: "all" };
+const manager: Ctx = { role: "store_manager", access: "specific" };
+
+const row = (over: Partial<ReorderSuggestion> = {}): ReorderSuggestion => ({
+  storeId: "s1",
+  storeName: "Maadi",
+  storeStatus: "active",
+  productId: "p1",
+  productName: "Rice",
+  stockingUnit: "ea",
+  sellableOnHand: "5.0000",
+  inboundInTransit: "0.0000",
+  unitsSold: "56.0000",
+  unitMismatchLines: 0,
+  window: { from: "2026-11-25", to: "2026-12-22" },
+  coveredDays: 28,
+  shortHistory: false,
+  velocityPerDay: "2.0000",
+  coverState: "ok",
+  daysOfCover: "2.5",
+  askedButUnavailable: { events: 0, quantityRequested: 0 },
+  velocityMayUnderstate: false,
+  suggestedQuantity: "9.0000",
+  ...over,
+});
+const fine = row({ sellableOnHand: "40.0000", daysOfCover: "20.0", suggestedQuantity: "0.0000" });
+const slow = row({ coverState: "no_recent_sales", daysOfCover: null, suggestedQuantity: "0.0000" });
+const unknown = (sellableOnHand: string | null) =>
+  row({ coverState: "unknown", sellableOnHand, daysOfCover: null, suggestedQuantity: null });
+const read = (rows: ReorderSuggestion[], nextCursor: string | null = null) => {
+  const f = runoutFoundOf({ rows, nextCursor });
+  if (!f) throw new Error("fixture");
+  return f;
+};
+const readingsWith = (f: ReturnType<typeof read>): Readings => ({
+  ...quiet,
+  runout: lowReadingOf({ status: "ready", data: f }),
+});
+
+describe("what counts as running out soon", () => {
+  test("short cover with a suggestion counts, and names its store", () => {
+    const f = read([row(), row({ storeId: "s2", productId: "p2" }), fine]);
+    expect(f.count).toEqual({ kind: "exact", count: 2 });
+    expect(f.storeIds).toEqual(["s1", "s2"]);
+  });
+
+  test("an item already gone counts", () => {
+    expect(read([row({ sellableOnHand: "0.0000", daysOfCover: "0.0" }), fine]).count).toEqual({
+      kind: "exact",
+      count: 1,
+    });
+  });
+
+  test.each([
+    ["incoming stock covers it", row({ suggestedQuantity: "0.0000" })],
+    ["its store is inactive", row({ storeStatus: "inactive" })],
+    [
+      `it lasts ${RUNOUT_DAYS} days`,
+      row({ daysOfCover: `${RUNOUT_DAYS}.0`, suggestedQuantity: "1.0000" }),
+    ],
+    ["it did not sell", slow],
+  ])("not when %s", (_why, r) => {
+    expect(read([r, fine]).count).toEqual({ kind: "none" });
+  });
+});
+
+describe("how sure the number is", () => {
+  test("a further page: exact past the limit, at least before it", () => {
+    expect(read([row(), fine], "next").count).toEqual({ kind: "exact", count: 1 });
+    expect(read([row(), row({ productId: "p2" })], "next").count).toEqual({
+      kind: "atLeast",
+      count: 2,
+    });
+  });
+
+  test("nothing found is not clear while an item is unjudged", () => {
+    expect(read([fine], "next").count.kind).toBe("unproven");
+    for (const onHand of ["-3.0000", null]) {
+      const f = read([fine, unknown(onHand)]);
+      expect(f.count.kind).toBe("unproven");
+      const m = buildQueue(owner, readingsWith(f));
+      expect(m.allClear).toBe(false);
+      for (const locale of ["ar", "en"] as const) {
+        const c = todayCopyFor(locale);
+        expect(rowCopyOf(c, m.tiers[0].rows[0], null).title).toBe(c.unproven.runout?.title);
+      }
+    }
+    expect(read([unknown("-3.0000")]).configured).toBe(true);
+  });
+
+  test("no stock record on the page is a setup state: no row, still all clear", () => {
+    for (const cursor of [null, "next"]) {
+      const r = readingsWith(read([unknown(null), unknown(null)], cursor));
+      expect(r.runout.status).toBe("hidden");
+      expect(buildQueue(owner, r).allClear).toBe(true);
+    }
+  });
+
+  test("whatever was found, the page says it rests on recorded stock (RTV-40)", () => {
+    for (const f of [read([row(), fine]), read([fine]), read([unknown("-3.0000")])]) {
+      expect(buildQueue(owner, readingsWith(f)).stockJudged).toBe(true);
+    }
+    expect(buildQueue(owner, readingsWith(read([unknown(null)]))).stockJudged).toBe(false);
+    expect(
+      buildQueue({ role: "cashier", access: "specific" }, readingsWith(read([fine]))).stockJudged,
+    ).toBe(false);
+  });
+
+  test("an empty list is clear; a malformed body is a failure", () => {
+    expect(buildQueue(owner, readingsWith(read([]))).allClear).toBe(true);
+    expect(runoutFoundOf({})).toBeUndefined();
+  });
+});
+
+describe("the row", () => {
+  test("is Worth a look for every role that may read it, and opens the same target", () => {
+    const r = readingsWith(read([row(), fine]));
+    for (const ctx of [owner, manager]) {
+      const m = buildQueue(ctx, r);
+      expect(m.tiers.map((g) => [g.tier, g.rows[0].def.id, g.rows[0].n])).toEqual([
+        ["info", "runout", 1],
+      ]);
+    }
+    expect(buildQueue({ role: "cashier", access: "specific" }, r).tiers).toEqual([]);
+    expect(targetHref("runout", ["s1"], "")).toBe(`/next/stock/reorder?cover=${RUNOUT_DAYS}`);
+  });
+});
+
+describe("ERPNext stock with no warehouse", () => {
+  const panel = (status: string, noneMapped: boolean) =>
+    ({
+      status: "ready",
+      data: {
+        stores: [{ storeId: "s1", negativeItemCount: 0, snapshot: { status } }],
+        truncated: false,
+        noneMapped,
+      },
+    }) as unknown as PanelState<StockPanel>;
+
+  test("no store mapped: no row. Otherwise an unmapped store is not proven", () => {
+    expect(stockReadingOf(panel("no_warehouse_mapping", true)).status).toBe("hidden");
+    expect(stockReadingOf(panel("no_warehouse_mapping", false))).toMatchObject({
+      status: "ready",
+      count: { kind: "unproven" },
+    });
+  });
+});

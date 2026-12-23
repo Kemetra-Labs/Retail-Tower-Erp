@@ -1,3 +1,4 @@
+import { RUNOUT_DAYS } from "@/attention/todayPanels";
 import { type Locale, useLocale } from "@/i18n";
 import { arForm, arMinutes } from "../arabicCount";
 import type { QueueRow, Signal, SignalReason, SourceId, Tier, Unit } from "./queue";
@@ -72,6 +73,8 @@ export interface TodayCopy {
   loadingRows: string;
   allClear: string;
   allClearBody: string;
+  /** RTV-40: a sale does not always reduce the recorded stock, so "none found" is not proof. */
+  stockNote: string;
   nothingForRole: string;
   nothingForRoleBody: string;
   source: Record<SourceId, SourceCopy>;
@@ -81,6 +84,9 @@ export interface TodayCopy {
   noScreen: string;
   tillNoName: string;
   lastSignal: (seconds: number) => string;
+  noneLeft: string;
+  /** `days` is the server's figure, with one decimal. */
+  daysLeft: (days: string) => string;
   /** Shown with a store selected, when the row counts the whole business. */
   widenHint: string;
   /** Nothing was found, but not everything was read: these words claim no failure. */
@@ -237,6 +243,8 @@ const ar: TodayCopy = {
   loadingRows: "جارٍ التحميل…",
   allClear: "لا شيء ينتظرك",
   allClearBody: "لا بنود عاجلة، ولا ما يحتاج قرارًا، ولا ما يستدعي المتابعة في هذا النطاق.",
+  stockNote:
+    "قرب نفاد الأصناف محسوب من المخزون المسجل. لا تخفض المبيعات هذا الرصيد دائمًا، فقد يكون أعلى من الموجود فعلًا إلى أن يُجرد الصنف، وقد ينفد صنف دون أن يظهر هنا.",
   nothingForRole: "لا شيء لعرضه هنا",
   nothingForRoleBody: "لا توجد بنود متاحة لدورك في هذه الصفحة.",
   staleWhy: (m) =>
@@ -246,12 +254,18 @@ const ar: TodayCopy = {
     "لا توجد شاشة تعرض هذه المبيعات. حدّث الصفحة بعد بضع دقائق، وإن لم ينخفض العدد فتواصل مع الدعم.",
   tillNoName: "جهاز بلا اسم",
   lastSignal: (s) => `آخر إشارة منذ ${arAge(s)}`,
+  noneLeft: "نفد المتاح للبيع",
+  daysLeft: (d) => `أيام التغطية: ${d}`,
   widenHint: "هذا العدد للمؤسسة كلها. اختر «كل المتاجر» لترى كل السجلات.",
   notConfirmed: (t) => ({
     title: `${t}: لم يكتمل الفحص`,
     why: "تعذّر فحص جزء من البيانات، فلا يمكن تأكيد وجود مشكلة أو عدم وجودها.",
   }),
   unproven: {
+    runout: {
+      title: "أيام التغطية غير معروفة لكل الأصناف",
+      why: "بعض الأصناف بلا سجل مخزون أو رصيدها دون الصفر، أو القائمة أطول مما تقرؤه هذه الصفحة.",
+    },
     tills: {
       title: "لم تُفحص كل أجهزة الكاشير",
       why: "عدد الأجهزة أكبر مما تقرؤه هذه الصفحة. كل ما قُرئ منها أرسل إشارة خلال آخر يوم أو لم يبدأ بعد.",
@@ -404,6 +418,13 @@ const ar: TodayCopy = {
       target: "المبيعات والنقدية › الورديات والنقدية",
       screen: "الورديات المغلقة إجباريًا",
     },
+    runout: {
+      title: "أصناف تنفد قريبًا",
+      why: `بحسب المخزون المسجل ومعدل البيع الأخير، المتاح منها يكفي أقل من ${RUNOUT_DAYS} أيام أو نفد بالفعل. لا يشمل العدد ما ستغطيه تحويلات في الطريق.`,
+      who: "مدير المتجر",
+      target: "المخزون › إعادة الطلب",
+      screen: "اقتراحات إعادة الطلب",
+    },
     low: {
       title: "أصناف بلغت حد إعادة الطلب",
       why: "المتاح للبيع أقل من الحد.",
@@ -548,6 +569,8 @@ const en: TodayCopy = {
   loadingRows: "Loading…",
   allClear: "Nothing is waiting for you",
   allClearBody: "Nothing urgent, nothing to decide and nothing to watch in this scope.",
+  stockNote:
+    "Running out is judged from recorded stock. Sales do not always reduce it, so it can be higher than what is on the shelf until the item is counted, and an item can run out without showing here.",
   nothingForRole: "Nothing to show here",
   nothingForRoleBody: "No items are available to your role on this page.",
   staleWhy: (m) =>
@@ -557,12 +580,18 @@ const en: TodayCopy = {
     "No screen lists these sales. Refresh in a few minutes. If the number does not fall, contact support.",
   tillNoName: "Till with no name",
   lastSignal: (s) => `Last signal ${enAge(s)} ago`,
+  noneLeft: "None left to sell",
+  daysLeft: (d) => `Days of cover: ${d}`,
   widenHint: "This number is for the whole business. Select All stores to see every record.",
   notConfirmed: (t) => ({
     title: `${t}: not fully checked`,
     why: "Part of this could not be checked, so it is not confirmed either way.",
   }),
   unproven: {
+    runout: {
+      title: "Days of cover are not known for every item",
+      why: "Some items have no stock record or a stock below zero, or the list is longer than this page reads.",
+    },
     tills: {
       title: "Not every till was checked",
       why: "There are more tills than this page reads. Each one it read sent a signal in the last day or has not started yet.",
@@ -712,6 +741,13 @@ const en: TodayCopy = {
       who: "Owner or tenant admin",
       target: "Sales & cash › Shifts & cash",
       screen: "Force-closed shifts",
+    },
+    runout: {
+      title: "Items running out soon",
+      why: `By recorded stock and recent sales, these last less than ${RUNOUT_DAYS} days or are already gone. Items that a transfer on its way will cover are not counted.`,
+      who: "Store manager",
+      target: "Stock › Reorder",
+      screen: "Reorder suggestions",
     },
     low: {
       title: "Items at or below reorder level",
